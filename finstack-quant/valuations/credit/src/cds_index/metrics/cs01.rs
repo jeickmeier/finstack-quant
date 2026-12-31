@@ -38,9 +38,12 @@ pub(crate) struct Cs01Calculator;
 
 impl MetricCalculator for Cs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let provider = context.recalibration_provider("cs01")?;
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
         let idx: &CdsIndex = context.instrument_as()?;
+        if context.as_of >= idx.premium_leg.end || idx.index_factor == 0.0 {
+            return Ok(0.0);
+        }
+        let provider = context.recalibration_provider("cs01")?;
         idx.cs01_with_bump(&context.curves, context.as_of, provider.as_ref(), bump_bp)
     }
 }
@@ -58,7 +61,7 @@ impl MetricCalculator for CdsIndexBucketedCs01Calculator {
         let index: CdsIndex = context.instrument_as::<CdsIndex>()?.clone();
 
         // Expired → zero, no series (mirrors the parallel aggregation path).
-        if context.as_of >= index.premium_leg.end {
+        if context.as_of >= index.premium_leg.end || index.index_factor == 0.0 {
             return Ok(0.0);
         }
 

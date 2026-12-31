@@ -52,6 +52,19 @@ pub trait Discounting: Send + Sync {
     /// Unique identifier of the curve.
     fn id(&self) -> &crate::types::CurveId;
 
+    /// Exact immutable source identity for models reusing fitted curve state.
+    ///
+    /// The bytes must distinguish curve implementations, clocks, interpolation,
+    /// tail policies, adjustments and all source data, including points beyond
+    /// the fitted horizon. They are compared within this process only.
+    /// A curve without a reproducible snapshot cannot support such reuse.
+    fn source_snapshot(&self) -> crate::Result<std::sync::Arc<[u8]>> {
+        Err(crate::Error::Validation(format!(
+            "discount curve {} has no immutable source snapshot",
+            self.id()
+        )))
+    }
+
     /// Base (valuation) date of the curve.
     fn base_date(&self) -> Date;
 

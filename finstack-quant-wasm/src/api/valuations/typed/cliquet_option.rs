@@ -36,6 +36,9 @@ factories!(JsCliquetOption, "CliquetOption", CliquetOption, {
     example as example,
 });
 getters!(JsCliquetOption, "CliquetOption", |i| {
+    /// Read settlement evidence for the cliquet payment.
+    /// @returns Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+    payment_status as paymentStatus: "NonNullable<generated.valuations.CliquetOption['payment_status']> | null" => json(i.payment_status),
     /// Registered pricing model for the contract.
     /// @returns The registered default pricing model name.
     default_model as defaultModel: "string" => text(Instrument::default_model(i)),
@@ -79,13 +82,16 @@ getters!(JsCliquetOption, "CliquetOption", |i| {
     /// @returns Optional dividend-yield scalar ID. Some(id): lookup MUST succeed (a missing or non-unitless scalar returns an error). None: no implicit default; treated as zero continuous dividend yield. Set explicitly for index underlyings.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
     /// Read the contract's initial level.
-    /// @returns Strike-set underlying level anchoring the first period's return. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any reset date strictly before as_of): pricing errors otherwise. Do not duplicate the strike-set date inside reset_dates when providing this — reset dates are period-end observations.
+    /// @returns Positive initial level in spot units. Omit only on the explicit strike-setting date to use the live spot.
     initial_level as initialLevel: "number | null" => json(i.initial_level),
+    /// Read the contractual strike-setting date, excluded from period returns.
+    /// @returns ISO date preceding every reset, or null for an already fixed level.
+    strike_setting_date as strikeSettingDate: "string | null" => opt_date(i.strike_setting_date),
     /// Read the contract's past fixings.
-    /// @returns Observed underlying fixings for seasoned trades (date, level pairs). Every reset date strictly before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
+    /// @returns Observed underlying fixings for seasoned trades (date, level pairs). Every period end on or before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
     past_fixings as pastFixings: "generated.valuations.CliquetOption['past_fixings']" => dated_nums(i.past_fixings),
     /// Read the contract's payoff type.
-    /// @returns Payoff aggregation type (default: Additive)
+    /// @returns Required aggregation mode, additive or multiplicative
     payoff_type as payoffType: "generated.valuations.CliquetOption['payoff_type']" => json(i.payoff_type),
 });
 common_getters!(JsCliquetOption, "CliquetOption");
@@ -120,6 +126,11 @@ to_builder_method!(
 );
 
 setters!(JsCliquetOptionBuilder, "CliquetOptionBuilder", {
+    /// Set settlement evidence for the cliquet payment.
+    /// @param value - Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+    /// @returns The active builder carrying the recorded status.
+    /// @throws FinstackError for an unknown status or an inactive builder.
+    payment_status as paymentStatus: "NonNullable<generated.valuations.CliquetOption['payment_status']> | null" => opt_wire via payment_status_opt,
     /// Set the stable contract identifier.
     /// @param value - Identifier used for scenario selection and metrics.
     /// @returns The active builder.
@@ -181,17 +192,22 @@ setters!(JsCliquetOptionBuilder, "CliquetOptionBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
     /// Set the contract's initial level.
-    /// @param value - Strike-set underlying level anchoring the first period's return. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any reset date strictly before as_of): pricing errors otherwise. Do not duplicate the strike-set date inside reset_dates when providing this — reset dates are period-end observations.
+    /// @param value - Positive initial level in spot units. Omit only on the explicit strike-setting date to use the live spot.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     initial_level as initialLevel: "number | null" => opt_f64 via initial_level_opt,
+    /// Set the contractual strike-setting date, excluded from period returns.
+    /// @param value - ISO date before every reset, or null for an already fixed level.
+    /// @returns The active builder.
+    /// @throws FinstackError for an invalid date or consumed builder.
+    strike_setting_date as strikeSettingDate: "string | null" => opt_date via strike_setting_date_opt,
     /// Set the contract's past fixings.
-    /// @param value - Observed underlying fixings for seasoned trades (date, level pairs). Every reset date strictly before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
+    /// @param value - Observed underlying fixings for seasoned trades (date, level pairs). Every period end on or before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     past_fixings as pastFixings: "generated.valuations.CliquetOption['past_fixings']" => js_wire,
     /// Set the contract's payoff type.
-    /// @param value - Payoff aggregation type (default: Additive)
+    /// @param value - Required aggregation mode, additive or multiplicative
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     payoff_type as payoffType: "generated.valuations.CliquetOption['payoff_type']" => js_wire,

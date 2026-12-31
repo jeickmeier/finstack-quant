@@ -405,7 +405,12 @@ class XccyQuote:
     def __repr__(self) -> str: ...
 
 class CdsTrancheQuote:
-    """A CDS index tranche market quote for ``base_correlation`` steps.
+    """A CDS index tranche market quote for base correlation or Student-t calibration.
+
+    The premium schedule, first day of coverage and payment rules travel with
+    the quote. The step's valuation date never resets the accrual origin.
+    A clean upfront is converted to buyer settlement cash at that date using
+    accrued premium. The residual running quote basis remains a separate election.
 
     Examples:
     --------
@@ -420,6 +425,23 @@ class CdsTrancheQuote:
     ...     "upfront_fraction": 0.01,
     ...     "upfront_basis": "clean",
     ...     "settlement_date": "2026-05-13",
+    ...     "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+    ...     "terms": {
+    ...         "first_covered_day": "2026-03-20",
+    ...         "settlement": {
+    ...             "protection": {"type": "civil_day"},
+    ...             "include_today": True,
+    ...             "quote": {"type": "dirty"},
+    ...             "claims": {"type": "scheduled"},
+    ...             "limits": {
+    ...                 "normalized_tolerance": 1e-8,
+    ...                 "max_depth": 20,
+    ...                 "grid_step": 0.001,
+    ...                 "max_factor_evaluations": 100000000,
+    ...                 "max_state_visits": 20000000000,
+    ...             },
+    ...         },
+    ...     },
     ...     "index_version": 1,
     ...     "credit_events": [],
     ...     "fit_tolerance": 0.001,
@@ -445,6 +467,10 @@ class CdsTrancheQuote:
             - ``settlement_date`` (str): ISO cash settlement date.
             - ``upfront_basis`` (str): Use ``clean`` for a quoted upfront or ``actual_cash`` for the signed settlement cash fraction.
             - ``fit_tolerance`` (float): Positive maximum repricing error per unit of original tranche notional.
+            - ``schedule`` (dict) specifies a quarterly accrual anchor and Following
+              calendar or complete bespoke slices with exclusive end dates.
+            - ``terms`` (dict) supplies the first covered day, protection payment
+              rule, same-day election, residual quote basis, claims and numerical limits.
             - ``credit_events`` (list): Dated original-pool loss and recovery fractions with exited issuer IDs. An empty sequence describes a pristine pool.
             - ``attachment`` (float): Original-pool fraction in [0, 1), e.g. 0.03 for 3%.
             - ``detachment`` (float): Original-pool fraction above ``attachment`` and at most 1.
@@ -452,7 +478,7 @@ class CdsTrancheQuote:
             - ``maturity`` (str): Tranche maturity as an ISO-8601 date string.
             - ``upfront_fraction`` (float): Upfront payment as a decimal fraction of tranche
               notional, ``|upfront_fraction| <= 1``.
-            - ``coupon_bp`` (float): Running coupon in basis points per annum (positive).
+            - ``coupon_bp`` (float): Finite signed running coupon in basis points per annum.
             - ``convention`` (dict): CDS convention key ``{"currency": ..., "doc_clause": ...}``;
               ``currency`` is an upper-case ISO 4217 code (or a ``Currency``) and ``doc_clause``
               one of ``"cr14"``, ``"mr14"``, ``"mm14"``, ``"xr14"``, ``"isda_na"``, ``"isda_eu"``, ``"isda_as"``, ``"isda_au"``, ``"isda_nz"`` or ``"custom"``.
@@ -595,6 +621,38 @@ class CdsTrancheQuote:
         This property does not raise.
         """
         ...
+    @property
+    def schedule(self) -> dict[str, Any]:
+        """Read the original premium accrual and payment schedule.
+
+        Returns
+        -------
+        dict[str, Any]
+            Quarterly anchor and calendar or the complete authored coupon slices.
+
+        Raises
+        ------
+        ValueError
+            If the schedule cannot be serialized.
+        """
+        ...
+
+    @property
+    def terms(self) -> dict[str, Any]:
+        """Read coverage and settlement terms independently of the quote cash date.
+
+        Returns
+        -------
+        dict[str, Any]
+            First covered day and the settlement, claims and numerical controls.
+
+        Raises
+        ------
+        ValueError
+            If the contractual terms cannot be serialized.
+        """
+        ...
+
     @property
     def credit_events(self) -> list[TrancheCreditEvent]:
         """Read the recognized pool credit history.

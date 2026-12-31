@@ -2,8 +2,8 @@
 
 - Decision status: **Accepted — complete engine and estimation package, 2026-11-11**.
 - Capture amendment, 2026-12-12. [Record 28](28-capture-and-simulation-contracts.md) governs physical path selection, including reflected legs and streamed export.
-- Implementation status: Existing runtime observed. The accepted contract still requires implementation and caller reconciliation.
-- Validation status: Source, selected tests, primary references and independent arithmetic examples reviewed. Runtime, host parity and production pricing qualification are pending.
+- Implementation status: Explicit fixed-budget execution, per-leg Money discounting and checked execution metadata are in the shared engine and pricing bindings.
+- Validation status: Selected native tests passed. Cross-host execution and broader product qualification remain separate checks.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -169,6 +169,30 @@
     [record 26](26-likelihood-ratio-greeks.md), [record 27](27-control-variate.md),
     [record 28](28-capture-and-simulation-contracts.md).
 
+## Implementation reconciliation, 2026-12-30
+
+The engine validates model and payoff admission before drawing, fixes per-node
+uniform demand and splits one root stream per independent unit. Each physical
+leg supplies its own currency-checked settlement. Checked Decimal discounting
+precedes the antithetic midpoint and the ordered statistics reduction.
+Run metadata carries the exact grid, seed, pairing, execution and chunk size.
+For direct GBM European, GBM Asian and Heston QE-M European prices,
+[`PricingReplay`](../../../../finstack-quant/models/src/monte_carlo/replay.rs)
+records the market and contract inputs, including Asian history and tied
+fixings. Counts, currency and any Sobol design live in the estimate. A
+generic Rust callback explicitly reports unavailable contract replay.
+A supplied product precision gate applies to the completed run. Product
+owners still choose the grid policy and any derived seed namespace.
+
+The Rust tests `literal_seed_grid_and_signed_discount_are_bound_to_the_run`,
+`test_default_chunking_bit_identical_across_thread_pool_sizes` and
+`antithetic_capture_selects_legs_without_changing_group_statistics` passed.
+They cover the maximum unsigned key, a signed payoff with discount above
+one, fixed-chunk reproducibility and diagnostic transparency. Generic Rust
+callbacks require the original model and payoff inputs for reproduction.
+
+The observations below describe the audited source revision.
+
 ## Observed choice and domain
 
 The generic engine composes a caller-selected process, scheme and payoff, evaluates undiscounted payoff units, and applies one scalar discount factor. The caller supplies the pricing time in years, model rates and volatilities in decimal units, and a currency tag. The European GBM convenience selects exact GBM, and the Heston convenience selects QE.
@@ -228,8 +252,3 @@ determinism, antithetic counts, incompatible configurations and the
 [Heston](../../../../finstack-quant/models/src/monte_carlo/pricer/heston.rs),
 [piecewise GBM](../../../../finstack-quant/valuations/equity/src/piecewise_gbm.rs),
 [engine tests](../../../../finstack-quant/models/src/monte_carlo/engine/tests.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

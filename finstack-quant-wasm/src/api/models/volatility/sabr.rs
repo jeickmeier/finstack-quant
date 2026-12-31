@@ -4,7 +4,7 @@
 //!
 //! Hagan SABR (2002): see docs/REFERENCES.md#hagan-2002-sabr.
 
-use crate::utils::input::{js_bool, js_f64, js_f64_seq, js_opt_f64, js_uint};
+use crate::utils::input::{js_bool, js_f64, js_f64_seq, js_opt_f64};
 use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrSmile};
@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const params = new models.volatility.SabrParameters(0.2, 1.0, 0.3, -0.2);
-/// console.log(params.alpha, params.rho, params.impliedVol(100, 105, 1, "black_lognormal"));
+/// console.log(params.alpha, params.rho, params.impliedVol(100, 105, 1, "lognormal"));
 /// params.free();
 /// ```
 #[wasm_bindgen(js_name = SabrParameters)]
@@ -31,145 +31,16 @@ json_round_trip!(JsSabrParameters, SabrParameters);
 
 wasm_getters!(JsSabrParameters, SabrParameters |s| {
     /// SABR `alpha` (ATM volatility level).
-    alpha -> f64 = s.inner.alpha;
+    alpha -> f64 = s.inner.alpha();
     /// SABR `beta` (backbone exponent).
-    beta -> f64 = s.inner.beta;
+    beta -> f64 = s.inner.beta();
     /// SABR `nu` (vol-of-vol).
-    nu -> f64 = s.inner.nu;
+    nu -> f64 = s.inner.nu();
     /// SABR `rho` (spot/vol correlation).
-    rho -> f64 = s.inner.rho;
+    rho -> f64 = s.inner.rho();
     /// Displacement applied for shifted SABR, if any.
-    shift -> Option<f64> = s.inner.shift;
+    shift -> Option<f64> = s.inner.shift();
 });
-
-macro_rules! sabr_preset_wasm {
-    (
-        $(#[$doc:meta])*
-        $name:ident as $js_name:ident ()
-    ) => {
-        #[finstack_quant_wasm_macros::plain_docs]
-        #[wasm_bindgen(js_class = SabrParameters)]
-        impl JsSabrParameters {
-            $(#[$doc])*
-            #[wasm_bindgen(js_name = $js_name)]
-            pub fn $name() -> JsSabrParameters {
-                Self::from_inner(SabrParameters::$name())
-            }
-        }
-    };
-    (
-        $(#[$doc:meta])*
-        $name:ident as $js_name:ident ($($arg:ident),+ $(,)?)
-    ) => {
-        #[finstack_quant_wasm_macros::plain_docs]
-        #[wasm_bindgen(js_class = SabrParameters)]
-        impl JsSabrParameters {
-            $(#[$doc])*
-            #[wasm_bindgen(js_name = $js_name)]
-            pub fn $name(
-                $(#[wasm_bindgen(unchecked_param_type = "number")] $arg: JsValue),+
-            ) -> Result<JsSabrParameters, JsValue> {
-                SabrParameters::$name($(js_f64(&$arg, stringify!($arg))?),+)
-                    .map(Self::from_inner)
-                    .map_err(to_js_err)
-            }
-        }
-    };
-}
-
-sabr_preset_wasm!(
-    /// Default SABR parameters for equity underlyings.
-    /// @returns A `SabrParameters` handle.
-    equity_default as equityDefault()
-);
-
-sabr_preset_wasm!(
-    /// Default SABR parameters for rates underlyings.
-    /// @returns A `SabrParameters` handle.
-    rates_default as ratesDefault()
-);
-
-sabr_preset_wasm!(
-    /// Rates market standard SABR parameters (`beta = 0.5`).
-    ///
-    /// @returns A validated `SabrParameters` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (kind `validation`) if `alpha` is not finite
-    /// and positive, `nu` is negative or non-finite, `rho` is outside
-    /// `(-1, 1)`.
-    /// @param alpha - Positive initial volatility on the `beta = 0.5` CEV backbone (decimal).
-    /// @param nu - Finite non-negative volatility of volatility per square-root year.
-    /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    rates_standard as ratesStandard(alpha, nu, rho)
-);
-
-sabr_preset_wasm!(
-    /// Normal SABR parameters (`beta = 0`; negative forwards allowed).
-    ///
-    /// @returns A validated `SabrParameters` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (kind `validation`) if `alpha` is not finite
-    /// and positive, `nu` is negative or non-finite, `rho` is outside
-    /// `(-1, 1)`.
-    /// @param alpha - Positive initial normal volatility in absolute rate units.
-    /// @param nu - Finite non-negative volatility of volatility per square-root year.
-    /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    normal as normal(alpha, nu, rho)
-);
-
-sabr_preset_wasm!(
-    /// Lognormal SABR parameters (`beta = 1`).
-    ///
-    /// @returns A validated `SabrParameters` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (kind `validation`) if `alpha` is not finite
-    /// and positive, `nu` is negative or non-finite, `rho` is outside
-    /// `(-1, 1)`.
-    /// @param alpha - Positive initial Black volatility as a decimal.
-    /// @param nu - Finite non-negative volatility of volatility per square-root year.
-    /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    lognormal as lognormal(alpha, nu, rho)
-);
-
-sabr_preset_wasm!(
-    /// Shifted normal SABR parameters (`beta = 0` with a displacement).
-    ///
-    /// @returns A validated `SabrParameters` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (kind `validation`) if `alpha` is not finite
-    /// and positive, `nu` is negative or non-finite, `rho` is outside
-    /// `(-1, 1)` or `shift` is non-finite.
-    /// @param alpha - Positive initial normal volatility in absolute rate units.
-    /// @param nu - Finite non-negative volatility of volatility per square-root year.
-    /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    /// @param shift - Finite signed displacement added to forward and strike, in the forward's rate units.
-    shifted_normal as shiftedNormal(alpha, nu, rho, shift)
-);
-
-sabr_preset_wasm!(
-    /// Shifted lognormal SABR parameters (`beta = 1` with a displacement).
-    ///
-    /// @returns A validated `SabrParameters` handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `FinstackError` (kind `validation`) if `alpha` is not finite
-    /// and positive, `nu` is negative or non-finite, `rho` is outside
-    /// `(-1, 1)` or `shift` is non-finite.
-    /// @param alpha - Positive initial Black volatility of the shifted forward `F + shift` (decimal).
-    /// @param nu - Finite non-negative volatility of volatility per square-root year.
-    /// @param rho - Forward/volatility correlation in `(-1, 1)`.
-    /// @param shift - Finite signed displacement added to forward and strike, in the forward's rate units.
-    shifted_lognormal as shiftedLognormal(alpha, nu, rho, shift)
-);
 
 #[wasm_bindgen(js_class = SabrParameters)]
 impl JsSabrParameters {
@@ -198,12 +69,8 @@ impl JsSabrParameters {
         let nu = js_f64(&nu, "nu")?;
         let rho = js_f64(&rho, "rho")?;
         let shift = js_opt_f64(shift.as_ref(), "shift")?;
-        let inner = match shift {
-            Some(s) => SabrParameters::new_with_shift(alpha, beta, nu, rho, s),
-            None => SabrParameters::new(alpha, beta, nu, rho),
-        }
-        .map_err(to_js_err)?;
-        Ok(Self { inner })
+        let inner = SabrParameters::new(alpha, beta, nu, rho, shift).map_err(to_js_err)?;
+        Ok(Self::from_inner(inner))
     }
 
     /// Whether a displacement (shift) is configured.
@@ -213,18 +80,11 @@ impl JsSabrParameters {
         self.inner.is_shifted()
     }
 
-    /// Whether the parameterization admits negative forwards.
-    /// @returns `true` when the SABR parameterization admits negative forwards.
-    #[wasm_bindgen(js_name = supportsNegativeRates)]
-    pub fn supports_negative_rates(&self) -> bool {
-        self.inner.supports_negative_rates()
-    }
-
     /// Normal or Black asymptotic quote with exact CEV distance and a Hagan midpoint correction.
     /// @param forward - Forward price or rate in the same quote convention as the strike.
     /// @param strike - Option strike price in the same price units as the underlying.
     /// @param t - Time from the curve base date in years.
-    /// @param quoteType - Annualized Normal, Black, or shifted Black quote type.
+    /// @param convention - Annualized Normal, Black, or shifted Black quote type.
     ///
     /// @throws A validation error for invalid inputs or a quote type that conflicts with
     /// the model displacement; a computation error if the time correction or quote is
@@ -236,17 +96,13 @@ impl JsSabrParameters {
         #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
-        #[wasm_bindgen(
-            js_name = "quoteType",
-            unchecked_param_type = "\"normal\" | \"black_lognormal\" | \"shifted_black_lognormal\""
-        )]
-        quote_type: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "VolatilityConvention")] convention: JsValue,
     ) -> Result<f64, JsValue> {
         let forward = js_f64(&forward, "forward")?;
         let strike = js_f64(&strike, "strike")?;
         let t = js_f64(&t, "t")?;
         self.inner
-            .implied_vol(forward, strike, t, js_wire(&quote_type, "quoteType")?)
+            .implied_vol(forward, strike, t, js_wire(&convention, "convention")?)
             .map_err(to_js_err)
     }
 }
@@ -265,8 +121,8 @@ impl JsSabrParameters {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const params = models.volatility.SabrParameters.ratesDefault();
-/// const smile = new models.volatility.SabrSmile(params, 0.03, 2, "black_lognormal");
+/// const params = new models.volatility.SabrParameters(0.02,0.5,0.3,0.0);
+/// const smile = new models.volatility.SabrSmile(params, 0.03, 2, "lognormal");
 /// console.log(smile.generateSmile([0.02, 0.03, 0.04]));
 /// smile.free();
 /// params.free();
@@ -289,17 +145,13 @@ impl JsSabrSmile {
     /// @param params - SABR parameter object containing alpha, beta, nu, rho, and optional shift.
     /// @param forward - Forward price or rate in the same quote convention as the strike.
     /// @param t - Time from the curve base date in years.
-    /// @param quoteType - Annualized Normal, Black, or shifted Black quote type.
+    /// @param convention - Annualized Normal, Black, or shifted Black quote type.
     #[wasm_bindgen(constructor)]
     pub fn new(
         params: &JsSabrParameters,
         #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
-        #[wasm_bindgen(
-            js_name = "quoteType",
-            unchecked_param_type = "\"normal\" | \"black_lognormal\" | \"shifted_black_lognormal\""
-        )]
-        quote_type: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "VolatilityConvention")] convention: JsValue,
     ) -> Result<JsSabrSmile, JsValue> {
         let forward = js_f64(&forward, "forward")?;
         let t = js_f64(&t, "t")?;
@@ -308,8 +160,9 @@ impl JsSabrSmile {
                 params.inner.clone(),
                 forward,
                 t,
-                js_wire(&quote_type, "quoteType")?,
-            ),
+                js_wire(&convention, "convention")?,
+            )
+            .map_err(to_js_err)?,
         })
     }
 
@@ -417,9 +270,10 @@ impl JsSabrSmile {
     /// @param strikes - At least two finite increasing strikes in the model domain.
     /// @param priceAbsTol - Nonnegative tolerance for the actual repriced unit-forward premiums.
     /// @param maxAbsReduction - Maximum allowed decrease per strike in unit-forward premium.
-    /// @returns Repaired volatilities at the supplied strikes.
+    /// @param controls - Required IV bracket, tolerances and Brent iteration limit.
+    /// @returns Annual vols, target prices, realized prices, reductions, exact changes and post-repair diagnostics.
     /// @throws If the grid or controls are invalid, or repair exceeds its price tolerance or move limit.
-    #[wasm_bindgen(js_name = repairArbitrage)]
+    #[wasm_bindgen(js_name = repairArbitrage,unchecked_return_type="{ strikes: number[], convention: VolatilityConvention, shift: number | null, vols: number[], changed: boolean[], targets: number[], prices: number[], reductions: number[], report: generated.models.ArbitrageReport }")]
     pub fn repair_arbitrage(
         &self,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
@@ -427,190 +281,69 @@ impl JsSabrSmile {
         price_abs_tol: JsValue,
         #[wasm_bindgen(js_name = "maxAbsReduction", unchecked_param_type = "number")]
         max_abs_reduction: JsValue,
-    ) -> Result<Box<[f64]>, JsValue> {
+        #[wasm_bindgen(unchecked_param_type = "IvControls | string")] controls: JsValue,
+    ) -> Result<JsValue, JsValue> {
         let strikes = js_f64_seq(&strikes, "strikes")?;
         let price_abs_tol = js_f64(&price_abs_tol, "priceAbsTol")?;
         let max_abs_reduction = js_f64(&max_abs_reduction, "maxAbsReduction")?;
-        self.inner
-            .repair_arbitrage(&strikes, price_abs_tol, max_abs_reduction)
-            .map(Vec::into_boxed_slice)
-            .map_err(to_js_err)
+        let result = self
+            .inner
+            .repair_arbitrage(
+                &strikes,
+                price_abs_tol,
+                max_abs_reduction,
+                &js_wire(&controls, "controls")?,
+            )
+            .map_err(to_js_err)?;
+        to_js_value(&result)
     }
 }
 
-/// SABR calibrator (Levenberg-Marquardt with beta fixed).
-///
-/// Hagan SABR (2002): see docs/REFERENCES.md#hagan-2002-sabr.
+/// Fit a single SABR smile with explicit search intervals and local solver controls.
 ///
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const calibrator = models.volatility.SabrCalibrator.highPrecision();
-/// const tighter = calibrator.withTolerance(1e-10);
-/// tighter.free();
-/// calibrator.free();
+/// const fit = new models.volatility.SabrCalibrator({nu_bounds:[0.001,2],rho_bounds:[-0.99,0.99],residual_tolerance:1e-12,step_tolerance:1e-12,max_iterations:2000});
+/// fit.free();
 /// ```
 #[wasm_bindgen(js_name = SabrCalibrator)]
 pub struct JsSabrCalibrator {
     inner: SabrCalibrator,
 }
 
-wasm_getters!(JsSabrCalibrator, SabrCalibrator |s| {
-    /// Maximum accepted relative error of every fitted volatility quote.
-    tolerance -> f64 = s.inner.tolerance();
-    /// Iteration cap before the solver reports non-convergence.
-    max_iterations as maxIterations -> usize = s.inner.max_iterations();
-    /// Signed displacement in forward units, or `null` for no displacement.
-    shift returns "number | null" -> Result<JsValue, JsValue> = to_js_value(&s.inner.shift());
-    /// Whether alpha is pinned to the interpolated ATM volatility.
-    atm_pinning as atmPinning -> bool = s.inner.atm_pinning();
-});
-
 #[wasm_bindgen(js_class = SabrCalibrator)]
 impl JsSabrCalibrator {
-    /// Create a Levenberg-Marquardt SABR calibrator with default tolerances.
+    /// Validate numerical budgets and open physical search intervals.
+    /// @param controls - Positive residual and transformed step thresholds, positive attempted steps per start, nonnegative nu bounds and correlation bounds within [-1,1].
+    /// @throws A validation error for malformed or unresolved controls.
     #[wasm_bindgen(constructor)]
-    pub fn new() -> JsSabrCalibrator {
-        Self {
-            inner: SabrCalibrator::new(),
-        }
-    }
-
-    /// Calibrator preset with tighter convergence tolerances.
-    /// @returns A `SabrCalibrator` handle.
-    #[wasm_bindgen(js_name = highPrecision)]
-    pub fn high_precision() -> JsSabrCalibrator {
-        Self {
-            inner: SabrCalibrator::high_precision(),
-        }
-    }
-
-    /// Return a copy of this calibrator with an overridden maximum relative
-    /// quote error, preserving all other settings (e.g. the iteration cap from
-    /// `highPrecision`).
-    /// @param tolerance - Positive finite maximum relative error of any final volatility quote; 1e-4 permits 0.01% of each quote. Invalid settings or a fit outside this budget throw during calibration.
-    /// @returns A `SabrCalibrator` handle.
-    #[wasm_bindgen(js_name = withTolerance)]
-    pub fn with_tolerance(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] tolerance: JsValue,
+    pub fn new(
+        #[wasm_bindgen(
+            unchecked_param_type = "{ residual_tolerance:number, step_tolerance:number, max_iterations:number, nu_bounds:[number,number], rho_bounds:[number,number] }"
+        )]
+        controls: JsValue,
     ) -> Result<JsSabrCalibrator, JsValue> {
-        let tolerance = js_f64(&tolerance, "tolerance")?;
         Ok(Self {
-            inner: self.inner.clone().with_tolerance(tolerance),
+            inner: SabrCalibrator::new(js_wire(&controls, "controls")?).map_err(to_js_err)?,
         })
     }
-
-    /// Return a copy of this calibrator with an overridden iteration cap,
-    /// preserving all other settings.
-    /// @param maxIterations - Positive cap on solver iterations before a
-    /// non-convergence error; a finite non-negative integer no greater than
-    /// 4294967295. Zero is rejected by the canonical calibrator when used.
-    ///
-    /// # Errors
-    ///
-    /// Throws if `max_iterations` is non-finite, fractional, negative, or
-    /// exceeds the wasm32 integer range.
-    /// @returns A `SabrCalibrator` handle.
-    #[wasm_bindgen(js_name = withMaxIterations)]
-    pub fn with_max_iterations(
-        &self,
-        #[wasm_bindgen(js_name = "maxIterations", unchecked_param_type = "number")] max_iterations: JsValue,
-    ) -> Result<JsSabrCalibrator, JsValue> {
-        let max_iterations: usize = js_uint(&max_iterations, "maxIterations")?;
-        Ok(Self {
-            inner: self.inner.clone().with_max_iterations(max_iterations),
-        })
-    }
-
-    /// Calibrate `(alpha, nu, rho)` to market vols with `beta` fixed.
-    /// @param forward - Forward price or rate in the same quote convention as the strike.
-    /// @param strikes - Option strikes aligned one-for-one with market_vols.
-    /// @param marketVols - Positive quotes aligned with strikes: absolute decimal-rate Normal volatilities or annual Black volatilities in relative decimals, as selected.
-    /// @param t - Positive time to expiry in years.
-    /// @param beta - SABR CEV elasticity in `[0, 1]`, held fixed during calibration.
-    /// @param quoteType - Input annualized Normal or Black quote type. Shifted Black requires a selected displacement.
-    /// @returns Calibrated parameters, signed model-minus-market quote errors, and deterministic solver diagnostics.
-    ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if the strike and volatility lengths
-    /// differ, the quote arrays are empty, the SABR inputs or fitted parameters
-    /// are invalid, or the calibration solver does not converge.
+    /// Fit a single expiry and reprice every observation in its original units.
+    /// @param request - Original forward, paired strikes and annual volatilities, years to expiry, fixed beta, quote convention and signed model shift. Choose free alpha or an observed ATM pin, and supply the native absolute error cap.
+    /// @returns The accepted parameters, caller-ordered errors, controls and actual work diagnostics.
+    /// @throws A validation or calibration error for invalid requests or if all nine starts fail the quote checks.
     #[wasm_bindgen(unchecked_return_type = "SabrCalibrationOutcome")]
     pub fn calibrate(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] forward: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number[]")] strikes: JsValue,
-        #[wasm_bindgen(js_name = "marketVols", unchecked_param_type = "number[]")]
-        market_vols: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] beta: JsValue,
         #[wasm_bindgen(
-            js_name = "quoteType",
-            unchecked_param_type = "\"normal\" | \"black_lognormal\" | \"shifted_black_lognormal\""
+            unchecked_param_type = "{forward:number,strikes:number[],market_vols:number[],time_to_expiry:number,beta:number,convention:VolatilityConvention,shift:number|null,mode:'free'|{pinned:{alpha_bracket:[number,number],alpha_tolerance:number,max_updates:number,quote_tolerance:number}},max_abs_quote_error:number,companion_quotes?:[number,number][]}"
         )]
-        quote_type: JsValue,
+        request: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let forward = js_f64(&forward, "forward")?;
-        let strikes = js_f64_seq(&strikes, "strikes")?;
-        let market_vols = js_f64_seq(&market_vols, "marketVols")?;
-        let t = js_f64(&t, "t")?;
-        let beta = js_f64(&beta, "beta")?;
         self.inner
-            .calibrate(
-                forward,
-                &strikes,
-                &market_vols,
-                t,
-                beta,
-                js_wire(&quote_type, "quoteType")?,
-            )
+            .calibrate(&js_wire(&request, "request")?)
             .map_err(to_js_err)
-            .and_then(|outcome| to_js_value(&outcome))
-    }
-
-    /// Return a copy of this calibrator with an explicit model displacement.
-    /// @param shift - Finite signed displacement in forward units, or `null` or `undefined`
-    /// to clear it. Shifted Black requires a number, including explicit zero.
-    /// Black requires no displacement. Normal accepts either.
-    /// @returns A new calibrator retaining the other settings.
-    /// @throws A type error for a nonnumeric shift, or a validation error for a non-finite number.
-    #[wasm_bindgen(js_name = withShift)]
-    pub fn with_shift(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number | null | undefined")] shift: JsValue,
-    ) -> Result<JsSabrCalibrator, JsValue> {
-        let shift = js_opt_f64(Some(&shift), "shift")?;
-        self.inner
-            .clone()
-            .with_shift(shift)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
-    /// Return a copy of this calibrator with exact ATM pinning enabled or
-    /// disabled, preserving all other settings.
-    /// @param atmPinning - When `true`, alpha is solved numerically so the
-    /// model reproduces the ATM volatility interpolated from the quotes
-    /// exactly, and only nu and rho are fitted to the smile.
-    /// @returns A `SabrCalibrator` handle.
-    #[wasm_bindgen(js_name = withAtmPinning)]
-    pub fn with_atm_pinning(
-        &self,
-        #[wasm_bindgen(js_name = "atmPinning", unchecked_param_type = "boolean")]
-        atm_pinning: JsValue,
-    ) -> Result<JsSabrCalibrator, JsValue> {
-        let atm_pinning = js_bool(&atm_pinning, "atmPinning")?;
-        Ok(Self {
-            inner: self.inner.clone().with_atm_pinning(atm_pinning),
-        })
-    }
-}
-
-impl Default for JsSabrCalibrator {
-    fn default() -> Self {
-        Self::new()
+            .and_then(|fit| to_js_value(&fit))
     }
 }

@@ -109,12 +109,16 @@ pub(crate) fn bachelier_unit_greeks(
         OptionType::Put => -norm_cdf_or_nan(-d),
     };
     let density = norm_pdf_or_nan(d);
-    let gamma = if sd.is_normal() {
-        density / sd
-    } else {
-        (-0.5 * (d * d + std::f64::consts::TAU.ln()) - sigma_n.ln() - 0.5 * t.ln()).exp()
-    };
-    (delta, gamma, t.sqrt() * density)
+    if sd.is_normal() && density.is_normal() {
+        return (delta, density / sd, t.sqrt() * density);
+    }
+    let log_density = -0.5 * (d * d + std::f64::consts::TAU.ln());
+    let log_h = 0.5 * t.ln();
+    (
+        delta,
+        (log_density - sigma_n.ln() - log_h).exp(),
+        (log_density + log_h).exp(),
+    )
 }
 
 #[cfg(test)]

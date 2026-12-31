@@ -31,6 +31,11 @@ impl PyCopulaSpec {
 
 #[pymethods]
 impl PyCopulaSpec {
+    #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.fingerprint")]
+    fn fingerprint(&self) -> PyResult<String> {
+        self.inner.fingerprint().map_err(core_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.models.correlation._copula", "CopulaSpec.gaussian")]
     #[classmethod]
     fn gaussian(_cls: &Bound<'_, PyType>) -> Self {

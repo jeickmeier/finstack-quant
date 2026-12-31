@@ -91,9 +91,9 @@ fn merton_mc_bond_matches_closed_form_risky_bond() {
             case.asset_vol,
             case.debt_barrier,
             case.rate,
-            Some(case.payout_rate),
-            Some(barrier),
-            Some(AssetDynamics::GeometricBrownian),
+            case.payout_rate,
+            barrier,
+            AssetDynamics::GeometricBrownian,
         )
         .expect("valid reference model");
         let config = MertonMcConfig::new(merton, case.recovery)

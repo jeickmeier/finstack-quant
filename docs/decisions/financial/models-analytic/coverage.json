@@ -2,6 +2,8 @@
   "scope": "models-analytic",
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
+  "inventory_date": "2026-12-30",
+  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
   "records": [
     {
       "id": "MODELS-ANALYTIC-01",
@@ -15,7 +17,7 @@
     },
     {
       "id": "MODELS-ANALYTIC-03",
-      "title": "Black and Bachelier volatility inversion",
+      "title": "Explicit model volatility inversion",
       "path": "implied-volatility-solvers.md"
     },
     {
@@ -45,12 +47,12 @@
     },
     {
       "id": "MODELS-ANALYTIC-09",
-      "title": "Heston probability inversion, strip caching and convergence budget",
+      "title": "Heston probability inversion and bounded price acceptance",
       "path": "heston-fourier-integration.md"
     },
     {
       "id": "MODELS-ANALYTIC-10",
-      "title": "COS truncation, payoff coefficients and strip inversion",
+      "title": "COS bounded payoffs, window and series acceptance",
       "path": "cos-inversion.md"
     },
     {
@@ -60,7 +62,7 @@
     },
     {
       "id": "MODELS-ANALYTIC-12",
-      "title": "Fractional Riccati rough-Heston characteristic function and Lewis pricing",
+      "title": "Checked rough Heston Riccati solve and Lewis pricing",
       "path": "rough-heston-riccati.md"
     },
     {
@@ -75,7 +77,7 @@
     },
     {
       "id": "MODELS-ANALYTIC-15",
-      "title": "SABR delta strikes and discrete smile arbitrage repair",
+      "title": "Checked SABR smile, ATM delta proxy and finite-grid repair",
       "path": "sabr-smile-repair.md"
     },
     {
@@ -151,8 +153,8 @@
       "records": [
         "MODELS-ANALYTIC-04"
       ],
-      "reason": "Geometric lognormal average, O(n) arithmetic moments, explicit fixing-time validation and pricing clamps.",
-      "sha256": "c2381d23b4003c23e3158e184e2499fb4fd2638a1ecbd709ef7622ac0b33e582"
+      "reason": "Seasoned geometric average and arithmetic future-only moment matching from explicit fixing levels.",
+      "sha256": "e9761cd15b32ab5e8d17f010fe01ef916d4d54fcdb7c24e55f312e870c32aea4"
     },
     {
       "path": "finstack-quant/models/src/closed_form/bachelier.rs",
@@ -160,17 +162,35 @@
       "records": [
         "MODELS-ANALYTIC-02"
       ],
-      "reason": "Normal call/put, delta/gamma/vega, degenerate branches and annuity multiplication.",
-      "sha256": "db36f88b64ae56f42e3ab97235a61d0d6741909509570edba5644aa2b95dff7f"
+      "reason": "Unit normal premiums, native forward Greeks and log time value.",
+      "sha256": "e8a758e14f493fdeb30943c8dd0f5c4d7e7c55cb349abdd28043dc06fb6357e4"
     },
     {
-      "path": "finstack-quant/models/src/closed_form/barrier.rs",
+      "path": "finstack-quant/models/src/closed_form/barrier/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-ANALYTIC-05"
+      ],
+      "reason": "Barrier exports and test module.",
+      "sha256": "18d8735fa294bf03a60ba54f8581f1f434107c505e94940cf48b461734ed295f"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/barrier/pricing.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-ANALYTIC-05"
       ],
-      "reason": "Image formula regime table, continuous touch probabilities, expiry/hit rebates and negative-rate quadrature.",
-      "sha256": "742d196d0a094cefa689419ef592ca80cbd2cfb7d1115299cced2e011d56c159"
+      "reason": "Continuous first-passage law, terminal expectations and separately timed rebate cash.",
+      "sha256": "a8350611fb3e93eb216f3a11f57bb36347be1da87329da61afec4113079ee427"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/barrier/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-05"
+      ],
+      "reason": "Continuous touch, rebate and premium regression cases.",
+      "sha256": "b546b751df9ec3e6ac389aedb696aa9ccba60f46d24ff84a65538c2167f81aad"
     },
     {
       "path": "finstack-quant/models/src/closed_form/black.rs",
@@ -179,8 +199,8 @@
         "MODELS-ANALYTIC-01",
         "MODELS-ANALYTIC-02"
       ],
-      "reason": "Spot/forward d1,d2, Black prices/Greeks and deterministic moneyness branches.",
-      "sha256": "ab55b04dbab23b4e96db2ab7e7e74aa2ee4f4a1958d635f249a2b84c2055ecca"
+      "reason": "Shared Black price geometry, tail differences, scaled derivatives and deterministic limits.",
+      "sha256": "a32cc6be20fd735320238273acd38e5dc26bb585ffe82556e51fee7b7c296ca7"
     },
     {
       "path": "finstack-quant/models/src/closed_form/calculation.rs",
@@ -190,8 +210,8 @@
         "MODELS-ANALYTIC-02",
         "MODELS-ANALYTIC-03"
       ],
-      "reason": "Explicit model and price/IV dispatch followed by mandatory model-specific Greeks, including default theta units.",
-      "sha256": "16e7ec12bd2dd6f2f3eafd53d5e6bf42d068a361b8a890e1b535b8e2d9f515e4"
+      "reason": "Explicit price or inverse request and model-specific optional derivative bundles.",
+      "sha256": "fe53b3465d59a320a5726cd524c13f9529cdb7e54d6fca33af770b082e8f9ddc"
     },
     {
       "path": "finstack-quant/models/src/closed_form/delta_hedge.rs",
@@ -199,19 +219,17 @@
       "records": [
         "MODELS-ANALYTIC-01"
       ],
-      "reason": "Dated cash, share and P&L ledger of a financed delta hedge, with the gamma-theta estimate."
+      "reason": "Dated cash, share and P&L ledger of a financed delta hedge, with the gamma-theta estimate.",
+      "sha256": "18b8eeca8178dffd579948a768e24f6e74d43f9f28c8bb01744d588803069a1a"
     },
     {
       "path": "finstack-quant/models/src/closed_form/dispatch.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-ANALYTIC-04",
-        "MODELS-ANALYTIC-05",
-        "MODELS-ANALYTIC-06",
-        "MODELS-ANALYTIC-07"
+        "MODELS-ANALYTIC-05"
       ],
-      "reason": "Public domain checks, product selectors and arithmetic/fixed-lookback default constants.",
-      "sha256": "44db05a9ad4b7f964debaa9f5580469a98eee9164dec4c89052438edd68ffa27"
+      "reason": "Checked barrier direction and knock selector for host requests.",
+      "sha256": "fc8fbb5009c7d4ff94332300c3482390a8f8702b87ed7511e8c563b912c70057"
     },
     {
       "path": "finstack-quant/models/src/closed_form/forward.rs",
@@ -219,8 +237,8 @@
       "records": [
         "MODELS-ANALYTIC-02"
       ],
-      "reason": "Checked Black76, normal and shifted pricing/Greek wrappers with domain and discount rules.",
-      "sha256": "f69e1908d7cf7259e3b16e78434ed8e2ada92b88adb60f0099df8417d5490bdc"
+      "reason": "Unit forward Black, shifted Black and Bachelier premiums and native Greeks.",
+      "sha256": "1809ef614f6a9b71270d3fdd83cfa47b95b84a48566ef507bc85391b25fa06cf"
     },
     {
       "path": "finstack-quant/models/src/closed_form/heston/fourier_prices.rs",
@@ -228,8 +246,8 @@
       "records": [
         "MODELS-ANALYTIC-09"
       ],
-      "reason": "Adaptive Heston settings, six-grid convergence, input validation and parity puts; production code after cfg(test) import inspected.",
-      "sha256": "727f438647be8440ab17f3a5eed707bd579ee5c3cbdaf7cfb5299d8084e19461"
+      "reason": "Checked scalar paired inversion, analytic cutoff, work cap and premium gates.",
+      "sha256": "aaab596460f698ea759f5e8c590e21b8a974565e3563df59173d1c6cfd0e501a"
     },
     {
       "path": "finstack-quant/models/src/closed_form/heston/mod.rs",
@@ -238,27 +256,8 @@
         "MODELS-ANALYTIC-08",
         "MODELS-ANALYTIC-09"
       ],
-      "reason": "Module declarations and reexports only; test imports do not implement production pricing.",
-      "sha256": "a5e48fe11fda5d165a2d7d3162b1977d17d46549203332665d5f6c0a388bf89f"
-    },
-    {
-      "path": "finstack-quant/models/src/closed_form/heston/params.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-ANALYTIC-08",
-        "MODELS-ANALYTIC-09"
-      ],
-      "reason": "Validated pricing parameters and quadrature limits, default orders and maturity-tail settings.",
-      "sha256": "045689ae6bb44a46efd9e6516e932949a76f556cda5e1936238f25cff656c454"
-    },
-    {
-      "path": "finstack-quant/models/src/closed_form/heston/strip_pricer.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-ANALYTIC-09"
-      ],
-      "reason": "Cached CF quadrature, probability/price bound diagnostics, corruption and tail rejection; test-only diagnostics identified.",
-      "sha256": "c9708b1960b358e14693eb562c063397f08e759df0cc5be7e223c8e7153dd80e"
+      "reason": "Scalar inversion module and test declarations.",
+      "sha256": "7b76eb96505e45446f7a425fd813dbef7c878619551de5a82956eb53239004da"
     },
     {
       "path": "finstack-quant/models/src/closed_form/heston/tests.rs",
@@ -267,8 +266,8 @@
         "MODELS-ANALYTIC-08",
         "MODELS-ANALYTIC-09"
       ],
-      "reason": "Test-only Heston identity, limiting-case, strip, corruption, grid and reference-price checks; no production algorithm.",
-      "sha256": "f6f2fcd13fd96d1df8274259773f7a1a9eed267930c64abfef1b09e6b21e3866"
+      "reason": "Independent contour prices, grid budgets, deterministic limits and wing refusal.",
+      "sha256": "6c1ff2bc4efbed4ceb393957f33736b3685b6281446b3d1e261032c964c725fc"
     },
     {
       "path": "finstack-quant/models/src/closed_form/implied_vol.rs",
@@ -276,8 +275,8 @@
       "records": [
         "MODELS-ANALYTIC-03"
       ],
-      "reason": "Discounted-coordinate BS/Black76 IV adapters and strict above-intrinsic policy.",
-      "sha256": "f53b7458387ac3b7a829d1e66737c7cfca9b2d4a4c2aa4ece6f1085c42fa98b8"
+      "reason": "Bounded inversion with explicit annual sigma and premium controls and final model replay.",
+      "sha256": "b71ac8dd2e76641d564b81a2aa78de251df9bd2e01f9ccd5e5d9ea778a80842e"
     },
     {
       "path": "finstack-quant/models/src/closed_form/lookback.rs",
@@ -285,8 +284,8 @@
       "records": [
         "MODELS-ANALYTIC-06"
       ],
-      "reason": "Four continuous lookback formulas, historical-extremum repair and near-zero-carry limits.",
-      "sha256": "7830698242419efdb82b8eb5facdfd3606193b8b00160361fad9f6af6116fc08"
+      "reason": "Continuous extrema continuation and historical state checks for fixed and floating lookbacks.",
+      "sha256": "2c96a1f40e71eda6308f4f04eb52daeea4d3897a97dc6fa4b18856ff39619b05"
     },
     {
       "path": "finstack-quant/models/src/closed_form/mod.rs",
@@ -303,7 +302,18 @@
         "MODELS-ANALYTIC-09"
       ],
       "reason": "Module declarations and explicit reexports; no production selection logic.",
-      "sha256": "328e4facbabb40efbdbf4d94b810c3bd0555dba31f7f4a3b9f34feb2d2438565"
+      "sha256": "baf883e0792627c9d356418c4f66b5821d73814e140f7822d79ff3add9accfe9"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/prepared.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-04",
+        "MODELS-ANALYTIC-06",
+        "MODELS-ANALYTIC-07"
+      ],
+      "reason": "Object-only request decoding and log premium geometry for prepared exotics.",
+      "sha256": "11b9fe7621ed3b125da48ccb50b377a67bab8efadbd89af52a39bde46d81207d"
     },
     {
       "path": "finstack-quant/models/src/closed_form/quanto.rs",
@@ -311,8 +321,48 @@
       "records": [
         "MODELS-ANALYTIC-07"
       ],
-      "reason": "Domestic-measure covariance drift correction, foreign carry and domestic discounting.",
-      "sha256": "6f3a32525581ede692dad54f66b4b58da88b10c8de6868a050e240b12ad3abd5"
+      "reason": "Signed asset-FX covariance, supplied foreign carry and payment discount.",
+      "sha256": "8587b6010b78722fd8306db0a97e649c8279b1ca4cf70ad192205c17a7650de8"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/tests/delta_hedge.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-01"
+      ],
+      "reason": "Dated hedge ledger regressions for native spot sensitivities.",
+      "sha256": "bb2936468e4d7265c1374d321c60192b12f51c134e4a9667fa015f5c59c9e690"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/tests/implied_vol.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-03"
+      ],
+      "reason": "Independent volatility inversion fixtures and input and solver boundaries.",
+      "sha256": "45a1bc9979930f9c160086a3654ef14dd73558c031404a21aa8e9b6c1292cc7f"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/tests/mod.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-01",
+        "MODELS-ANALYTIC-02",
+        "MODELS-ANALYTIC-03",
+        "MODELS-ANALYTIC-05",
+        "MODELS-ANALYTIC-06"
+      ],
+      "reason": "Cancellation and deterministic edge cases across spot, forward, inverse, barrier and lookback kernels.",
+      "sha256": "d1ec281f66f330d3e33e9f60a6b99556c9532a952237b366ad46a0e2da9dfede"
+    },
+    {
+      "path": "finstack-quant/models/src/closed_form/tests/vanilla.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-01"
+      ],
+      "reason": "Spot premiums, native derivatives and boundary cases.",
+      "sha256": "e8c687ddf1f29343612a3cfa0ace40ca549f859985e613e358b63f224db38ad3"
     },
     {
       "path": "finstack-quant/models/src/closed_form/vanilla.rs",
@@ -320,45 +370,8 @@
       "records": [
         "MODELS-ANALYTIC-01"
       ],
-      "reason": "BS price/Greeks, spot-domain validation, expiry behavior and percentage-point/day units.",
-      "sha256": "32beb731d17624792a9c3baa1169b23a6f65e888aaa19792cead3bfb74436885"
-    },
-    {
-      "path": "finstack-quant/models/src/fourier/characteristic_function/black_scholes.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-ANALYTIC-11"
-      ],
-      "reason": "Gaussian log-return characteristic exponent and cumulants.",
-      "sha256": "d1d12a0634ac47ff9d164033c98e117709867f0f7e938113929012b4bd4051d5"
-    },
-    {
-      "path": "finstack-quant/models/src/fourier/characteristic_function/merton.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-ANALYTIC-11"
-      ],
-      "reason": "Compensated compound-Poisson lognormal jumps, cumulants and parameter validation.",
-      "sha256": "166946345fb41a0d80bedba405041e9e2ebe457e9c73f9a8dace0b316cf0d846"
-    },
-    {
-      "path": "finstack-quant/models/src/fourier/characteristic_function/mod.rs",
-      "classification": "support",
-      "records": [
-        "MODELS-ANALYTIC-10",
-        "MODELS-ANALYTIC-11"
-      ],
-      "reason": "CharacteristicFunction/Cumulants contracts and reexports; numerical cumulant estimator is cfg(test)-only.",
-      "sha256": "aa28b483cb59ceeee81e4a357cd0ca70fc488da973e8f7e223521400fe675cd3"
-    },
-    {
-      "path": "finstack-quant/models/src/fourier/characteristic_function/variance_gamma.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-ANALYTIC-11"
-      ],
-      "reason": "VG gamma-time exponent/cumulants and martingale-argument validation.",
-      "sha256": "0b6da4163f73fac748419c49dfda7dc57472d551f662a8a460eabcc4d0d55dfe"
+      "reason": "Checked spot prices, native Greeks, singular derivative availability and batches.",
+      "sha256": "3534ff2a0e812e134686993cc83b064851e9bf7ccb712b3ec17b5409d3b646b6"
     },
     {
       "path": "finstack-quant/models/src/fourier/cos.rs",
@@ -367,17 +380,46 @@
         "MODELS-ANALYTIC-10",
         "MODELS-ANALYTIC-11"
       ],
-      "reason": "Cumulant truncation, cosine payoff coefficients, model wrappers, cached strips, parity and price floors.",
-      "sha256": "f68a1260d165d608d3434252a7245a2b5a286ab94a77778afb45dc60c094c767"
+      "reason": "Bounded scalar payoffs, separate window and spectral searches and checked centered series.",
+      "sha256": "809c09dcde2caa1cc951908a0a093bea6ba0e1b0fc70a155efcc747630fd2b67"
+    },
+    {
+      "path": "finstack-quant/models/src/fourier/errors.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-ANALYTIC-10",
+        "MODELS-ANALYTIC-11"
+      ],
+      "reason": "Fourier validation and computation error constructors.",
+      "sha256": "4dd156059ba1f394bdadf6de321ce3d3a6e94c3341192a4aec65179c15235476"
+    },
+    {
+      "path": "finstack-quant/models/src/fourier/law.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-11"
+      ],
+      "reason": "Selected laws, exact variance-gamma domains, support, cumulants and moment bounds.",
+      "sha256": "ea613f5e61378f4ae37436d55177da04cc70e2c0a3712c5748d8213e7e7beaca"
     },
     {
       "path": "finstack-quant/models/src/fourier/mod.rs",
       "classification": "support",
       "records": [
-        "MODELS-ANALYTIC-10"
+        "MODELS-ANALYTIC-10",
+        "MODELS-ANALYTIC-11"
       ],
-      "reason": "Reexports and validation/calibration error construction only.",
-      "sha256": "8c2dc04af9061de0528a8b8525ea1302e073813c68aaa9ae75bf50fdbbaccde9"
+      "reason": "Scalar pricing exports and private law and error modules.",
+      "sha256": "ddda2419fc8516dbf50658827b6d5ab48c7cc7b42a65b66dad98a308239ea379"
+    },
+    {
+      "path": "finstack-quant/models/src/gaussian.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-ANALYTIC-02"
+      ],
+      "reason": "Normal CDF and density adapters for scalar Black and Bachelier kernels.",
+      "sha256": "f621412729c97106bf142e1d5ec9641db558fd977ca750dc7b237989501a2ed0"
     },
     {
       "path": "finstack-quant/models/src/rates/clock.rs",
@@ -386,7 +428,7 @@
         "MODELS-ANALYTIC-24"
       ],
       "reason": "Actual-days/365 model clock, fractional calendar-date mapping and rebased positive discount ratios.",
-      "sha256": "1f628cd7b51b00615a074a4ea4f096a7fed7ac6bbfe5d6b6be418b0575eba24b"
+      "sha256": "1c7765948ae840a34e6940e85e95851b038500442c2d81172bc34d6b0be7bd91"
     },
     {
       "path": "finstack-quant/models/src/rates/dtsm/diebold_li.rs",
@@ -394,8 +436,8 @@
       "records": [
         "MODELS-ANALYTIC-27"
       ],
-      "reason": "NS Cholesky extraction, VAR intercept/mean/covariance fit, forecasts and marginal bands.",
-      "sha256": "3231dcc08f29e03b23a16160bea78a91b4cc2343b622f0a7608bf41eac5b0838"
+      "reason": "Fixed-decay factor extraction, fitted-state checks, forecasts and conditional marginal bands.",
+      "sha256": "4c21d5b0b9f3de18a011d1f77c129436ba3add96901e3d8a330f9992eb612dbd"
     },
     {
       "path": "finstack-quant/models/src/rates/dtsm/mod.rs",
@@ -405,7 +447,7 @@
         "MODELS-ANALYTIC-28"
       ],
       "reason": "Module declarations and explicit DTSM reexports only.",
-      "sha256": "dde63542ba4742bd4c09623e8da57f8c6152e39aaed253af3dae852b26c42199"
+      "sha256": "9c985416d2ea19b017121fd68ffcba8eb0e77a6fe6be735e0877fee95d8eb9ca"
     },
     {
       "path": "finstack-quant/models/src/rates/dtsm/pca.rs",
@@ -413,8 +455,18 @@
       "records": [
         "MODELS-ANALYTIC-28"
       ],
-      "reason": "Centered yield-change covariance, sorted/repaired eigensystem, reconstruction and scenarios.",
-      "sha256": "c70cebb4d00a0de7ce66c86294383234abb82f59d64c45e0c35d9e453765ac62"
+      "reason": "Centered change SVD, numerical rank, retained fitted axes, reconstruction and shocks.",
+      "sha256": "fb070a3d34110d57d78ecc52eead125d7e5143654684a8f1cf14f45ee20a36b3"
+    },
+    {
+      "path": "finstack-quant/models/src/rates/dtsm/test_data.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-27",
+        "MODELS-ANALYTIC-28"
+      ],
+      "reason": "Independent yield panel and factor fixtures.",
+      "sha256": "e2a6fe52c90034af46561363db2f720ed38108cec54516429d19e8c762199fe8"
     },
     {
       "path": "finstack-quant/models/src/rates/dtsm/types.rs",
@@ -423,8 +475,17 @@
         "MODELS-ANALYTIC-27",
         "MODELS-ANALYTIC-28"
       ],
-      "reason": "Financial panel/tenor/fitted-state validation and adjacent yield changes, not just storage.",
-      "sha256": "34f44e33dda1429a9993913d86f498f7dd9f60a8e3a653c943db666c76c3b917"
+      "reason": "Tenor geometry, observation cadence, panel validation and adjacent yield changes.",
+      "sha256": "49178e8f0bc120465e6d9fa6afc542ac29bd3191b5c47a179760bdd28f008a38"
+    },
+    {
+      "path": "finstack-quant/models/src/rates/dtsm/var.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-27"
+      ],
+      "reason": "Checked least squares, stationarity, long-run mean and VAR forecast covariance.",
+      "sha256": "1f9f7ea1bcb0e589cd6e548563036f641df1a2823ece07ffbc5ee794a531b72c"
     },
     {
       "path": "finstack-quant/models/src/rates/hull_white.rs",
@@ -433,17 +494,17 @@
         "MODELS-ANALYTIC-23",
         "MODELS-ANALYTIC-24"
       ],
-      "reason": "Scalar/scheduled HW domains, affine bonds/options, multi-curve caplets, convexity and delayed-payment corrections, forward finite differences.",
-      "sha256": "63189774d0c922fcbdf92a006dfa1696eb75b8aa8f25b157e5f05d1edc508b1c"
+      "reason": "Scheduled and constant Hull\u2013White states, affine bonds, option and coupon kernels.",
+      "sha256": "e03dd7a979384bfc40fe526859c89625ce3f8380f5ba9890876aade9b435f2e8"
     },
     {
-      "path": "finstack-quant/models/src/rates/hw1f/bank_account.rs",
+      "path": "finstack-quant/models/src/rates/hull_white_payments.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-ANALYTIC-25"
+        "MODELS-ANALYTIC-23"
       ],
-      "reason": "Trapezoidal short-rate bank-account accumulation and path/grid contract.",
-      "sha256": "a17d5c076316243582ad6e10d4d8fd58074fc7b4cc0023be4d78f214cdf7b852"
+      "reason": "Term versus continuous accumulation and delayed-payment covariance adjustments.",
+      "sha256": "4a7b86e968f4a977e85c4f5691d40047a4ffb2e1c6df634658fdae00ec15fb56"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/config.rs",
@@ -452,8 +513,8 @@
         "MODELS-ANALYTIC-25",
         "MODELS-ANALYTIC-26"
       ],
-      "reason": "Embedded defaults, instrument seed overrides, antithetic multiplicity and train/price split.",
-      "sha256": "a74ba2ac9ffb0d2387ad536d760d64130afb51cb794e25cccd6b4b12446a1c4e"
+      "reason": "Philox stream counts, antithetic pairing and independent training and pricing group selection.",
+      "sha256": "6e8cf79fa02fe8ca695764c8cbc53458e41a39dc223a3ddfa71d6bd4b3c658dc"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/coupon_event.rs",
@@ -462,8 +523,8 @@
         "MODELS-ANALYTIC-24",
         "MODELS-ANALYTIC-25"
       ],
-      "reason": "Coupon financial data contract: accrual, discount, conditional-forward coefficients and path-sample flag.",
-      "sha256": "85287b14971a6245fb31e6736061f18603be70c0e635e7c34bc248daad893631"
+      "reason": "Coupon accrual, payment date, curve discount and fixing data used in path valuation.",
+      "sha256": "9509b1e13c06b343626e8beabd7c765842496041e50a42b92a2b2e3c32bbf492"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/curve.rs",
@@ -471,8 +532,8 @@
       "records": [
         "MODELS-ANALYTIC-24"
       ],
-      "reason": "Curve rebasing, monthly theta preparation and conditional simple-forward/discount coefficients.",
-      "sha256": "9aa1dd82b772b41bc06721f60984a9b91059d59f59898f44390b6de0b86c3c1e"
+      "reason": "Fitted conditional bond prices and period projection with known fixings and gross basis.",
+      "sha256": "5677731193b55cfea92f8f074637f38234cf00c6a4c3dcda2042e18df68b4dc1"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/exercise.rs",
@@ -480,8 +541,18 @@
       "records": [
         "MODELS-ANALYTIC-26"
       ],
-      "reason": "Exercise amount/pre-coupon contract, inactive defaults and polynomial basis selection.",
-      "sha256": "23e9dd966a56d104d3ba338ca3bf3482c46b7c7a680e446f275245bcbd110cfc"
+      "reason": "Contract for dated exercise branch cash and short-rate regression basis.",
+      "sha256": "1e0842255e5d074f538ab7b25b5a0b64918020f9797048593134b79a76f3150d"
+    },
+    {
+      "path": "finstack-quant/models/src/rates/hw1f/fitted.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-24",
+        "MODELS-ANALYTIC-25"
+      ],
+      "reason": "Fitted curve shift and joint Gaussian endpoint and integrated-rate transitions.",
+      "sha256": "5b9dd111f91bbe1422d9023954db19bc1f1068edb5f61694975a294281999a32"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/lsmc.rs",
@@ -489,8 +560,8 @@
       "records": [
         "MODELS-ANALYTIC-26"
       ],
-      "reason": "Issuer backward continuation regression, coupon preservation, OOS selection and pathwise sparse-fit fallback.",
-      "sha256": "61740d2430f996e23ce13a77d064564a7a661d1798a77c3001ceb411fd1f4687"
+      "reason": "Issuer decisions, checked continuation regression and independent frozen-policy pricing.",
+      "sha256": "f0ea0b5975971d7d9ac5a30c69ddfcb430c65bba907e2fe7e740427aa05fc729"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/mc.rs",
@@ -499,8 +570,8 @@
         "MODELS-ANALYTIC-25",
         "MODELS-ANALYTIC-26"
       ],
-      "reason": "Event-aligned grid, Philox antithetic rate paths, trapezoid discounting and pair-estimator aggregation.",
-      "sha256": "b7203690cb561d655fc70e451e08aa376d683f50c247e11789b0a0fbf4907857"
+      "reason": "Event grid, paired Philox paths, log bank discounts and independent-group uncertainty.",
+      "sha256": "6ccedce3a2b0d54ff5094809013ce7d57cca81cc3753d6cb8f549797394936cc"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/mod.rs",
@@ -511,7 +582,7 @@
         "MODELS-ANALYTIC-26"
       ],
       "reason": "Module declarations and public reexports of HW helper interfaces only.",
-      "sha256": "d04022f05108101367b514aca978ff98d0d65ed1a0a94422b05640e2e274004d"
+      "sha256": "f6a29273c97c6f277d5a447351022fa349763db917fa237b8d9377ce70b03488"
     },
     {
       "path": "finstack-quant/models/src/rates/mod.rs",
@@ -525,7 +596,7 @@
         "MODELS-ANALYTIC-28"
       ],
       "reason": "Rate-domain module declarations only.",
-      "sha256": "2bf5f6a47521dbe72dabf931b577365977e5fadfed25117a682c93ca4c140b3b"
+      "sha256": "65418a61c69984cc156edd3601f6274a81bba4f97a505c47693aae94a6cb3706"
     },
     {
       "path": "finstack-quant/models/src/volatility/arbitrage/checks.rs",
@@ -534,17 +605,45 @@
         "MODELS-ANALYTIC-19",
         "MODELS-ANALYTIC-20"
       ],
-      "reason": "Discrete butterfly/calendar/Dupire checks, low-level skips and severity thresholds.",
-      "sha256": "f6ff030b5bbc0866dd982889d7f5428f3e7e8258c77f5e5566f24858dab5ad3b"
+      "reason": "Butterfly, calendar coverage and independent local-variance probes.",
+      "sha256": "6e861732e8576b034e271f93221a100f181b1fcb29fc5386ea7465db29798318"
     },
     {
-      "path": "finstack-quant/models/src/volatility/arbitrage/mod.rs",
+      "path": "finstack-quant/models/src/volatility/arbitrage/engine.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-ANALYTIC-20"
       ],
-      "reason": "Check configuration, forward expansion, quote enforcement, filtering and pass/fail aggregation.",
-      "sha256": "f600c60720641ed1c6216df28f7a71328356fb8f8bfc679f4656f6cc73fb06c7"
+      "reason": "Diagnostic selection, region validation, forward inputs and report aggregation.",
+      "sha256": "671ee303651ab82ad419edf5c060e9d35d45077579bd4705c4c67e4b374f1598"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/arbitrage/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-ANALYTIC-20"
+      ],
+      "reason": "Surface diagnostic module declarations and reexports.",
+      "sha256": "785176a0b5a178edc8162a626c6b97d4d9a8abb4085e9d27c1f1e7bf620dc601"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/arbitrage/surface_acceptance.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-20"
+      ],
+      "reason": "Sampled call-price and quote bounds.",
+      "sha256": "145a3039a27b8817e0d5eba7faea7930d5be164f785fbd0664715590242cab63"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/arbitrage/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-19",
+        "MODELS-ANALYTIC-20"
+      ],
+      "reason": "Diagnostic coverage, report and violation cases.",
+      "sha256": "bc588daec2dfd4c7e177033989fc72450bb4c6ce409f7a9beed6c6343c3d8de6"
     },
     {
       "path": "finstack-quant/models/src/volatility/arbitrage/types.rs",
@@ -552,8 +651,8 @@
       "records": [
         "MODELS-ANALYTIC-20"
       ],
-      "reason": "Ordered severity enum materially drives filtering/pass status; violation units and report contract inspected.",
-      "sha256": "d1ac2261f786f69c3c893105f73164529878d84b287d1dfa05151304f454941c"
+      "reason": "Violation units, check coverage and aggregate verdict semantics.",
+      "sha256": "7cf8d3e5c2a27f0123b62fd3fc82294b235309961b74eeceab06106b290e9286"
     },
     {
       "path": "finstack-quant/models/src/volatility/convert.rs",
@@ -561,8 +660,8 @@
       "records": [
         "MODELS-ANALYTIC-22"
       ],
-      "reason": "ATM price-equivalent convention conversion, seed scaling and Brent/shortcut policies.",
-      "sha256": "3dec2e5380457e7ae1670085453bfb511e9cecd9c12758072d318eac9b21d822"
+      "reason": "Analytic at-the-forward price-equivalent quote conversion and replay.",
+      "sha256": "4cee46091653b56e9bd5b7cf0f43f3762367907eda28ae8c4d8289434ca6d0bd"
     },
     {
       "path": "finstack-quant/models/src/volatility/dupire.rs",
@@ -572,7 +671,7 @@
         "MODELS-ANALYTIC-20"
       ],
       "reason": "Matched-moneyness time differences, unequal-strike derivatives and density formula.",
-      "sha256": "f084dd5ea4fc0b40f5999f8a9e372c9ebfc7770e6984860d7a9d6d0f581f5f40"
+      "sha256": "45fe32df423c0bc043e01b6af2f1c886bec5af0c07ed5995b9d4dc954707306c"
     },
     {
       "path": "finstack-quant/models/src/volatility/fx.rs",
@@ -580,8 +679,8 @@
       "records": [
         "MODELS-ANALYTIC-17"
       ],
-      "reason": "RR/BF wing recovery, DNS/delta strike transform, merged-grid and direct expiry evaluation.",
-      "sha256": "17e93d12d0e8c1fda4a04699724ebe53d6c804804e3a7f99b9c18d3c696ca31f"
+      "reason": "Side-specific delta transforms, labelled FX wings, direct lookup and union-grid materialization.",
+      "sha256": "e6c45a90b156ae636360b63358c2830ff5b1c0c8d39fe6772395c4645834c0c4"
     },
     {
       "path": "finstack-quant/models/src/volatility/heston.rs",
@@ -589,17 +688,8 @@
       "records": [
         "MODELS-ANALYTIC-08"
       ],
-      "reason": "Heston/Feller validation, deterministic variance and stable two-measure CF/status logic.",
-      "sha256": "7443611ff2bd1bb7c5b3280cfa9b8a0f890fc5dc401b121f94583b1818eb0fff"
-    },
-    {
-      "path": "finstack-quant/models/src/volatility/implied.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-ANALYTIC-03"
-      ],
-      "reason": "OTM transformation, bracket/bisection/Halley IV solve, caps and residual verification.",
-      "sha256": "98f1f96f780b399cef7bec4b7474a65860df4f95a01b41ca9a3272599c1857a9"
+      "reason": "Checked immutable dynamics, Feller diagnostic and normalized affine logarithms.",
+      "sha256": "58c6e59385b510f6c8334aeede294c4309f4397d6f554f1471f79628f52e4a39"
     },
     {
       "path": "finstack-quant/models/src/volatility/local_vol.rs",
@@ -607,17 +697,27 @@
       "records": [
         "MODELS-ANALYTIC-19"
       ],
-      "reason": "Dupire extraction acceptance, Gaussian strike smoothing and clamped local-vol interpolation; test-support section identified.",
-      "sha256": "4a18b526440d72731a4a7ade27cac166fe072758457a74ceb87444e50ef9b85b"
+      "reason": "Pointwise Dupire extraction, optional smoothing and local-volatility grid lookup.",
+      "sha256": "2e148875696b9b53b0a832fd32e67dae5c09f68e916b76bb96381df2b90dbd4f"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/local_vol_calibration.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-19"
+      ],
+      "reason": "Separate normalized-call calibration against original Black premiums.",
+      "sha256": "3180db066a4e34f034c8c9d00280e94cd29cf1d36355af7c85cbf21b60aca388"
     },
     {
       "path": "finstack-quant/models/src/volatility/mod.rs",
       "classification": "support",
       "records": [
-        "MODELS-ANALYTIC-03",
         "MODELS-ANALYTIC-08",
         "MODELS-ANALYTIC-12",
         "MODELS-ANALYTIC-13",
+        "MODELS-ANALYTIC-14",
+        "MODELS-ANALYTIC-15",
         "MODELS-ANALYTIC-16",
         "MODELS-ANALYTIC-17",
         "MODELS-ANALYTIC-18",
@@ -626,8 +726,18 @@
         "MODELS-ANALYTIC-21",
         "MODELS-ANALYTIC-22"
       ],
-      "reason": "Module declarations and evaluator reexports only.",
-      "sha256": "ebbea6e47355a41d59cfa8e823028acda004890973abb88ddf4f9ec14988308c"
+      "reason": "Volatility module declarations and public exports.",
+      "sha256": "325184efa20e3c102f8f5565a6e7311a1542087112ab5a8e23dc8b874e48219b"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/premium_grid.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-ANALYTIC-15",
+        "MODELS-ANALYTIC-20"
+      ],
+      "reason": "Exact premium comparisons, discrete call constraints and down-only convex minorant.",
+      "sha256": "c8ef00c4214fa645e508c3bd4f2064d67941667dd0d05d91e0d0c4141b8a6cf9"
     },
     {
       "path": "finstack-quant/models/src/volatility/rough_heston.rs",
@@ -635,8 +745,8 @@
       "records": [
         "MODELS-ANALYTIC-12"
       ],
-      "reason": "Fractional product integration, Riccati root, fractional integral, fixed Lewis quadrature and time convergence.",
-      "sha256": "20a91eccb5b360aed1f96b50158688764c18435757053dc089fe43478609472d"
+      "reason": "Guarded fractional Riccati solve, Lewis quadrature, rational tail bound and joint acceptance.",
+      "sha256": "4b75fdbd42dfaffc5bc89a464c561b7545b4a914bbde6610924d5a2e4a34901f"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/calibrator.rs",
@@ -644,8 +754,8 @@
       "records": [
         "MODELS-ANALYTIC-14"
       ],
-      "reason": "Transformed calibration, native quote acceptance, displacement selection, and a damped ATM pin using the common alpha derivative.",
-      "sha256": "9fa7ae6005d53f4612434a3a8a41a7a40638219314b17cd51e60de3e85b10146"
+      "reason": "Explicit solver controls, observation and parameter domains, candidate selection and fit evidence.",
+      "sha256": "08bc762ca802424d94878f0d934661413e24be3202a69ae605c10fa3282b9adb"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/fit.rs",
@@ -653,8 +763,8 @@
       "records": [
         "MODELS-ANALYTIC-14"
       ],
-      "reason": "Prepared exact-CEV observations and quote-family-specific weights and replay.",
-      "sha256": "7576a2a204daba9899b77bed22a7832aa2303447a177ada59648cc099929b6a4"
+      "reason": "Vega weights, increasing observed-ATM root branch, prepared quotes and native replay.",
+      "sha256": "2bf27a80aa55a2ab01124de91b2f0c8aec1fe16c55df09f37cf59f363d399f8b"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/mod.rs",
@@ -662,7 +772,7 @@
       "records": [
         "MODELS-ANALYTIC-14"
       ],
-      "reason": "Calibration module declarations and numerical parameter bounds.",
+      "reason": "Calibration module declarations.",
       "sha256": "4f9145365c36cf22f99a3400bb5fb68a4947045cadcab77db521995ec25dc293"
     },
     {
@@ -671,8 +781,8 @@
       "records": [
         "MODELS-ANALYTIC-14"
       ],
-      "reason": "Deterministic start selection, parameter transforms and the weighted Jacobian from shared physical partials.",
-      "sha256": "baf7fcbf4233d0fc2d4c10c5b344a47384c2137b165cccedf09ddb00be74b850"
+      "reason": "Ordered transformed starts and analytic Jacobian including the implicit pinned derivative.",
+      "sha256": "f1ae0c54acf5011e848d3fed30b72ea2f9c39eb2af61f25a2f83908b233ea533"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/tests.rs",
@@ -681,7 +791,7 @@
         "MODELS-ANALYTIC-14"
       ],
       "reason": "Production fit replay, physical parameter checks and rejection cases.",
-      "sha256": "f90150afa96bd4232457004fb349c7246ddf23cec1b70d9883d382437c7bae62"
+      "sha256": "8fbba257c8e78c581739f1e19b6f69c9ae2b28a6ea2118362eb534ca8c2745cc"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/expansion.rs",
@@ -690,17 +800,7 @@
         "MODELS-ANALYTIC-13"
       ],
       "reason": "Signed exact CEV distance, explicit quote domains, Hagan midpoint time correction and analytic fit derivatives.",
-      "sha256": "e826923b3dbf3e7a8df3ba461641ac470d1b19406fe50c553f62d287e2ad1eca"
-    },
-    {
-      "path": "finstack-quant/models/src/volatility/tests/sabr_expansion.rs",
-      "classification": "test",
-      "records": [
-        "MODELS-ANALYTIC-13",
-        "MODELS-ANALYTIC-14"
-      ],
-      "reason": "Checked prepared quote and gradient comparison against independent high-precision fixture values.",
-      "sha256": "dd1fce6155e73318fe64979a7b5edfde9caa695843c0427eccdff06b23f186ee"
+      "sha256": "bbdb5e9d53a88aa6d5e8ad0ec3e9b51d60fe2b2846d8607357aca4647766f5f8"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/mod.rs",
@@ -711,7 +811,7 @@
         "MODELS-ANALYTIC-15"
       ],
       "reason": "Module declarations and explicit SABR reexports only.",
-      "sha256": "6937c87fa980a12d5227a2b19b23534e668ad7b4ddb66c719b703f7492d5626c"
+      "sha256": "64f6f1892182c7959e0ccfad50e3aee82d05a85b65ad2dfdfe2eabc6db8c6ff5"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/parameters.rs",
@@ -720,8 +820,8 @@
         "MODELS-ANALYTIC-13",
         "MODELS-ANALYTIC-14"
       ],
-      "reason": "Parameter/serde domain, shift policy and equity/rates convenience defaults.",
-      "sha256": "09c033500492c231bc111504f9ff3812dd3d0caa98572971a57934042a2725f5"
+      "reason": "Immutable checked model coordinates and explicit displacement on construction and decode.",
+      "sha256": "76b547fbe012413295a7270d9952706b0e614cdb19ebc0178380217b9667bf63"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/smile.rs",
@@ -729,8 +829,8 @@
       "records": [
         "MODELS-ANALYTIC-15"
       ],
-      "reason": "ATM-vol delta strike approximation, discrete arbitrage diagnostics, greedy price repair and IV reinversion.",
-      "sha256": "8d4f06d1a38e2be8cce53597ee59211348af502beb9841b96806ce939d4ad5e0"
+      "reason": "Checked ATM proxy delta strikes, sampled premium constraints, inverse repair and repricing.",
+      "sha256": "3f1c1f44bf84e56389709bdf86a40225ae93ce79a3b420fb9bb6d7e168bc6866"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/tests.rs",
@@ -741,7 +841,7 @@
         "MODELS-ANALYTIC-15"
       ],
       "reason": "Test-only SABR formula, known-smile calibration, shifts, stability, delta and arbitrage evidence; no runtime algorithm.",
-      "sha256": "3aa17de65c41c4cd4cdc9aa61da9dd6110b193a79dba650ebea20b9aa94e1292"
+      "sha256": "231f15f610a8ba995285ac6c638f7e554304ab5913275c0bab84f30550368779"
     },
     {
       "path": "finstack-quant/models/src/volatility/source.rs",
@@ -750,8 +850,8 @@
         "MODELS-ANALYTIC-16",
         "MODELS-ANALYTIC-17"
       ],
-      "reason": "Quote-aware source dispatch, strict/clamped interpolation, SABR cube evaluation and materialization, surface-shift measurement.",
-      "sha256": "b0580e3d6c32892cb2d8e332b8e1f26d6ce4d49e3a23d87e9a6534e4f9007565"
+      "reason": "Explicit source boundaries, SABR cube evaluation, FX query dispatch, materialization and comparable moves.",
+      "sha256": "8792aa57bab6ee4c14838df147af9cb1e991ea3b529ca742065ab8acc65a4639"
     },
     {
       "path": "finstack-quant/models/src/volatility/svi.rs",
@@ -760,7 +860,44 @@
         "MODELS-ANALYTIC-18"
       ],
       "reason": "Raw SVI law and bounds, transformed LM, native quote replay and mandatory sampled density acceptance.",
-      "sha256": "6d5db59350c1421705afc4053d030f8772604381e3b7be729821937c7cba599a"
+      "sha256": "8fd171e03568260d50b223a5831ad82d4965a119353db396b3ec59a32cb4da84"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/tests/convert.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-22"
+      ],
+      "reason": "At-the-forward quote conversion and numerical boundary cases.",
+      "sha256": "825cfbc0ea86bac51b955c034eab81f9c6b8cb994097a8fb952d780cd9d52dff"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/tests/local_vol.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-19"
+      ],
+      "reason": "Dupire smoothing, stencils, grid restoration and edge regression cases.",
+      "sha256": "1a63b776b2f3d7db7e76367d487933e483682f60a0ceda6c7a536780a2a1779b"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/tests/rough_heston.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-12"
+      ],
+      "reason": "Finite-H series, prices, limiting cases and tail reference.",
+      "sha256": "41ceddc78609833279315d698f2b792bb0158bc4600fe6156fc79c8e1376e37e"
+    },
+    {
+      "path": "finstack-quant/models/src/volatility/tests/sabr_expansion.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-ANALYTIC-13",
+        "MODELS-ANALYTIC-14"
+      ],
+      "reason": "Checked prepared quote and gradient comparison against independent high-precision fixture values.",
+      "sha256": "2d4c36a389dc02357ee25fb3337440da36d8baf79bf39d226b1cb17aca3036f1"
     },
     {
       "path": "finstack-quant/models/src/volatility/variance_replication.rs",
@@ -768,8 +905,8 @@
       "records": [
         "MODELS-ANALYTIC-21"
       ],
-      "reason": "Discrete OTM replication, exact log anchor, finite flat-vol tails and failure policy.",
-      "sha256": "6ca174effe78da970e722b13b3f4a897f3aecd1ab4611ef2abbab5bdb18d6ed8"
+      "reason": "Forward-split OTM integration with mesh comparison and explicit finite or flat-Black wings.",
+      "sha256": "8daff34094eb7e4e453ee011d6d8db9b0357be4b515945966649715cc6d70785"
     }
   ]
 }

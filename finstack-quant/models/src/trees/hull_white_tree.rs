@@ -28,7 +28,7 @@
 //! dx(t) = -κx(t)dt + σdW(t)
 //! ```
 //!
-//! which has constant transition probabilities at each step.
+//! whose conditional mean and variance determine each transition.
 //!
 //! # References
 //!
@@ -37,14 +37,28 @@
 //! - Hull, J. (2018). *Options, Futures, and Other Derivatives*, 10th ed.
 //!   Chapter 31: Interest Rate Derivatives: Models of the Short Rate `docs/REFERENCES.md#hull-options-futures`
 
-use super::tree_framework::LevelDiscounts;
+use super::short_rate_tree::{DEFAULT_CURVE_FIT_TOLERANCE_BP, TreeCalibrationResult};
+use super::tree_framework::{discounted_expectation, ou_spacing, tree_oas_rate, tree_oas_shift};
 use crate::capture::{TreeNode, TreeRecorder};
+use crate::rates::hull_white::HullWhiteParams;
+use crate::trees::state_price;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
+use finstack_quant_core::math::scaled::ScaledFloat;
+use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::validation;
 use finstack_quant_core::{Error, Result};
+
+/// Absolute rate volatility per square root of a model year.
+#[derive(Debug, Clone)]
+pub enum HullWhiteVolatility {
+    /// A finite nonnegative scalar.
+    Constant(f64),
+    /// A right-continuous curve on the model clock.
+    Scheduled(PiecewiseConstantCurve),
+}
 
 /// Hull-White 1-factor trinomial tree configuration.
 ///
@@ -63,11 +77,8 @@ pub struct HullWhiteTreeConfig {
     /// Typical range: 0.01-0.10 (1-10% per year)
     pub kappa: f64,
 
-    /// Short rate volatility (σ), annualized.
-    ///
-    /// This is normal/absolute volatility in rate units.
-    /// Typical range: 0.005-0.015 (50-150 bp per year)
-    pub sigma: f64,
+    /// Selected volatility law, including its original schedule knots.
+    pub volatility: HullWhiteVolatility,
 
     /// Number of time steps in the tree.
     ///
@@ -75,30 +86,12 @@ pub struct HullWhiteTreeConfig {
     /// Typical values: 50 (fast), 100 (standard), 200+ (high precision)
     pub steps: usize,
 
-    /// Optional right-continuous piecewise-constant volatility schedule σ(t).
-    ///
-    /// When set it replaces the scalar `sigma` for transition widths and
-    /// node bond prices, and its knots are merged into the time grid so no
-    /// transition straddles a sigma change. Default: `None` (scalar `sigma`).
-    pub volatility: Option<PiecewiseConstantCurve>,
-
     /// Per-node discount factor convention.
     ///
-    /// Controls whether calibration and backward induction use continuous
-    /// `exp(-r*dt)` or periodic compounding. Default: `Continuous`.
+    /// Calibration and rollback require Continuous compounding.
     pub compounding: Compounding,
-}
-
-impl Default for HullWhiteTreeConfig {
-    fn default() -> Self {
-        Self {
-            kappa: 0.03,
-            sigma: 0.01,
-            steps: 100,
-            volatility: None,
-            compounding: Compounding::Continuous,
-        }
-    }
+    /// Inclusive positive maximum relative discount error in basis points.
+    pub curve_fit_tolerance_bp: f64,
 }
 
 impl HullWhiteTreeConfig {
@@ -106,59 +99,80 @@ impl HullWhiteTreeConfig {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Finite positive mean reversion speed per model year.
-    /// * `sigma` - Finite positive normal short-rate volatility in decimal
+    /// * `kappa` - Finite nonnegative mean reversion speed per model year.
+    /// * `sigma` - Finite nonnegative normal short-rate volatility in decimal
     ///   rate units per square root of a model year.
-    /// * `steps` - Target interval count, at least two. Mandatory times
+    /// * `steps` - Target interval count, at least one for positive horizons. Mandatory times
     ///   and volatility knots can change the final count.
     pub fn new(kappa: f64, sigma: f64, steps: usize) -> Self {
         Self {
             kappa,
-            sigma,
+            volatility: HullWhiteVolatility::Constant(sigma),
             steps,
-            volatility: None,
             compounding: Compounding::Continuous,
+            curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
         }
     }
 
-    /// Use a right-continuous piecewise-constant volatility schedule instead
-    /// of the scalar `sigma`.
+    /// Select the supplied piecewise law on its original model clock.
     ///
     /// # Arguments
     ///
-    /// * `volatility` - Normal short-rate volatility σ(t) in annualized rate
-    ///   units, keyed by time in years from the valuation date. Knots inside
-    ///   the tree horizon become grid points.
-    pub fn with_volatility(mut self, volatility: PiecewiseConstantCurve) -> Self {
-        self.volatility = Some(volatility);
-        self
+    /// * `kappa` - Finite nonnegative annual mean-reversion speed.
+    /// * `volatility` - Right-continuous absolute decimal rate volatility
+    ///   per square root year. Knots are model years from the origin.
+    /// * `steps` - Target number of intervals, zero only for a terminal-only grid.
+    pub fn scheduled(kappa: f64, volatility: PiecewiseConstantCurve, steps: usize) -> Self {
+        Self {
+            kappa,
+            volatility: HullWhiteVolatility::Scheduled(volatility),
+            steps,
+            compounding: Compounding::Continuous,
+            curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
+        }
+    }
+
+    /// Return the scalar volatility for constant-parameter product payoffs.
+    /// Scheduled models require a schedule-aware payoff.
+    pub fn get_sigma(&self) -> Result<f64> {
+        match self.volatility {
+            HullWhiteVolatility::Constant(sigma) => Ok(sigma),
+            HullWhiteVolatility::Scheduled(_) => Err(Error::Validation(
+                "constant-volatility payoff cannot use a scheduled Hull-White model".into(),
+            )),
+        }
+    }
+
+    fn knots(&self) -> &[f64] {
+        match &self.volatility {
+            HullWhiteVolatility::Constant(_) => &[],
+            HullWhiteVolatility::Scheduled(schedule) => schedule.get_times(),
+        }
+    }
+
+    fn model(&self) -> Result<HullWhiteParams> {
+        self.validate_basis()?;
+        match &self.volatility {
+            HullWhiteVolatility::Constant(sigma) => HullWhiteParams::constant(self.kappa, *sigma),
+            HullWhiteVolatility::Scheduled(schedule) => {
+                HullWhiteParams::new(self.kappa, schedule.clone())
+            }
+        }
     }
 
     /// Validate configuration parameters.
     pub fn validate(&self) -> Result<()> {
-        validation::require_with(self.kappa.is_finite() && self.kappa > 0.0, || {
-            "kappa must be finite and positive".into()
+        self.model().map(|_| ())
+    }
+
+    fn validate_basis(&self) -> Result<()> {
+        validation::require_with(self.compounding == Compounding::Continuous, || {
+            "Hull-White requires continuous base compounding".into()
         })?;
-        validation::require_with(self.sigma.is_finite() && self.sigma > 0.0, || {
-            "sigma must be finite and positive".into()
-        })?;
-        if let Some(schedule) = &self.volatility {
-            validation::require_with(
-                schedule
-                    .get_times()
-                    .iter()
-                    .all(|t| t.is_finite() && *t >= 0.0)
-                    && schedule
-                        .get_values()
-                        .iter()
-                        .all(|v| v.is_finite() && *v > 0.0),
-                || {
-                    "volatility schedule times must be finite >= 0 and values must be finite > 0"
-                        .into()
-                },
-            )?;
-        }
-        validation::require_with(self.steps >= 2, || "steps must be at least 2".into())?;
+        validation::require_with(
+            self.curve_fit_tolerance_bp.is_finite() && self.curve_fit_tolerance_bp > 0.0,
+            || "invalid Hull-White curve fit tolerance".into(),
+        )?;
         Ok(())
     }
 }
@@ -176,7 +190,7 @@ impl HullWhiteTreeConfig {
 /// `[j_min(i), j_min(i) + width(i) - 1]`. Nodes are addressed by their array
 /// index `idx` in `0..width(i)`, with signed index `j = j_min(i) + idx`.
 ///
-/// The x-value at node (i, idx) is: `x = j * dx(i)` where `dx(i) = σ√(3·dt_{i-1})`
+/// The x-value at node (i, idx) is: `x = j * dx(i)` where `dx(i) = √(3 Var[Δx | x])`
 /// is the level spacing implied by the preceding step's size.
 ///
 /// The short rate at node (i, idx) is: `r = x + alpha[i]`
@@ -184,20 +198,24 @@ impl HullWhiteTreeConfig {
 /// # Branching
 ///
 /// Each node stores its central child (array index at the next level) plus
-/// trinomial probabilities matched to the conditional mean `x·(1 − κ·dt_i)`
-/// and variance `σ²·dt_i` of the mean-reverting x-process. The central child
+/// trinomial probabilities matched to the conditional mean `x·exp(−κ·dt_i)`
+/// and exact OU variance of the mean-reverting x-process. The central child
 /// is chosen as the next-level node closest to the conditional mean, so the
 /// lattice self-limits its width once mean reversion pulls strongly enough —
 /// no explicit boundary-branching switch is needed.
 #[derive(Debug, Clone)]
 pub struct HullWhiteTree {
+    fit: Option<TreeCalibrationResult>,
+    target_dfs: Vec<f64>,
+    source: std::sync::Arc<[u8]>,
+    mandatory_times: Vec<f64>,
+    origin: finstack_quant_core::dates::Date,
+    curve_id: finstack_quant_core::types::CurveId,
     /// Configuration parameters
     config: HullWhiteTreeConfig,
     /// Time grid (year fractions from t=0), `n+1` entries
-    time_grid: Vec<f64>,
-    /// Per-step time sizes: `dts[i] = time_grid[i+1] - time_grid[i]`, `n` entries
-    dts: Vec<f64>,
-    /// Per-level x-spacing: `dxs[i] = σ√(3·dts[i-1])` (`dxs[0] = dxs[1]`), `n+1` entries
+    grid: TimeGrid,
+    /// Level spacing from the preceding OU innovation or deterministic contraction.
     dxs: Vec<f64>,
     /// Number of nodes at each level, `n+1` entries
     widths: Vec<usize>,
@@ -213,7 +231,7 @@ pub struct HullWhiteTree {
     affine_moments: Vec<(f64, f64)>,
     /// Start offset of each level inside `state_prices`, `n+2` entries
     state_offsets: Vec<usize>,
-    /// Flat packed Arrow-Debreu state prices Q(t,j) for verification
+    /// Flat packed replayed Arrow-Debreu prices. Calibration keeps scaled rows.
     state_prices: Vec<f64>,
 }
 
@@ -225,6 +243,17 @@ const MAX_TRANSITIONS: usize = (MAX_NODES - 1) / 3;
 /// (p_up, p_mid, p_down)).
 type NodeBranch = (usize, (f64, f64, f64));
 
+fn advance(prices: &[ScaledFloat], next: &mut [ScaledFloat], branches: &[NodeBranch], dfs: &[f64]) {
+    for ((&q, &(center, (up, mid, down))), &df) in prices.iter().zip(branches).zip(dfs) {
+        let discounted = q.mul_scaled(ScaledFloat::new(df));
+        state_price::add(&mut next[center], discounted, mid);
+        if up != 0.0 {
+            state_price::add(&mut next[center + 1], discounted, up);
+            state_price::add(&mut next[center - 1], discounted, down);
+        }
+    }
+}
+
 impl HullWhiteTree {
     /// Build and calibrate a Hull-White tree whose time grid passes exactly
     /// through caller-supplied mandatory times.
@@ -234,7 +263,7 @@ impl HullWhiteTree {
     /// segment subdivided so the total step count stays close to
     /// `config.steps` while every mandatory time lands exactly on a grid
     /// point. Steps therefore have per-step sizes `dt_i`, and each level
-    /// uses spacing `dx_i = σ√(3·dt_{i-1})`. With an empty `mandatory_times`
+    /// uses spacing `dx_i = √(3 Var[Δx | x])`. With an empty `mandatory_times`
     /// the grid is uniform.
     ///
     /// When `config.volatility` holds a schedule, its knots are merged into
@@ -243,11 +272,12 @@ impl HullWhiteTree {
     /// # Arguments
     ///
     /// * `config` - Tree configuration (κ, σ or a σ(t) schedule, target steps)
-    /// * `discount_curve` - Initial yield curve for calibration
+    /// * `discount_curve` - Origin-relative discounts on the model clock.
+    ///   The source must expose an immutable snapshot including its tail policy.
     /// * `time_to_maturity` - Total tree horizon in years (must be finite and
-    ///   strictly positive)
+    ///   nonnegative, zero only with zero steps)
     /// * `mandatory_times` - Times (year fractions) that must coincide with
-    ///   grid points; entries outside `(0, time_to_maturity)` are ignored.
+    ///   grid points. Entries outside `[0, time_to_maturity]` are rejected.
     ///   Pass `&[]` for a uniform grid.
     ///
     /// # Returns
@@ -257,10 +287,10 @@ impl HullWhiteTree {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if the configuration is
-    /// invalid, `time_to_maturity` is not a finite, strictly positive number
+    /// invalid, `time_to_maturity` is not a finite, nonnegative number
     /// of years, a mandatory time is not finite, or calibration produces
     /// invalid transition probabilities, non-finite state prices, or relative
-    /// discount-factor errors above 0.1 bp. Discount targets must be finite
+    /// discount-factor errors above the supplied tolerance. Discount targets must be finite
     /// and strictly positive on the entire grid. A tree exceeding 10 million
     /// nodes (including the root and terminal level) or 512 million bytes of
     /// live storage is rejected before allocating the node arrays.
@@ -270,56 +300,83 @@ impl HullWhiteTree {
         time_to_maturity: f64,
         mandatory_times: &[f64],
     ) -> Result<Self> {
-        config.validate()?;
+        let grid = TimeGrid::from_times(Self::build_time_grid(
+            &config,
+            time_to_maturity,
+            mandatory_times,
+        )?)?;
+        Self::calibrate_grid(config, discount_curve, grid, mandatory_times)
+    }
 
-        // Validate the tree horizon up front. Without this check a
-        // non-positive `time_to_maturity` yields `dt <= 0`, and the failure
-        // only surfaces deep inside the probability computation as the
-        // misleading "probabilities require finite, positive inputs". The
-        // `is_finite` check runs first so the subsequent `> 0.0` cannot see
-        // a `NaN`.
-        let horizon_ok = time_to_maturity.is_finite() && time_to_maturity > 0.0;
-        if !horizon_ok {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Hull-White tree requires a finite, strictly positive \
-                 time_to_maturity in years, got {time_to_maturity}"
-            )));
+    /// Calibrate on a frozen grid without adding, replacing or moving knots.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Selected model and fit tolerance. A zero step request requires a terminal-only grid.
+    /// * `discount_curve` - Origin-relative discounts on the grid's model clock.
+    ///   The source must expose an immutable snapshot including its tail policy.
+    /// * `grid` - Checked grid in model years, including the zero origin.
+    /// * `mandatory_times` - Exact event times in model years. All must exist in the grid,
+    ///   as must every in-horizon volatility knot.
+    pub fn calibrate_grid(
+        config: HullWhiteTreeConfig,
+        discount_curve: &dyn Discounting,
+        grid: TimeGrid,
+        mandatory_times: &[f64],
+    ) -> Result<Self> {
+        let model = config.model()?;
+        let n = grid.get_num_steps();
+        if (n == 0) != (config.steps == 0)
+            || n > MAX_TRANSITIONS
+            || config.steps > MAX_TRANSITIONS
+            || mandatory_times.len().saturating_add(config.knots().len()) > MAX_NODES
+        {
+            return Err(Error::Validation(
+                "invalid Hull-White interval count".into(),
+            ));
         }
-
-        let time_grid = Self::build_time_grid(&config, time_to_maturity, mandatory_times)?;
-        let n = time_grid.len() - 1;
-        let dts: Vec<f64> = time_grid.windows(2).map(|w| w[1] - w[0]).collect();
-        let mut step_sigmas = Vec::with_capacity(n);
-        let mut dxs = Vec::with_capacity(n + 1);
-        dxs.push(0.0);
+        for &time in mandatory_times
+            .iter()
+            .chain(config.knots().iter().filter(|&&t| t <= grid.get_t_max()))
+        {
+            grid.get_index(time)?;
+        }
+        let time_grid = grid.get_times();
+        let dts = grid.get_dts();
+        let mut dxs = vec![0.0];
+        let mut noisy = Vec::with_capacity(n);
         for (step, &dt) in dts.iter().enumerate() {
-            let sigma = match &config.volatility {
-                Some(schedule) => schedule.get_value(time_grid[step])?,
-                None => config.sigma,
+            let sigma = model.get_sigma(time_grid[step])?;
+            noisy.push(sigma > 0.0);
+            let dx = if sigma > 0.0 {
+                ou_spacing(sigma, config.kappa, dt)?
+            } else {
+                dxs[step] * (-config.kappa * dt).exp()
             };
-            let spacing = sigma * (3.0 * dt).sqrt();
-            if !spacing.is_finite() || spacing <= 0.0 {
-                return Err(Error::Validation(format!(
-                    "invalid Hull-White node spacing at step {step}"
-                )));
+            if dxs[step] > 0.0 && dx == 0.0 {
+                return Err(Error::Validation("lost Hull-White state separation".into()));
             }
-            step_sigmas.push(sigma);
-            dxs.push(spacing);
+            dxs.push(dx);
         }
-        dxs[0] = dxs[1];
-        let (widths, node_count) = Self::checked_widths(&config, &dts, &dxs)?;
         let mut target_dfs = Vec::with_capacity(n + 1);
-        for &time in &time_grid {
+        for &time in time_grid {
             let target = discount_curve.df(time)?;
-            if !target.is_finite() || target <= 0.0 {
+            if !target.is_finite()
+                || target <= 0.0
+                || (time == 0.0 && target.to_bits() != 1.0_f64.to_bits())
+            {
                 return Err(Error::Validation(format!(
                     "Hull-White calibration discount factor must be finite and positive at time {time}, got {target}"
                 )));
             }
             target_dfs.push(target);
         }
+        let source = discount_curve.source_snapshot()?;
+        let provenance_bytes = source.len().saturating_add(size_of_val(mandatory_times));
+        let (widths, node_count) =
+            Self::checked_widths(&config, dts, &dxs, &noisy, provenance_bytes)?;
         let branch_count = node_count - widths[n];
-        let mut alpha = vec![0.0; n + 1];
+        let mut alpha = vec![0.0; n];
         let mut branch_offsets = Vec::with_capacity(n + 1);
         let mut branches = Vec::with_capacity(branch_count);
         let mut node_dfs = Vec::with_capacity(branch_count);
@@ -328,20 +385,20 @@ impl HullWhiteTree {
 
         state_offsets.push(0);
         state_prices.push(1.0);
+        let widest = widths.iter().copied().max().unwrap_or(1);
+        let mut prices = Vec::with_capacity(widest);
+        prices.push(ScaledFloat::new(1.0));
+        let mut next = Vec::with_capacity(widest);
         state_offsets.push(1);
-
-        let comp = config.compounding;
 
         for step in 0..n {
             let dt_i = dts[step];
             let dx_curr = dxs[step];
-            let dx_next = dxs[step + 1];
-            let variance = step_sigmas[step] * step_sigmas[step] * dt_i;
-            let kappa_factor = 1.0 - config.kappa * dt_i;
-            let inv_dx_next = 1.0 / dx_next;
-            let inv_dx_next_sq = inv_dx_next * inv_dx_next;
-            let center_scale = (dx_curr * kappa_factor) * inv_dx_next;
-
+            let center_scale = if noisy[step] {
+                dx_curr * (-config.kappa * dt_i).exp() / dxs[step + 1]
+            } else {
+                1.0
+            };
             let width = widths[step];
             let j_min = -((width / 2) as i32);
             let next_width = widths[step + 1];
@@ -351,112 +408,93 @@ impl HullWhiteTree {
             branch_offsets.push(branch_start);
             for idx in 0..width {
                 let j = j_min + idx as i32;
-                // The preflight bounds all rounded centers by the two endpoints.
-                let k = (f64::from(j) * center_scale).round() as i32;
-                let m_target = (j as f64 * dx_curr) * kappa_factor;
-                let eta = m_target - k as f64 * dx_next;
-                let a = (variance + eta * eta) * inv_dx_next_sq;
-                let b = eta * inv_dx_next;
-                let probs =
-                    Self::normalize_probabilities(0.5 * (a + b), 1.0 - a, 0.5 * (a - b), j)?;
-                branches.push(((k - next_j_min) as usize, probs));
+                if !noisy[step] {
+                    branches.push((idx, (0.0, 1.0, 0.0)));
+                    continue;
+                }
+                let mean = f64::from(j) * center_scale;
+                let k = mean.round();
+                let b = mean - k;
+                let m = 1.0 / 3.0 + b * b;
+                let probs = Self::checked_probabilities((m + b) * 0.5, 1.0 - m, (m - b) * 0.5, j)?;
+                let center = (k as i32 - next_j_min) as usize;
+                if center == 0 || center + 1 >= next_width {
+                    return Err(Error::Validation("invalid Hull-White branch center".into()));
+                }
+                branches.push((center, probs));
             }
-
-            let q_start = state_offsets[step];
-            let q_end = state_offsets[step + 1];
             let target_df = target_dfs[step + 1];
 
-            // Calibrate α and precompute `node_dfs` for this step.
             let df_start = node_dfs.len();
-            if matches!(comp, Compounding::Continuous) {
-                let curr_q = &state_prices[q_start..q_end];
-                let mut dfs = LevelDiscounts::new(dx_curr, dt_i);
-                let mut weighted_sum = 0.0;
-                for (idx, &q) in curr_q.iter().enumerate() {
-                    if !q.is_finite() || q < 0.0 {
-                        return Err(Error::Validation(
-                            "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
-                        ));
-                    }
-                    let df = dfs.at((j_min + idx as i32) as f64 * dx_curr);
-                    node_dfs.push(df);
-                    weighted_sum += q * df;
-                }
-                if !weighted_sum.is_finite() || weighted_sum <= 0.0 {
-                    return Err(Error::Validation(
-                        "Invalid state prices in tree calibration".into(),
-                    ));
-                }
-                let alpha_step = (weighted_sum.ln() - target_df.ln()) / dt_i;
-                if !alpha_step.is_finite() {
-                    return Err(Error::Validation(
-                        "Hull-White calibration produced a non-finite drift adjustment".into(),
-                    ));
-                }
-                alpha[step] = alpha_step;
-                let exp_neg_alpha = (-alpha_step * dt_i).exp();
-                for d in &mut node_dfs[df_start..] {
-                    *d *= exp_neg_alpha;
-                    if !d.is_finite() || *d <= 0.0 {
-                        return Err(Error::Validation("invalid Hull-White node discount".into()));
-                    }
-                }
-            } else {
-                let alpha_step = Self::calibrate_alpha(
-                    &state_prices[q_start..q_end],
-                    j_min,
-                    dx_curr,
-                    dt_i,
-                    target_df,
-                    comp,
-                )?;
-                alpha[step] = alpha_step;
-                for idx in 0..width {
-                    let r_j = (j_min + idx as i32) as f64 * dx_curr + alpha_step;
-                    node_dfs.push(comp.df_from_rate(r_j, dt_i)?);
-                }
+            let x = |idx: usize| f64::from(j_min + idx as i32) * dx_curr;
+            let center =
+                state_price::log_ratio(&prices, (0..width).map(|i| -x(i) * dt_i), target_df)?
+                    / dt_i;
+            if !center.is_finite() {
+                return Err(Error::Validation("invalid Hull-White fitted shift".into()));
             }
-
-            // Roll Arrow-Debreu state prices forward directly into flat `state_prices`.
-            let next_q_start = state_prices.len();
-            state_prices.resize(next_q_start + next_width, 0.0);
-            let (prev_all, next_q) = state_prices.split_at_mut(next_q_start);
-            let curr_q = &prev_all[q_start..q_end];
-            let step_branches = &branches[branch_start..branch_start + width];
-            let step_dfs = &node_dfs[df_start..df_start + width];
+            alpha[step] = center;
             for idx in 0..width {
-                let (center, (p_up, p_mid, p_down)) = step_branches[idx];
-                let contribution = curr_q[idx] * step_dfs[idx];
-                next_q[center + 1] += contribution * p_up;
-                next_q[center] += contribution * p_mid;
-                next_q[center - 1] += contribution * p_down;
-            }
-            let model_df: f64 = next_q.iter().sum();
-            let relative_error = (model_df - target_df).abs() / target_df;
-            if next_q.iter().any(|q| !q.is_finite() || *q < 0.0)
-                || !relative_error.is_finite()
-                || relative_error > 1e-5
-            {
-                return Err(Error::Validation(format!(
-                    "Hull-White calibration failed to reprice the discount curve at step {step}: model={model_df}, target={target_df}, relative error={relative_error} (maximum 0.1 bp)"
-                )));
+                node_dfs.push(Compounding::Continuous.df_from_rate(center + x(idx), dt_i)?);
             }
 
-            state_offsets.push(state_prices.len());
+            next.clear();
+            next.resize(next_width, ScaledFloat::new(0.));
+            advance(
+                &prices,
+                &mut next,
+                &branches[branch_start..],
+                &node_dfs[df_start..],
+            );
+            std::mem::swap(&mut prices, &mut next);
+            state_offsets.push(state_offsets[step + 1] + next_width);
         }
         branch_offsets.push(branches.len());
 
-        alpha[n] = alpha[n - 1];
+        // Start again at the root. No provisional fitted mass enters the replay.
+        prices.clear();
+        prices.push(ScaledFloat::new(1.));
+        let mut fit = TreeCalibrationResult::default();
+        for step in 0..n {
+            let row = branch_offsets[step]..branch_offsets[step + 1];
+            next.clear();
+            next.resize(widths[step + 1], ScaledFloat::new(0.));
+            advance(&prices, &mut next, &branches[row.clone()], &node_dfs[row]);
+            let model_df = state_price::mass(&next)?;
+            for &p in &next {
+                state_prices.push(p.to_f64()?);
+            }
+            std::mem::swap(&mut prices, &mut next);
+            let target_df = target_dfs[step + 1];
+            let error = ((model_df - target_df) / target_df).abs() * 10_000.0;
+            if !error.is_finite() || error > config.curve_fit_tolerance_bp {
+                return Err(Error::Validation(format!(
+                    "Hull-White stored-state replay failed at step {step}: {error} bp"
+                )));
+            }
+            if step == 0 || error > fit.max_error_bp {
+                fit.max_error_bp = error;
+                fit.max_error_step = step + 1;
+            }
+        }
 
         let mut affine_moments = Vec::with_capacity(n + 1);
-        for &time in &time_grid {
-            affine_moments.push(Self::affine_moments(&config, time)?);
+        for &time in time_grid {
+            affine_moments.push((
+                model.state_variance(time)?,
+                model.integral_covariance(0.0, time)?.checked_value()?,
+            ));
         }
 
         Ok(Self {
+            origin: discount_curve.base_date(),
+            curve_id: discount_curve.id().clone(),
+            source,
+            mandatory_times: mandatory_times.to_vec(),
+            target_dfs,
+            fit: (n > 0).then_some(fit),
             config,
-            time_grid,
-            dts,
+            grid,
             dxs,
             widths,
             alpha,
@@ -467,54 +505,6 @@ impl HullWhiteTree {
             state_offsets,
             state_prices,
         })
-    }
-
-    // Fallible schedule integration belongs to setup. Every node at a level
-    // then uses the same checked affine bond coefficients.
-    fn affine_moments(config: &HullWhiteTreeConfig, t: f64) -> Result<(f64, f64)> {
-        let kappa = config.kappa;
-        let (state_variance, shift) = if let Some(schedule) = &config.volatility {
-            let state_variance = schedule.integrate(kappa, t, 0.0, t)?;
-            let shift = if (kappa * t).abs() < 1e-10 {
-                schedule
-                    .get_times()
-                    .iter()
-                    .zip(schedule.get_values())
-                    .enumerate()
-                    .take_while(|(_, (left, _))| **left < t)
-                    .map(|(i, (&left, &sigma))| {
-                        let right = schedule.get_times().get(i + 1).copied().unwrap_or(t).min(t);
-                        sigma * sigma * (right - left) * (t - 0.5 * (left + right))
-                    })
-                    .sum()
-            } else {
-                (schedule.integrate(0.5 * kappa, t, 0.0, t)? - state_variance) / kappa
-            };
-            (state_variance, shift)
-        } else {
-            let sigma_sq = config.sigma * config.sigma;
-            let kt = kappa * t;
-            let (bt, b2t) = if kt.abs() < 1e-6 {
-                (
-                    crate::rates::hull_white::hw_b(kappa, 0.0, t),
-                    crate::rates::hull_white::hw_b(2.0 * kappa, 0.0, t),
-                )
-            } else {
-                let e1 = (-kt).exp_m1();
-                // `exp(-2kt) - 1 = (exp(-kt) - 1) * (exp(-kt) + 1) = e1 * (e1 + 2)`
-                // computes both B(κ,t) and B(2κ,t) from a single `exp_m1`.
-                let e2 = e1 * (e1 + 2.0);
-                (-e1 / kappa, -e2 / (2.0 * kappa))
-            };
-            (sigma_sq * b2t, 0.5 * sigma_sq * bt * bt)
-        };
-        if state_variance.is_finite() && shift.is_finite() {
-            Ok((state_variance, shift))
-        } else {
-            Err(Error::Internal(
-                "unrepresentable Hull-White tree moments".into(),
-            ))
-        }
     }
 
     /// Build a time grid from `0` to `time_to_maturity` that passes exactly
@@ -528,10 +518,24 @@ impl HullWhiteTree {
         time_to_maturity: f64,
         mandatory_times: &[f64],
     ) -> Result<Vec<f64>> {
-        let knots = config
-            .volatility
-            .as_ref()
-            .map_or(&[][..], |v| v.get_times());
+        if !time_to_maturity.is_finite()
+            || time_to_maturity < 0.0
+            || (time_to_maturity == 0.0) != (config.steps == 0)
+        {
+            return Err(Error::Validation("Hull-White time_to_maturity and step count must be finite, nonnegative and zero together".into()));
+        }
+        if mandatory_times
+            .iter()
+            .any(|&t| !(0.0..=time_to_maturity).contains(&t))
+        {
+            return Err(Error::Validation(
+                "Hull-White mandatory time is outside the horizon".into(),
+            ));
+        }
+        if time_to_maturity == 0.0 {
+            return Ok(vec![0.0]);
+        }
+        let knots = config.knots();
         let too_large = || Error::Validation("Hull-White grid exceeds the tree node budget".into());
         if config.steps > MAX_TRANSITIONS
             || mandatory_times.len().saturating_add(knots.len()) > MAX_NODES
@@ -587,20 +591,26 @@ impl HullWhiteTree {
         Ok(grid)
     }
 
-    // A symmetric level maps monotonically to symmetric central children, even
-    // if the mean-reversion factor is negative. An endpoint therefore determines
+    // A symmetric level maps monotonically to symmetric central children.
+    // An endpoint therefore determines
     // the entire next width, including the two outer branches.
     fn checked_widths(
         config: &HullWhiteTreeConfig,
         dts: &[f64],
         dxs: &[f64],
+        noisy: &[bool],
+        provenance_bytes: usize,
     ) -> Result<(Vec<usize>, usize)> {
         let mut widths = Vec::with_capacity(dts.len() + 1);
         widths.push(1_usize);
         let mut nodes = 1;
         let mut widest = 1;
         for (step, &dt) in dts.iter().enumerate() {
-            let scale = (dxs[step] * (1.0 - config.kappa * dt)) * (1.0 / dxs[step + 1]);
+            let scale = if noisy[step] {
+                dxs[step] * (-config.kappa * dt).exp() / dxs[step + 1]
+            } else {
+                1.0
+            };
             let edge = ((widths[step] / 2) as f64 * scale).round().abs();
             // Check in floating point before any integer cast. This budget
             // bounds the center, both neighbors and their signed difference.
@@ -609,7 +619,11 @@ impl HullWhiteTree {
                     "Hull-White child center exceeds the tree node budget at step {step}"
                 )));
             }
-            let width = 2 * edge as usize + 3;
+            let width = if noisy[step] {
+                2 * edge as usize + 3
+            } else {
+                widths[step]
+            };
             nodes += width;
             if nodes > MAX_NODES {
                 return Err(Error::Validation(format!(
@@ -621,17 +635,16 @@ impl HullWhiteTree {
         }
 
         // Grid, dt, spacings, alpha, two affine moments, widths and two offset
-        // arrays. Calibration needs targets and sigmas, rollback two wide rows.
+        // arrays. Calibration needs targets and sigmas, rollback two wide rows and applied shifts.
         let levels = widths.len();
-        let schedule_len = config
-            .volatility
-            .as_ref()
-            .map_or(0, |v| v.get_times().len());
+        let schedule_len = config.knots().len();
         let branches = nodes - widths[dts.len()];
-        let bytes = (6 * levels + nodes + 2 * schedule_len + 2 * levels.max(widest))
+        let bytes = (7 * levels + nodes + 2 * schedule_len + 3 * levels.max(widest))
             * size_of::<f64>()
+            + 2 * widest * size_of::<ScaledFloat>()
             + (3 * levels + 1) * size_of::<usize>()
             + branches * (size_of::<NodeBranch>() + size_of::<f64>());
+        let bytes = bytes.saturating_add(provenance_bytes);
         if bytes > MAX_WORKSPACE_BYTES {
             return Err(Error::Validation(format!(
                 "Hull-White tree needs {bytes} bytes, exceeding the {MAX_WORKSPACE_BYTES} byte budget"
@@ -640,13 +653,7 @@ impl HullWhiteTree {
         Ok((widths, nodes))
     }
 
-    /// Reject negative or non-finite branch probabilities, normalize them to
-    /// sum to one, and enforce the sum-to-one invariant in all builds so a
-    /// mispriced lattice can never escape silently.
-    ///
-    /// `pub(crate)`: the Black-Karasinski trinomial lattice normalizes its
-    /// branch probabilities with the same check.
-    pub(crate) fn normalize_probabilities(
+    fn checked_probabilities(
         p_up: f64,
         p_mid: f64,
         p_down: f64,
@@ -665,221 +672,181 @@ impl HullWhiteTree {
         }
 
         let sum = p_up + p_mid + p_down;
-        if !(sum > 0.0 && sum.is_finite()) {
+        if (sum - 1.0).abs() > 8.0 * f64::EPSILON || p_up > 1.0 || p_mid > 1.0 || p_down > 1.0 {
             return Err(Error::Validation(
-                "Hull-White probabilities did not sum to a finite value".to_string(),
+                "invalid Hull-White transition mass".into(),
             ));
         }
-        let (p_up, p_mid, p_down) = if (sum - 1.0).abs() == 0.0 {
-            (p_up, p_mid, p_down)
-        } else {
-            let inv_sum = 1.0 / sum;
-            (p_up * inv_sum, p_mid * inv_sum, p_down * inv_sum)
-        };
-
-        let normalized_sum = p_up + p_mid + p_down;
-        if (normalized_sum - 1.0).abs() > 1.0e-9 {
-            return Err(Error::Validation(format!(
-                "Hull-White probabilities failed the sum-to-one invariant at \
-                 j={j}: p_up={p_up}, p_mid={p_mid}, p_down={p_down} (sum={normalized_sum})"
-            )));
-        }
-
         Ok((p_up, p_mid, p_down))
     }
 
-    /// Solve the non-continuous interval discount equation for the shift α.
-    fn calibrate_alpha(
-        curr_state_prices: &[f64],
-        j_min: i32,
-        dx: f64,
-        dt: f64,
-        target_df: f64,
-        compounding: Compounding,
-    ) -> Result<f64> {
-        if !target_df.is_finite()
-            || target_df <= 0.0
-            || curr_state_prices.iter().any(|q| !q.is_finite() || *q < 0.0)
-        {
-            return Err(Error::Validation(
-                "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
-            ));
-        }
-        use finstack_quant_core::math::solver::BrentSolver;
-
-        // The flat rate that reprices this interval uses the conditional
-        // discount factor, not the cumulative discount back to time zero.
-        let mass = curr_state_prices.iter().sum::<f64>();
-        let flat = compounding.rate_from_df(target_df / mass, dt)?;
-        if curr_state_prices.len() == 1 {
-            return Ok(flat);
-        }
-
-        // Every node discount decreases with alpha. Shifting both extreme
-        // states to the flat rate brackets the root. Keep even the lowest
-        // node strictly inside the compounding domain during the search.
-        let half_span = -f64::from(j_min) * dx;
-        let rate_floor = match compounding {
-            Compounding::Periodic(frequency) => -f64::from(frequency.get()),
-            Compounding::Simple => -1.0 / dt,
-            Compounding::Continuous => f64::NEG_INFINITY,
-        };
-        let lower = (flat - half_span).max((rate_floor.next_up() + half_span).next_up());
-        let upper = flat + half_span;
-        let objective = |alpha: f64| -> Result<f64> {
-            let mut model_df = 0.0;
-            for (idx, &q) in curr_state_prices.iter().enumerate() {
-                let x_j = f64::from(j_min + idx as i32) * dx;
-                model_df += q * compounding.df_from_rate(x_j + alpha, dt)?;
-            }
-            Ok(model_df - target_df)
-        };
-        let alpha = BrentSolver::new(1e-12, 100)?
-            .solve_in_bracket(objective, lower, upper)
-            .map_err(|e| Error::Validation(format!("HW alpha calibration failed: {e}")))?;
-        if !alpha.is_finite() {
-            return Err(Error::Validation(
-                "Hull-White calibration produced a non-finite drift adjustment".into(),
-            ));
-        }
-        Ok(alpha)
+    /// Worst relative discount error and first attaining maturity. A terminal-only tree has no fit.
+    pub fn calibration_result(&self) -> Option<&TreeCalibrationResult> {
+        self.fit.as_ref()
     }
 
-    /// Get configuration.
+    /// Parameters and fit tolerance used to prepare this tree.
     pub fn config(&self) -> &HullWhiteTreeConfig {
         &self.config
     }
 
     /// Get number of time steps.
     pub fn num_steps(&self) -> usize {
-        self.time_grid.len() - 1
+        self.grid.get_num_steps()
     }
 
-    /// Return the model time in years, or zero outside the tree.
+    /// Return the model time in years.
     ///
     /// # Arguments
     ///
-    /// * `step` - Grid level from zero through the terminal level inclusive.
-    pub fn time_at_step(&self, step: usize) -> f64 {
-        self.time_grid.get(step).copied().unwrap_or(0.0)
+    /// * `step` - Zero-based grid level, including maturity.
+    pub fn time_at_step(&self, step: usize) -> Result<f64> {
+        self.grid.get_time(step)
     }
 
     /// Get the full time grid (year fractions from t=0), `num_steps() + 1`
     /// entries.
     pub fn time_grid(&self) -> &[f64] {
-        &self.time_grid
+        self.grid.get_times()
+    }
+
+    /// Valuation date defining model time zero for the bound discount curve.
+    pub fn get_origin(&self) -> finstack_quant_core::dates::Date {
+        self.origin
+    }
+
+    /// Owner-required model times in their original order, including repeated events.
+    pub fn mandatory_times(&self) -> &[f64] {
+        &self.mandatory_times
+    }
+
+    /// Require the exact source and origin used for calibration.
+    ///
+    /// # Arguments
+    ///
+    /// * `discount_curve` - Projection discounts on the fitted model clock,
+    ///   including the original source data beyond the lattice horizon.
+    pub fn validate_curve_match(&self, discount_curve: &dyn Discounting) -> Result<()> {
+        if discount_curve.base_date() != self.origin
+            || discount_curve.id() != &self.curve_id
+            || discount_curve.source_snapshot()? != self.source
+        {
+            return Err(Error::Validation(
+                "prepared Hull-White model valuation date or curve content differs from the pricing request".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Get the time step size of the interval `[t_step, t_{step+1}]`.
     ///
     /// # Arguments
     ///
-    /// * `step` - Departing level in `0..num_steps()`. Later indices return
-    ///   the last interval's width in model years.
-    pub fn dt_at_step(&self, step: usize) -> f64 {
-        self.dts
+    /// * `step` - Departing level, strictly before maturity.
+    pub fn dt_at_step(&self, step: usize) -> Result<f64> {
+        self.grid.get_dt(step)
+    }
+
+    /// Return the number of stored states at a level.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Zero-based grid level, including maturity.
+    pub fn num_nodes(&self, step: usize) -> Result<usize> {
+        self.widths
             .get(step)
-            .or(self.dts.last())
             .copied()
-            .unwrap_or(0.0)
+            .ok_or_else(|| Error::Validation("invalid Hull-White step".into()))
     }
 
-    /// Count the stored nodes at a level, returning zero outside the tree.
+    /// Centered OU state in decimal annual rate units.
     ///
     /// # Arguments
     ///
-    /// * `step` - Zero-based grid level, including the terminal level.
-    pub fn num_nodes(&self, step: usize) -> usize {
-        self.widths.get(step).copied().unwrap_or(0)
-    }
-
-    /// Get the interval-average short rate used to discount to the next tree level.
-    /// The rate includes the discrete calibration shift in annual decimal units.
-    ///
-    /// # Arguments
-    ///
-    /// * `step` - Zero-based level. At maturity the final interval shift is repeated.
-    /// * `node_idx` - Array position in `0..num_nodes(step)`, lowest rate first.
-    pub fn rate_at_node(&self, step: usize, node_idx: usize) -> f64 {
-        let dx = self.dxs.get(step).copied().unwrap_or(0.0);
-        let x_j = (node_idx as f64 - (self.num_nodes(step) / 2) as f64) * dx;
-        x_j + self.alpha.get(step).copied().unwrap_or(0.0)
-    }
-
-    /// Get transition probabilities at node (step, node_idx).
-    ///
-    /// Returns `(p_up, p_mid, p_down)`, or equal thirds outside the tree.
-    ///
-    /// # Arguments
-    ///
-    /// * `step` - Departing grid level in `0..num_steps()`.
-    /// * `node_idx` - Parent state in `0..num_nodes(step)`, lowest rate first.
-    pub fn probabilities(&self, step: usize, node_idx: usize) -> (f64, f64, f64) {
-        if step < self.num_steps() && node_idx < self.widths[step] {
-            self.branches[self.branch_offsets[step] + node_idx].1
-        } else {
-            (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+    /// * `step` - Grid index including maturity.
+    /// * `node_idx` - Stored position in ascending state order.
+    pub fn centered_state(&self, step: usize, node_idx: usize) -> Result<f64> {
+        let width = self.num_nodes(step)?;
+        if node_idx >= width {
+            return Err(Error::Validation("invalid Hull-White node".into()));
         }
+        Ok((node_idx as f64 - (width / 2) as f64) * self.dxs[step])
     }
 
-    /// Get the central child of node (step, node_idx) as an array index at
-    /// level `step + 1`.
-    ///
-    /// The up/down children are `center + 1` / `center - 1`. Out-of-range
-    /// queries return 0.
+    /// Continuous annual decimal short rate for an outgoing interval.
     ///
     /// # Arguments
     ///
-    /// * `step` - Departing grid level in `0..num_steps()`.
-    /// * `node_idx` - Parent state in `0..num_nodes(step)`, lowest rate first.
-    pub fn branch_center(&self, step: usize, node_idx: usize) -> usize {
-        if step < self.num_steps() && node_idx < self.widths[step] {
-            self.branches[self.branch_offsets[step] + node_idx].0
-        } else {
-            0
-        }
+    /// * `step` - Departing level, strictly before maturity.
+    /// * `node_idx` - Stored position in ascending state order.
+    pub fn rate_at_node(&self, step: usize, node_idx: usize) -> Result<f64> {
+        Ok(self.centered_state(step, node_idx)?
+            + self
+                .alpha
+                .get(step)
+                .ok_or_else(|| Error::Validation("terminal node has no outgoing rate".into()))?)
     }
 
-    /// Get the price of a unit payoff in this state, or zero outside the tree.
+    fn branch(&self, step: usize, node_idx: usize) -> Result<NodeBranch> {
+        if step >= self.num_steps() || node_idx >= self.widths[step] {
+            return Err(Error::Validation("invalid Hull-White parent".into()));
+        }
+        Ok(self.branches[self.branch_offsets[step] + node_idx])
+    }
+
+    /// Up, middle and down probabilities. A deterministic branch uses the middle child alone.
     ///
     /// # Arguments
     ///
-    /// * `step` - Payment level from zero through the terminal level.
-    /// * `node_idx` - State in `0..num_nodes(step)`, lowest rate first.
-    pub fn state_price(&self, step: usize, node_idx: usize) -> f64 {
-        if step < self.widths.len() && node_idx < self.widths[step] {
-            self.state_prices[self.state_offsets[step] + node_idx]
-        } else {
-            0.0
+    /// * `step` - Departing level, strictly before maturity.
+    /// * `node_idx` - Stored position in ascending state order.
+    pub fn probabilities(&self, step: usize, node_idx: usize) -> Result<(f64, f64, f64)> {
+        Ok(self.branch(step, node_idx)?.1)
+    }
+
+    /// Index of the central child, or sole child for a deterministic step.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Departing level, strictly before maturity.
+    /// * `node_idx` - Stored position in ascending state order.
+    pub fn branch_center(&self, step: usize, node_idx: usize) -> Result<usize> {
+        Ok(self.branch(step, node_idx)?.0)
+    }
+
+    /// Price of a unit payment in a selected state.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Payment level including maturity.
+    /// * `node_idx` - Stored position in ascending state order.
+    pub fn state_price(&self, step: usize, node_idx: usize) -> Result<f64> {
+        if node_idx >= self.num_nodes(step)? {
+            return Err(Error::Validation("invalid Hull-White node".into()));
         }
+        Ok(self.state_prices[self.state_offsets[step] + node_idx])
     }
 
     /// Compute zero-coupon bond price P(t, T) at node (step, node_idx).
     ///
-    /// Uses the Hull-White analytical formula with the centered OU node state.
-    /// The instantaneous short rate is `x + f(0,t) + Cov(x(t), integral x ds)`;
-    /// the lattice interval shift returned by `rate_at_node` is not used.
-    ///
-    /// Formula:
+    /// The continuous affine projection uses the centered OU state x,
+    /// loading B, state variance V and covariance J of the state with
+    /// its time integral. The coefficients include every volatility segment.
     /// ```text
-    /// P(t, T) = A(t, T) * exp(-B(t, T) * r(t))
+    /// log P(t,T) = log(D(T)/D(t)) - B(t,T) (x + J(t)) - B(t,T)^2 V(t) / 2
     /// ```
-    ///
-    /// where:
-    /// - B(t, T) = (1 - exp(-κ(T-t))) / κ
-    /// - A(t, T) = P(0,T)/P(0,t) * exp(B(t,T)*f(0,t) - σ²(1-e^(-2κt))B²/(4κ))
     ///
     /// # Arguments
     ///
     /// * `step` - Current time step
     /// * `node_idx` - Node index at current step
     /// * `maturity_time` - Bond maturity time T (year fraction from t=0)
-    /// * `discount_curve` - Initial yield curve for A(t,T) calculation
+    /// * `discount_curve` - Same discount source and clock used to fit this tree.
     ///
     /// # Errors
     ///
-    /// Rejects invalid nodes, nonfinite or earlier maturities, failed curve
-    /// lookups and nonpositive or unrepresentable discount factors.
+    /// Rejects mismatched sources, invalid nodes, nonfinite or earlier maturities,
+    /// failed curve lookups and nonpositive or unrepresentable factors.
     pub fn bond_price(
         &self,
         step: usize,
@@ -893,20 +860,16 @@ impl HullWhiteTree {
                 "invalid Hull-White bond node or maturity".into(),
             ));
         }
-        let t = self.time_at_step(step);
+        let t = self.time_at_step(step)?;
         if maturity_time < t {
             return Err(Error::Validation(
                 "Hull-White bond matures before the selected node".into(),
             ));
         }
-        if maturity_time - t == 0.0 {
-            return Ok(1.0);
-        }
-
         let x = (node_idx as f64 - (self.widths[step] / 2) as f64) * self.dxs[step];
         let kappa = self.config.kappa;
 
-        let b = crate::rates::hull_white::hw_b(kappa, t, maturity_time);
+        let b = crate::rates::hull_white::hw_b(kappa, t, maturity_time)?;
 
         let p_0_t = discount_curve.df(t)?;
         let p_0_tt = discount_curve.df(maturity_time)?;
@@ -915,9 +878,21 @@ impl HullWhiteTree {
                 "Hull-White node bonds require positive finite curve discounts".into(),
             ));
         }
+        self.validate_curve_match(discount_curve)?;
+        if p_0_t.to_bits() != self.target_dfs[step].to_bits() {
+            return Err(Error::Validation(
+                "Hull-White projection source differs from fitted curve".into(),
+            ));
+        }
+        if maturity_time - t == 0.0 {
+            return Ok(1.0);
+        }
         let (state_variance, shift) = self.affine_moments[step];
         let var_term = 0.5 * state_variance * b * b;
-        let value = (p_0_tt / p_0_t) * (-b * (x + shift) - var_term).exp();
+        let value = (finstack_quant_core::math::stable_positive_log_ratio(p_0_tt, p_0_t)?
+            - b * (x + shift)
+            - var_term)
+            .exp();
         if !value.is_finite() || value <= 0.0 {
             return Err(Error::Validation(
                 "unrepresentable Hull-White node bond".into(),
@@ -959,9 +934,38 @@ impl HullWhiteTree {
     where
         F: FnMut(usize, &mut [f64], Option<&mut [TreeNode]>) -> Result<()>,
     {
+        self.backward_induction_with_spread(
+            terminal_values,
+            0.0,
+            Compounding::Continuous,
+            |step, values, _, observed| level_fn(step, values, observed),
+        )
+    }
+
+    /// Discount each continuation once on the shifted interval rate.
+    ///
+    /// # Arguments
+    ///
+    /// * `terminal_values` - Finite terminal payoffs ordered by ascending centered state.
+    /// * `oas_bp` - Signed option-adjusted spread in basis points.
+    /// * `basis` - Continuous or periodic annual compounding of the original spread quote.
+    /// * `level_fn` - Fallible per-level callback from last departure to root. Receives
+    ///   the level index, mutable discounted continuation, per-node continuous decimal
+    ///   shifts and optional capture records in the same state order.
+    pub fn backward_induction_with_spread<F>(
+        &self,
+        terminal_values: &[f64],
+        oas_bp: f64,
+        basis: Compounding,
+        mut level_fn: F,
+    ) -> Result<f64>
+    where
+        F: FnMut(usize, &mut [f64], &[f64], Option<&mut [TreeNode]>) -> Result<()>,
+    {
+        let spread = tree_oas_rate(oas_bp, basis)?;
         let n = self.num_steps();
 
-        let expected = self.num_nodes(n);
+        let expected = self.widths[n];
         if terminal_values.iter().any(|v| !v.is_finite()) {
             return Err(Error::Validation(
                 "invalid Hull-White terminal value".into(),
@@ -980,13 +984,16 @@ impl HullWhiteTree {
         let mut values = vec![0.0; max_nodes];
         values[..terminal_values.len()].copy_from_slice(terminal_values);
         let mut scratch = vec![0.0; max_nodes];
-        let mut capture = TreeRecorder::new("hull_white", n, |step| self.num_nodes(step));
+        let mut shifts = vec![0.0; max_nodes];
+        let mut capture = TreeRecorder::new("hull_white", n, |step| self.widths[step]);
         let node = |step, index| TreeNode {
             step,
             index,
-            time: self.time_at_step(step),
-            state_price: Some(self.state_price(step, index)),
-            short_rate: Some(self.rate_at_node(step, index)),
+            time: self.time_grid()[step],
+            state_price: Some(self.state_prices[self.state_offsets[step] + index]),
+            short_rate: (step < n).then(|| {
+                self.alpha[step] + (index as f64 - (self.widths[step] / 2) as f64) * self.dxs[step]
+            }),
             ..TreeNode::default()
         };
         if let Some(rec) = capture.as_mut().filter(|r| r.includes(n)) {
@@ -1007,12 +1014,32 @@ impl HullWhiteTree {
             let step_dfs = &self.node_dfs[start..start + num_nodes];
             let out = &mut scratch[..num_nodes];
 
+            let dt = self.dt_at_step(step)?;
+            let applied = |idx: usize, shift: f64| -> Result<f64> {
+                if shift == 0.0 {
+                    return Ok(step_dfs[idx]);
+                }
+                Compounding::Continuous.df_from_rate(self.rate_at_node(step, idx)? + shift, dt)
+            };
+            let shifts = &mut shifts[..num_nodes];
             for idx in 0..num_nodes {
                 let (center, (p_up, p_mid, p_down)) = step_branches[idx];
-                let expected_value = p_up * values[center + 1]
-                    + p_mid * values[center]
-                    + p_down * values[center - 1];
-                out[idx] = expected_value * step_dfs[idx];
+                if spread != 0.0 {
+                    shifts[idx] = tree_oas_shift(self.rate_at_node(step, idx)?, spread, basis)?;
+                }
+                let df = applied(idx, shifts[idx])?;
+                out[idx] = if p_mid.to_bits() == 1.0_f64.to_bits() {
+                    discounted_expectation(df, [(1.0, values[center])])?
+                } else {
+                    discounted_expectation(
+                        df,
+                        [
+                            (p_up, values[center + 1]),
+                            (p_mid, values[center]),
+                            (p_down, values[center - 1]),
+                        ],
+                    )?
+                };
             }
             if out.iter().any(|v| !v.is_finite()) {
                 return Err(Error::Validation("Hull-White continuation overflow".into()));
@@ -1021,22 +1048,26 @@ impl HullWhiteTree {
             if let Some(rec) = retained {
                 for (index, &continuation) in out.iter().enumerate() {
                     let (center, (up, mid, down)) = step_branches[index];
-                    rec.edge(step, index, center + 1, up);
+                    if up > 0.0 {
+                        rec.edge(step, index, center + 1, up);
+                    }
                     rec.edge(step, index, center, mid);
-                    rec.edge(step, index, center - 1, down);
+                    if down > 0.0 {
+                        rec.edge(step, index, center - 1, down);
+                    }
                     observed.push(TreeNode {
                         continuation: Some(continuation),
-                        discount_factor: Some(step_dfs[index]),
+                        discount_factor: Some(applied(index, shifts[index])?),
                         ..node(step, index)
                     });
                 }
-                level_fn(step, out, Some(&mut observed))?;
+                level_fn(step, out, shifts, Some(&mut observed))?;
                 for (mut state, &value) in observed.drain(..).zip(out.iter()) {
                     state.value = Some(value);
                     rec.node(state);
                 }
             } else {
-                level_fn(step, out, None)?;
+                level_fn(step, out, shifts, None)?;
             }
             if out.iter().any(|v| !v.is_finite()) {
                 return Err(Error::Validation("invalid Hull-White level value".into()));
@@ -1068,8 +1099,8 @@ impl HullWhiteTree {
     ///
     /// * `time` - Evaluation time in years from the model origin.
     pub fn step_at_time(&self, time: f64) -> Result<usize> {
-        let step = self.time_grid.partition_point(|&t| t < time);
-        if time.is_finite() && self.time_grid.get(step) == Some(&time) {
+        let step = self.time_grid().partition_point(|&t| t < time);
+        if time.is_finite() && self.time_grid().get(step) == Some(&time) {
             Ok(step)
         } else {
             Err(Error::Validation(format!(

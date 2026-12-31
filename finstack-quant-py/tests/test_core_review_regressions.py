@@ -50,7 +50,7 @@ def test_boolean_counts_are_rejected_before_integer_conversion(flag: bool | np.b
         lambda: Compounding.periodic(flag),
         lambda: Tenor(flag, "M"),
         lambda: Tenor.from_payments_per_year(flag),
-        lambda: CreditIndexData(flag, 0.4, hazard, correlation),
+        lambda: CreditIndexData(flag, 0.4, hazard, correlation, []),
         lambda: builder.payment_lag_days(flag),
         lambda: builder.fixing_lag_business_days(flag),
         lambda: Money(1, "USD").format_with(decimals=flag),

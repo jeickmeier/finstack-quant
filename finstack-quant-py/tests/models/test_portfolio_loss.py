@@ -41,7 +41,9 @@ def test_portfolio_loss_binding_is_reproducible_and_loss_positive() -> None:
     assert first.expected_shortfall == pytest.approx(82.0, abs=1e-12)
     assert first.expected_shortfall >= first.var >= 0.0
     assert len(first.losses) == config.num_paths
-    assert json.loads(first.to_json())["expected_loss"] == first.expected_loss
+    assert set(json.loads(first.to_json())) == {"losses", "confidence"}
+    with pytest.raises(ValueError, match="expected_loss"):
+        PortfolioLossResult.from_json('{"losses":[0.0],"confidence":0.75,"expected_loss":0.0}')
 
 
 def test_portfolio_loss_binding_accepts_canonical_recovery_spec() -> None:
@@ -50,7 +52,9 @@ def test_portfolio_loss_binding_accepts_canonical_recovery_spec() -> None:
     recovery = RecoverySpec.constant(0.4)
 
     direct = simulate_portfolio_loss(exposures, config)
-    modeled = simulate_portfolio_loss(exposures, config, recovery)
+    with pytest.raises(ValueError, match="severity"):
+        simulate_portfolio_loss(exposures, config, recovery)
+    modeled = simulate_portfolio_loss([CreditExposure("a", 100.0, 0.10, None, [0.3])], config, recovery)
 
     assert modeled.losses == direct.losses
     assert direct.expected_loss == pytest.approx(5.58, abs=1e-12)
@@ -72,8 +76,8 @@ def test_portfolio_simulation_integer_controls_reject_boolean_coordinates_and_se
 
 
 def test_recovery_coordinate_survives_json_and_preserves_default_loading_sign() -> None:
-    exposures = [CreditExposure("A", 100.0, 0.5, 0.6, [0.0, -1.0])]
-    recovery = RecoverySpec.market_correlated(0.5, 0.25, 1.0)
+    exposures = [CreditExposure("A", 100.0, 0.5, None, [0.0, -1.0])]
+    recovery = RecoverySpec.logistic_normal(0.5, 1.0, 1.0)
     config = PortfolioLossConfig(100, 7, 0.99, CopulaSpec.student_t(5.0), recovery_factor_index=1)
     restored = PortfolioLossConfig.from_json(config.to_json())
     assert restored.recovery_factor_index == 1
@@ -128,11 +132,14 @@ def test_identifiers_and_streams_are_stable_when_the_portfolio_changes() -> None
     for names in [[a, a], [CreditExposure(" padded", 0.0, 0.0, 0.0, [0.0])]]:
         with pytest.raises(ValueError, match="exposure id"):
             simulate_portfolio_loss(names, config)
-    recovery = RecoverySpec.market_correlated(0.5, 0.25, 0.0)
+    recovery = RecoverySpec.logistic_normal(0.5, 1.0, 0.0)
+    fixed = simulate_portfolio_loss([zero, a], config).losses
+    a = CreditExposure("A", 1.0, 0.5, None, [0.0])
+    b = CreditExposure("B", 10.0, 0.5, None, [0.0])
+    zero = CreditExposure("zero", 0.0, 0.5, None, [0.0])
     first = simulate_portfolio_loss([a, b], config, recovery)
     second = simulate_portfolio_loss([b, zero, a], config, recovery)
     assert first.losses == second.losses
-    fixed = simulate_portfolio_loss([zero, a], config).losses
     modeled = simulate_portfolio_loss([zero, a], config, recovery).losses
     assert [x > 0 for x in fixed] == [x > 0 for x in modeled]
     # Seed 42, A recovery stream, path 1. Independent Philox replay gives shock 0.16367000863808448.
@@ -141,8 +148,8 @@ def test_identifiers_and_streams_are_stable_when_the_portfolio_changes() -> None
 
 def test_recovery_tail_retains_positive_loss_after_recovery_rounds_to_one() -> None:
     config = PortfolioLossConfig(3, 42, 0.99, CopulaSpec.gaussian())
-    exposure = CreditExposure("A", 1e30, 1.0, 1.0, [0.0])
-    recovery = RecoverySpec.market_correlated(0.99, 0.5, 0.0)
+    exposure = CreditExposure("A", 1e30, 1.0, None, [0.0])
+    recovery = RecoverySpec.logistic_normal(0.99, 50.50505050505046, 0.0)
     result = simulate_portfolio_loss([exposure], config, recovery)
     assert result.losses[2] == pytest.approx(886.499318795863, rel=1e-12)
 
@@ -162,13 +169,13 @@ def test_exact_confidence_rank_survives_tranche_and_restoration() -> None:
 
 
 def test_latent_factor_failures_and_zero_volatility() -> None:
-    model = LatentMultiFactor.uncorrelated(2, [0.0, 2.0])
+    model = LatentMultiFactor.uncorrelated(["A", "B"], 1e-10, [0.0, 2.0])
     assert model.generate_correlated_factors([1.0, 1.0]) == [0.0, 2.0]
     for bad in (math.nan, math.inf):
         with pytest.raises(ValueError, match="non-finite"):
             model.generate_correlated_factors([1.0, bad])
     with pytest.raises(RuntimeError):
         model.generate_correlated_factors([1.0, sys.float_info.max])
-    joint = LatentMultiFactor(2, [1.0, 0.0], [1.0, 0.5, 0.5, 1.0])
+    joint = LatentMultiFactor(["A", "B"], 1e-10, [1.0, 0.0], [1.0, 0.5, 0.5, 1.0])
     with pytest.raises(RuntimeError):
         joint.generate_correlated_factors([sys.float_info.max] * 2)

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-017: Black–Scholes and Heston coefficient bridges
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Independent coefficient, range, deterministic price, clock, boundary and stochastic Heston comparator checks executed. Production PDE pricing, risk and host qualification remain open.
+- Implementation status: Validated generators and approved limiting equation at zero variance. Updated 2026-12-30.
+- Validation status: Scoped Rust checks on an isolated checkout. See the dated reconciliation for coverage and limits.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked PDE coefficient bridges
@@ -102,18 +102,24 @@
    shared knots.
    [Boundary laws](pde-boundary-elimination.md#accepted-decision-for-checked-pde-boundary-elimination-and-reconstruction)
 
-8. **Keep Heston variance-edge closure explicit.** Use an axis
-   starting at exact zero, a finite upper bound greater than
-   the actual \(v_0\), and enough interior nodes for Linear
-   extrapolation at both variance edges. Use the 013 x-edge
-   corner rule. Admit the query at \(v_0=0\). At that edge
-   the limiting generator is
-   \((r-q)U_x+\kappa\theta_v U_v-rU\). The chosen
-   Linear reconstruction is a local numerical closure. It
-   does not make zero variance absorbing or integrate the
-   limiting boundary PDE. Qualify zero-start and reachable-zero
-   prices independently, including Feller violation. The upper
-   edge also needs separate truncation evidence.
+8. **Solve the limiting Heston equation at zero variance.**
+   **Amended 2026-12-30.** The lower edge starts at exact zero.
+   Include this row of unknowns in the ADI evolution under
+   `BoundaryCondition::Degenerate`. The forward-in-time-to-expiry
+   generator there is
+   \((r-q)U_x+\kappa\theta_v U_v-rU\). Use central log-spot
+   convection and the one-sided quadratic derivative at the first
+   three variance nodes. In the carry-adjusted coordinates the
+   deterministic transport has already been removed. The x-edge
+   laws own both corners. Use Linear reconstruction at a finite
+   upper variance edge strictly greater than \(v_0\).
+
+   Admit \(v_0=0\) and Feller violation. Prepare the two custom
+   axes with nodes at log spot and initial variance, and initialize
+   the Heston terminal data with the exact log-spot cell average
+   of the vanilla payoff. Keep closed-domain bilinear extraction,
+   exact at stored nodes. Qualify the solved lower edge and upper
+   truncation separately.
    [Variance boundary reference](../../../REFERENCES.md#checked-pde-coefficient-bridges)
 
 9. **Keep prepared geometry and homogeneous use with their
@@ -247,9 +253,12 @@
 
 ## Observed choice and equations
 
+The following observations describe the audit baseline. See the
+[dated reconciliation](#reconciliation-on-2026-12-30) for the current solver.
+
 [bridge.rs](../../../../finstack-quant/models/src/pde/bridge.rs) maps Black–Scholes with x=ln S to a=σ²/2, b=r−q−σ²/2, c=−r and zero source. Terminal payoff is max(exp(x)−K,0) for calls or max(K−exp(x),0) for puts. The in-the-money edge uses `LinearInExp`; the out-of-the-money edge is Dirichlet zero. This preserves affine-in-spot behavior at truncated log-spot edges.
 
-[bridge2d.rs](../../../../finstack-quant/models/src/pde/bridge2d.rs) uses y=v, v+=max(v,0): a_xx=v+/2, a_yy=σ_v²v+/2, a_xy=ρσ_v v+, b_x=r−q−v+/2, b_y=κ(θ_v−v), c=−r. The drift uses raw v while diffusion uses v+. The x boundaries match the BS bridge, and the terminal payoff is its exact average over each log-spot cell. The upper variance boundary uses `Linear`. Since 2026-11-25 the v=0 edge uses `Degenerate`: the limiting equation (r−q)U_x+κθ_v U_v−rU is solved on the edge with the interior, with a one-sided three-point U_v, and the variance axis must start at exactly zero. This departs from item 8 above, which chose Linear reconstruction at both variance edges; the change and its evidence are in the [scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[bridge2d.rs](../../../../finstack-quant/models/src/pde/bridge2d.rs) uses y=v, v+=max(v,0): a_xx=v+/2, a_yy=σ_v²v+/2, a_xy=ρσ_v v+, b_x=r−q−v+/2, b_y=κ(θ_v−v), c=−r. The drift uses raw v while diffusion uses v+. The x boundaries match the BS bridge, and the terminal payoff is its exact average over each log-spot cell. The upper variance boundary uses `Linear`. Since 2026-11-25 the v=0 edge uses `Degenerate`: the limiting equation (r−q)U_x+κθ_v U_v−rU is solved on the edge with the interior, with a one-sided three-point U_v, and the variance axis must start at exactly zero. The 2026-12-30 amendment to item 8 adopts this closure.
 
 ## Input conventions and selection
 
@@ -305,7 +314,41 @@ BS call/put tests compare with the repository analytical formula (for example 0.
 
 A validated model-parameter constructor would be an alternative implementation. [Black–Scholes](../../../REFERENCES.md#black-scholes-1973), [Heston](../../../REFERENCES.md#heston-1993), and [MCS](../../../REFERENCES.md#in-t-hout-welfert-2009) identify model/method provenance; none approves the selected grid and boundary policy.
 
-## Follow-up tracking
+## Reconciliation on 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+The [Black–Scholes bridge](../../../../finstack-quant/models/src/pde/bridge.rs)
+uses checked immutable coefficients. The [Heston bridge](../../../../finstack-quant/models/src/pde/bridge2d.rs)
+uses the shared risk-neutral parameter block, exponent-separated mean
+integral and directed rounding of complete diffusion products.
+The equity adapters validate live domains and unit bounds, including
+deterministic limits. For an in-the-money European Black–Scholes
+position the solver carries the deterministic parity component
+analytically, preserving the small opposite-side premium and adding
+the corresponding derivative before converting to spot Greeks.
+
+An isolated comparison changed only the zero-variance edge to Linear.
+For the [SPX reference](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/pde2d.rs)
+this gave USD 44,261.246782 against QuantLib 1.43 AnalyticHestonEngine
+USD 44,214.359003 ± 5 at 200×80×100. The five-year delta case gave
+0.704151007 against 0.705054596 ± 0.0008. Solving the limiting equation
+passed both checks, the doubled and quadrupled price checks and
+the Greek refinement test. The one-year SPX reference uses 100 calls
+at spot and strike 5000, continuous rate 4%, dividend yield 1.5%,
+initial variance .04, mean reversion 1.5, long-run variance .05,
+volatility of variance .5 and correlation −.7.
+
+At exactly zero starting variance, independent NumPy Lewis inversion
+gave 7.411703362815 and 7.031819271094 for volatility of variance
+.3 and .6 at spot and strike 100, one year, rate 3%, zero dividend
+yield, mean reversion 2, long-run variance .04 and correlation −.7.
+The production refinement panel passed in both Feller regimes.
+QuantLib 1.44.1 rejected an initial variance of zero. The external
+integral therefore provided the zero-start anchors.
+
+The two signed-correlation zero-start references from this record
+(5.946991261045 and 5.693517412518) passed at the production
+resolution with a one-basis-point-of-spot tolerance. The
+[slow Heston tests](../../../../finstack-quant/models/src/pde/tests/bridge2d.rs)
+also passed for both correlation signs and the Feller-violating
+refinement example. These results qualify the evaluated cases. No
+new generic Python or WASM solver was introduced.

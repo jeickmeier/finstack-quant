@@ -8,7 +8,6 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::PayoutTiming;
 use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_valuations_core::instruments::Monitoring;
@@ -35,6 +34,7 @@ pub(super) fn validate_monitoring_state(
     inst: &FxBarrierOption,
     as_of: Date,
 ) -> finstack_quant_core::Result<()> {
+    inst.validate()?;
     let has_past_monitoring = match &inst.monitoring {
         Monitoring::Continuous => {
             let start = inst.monitoring_start_date.ok_or_else(|| {
@@ -48,6 +48,20 @@ pub(super) fn validate_monitoring_state(
             observation_dates.iter().any(|date| *date < as_of)
         }
     };
+    if inst.observed_barrier_breached == Some(true)
+        && match &inst.monitoring {
+            Monitoring::Continuous => inst
+                .monitoring_start_date
+                .is_some_and(|start| start > as_of),
+            Monitoring::Discrete { observation_dates } => {
+                !observation_dates.iter().any(|d| *d <= as_of)
+            }
+        }
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "FX barrier hit before monitoring start".into(),
+        ));
+    }
     if has_past_monitoring && as_of <= inst.expiry && inst.observed_barrier_breached.is_none() {
         return Err(finstack_quant_core::Error::Validation(
             "Seasoned FX barrier option requires observed_barrier_breached after monitoring starts"
@@ -72,14 +86,24 @@ pub(super) fn expired_barrier_value_per_unit(
         finstack_quant_models::types::OptionType::Call => (spot - strike).max(0.0),
         finstack_quant_models::types::OptionType::Put => (strike - spot).max(0.0),
     };
-    // A recorded knock-out hit includes settlement of an at-hit rebate; the
-    // same claim is extinguished before, on, and after expiry.
-    Ok(finstack_quant_models::closed_form::expired_barrier_payoff(
-        inst.barrier_type,
-        barrier_hit,
-        intrinsic,
-        inst.rebate_terms_per_unit(),
-    ))
+    // The separate dated claim resolver handles at-hit cash.
+    if barrier_hit == inst.barrier_type.is_knock_in() {
+        return Ok(intrinsic);
+    }
+    inst.validate()?;
+    match inst.rebate_terms_per_unit() {
+        Some((amount, finstack_quant_core::types::PayoutTiming::AtExpiry)) => Ok(amount),
+        Some((amount, _)) if amount != 0. => match inst.at_hit_payment {
+            Some(finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+                discharge_date,
+                ..
+            }) if discharge_date <= inst.expiry => Ok(0.),
+            _ => Err(finstack_quant_core::Error::Validation(
+                "at-hit cash requires dated settlement".into(),
+            )),
+        },
+        _ => Ok(0.),
+    }
 }
 
 /// FX spot from the `fx_spot_id` scalar when set, else the FX matrix.
@@ -115,7 +139,7 @@ pub(crate) fn input_request<'a>(
         domestic_discount_curve_id: &inst.domestic_discount_curve_id,
         foreign_discount_curve_id: &inst.foreign_discount_curve_id,
         vol_surface_id: inst.vol_surface_id.as_str(),
-        strike: inst.strike,
+        vol_strike: Some(inst.strike),
         instrument_pricing_overrides: &inst.instrument_pricing_overrides,
         spot_id: inst.fx_spot_id.as_ref(),
         rate_context: "FxBarrierOption",
@@ -134,8 +158,8 @@ pub(super) fn collect_fx_barrier_inputs(
 
 /// FX barrier state at a valuation date on or before expiry.
 pub(super) enum BarrierState {
-    /// Value per unit of base notional fixed by the observed barrier state.
-    Fixed(f64),
+    /// Total quote-currency value fixed by the observed barrier state.
+    Fixed(Money),
     /// Live market inputs for a model price.
     Live(FxOptionInputs),
 }
@@ -147,41 +171,83 @@ pub(super) fn barrier_state(
     curves: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<BarrierState> {
+    validate_monitoring_state(inst, as_of)?;
+    if let (Some(payment), Some(amount)) = (inst.at_hit_payment, inst.rebate) {
+        return payment
+            .value(
+                amount,
+                curves,
+                inst.domestic_discount_curve_id.as_str(),
+                as_of,
+            )
+            .map(BarrierState::Fixed);
+    }
+    if as_of > inst.expiry {
+        return Ok(BarrierState::Fixed(Money::zero(inst.quote_currency)));
+    }
+    let known_knockout =
+        inst.observed_barrier_breached == Some(true) && inst.barrier_type.is_knock_out();
+    let inactive_knockin = (as_of == inst.expiry || inst.monitoring.closed_before(as_of))
+        && inst.observed_barrier_breached == Some(false)
+        && inst.barrier_type.is_knock_in();
+    let rebate_value = || {
+        let cash = inst
+            .rebate
+            .unwrap_or_else(|| Money::zero(inst.quote_currency));
+        if as_of == inst.expiry
+            || cash.amount() == 0.
+            || inst.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtHit)
+        {
+            return Ok(BarrierState::Fixed(cash));
+        }
+        let df = curves
+            .get_discount(inst.domestic_discount_curve_id.as_str())?
+            .df_between_dates(as_of, inst.expiry)?;
+        Money::from_model_value(cash.amount() * df, inst.quote_currency).map(BarrierState::Fixed)
+    };
+    if known_knockout || inactive_knockin {
+        return rebate_value();
+    }
+    if as_of == inst.expiry {
+        let spot = resolve_fx_spot(inst, curves, as_of)?;
+        return Ok(BarrierState::Fixed(notional_value(
+            inst,
+            expired_barrier_value_per_unit(inst, spot)?,
+        )?));
+    }
     let t = inst
         .day_count
         .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
-    if t <= 0.0 {
-        let spot = resolve_fx_spot(inst, curves, as_of)?;
-        return Ok(BarrierState::Fixed(expired_barrier_value_per_unit(
-            inst, spot,
-        )?));
-    }
-    // Knocked-out contracts have no volatility or FX spot exposure; only an
-    // at-expiry rebate requires the domestic discount factor.
-    if inst.observed_barrier_breached == Some(true) && inst.barrier_type.is_knock_out() {
-        let value = match inst.rebate_terms_per_unit() {
-            Some((rebate, PayoutTiming::AtExpiry)) => {
-                let df_domestic = curves
-                    .get_discount(inst.domestic_discount_curve_id.as_str())?
-                    .df_between_dates(as_of, inst.expiry)?;
-                rebate * df_domestic
-            }
-            Some((_, PayoutTiming::AtHit)) | None => 0.0,
-        };
-        return Ok(BarrierState::Fixed(value));
+    if t <= 0. {
+        return Err(finstack_quant_core::Error::Validation(
+            "live FX barrier needs positive model time".into(),
+        ));
     }
     let spot = resolve_fx_spot(inst, curves, as_of)?;
+    if inst.barrier_type.is_knock_out()
+        && inst.monitoring.observes(as_of, inst.monitoring_start_date)
+        && (if inst.barrier_type.is_up() {
+            spot >= inst.barrier
+        } else {
+            spot <= inst.barrier
+        })
+    {
+        return rebate_value();
+    }
     let inputs = collect_fx_barrier_inputs(inst, curves, as_of, spot)?;
-    if inst.observed_barrier_breached == Some(true) {
-        return Ok(BarrierState::Fixed(bs_price(&OptionMarketParams {
-            spot: inputs.spot,
-            strike: inst.strike,
-            rate: inputs.r_domestic,
-            dividend_yield: inputs.r_foreign,
-            volatility: inputs.sigma,
-            time_to_expiry: inputs.t,
-            option_type: inst.option_type,
-        })?));
+    if inst.observed_barrier_breached == Some(true) || inst.monitoring.closed_before(as_of) {
+        return Ok(BarrierState::Fixed(notional_value(
+            inst,
+            bs_price(&OptionMarketParams {
+                spot: inputs.spot,
+                strike: inst.strike,
+                rate: inputs.r_domestic,
+                dividend_yield: inputs.r_foreign,
+                volatility: inputs.sigma,
+                time_to_expiry: inputs.t,
+                option_type: inst.option_type,
+            })?,
+        )?));
     }
     Ok(BarrierState::Live(inputs))
 }

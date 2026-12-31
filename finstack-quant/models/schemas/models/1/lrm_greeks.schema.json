@@ -1018,6 +1018,60 @@
       ],
       "type": "object"
     },
+    "RunMetadata": {
+      "additionalProperties": false,
+      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: given the same model, payoff, scheme, stream profile,\ninputs and execution settings, ordered reductions replay bit-for-bit on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).\n\nA run record must include `use_parallel`, `antithetic`, `chunk_size` and\n`num_steps` and exact `times`. This describes execution only. Generic\ncallback implementations cannot be reconstructed from these fields.",
+      "properties": {
+        "antithetic": {
+          "description": "Whether antithetic variates were enabled.",
+          "type": "boolean"
+        },
+        "chunk_size": {
+          "description": "Effective chunk size of the deterministic reduction tree.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "num_steps": {
+          "description": "Number of time-grid steps.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeedWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Root RNG seed, when the calling pricer derived the stream from one.\n\n`None` when the engine was driven by an externally constructed\n[`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe."
+        },
+        "times": {
+          "description": "Ordered simulation knots in years, including the origin and final horizon.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "use_parallel": {
+          "description": "Whether the run used the parallel execution path.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "use_parallel",
+        "antithetic",
+        "chunk_size",
+        "num_steps",
+        "times"
+      ],
+      "type": "object"
+    },
     "Sampling": {
       "description": "Statistical unit of a monetary Monte Carlo estimate.",
       "oneOf": [
@@ -1172,28 +1226,28 @@
     {
       "delta": {
         "ci_95": [
-          -0.5456115763209273,
-          1.0456115763209273
+          0.0,
+          0.0
         ],
-        "mean": 0.25,
+        "mean": 0.0,
         "num_paths": 4,
         "num_simulated_paths": 4,
-        "std_dev": 0.5,
-        "stderr": 0.25
+        "std_dev": 0.0,
+        "stderr": 0.0
       },
       "price": {
         "ci_95": [
           {
-            "amount": "-5.46",
+            "amount": "0",
             "currency": "USD"
           },
           {
-            "amount": "10.46",
+            "amount": "0",
             "currency": "USD"
           }
         ],
         "mean": {
-          "amount": "2.5",
+          "amount": "0",
           "currency": "USD"
         },
         "num_paths": 4,
@@ -1201,29 +1255,40 @@
         "sampling": {
           "type": "independent"
         },
-        "std_dev": 5.0,
-        "stderr": 2.5
+        "std_dev": 0.0,
+        "stderr": 0.0
       },
       "price_distribution": {
         "count": 4,
         "currency": "USD",
-        "max": 10.0,
+        "max": 0.0,
         "median": 0.0,
         "min": 0.0,
         "percentile_25": 0.0,
-        "percentile_75": 2.5,
+        "percentile_75": 0.0,
         "population": "estimator_groups"
+      },
+      "run": {
+        "antithetic": false,
+        "chunk_size": 100,
+        "num_steps": 1,
+        "seed": "42",
+        "times": [
+          0.0,
+          1.0
+        ],
+        "use_parallel": false
       },
       "vega": {
         "ci_95": [
-          -0.7092950492172054,
-          1.3592950492172053
+          0.0,
+          0.0
         ],
-        "mean": 0.325,
+        "mean": 0.0,
         "num_paths": 4,
         "num_simulated_paths": 4,
-        "std_dev": 0.65,
-        "stderr": 0.325
+        "std_dev": 0.0,
+        "stderr": 0.0
       }
     }
   ],
@@ -1240,16 +1305,21 @@
       "$ref": "#/$defs/DistributionSummary",
       "description": "Distribution of all discounted price estimators, with one mean per antithetic pair."
     },
+    "run": {
+      "$ref": "#/$defs/RunMetadata",
+      "description": "Exact time knots, Philox seed, pairing and execution used for all three estimates."
+    },
     "vega": {
       "$ref": "#/$defs/Estimate",
-      "description": "Vega: change in price per one volatility point (`0.01` of annualized\nvolatility)."
+      "description": "Vega per 1.0 of annualized decimal volatility."
     }
   },
   "required": [
     "price",
     "price_distribution",
     "delta",
-    "vega"
+    "vega",
+    "run"
   ],
   "title": "LrmGreeks",
   "type": "object"

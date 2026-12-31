@@ -14,14 +14,17 @@
 //! volatility. Daily theta shortens the diffusion clock while
 //! retaining all legal dates and recalibrating to the same cash target.
 
+mod estimate;
 pub(crate) mod metrics;
 #[doc(hidden)]
 pub mod pricer;
 #[doc(hidden)]
 pub mod spread_quadrature;
 
+mod outcome;
 mod strike;
 mod types;
 
+pub use outcome::CdsOptionOutcome;
 pub use strike::CdsOptionStrike;
 pub use types::{CdsOption, CdsOptionBuilder, CdsOptionSpreadModel, ProtectionStartConvention};

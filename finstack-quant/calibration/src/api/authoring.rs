@@ -742,6 +742,15 @@ mod tests {
         );
 
         let tranche = |attachment: f64| CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2025 - 03 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2025 - 03 - 20),
+                settlement:
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2025 - 03 - 26),
@@ -778,7 +787,7 @@ mod tests {
             ),
             (
                 "vol_surface",
-                json!({"base_date": "2026-05-08", "underlying_ticker": "AAPL", "expiry_extrapolation": "error"}),
+                json!({"base_date": "2026-05-08", "underlying_ticker": "AAPL", "sabr_controls":{"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]},"sabr_mode":"free","beta":0.5,"expiry_extrapolation": "error"}),
                 "vol_surface_id",
                 "step",
             ),

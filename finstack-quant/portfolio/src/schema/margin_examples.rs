@@ -69,12 +69,12 @@ pub(super) fn exposure_simulation_config() -> Result<Vec<Value>> {
         dates,
         simulation: ExposurePathSpec {
             process: ProcessSpec::Gbm(GbmParams::new(0.05, 0.0, 0.2)?),
-            scheme: SchemeSpec::Default,
+            scheme: SchemeSpec::Exact,
             initial_state: vec![100.0],
             num_paths: 1000,
             seed: 42,
             antithetic: true,
-            fbm: None,
+            use_parallel: false,
         },
     })
 }

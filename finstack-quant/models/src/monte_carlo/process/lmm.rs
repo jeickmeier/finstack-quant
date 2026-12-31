@@ -65,8 +65,9 @@ fn is_safe_contraction_magnitude(v: f64) -> bool {
 /// Encapsulates all static configuration needed to evolve forward rates:
 /// tenor schedule, displacements, piecewise-constant factor loadings, and
 /// initial forward rates.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "LmmWire")]
+#[schemars(with = "LmmWire")]
 pub struct LmmParams {
     /// Number of forward rates (N).
     pub num_forwards: usize,
@@ -74,7 +75,7 @@ pub struct LmmParams {
     pub num_factors: usize,
     /// Tenor dates T_0, T_1, ..., T_N (N+1 dates, year fractions).
     pub tenors: Vec<f64>,
-    /// Accrual factors τ_i = T_{i+1} − T_i (length N).
+    /// Contractual day-count accrual fractions τ_i (length N), independent of model time.
     pub accrual_factors: Vec<f64>,
     /// Displacement per forward for negative-rate support (length N).
     pub displacements: Vec<f64>,
@@ -87,6 +88,78 @@ pub struct LmmParams {
     pub vol_values: Vec<Vec<[f64; MAX_FACTORS]>>,
     /// Initial forward rates F_i(0) from the curve (length N).
     pub initial_forwards: Vec<f64>,
+}
+
+/// The public wire has exactly K entries per row and no redundant forward count.
+/// Internally fixed-size rows avoid an allocation per forward. For K=2 the
+/// padding lane is a checked structural zero.
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LmmWire {
+    num_factors: usize,
+    tenors: Vec<f64>,
+    accrual_factors: Vec<f64>,
+    displacements: Vec<f64>,
+    vol_times: Vec<f64>,
+    vol_values: Vec<Vec<Vec<f64>>>,
+    initial_forwards: Vec<f64>,
+}
+impl TryFrom<LmmWire> for LmmParams {
+    type Error = finstack_quant_core::Error;
+    fn try_from(w: LmmWire) -> finstack_quant_core::Result<Self> {
+        let mut loadings = Vec::with_capacity(w.vol_values.len());
+        for period in w.vol_values {
+            let mut block = Vec::with_capacity(period.len());
+            for row in period {
+                block.push(match row.as_slice() {
+                    [a, b] if w.num_factors == 2 => [*a, *b, 0.],
+                    [a, b, c] if w.num_factors == 3 => [*a, *b, *c],
+                    _ => {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "LMM loading row must match the declared two or three factors".into(),
+                        ));
+                    }
+                });
+            }
+            loadings.push(block);
+        }
+        let p = Self {
+            num_forwards: w.initial_forwards.len(),
+            num_factors: w.num_factors,
+            tenors: w.tenors,
+            accrual_factors: w.accrual_factors,
+            displacements: w.displacements,
+            vol_times: w.vol_times,
+            vol_values: loadings,
+            initial_forwards: w.initial_forwards,
+        };
+        p.validate()?;
+        Ok(p)
+    }
+}
+impl serde::Serialize for LmmParams {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        LmmWire {
+            num_factors: self.num_factors,
+            tenors: self.tenors.clone(),
+            accrual_factors: self.accrual_factors.clone(),
+            displacements: self.displacements.clone(),
+            vol_times: self.vol_times.clone(),
+            initial_forwards: self.initial_forwards.clone(),
+            vol_values: self
+                .vol_values
+                .iter()
+                .map(|period| {
+                    period
+                        .iter()
+                        .map(|row| row[..self.num_factors].to_vec())
+                        .collect()
+                })
+                .collect(),
+        }
+        .serialize(s)
+    }
 }
 
 impl LmmParams {
@@ -108,7 +181,7 @@ impl LmmParams {
             initial_forwards,
         } = self;
         let (num_forwards, num_factors) = (*num_forwards, *num_factors);
-        if num_forwards == 0 {
+        if num_forwards == 0 || num_forwards > usize::MAX / 3 {
             return Err(finstack_quant_core::Error::Validation(
                 "LMM requires at least one forward rate".to_string(),
             ));
@@ -175,25 +248,39 @@ impl LmmParams {
             }
         }
         for (i, &time) in vol_times.iter().enumerate() {
-            if !time.is_finite() || time < 0.0 || (i > 0 && time <= vol_times[i - 1]) {
+            if !time.is_finite()
+                || time <= 0.0
+                || time >= tenors[num_forwards]
+                || (i > 0 && time <= vol_times[i - 1])
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "LMM volatility knots must be finite, non-negative and strictly increasing, issue at index {i}"
+                    "LMM volatility knots must lie strictly inside the horizon and be strictly increasing, issue at index {i}"
                 )));
             }
         }
         for i in 0..num_forwards {
             let forward = initial_forwards[i];
             let displacement = displacements[i];
+            if (-accrual_factors[i]).mul_add(displacement, 1.) < 0. {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LMM numeraire support requires accrual times displacement <= 1 at forward {i}"
+                )));
+            }
             if !forward.is_finite()
                 || !displacement.is_finite()
                 || !((forward + displacement).is_finite() && forward + displacement > 0.0)
-                || !((1.0 + accrual_factors[i] * forward).is_finite()
-                    && 1.0 + accrual_factors[i] * forward > 0.0)
+                || !((accrual_factors[i].mul_add(forward, 1.)).is_finite()
+                    && accrual_factors[i].mul_add(forward, 1.) > 0.0)
             {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "LMM forward {i} must have finite inputs, positive displaced level and positive accrual discount denominator"
                 )));
             }
+        }
+        if num_factors == 2 && vol_values.iter().flatten().any(|row| row[2] != 0.) {
+            return Err(finstack_quant_core::Error::Validation(
+                "two-factor LMM cannot include a third loading".into(),
+            ));
         }
         if vol_values
             .iter()
@@ -237,18 +324,53 @@ impl LmmParams {
     /// * `to` - Tenor index of the numerator bond, from `from` to
     ///   [`Self::num_forwards`].
     ///
-    /// # Panics
-    ///
-    /// Panics if `from > to` or `to` exceeds the number of forwards.
-    pub fn bond_ratio(&self, forwards: &[f64], from: usize, to: usize) -> f64 {
-        let mut ratio = 1.0;
-        for (fwd, tau) in forwards[from..to]
+    /// * `time` - Observation time in model years, no later than the denominator maturity.
+    pub fn bond_ratio(
+        &self,
+        forwards: &[f64],
+        time: f64,
+        from: usize,
+        to: usize,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::math::scaled::ScaledFloat;
+        self.validate()?;
+        self.check_state(forwards)?;
+        if from > to
+            || to > self.num_forwards
+            || !time.is_finite()
+            || time < 0.
+            || time > self.tenors[from]
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid LMM bond maturities or observation time".into(),
+            ));
+        }
+        let mut ratio = ScaledFloat::new(1.);
+        for (&rate, &tau) in forwards[from..to]
             .iter()
             .zip(&self.accrual_factors[from..to])
         {
-            ratio /= 1.0 + tau * fwd;
+            ratio = ratio.div_scaled(ScaledFloat::new(tau.mul_add(rate, 1.)));
         }
-        ratio
+        ratio.checked_value()
+    }
+
+    pub(crate) fn check_state(&self, x: &[f64]) -> finstack_quant_core::Result<()> {
+        if x.len() != self.num_forwards {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM state shape mismatch".into(),
+            ));
+        }
+        for (i, &f) in x.iter().enumerate() {
+            let shifted = f + self.displacements[i];
+            let bond = self.accrual_factors[i].mul_add(f, 1.);
+            if !shifted.is_finite() || shifted <= 0. || !bond.is_finite() || bond <= 0. {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LMM forward {i} outside displaced or accrual support"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// Return factor loadings for forward `i` at time `t`.
@@ -279,8 +401,12 @@ pub struct LmmProcess {
 
 impl LmmProcess {
     /// Create a new LMM process from validated parameters.
-    pub fn new(params: LmmParams) -> Self {
-        Self { params }
+    ///
+    /// # Arguments
+    /// * `params` - Forward decimals, accruals and terminal-measure factor loadings validated before use.
+    pub fn new(params: LmmParams) -> finstack_quant_core::Result<Self> {
+        params.validate()?;
+        Ok(Self { params })
     }
 
     /// Access the underlying parameters.
@@ -300,78 +426,74 @@ impl LmmProcess {
     /// `[t, t + dt]` and return `(first_alive, vol_period)` in a single pass.
     #[inline]
     pub(crate) fn aligned_step_regime(&self, t: f64, dt: f64) -> Option<(usize, usize)> {
-        let end = t + dt;
-        let tolerance = 32.0 * f64::EPSILON * end.abs().max(t.abs()).max(1.0);
-        let vol_period = if self.params.vol_times.is_empty() {
-            0
-        } else {
-            let idx = self.params.vol_times.partition_point(|&knot| knot <= t);
-            if !self
-                .params
-                .vol_times
-                .get(idx)
-                .is_none_or(|&knot| knot >= end - tolerance)
-            {
-                return None;
-            }
-            idx
-        };
-        let fixings = &self.params.tenors[..self.params.num_forwards];
-        let first_alive = fixings.partition_point(|&knot| knot <= t);
-        if !fixings
-            .get(first_alive)
-            .is_none_or(|&knot| knot >= end - tolerance)
+        if !t.is_finite()
+            || t < 0.
+            || !dt.is_finite()
+            || dt <= 0.
+            || dt > self.params.tenors[self.params.num_forwards] - t
         {
             return None;
         }
-        Some((first_alive, vol_period))
+        let vol_period = self.params.vol_times.partition_point(|&knot| knot <= t);
+        let first = self.first_alive(t);
+        if self
+            .params
+            .vol_times
+            .get(vol_period)
+            .is_some_and(|&knot| dt > knot - t)
+            || dt > self.params.tenors[first] - t
+        {
+            return None;
+        }
+        Some((first, vol_period))
     }
 
-    /// Whether coefficients and evolution eligibility are constant inside a
-    /// step. Only roundoff in reconstructing the step's end from `t+dt` is
-    /// allowed; the start must use the exact coefficient regime at `t`.
+    /// Exact interval membership relative to the next stored knot.
     #[cfg(test)]
     pub(crate) fn step_is_aligned(&self, t: f64, dt: f64) -> bool {
         self.aligned_step_regime(t, dt).is_some()
     }
 
-    /// Exact O(N²) pairwise proportional drift fallback for extreme scales
-    /// (overflow, underflow, subnormal, or non-finite intermediates).
+    /// Pairwise contraction for extreme scales. Keep each weighted
+    /// covariance term in exponent-separated form through cancellation.
     #[cold]
-    #[inline(never)]
     fn compute_drift_rates_pairwise(
         &self,
         first: usize,
         loadings: &[[f64; MAX_FACTORS]],
+        root: f64,
         x: &[f64],
         out: &mut [f64],
-    ) {
-        let n = self.params.num_forwards;
-        let nf = self.params.num_factors.min(MAX_FACTORS);
-        let accruals = &self.params.accrual_factors;
-        let displacements = &self.params.displacements;
-
-        out[..first.min(n)].fill(0.0);
-        for i in first..n {
-            let lam_i = &loadings[i];
-            let mut mu = 0.0;
-            for j in (i + 1)..n {
-                let tau_j = accruals[j];
-                let f_j = x[j];
-                let d_j = displacements[j];
-                let denom = 1.0 + tau_j * f_j;
-                if denom.abs() < 1e-15 {
-                    continue;
-                }
-                let lam_j = &loadings[j];
-                let mut dot = 0.0;
-                for k in 0..nf {
-                    dot += lam_i[k] * lam_j[k];
-                }
-                mu -= tau_j * (f_j + d_j) / denom * dot;
-            }
-            out[i] = mu;
+    ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+        let p = &self.params;
+        let width = Scale::new(root).mul_scaled(Scale::new(root));
+        out[..first].fill(0.);
+        for i in first..p.num_forwards {
+            let terms = (i + 1..p.num_forwards).flat_map(|j| {
+                let tau = p.accrual_factors[j];
+                let d = p.displacements[j];
+                let weight = if (-tau).mul_add(d, 1.) == 0. {
+                    width
+                } else {
+                    width
+                        .mul_scaled(Scale::new(tau))
+                        .mul_scaled(Scale::new(x[j] + d))
+                        .div_scaled(Scale::new(tau.mul_add(x[j], 1.)))
+                };
+                (0..p.num_factors).flat_map(move |k| {
+                    Scale::new(-loadings[i][k])
+                        .mul_exact(Scale::new(loadings[j][k]))
+                        .map(|product| product.mul_scaled(weight))
+                })
+            });
+            out[i] = if i + 1 == p.num_forwards {
+                0.
+            } else {
+                scaled_float_sum(terms)?.to_f64()?
+            };
         }
+        Ok(())
     }
 
     /// Compute proportional terminal-measure drift rates `μ_i` (without the
@@ -384,18 +506,20 @@ impl LmmProcess {
         &self,
         first: usize,
         period: usize,
+        root: f64,
         x: &[f64],
         out: &mut [f64],
-    ) {
+    ) -> finstack_quant_core::Result<()> {
         let loadings = &self.params.vol_values[period];
         let contracted = match self.params.num_factors {
-            2 => self.contract_drift_rates::<2>(first, loadings, x, out),
-            3 => self.contract_drift_rates::<3>(first, loadings, x, out),
+            2 => self.contract_drift_rates::<2>(first, loadings, root, x, out),
+            3 => self.contract_drift_rates::<3>(first, loadings, root, x, out),
             _ => false,
         };
         if !contracted {
-            self.compute_drift_rates_pairwise(first, loadings, x, out);
+            self.compute_drift_rates_pairwise(first, loadings, root, x, out)?;
         }
+        Ok(())
     }
 
     /// Reverse factor-tail contraction over `K` factors. Returns `false` when a
@@ -405,6 +529,7 @@ impl LmmProcess {
         &self,
         first: usize,
         loadings: &[[f64; MAX_FACTORS]],
+        root: f64,
         x: &[f64],
         out: &mut [f64],
     ) -> bool {
@@ -416,8 +541,10 @@ impl LmmProcess {
             let mut safe = true;
             let mut dot = 0.0;
             for k in 0..K {
-                safe &= is_safe_contraction_magnitude(lam[k]);
-                dot += lam[k] * tail[k];
+                let coefficient = root * lam[k];
+                safe &= (lam[k] == 0. || coefficient != 0.)
+                    && is_safe_contraction_magnitude(coefficient);
+                dot += coefficient * tail[k];
             }
             if !(safe && dot.is_finite()) {
                 return false;
@@ -428,14 +555,18 @@ impl LmmProcess {
                 break;
             }
             let tau = self.params.accrual_factors[i];
-            let denom = 1.0 + tau * x[i];
-            if denom.is_nan() || denom.abs() >= 1e-15 {
-                let w = tau * (x[i] + self.params.displacements[i]) / denom;
-                if !is_safe_contraction_magnitude(w) {
+            let denom = tau.mul_add(x[i], 1.);
+            {
+                let w = if (-tau).mul_add(self.params.displacements[i], 1.) == 0. {
+                    1.
+                } else {
+                    tau * (x[i] + self.params.displacements[i]) / denom
+                };
+                if w == 0. || !is_safe_contraction_magnitude(w) {
                     return false;
                 }
                 for k in 0..K {
-                    tail[k] += w * lam[k];
+                    tail[k] += w * (root * lam[k]);
                 }
             }
         }
@@ -446,17 +577,23 @@ impl LmmProcess {
     ///
     /// Writes drift correction `μ_i * (F_i + d_i)` into `out[i]` for alive forwards.
     /// Dead forwards get zero drift.
-    fn compute_drift(&self, t: f64, x: &[f64], out: &mut [f64]) {
+    fn compute_drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         let n = self.params.num_forwards;
         let first = self.first_alive(t);
         let period = self.params.vol_period(t);
-        self.compute_drift_rates_for_regime(first, period, x, out);
+        self.compute_drift_rates_for_regime(first, period, 1., x, out)?;
         for (dst, (&f_i, &d_i)) in out[first..n]
             .iter_mut()
             .zip(x[first..n].iter().zip(&self.params.displacements[first..n]))
         {
             *dst *= f_i + d_i;
+            if !dst.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "unrepresentable LMM drift".into(),
+                ));
+            }
         }
+        Ok(())
     }
 }
 
@@ -484,6 +621,11 @@ impl StochasticProcess for LmmProcess {
         // loadings at the unadjusted time would use the previous volatility
         // regime for the entire following interval.
         let horizon = time_grid.get_t_max();
+        if horizon > self.params.tenors[self.params.num_forwards] {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM grid exceeds terminal tenor".into(),
+            ));
+        }
         for &knot in self
             .params
             .vol_times
@@ -513,13 +655,26 @@ impl StochasticProcess for LmmProcess {
         self.params.num_factors
     }
 
-    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) {
-        self.compute_drift(t, x, out);
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        let n = self.params.num_forwards;
+        self.params.check_state(x)?;
+        if !t.is_finite() || t < 0. || t > self.params.tenors[n] || out.len() != n {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM drift requires a valid time and one output per forward".into(),
+            ));
+        }
+        self.compute_drift(t, x, out)
     }
 
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         let n = self.params.num_forwards;
         let nf = self.params.num_factors;
+        self.params.check_state(x)?;
+        if !t.is_finite() || t < 0. || t > self.params.tenors[n] || out.len() != n * nf {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM diffusion requires a valid time and an n by K output".into(),
+            ));
+        }
         let first = self.first_alive(t);
         let loadings = &self.params.vol_values[self.params.vol_period(t)];
 
@@ -532,13 +687,24 @@ impl StochasticProcess for LmmProcess {
             let row = &mut out[i * nf..(i + 1) * nf];
             for (dst, &loading) in row.iter_mut().zip(&lam[..nf]) {
                 *dst = d_i_shifted * loading;
+                if !dst.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "unrepresentable LMM diffusion".into(),
+                    ));
+                }
             }
         }
         Ok(())
     }
 
-    fn populate_path_state(&self, x: &[f64], state: &mut super::super::traits::PathState) {
-        state.set_indexed_spots(&x[..self.params.num_forwards]);
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut super::super::traits::PathState,
+    ) -> finstack_quant_core::Result<()> {
+        self.params.check_state(x)?;
+        state.set_indexed_spots(x);
+        Ok(())
     }
 
     /// Only [`LmmPredictorCorrector`](crate::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector)
@@ -613,7 +779,7 @@ mod tests {
     #[test]
     fn test_dim_and_factors() {
         let p = simple_2f_params();
-        let process = LmmProcess::new(p);
+        let process = LmmProcess::new(p).expect("valid LMM");
         assert_eq!(process.dim(), 3);
         assert_eq!(process.num_factors(), 2);
     }
@@ -622,10 +788,10 @@ mod tests {
     fn test_drift_terminal_forward_zero() {
         // The terminal forward (N-1) has no drift correction under terminal measure
         let p = simple_2f_params();
-        let process = LmmProcess::new(p);
+        let process = LmmProcess::new(p).expect("valid LMM");
         let x = vec![0.03, 0.03, 0.03];
         let mut drift = vec![0.0; 3];
-        process.drift(0.0, &x, &mut drift);
+        process.drift(0.0, &x, &mut drift).expect("valid drift");
 
         // Terminal forward (index 2) should have zero drift (no j > 2)
         assert!((drift[2]).abs() < 1e-15);
@@ -638,7 +804,7 @@ mod tests {
     #[test]
     fn test_diffusion_matrix() {
         let p = simple_2f_params();
-        let process = LmmProcess::new(p);
+        let process = LmmProcess::new(p).expect("valid LMM");
         let x = vec![0.03, 0.03, 0.03];
         let mut diff = vec![0.0; 6]; // 3 forwards × 2 factors
         process
@@ -656,17 +822,17 @@ mod tests {
     #[test]
     fn test_populate_path_state() {
         let p = simple_2f_params();
-        let process = LmmProcess::new(p);
+        let process = LmmProcess::new(p).expect("valid LMM");
         let x = vec![0.03, 0.035, 0.04];
         let mut state = PathState::new(0, 0.0);
-        process.populate_path_state(&x, &mut state);
+        process.populate_path_state(&x, &mut state).unwrap();
 
         assert!((state.indexed_spot(0).expect("set") - 0.03).abs() < 1e-12);
         assert!((state.indexed_spot(1).expect("set") - 0.035).abs() < 1e-12);
         assert!((state.indexed_spot(2).expect("set") - 0.04).abs() < 1e-12);
 
         // Bond ratio over all three periods
-        let num = process.params().bond_ratio(&x, 0, 3);
+        let num = process.params().bond_ratio(&x, 0., 0, 3).unwrap();
         let expected = 0.9019637554884494;
         assert!((num - expected).abs() < 1e-10);
     }
@@ -674,7 +840,7 @@ mod tests {
     #[test]
     fn test_first_alive() {
         let p = simple_2f_params();
-        let process = LmmProcess::new(p);
+        let process = LmmProcess::new(p).expect("valid LMM");
         assert_eq!(process.first_alive(0.0), 1);
         assert_eq!(process.first_alive(0.5), 1); // T_0=0.0 < 0.5 → forward 0 dead
         assert_eq!(process.first_alive(1.0), 2); // Both forwards 0 and 1 have fixed.
@@ -686,7 +852,7 @@ mod tests {
         let mut params = simple_2f_params();
         params.vol_times = vec![0.4];
         params.vol_values.push(params.vol_values[0].clone());
-        let process = LmmProcess::new(params);
+        let process = LmmProcess::new(params).expect("valid LMM");
         let aligned = finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![
             0.0, 0.4, 1.0, 2.0, 3.0,
         ])
@@ -704,7 +870,7 @@ mod tests {
         let mut params = simple_2f_params();
         params.vol_times = vec![0.3];
         params.vol_values = vec![vec![[0.0; 3]; 3], vec![[0.2, 0.0, 0.0]; 3]];
-        let process = LmmProcess::new(params);
+        let process = LmmProcess::new(params).expect("valid LMM");
         for offset in [-1e-15, 1e-15] {
             let near = 0.3 + offset;
             let grid =
@@ -770,16 +936,21 @@ mod tests {
             vol_values: vec![vec![[1e200, 0.0, 0.0], [1e-200, 0.0, 0.0]]],
             initial_forwards: vec![0.0, 0.0],
         };
-        let proc_u = LmmProcess::new(underflow_params);
+        let proc_u = LmmProcess::new(underflow_params).expect("valid LMM");
         let mut drift_u = [0.0; 2];
         let mut ref_u = [0.0; 2];
-        proc_u.compute_drift_rates_for_regime(0, 0, &[0.0, 0.0], &mut drift_u);
-        proc_u.compute_drift_rates_pairwise(
-            0,
-            &proc_u.params().vol_values[0],
-            &[0.0, 0.0],
-            &mut ref_u,
-        );
+        proc_u
+            .compute_drift_rates_for_regime(0, 0, 1., &[0.0, 0.0], &mut drift_u)
+            .unwrap();
+        proc_u
+            .compute_drift_rates_pairwise(
+                0,
+                &proc_u.params().vol_values[0],
+                1.,
+                &[0.0, 0.0],
+                &mut ref_u,
+            )
+            .unwrap();
         assert_eq!(drift_u[0].to_bits(), ref_u[0].to_bits());
         assert_eq!(drift_u[0], -1e-200);
         assert_eq!(drift_u[1].to_bits(), 0.0_f64.to_bits());
@@ -795,13 +966,15 @@ mod tests {
             vol_values: vec![vec![[1e150, 1e150, 0.0], [1e150, -1e150, 0.0]]],
             initial_forwards: vec![0.0, 0.0],
         };
-        let proc_o = LmmProcess::new(overflow_params);
+        let proc_o = LmmProcess::new(overflow_params).expect("valid LMM");
         let mut drift_o = [0.0; 2];
-        proc_o.compute_drift_rates_for_regime(0, 0, &[0.0, 0.0], &mut drift_o);
+        proc_o
+            .compute_drift_rates_for_regime(0, 0, 1., &[0.0, 0.0], &mut drift_o)
+            .unwrap();
         assert!(drift_o.iter().all(|v| v.is_finite()));
         assert_eq!(drift_o[0].to_bits(), 0.0_f64.to_bits());
 
-        // Signed-zero contract: all-zero loadings with negative weight must return +0.0 bits.
+        // Negative displacement needs a positive shifted state. Zero loadings give +0 drift.
         let zero_params = LmmParams {
             num_forwards: 3,
             num_factors: 3,
@@ -812,53 +985,25 @@ mod tests {
             vol_values: vec![vec![[0.0; 3], [0.0; 3], [0.0; 3]]],
             initial_forwards: vec![0.02, 0.02, 0.02],
         };
-        let proc_z = LmmProcess::new(zero_params);
+        assert!(LmmProcess::new(zero_params.clone()).is_err());
+        let mut zero_supported = zero_params;
+        zero_supported.initial_forwards[2] = 0.06;
+        let proc_z = LmmProcess::new(zero_supported).expect("valid LMM");
         let mut drift_z = [0.0; 3];
-        proc_z.compute_drift_rates_for_regime(0, 0, &[0.02, 0.02, 0.02], &mut drift_z);
+        proc_z
+            .compute_drift_rates_for_regime(0, 0, 1., &[0.02, 0.02, 0.06], &mut drift_z)
+            .unwrap();
         for d in drift_z {
             assert_eq!(d.to_bits(), 0.0_f64.to_bits());
         }
 
-        // NaN and Inf inputs do not panic and match pairwise fallback semantics.
-        let mut drift_nan = [0.0; 3];
-        proc_z.compute_drift_rates_for_regime(0, 0, &[0.02, f64::NAN, 0.02], &mut drift_nan);
-        assert_eq!(drift_nan[2].to_bits(), 0.0_f64.to_bits());
-
-        let nonzero_params = LmmParams {
-            num_forwards: 3,
-            num_factors: 2,
-            tenors: vec![1.0, 2.0, 3.0, 4.0],
-            accrual_factors: vec![0.5, 0.5, 0.5],
-            displacements: vec![0.01, 0.01, 0.01],
-            vol_times: vec![],
-            vol_values: vec![vec![[0.2, 0.1, 0.0], [0.18, 0.12, 0.0], [0.15, 0.15, 0.0]]],
-            initial_forwards: vec![0.02, 0.02, 0.02],
-        };
-        let proc_nz = LmmProcess::new(nonzero_params);
-        let mut nz_fast = [0.0; 3];
-        let mut nz_ref = [0.0; 3];
-        let x_nan = [0.02, f64::NAN, 0.02];
-        proc_nz.compute_drift_rates_for_regime(0, 0, &x_nan, &mut nz_fast);
-        proc_nz.compute_drift_rates_pairwise(
-            0,
-            &proc_nz.params().vol_values[0],
-            &x_nan,
-            &mut nz_ref,
-        );
-        assert!(nz_fast[0].is_nan() && nz_ref[0].is_nan());
-        assert_eq!(nz_fast[1].to_bits(), nz_ref[1].to_bits());
-        assert_eq!(nz_fast[2].to_bits(), 0.0_f64.to_bits());
-
-        let x_inf = [0.02, f64::INFINITY, 0.02];
-        proc_nz.compute_drift_rates_for_regime(0, 0, &x_inf, &mut nz_fast);
-        proc_nz.compute_drift_rates_pairwise(
-            0,
-            &proc_nz.params().vol_values[0],
-            &x_inf,
-            &mut nz_ref,
-        );
-        assert!(nz_fast[0].is_nan() && nz_ref[0].is_nan());
-        assert_eq!(nz_fast[2].to_bits(), 0.0_f64.to_bits());
+        for invalid in [f64::NAN, f64::INFINITY] {
+            assert!(
+                proc_z
+                    .drift(0., &[0.02, invalid, 0.06], &mut [0.; 3])
+                    .is_err()
+            );
+        }
 
         // 3-factor contraction parity vs pairwise across 12 forwards.
         let n = 12;
@@ -888,11 +1033,15 @@ mod tests {
             ],
         };
         let x3 = three_f.initial_forwards.clone();
-        let proc_3 = LmmProcess::new(three_f);
+        let proc_3 = LmmProcess::new(three_f).expect("valid LMM");
         let mut fast = vec![0.0; n];
         let mut slow = vec![0.0; n];
-        proc_3.compute_drift_rates_for_regime(0, 0, &x3, &mut fast);
-        proc_3.compute_drift_rates_pairwise(0, &proc_3.params().vol_values[0], &x3, &mut slow);
+        proc_3
+            .compute_drift_rates_for_regime(0, 0, 1., &x3, &mut fast)
+            .unwrap();
+        proc_3
+            .compute_drift_rates_pairwise(0, &proc_3.params().vol_values[0], 1., &x3, &mut slow)
+            .unwrap();
         // NumPy terminal-measure drift: strictly upper triangle of the
         // factor Gram matrix contracted against displaced accrual weights.
         let expected = [

@@ -1,9 +1,6 @@
 //! Checked common-scale integration for bounded Student-t tranche expectations.
 
-use super::pricer::{
-    CdsTranchePricer, INTEGRATION_MAX_DEPTH, INTEGRATION_MAX_EVALS, INTEGRATION_TOLERANCE,
-    StudentTScaleRules,
-};
+use super::pricer::{CdsTranchePricer, INTEGRATION_MAX_EVALS, StudentTScaleRules};
 use finstack_quant_core::math::integration::gauss_legendre_adaptive_components;
 use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
@@ -60,12 +57,15 @@ impl CdsTranchePricer {
             .collect();
         marginals.sort_unstable_by(|(a, p), (b, q)| a.total_cmp(b).then_with(|| p.total_cmp(q)));
         marginals.dedup();
-        let mut remaining = INTEGRATION_MAX_EVALS;
+        let initial = self.remaining_factors();
+        let mut remaining = initial;
+        let tolerance = self.integration_tolerance();
         for &(threshold, pd) in &marginals {
-            check_marginal(threshold, pd, rules, &mut remaining)?;
+            check_marginal(threshold, pd, rules, &mut remaining, tolerance)?;
         }
         let thresholds: Vec<_> = marginals.iter().map(|&(threshold, _)| threshold).collect();
         let coarse = integrate_scale(
+            self,
             &rules.coarse,
             &thresholds,
             correlation,
@@ -73,6 +73,7 @@ impl CdsTranchePricer {
             &mut remaining,
         )?;
         let fine = integrate_scale(
+            self,
             &rules.fine,
             &thresholds,
             correlation,
@@ -86,13 +87,14 @@ impl CdsTranchePricer {
                 + 2.0 * fine.inner_error[i]
                 + OMITTED_NORMAL_MASS
                 + SUBNORMAL_ALLOWANCE;
-            if order_difference > INTEGRATION_TOLERANCE * 0.5 || allowance > INTEGRATION_TOLERANCE {
+            self.record_estimate(allowance);
+            if order_difference > tolerance * 0.5 || allowance > tolerance {
                 let reason = format!(
                     "Student-t tranche mixing quadrature unresolved for component {i}: orders 32 and 64 give {:.12e} and {:.12e}, order gap {order_difference:.3e} (limit {:.3e}), combined allowance {allowance:.3e} (limit {:.3e} of pool notional)",
                     coarse.value[i],
                     fine.value[i],
-                    INTEGRATION_TOLERANCE * 0.5,
-                    INTEGRATION_TOLERANCE,
+                    tolerance * 0.5,
+                    tolerance,
                 );
                 return Err(InputError::SolverConvergenceFailed {
                     iterations: INTEGRATION_MAX_EVALS - remaining,
@@ -103,6 +105,7 @@ impl CdsTranchePricer {
                 .into());
             }
         }
+        self.charge_work(initial - remaining, 0)?;
         Ok((fine.value[0], fine.value[1]))
     }
 }
@@ -114,6 +117,7 @@ fn check_marginal(
     pd: f64,
     rules: &StudentTScaleRules,
     remaining: &mut usize,
+    tolerance: f64,
 ) -> Result<()> {
     if threshold.is_nan()
         || !(0.0..=1.0).contains(&pd)
@@ -133,9 +137,9 @@ fn check_marginal(
             sum.add(weight * norm_cdf(-threshold.abs() * w.sqrt())?)?;
         }
         let recovered = sum.get_total()?;
-        if (recovered - tail).abs() > INTEGRATION_TOLERANCE {
+        if (recovered - tail).abs() > tolerance {
             let reason = format!(
-                "Student-t tranche marginal quadrature unresolved at PD {pd:.12e}: order {} recovered tail {recovered:.12e}, expected {tail:.12e}, tolerance {INTEGRATION_TOLERANCE:.3e}",
+                "Student-t tranche marginal quadrature unresolved at PD {pd:.12e}: order {} recovered tail {recovered:.12e}, expected {tail:.12e}, tolerance {tolerance:.3e}",
                 rule.len(),
             );
             return Err(InputError::SolverConvergenceFailed {
@@ -151,6 +155,7 @@ fn check_marginal(
 }
 
 fn integrate_scale(
+    pricer: &CdsTranchePricer,
     rule: &[(f64, f64)],
     thresholds: &[f64],
     correlation: f64,
@@ -202,8 +207,8 @@ fn integrate_scale(
                 pair[0],
                 pair[1],
                 8,
-                INTEGRATION_TOLERANCE * width_fraction / 8.0,
-                INTEGRATION_MAX_DEPTH,
+                pricer.integration_tolerance() * width_fraction / 8.0,
+                pricer.integration_depth(),
                 *remaining,
             )?;
             *remaining -= estimate.evaluations;

@@ -51,7 +51,7 @@ impl AsianOptionHestonMcPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<MoneyEstimate> {
-        if let Some(value) = super::pricer::fixed_value(inst, market, as_of)? {
+        if let Some(value) = super::pricer::fixed_value(inst, market, as_of, self.key().model)? {
             return Ok(MoneyEstimate::deterministic(value));
         }
         let history = observed_fixings(&inst.past_fixings, as_of);
@@ -89,7 +89,15 @@ impl AsianOptionHestonMcPricer {
             &PathDependentPricerConfig {
                 steps_per_year: self.steps_per_year,
                 min_steps: self.min_steps,
-                ..Default::default()
+                ..PathDependentPricerConfig {
+                    chunk_size: 1000,
+                    ..PathDependentPricerConfig::new(
+                        100_000,
+                        42,
+                        !cfg!(target_arch = "wasm32"),
+                        false,
+                    )
+                }
             },
         )?;
         let time_grid = fixing_grid.time_grid;

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-008: Rates/credit marginal calibration, hazard floor and variance loss
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Source and callers inspected. Independent rational and Decimal checks covered binary support, variance retention, hazard fitting, survival scale and separate marginal versus joint valuation. Production pricing, risk and external qualification remain open.
+- Implementation status: Checked centered binary marginals, integrated hazard and stored-state replay. Updated 2026-12-30.
+- Validation status: Independent rational and Decimal checks cover support, retention, hazard fitting and survival scales. Joint option accuracy needs independent evidence.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked rates-credit marginal calibration
@@ -246,58 +246,19 @@ These checks distinguish the marginal fit, admitted geometry and joint
 valuation. Production execution, external joint prices and actual risk
 paths remain open.
 
-## Observed implementation and evidence
+## Implementation and numerical evidence
 
-### Choice and domain
+[Calibration](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/calibration.rs)
+uses OU innovation spacing and a centered conditional mean on each active
+axis. It rejects a non-interior branch or insufficient represented retention.
+Zero volatility has one child and no variance statistic. The positive-part
+intensity fit consumes local integrated hazard from the
+[origin-relative targets](../../../../finstack-quant/valuations/fixed-income/src/rates_credit.rs).
+An unsuccessful fit or coupling check leaves the preceding calibration intact.
 
-[calibration.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/calibration.rs)
-fits separate rate and hazard marginals to conditional discount factors and
-interval integrated hazards. The grid has `N+1` equally spaced times
-starting at zero. Local hazard inputs are finite and nonnegative even when
-cumulative survival rounds to one or zero. Volatilities use absolute normal
-rate or intensity units per square root year. Negative rates are allowed;
-effective hazard is `max(raw hazard, 0)`.
-
-### Algorithm and controls
-
-Use the existing affine row geometry and branch probabilities for both
-calibration and pricing. Solve the unfloored discount row in log space.
-For hazard, an exact zero target selects an all-floored row without solving.
-Positive targets use an analytic row when available, or a bounded Brent
-solve with at most 100 updates. Maintain state-price scale in log space,
-and distinguish a small positive local loss from exact zero. Invalid
-objectives, bracket or solver failures and failed replay return errors.
-Replay stored rows against local and cumulative discount and survival targets
-at `1e-6` relative bp; exact-flat hazard rows require zero modeled loss.
-Publish only after replay and correlation admission succeed. On failure
-the previous calibration is unchanged.
-
-### Diagnostics, alternatives
-
-Floor diagnostics report state-price-weighted mass at zero and the worst
-step. Raw variance retention and probability-clamp diagnostics are unchanged.
-A κ cap alone cannot control κT; long horizons can have deterministic tail
-moves. Replay qualifies the marginals, not accuracy of correlated or callable
-credit prices. Separate acceptance limits for floor mass and variance loss
-remain open.
-
-The shared product adapter reads dated integrated-hazard intervals directly,
-not ratios of unconditional survival factors. The joint bond path uses
-valuation-relative dates; the term-loan origin is settlement.
-[Shared rates-credit target preparation](../../../../finstack-quant/valuations/fixed-income/src/rates_credit.rs),
-[joint bond preparation](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs),
-[term-loan payoff preparation](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/tree_engine.rs),
-[bond vega](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/vega.rs)
-
-### Evidence
-
-[Model tests](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs)
-cover exact-flat versus tiny positive hazard, local survival after cumulative
-underflow and atomic rejection on failed discount replay. The bounded solver
-test also checks failure on an exhausted update budget. These qualify the
-fit and failure gates, not independent callable-credit accuracy.
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+The [regressions](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs)
+cover flat intervals, tiny losses, underflowed cumulative survival, signed
+rates, and the separate floor and retention gates. The independent 16-step
+five-year example at rate speed 0.10 gives worst retention 0.787016381322785.
+The number follows from the two extremal conditional means on row 15.
+Marginal fit alone establishes no callable option error bound.

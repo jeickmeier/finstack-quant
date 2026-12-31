@@ -14,7 +14,7 @@ class EuropeanPricer:
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-    >>> EuropeanPricer(num_paths=1000, seed=1).price_gbm(
+    >>> EuropeanPricer(num_paths=1000, seed=1, use_parallel=False, antithetic=False).price_gbm(
     ...     {
     ...         "spot": 100,
     ...         "strike": 100,
@@ -25,28 +25,31 @@ class EuropeanPricer:
     ...         "option_type": "call",
     ...     },
     ...     {"type": "times", "times": [0.0, 1.0]},
+    ...     currency="USD",
     ... ).estimate.num_paths
     1000
     """
 
     def __init__(
         self,
-        num_paths: int | None = None,
-        seed: int | None = None,
-        use_parallel: bool | None = None,
+        num_paths: int,
+        seed: int,
+        use_parallel: bool,
+        antithetic: bool,
     ) -> None:
         """
         Create a European-option pricer.
 
         Parameters
         ----------
-        num_paths : int, optional
-            Independent path count in ``[2, 10_000_000]``. Defaults to the
-            registry default (``100_000``).
-        seed : int, optional
-            RNG seed. Defaults to the registry default (``42``).
-        use_parallel : bool, optional
-            Parallel accumulation flag. Defaults to the registry default.
+        num_paths : int
+            Independent estimators in ``[2, 10_000_000]``. Count each pair once.
+        seed : int
+            Unsigned 64-bit root seed for Philox streams.
+        use_parallel : bool
+            Request deterministic reduction on native threads.
+        antithetic : bool
+            Average an ordinary and a reflected leg per estimator.
 
         Raises
         ------
@@ -56,12 +59,12 @@ class EuropeanPricer:
             If the count is outside the unsigned platform range or the seed
             is outside the unsigned 64-bit range.
         ValueError
-            If the path count is outside the supported budget or embedded defaults cannot be loaded.
+            If the path count is outside the supported budget.
 
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(500, 9).seed
+        >>> EuropeanPricer(500, 9, False, False).seed
         9
         """
         ...
@@ -83,7 +86,7 @@ class EuropeanPricer:
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(1234).num_paths
+        >>> EuropeanPricer(1234, 42, False, False).num_paths
         1234
         """
         ...
@@ -105,7 +108,7 @@ class EuropeanPricer:
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(seed=55).seed
+        >>> EuropeanPricer(seed=55, num_paths=100_000, use_parallel=False, antithetic=False).seed
         55
         """
         ...
@@ -126,11 +129,27 @@ class EuropeanPricer:
         """
         ...
 
+    @property
+    def antithetic(self) -> bool:
+        """
+        Report the coupling used within each estimator.
+
+        Returns
+        -------
+        bool
+            True when an ordinary and a reflected path are averaged.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
     def price_gbm(
         self,
         market: OptionMarketParams | dict[str, Any],
         time_grid: TimeGridSpec,
-        currency: Currency | str | None = None,
+        currency: Currency | str,
         capture: PathRequest | None = None,
     ) -> MonteCarloResult:
         """
@@ -148,8 +167,8 @@ class EuropeanPricer:
             or ``type="times"`` with strictly increasing ``times`` in years.
             Start at zero and end at the market expiry. One step suffices
             for an exact terminal GBM draw.
-        currency : Currency or str, optional
-            Currency or ISO currency code for the price. Defaults to USD.
+        currency : Currency or str
+            Currency or ISO currency code for the price.
         capture : PathRequest, optional
             Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
             an exact positive ``count`` and a decimal-string ``seed`` for selection.
@@ -187,7 +206,7 @@ class EuropeanPricer:
         ...     option_type="call",
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> result = EuropeanPricer(2000, 7).price_gbm(market, grid)
+        >>> result = EuropeanPricer(2000, 7, False, False).price_gbm(market, grid, currency="USD")
         >>> result.estimate.num_paths
         2000
         """
@@ -200,7 +219,7 @@ class PathDependentPricer:
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-    >>> PathDependentPricer(600, 2).price_asian(
+    >>> PathDependentPricer(600, 2, False, False).price_asian(
     ...     {
     ...         "spot": 100,
     ...         "strike": 100,
@@ -216,6 +235,7 @@ class PathDependentPricer:
     ...         "fixings": [{"step": 1, "multiplier": 1.0}, {"step": 2, "multiplier": 1.0}],
     ...         "history": [],
     ...     },
+    ...     currency="USD",
     ... ).estimate.num_paths
     600
     """
@@ -235,16 +255,13 @@ class PathDependentPricer:
         ----------
         num_paths : int, optional
             Independent Philox estimators or total Sobol points in
-            ``[2, 10_000_000]``. Antithetic pairs count once. Defaults to the
-            registry or profile count.
+            ``[2, 10_000_000]``. Antithetic pairs count once. Required unless supplied by a Sobol profile.
         seed : int, optional
-            Stream seed. Defaults to the registry or profile seed.
+            Stream seed. Required unless supplied by a Sobol profile.
         use_parallel : bool, optional
-            Request threaded execution. Defaults to the Philox registry
-            setting or False for Sobol, which rejects True.
+            Request threaded execution. Required for Philox. Omit for Sobol, which rejects True.
         antithetic : bool, optional
-            Pair each path with its sign-flipped counterpart. Defaults to
-            the Philox registry setting or False for Sobol, which rejects True.
+            Pair each path with its sign-flipped counterpart. Required for Philox. Omit for Sobol, which rejects True.
         sobol : SobolProfile, optional
             Serial Sobol sampling for Asian GBM on 1 to 40 intervals. Supply a
             decimal-string seed, 2 to 16 replicates, a positive power of two
@@ -260,13 +277,13 @@ class PathDependentPricer:
             If the count is outside the unsigned platform range or the seed
             is outside the unsigned 64-bit range.
         ValueError
-            For an invalid path budget or Sobol profile, unavailable defaults,
+            For an invalid path budget or Sobol profile, missing Philox controls,,
             or conflicting settings for a Sobol run.
 
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-        >>> PathDependentPricer(100, 1, use_parallel=True).num_paths
+        >>> PathDependentPricer(100, 1, use_parallel=True, antithetic=False).num_paths
         100
         >>> PathDependentPricer(
         ...     sobol={
@@ -284,7 +301,7 @@ class PathDependentPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         settings: AsianMcSettings,
-        currency: Currency | str | None = None,
+        currency: Currency | str,
         capture: PathRequest | None = None,
     ) -> MonteCarloResult:
         """
@@ -308,8 +325,8 @@ class PathDependentPricer:
             levels. A zero level gives a zero geometric average.
             Step zero is the initial spot. Use empty ``fixings`` only when
             the full average is already observed.
-        currency : Currency or str, optional
-            Currency or ISO currency code for the price. Defaults to USD.
+        currency : Currency or str
+            Currency or ISO currency code for the price.
         capture : PathRequest, optional
             Physical paths to observe. Use ``{"mode": "all"}`` or supply ``"mode": "sample"``,
             an exact positive ``count`` and a decimal-string ``seed`` for selection.
@@ -355,7 +372,7 @@ class PathDependentPricer:
         ...     "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
         ...     "history": [],
         ... }
-        >>> result = PathDependentPricer(2000, 7).price_asian(market, settings)
+        >>> result = PathDependentPricer(2000, 7, False, False).price_asian(market, settings, currency="USD")
         >>> result.estimate.num_paths
         2000
         """
@@ -365,12 +382,13 @@ class PathDependentPricer:
         self,
         market: OptionMarketParams | dict[str, Any],
         settings: AsianMcSettings,
-        currency: Currency | str | None = None,
+        currency: Currency | str,
     ) -> LrmGreeks:
         """
         Estimate an Asian option price and likelihood-ratio delta and vega on the same GBM paths.
 
-        Paths are streamed. Each antithetic pair contributes one observation to
+        Supply explicit ``num_paths``, ``seed``, ``use_parallel`` and ``antithetic``
+        at construction. Paths are streamed. Each antithetic pair contributes one observation to
         the price and each Greek, with standard errors computed across pairs.
 
         Parameters
@@ -390,21 +408,21 @@ class PathDependentPricer:
             Use ``[]`` for no history. Geometric averaging requires nonnegative
             levels. A zero level gives a zero geometric average.
             At least one fixing is required and all steps must be positive.
-        currency : Currency or str, optional
-            Currency or ISO currency code for the price. Defaults to USD.
+        currency : Currency or str
+            Required settlement currency or ISO currency code.
 
         Returns
         -------
         LrmGreeks
-            Discounted price, delta per unit of spot and vega per volatility
-            point (0.01), each with a standard error and 95% confidence interval.
+            Discounted price, delta per unit of spot and vega per 1.0 of decimal
+            annualized volatility, each with a standard error and 95% confidence interval.
 
         Raises
         ------
         ValueError
             If the market, grid, currency or payoff is invalid, the grid ends
             away from expiry, or the run exceeds a simulation budget.
-            Sobol sampling, Brownian bridges and zero volatility are unsupported for these Greeks.
+            Omitted run controls, Sobol sampling, Brownian bridges and zero volatility are unsupported for these Greeks.
         TypeError
             If a supplied currency is neither a string nor a Currency instance.
         RuntimeError
@@ -432,7 +450,7 @@ class PathDependentPricer:
         ...     "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
         ...     "history": [],
         ... }
-        >>> result = PathDependentPricer(2000, 7).price_with_lrm_greeks(market, settings)
+        >>> result = PathDependentPricer(2000, 7, False, False).price_with_lrm_greeks(market, settings, "USD")
         >>> result.delta.num_paths
         2000
         """
@@ -455,7 +473,7 @@ class PathDependentPricer:
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-        >>> PathDependentPricer(777).num_paths
+        >>> PathDependentPricer(777, 42, False, False).num_paths
         777
         """
         ...
@@ -477,7 +495,7 @@ class PathDependentPricer:
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-        >>> PathDependentPricer(seed=44).seed
+        >>> PathDependentPricer(seed=44, num_paths=100_000, use_parallel=False, antithetic=False).seed
         44
         """
         ...

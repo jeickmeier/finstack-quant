@@ -9,7 +9,12 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import FinalPayoffType, InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    AutocallRow,
+    FinalPayoffType,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class Autocallable(_FactoryOnly):
     """Structured note with observed call levels and contractual early redemption.
@@ -295,32 +300,34 @@ class Autocallable(_FactoryOnly):
         ...
 
     @property
-    def observation_dates(self) -> list[date]:
-        """Read the contract's observation dates.
+    def observations(self) -> list[AutocallRow]:
+        """Read fixing and payment terms in contractual order.
 
         Returns
         -------
-        list[date]
-            Observation dates for autocall and coupon checks. Barriers are monitored **discretely** at these exact dates only. The Monte Carlo time grid is constructed to include these dates precisely.
+        list[AutocallRow]
+            ISO dates, optional decimal call ratio, optional coupon pair of threshold and signed fraction, and coupon payment evidence.
 
-        Notes
-        -----
-        This property does not raise.
+        Raises
+        ------
+        ValueError
+            If the terms cannot be represented in Python.
         """
         ...
 
     @property
-    def payment_dates(self) -> list[date]:
-        """Read the contract's payment dates.
+    def strike_setting_date(self) -> date | None:
+        """Read the contractual strike-setting date.
 
         Returns
         -------
-        list[date]
-            Contractual payment dates for coupons and early redemption. Each entry corresponds to observation_dates at the same index.
+        date | None
+            Date before every fixing or None for an already fixed level.
 
-        Notes
-        -----
-        This property does not raise.
+        Raises
+        ------
+        ValueError
+            If the date cannot be represented in Python.
         """
         ...
 
@@ -332,51 +339,6 @@ class Autocallable(_FactoryOnly):
         -------
         date
             Explicit terminal expiry date for the structure.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def autocall_barriers(self) -> list[float]:
-        """Read the contract's autocall barriers.
-
-        Returns
-        -------
-        list[float]
-            Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%). Each barrier corresponds to the observation date at the same index. If spot ≥ barrier × initial_spot on the observation date, the product autocalls.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def coupon_barriers(self) -> list[float]:
-        """Read the contract's coupon barriers.
-
-        Returns
-        -------
-        list[float]
-            Coupon barriers as ratios of initial spot. Coupon eligibility is independent of the autocall barrier. Each entry corresponds to the observation date at the same index.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def coupons(self) -> list[float]:
-        """Read the contract's coupons.
-
-        Returns
-        -------
-        list[float]
-            Coupon return amounts for each observation date.
 
         Notes
         -----
@@ -400,44 +362,13 @@ class Autocallable(_FactoryOnly):
         ...
 
     @property
-    def final_barrier(self) -> float:
-        """Read the contract's final barrier.
-
-        Returns
-        -------
-        float
-            Final barrier level for final payoff determination
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def final_payoff_type(self) -> dict[str, object] | str:
         """Read the contract's final payoff type.
 
         Returns
         -------
         dict[str, object] | str
-            Type of final payoff (capital protection, participation, knock-in put)
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
-    def cap_level(self) -> float:
-        """Read the contract's cap level.
-
-        Returns
-        -------
-        float
-            Positive cap on the final spot divided by the initial spot, applied before
-            participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
+            Capital protection or participation with a performance cap, or a knock-in put with a decimal barrier. Thresholds use their exact shortest decimal representation, so 0.7 on a 100 reference includes a touch at 70.
 
         Notes
         -----
@@ -542,7 +473,7 @@ class Autocallable(_FactoryOnly):
         Returns
         -------
         float | None
-            Initial (strike-set) underlying level S_0 used as the reference for barrier and payoff ratios. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any observation date on or before as_of): pricing errors if past observation dates exist without it.
+            Positive contractual reference level. Omit only on the explicit strike-setting date to use that day's spot.
 
         Notes
         -----
@@ -557,11 +488,27 @@ class Autocallable(_FactoryOnly):
         Returns
         -------
         list[tuple[date, float]]
-            Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, every observation date on or before the valuation date must have a matching fixing here; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
+            Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, each observation on or before valuation through the first call requires a matching fixing; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
 
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def principal_status(self) -> str | None:
+        """Read settlement evidence for the called or maturity principal.
+
+        Returns
+        -------
+        str | None
+            Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+
+        Raises
+        ------
+        ValueError
+            If serialization of the recorded evidence fails.
         """
         ...
 
@@ -634,43 +581,43 @@ class AutocallableBuilder(_FactoryOnly):
         """
         ...
 
-    def observation_dates(self, value: list[date | str]) -> AutocallableBuilder:
-        """Set the contract's observation dates.
+    def observations(self, value: list[AutocallRow]) -> AutocallableBuilder:
+        """Set the full fixing and payment schedule in contractual order.
 
         Parameters
         ----------
-        value : list[date | str]
-            Observation dates for autocall and coupon checks. Barriers are monitored **discretely** at these exact dates only. The Monte Carlo time grid is constructed to include these dates precisely.
+        value : list[AutocallRow]
+            Rows with ISO dates, optional decimal call ratio, optional coupon pair of threshold and signed fraction, and coupon settlement evidence.
 
         Returns
         -------
         AutocallableBuilder
-            Active builder carrying the supplied value.
+            Active builder with the supplied observations.
 
         Raises
         ------
         ValueError
-            If the value cannot be converted or the builder has been consumed.
+            If rows cannot be decoded or the builder has been consumed.
         """
         ...
 
-    def payment_dates(self, value: list[date | str]) -> AutocallableBuilder:
-        """Set the contract's payment dates.
+    def strike_setting_date(self, value: date | str | None) -> AutocallableBuilder:
+        """Set the contractual inception fixing date.
 
         Parameters
         ----------
-        value : list[date | str]
-            Contractual payment dates for coupons and early redemption. Each entry corresponds to observation_dates at the same index.
+        value : date | str | None
+            Date or ISO date before every fixing. Only an already fixed level permits None.
 
         Returns
         -------
         AutocallableBuilder
-            Active builder carrying the supplied value.
+            Active builder with the inception fixing date.
 
         Raises
         ------
         ValueError
-            If the value cannot be converted or the builder has been consumed.
+            If the date is invalid or the builder has been consumed.
         """
         ...
 
@@ -681,66 +628,6 @@ class AutocallableBuilder(_FactoryOnly):
         ----------
         value : date | str
             Explicit terminal expiry date for the structure.
-
-        Returns
-        -------
-        AutocallableBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def autocall_barriers(self, value: list[float]) -> AutocallableBuilder:
-        """Set the contract's autocall barriers.
-
-        Parameters
-        ----------
-        value : list[float]
-            Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%). Each barrier corresponds to the observation date at the same index. If spot ≥ barrier × initial_spot on the observation date, the product autocalls.
-
-        Returns
-        -------
-        AutocallableBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def coupon_barriers(self, value: list[float]) -> AutocallableBuilder:
-        """Set the contract's coupon barriers.
-
-        Parameters
-        ----------
-        value : list[float]
-            Coupon barriers as ratios of initial spot. Coupon eligibility is independent of the autocall barrier. Each entry corresponds to the observation date at the same index.
-
-        Returns
-        -------
-        AutocallableBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def coupons(self, value: list[float]) -> AutocallableBuilder:
-        """Set the contract's coupons.
-
-        Parameters
-        ----------
-        value : list[float]
-            Coupon return amounts for each observation date.
 
         Returns
         -------
@@ -774,54 +661,13 @@ class AutocallableBuilder(_FactoryOnly):
         """
         ...
 
-    def final_barrier(self, value: float) -> AutocallableBuilder:
-        """Set the contract's final barrier.
-
-        Parameters
-        ----------
-        value : float
-            Final barrier level for final payoff determination
-
-        Returns
-        -------
-        AutocallableBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
     def final_payoff_type(self, value: FinalPayoffType) -> AutocallableBuilder:
         """Set the contract's final payoff type.
 
         Parameters
         ----------
         value : FinalPayoffType
-            Type of final payoff (capital protection, participation, knock-in put)
-
-        Returns
-        -------
-        AutocallableBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def cap_level(self, value: float) -> AutocallableBuilder:
-        """Set the contract's cap level.
-
-        Parameters
-        ----------
-        value : float
-            Positive cap on the final spot divided by the initial spot, applied before
-            participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
+            Capital protection or participation with a performance cap, or a knock-in put with a decimal barrier. Thresholds use their exact shortest decimal representation, so 0.7 on a 100 reference includes a touch at 70.
 
         Returns
         -------
@@ -961,7 +807,7 @@ class AutocallableBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float | None
-            Initial (strike-set) underlying level S_0 used as the reference for barrier and payoff ratios. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any observation date on or before as_of): pricing errors if past observation dates exist without it.
+            Positive contractual reference level. Omit only on the explicit strike-setting date to use that day's spot.
 
         Returns
         -------
@@ -981,7 +827,7 @@ class AutocallableBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[tuple[date | str, float]]
-            Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, every observation date on or before the valuation date must have a matching fixing here; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
+            Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, each observation on or before valuation through the first call requires a matching fixing; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
 
         Returns
         -------
@@ -992,6 +838,26 @@ class AutocallableBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def principal_status(self, value: str | None) -> AutocallableBuilder:
+        """Set settlement evidence for the called or maturity principal.
+
+        Parameters
+        ----------
+        value : str | None
+            Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+
+        Returns
+        -------
+        AutocallableBuilder
+            Active builder carrying the settlement evidence.
+
+        Raises
+        ------
+        ValueError
+            If a status is unknown or the builder has already been consumed.
         """
         ...
 

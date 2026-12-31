@@ -3,11 +3,10 @@
 //! These schemes produce numerically exact transitions (up to floating-point precision)
 //! without discretization error.
 
-use super::super::process::gbm::GbmProcess;
-use super::super::traits::{
-    Discretization, ProportionalDiffusion, StepInterval, StochasticProcess,
-};
+use super::super::process::gbm::{GbmProcess, MultiGbmProcess};
+use super::super::traits::{Discretization, StepInterval, StochasticProcess};
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::{Error, Result};
 
 /// Log-drift and volatility of one scalar GBM interval.
 #[derive(Debug, Clone, Copy)]
@@ -39,14 +38,15 @@ impl GbmSteps {
     pub(crate) fn new(
         process_id: u64,
         grid: &TimeGrid,
-        step: impl Fn(f64, f64, f64) -> GbmStep,
+        step: impl Fn(f64, f64, f64) -> Result<GbmStep>,
     ) -> Option<Self> {
         let steps: Vec<_> = grid
             .get_times()
             .windows(2)
             .zip(grid.get_dts())
             .map(|(pair, &dt)| step(pair[0], pair[1], dt))
-            .collect();
+            .collect::<Result<_>>()
+            .ok()?;
         (!steps.is_empty()).then_some(Self { process_id, steps })
     }
 
@@ -64,7 +64,7 @@ impl GbmSteps {
 /// Exact GBM discretization using the analytical log-normal solution:
 ///
 /// ```text
-/// S_{t+Δt} = S_t exp((∫(r - q) - ½σ²)Δt + σ√Δt Z)
+/// S_{t+Δt} = S_t exp(∫(r - q)du - ½σ²Δt + σ√Δt Z)
 /// ```
 ///
 /// where Z ~ N(0,1) and `∫(r - q)` is the risk-neutral log-drift increment
@@ -86,25 +86,30 @@ impl ExactGbm {
     }
 
     #[inline]
-    fn constants(process: &GbmProcess, t: f64, next: f64, dt: f64) -> GbmStep {
+    fn constants(process: &GbmProcess, t: f64, next: f64, dt: f64) -> Result<GbmStep> {
         let params = process.params();
         // Risk-neutral log-drift increment ∫(r−q) over the step: the
         // time-varying schedule when attached (non-flat curve), else the
         // constant (r−q)·Δt.
-        let drift_increment = match process.drift_schedule() {
-            Some(schedule) => schedule.log_drift_increment(t, next),
-            None => carry(params.r, params.q, dt),
+        let drift = match process.drift_schedule() {
+            Some(schedule) => {
+                schedule.log_drift_increment(t, next)? - half_variance(params.sigma, dt)
+            }
+            None => flat_drift(params.r, params.q, params.sigma, dt),
         };
-        GbmStep {
+        Ok(GbmStep {
             t,
             dt,
-            drift: drift_increment - half_variance(params.sigma, dt),
+            drift,
             vol_sqrt_dt: params.sigma * dt.sqrt(),
-        }
+        })
     }
 }
 
 impl Discretization<GbmProcess> for ExactGbm {
+    fn preparation_bytes(&self, _process: &GbmProcess, steps: usize) -> usize {
+        steps.saturating_mul(Self::STEP_BYTES)
+    }
     fn scheme_id(&self) -> &'static str {
         "exact_gbm"
     }
@@ -124,10 +129,17 @@ impl Discretization<GbmProcess> for ExactGbm {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
+        super::euler::validate_step(1, interval.t, interval.dt, x, z)?;
+        process.validate_initial_domain(x)?;
         if let Some(steps) = &self.prepared
             && let Some(step) = steps.get(process.instance_id(), interval)
         {
-            x[0] = step.next(x[0], z[0])?;
+            x[0] = if process.drift_schedule().is_none() && !step.drift.is_finite() {
+                let p = process.params();
+                flat_spot(x[0], p.r, p.q, p.sigma, interval.dt, z[0])?
+            } else {
+                step.next(x[0], z[0])?
+            };
             return Ok(());
         }
         self.step(process, interval.t, interval.dt, x, z, work)
@@ -142,7 +154,14 @@ impl Discretization<GbmProcess> for ExactGbm {
         z: &[f64],
         _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        x[0] = Self::constants(process, t, t + dt, dt).next(x[0], z[0])?;
+        super::euler::validate_step(1, t, dt, x, z)?;
+        process.validate_initial_domain(x)?;
+        let p = process.params();
+        x[0] = if process.drift_schedule().is_none() {
+            flat_spot(x[0], p.r, p.q, p.sigma, dt, z[0])?
+        } else {
+            Self::constants(process, t, t + dt, dt)?.next(x[0], z[0])?
+        };
         Ok(())
     }
 
@@ -242,192 +261,129 @@ impl ExactMultiGbm {
     }
 }
 
-struct RateRecoveryContext<'a, P> {
-    process: &'a P,
-    t: f64,
-    probe_state: &'a mut [f64],
-    probe_drift: &'a mut [f64],
-    probe_diffusion: &'a mut [f64],
-}
-
-fn recover_rate_coefficients<P: StochasticProcess>(
-    ctx: &mut RateRecoveryContext<'_, P>,
-    x: &[f64],
-    drift: f64,
-    diffusion: f64,
-    index: usize,
-) -> finstack_quant_core::Result<(f64, f64)> {
-    if !x[index].is_subnormal() {
-        return Ok((drift / x[index], diffusion / x[index]));
+pub(crate) fn flat_spot(spot: f64, r: f64, q: f64, sigma: f64, dt: f64, z: f64) -> Result<f64> {
+    if !spot.is_finite() || spot <= 0. || !sigma.is_finite() || sigma < 0. {
+        return Err(Error::Validation(
+            "GBM requires positive spot and nonnegative finite volatility".into(),
+        ));
     }
-
-    ctx.probe_state.copy_from_slice(x);
-    ctx.probe_state[index] = if x[index].is_sign_negative() {
-        -1.0
-    } else {
-        1.0
-    };
-    ctx.process.drift(ctx.t, ctx.probe_state, ctx.probe_drift);
-    ctx.process
-        .diffusion(ctx.t, ctx.probe_state, ctx.probe_diffusion)?;
-
-    Ok((ctx.probe_drift[index], ctx.probe_diffusion[index]))
-}
-
-fn step_multi_gbm_with_work<P: StochasticProcess>(
-    process: &P,
-    t: f64,
-    dt: f64,
-    x: &mut [f64],
-    z: &[f64],
-    work: &mut [f64],
-) -> finstack_quant_core::Result<()> {
-    let dim = process.dim();
-
-    // Work buffer layout: drift, diffusion, probe state, probe drift, probe diffusion.
-    let (drift_vec, rest) = work.split_at_mut(dim);
-    let (diff_vec, rest) = rest.split_at_mut(dim);
-    let (probe_state, rest) = rest.split_at_mut(dim);
-    let (probe_drift, probe_diffusion) = rest.split_at_mut(dim);
-
-    process.drift(t, x, drift_vec);
-    process.diffusion(t, x, diff_vec)?;
-    let mut recovery_ctx = RateRecoveryContext {
-        process,
-        t,
-        probe_state,
-        probe_drift,
-        probe_diffusion,
-    };
-
-    // For diagonal diffusion: S_i(t+dt) = S_i(t) exp((μ_i - ½σ_i²)dt + σ_i√dt Z_i)
-    let sqrt_dt = dt.sqrt();
-    for i in 0..dim {
-        // Zero is an absorbing boundary for multiplicative GBM dynamics, so
-        // skip the rate reconstruction that would otherwise evaluate 0 / 0.
-        if x[i] == 0.0 {
-            continue;
-        }
-
-        let (mu, sigma) =
-            recover_rate_coefficients(&mut recovery_ctx, x, drift_vec[i], diff_vec[i], i)?;
-
-        let drift_term = flat_drift(mu, 0.0, sigma, dt);
-        let diffusion_term = sigma * sqrt_dt * z[i];
-
-        x[i] = gbm_spot(x[i], drift_term + diffusion_term)?;
+    let growth = flat_drift(r, q, sigma, dt) + sigma * dt.sqrt() * z;
+    if growth.is_finite() {
+        return gbm_spot(spot, growth);
     }
-    Ok(())
+    use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+    let h = Scale::new(dt);
+    let vol = Scale::new(sigma);
+    let exponent = scaled_float_sum([
+        Scale::new(r).mul_scaled(h),
+        Scale::new(-q).mul_scaled(h),
+        vol.mul_scaled(vol)
+            .mul_scaled(h)
+            .mul_scaled(Scale::new(-0.5)),
+        vol.mul_scaled(h.sqrt()?).mul_scaled(Scale::new(z)),
+    ])?
+    .to_f64()?;
+    gbm_spot(spot, exponent)
 }
 
-// The `ProportionalDiffusion` bound is load-bearing: this scheme recovers
-// per-asset rate coefficients as `μ/x` and `σ/x` and exponentiates, which is
-// exact only when drift and diffusion are proportional to the state. Without
-// the bound, any process would compile and silently become a
-// frozen-coefficient log scheme.
-impl<P> Discretization<P> for ExactMultiGbm
-where
-    P: StochasticProcess + ProportionalDiffusion,
-{
-    fn prepare(&mut self, process: &P, time_grid: &TimeGrid) {
+impl Discretization<MultiGbmProcess> for ExactMultiGbm {
+    fn preparation_bytes(&self, process: &MultiGbmProcess, steps: usize) -> usize {
+        steps
+            .saturating_mul(process.dim().saturating_add(1))
+            .saturating_mul(2 * size_of::<f64>())
+    }
+    fn scheme_id(&self) -> &'static str {
+        "exact_multi_gbm"
+    }
+    fn prepare(&mut self, process: &MultiGbmProcess, grid: &TimeGrid) {
+        let dim = process.dim();
         self.prepared = None;
-        let Some(process_id) = process.cache_instance_id() else {
+        let Some(len) = dim.checked_mul(grid.get_num_steps()).filter(|&n| n != 0) else {
             return;
         };
-        let dim = process.dim();
-        let num_steps = time_grid.get_num_steps();
-        if dim == 0 || num_steps == 0 {
-            return;
-        }
-        let ones = vec![1.0; dim];
-        let mut mu = vec![0.0; dim];
-        let mut sigma = vec![0.0; dim];
-        let mut intervals = Vec::with_capacity(num_steps);
-        let mut drift_terms = Vec::with_capacity(num_steps * dim);
-        let mut vol_sqrt_dts = Vec::with_capacity(num_steps * dim);
-
-        for (&t, &dt) in time_grid.get_times().iter().zip(time_grid.get_dts()) {
-            let sqrt_dt = dt.sqrt();
-            process.drift(t, &ones, &mut mu);
-            if process.diffusion(t, &ones, &mut sigma).is_err() {
-                return;
-            }
-            if !mu.iter().all(|v| v.is_finite()) || !sigma.iter().all(|v| v.is_finite()) {
-                return;
-            }
-            intervals.push((t.to_bits(), dt.to_bits()));
+        let mut drift_terms = Vec::with_capacity(len);
+        let mut vol_sqrt_dts = Vec::with_capacity(len);
+        let mut intervals = Vec::with_capacity(grid.get_num_steps());
+        for w in grid.get_times().windows(2) {
+            let dt = w[1] - w[0];
+            intervals.push((w[0].to_bits(), dt.to_bits()));
             for i in 0..dim {
-                drift_terms.push(flat_drift(mu[i], 0.0, sigma[i], dt));
-                vol_sqrt_dts.push(sigma[i] * sqrt_dt);
+                let p = process.asset_params(i);
+                drift_terms.push(flat_drift(p.r, p.q, p.sigma, dt));
+                vol_sqrt_dts.push(p.sigma * dt.sqrt());
             }
         }
         self.prepared = Some(PreparedMultiGbm {
-            process_id,
+            process_id: process.instance_id(),
             dim,
             intervals,
             drift_terms,
             vol_sqrt_dts,
         });
     }
-
-    #[inline]
     fn step_at(
         &self,
-        interval: StepInterval,
-        process: &P,
+        iv: StepInterval,
+        p: &MultiGbmProcess,
         x: &mut [f64],
         z: &[f64],
         work: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        if let Some(prep) = &self.prepared
-            && process.cache_instance_id() == Some(prep.process_id)
-            && prep.dim == process.dim()
-            && x.len() >= prep.dim
-            && z.len() >= prep.dim
-            && let Some(&(t_bits, dt_bits)) = prep.intervals.get(interval.index)
-            && t_bits == interval.t.to_bits()
-            && dt_bits == interval.dt.to_bits()
-        {
-            let dim = prep.dim;
-            let offset = interval.index * dim;
-            let drifts = &prep.drift_terms[offset..offset + dim];
-            let vols = &prep.vol_sqrt_dts[offset..offset + dim];
-            for i in 0..dim {
-                if x[i] == 0.0 {
-                    continue;
-                }
-                x[i] = gbm_spot(x[i], drifts[i] + vols[i] * z[i])?;
-            }
-            return Ok(());
+    ) -> Result<()> {
+        let Some(prep) = self.prepared.as_ref().filter(|prep| {
+            prep.process_id == p.instance_id()
+                && prep.intervals.get(iv.index) == Some(&(iv.t.to_bits(), iv.dt.to_bits()))
+        }) else {
+            return self.step(p, iv.t, iv.dt, x, z, work);
+        };
+        super::euler::validate_step(prep.dim, iv.t, iv.dt, x, z)?;
+        p.validate_initial_domain(x)?;
+        let mut scratch;
+        let candidate = if work.len() >= prep.dim {
+            &mut work[..prep.dim]
+        } else {
+            scratch = vec![0.; prep.dim];
+            &mut scratch
+        };
+        for i in 0..prep.dim {
+            let k = iv.index * prep.dim + i;
+            let growth = prep.drift_terms[k] + prep.vol_sqrt_dts[k] * z[i];
+            candidate[i] = if growth.is_finite() {
+                gbm_spot(x[i], growth)?
+            } else {
+                let a = p.asset_params(i);
+                flat_spot(x[i], a.r, a.q, a.sigma, iv.dt, z[i])?
+            };
         }
-        self.step(process, interval.t, interval.dt, x, z, work)
+        x.copy_from_slice(candidate);
+        Ok(())
     }
-
     fn step(
         &self,
-        process: &P,
+        p: &MultiGbmProcess,
         t: f64,
         dt: f64,
         x: &mut [f64],
         z: &[f64],
         work: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        let req = 5 * process.dim();
-        if work.len() < req {
-            let mut fallback = vec![0.0; req];
-            return step_multi_gbm_with_work(process, t, dt, x, z, &mut fallback);
-        }
-        step_multi_gbm_with_work(process, t, dt, x, z, work)
-    }
-
-    fn work_size(&self, process: &P) -> usize {
-        if self.prepared.as_ref().is_some_and(|p| {
-            process.cache_instance_id() == Some(p.process_id) && p.dim == process.dim()
-        }) {
-            0
+    ) -> Result<()> {
+        super::euler::validate_step(p.dim(), t, dt, x, z)?;
+        p.validate_initial_domain(x)?;
+        let mut scratch;
+        let candidate = if work.len() >= p.dim() {
+            &mut work[..p.dim()]
         } else {
-            5 * process.dim() // drift + diffusion + subnormal probe buffers
+            scratch = vec![0.; p.dim()];
+            &mut scratch
+        };
+        for i in 0..p.dim() {
+            let a = p.asset_params(i);
+            candidate[i] = flat_spot(x[i], a.r, a.q, a.sigma, dt, z[i])?;
         }
+        x.copy_from_slice(candidate);
+        Ok(())
+    }
+    fn work_size(&self, p: &MultiGbmProcess) -> usize {
+        p.dim()
     }
 }
 

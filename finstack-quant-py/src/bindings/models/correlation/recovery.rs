@@ -40,24 +40,16 @@ impl PyRecoverySpec {
             .map_err(correlation_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.market_correlated")]
+    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.logistic_normal")]
     #[classmethod]
-    #[pyo3(text_signature = "($cls, mean, vol, correlation)")]
-    fn market_correlated(
+    #[pyo3(text_signature = "(center, logit_scale, systematic_loading)")]
+    fn logistic_normal(
         _cls: &Bound<'_, PyType>,
-        mean: f64,
-        vol: f64,
-        correlation: f64,
+        center: f64,
+        logit_scale: f64,
+        systematic_loading: f64,
     ) -> PyResult<Self> {
-        RecoverySpec::market_correlated(mean, vol, correlation)
-            .map(Self::from_inner)
-            .map_err(correlation_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.correlation._recovery", "RecoverySpec.market_standard_stochastic")]
-    #[classmethod]
-    fn market_standard_stochastic(_cls: &Bound<'_, PyType>) -> PyResult<Self> {
-        RecoverySpec::market_standard_stochastic()
+        RecoverySpec::logistic_normal(center, logit_scale, systematic_loading)
             .map(Self::from_inner)
             .map_err(correlation_to_py)
     }
@@ -138,7 +130,7 @@ py_getters!(PyRecoveryModel("RecoveryModel", module = "finstack_quant.models.cor
     expected_recovery -> f64 = s.inner.expected_recovery();
     lgd -> f64 = s.inner.lgd();
     has_idiosyncratic_dispersion -> bool = s.inner.has_idiosyncratic_dispersion();
-    recovery_volatility -> f64 = s.inner.recovery_volatility();
+    logit_scale -> f64 = s.inner.get_logit_scale();
     is_stochastic -> bool = s.inner.is_stochastic();
     model_name -> &'static str = s.inner.model_name();
 });

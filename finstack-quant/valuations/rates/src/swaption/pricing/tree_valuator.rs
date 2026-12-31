@@ -63,7 +63,8 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
             ));
         }
 
-        model.validate_curve_match(discount_curve, as_of)?;
+        let discount_curve = ModelDiscountCurve::new(discount_curve, as_of)?;
+        model.tree().validate_curve_match(&discount_curve)?;
         model.validate_horizon(swaption.time_to_maturity(as_of)?)?;
         let tree = model.tree();
         let exercise_times = swaption.exercise_times(as_of)?;
@@ -74,19 +75,11 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         let mut exercise_cashflows = finstack_quant_core::FxHashMap::default();
         for &date in &swaption.exercise_schedule.exercise_dates {
             let time = model_time(as_of, date);
-            if !exercise_times.iter().any(|&t| (t - time).abs() < 1e-10) {
+            if !exercise_times.contains(&time) {
                 continue;
             }
             let step = tree.step_at_time(time)?;
-            let flows = HwSwaptionCashflows::new(
-                &swaption.underlying_fixed_leg,
-                &swaption.underlying_float_leg,
-                date,
-                as_of,
-                swaption.settlement,
-                crate::swaption::CashSettlementMethod::default(),
-                false,
-            )?;
+            let flows = HwSwaptionCashflows::bermudan(swaption, date, as_of)?;
             model.validate_horizon(flows.horizon())?;
             exercise_cashflows.insert(step, flows);
         }
@@ -95,7 +88,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         Ok(Self {
             swaption,
             model,
-            discount_curve: ModelDiscountCurve::new(discount_curve, as_of)?,
+            discount_curve,
             exercise_steps,
             exercise_cashflows,
             strike,
@@ -118,23 +111,26 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
     pub fn price(&self) -> Result<f64> {
         #[cfg(test)]
         crate::swaption::metric_reuse::TREE_PRICES.with(|n| n.set(n.get() + 1));
-        let n = self.tree().num_steps();
-        let pv = self.tree().backward_induction(
-            &self.terminal_values(n)?,
-            |step, values, observed| {
-                if self.exercise_steps.contains(&step) {
-                    let exercise = self.exercise_values(step, values.len())?;
-                    super::hw_cashflows::record_exercise(observed, &exercise);
-                    smoothed_max(values, &exercise);
-                }
-                Ok(())
-            },
-        )?;
+        let pv = self.rollback(|_, _| {})?;
         finstack_quant_models::capture::update_tree(|data| {
             data.currency = Some(self.swaption.notional.currency().to_string());
             data.basis = Some("position".into());
         });
         Ok(pv)
+    }
+
+    fn rollback(&self, mut retain: impl FnMut(usize, &[f64])) -> Result<f64> {
+        let n = self.tree().num_steps();
+        self.tree()
+            .backward_induction(&self.terminal_values(n)?, |step, values, observed| {
+                if self.exercise_steps.contains(&step) {
+                    retain(step, values);
+                    let exercise = self.exercise_values(step, values.len())?;
+                    super::hw_cashflows::record_exercise(observed, &exercise);
+                    smoothed_max(values, &exercise);
+                }
+                Ok(())
+            })
     }
 
     /// Exercise values across one tree level, ordered by state.
@@ -147,7 +143,7 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
     /// Option values at the final step: the kink-smoothed positive part of
     /// the exercise value when that step is an exercise date, zero otherwise.
     fn terminal_values(&self, final_step: usize) -> Result<Vec<f64>> {
-        let num_nodes = self.tree().num_nodes(final_step);
+        let num_nodes = self.tree().num_nodes(final_step)?;
         let mut terminal = vec![0.0; num_nodes];
         if self.exercise_steps.contains(&final_step) {
             smoothed_max(&mut terminal, &self.exercise_values(final_step, num_nodes)?);
@@ -199,15 +195,9 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         let mut exercise_cont_values: finstack_quant_core::FxHashMap<usize, Vec<f64>> =
             finstack_quant_core::FxHashMap::default();
         finstack_quant_models::capture::without_capture(|| {
-            self.tree()
-                .backward_induction(&self.terminal_values(n)?, |step, values, _| {
-                    if self.exercise_steps.contains(&step) {
-                        exercise_cont_values.insert(step, values.to_vec());
-                        let exercise = self.exercise_values(step, values.len())?;
-                        smoothed_max(values, &exercise);
-                    }
-                    Ok(())
-                })
+            self.rollback(|step, values| {
+                exercise_cont_values.insert(step, values.to_vec());
+            })
         })?;
 
         // 2. Forward pass: track survival probabilities
@@ -215,45 +205,52 @@ impl<'a> BermudanSwaptionTreeValuator<'a> {
         let mut exercise_probs = Vec::new();
 
         for step in 0..=n {
-            let num_curr = self.tree().num_nodes(step);
-
-            // Pad survival if needed
-            while survival.len() < num_curr {
-                survival.push(0.0);
-            }
+            let num_curr = self.tree().num_nodes(step)?;
 
             if self.exercise_steps.contains(&step) {
                 let cont_vals = exercise_cont_values.get(&step);
                 let mut step_prob = 0.0;
 
                 for (j, surv) in survival.iter_mut().enumerate().take(num_curr) {
-                    if *surv < 1e-15 {
+                    if *surv == 0.0 {
                         continue;
                     }
                     let exercise_val = self.exercise_value(step, j)?;
-                    let cont_val = cont_vals.and_then(|v| v.get(j)).copied().unwrap_or(0.0);
+                    let cont_val = if step == n {
+                        0.0
+                    } else {
+                        cont_vals.and_then(|v| v.get(j)).copied().ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "missing Bermudan continuation".into(),
+                            )
+                        })?
+                    };
                     if exercise_val >= cont_val && exercise_val > 0.0 {
                         step_prob += *surv;
                         *surv = 0.0; // Exercised
                     }
                 }
-                exercise_probs.push((self.tree().time_at_step(step), step_prob));
+                exercise_probs.push((self.tree().time_at_step(step)?, step_prob));
             }
 
             if step < n {
-                let num_next = self.tree().num_nodes(step + 1);
+                let num_next = self.tree().num_nodes(step + 1)?;
                 let mut next_survival = vec![0.0; num_next];
 
                 for (j, &surv) in survival.iter().enumerate().take(num_curr) {
-                    if surv < 1e-15 {
+                    if surv == 0.0 {
                         continue;
                     }
-                    let (p_up, p_mid, p_down) = self.tree().probabilities(step, j);
-                    let center = self.tree().branch_center(step, j);
+                    let (p_up, p_mid, p_down) = self.tree().probabilities(step, j)?;
+                    let center = self.tree().branch_center(step, j)?;
 
-                    next_survival[center + 1] += surv * p_up;
+                    if p_up > 0.0 {
+                        next_survival[center + 1] += surv * p_up;
+                    }
                     next_survival[center] += surv * p_mid;
-                    next_survival[center - 1] += surv * p_down;
+                    if p_down > 0.0 {
+                        next_survival[center - 1] += surv * p_down;
+                    }
                 }
                 survival = next_survival;
             }
@@ -391,9 +388,9 @@ mod tests {
                 .step_at_time(t)
                 .expect("exercise time must land on the grid");
             assert!(
-                (tree.time_at_step(step) - t).abs() <= 1e-9,
+                (tree.time_at_step(step).unwrap() - t).abs() <= 1e-9,
                 "exercise time {t} should land exactly on grid point {}",
-                tree.time_at_step(step)
+                tree.time_at_step(step).unwrap()
             );
         }
 

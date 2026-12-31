@@ -26,7 +26,6 @@ use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
 use finstack_quant_models::monte_carlo::process::rough_heston::{
     RoughHestonParams, RoughHestonProcess,
 };
-use finstack_quant_models::monte_carlo::rng::fbm::FractionalNoiseGenerator;
 use finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
 use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
@@ -44,7 +43,7 @@ use validity::{
 
 // Independent two-factor terminal-measure lognormal paths and initial
 // covariance drifts. Volterra uses NumPy PCG64 seed 42, exact integrated
-// weights and direct convolution. All sampled differences are checked.
+// weights and direct convolution. The stored levels are the cumulative sums of those independent differences.
 #[derive(serde::Deserialize)]
 struct PathControls {
     drift: std::collections::BTreeMap<String, Vec<f64>>,
@@ -54,7 +53,7 @@ struct PathControls {
 #[derive(serde::Deserialize)]
 struct Volterra {
     normals: Vec<f64>,
-    deltas: Vec<f64>,
+    levels: Vec<f64>,
 }
 fn controls() -> PathControls {
     serde_json::from_str(include_str!("support/paths.json")).expect("independent paths")
@@ -68,10 +67,8 @@ fn scaling_european_paths(c: &mut Criterion) {
             let process = gbm();
             let payoff = european_call(52);
             let df = discount();
-            let pricer = EuropeanPricer::new(n)
-                .expect("at least two estimators")
-                .with_seed(SEED)
-                .with_parallel(false);
+            let pricer =
+                EuropeanPricer::new(n, SEED, false, false).expect("at least two estimators");
             // Keep the consumed TimeGrid and pricer-internal preparation timed.
             let price = || {
                 pricer
@@ -105,10 +102,8 @@ fn scaling_european_steps(c: &mut Criterion) {
             let process = gbm();
             let payoff = european_call(steps);
             let df = discount();
-            let pricer = EuropeanPricer::new(2_000)
-                .expect("at least two estimators")
-                .with_seed(SEED)
-                .with_parallel(false);
+            let pricer =
+                EuropeanPricer::new(2_000, SEED, false, false).expect("at least two estimators");
             let price = || {
                 pricer
                     .price(
@@ -248,19 +243,16 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
             |b, &n| {
                 let times: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
                 let dt = 1.0 / n as f64;
-                let process = RoughHestonProcess::new(RoughHestonParams {
-                    r: 0.03,
-                    q: 0.0,
-                    hurst: HurstExponent::new(0.1).expect("valid Hurst exponent"),
-                    model: HestonParams {
-                        v0: 0.04,
-                        kappa: 2.0,
-                        theta: 0.04,
-                        vol_of_vol: 0.3,
-                        rho: -0.7,
-                    },
-                });
-                let scheme = RoughHestonHybrid::new(&times, 0.1).expect("valid rough scheme");
+                let process = RoughHestonProcess::new(
+                    RoughHestonParams::new(
+                        0.03,
+                        0.,
+                        HurstExponent::new(0.1).unwrap(),
+                        HestonParams::new(0.04, 2., 0.04, 0.3, -0.7).unwrap(),
+                    )
+                    .unwrap(),
+                );
+                let scheme = RoughHestonHybrid::new(&times, &process).expect("valid rough scheme");
                 let z = [0.5_f64, -0.3, 0.2];
                 let mut work = vec![0.0; scheme.work_size(&process)];
                 let mut first_step = [SPOT, 0.04];
@@ -271,12 +263,17 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                 let path = |work: &mut [f64]| {
                     let mut x = [SPOT, 0.04];
                     work.fill(0.0);
-                    let mut t = 0.0;
-                    for _ in 0..n {
+                    for pair in times.windows(2) {
                         scheme
-                            .step(&process, t, dt, &mut x, black_box(&z), work)
+                            .step(
+                                &process,
+                                pair[0],
+                                pair[1] - pair[0],
+                                &mut x,
+                                black_box(&z),
+                                work,
+                            )
                             .expect("valid simulation step");
-                        t += dt;
                     }
                     assert!(x[0].is_finite() && x[1].is_finite());
                     x
@@ -285,7 +282,7 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                 assert!(first[0] > 0.0 && first[1] >= 0.0);
                 let repeated = path(&mut work);
                 assert_eq!(first.map(f64::to_bits), repeated.map(f64::to_bits));
-                assert_eq!(work[n], n as f64);
+                assert_eq!(work.len(), n);
                 b.iter(|| black_box(path(&mut work)));
             },
         );
@@ -305,7 +302,9 @@ fn check_lmm_fixture(process: &LmmProcess, terminal: &[f64], steps: usize) {
     let expected = reference.terminal[&format!("{n}/{steps}")];
     assert!((terminal[n - 1] - expected).abs() < 1e-12);
     let mut drift = vec![0.0; n];
-    process.drift(0.0, &vec![0.03; n], &mut drift);
+    process
+        .drift(0.0, &vec![0.03; n], &mut drift)
+        .expect("valid drift");
     let targets = &reference.drift[&n.to_string()];
     assert_eq!(drift.len(), targets.len());
     for (actual, target) in drift.iter().zip(targets) {
@@ -401,7 +400,7 @@ fn scaling_lmm_controls(c: &mut Criterion) {
                 ];
             }
             params.validate().expect("supported LMM control");
-            let process = LmmProcess::new(params);
+            let process = LmmProcess::new(params).expect("valid LMM");
             let scheme = lmm_scheme();
             let grid = TimeGrid::uniform(2.0, 8).expect("two-year LMM grid");
             process
@@ -449,7 +448,7 @@ fn scaling_lmm_controls(c: &mut Criterion) {
 
 fn run_lmm_paths(params: &LmmParams, grid: &TimeGrid) -> OnlineStats {
     params.validate().expect("valid LMM caplet model");
-    let process = LmmProcess::new(params.clone());
+    let process = LmmProcess::new(params.clone()).expect("valid LMM");
     process
         .validate_time_grid(grid)
         .expect("valid caplet simulation grid");
@@ -566,31 +565,20 @@ fn scaling_volterra_steps(c: &mut Criterion) {
     for &n in &[64_usize, 128, 256] {
         group.throughput(Throughput::Elements((n * (n + 1) / 2) as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let generator = RiemannLiouvilleVolterra::new(1.0, n, 0.1).expect("valid Volterra");
-            assert_eq!(generator.num_steps(), n);
-            assert_eq!(generator.normals_per_step(), 2);
+            let generator = RiemannLiouvilleVolterra::new(
+                &TimeGrid::uniform(1., n).unwrap(),
+                HurstExponent::new(0.1).unwrap(),
+            )
+            .unwrap();
             let original = controls();
-            let Volterra { normals, deltas } = &original.volterra[&n.to_string()];
-            let mut out = vec![0.0; n];
-            generator.generate(normals, &mut out);
-            assert!(out.iter().all(|value| value.is_finite()));
-            assert!(out.iter().skip(1).any(|value| *value != 0.0));
-            assert_eq!(deltas.len(), n);
-            for (actual, target) in out.iter().zip(deltas) {
+            let Volterra { normals, levels } = &original.volterra[&n.to_string()];
+            let out = generator.generate(normals).unwrap();
+            assert_eq!(out.len(), levels.len());
+            for (actual, target) in out.iter().zip(levels) {
                 assert!((actual - target).abs() < 1e-11);
             }
-            let mut repeated = vec![f64::NAN; n];
-            generator.generate(normals, &mut repeated);
-            assert!(
-                out.iter()
-                    .zip(&repeated)
-                    .all(|(a, b)| a.to_bits() == b.to_bits())
-            );
-            b.iter(|| {
-                generator.generate(black_box(normals), &mut out);
-                assert!(out[n - 1].is_finite());
-                black_box(&out);
-            });
+            assert_eq!(out, generator.generate(normals).unwrap());
+            b.iter(|| black_box(generator.generate(black_box(normals)).unwrap()));
         });
     }
     group.finish();

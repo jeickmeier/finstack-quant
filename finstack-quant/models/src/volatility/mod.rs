@@ -48,7 +48,7 @@
 //! };
 //! let (d1, d2) = d1_d2(market.spot, market.strike, market.rate,
 //!     market.volatility, market.time_to_expiry, market.dividend_yield)?;
-//! let greeks = bs_greeks(&market, 365.0)?.expect("regular spot option");
+//! let greeks = bs_greeks(&market)?.expect("regular spot option");
 //!
 //! // Python math standardized moneyness and QuantLib BlackCalculator spot delta.
 //! assert!((d1 + 0.16822186409746634).abs() < 1e-12);
@@ -87,12 +87,15 @@ pub mod variance_replication;
 
 pub use convert::{VolatilityConvention, convert_atm_volatility};
 pub use source::{
-    VolSource, get_cube_expiry_slice_vol, get_cube_expiry_slice_vol_clamped, get_cube_vol,
-    get_cube_vol_clamped, get_surface_vol, get_surface_vol_clamped, materialize_cube_expiry_slice,
-    materialize_cube_tenor_slice, measure_vol_surface_shift,
+    VolBoundary, VolPoint, VolQuote, VolSource, get_cube_expiry_slice_vol,
+    get_cube_expiry_slice_vol_clamped, get_cube_vol, get_cube_vol_clamped, get_surface_vol,
+    get_surface_vol_clamped, materialize_cube_expiry_slice, materialize_cube_tenor_slice,
+    measure_vol_surface_shift,
 };
 
 pub use fx::{
-    delta_to_strike, get_fx_delta_pillar_vols, get_fx_delta_vol, materialize_fx_delta_surface,
-    strike_to_delta,
+    FxDeltaPillarVols, FxDeltaQuote, delta_to_strike, get_fx_delta_pillar_vols, get_fx_delta_vol,
+    materialize_fx_delta_surface, strike_to_delta,
 };
+
+use convert::same_number;

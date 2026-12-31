@@ -6,10 +6,11 @@ import datetime
 import decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import CdsOptionOutcome, InstrumentPricingOverrides, ScenarioPricingOverrides
 
 class CdsOption(_FactoryOnly):
     """
@@ -33,6 +34,50 @@ class CdsOption(_FactoryOnly):
     >>> (option.id, option.option_type, option.strike, option.vol_surface_id)
     ('CDSOPT-CALL-CORP-5Y', 'call', {'spread': '0.01'}, 'CDSOPT-VOL')
     """
+
+    def implied_vol(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | str,
+        target_price: Money,
+        premium_tolerance: Money,
+        initial_guess: float | None = None,
+    ) -> float:
+        """
+        Recover annual lognormal spread volatility from the total holder premium.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Discount and hazard curves for the underlying. No volatility surface is required.
+        as_of : datetime.date | datetime.datetime | str
+            Valuation close strictly before exercise, or its ISO date.
+        target_price : Money
+            Nonnegative total long-option PV in the notional currency, including
+            the contractual exercise settlement and front-end protection.
+        premium_tolerance : Money
+            Positive maximum absolute repricing error including numerical allowances,
+            in the notional currency.
+        initial_guess : float | None, optional
+            Annual decimal volatility in [0, 5] to shorten the first bracket step.
+            None uses the model's total-deviation step.
+
+        Returns
+        -------
+        float
+            Annual decimal spread volatility in [0, 5].
+
+        Raises
+        ------
+        ValueError
+            If currencies, terms or controls are invalid, the target is unreachable,
+            volatility is unidentified or the supplied premium budget fails.
+        KeyError
+            If a required discount or hazard curve is missing.
+        RuntimeError
+            If the numerical solve fails to converge.
+        """
+        ...
 
     @staticmethod
     def builder() -> CdsOptionBuilder:
@@ -362,6 +407,18 @@ class CdsOption(_FactoryOnly):
         """
         ...
     @property
+    def outcome(self) -> CdsOptionOutcome | None:
+        """Read the confirmed option outcome in wire form.
+
+        Returns:
+            The exercise, transfer or prior default record, or ``None`` if unresolved.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
     def exercise_settlement_date(self) -> datetime.date | None:
         """
         Explicit exercise proceeds payment date.
@@ -536,7 +593,7 @@ class CdsOption(_FactoryOnly):
         Returns
         -------
         float
-            Surviving fraction of original index notional, in ``(0, 1]``.
+            Surviving fraction of original index notional, in ``[0, 1]`` for a non-knockout index.
 
         Notes
         -----
@@ -798,6 +855,24 @@ class CdsOptionBuilder(_FactoryOnly):
             If ``value`` is not a recognized settlement type.
         """
         ...
+    def outcome(self, value: CdsOptionOutcome) -> CdsOptionBuilder:
+        """Replace live option pricing with a confirmed outcome.
+
+        Args:
+            value: Mapping with status expired, settled, transferred,
+                knocked_out, default_cash, cash, delivery or index_delivery.
+                Unpaid cash requires signed holder amount in the notional
+                currency, due at exercise settlement. Earlier defaults
+                require ISO effective date. Delivery includes the resolved
+                cds or index in wire form without a duplicate upfront.
+
+        Returns:
+            This builder for chaining.
+
+        Raises:
+            ValueError: If the record cannot be decoded or the builder was consumed.
+        """
+        ...
     def exercise_settlement_date(self, value: datetime.date | str) -> CdsOptionBuilder:
         """
         Set the exercise proceeds payment date.
@@ -1032,7 +1107,7 @@ class CdsOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float
-            Surviving fraction of the original index notional, in ``(0, 1]``; default ``1.0``.
+            Surviving fraction of the original index notional, in ``[0, 1]`` for a non-knockout index; default ``1.0``.
 
         Returns
         -------
@@ -1052,7 +1127,7 @@ class CdsOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float
-            Surviving fraction at inception, between the current factor and
+            Positive surviving fraction at inception, between the current factor and
             one inclusive. Omit for a single name.
 
         Returns

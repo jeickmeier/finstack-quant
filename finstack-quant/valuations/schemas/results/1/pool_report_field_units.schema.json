@@ -97,7 +97,7 @@
       },
       "warf": {
         "field": "warf",
-        "label": "Moody's rating factor",
+        "label": "dimensionless rating factor",
         "source": "valuations::PoolReport::warf"
       }
     }

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete unit-forward Black, normal and shifted pricing/Greek package, 2026-11-09.
 
-**Implementation status:** Observed; reconciliation pending in the source scope and actual product/calibration/host/UI consumers below.
+**Implementation status:** Implemented on 2026-12-30 for unit Black, shifted Black and normal premiums and matching native derivatives.
 
-**Validation status:** Production evidence inspected/located, not executed. Independent bounded Decimal/scalar/derivative references and read-only numerical, financial, primary-source and consumer reviews are reported below; they do not certify production accuracy, a complete product or a release.
+**Validation status:** The 2026-12-30 models run passed all 117 `closed_form` cases and 11 `option_contract` integration cases. These scoped results establish neither whole-workspace nor product calibration qualification.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -14,14 +14,13 @@ European forward calls/puts; Black requires F,K>0, normal permits finite negativ
 
 ## Accepted decision: unit forward prices and native model Greek bundles
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. Inherit accepted
 [01's checked/numerical/whole-bundle contract](spot-vanilla-and-greeks.md#accepted-decision-checked-spot-prices-native-derivatives-and-explicit-composite-results),
 [market14's actual quote conventions and signed displacement](../core-market/volatility-grids-and-shocks.md#accepted-decision-explicit-annual-volatility-sources-and-exact-grid-shocks)
 and [explicit financial clocks](../conventions/0045-financial-clocks-and-date-boundaries.md).
 This record owns scalar forward pricing and the three-field ForwardGreeks bundle.
 Product numeraires, cashflows, risk chains and inverse03's solver remain with their
-owners. No runtime changes are authorized here.
+owners.
 
 1. **Select the three forward laws explicitly.** Black76 models a positive
    lognormal forward, Bachelier an arithmetic normal forward, and shifted Black
@@ -225,9 +224,7 @@ owners. No runtime changes are authorized here.
     actual source multipliers, per-bp/pp report conversions, state/hosts and
     composite/inverse normalization separately. Primary implementation formulas
     and independent bounded references support definitions, not adoption of
-    external thresholds/floors or universal ULP/product-price accuracy. Runtime
-    and independent complete-path qualification remain pending; documentation
-    changes here implement none of these policies.
+    external thresholds/floors or universal ULP/product-price accuracy.
 
 ## Independent bounded reference checks
 
@@ -264,57 +261,27 @@ without importing production code, checked:
   These are bounded references, not production/calibration tests or complete
   product-price/Greek certification.
 
-## Observed choice and rationale
-
-Black uses lognormal forward dynamics, Bachelier arithmetic forward dynamics; shifted Black translates both F and K by a fixed displacement. These are explicit variants, not automatic negative-rate fallbacks.
-
-## Observed algorithm
-
-Black uses d1=[ln(F/K)+σ²T/2]/(σ√T), d2=d1−σ√T and F N(d1)−K N(d2). Normal uses d=(F−K)/(σN√T), C=(F−K)N(d)+σN√T φ(d). Puts use direct negative-tail expressions. Zero vol/time returns intrinsic. Delta is N(d1) or N(d), gamma φ(d1)/(Fσ√T) or φ(d)/(σN√T), vega F√Tφ(d1) or √Tφ(d). At zero vol/time delta(call)=1 when F≥K, put delta=call−1, gamma/vega=0. Shifted price and vega call the Black kernels on translated coordinates.
-
-## Observed selection and controls
-
-`black76_price` multiplies by caller df>0; `bachelier_price` and shifted price remain undiscounted. `bachelier_price_with_annuity` applies the supplied multiplier without separate annuity validation. `black76_greeks` and `bachelier_greeks` return unit, undiscounted forward Greeks. Raw leaf functions return NaN on invalid domain; checked wrappers return Result errors.
-
-## Observed conventions
-
-Lognormal σ is relative annual volatility; normal σN has forward units per √year. Vega is per unit volatility (not divided by 100). A shifted quote must retain displacement metadata and must not be interpreted as ordinary Black on negative inputs.
-
-## Observed limitations, failure and fallback
-
-No automatically chosen shift, annuity, discount curve or sensitivity to the shift is provided. Deterministic ATM deltas are conventions, not differentiability claims. Extremely scaled coordinates can overflow despite finite individual inputs.
-
-## Alternatives and tradeoffs
-
-Normal and shifted Black both support negative unshifted rates, with different tail and unit conventions. Translation retains lognormal upper/lower support constraints; normal is unbounded. Adoption by product remains outside these standalone formulas.
-
-The accepted package chooses common unit premiums and native whole Greek bundles,
-with explicit output-range limits instead of adding a generic scale parameter.
-Actual product multipliers stay outside the model. Stable checked formulas and
-original displacement identity replace public raw/NaN and singular substitutes;
-forward/smile conversion, IV and product valuation laws retain their own owners.
-
 ## Implementation and validation evidence
 
-[black.rs](../../../../finstack-quant/models/src/closed_form/black.rs), [bachelier.rs](../../../../finstack-quant/models/src/closed_form/bachelier.rs), [forward.rs](../../../../finstack-quant/models/src/closed_form/forward.rs). Inline parity, positive-vega and zero-vol boundary tests establish identities; `black76_price_matches_discounted_leaf_formula` is a production-kernel comparison. [vol_models_quantlib_tests.rs](../../../../goldens/rust/tests/models/volatility.rs) contains independent price fixtures. References: [Black 1976](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900).
+[Forward prices and Greek bundles](../../../../finstack-quant/models/src/closed_form/forward.rs)
+use a common unit numeraire. The caller owns the annuity or discount and position.
+[Black geometry](../../../../finstack-quant/models/src/closed_form/black.rs)
+requires strictly positive expiry and volatility for public standardized coordinates.
+[Normal prices](../../../../finstack-quant/models/src/closed_form/bachelier.rs)
+retain signed forward and strike and scale extreme distances in logs.
+A regular premium lost to zero fails. Intrinsic remains available on exact
+singular boundaries with the displacement cancelled before rounding.
+The [range accrual](../../../../finstack-quant/valuations/exotics/src/exotics/range_accrual/pricer.rs)
+uses the canonical unit call for both sides of its digital spread.
 
-- [Official forward-model formulas and numeraire comparison](../../../REFERENCES.md#forward-option-formulas-and-numeraire) corroborate regular formulas, fixed-shift translation and actual annuity units. External numerical thresholds, limit substitutes and floors are not selected here. Historical Black/Bachelier entries remain bibliographic; no unverified historical equation/page attribution is made.
-- Actual [shared calculator](../../../../finstack-quant/models/src/closed_form/calculation.rs), [normal cap/floor](../../../../finstack-quant/valuations/rates/src/cap_floor/pricing/normal.rs), [listed future option](../../../../finstack-quant/valuations/core/src/instruments/listed/future_option/types.rs) and [range accrual](../../../../finstack-quant/valuations/exotics/src/exotics/range_accrual/pricer.rs) show scale and duplicate-formula reconciliation boundaries. Independent read-only mathematical, numerical, product/clock and API/primary reviews challenged the whole proposal; no production kernel, product, host or calibration suite was executed.
+[Independent unit references](../../../../finstack-quant/models/src/closed_form/tests/mod.rs)
+cover a displacement of 2⁵⁴, lost Gaussian tails and large Greek denominators.
+[Range tests](../../../../finstack-quant/models/tests/models/option_contract.rs)
+include an overflowing normal standard deviation with finite price and gamma.
+See [formula and numeraire comparisons](../../../REFERENCES.md#forward-option-formulas-and-numeraire).
 
 ## Relationship to the accepted quote-grid boundary
 
-[CORE-MARKET-14's complete accepted package](../core-market/volatility-grids-and-shocks.md#accepted-decision-explicit-annual-volatility-sources-and-exact-grid-shocks) retains relative Black
-sigma versus Normal sigma in actual underlying units, explicit displacement
-and literal source coordinates. Black/shifted-Black adapters require finite
-positive transformed forward/strike coordinates; Normal retains finite signed
-inputs. Attaching shifts cannot retag unchanged quotes as a price-preserving
-conversion. Keep actual zero-time/zero-vol pricing branches at this model owner,
-without fabricated implied-vol grid nodes. Record14 was accepted on
-**2026-11-08**, with reconciliation/qualification pending; this record's
-complete formula/limit package above was accepted separately as MODELS-ANALYTIC-02
-on2026-11-09; record14 does not independently adopt its model laws.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[CORE-MARKET-14](../core-market/volatility-grids-and-shocks.md#accepted-decision-explicit-annual-volatility-sources-and-exact-grid-shocks)
+owns the source quote law and displacement. Converting a quote requires
+explicit price matching. The normal domain permits signed inputs.

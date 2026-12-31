@@ -405,10 +405,12 @@ class FxDeltaVolSurfacePlots(_ObjectPlots):
         ax = _axes(
             ax, title=f"{surface.pair} · delta smile", xlabel="Forward delta pillar", ylabel="Implied volatility"
         )
-        order = [1, 0, 2] if surface.rr_10d is None else [3, 1, 0, 2, 4]
+        order = ["put_25d", "atm", "call_25d"]
+        if surface.rr_10d is not None:
+            order = ["put_10d", *order, "call_10d"]
         ticks = {-2: "10Δ put", -1: "25Δ put", 0: "ATM", 1: "25Δ call", 2: "10Δ call"}
         for expiry in selected:
-            vols = list(get_fx_delta_pillar_vols(surface, quoted.index(expiry)))
+            vols = get_fx_delta_pillar_vols(surface, quoted.index(expiry))
             x = range(-2, 3) if len(order) == 5 else range(-1, 2)
             ax.plot(x, [vols[i] for i in order], marker="o", label=f"{surface.id} · {expiry:g}y")
         ax.xaxis.set_major_locator(FixedLocator(list(ticks)))

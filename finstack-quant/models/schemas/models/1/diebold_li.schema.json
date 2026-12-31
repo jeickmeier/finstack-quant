@@ -103,6 +103,7 @@
   "description": "Diebold-Li (2006) dynamic Nelson-Siegel model.",
   "examples": [
     {
+      "cadence": null,
       "dynamics": null,
       "factors": null,
       "lambda": 0.7308,
@@ -110,6 +111,13 @@
     }
   ],
   "properties": {
+    "cadence": {
+      "description": "Observation interval of the fitted transition.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "dynamics": {
       "additionalProperties": false,
       "description": "Stable affine VAR dynamics, available after fitting the factor history.",

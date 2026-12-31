@@ -12,7 +12,7 @@
 //! - Spread strikes must be positive. Clean-price strikes are positive
 //!   percentage points and require an index with no knockout.
 //! - Index options require an explicit positive coupon, both index factors
-//!   in (0, 1] with `f <= f0`, and loss bounded by removed original notional.
+//!   with `0 <= f <= f0 <= 1`, positive inception factor and loss bounded by removed notional.
 //! - Option expiry must precede underlying CDS maturity
 //! - Recovery rate must be in [0, 1)
 //! - Implied volatility override must be in [0, 5] when specified
@@ -80,16 +80,10 @@ pub enum ProtectionStartConvention {
 /// Credit option instrument (option on CDS spread or clean index price)
 ///
 /// The public pricing surface supports European options with cash or
-/// physical settlement. Before expiry, cash- and physical-settled options
-/// carry the same cash-equivalent model NPV and route through the same
-/// quadrature; the clean payoff excludes accrued because the same underlying
-/// accrued appears on both sides before exercise and cancels. A physical
-/// exercise cashflow at settlement is dirty (includes accrued at exercise
-/// settlement), and this pricer does not create or deliver a live underlying
-/// CDS position — valuation at or after a physical exercise boundary fails
-/// explicitly. Non-European exercise is rejected at pricing time so
-/// deserialized instruments cannot silently fall through to an unsupported
-/// engine.
+/// physical settlement. Both use the same live cash-equivalent quadrature.
+/// At expiry and later the holder must provide a confirmed outcome. The
+/// physical exercise cash includes accrued and the delivered trade remains
+/// in the option value until transfer. The pricer never infers a fixing.
 #[derive(
     PartialEq,
     Debug,
@@ -118,6 +112,10 @@ pub struct CdsOption {
     pub notional: Money,
     /// Settlement type
     pub settlement: SettlementType,
+    /// Confirmed exercise, delivery or earlier default replacing live pricing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[builder(default)]
+    pub outcome: Option<super::CdsOptionOutcome>,
     /// Payment date of the exercise proceeds, defaulting to legal expiry.
     /// Must be on or after expiry and before CDS maturity. Discounting uses
     /// this date; spread variance ends at legal expiry.
@@ -203,7 +201,7 @@ pub struct CdsOption {
     #[builder(default)]
     pub underlying_is_index: bool,
     /// Current index factor `f` at valuation: the surviving fraction of the
-    /// original index notional, in `(0, 1]`. Defaults to `1.0` (no settled
+    /// original index notional, in `[0, 1]`. Zero requires a non-knockout index. Defaults to `1.0` (no settled
     /// defaults) and scales the notional only when `underlying_is_index`.
     /// See [`Self::strike_index_factor`] for the original factor at inception.
     #[serde(default = "default_index_factor")]
@@ -258,9 +256,11 @@ impl CdsOption {
                 self.expiry, self.underlying_maturity
             )));
         }
-        if !self.index_factor.is_finite() || self.index_factor <= 0.0 || self.index_factor > 1.0 {
+        if !(0.0..=1.0).contains(&self.index_factor)
+            || (self.index_factor == 0.0 && (!self.underlying_is_index || self.knockout))
+        {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "index_factor must be finite and in (0, 1], got {}",
+                "index_factor must be in [0, 1], with zero only for a non-knockout index, got {}",
                 self.index_factor
             )));
         }
@@ -318,6 +318,9 @@ impl CdsOption {
             )));
         }
 
+        if let Some(outcome) = &self.outcome {
+            outcome.validate(self)?;
+        }
         self.validate_spread_model()?;
         self.validate_strike_state()?;
 
@@ -448,6 +451,10 @@ impl CdsOption {
             })
     }
 
+    pub(crate) fn depleted(&self) -> bool {
+        self.underlying_is_index && self.index_factor == 0.0
+    }
+
     pub(crate) fn is_cdx_market(&self) -> bool {
         self.effective_spread_model() == CdsOptionSpreadModel::CdxMarket
     }
@@ -544,18 +551,47 @@ impl CdsOption {
         }
     }
 
-    /// Solve for the annual spread volatility `σ` that reproduces
-    /// the observed `target_price` under the same numerical-quadrature
-    /// pricer used for valuation. Brent root finding on the annual volatility interval [0, 5].
+    /// Invert a total holder premium to annual decimal spread volatility on [0, 5].
+    ///
+    /// # Arguments
+    ///
+    /// - `market` - Discount and hazard curves for the underlying. No volatility surface is needed.
+    /// - `as_of` - Valuation close, strictly before exercise.
+    /// - `target_price` - Nonnegative long-option premium in the notional currency,
+    ///   including the selected front-end protection and exercise settlement.
+    /// - `premium_tolerance` - Positive maximum absolute repricing discrepancy,
+    ///   including numerical allowances, in the same currency.
+    /// - `initial_guess` - Optional annual decimal volatility in [0, 5] to shorten
+    ///   the first bracket step. By default search in units of total deviation.
+    ///
+    /// # Errors
+    ///
+    /// Fails for incompatible currency, unidentified volatility, ambiguous or
+    /// unsupported premiums, missing curves or failed numerical qualification.
     pub fn implied_vol(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
-        target_price: f64,
+        target_price: Money,
+        premium_tolerance: Money,
         initial_guess: Option<f64>,
     ) -> finstack_quant_core::Result<f64> {
         finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(self)?;
-        super::pricer::implied_vol(self, market, as_of, target_price, initial_guess)
+        if target_price.currency() != self.notional.currency()
+            || premium_tolerance.currency() != self.notional.currency()
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "CDS option premium and tolerance must be in the notional currency".into(),
+            ));
+        }
+        super::pricer::implied_vol(
+            self,
+            market,
+            as_of,
+            target_price.amount(),
+            premium_tolerance.amount(),
+            initial_guess,
+        )
     }
 }
 
@@ -579,7 +615,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for CdsOption {
         use finstack_quant_valuations_core::instruments::VolatilityDependency;
 
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
+        if let Some(outcome) = &self.outcome {
+            if let Some(delivery) = outcome.delivered() {
+                deps = delivery.market_dependencies()?;
+            }
+            if outcome.cash().is_some() {
+                deps.add_discount_curve(self.discount_curve_id.clone());
+            }
+            return Ok(deps);
+        }
         deps.add_discount_curve(self.discount_curve_id.clone());
+        if self.depleted() {
+            return Ok(deps);
+        }
         deps.add_credit_curve(self.credit_curve_id.clone());
         deps.add_volatility_dependency(VolatilityDependency::new(
             self.vol_surface_id.clone(),
@@ -599,6 +647,25 @@ impl finstack_quant_valuations_core::instruments::Instrument for CdsOption {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         super::pricer::npv(self, curves, as_of)
+    }
+
+    fn base_value_raw(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<f64> {
+        super::pricer::npv_raw(self, curves, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((
+            super::pricer::npv_raw(self, curves, as_of)?,
+            self.notional.currency(),
+        ))
     }
 
     fn valuation_details(
@@ -711,7 +778,9 @@ mod tests {
 
     #[test]
     fn dated_delta_and_gamma_require_quote_replay_for_both_strike_types() {
-        use super::super::metrics::{delta::delta_with_provider, gamma::gamma_with_provider};
+        use super::super::metrics::{
+            delta::delta_with_provider, gamma::spread_gamma_with_provider,
+        };
         use finstack_quant_core::market_data::context::MarketContext;
 
         let as_of = date!(2025 - 01 - 02);
@@ -729,7 +798,7 @@ mod tests {
             option.validate().expect("valid option");
             for result in [
                 delta_with_provider(&option, &market, as_of, None, 1.0),
-                gamma_with_provider(&option, &market, as_of, None, 1.0),
+                spread_gamma_with_provider(&option, &market, as_of, None, 1.0),
             ] {
                 assert!(matches!(
                     result,

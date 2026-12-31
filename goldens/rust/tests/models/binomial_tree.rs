@@ -25,7 +25,7 @@ fn leisen_reimer_matches_quantlib_for_all_exercise_styles() {
             },
         };
         let steps = case["steps"].as_u64().expect("steps") as usize;
-        let tree = BinomialTree::new(steps);
+        let tree = BinomialTree::new(steps, 10_000_000).expect("admitted literal count");
         let price = match case["style"].as_str().expect("style") {
             "european" => tree.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[]),
             "american" => tree.price_american(&params, &[]),

@@ -28,6 +28,14 @@ json_round_trip!(JsCopulaSpec, CopulaSpec);
 
 #[wasm_bindgen(js_class = CopulaSpec)]
 impl JsCopulaSpec {
+    /// Identify the dependence law for a tranche source binding.
+    /// @returns The canonical SHA-256 digest including every copula parameter.
+    /// @throws Error if the specification is invalid or cannot be encoded.
+    #[wasm_bindgen(js_name = fingerprint)]
+    pub fn fingerprint(&self) -> Result<String, JsValue> {
+        self.inner.fingerprint().map_err(to_js_err)
+    }
+
     /// One-factor Gaussian copula (market standard).
     /// @returns A `CopulaSpec` handle for deferred construction.
     #[wasm_bindgen(js_name = gaussian)]

@@ -7,7 +7,6 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -228,7 +227,6 @@ impl ReplayTemplate {
             bond,
             as_of,
             times,
-            discount,
             ..
         } = *inputs;
         let TermObservation {
@@ -247,20 +245,18 @@ impl ReplayTemplate {
                 bond.id.as_str()
             )));
         }
-        let mut conditional = tree.conditional_discount_factors(reset_step, maturity_step)?;
-        if effective_step > reset_step {
-            let start_dfs = tree.conditional_discount_factors(reset_step, effective_step)?;
-            for (ratio, start_df) in conditional.iter_mut().zip(start_dfs) {
-                *ratio /= start_df;
-            }
-        }
-        let base_df = discount.df_between_dates(effective, maturity)?;
+        let rates = tree.term_index_rates(
+            reset_step,
+            effective_step,
+            maturity_step,
+            index_accrual,
+            base_index_rate,
+        )?;
         Ok(ObservedRateSource::Conditional(ConditionalRate {
             observation_step: reset_step,
             accrual: index_accrual,
             base_index_rate,
-            base_discount_forward: (1.0 / base_df - 1.0) / index_accrual,
-            conditional_discount_factors: conditional,
+            rates,
         }))
     }
 

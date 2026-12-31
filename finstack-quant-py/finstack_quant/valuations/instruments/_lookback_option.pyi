@@ -355,6 +355,21 @@ class LookbackOption(_FactoryOnly):
         ...
 
     @property
+    def monitoring_start(self) -> date | None:
+        """Read the first continuous observation date.
+
+        Returns
+        -------
+        date or None
+            Contract start, absent for prior history without a start date or discrete schedules.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def expiry_fixing(self) -> float | None:
         """Read the contract's expiry fixing.
 
@@ -665,6 +680,27 @@ class LookbackOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def monitoring_start(self, value: date | str | None) -> LookbackOptionBuilder:
+        """Set the first eligible continuous observation date.
+
+        Parameters
+        ----------
+        value : date, str or None
+            ISO date or date object. A fresh window starts on the valuation date.
+            An absent start requires prior extrema for continuous monitoring.
+
+        Returns
+        -------
+        LookbackOptionBuilder
+            Active builder carrying the supplied observation date.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be converted or the builder has been consumed.
         """
         ...
 

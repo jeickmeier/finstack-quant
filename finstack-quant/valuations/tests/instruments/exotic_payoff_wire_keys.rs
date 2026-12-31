@@ -293,7 +293,8 @@ fn discrete_lookback_observes_only_contractual_dates() {
         .value(&market, as_of)
         .expect("pv")
         .amount();
-    let continuous = lookback(LookbackType::FixedStrike, expiry, Monitoring::Continuous);
+    let mut continuous = lookback(LookbackType::FixedStrike, expiry, Monitoring::Continuous);
+    continuous.monitoring_start = Some(as_of);
     assert_eq!(continuous.default_model(), ModelKey::LookbackBSContinuous);
     let continuous_pv = continuous.value(&market, as_of).expect("pv").amount();
     assert!(

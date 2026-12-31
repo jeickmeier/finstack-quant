@@ -17,7 +17,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
-use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters};
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrCalibrator, SabrParameters,
+};
 use std::collections::BTreeMap;
 
 use crate::constants::OrderedF64;
@@ -63,17 +65,6 @@ pub(crate) fn solve(
         return Err(finstack_quant_core::Error::Validation(
             "VolSurfaceParams.target_strikes must contain at least three points".to_string(),
         ));
-    }
-
-    // Equity surfaces store Black vols; β≈0 produces normal vols.
-    const EQUITY_BETA_MIN: f64 = 1e-4;
-    if params.beta < EQUITY_BETA_MIN {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Equity vol surface calibration requires beta >= {EQUITY_BETA_MIN} \
-             (Black/lognormal surface); beta={} would produce normal (Bachelier) \
-             vols mislabeled as lognormal",
-            params.beta
-        )));
     }
 
     // Use only option quotes for the requested underlying.
@@ -124,7 +115,7 @@ pub(crate) fn solve(
     let mut sabr_winning_starts = Vec::new();
     let mut sabr_winning_iterations = Vec::new();
     let mut sabr_residual_evaluations = Vec::new();
-    let mut sabr_bound_hits = Vec::new();
+    let mut fit_diagnostics = Vec::new();
     let mut fitted_slices = Vec::new();
     let mut total_iterations = 0;
 
@@ -154,56 +145,54 @@ pub(crate) fn solve(
             });
         }
 
-        let relative_tolerance = crate::targets::setup::relative_vol_tolerance(
-            config.vol_surface.validation_tolerance,
-            &vols,
-        )?;
-        let sabr_calibrator = SabrCalibrator::new()
-            .with_tolerance(relative_tolerance)
-            .with_max_iterations(config.solver.max_iterations());
-        let outcome = sabr_calibrator
-            .calibrate(
-                f,
-                &strikes,
-                &vols,
-                t,
-                params.beta,
-                VolQuoteType::BlackLognormal,
-            )
+        let outcome = SabrCalibrator::new(params.sabr_controls)?
+            .calibrate(&SabrCalibrationRequest {
+                forward: f,
+                strikes,
+                market_vols: vols,
+                time_to_expiry: t,
+                beta: params.beta,
+                convention: finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                shift: None,
+                mode: params.sabr_mode,
+                max_abs_quote_error: config.vol_surface.validation_tolerance,
+                companion_quotes: points.clone(),
+            })
             .map_err(|e| finstack_quant_core::Error::Calibration {
                 message: format!("SABR calibration failed at t={t:.6}: {e}"),
                 category: "vol_surface".to_string(),
             })?;
         for &(strike, observed) in &points {
-            let fitted =
-                outcome
-                    .parameters
-                    .implied_vol(f, strike, t, VolQuoteType::BlackLognormal)?;
+            let fitted = outcome.parameters.implied_vol(
+                f,
+                strike,
+                t,
+                finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+            )?;
             if (fitted - observed).abs() > config.vol_surface.validation_tolerance {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "SABR fitted-slice annual volatility at strike {strike} exceeds the quote tolerance at t={t}"
                 )));
             }
         }
-        total_iterations += outcome.total_iterations;
+        total_iterations += outcome.winning_iterations;
+        fit_diagnostics.push(
+            serde_json::to_string(&outcome)
+                .map_err(|e| finstack_quant_core::Error::Internal(e.to_string()))?,
+        );
         sabr_winning_starts.push(format!(
             "T={t:.6}:alpha={:.8},nu={:.8},rho={:.8}",
             outcome.winning_start[0], outcome.winning_start[1], outcome.winning_start[2]
         ));
         sabr_winning_iterations.push(format!("T={t:.6}:{}", outcome.winning_iterations));
         sabr_residual_evaluations.push(format!("T={t:.6}:{}", outcome.residual_evaluations));
-        if !outcome.parameters_at_bounds.is_empty() {
-            sabr_bound_hits.push(format!(
-                "T={t:.6}:{}",
-                outcome.parameters_at_bounds.join("|")
-            ));
-        }
+
         let p = outcome.parameters;
         fitted_slices.push(crate::report::FittedSlice {
             expiry: t,
             parameters: crate::report::FittedSliceParameters::Sabr(p.clone()),
-            iterations: outcome.total_iterations,
-            max_relative_quote_error: Some(outcome.max_relative_quote_error),
+            iterations: outcome.winning_iterations,
+            max_abs_quote_error: outcome.max_abs_quote_error,
         });
         sabr_params_by_expiry.insert(*t_key, p);
     }
@@ -293,14 +282,25 @@ pub(crate) fn solve(
         report.update_metadata("calibrated_expiries", calibrated_expiries.join(","));
     }
 
-    report.update_solver_config(config.solver.clone());
+    report.update_solver_config(
+        config
+            .solver
+            .clone()
+            .with_tolerance(params.sabr_controls.residual_tolerance)
+            .with_max_iterations(params.sabr_controls.max_iterations),
+    );
+    report.update_metadata(
+        "solver_step_tolerance",
+        params.sabr_controls.step_tolerance.to_string(),
+    );
     report.update_metadata("sabr_winning_starts", sabr_winning_starts.join(";"));
     report.update_metadata("sabr_winning_iterations", sabr_winning_iterations.join(";"));
     report.update_metadata(
         "sabr_residual_evaluations",
         sabr_residual_evaluations.join(";"),
     );
-    report.update_metadata("sabr_parameters_at_bounds", sabr_bound_hits.join(";"));
+    report.update_metadata("sabr_fits", format!("[{}]", fit_diagnostics.join(",")));
+    report.update_metadata("iteration_basis", "selected_starts");
 
     let report = attach_validation_result(report, violations_result(violations), config);
 
@@ -322,7 +322,7 @@ fn interpolate_total_variance_vol(
     let slice_total_variance = |slice_expiry: f64, slice_params: &SabrParameters| -> Result<f64> {
         let forward = forward_fn(slice_expiry)?;
         let sigma = slice_params
-            .implied_vol(forward, target_strike, slice_expiry, VolQuoteType::BlackLognormal)
+            .implied_vol(forward, target_strike, slice_expiry, finstack_quant_models::volatility::VolatilityConvention::Lognormal)
             .map_err(|e| finstack_quant_core::Error::Calibration {
                 message: format!(
                     "Failed to compute SABR implied vol at t={slice_expiry:.6}, k={target_strike:.6}: {e}"
@@ -359,7 +359,7 @@ mod tests {
     use time::Month;
 
     fn params(alpha: f64, beta: f64, nu: f64, rho: f64) -> SabrParameters {
-        SabrParameters::new(alpha, beta, nu, rho).expect("unshifted Black SABR fixture")
+        SabrParameters::new(alpha, beta, nu, rho, None).expect("unshifted Black SABR fixture")
     }
 
     #[test]
@@ -523,6 +523,14 @@ mod tests {
     fn vol_surface_params_reject_noncanonical_model() {
         let base_date = date(2025, Month::January, 2);
         let params = VolSurfaceParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "SPX-VOL".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),
@@ -556,6 +564,14 @@ mod tests {
             .expect("insert market curve");
 
         let params = VolSurfaceParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "SPX-VOL".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),

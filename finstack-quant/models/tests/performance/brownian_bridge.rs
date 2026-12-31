@@ -489,7 +489,7 @@ fn european_accuracy_record() -> Value {
     };
     let process =
         GbmProcess::new(GbmParams::new(RATE, 0.0, VOLATILITY).expect("existing European fixture"));
-    let payoff = European::new(OptionType::Call, 100.0, 1.0, case.steps);
+    let payoff = European::new(OptionType::Call, 100.0, 1.0, case.steps).expect("valid payoff");
     let result = PathDependentPricer::new(config(case, 42, false))
         .price(
             &process,

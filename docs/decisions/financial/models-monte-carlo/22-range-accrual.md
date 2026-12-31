@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-22: Observation-count range accrual with history and carry multipliers
 
 - Decision status: **Accepted — complete checked Monte Carlo range accrual package, 2026-11-11**.
-- Implementation status: Existing Rust payoff and dated asset GBM route observed. Complete observation binding, checked coupon arithmetic and caller reconciliation are pending.
-- Validation status: Source, selected tests, issuer terms and independent count, dated carry and price examples reviewed. Runtime, host and dated product qualification are pending.
+- Implementation status: The count payoff retains Money and rounds the complete coupon fraction once. Inclusive tests resolve ties on the unrounded scaled level. Dated simulation ends at the final live fixing and discounts to payment.
+- Validation status: Observation completeness, repeated levels, prefix state and contractual denominator. See the [implementation evidence](#implementation-evidence) for the covered cases.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -185,7 +185,15 @@
     amounts, and qualify dated carry, model and product prices
     separately from sampling uncertainty.
 
+## Implementation evidence
+
+`scaled_ties_use_the_unrounded_product`, `tied_group_keeps_exact_notional_and_certified_prefix` and `complete_fraction_preserves_decimal_digits` exercise exact membership, history and settlement. The 172 passing tests in `mise run rust-test-filter -- finstack-quant-core money::` include `fractional_products_round_only_after_applying_the_integer_ratio`. `same_day_range_coupon_needs_evidence_and_history_until_discharged` checks pending and discharged receipts. GBM freezes the quanto volatility at the final live fixing and samples each financing curve on actual observation dates.
+
+All 13 range payoff tests and the dated same-day evidence test passed. An offline NumPy and Decimal replay for `RANGE-SPX-1Y` uses the Philox key `0x71b6a7f6d24501dd`, streams 0 through 255, and the Hagan–West curve in the dated rho test. Extending the simulation to payment day 367 reproduced the old 131-hit count. Ending at the last fixing on day 365 gives 76 hits on day 181 and 53 on day 365 in both 1 bp shock scenarios. Applying the 366-day accrual and day-367 discount gives USD −0.19709211973652 per bp.
+
 ## Observed behavior and limitations
+
+The observations below describe the audit revision listed above.
 
 The [payoff](../../../../finstack-quant/models/src/monte_carlo/payoff/range_accrual.rs)
 stores dates and multipliers separately and consumes dates with a
@@ -210,7 +218,7 @@ is a separate production implementation.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
 | History `1/2`, one shared spot `100`, row scales `0.875,1.125,1.25`, band `[87.5,112.5]` | Both boundary rows qualify and the third misses. The completed fraction is `3/5`. With notional `1000`, period coupon `0.08` and payment factor `0.95`, PV is `45.60`. |
 | Required live row lacks spot, or a new trade supplies nonzero historical counts | Fail validation or completion. A later spot supplies no replacement observation. The full denominator stays fixed. |
@@ -224,8 +232,3 @@ The examples check contractual counting, scale and the selected
 ideal GBM law. Runtime replay, host behavior and dated prices
 remain pending.
 [Issuer terms](../../../REFERENCES.md#range-accrual-observation-counts-and-coupon-terms).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked spot BSM pricing, native Greeks and composite-calculation package, 2026-11-09.
 
-**Implementation status:** Observed; reconciliation pending in the source scope and actual product/host/UI consumers below.
+**Implementation status:** Implemented on 2026-12-30 for checked spot prices, native partials, composite requests and reporting conversions.
 
-**Validation status:** Production evidence inspected/located, not executed. Independent bounded high-precision/scalar references and read-only financial, numerical, source and consumer reviews are reported below; they do not certify production accuracy, product Greeks or a release.
+**Validation status:** The 2026-12-30 models run passed all 117 `closed_form` cases and 11 `option_contract` integration cases. These scoped results establish neither whole-workspace nor product calibration qualification.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -24,19 +24,18 @@
 
 ## Observed scope and input domain
 
-European calls and puts with constant continuous carry. The observed checked price requires positive finite spot/strike, finite rates and nonnegative expiry/volatility; its Greek API rejects zero expiry/volatility. The accepted contract below instead admits valid zero-boundary Greek queries and returns None for the unavailable complete bundle.
+European calls and puts with constant continuous carry. The observed checked price requires positive finite spot/strike, finite rates and nonnegative expiry/volatility; the Greek API returns None at zero expiry or volatility.
 
 ## Accepted decision: checked spot prices, native derivatives and explicit composite results
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. Inherit accepted
 [explicit financial clocks](../conventions/0045-financial-clocks-and-date-boundaries.md),
 [annual volatility-source conventions](../core-market/volatility-grids-and-shocks.md#accepted-decision-explicit-annual-volatility-sources-and-exact-grid-shocks),
 [checked Gaussian/log-tail primitives](../core-numerics/distribution-functions.md#accepted-decision-checked-special-functions-and-distribution-domains)
 and [model versus monetary precision](../conventions/0020-numerical-representation-and-rounding.md).
 This record owns the spot BSM formulas and shared calculation behavior, not
 forward-model02 or implied-volatility03 algorithms, product lifecycle or a
-generic new pricing framework. No runtime changes are authorized here.
+generic new pricing framework.
 
 1. **Select the constant-coefficient European BSM model explicitly.** Price a
    long call or put per underlying unit under lognormal spot, constant supplied
@@ -236,8 +235,6 @@ generic new pricing framework. No runtime changes are authorized here.
     with stated model coordinates and scale-aware errors. No global ULP or
     settlement-grade guarantee follows from finite results, a price floor,
     matched self-helper tests or agreement with one external implementation.
-    Runtime, broad numerical-domain and complete product qualification remain
-    pending; this acceptance changes documentation only.
 
 ## Independent bounded reference checks
 
@@ -265,44 +262,33 @@ without importing production code, checked:
   These are bounded definitions/coordinate checks, not production test runs,
   domain-wide accuracy bounds or approval of product risk conventions.
 
-## Observed choice and rationale
-
-The kernel uses the Black–Scholes–Merton formula. Analytic derivatives avoid bump noise; this is an inferred benefit, not evidence of adoption. The public calculation request explicitly chooses BlackScholes, Black76 or Bachelier and either price or implied volatility.
-
-## Observed algorithm
-
-For T>0 and σ>0, d1=[ln(S/K)+(r−q+σ²/2)T]/(σ√T), d2=d1−σ√T; C=S exp(−qT)N(d1)−K exp(−rT)N(d2), with the analogous put. Expiry uses spot intrinsic; zero volatility uses intrinsic of discounted spot and strike. Finite prices are floored at zero. Delta is ±exp(−qT)N(±d1), gamma=exp(−qT)φ(d1)/(Sσ√T), vega=S exp(−qT)φ(d1)√T/100; theta combines diffusion and carry terms, then divides by configured days/year; rate/dividend rho divide analytic derivatives by 100. `option_calculation` first solves price or volatility, then computes Greeks at that volatility; it cannot return price alone when Greeks reject the domain.
-
-## Observed selection and controls
-
-`bs_price` and `bs_greeks` validate; `_unchecked` variants expose deterministic/expiry behavior without those checks. Theta defaults to core calendar days/year through calculation dispatch. Instrument selection is separately described in [ADR 0027](../valuations-equity-and-composition/0027-vanilla-option-model-selection.md). No exercise or discrete-dividend model is selected here.
-
-## Observed conventions
-
-Rates and σ are annual decimal inputs, time is a supplied year fraction, premium is currency per underlying unit. Spot delta/gamma are per spot unit; vega/rhos are per percentage-point change, theta per configured day. In contrast, the forward calculation returns undiscounted unit-vol Greeks even when Black76 price uses df.
-
-## Observed limitations, failure and fallback
-
-At expiry unchecked spot delta is zero exactly at the strike (strict >/<); raw Black/Bachelier boundary delta uses a different tie convention. `bs_price` permits zero vol/time but `option_calculation` fails when its mandatory checked spot Greeks cannot be computed. No stochastic carry, smiles, early exercise or cash-dividend scheduling occurs in this kernel.
-
-## Alternatives and tradeoffs
-
-Black76 and Bachelier are implemented request alternatives. Bump Greeks or smile-adjusted Greeks are possible but not selected here; analytic sensitivities hold the supplied volatility fixed.
-
-The accepted package keeps checked BSM prices and native derivatives separate,
-with explicit singular availability and a deliberately composite calculator.
-Raw derivative units replace embedded report scales; stable checked evaluation
-replaces unchecked/floored formulas. Forward/inverse and real-product choices
-retain their owners rather than being adopted through shared dispatch.
-
 ## Implementation and validation evidence
 
-[vanilla.rs](../../../../finstack-quant/models/src/closed_form/vanilla.rs), [black.rs](../../../../finstack-quant/models/src/closed_form/black.rs) and [calculation.rs](../../../../finstack-quant/models/src/closed_form/calculation.rs) own formulas, singular branches, units and dispatch. Inline `test_bs_greeks_call`, `test_bs_price_put_is_non_negative_for_deep_otm_case`, and `price_solve_matches_the_kernels` are formula/boundary/kernel-routing evidence. [vol_models_quantlib_tests.rs](../../../../goldens/rust/tests/models/volatility.rs) and [gen_vol_golden.py](../../../../goldens/data/models/gen_vol_golden.py) provide separate QuantLib/mpmath price fixtures; they do not independently certify all Greeks. References: [Black–Scholes](../../../REFERENCES.md#black-scholes-1973), [Merton](../../../REFERENCES.md#merton-1973).
+[Spot pricing and Greeks](../../../../finstack-quant/models/src/closed_form/vanilla.rs)
+accept finite positive spot and strike, signed rates, and nonnegative time
+and volatility. A singular request has a valid price and no Greek bundle.
+The [calculator](../../../../finstack-quant/models/src/closed_form/calculation.rs)
+returns the supplied or solved annual volatility as `vol`. The [hedge ledger](../../../../finstack-quant/models/src/closed_form/delta_hedge.rs)
+multiplies annual theta by elapsed model time. [Equity](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/black.rs)
+applies the escrowed-dividend chain rules in native units before conversion.
+[FX](../../../../finstack-quant/valuations/fx/src/fx_option/pricer.rs) retains
+its delivery and spot-basis adjustments. Both report vega per percentage
+point, rho per basis point and theta on the product's reporting basis.
 
-- [Official Strata formula/Greek source](../../../REFERENCES.md#bsm-formula-derivative-coordinates) was inspected for regular interior formulas and derivative coordinates. Its b=r−q; its domestic rho varies r and b together holding q fixed, whereas our rho_q is minus carryRho. Its thresholds/reference-value/tail shortcuts are not adopted. Historical BSM/Merton/Garman papers remain bibliographic pointers; exact historical pages/equations were not independently verified here.
-- Actual parameter and product evidence: [OptionMarketParams](../../../../finstack-quant/models/src/types.rs), [equity direct pricing/Greeks](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/black.rs) and [FX pricing/Greeks](../../../../finstack-quant/valuations/fx/src/fx_option/pricer.rs). Read-only independent numerical, financial, source and host/consumer reviews challenged the whole proposal; no production calculation or product benchmark was executed.
+[Derivative references](../../../../finstack-quant/models/src/closed_form/tests/vanilla.rs)
+use the original independent Gaussian and Hull values in native units.
+The offline conversion multiplies former percentage-point values by 100
+and daily values by 365, including Hull's display-precision bounds.
+The tail test retains nonzero derivatives at 40 standard deviations.
+The [range fixture](../../../../finstack-quant/models/tests/models/option_contract.rs)
+now requires refusal when raw domestic rho exceeds binary64 even though its
+percentage-point value would have fitted. See [derivative coordinates](../../../REFERENCES.md#bsm-formula-derivative-coordinates).
 
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+The [FX premium checks](../../../../finstack-quant/valuations/fx/tests/fx_option/test_edge_cases.rs)
+and [FX pricer](../../../../finstack-quant/valuations/fx/src/fx_option/pricer.rs)
+propagate a range error for a positive call below binary64 range.
+The [bump routing controls](../../../../finstack-quant/valuations/tests/metrics/bump_config_routing.rs)
+compare default and explicit widths bit for bit. Their separate annual
+charm reference uses an offline 76-digit Gaussian integral rounded at
+the binary64 coordinates of clause 7, with the original 2% spot bump,
+one-day roll and scaled tolerance.

@@ -36,14 +36,18 @@
 use super::super::process::lmm::LmmProcess;
 use super::super::traits::Discretization;
 
-/// Factor shock `λ·Z` and squared loading norm `|λ|²` over the `z.len()` factors.
-#[inline]
-fn factor_shock_and_norm_sq(lam: &[f64; 3], z: &[f64]) -> (f64, f64) {
-    lam.iter()
-        .zip(z)
-        .fold((0.0, 0.0), |(shock, norm_sq), (l, z)| {
-            (shock + l * z, norm_sq + l * l)
-        })
+fn advance(rate: f64, displacement: f64, exponent: f64) -> finstack_quant_core::Result<f64> {
+    if !exponent.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "LMM unresolved log increment".into(),
+        ));
+    }
+    let shifted = rate + displacement;
+    if exponent.abs() < 0.5 {
+        Ok(shifted.mul_add(exponent.exp_m1(), rate))
+    } else {
+        Ok(super::exact::gbm_spot(shifted, exponent)? - displacement)
+    }
 }
 
 /// Predictor-corrector discretization for the [`LmmProcess`].
@@ -77,87 +81,61 @@ impl Discretization<LmmProcess> for LmmPredictorCorrector {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::Error;
+        let params = process.params();
+        let n = params.num_forwards;
+        if x.len() != n
+            || z.len() != params.num_factors
+            || work.len() / 3 < n
+            || z.iter().any(|v| !v.is_finite())
+        {
+            return Err(Error::Validation(
+                "invalid LMM shape, workspace or innovation".into(),
+            ));
+        }
+        params.check_state(x)?;
         let Some((first, period)) = process.aligned_step_regime(t, dt) else {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "LMM step at {t} with length {dt} is invalid or crosses a fixing or volatility knot"
             )));
         };
-        let params = process.params();
-        let n = params.num_forwards;
         if first >= n {
             return Ok(());
         }
-
-        let z = &z[..params.num_factors];
-        let sqrt_dt = dt.sqrt();
+        let (current, rest) = work.split_at_mut(n);
+        let (predicted, rest) = rest.split_at_mut(n);
+        let corrected = &mut rest[..n];
         let loadings = &params.vol_values[period];
-        let displacements = &params.displacements;
-
-        // Single-alive-forward fast path: the terminal forward is driftless.
-        if first + 1 == n {
-            let d_i = displacements[first];
-            let x_disp = x[first] + d_i;
-            if x_disp > 0.0 {
-                let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[first], z);
-                x[first] = x_disp * ((-0.5 * lam_sq) * dt + diff_sum * sqrt_dt).exp() - d_i;
-            }
-            return Ok(());
-        }
-
-        // Work buffer layout (3n):
-        // [0..n]   = proportional drift m_curr, then reused for half-predictor + stochastic exponent
-        // [n..2n]  = predicted forwards
-        // [2n..3n] = proportional drift m_pred
-        let (m_curr, rest) = work.split_at_mut(n);
-        let (predicted, rest2) = rest.split_at_mut(n);
-        let m_pred = &mut rest2[..n];
-
-        process.compute_drift_rates_for_regime(first, period, x, m_curr);
+        let root = dt.sqrt();
+        process.compute_drift_rates_for_regime(first, period, root, x, current)?;
         predicted[..first].copy_from_slice(&x[..first]);
-
-        let half_dt = 0.5 * dt;
         for i in first..n {
-            let d_i = displacements[i];
-            let x_disp = x[i] + d_i;
-            if x_disp <= 0.0 {
-                // Absorbed exactly at the displacement boundary (only
-                // reachable via an absorbed input state).
-                predicted[i] = x[i];
-                continue;
+            let mut random = 0.;
+            let mut variance = 0.;
+            for (&coefficient, &normal) in loadings[i].iter().zip(z) {
+                let loading = coefficient * root;
+                random = loading.mul_add(normal, random);
+                variance = loading.mul_add(loading, variance);
             }
-            let (diff_sum, lam_sq) = factor_shock_and_norm_sq(&loadings[i], z);
-            let half_lam_sq = 0.5 * lam_sq;
-            let stoch = diff_sum * sqrt_dt;
-            let m_c = m_curr[i];
-            predicted[i] = x_disp * ((m_c - half_lam_sq) * dt + stoch).exp() - d_i;
-            // Reuse m_curr[i] to store the half-predictor + stochastic exponent
-            // for the corrector pass, eliminating duplicate loading/shock work.
-            m_curr[i] = (0.5 * m_c - half_lam_sq) * dt + stoch;
+            let diffusion = random - 0.5 * variance;
+            let drift = current[i];
+            predicted[i] = advance(x[i], params.displacements[i], diffusion + drift)?;
+            current[i] = diffusion + 0.5 * drift;
         }
-
-        // Average over current/predicted states using the SAME interval's
-        // coefficients. A loading activated at t+dt has zero exposure in this
-        // step, and a forward fixing at t+dt evolves over the full interval.
-        process.compute_drift_rates_for_regime(first, period, predicted, m_pred);
-
-        // Final log-Euler step for non-terminal alive forwards.
-        let last = n - 1;
-        for i in first..last {
-            let d_i = displacements[i];
-            let x_disp = x[i] + d_i;
-            if x_disp <= 0.0 {
-                continue;
-            }
-            let m_p = if predicted[i] + d_i > 0.0 {
-                m_pred[i]
-            } else {
-                0.0
-            };
-            x[i] = x_disp * (m_curr[i] + m_p * half_dt).exp() - d_i;
+        params.check_state(predicted)?;
+        process.compute_drift_rates_for_regime(first, period, root, predicted, corrected)?;
+        // The drift of a fixed forward is zero. Its rate stays at the fixing,
+        // including when zero lies outside the displaced rate's support.
+        corrected[..first].copy_from_slice(&x[..first]);
+        for i in first..n {
+            corrected[i] = advance(
+                x[i],
+                params.displacements[i],
+                current[i] + 0.5 * corrected[i],
+            )?;
         }
-        // Terminal forward is driftless (`m_curr[last] == m_pred[last] == 0.0`),
-        // so its final value equals `predicted[last]` bit-for-bit.
-        x[last] = predicted[last];
+        params.check_state(corrected)?;
+        x[first..].copy_from_slice(&corrected[first..]);
         Ok(())
     }
 
@@ -165,6 +143,10 @@ impl Discretization<LmmProcess> for LmmPredictorCorrector {
         let n = process.params().num_forwards;
         // m_curr(n) + predicted(n) + m_pred(n) = 3n
         3 * n
+    }
+
+    fn applies_correlation_internally(&self) -> bool {
+        true
     }
 
     fn scheme_id(&self) -> &'static str {
@@ -200,7 +182,7 @@ mod tests {
     #[test]
     fn test_single_step_preserves_positivity() {
         let params = simple_params();
-        let process = LmmProcess::new(params);
+        let process = LmmProcess::new(params).expect("valid LMM");
         let disc = LmmPredictorCorrector::new();
         let ws = disc.work_size(&process);
         let mut work = vec![0.0; ws];
@@ -219,7 +201,7 @@ mod tests {
     #[test]
     fn test_zero_shocks_terminal_forward_follows_lognormal_median() {
         let params = simple_params();
-        let process = LmmProcess::new(params);
+        let process = LmmProcess::new(params).expect("valid LMM");
         let disc = LmmPredictorCorrector::new();
         let ws = disc.work_size(&process);
         let mut work = vec![0.0; ws];
@@ -241,6 +223,70 @@ mod tests {
         );
     }
 
+    #[test]
+    fn nonterminal_drift_refines_against_continuous_terminal_measure_law()
+    -> finstack_quant_core::Result<()> {
+        use crate::monte_carlo::simulate::{
+            PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+        };
+        use finstack_quant_core::math::{stats::mean_var, time_grid::TimeGrid};
+        let params = LmmParams {
+            num_forwards: 3,
+            num_factors: 2,
+            tenors: vec![0., 1., 2., 3.],
+            accrual_factors: vec![1., 1., 1.],
+            displacements: vec![0.005, 0.01, 0.05],
+            vol_times: vec![],
+            vol_values: vec![vec![[0.15, 0.05, 0.], [0.6, -0.1, 0.], [0.8, 0.3, 0.]]],
+            initial_forwards: vec![0.03, 0.04, 0.07],
+        };
+        let process = LmmProcess::new(params.clone())?;
+        let scheme = LmmPredictorCorrector::new();
+        let mut work = vec![0.; scheme.work_size(&process)];
+        // With zero innovations the limiting displaced forward is
+        // .05 exp(-.37/2 - .45 I), I = (2/.73) log[1.07/(.95+.12 exp(-.73/2))].
+        // Offline trapezoid errors 1.387e-5, 8.668e-7, 5.417e-8, 3.386e-9.
+        for (steps, tol) in [(1, 1.5e-5), (4, 9.4e-7), (16, 5.9e-8), (64, 3.7e-9)] {
+            let grid = TimeGrid::uniform(1., steps)?;
+            let mut state = params.initial_forwards.clone();
+            for (&t, &dt) in grid.get_times().iter().zip(grid.get_dts()) {
+                scheme.step(&process, t, dt, &mut state, &[0., 0.], &mut work)?;
+            }
+            assert!(
+                (state[1] - 0.029805240102587123).abs() < tol,
+                "steps={steps}, state={state:?}"
+            );
+        }
+
+        // Independent offline binomial Feynman-Kac integration for moment k.
+        // Tilt log Y2 drift to .45 k - .73/2 and kill at .45 k Y2/(.95+Y2).
+        // 4096/8192 levels extrapolate the mean to .03716589506 and variance
+        // to .00092104. Allow five standard errors rounded up on each grid.
+        for steps in [4, 16, 64] {
+            let paths = simulate_paths(&PathSimulationSpec {
+                process: ProcessSpec::Lmm(params.clone()),
+                scheme: SchemeSpec::LmmPredictorCorrector,
+                initial_state: vec![],
+                time_grid: TimeGridSpec::Uniform {
+                    expiry: 1.,
+                    num_steps: steps,
+                },
+                num_paths: 16_384,
+                seed: 73,
+                antithetic: false,
+                use_parallel: false,
+            })?;
+            let terminal = paths.terminal_values(1)?.expect("nonempty paths");
+            let (mean, _) = mean_var(&terminal)?;
+            let mean = mean.expect("sample mean");
+            assert!(
+                (mean - 0.03716589506).abs() < 0.0012,
+                "steps={steps}, mean={mean}"
+            );
+        }
+        Ok(())
+    }
+
     /// Under the terminal measure, the last displaced forward has zero drift.
     /// Check its production simulation separately from its Black price. LMM
     /// pathwise numeraires are outside the generic McEngine pricing contract.
@@ -253,8 +299,8 @@ mod tests {
 
         let paths = simulate_paths(&PathSimulationSpec {
             process: ProcessSpec::Lmm(simple_params()),
-            scheme: SchemeSpec::Default,
-            initial_state: vec![0.03; 3],
+            scheme: SchemeSpec::LmmPredictorCorrector,
+            initial_state: vec![],
             time_grid: TimeGridSpec::Uniform {
                 expiry: 1.0,
                 num_steps: 8,
@@ -262,7 +308,7 @@ mod tests {
             num_paths: 60_000,
             seed: 13,
             antithetic: false,
-            fbm: None,
+            use_parallel: false,
         })
         .expect("LMM simulation");
         let mut terminal = paths.terminal_values(2).unwrap().unwrap();
@@ -294,7 +340,7 @@ mod tests {
     #[test]
     fn test_dead_forwards_frozen() {
         let params = simple_params();
-        let process = LmmProcess::new(params);
+        let process = LmmProcess::new(params).expect("valid LMM");
         let disc = LmmPredictorCorrector::new();
         let ws = disc.work_size(&process);
         let mut work = vec![0.0; ws];
@@ -318,8 +364,23 @@ mod tests {
     }
 
     #[test]
+    fn zero_shift_preserves_fixings_while_the_last_forward_evolves() {
+        let mut params = simple_params();
+        params.displacements = vec![0.; 3];
+        let process = LmmProcess::new(params).expect("valid unshifted LMM");
+        let mut rates = [0.02, 0.04, 0.03];
+        LmmPredictorCorrector
+            .step(&process, 1.5, 0.25, &mut rates, &[0.; 2], &mut [0.; 9])
+            .expect("valid step after two fixings");
+        assert_eq!(&rates[..2], &[0.02, 0.04]);
+        // Zero shock, terminal measure. Decimal evaluation of the terminal
+        // median 0.03 exp(-0.5 * 0.02 * 0.25).
+        assert!((rates[2] - 0.029_925_093_671_923_805).abs() < 1e-15);
+    }
+
+    #[test]
     fn forwards_are_frozen_at_their_fixing_date() {
-        let process = LmmProcess::new(simple_params());
+        let process = LmmProcess::new(simple_params()).expect("valid LMM");
         let disc = LmmPredictorCorrector::new();
         for (time, fixed) in [(0.0, 1), (1.0, 2), (2.0, 3)] {
             let mut rates = [0.03; 3];
@@ -334,7 +395,7 @@ mod tests {
         let mut params = simple_params();
         params.vol_times = vec![0.5];
         params.vol_values = vec![vec![[0.0; 3]; 3], vec![[0.2, 0.1, 0.0]; 3]];
-        let process = LmmProcess::new(params);
+        let process = LmmProcess::new(params).expect("valid LMM");
         let disc = LmmPredictorCorrector::new();
         let mut rates = [0.03; 3];
         disc.step(&process, 0.0, 0.5, &mut rates, &[1.0, -0.5], &mut [0.0; 9])
@@ -347,13 +408,81 @@ mod tests {
     }
 
     #[test]
+    fn displaced_step_uses_interval_loadings_and_contractual_accruals() {
+        // Independent three-rate matrix evaluation in MC-10.
+        let params = LmmParams {
+            num_forwards: 3,
+            num_factors: 2,
+            tenors: vec![0.5, 1., 1.5, 2.],
+            accrual_factors: vec![0.48, 0.53, 0.49],
+            displacements: vec![0.025, 0.02, 0.01],
+            vol_times: vec![],
+            vol_values: vec![vec![[0.4, 0.1, 0.], [0.2, -0.1, 0.], [0.3, 0.2, 0.]]],
+            initial_forwards: vec![-0.01, 0.03, 0.05],
+        };
+        let mut x = params.initial_forwards.clone();
+        let process = LmmProcess::new(params).unwrap();
+        LmmPredictorCorrector
+            .step(&process, 0., 0.25, &mut x, &[0.6, -0.4], &mut [0.; 9])
+            .unwrap();
+        for (actual, reference) in
+            x.iter()
+                .zip([-0.00879522943350, 0.03381118025289, 0.05205955957427])
+        {
+            assert!((actual - reference).abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    fn terminal_rate_handles_unrepresentable_annual_variance() {
+        // MC-10, h=2^-1074 and lambda=2^537, terminal log variance 1.
+        let mut p = simple_params();
+        p.displacements[2] = 0.01;
+        p.vol_values[0] = vec![[0.; 3], [0.; 3], [4.4989137945431964e161, 0., 0.]];
+        let process = LmmProcess::new(p).unwrap();
+        let mut x = [0.03; 3];
+        LmmPredictorCorrector
+            .step(
+                &process,
+                0.,
+                f64::from_bits(1),
+                &mut x,
+                &[0.; 2],
+                &mut [0.; 9],
+            )
+            .unwrap();
+        assert!((x[2] - 0.0142612263885).abs() < 1e-13);
+    }
+
+    #[test]
+    fn support_is_checked_before_rounding_the_shift_times_accrual() {
+        let mut p = simple_params();
+        p.accrual_factors[1] = 0.9999999999999999;
+        p.displacements[1] = 1.0000000000000002;
+        assert!(LmmProcess::new(p).is_err());
+        let mut p = simple_params();
+        p.displacements[1] = 1.;
+        p.initial_forwards[1] = -0.9999999999999999;
+        // MC-10, the fixing-period bond ratio is 2^53, including at equality.
+        assert_eq!(
+            p.bond_ratio(&p.initial_forwards, 1., 1, 2).unwrap(),
+            9007199254740992.
+        );
+        assert!(
+            p.bond_ratio(&p.initial_forwards, 1.0000000000000002, 1, 2)
+                .is_err()
+        );
+        assert_eq!(p.bond_ratio(&p.initial_forwards, 3., 3, 3).unwrap(), 1.);
+    }
+
+    #[test]
     fn crossing_a_fixing_or_volatility_knot_is_rejected() {
         let mut params = simple_params();
         params.vol_times = vec![0.5];
-        params.vol_values = vec![vec![[0.1; 3]; 3], vec![[0.2; 3]; 3]];
-        let process = LmmProcess::new(params);
+        params.vol_values = vec![vec![[0.1, 0.1, 0.]; 3], vec![[0.2, 0.2, 0.]; 3]];
+        let process = LmmProcess::new(params).expect("valid LMM");
         let disc = LmmPredictorCorrector::new();
-        for (t, dt) in [(0.0, 0.75), (0.5, 0.75)] {
+        for (t, dt) in [(0.0, 0.75), (0.5, 0.75), (0.25, 0.2500000000000001)] {
             let mut rates = [0.03; 3];
             assert!(
                 disc.step(&process, t, dt, &mut rates, &[0.0; 2], &mut [0.0; 9])

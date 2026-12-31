@@ -1,6 +1,7 @@
 //! Dense count probabilities for independent trials with a common success probability.
 
 use crate::math::interp::exact_f64_eq;
+use crate::math::summation::NeumaierAccumulator;
 
 /// Compute the full binomial PMF `P(K = k)` for every `k` in `0..=n` in one pass.
 ///
@@ -109,16 +110,24 @@ pub fn binomial_pmf_all_into(out: &mut Vec<f64>, n: usize, p: f64) -> crate::Res
     }
 
     let active = &mut out[lo..=hi];
-    let total = crate::math::summation::neumaier_sum(active.iter().copied())?;
+    let mut total = NeumaierAccumulator::new();
+    for &weight in active.iter() {
+        total.add(weight)?;
+    }
+    let total = total.get_total()?;
     if !(1.0..=len as f64).contains(&total) {
         return Err(crate::Error::Internal(
             "invalid binomial relative mass".into(),
         ));
     }
+    // Verify mass as we normalize. Both Neumaier passes use ascending
+    // count order, omitting only exact zero tails after underflow.
+    let mut mass = NeumaierAccumulator::new();
     for value in active.iter_mut() {
         *value /= total;
+        mass.add(*value)?;
     }
-    let mass = crate::math::summation::neumaier_sum(active.iter().copied())?;
+    let mass = mass.get_total()?;
     if (mass - 1.0).abs() > 8.0 * f64::EPSILON {
         return Err(crate::Error::Internal(
             "binomial PMF lost probability mass".into(),

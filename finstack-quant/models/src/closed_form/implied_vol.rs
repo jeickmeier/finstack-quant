@@ -279,17 +279,49 @@ fn target(model: &OptionModel, price: f64) -> Result<(Law, f64, f64)> {
             div_yield,
             expiry,
             is_call,
-            theta_days_per_year,
         } => {
-            if let Some(days) = theta_days_per_year {
-                validate_f64_positive(days, "theta_days_per_year")?;
-            }
             let _ = price_at(model, 0.0)?;
             let a = discounted_leg(spot, div_yield, expiry, (-div_yield * expiry).exp());
             let b = discounted_leg(strike, rate, expiry, (-rate * expiry).exp());
             let m = deterministic_log_moneyness(spot, strike, rate, div_yield, expiry)
                 .ok_or_else(|| Error::Internal("unresolved spot inversion coordinates".into()))?;
             let scale = a.max(b);
+            let (cap, level, yield_rate) = if is_call {
+                (a, spot, div_yield)
+            } else {
+                (b, strike, rate)
+            };
+            // The represented quote can equal a rounded discounted cap even
+            // when the original mathematical cap is strictly higher. Resolve
+            // a close comparison in the original price/rate coordinates.
+            let cap_gap = if price > 0.0
+                && yield_rate != 0.0
+                && (cap - price).abs() <= 4.0 * f64::EPSILON * cap
+            {
+                let log_ratio = deterministic_log_moneyness(level, price, 0.0, yield_rate, expiry)
+                    .ok_or_else(|| {
+                        Error::Internal("unresolved discounted cap comparison".into())
+                    })?;
+                if log_ratio < 0.0 {
+                    return Err(Error::Validation(
+                        "premium exceeds discounted Black cap".into(),
+                    ));
+                }
+                let gap = price * log_ratio.exp_m1();
+                if gap <= 0.0 {
+                    return Err(Error::Internal(
+                        "unresolved positive discounted cap gap".into(),
+                    ));
+                }
+                gap
+            } else {
+                cap - price
+            };
+            if cap_gap <= 0.0 {
+                return Err(Error::Validation(
+                    "premium must be below the discounted Black cap".into(),
+                ));
+            }
             let lower = if rate == 0.0 && div_yield == 0.0 {
                 if is_call {
                     two_sum(spot, -strike)
@@ -304,9 +336,7 @@ fn target(model: &OptionModel, price: f64) -> Result<(Law, f64, f64)> {
                     ));
                 }
                 let intrinsic = scale * -(-m.abs()).exp_m1();
-                if price < (if is_call { a } else { b })
-                    && (price - intrinsic).abs() <= scale * (4.0 * f64::EPSILON)
-                {
+                if (price - intrinsic).abs() <= scale * (4.0 * f64::EPSILON) {
                     return Err(Error::Internal(
                         "cannot resolve discounted intrinsic boundary at the supplied precision"
                             .into(),
@@ -316,13 +346,7 @@ fn target(model: &OptionModel, price: f64) -> Result<(Law, f64, f64)> {
             } else {
                 (0.0, 0.0)
             };
-            let cap = if is_call { a } else { b };
-            (
-                Law::black(m.abs(), scale, cap - price),
-                expiry,
-                lower,
-                Some((cap, 0.0)),
-            )
+            (Law::black(m.abs(), scale, cap_gap), expiry, lower, None)
         }
         OptionModel::Bachelier {
             forward,

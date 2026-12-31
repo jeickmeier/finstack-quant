@@ -57,9 +57,10 @@ The crate enables `json-schema` by default (`default = ["json-schema", "finstack
 built-in process and discretization scheme selected by a serializable
 `PathSimulationSpec`, bypassing the payoff machinery. That includes the
 path-dependent processes (`lmm`, `rough_bergomi`, `rough_heston`,
-`cheyette_rough`); `FbmSpec` selects the fractional-noise generator of the two
-that consume one. It is the one
-path-simulation entry point and is bound in Python and WASM.
+`cheyette_rough`). Python and WASM use the same path entry point.
+Rough Bergomi and Cheyette prepare the actual-grid Riemann–Liouville driver
+and use the sampled variance of each row. The standalone Cholesky fBM
+sampler is Rust-only.
 
 Antithetic pairing is **not** in `control_variate` — it is implemented inline
 in the engine loop and configured with `McEngineConfig::antithetic`.
@@ -104,7 +105,7 @@ applies it to the raw shocks unless the scheme reports
 | `discretization::lmm_predictor_corrector` | `LmmPredictorCorrector` |
 | `discretization::rough_bergomi` | `RoughBergomiEuler` |
 | `discretization::rough_heston` | `RoughHestonHybrid` |
-| `discretization::cheyette_rough` | `CheyetteRoughEuler` |
+| `discretization::cheyette_rough` | `CheyetteRoughFrozenAmplitude` |
 
 A process may declare `dedicated_scheme()`. Pairing it with anything else is
 rejected at runtime rather than silently simulating the diffusion only (which is
@@ -136,16 +137,15 @@ use finstack_quant_models::types::OptionType;
 use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 
-let engine = McEngine::new(
-    McEngineConfig::uniform(25_000, 1.0, 252)
-        .expect("valid Monte Carlo configuration")
-        .parallel(true),
-);
+let mut config = McEngineConfig::uniform(25_000, 1.0, 252, true, false)
+    .expect("valid Monte Carlo configuration");
+config.seed = Some(11);
+let engine = McEngine::new(config);
 
-let rng = PhiloxRng::new(11);
+let rng = PhiloxRng::with_stream(11, 0);
 let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).expect("valid GBM parameters");
 let disc = ExactGbm::new();
-let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
+let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
 let discount_factor = (-0.03_f64).exp();
 
 let result = engine
@@ -185,21 +185,19 @@ use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::types::OptionType;
 
 let process = GbmProcess::new(GbmParams::new(0.03, 0.01, 0.20).expect("valid GBM"));
-let mut config = McEngineConfig::uniform(10_000, 1.0, 12)
+let mut config = McEngineConfig::uniform(10_000, 1.0, 12, false, true)
     .expect("valid grid")
     .capture(PathRequest::sample(200, 17).with_payoffs())
-    .with_process(&process)
-    .antithetic(true)
-    .parallel(false);
+    .with_process(&process);
 config.seed = Some(11);
 
 let result = McEngine::new(config)
     .price(McPricingInputs {
-        rng: &PhiloxRng::new(11),
+        rng: &PhiloxRng::with_stream(11, 0),
         process: &process,
         disc: &ExactGbm::new(),
         initial_state: &[100.0],
-        payoff: &European::new(OptionType::Call, 100.0, 1.0, 12),
+        payoff: &European::new(OptionType::Call, 100.0, 1.0, 12).expect("valid payoff"),
         currency: Currency::USD,
         discount_factor: (-0.03_f64).exp(),
     })
@@ -287,14 +285,13 @@ use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
 
-let engine = McEngine::new(
-    McEngineConfig::uniform(20_000, 1.0, 50)
-        .expect("valid config")
-        .parallel(false),
-);
+let mut config = McEngineConfig::uniform(20_000, 1.0, 50, false, false)
+    .expect("valid config");
+config.seed = Some(42);
+let engine = McEngine::new(config);
 let gbm = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.05, 0.0, 0.2).map(GbmProcess::new).expect("valid GBM parameters");
 let disc = ExactGbm::new();
-let call = European::new(OptionType::Call, 100.0, 1.0, 50);
+let call = European::new(OptionType::Call, 100.0, 1.0, 50).expect("valid payoff");
 
 let inputs = FiniteDiffInputs {
     engine: &engine,
@@ -396,9 +393,7 @@ The engine rejects these configurations instead of proceeding:
 - `chunk_size == Some(0)`.
 - A time grid with zero steps.
 - `process.dim() == 0`, or `initial_state.len() != process.dim()`.
-- A process that reports `requires_injected_noise()` (rough-volatility models):
-  the generic loop would fill those factor slots with i.i.d. normals. Drive them
-  through `engine::simulate_path_fractional` or a dedicated pricer.
+- A rough scheme bound to a different process or grid.
 - A process with a `dedicated_scheme()` paired with a different scheme.
 - A fixing index beyond the grid, a missing exact event knot, or a step
   crossing an internal piecewise coefficient boundary. Equal-time range
@@ -497,11 +492,11 @@ Diagnostic failures invalidate the export independently of the price.
 
 ## Runtime defaults registry
 
-Default path counts, seeds, and parallel/antithetic flags are versioned JSON in
-[`data/defaults/pricer_defaults.v1.json`](data/defaults/pricer_defaults.v1.json),
-embedded at build time and read by `McEngineConfig::new`,
-`PathDependentPricerConfig`, and the convenience pricers internally;
-explicit pricer arguments control per-run overrides.
+[`data/defaults/pricer_defaults.v1.json`](data/defaults/pricer_defaults.v1.json)
+supplies Hull–White and least-squares Monte Carlo settings. The engine
+and generic pricers take explicit path counts, seed, execution and pairing
+controls. Rough equity pricing also requires a step count and a history
+work budget.
 
 ## Extending the crate
 
@@ -509,9 +504,9 @@ Extend through the traits; do not modify the engine loop.
 
 **New process** — implement `StochasticProcess`: `dim()` is the raw state-vector
 length, `num_factors()` the number of independent shocks, `drift()` and
-`diffusion()` the SDE. Implement `populate_path_state()` to map raw entries onto
+`diffusion()` the checked SDE coefficients. Return errors for unsupported coefficient queries. Implement `populate_path_state()` to map raw entries onto
 semantic keys (`spot`, `variance`, `short_rate`, indexed spots), and declare
-`factor_correlation()`, `dedicated_scheme()`, or `requires_injected_noise()`
+`factor_correlation()` or `dedicated_scheme()`
 where they apply.
 
 **New discretization** — implement `Discretization<P>`. Prefer an exact scheme

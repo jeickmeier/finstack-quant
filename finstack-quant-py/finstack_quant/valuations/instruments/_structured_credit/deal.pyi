@@ -936,8 +936,8 @@ class StructuredCredit(_FactoryOnly):
         -------
         dict[str, Any] | None
             ``{"type": "constant", "rate": ...}`` or ``{"type":
-            "market_correlated", "mean_recovery": ..., "recovery_volatility":
-            ..., "factor_correlation": ...}``; ``None`` for constant recoveries
+            "logistic_normal", "center": ..., "logit_scale":
+            ..., "systematic_loading": ...}``; ``None`` for constant recoveries
             at the deterministic rate.
 
         Raises
@@ -1589,8 +1589,8 @@ class StructuredCreditBuilder(_FactoryOnly):
         ----------
         value : MarketConditions
             ``MarketConditions`` object with finite annual decimal ``refi_rate``
-            for Richard-Roll refinancing incentives. Negative rates are accepted.
-            Required when running Richard-Roll stochastic prepayment; unknown
+            for RefinancingBurnout refinancing incentives. Negative rates are accepted.
+            Required when running RefinancingBurnout stochastic prepayment; unknown
             macro-factor fields fail.
 
         Returns
@@ -1758,7 +1758,7 @@ class StructuredCreditBuilder(_FactoryOnly):
         Parameters
         ----------
         value : StochasticPrepaySpec
-            ``StochasticPrepaySpec`` serde object (Richard-Roll or factor
+            ``StochasticPrepaySpec`` serde object (RefinancingBurnout or factor
             parameters).
         Returns
         -------
@@ -1804,8 +1804,8 @@ class StructuredCreditBuilder(_FactoryOnly):
         ----------
         value : RecoverySpec
             ``RecoverySpec`` serde object: ``{"type": "constant", "rate": 0.4}``
-            or ``{"type": "market_correlated", "mean_recovery": 0.4,
-            "recovery_volatility": 0.25, "factor_correlation": 0.4}`` (recovery
+            or ``{"type": "logistic_normal", "center": 0.4,
+            "logit_scale": 0.25, "systematic_loading": 0.4}`` (recovery
             falls with the systematic factor, so heavy-default paths recover
             less).
 

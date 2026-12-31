@@ -12,7 +12,7 @@ Per-item detail is in the rustdoc (`cargo doc -p finstack-quant-models --open`).
 | Path | Role | Public modules |
 |------|------|----------------|
 | `discretization/` | Time-stepping and exact transitions | all except `qe_common` (`pub(crate)`); no flat re-exports |
-| `engine/` | Generic simulation loop, config, path capture, fractional-noise path loop | files are private `mod`s; `McEngine`, `McPricingInputs`, `McEngineConfig`, `MAX_NUM_PATHS`, `MAX_CAPTURED_PATHS`, `FractionalPath`, `simulate_path_fractional` are re-exported from `engine/mod.rs` |
+| `engine/` | Generic simulation loop, config, path capture | files are private `mod`s; `McEngine`, `McPricingInputs`, `McEngineConfig`, `MAX_NUM_PATHS`, `MAX_CAPTURED_PATHS` are re-exported from `engine/mod.rs` |
 | `greeks/` | Likelihood-ratio and paired spot estimators | `lrm`, `finite_diff` (explicit grids and `FiniteDiffEstimate`), `gbm_european` (one exact step) |
 | `payoff/` | Contract definitions evaluated on `PathState`; `barrier` also owns the Brownian-bridge crossing test | `vanilla`, `asian`, `barrier`, `lookback`, `autocallable`, `cliquet`, `range_accrual` |
 | `pricer/` | Higher-level workflows over `McEngine` | `european`, `path_dependent`, `lsmc`, `heston`, `basis`, `lsq`, `polynomial` |
@@ -43,8 +43,7 @@ Per-item detail is in the rustdoc (`cargo doc -p finstack-quant-models --open`).
 | `config.rs` | `McEngineConfig`, `MAX_NUM_PATHS`, `MAX_CAPTURED_PATHS` |
 | `crate::capture` | Shared selection, storage checks, physical identities, events, cashflows and columnar projections |
 | `pricing.rs` | `McEngine`, `McPricingInputs`, `price`, all runtime validation, `adaptive_chunk_size`, result finalization |
-| `fractional.rs` | `simulate_path_fractional` — per-path loop that injects pre-generated fractional noise, for rough-volatility processes the generic engine rejects |
-| `simulation.rs` | Engine-internal per-path loops, none re-exported publicly: `run_path_loop`, `NoiseHook`, `dispatch` and `fill_shocks` (`pub(crate)`, shared with fractional paths and paired replay) |
+| `simulation.rs` | Engine-internal per-path loops, none re-exported publicly: `run_path_loop`, `dispatch` and `fill_shocks` (`pub(crate)`, shared with paired replay) |
 | `tests.rs` | Engine unit tests, including the bit-identical serial/parallel and thread-pool-invariance pins |
 
 ## Restoring simulation results

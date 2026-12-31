@@ -29,11 +29,15 @@ py_builder_setters!(PyRangeAccrualBuilder("RangeAccrualBuilder", module = "finst
     terms(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "terms")?;
     } => |b| b.terms(value);
+    payment_status(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "payment_status")?;
+    } => |b| b.payment_status_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
 });
 
 py_py_getters!(PyRangeAccrual("RangeAccrual", module = "finstack_quant.valuations.instruments._range_accrual") |s, py, 'py| {
+    payment_status -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payment_status);
     terms -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.terms);
 });

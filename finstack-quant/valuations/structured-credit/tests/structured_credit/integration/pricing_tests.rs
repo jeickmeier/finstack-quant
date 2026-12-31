@@ -533,7 +533,8 @@ fn test_structured_credit_registry_exposes_clo_warf() {
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: "TEST_CLO_WARF".into(),
-            pool: create_simple_clo_pool(),
+            pool: create_simple_clo_pool()
+                .with_rating_factor_table(crate::structured_credit::rating_factors()),
             tranches: create_simple_tranches(),
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity: maturity_date(),

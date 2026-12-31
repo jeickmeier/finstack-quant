@@ -32,11 +32,13 @@ SAMPLE = {"mode": "sample", "seed": "17", "count": 3, "payoffs": True}
 
 @pytest.mark.parametrize("parallel", [True, False])
 def test_sample_matches_all_for_same_pricing_stream(parallel: bool) -> None:
-    pricer = EuropeanPricer(10, 71, use_parallel=parallel)
-    ordinary = pricer.price_gbm(CALL, GRID)
+    pricer = EuropeanPricer(10, 71, use_parallel=parallel, antithetic=False)
+    ordinary = pricer.price_gbm(CALL, GRID, currency="USD")
     assert ordinary.capture is None
-    result = pricer.price_gbm(CALL, GRID, capture=SAMPLE)
-    all_paths = pricer.price_gbm(CALL, GRID, capture={"mode": "all", "payoffs": True}).capture.paths
+    assert ordinary.replay == {"type": "exact_gbm_european", "market": CALL}
+    assert MonteCarloResult.from_json(ordinary.to_json()).replay == ordinary.replay
+    result = pricer.price_gbm(CALL, GRID, capture=SAMPLE, currency="USD")
+    all_paths = pricer.price_gbm(CALL, GRID, capture={"mode": "all", "payoffs": True}, currency="USD").capture.paths
     assert isinstance(result, MonteCarloResult)
     assert result.estimate.to_json() == ordinary.estimate.to_json()
     assert result.run == ordinary.run
@@ -65,7 +67,8 @@ def test_sample_matches_all_for_same_pricing_stream(parallel: bool) -> None:
         assert path == all_paths.path(path_id)
         assert path["times"] == GRID["times"]
         assert path["states"][0] == CALL["spot"]
-        assert path["payoffs"][-1] == path["settlement"]
+        assert path["settlement"]["currency"] == "USD"
+        assert path["payoffs"][-1] == float(path["settlement"]["amount"])
     assert np.array_equal(paths.to_numpy(), all_paths.to_numpy()[ids])
     assert paths.mask().all()
     assert paths.mask().shape == (3, 4)
@@ -105,7 +108,9 @@ def test_sample_matches_all_for_same_pricing_stream(parallel: bool) -> None:
 
 
 def test_capture_and_dataset_views_share_frozen_parents() -> None:
-    result = EuropeanPricer(10, seed=71).price_gbm(CALL, GRID, capture=SAMPLE)
+    result = EuropeanPricer(10, seed=71, use_parallel=False, antithetic=False).price_gbm(
+        CALL, GRID, capture=SAMPLE, currency="USD"
+    )
     refs = sys.getrefcount(result)
     capture = result.capture
     again = result.capture
@@ -130,7 +135,9 @@ def test_capture_and_dataset_views_share_frozen_parents() -> None:
 
 @pytest.mark.parametrize("change", ["initial_spot", "last_payoff", "group", "event_step", "column_name"])
 def test_monte_carlo_result_rejects_inconsistent_nested_capture(change: str) -> None:
-    result = EuropeanPricer(10, seed=71).price_gbm(CALL, GRID, capture=SAMPLE)
+    result = EuropeanPricer(10, seed=71, use_parallel=False, antithetic=False).price_gbm(
+        CALL, GRID, capture=SAMPLE, currency="USD"
+    )
     wire = json.loads(result.to_json())
     path = wire["capture"]["paths"]["paths"][0]
     if change == "initial_spot":
@@ -152,7 +159,9 @@ def test_restoration_reconciles_each_gbm_path_to_its_settlement(change: str) -> 
     request = SAMPLE
     if change == "scalar_pv":
         request = {"mode": "all", "states": False, "events": False, "cashflows": False}
-    result = EuropeanPricer(10, seed=71).price_gbm(CALL, GRID, capture=request)
+    result = EuropeanPricer(10, seed=71, use_parallel=False, antithetic=False).price_gbm(
+        CALL, GRID, capture=request, currency="USD"
+    )
     wire = json.loads(result.to_json())
     dataset = wire["capture"]["paths"]
     assert MonteCarloResult.from_json(result.to_json()).capture.paths.to_json() == result.capture.paths.to_json()
@@ -179,9 +188,9 @@ def test_restoration_reconciles_each_gbm_path_to_its_settlement(change: str) -> 
 
 
 def test_projection_choices_preserve_missing_values_and_reject_invalid_selectors() -> None:
-    pricer = EuropeanPricer(10, seed=71)
+    pricer = EuropeanPricer(10, seed=71, use_parallel=False, antithetic=False)
     scalar = {"mode": "all", "states": False, "events": False, "cashflows": False}
-    paths = pricer.price_gbm(CALL, GRID, capture=scalar).capture.paths
+    paths = pricer.price_gbm(CALL, GRID, capture=scalar, currency="USD").capture.paths
     assert paths.is_complete()
     assert paths.outcomes_table().num_rows == 10
     assert paths.points_table().num_rows == paths.cashflows_table().num_rows == paths.events_table().num_rows == 0
@@ -198,12 +207,16 @@ def test_projection_choices_preserve_missing_values_and_reject_invalid_selectors
     with pytest.raises(KeyError):
         paths.terminal_values("unknown")
     with pytest.raises(ValueError, match="seed"):
-        pricer.price_gbm(CALL, GRID, capture={"mode": "sample", "count": 1})
+        pricer.price_gbm(CALL, GRID, capture={"mode": "sample", "count": 1}, currency="USD")
 
 
 def test_arrow_projections_share_ids_and_preserve_missing_legs() -> None:
     pytest.importorskip("pyarrow")
-    paths = EuropeanPricer(10, seed=71).price_gbm(CALL, GRID, capture=SAMPLE).capture.paths
+    paths = (
+        EuropeanPricer(10, seed=71, use_parallel=False, antithetic=False)
+        .price_gbm(CALL, GRID, capture=SAMPLE, currency="USD")
+        .capture.paths
+    )
     outcomes = paths.outcomes_table()
     arrow = outcomes.to_pyarrow()
     assert arrow.column("path_id").to_pylist() == outcomes.to_polars()["path_id"].to_list()
@@ -211,8 +224,8 @@ def test_arrow_projections_share_ids_and_preserve_missing_legs() -> None:
 
 
 def test_pair_membership_and_sobol_replicates_use_physical_ids() -> None:
-    pricer = PathDependentPricer(5, seed=7, antithetic=True)
-    price = pricer.price_asian(CALL, ASIAN, capture=SAMPLE)
+    pricer = PathDependentPricer(5, seed=7, antithetic=True, use_parallel=False)
+    price = pricer.price_asian(CALL, ASIAN, capture=SAMPLE, currency="USD")
     assert price.estimate.num_paths == 5
     assert price.estimate.num_simulated_paths == 10
     frame = price.capture.paths.outcomes_table().to_pandas()
@@ -223,7 +236,7 @@ def test_pair_membership_and_sobol_replicates_use_physical_ids() -> None:
     sobol = PathDependentPricer(
         sobol={"replicates": 3, "points_per_replicate": 4, "construction": "chronological", "seed": "9"}
     )
-    result = sobol.price_asian(CALL, ASIAN, capture={"mode": "all"})
+    result = sobol.price_asian(CALL, ASIAN, capture={"mode": "all"}, currency="USD")
     assert result.estimate.stderr is None
     assert result.capture.paths.points_per_replicate == 4
     groups = result.capture.paths.outcomes_table().to_pandas()
@@ -237,22 +250,22 @@ def test_stream_callback_failure_does_not_change_the_estimate_or_leak_scope() ->
     def reject(_block: PathDataset) -> None:
         raise ValueError("reject this block")
 
-    pricer = EuropeanPricer(16, 71)
-    result = with_path_chunks(reject, lambda: pricer.price_gbm(CALL, GRID, capture={"mode": "all"}))
+    pricer = EuropeanPricer(16, 71, False, False)
+    result = with_path_chunks(reject, lambda: pricer.price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD"))
     assert "reject this block" in result.capture.error
     assert result.capture.paths is None
-    after = pricer.price_gbm(CALL, GRID, capture={"mode": "all"})
+    after = pricer.price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD")
     assert after.capture.paths.is_complete()
     assert result.estimate.to_json() == after.estimate.to_json()
 
 
 @pytest.mark.filterwarnings("error::RuntimeWarning")
 def test_chunk_delivery_rejects_async_results_without_running_or_leaking_coroutines() -> None:
-    pricer = EuropeanPricer(8, 71)
+    pricer = EuropeanPricer(8, 71, False, False)
     seen = []
 
     def price() -> MonteCarloResult:
-        return pricer.price_gbm(CALL, GRID, capture={"mode": "all"})
+        return pricer.price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD")
 
     async def consume(block: PathDataset) -> None:
         seen.append(block)
@@ -285,11 +298,11 @@ def test_chunk_delivery_rejects_async_results_without_running_or_leaking_corouti
 
 
 def test_chunk_delivery_rejects_generators_without_advancing_them() -> None:
-    pricer = EuropeanPricer(8, 71)
+    pricer = EuropeanPricer(8, 71, False, False)
     received = []
 
     def price() -> MonteCarloResult:
-        return pricer.price_gbm(CALL, GRID, capture={"mode": "all"})
+        return pricer.price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD")
 
     def consume(block: PathDataset) -> Iterator[int]:
         received.append(block)
@@ -321,13 +334,13 @@ def test_chunk_delivery_rejects_generators_without_advancing_them() -> None:
 
 
 def test_nested_chunk_consumer_is_owned_by_one_pricing_call() -> None:
-    outer = EuropeanPricer(10, 71)
-    inner = EuropeanPricer(6, 1)
+    outer = EuropeanPricer(10, 71, False, False)
+    inner = EuropeanPricer(6, 1, False, False)
     received = []
     nested = []
 
     def price_inner() -> MonteCarloResult:
-        return inner.price_gbm(CALL, GRID, capture={"mode": "all"})
+        return inner.price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD")
 
     def consume(block: PathDataset) -> None:
         received.append(block)
@@ -336,7 +349,7 @@ def test_nested_chunk_consumer_is_owned_by_one_pricing_call() -> None:
         assert result.capture.streamed_paths == 6
         assert result.capture.error is None
 
-    result = with_path_chunks(consume, lambda: outer.price_gbm(CALL, GRID, capture={"mode": "all"}))
+    result = with_path_chunks(consume, lambda: outer.price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD"))
     assert result.capture.error is None
     assert result.capture.streamed_paths == 10
     assert [item.outcomes_table().num_rows for item in received] == [10]
@@ -377,10 +390,10 @@ def test_lsmc_exercise_today_has_no_physical_delivery() -> None:
 
 def test_large_outcome_only_export_keeps_every_id_once() -> None:
     count = 100_001
-    pricer = EuropeanPricer(count, 1, use_parallel=False)
+    pricer = EuropeanPricer(count, 1, use_parallel=False, antithetic=False)
     request = {"mode": "all", "states": False, "events": False, "cashflows": False}
     with pytest.raises(ValueError, match=r"100000|budget"):
-        pricer.price_gbm(CALL, GRID, capture=request)
+        pricer.price_gbm(CALL, GRID, capture=request, currency="USD")
     size = 0
 
     def receive(chunk: PathDataset) -> None:
@@ -392,7 +405,7 @@ def test_large_outcome_only_export_keeps_every_id_once() -> None:
         assert list(rows.path_id) == list(range(size, size + len(rows)))
         size += len(rows)
 
-    result = with_path_chunks(receive, lambda: pricer.price_gbm(CALL, GRID, capture=request))
+    result = with_path_chunks(receive, lambda: pricer.price_gbm(CALL, GRID, capture=request, currency="USD"))
     assert result.capture.error is None
     assert result.capture.paths is None
     assert size == result.capture.streamed_paths == count

@@ -215,22 +215,18 @@ fn spot_prices_and_greeks_scale_before_rounding_extreme_tails() {
     market.volatility = 78.0;
     market.rate = -60.0;
     market.dividend_yield = -60.0;
-    let g = bs_greeks(&market, 365.0).unwrap().unwrap();
-    assert!((g.get_rho_r() / 6.113_301_584_639_954e-308 - 1.0).abs() < 1e-12);
-    assert_eq!(
-        bs_greeks_many(&market, None, None, 365.0).unwrap(),
-        vec![Some(g)]
-    );
+    let g = bs_greeks(&market).unwrap().unwrap();
+    assert!((g.get_rho_r() / 6.113_301_584_639_954e-306 - 1.0).abs() < 1e-12);
+    assert_eq!(bs_greeks_many(&market, None, None).unwrap(), vec![Some(g)]);
 
-    // d1 = 0.1 and the two rate sensitivities fit even though K*T overflows.
+    // d1 = 0.1 and raw domestic rho is 1.840688650891884e308, beyond binary64.
     market.spot = 1e308;
     market.strike = 1e308;
     market.volatility = 0.1;
     market.time_to_expiry = 4.0;
     market.rate = 0.0;
     market.dividend_yield = 0.0;
-    let g = bs_greeks(&market, 365.0).unwrap().unwrap();
-    assert!((g.get_rho_r() / 1.840_688_650_891_884e306 - 1.0).abs() < 1e-12);
+    assert!(bs_greeks(&market).is_err());
     for (s, sigma, t) in [
         (0.0, 0.2, 1.0),
         (1.0, 0.0, 1.0),
@@ -244,22 +240,32 @@ fn spot_prices_and_greeks_scale_before_rounding_extreme_tails() {
 #[test]
 fn both_gaussian_legs_survive_at_the_discounted_price_scale() {
     use finstack_quant_models::closed_form::{
-        black76_price, bs_price, bs_price_many, quanto_option_price,
+        QuantoPriceParams, black76_price, bs_price, bs_price_many, quanto_option_price,
     };
     use finstack_quant_models::types::OptionMarketParams;
     // 60-digit normal tail expansion at 36 and 40. Only the second
     // probability rounds to zero, yet its scaled leg offsets 90% of the first.
     let expected = 4.177_124_093_437_676e-85;
     // Discounted Black legs tabulated independently at the same scale.
-    for (side, rate, yield_rate, first, second) in [
+    for (side, rate, yield_rate, foreign_log_carry, payment_df, first, second) in [
         (
             OptionType::Call,
             -152.0,
             0.0,
+            -152.0,
+            1.0298198277160991e66,
             1e200,
             1.0298198277160991e+266,
         ),
-        (OptionType::Put, 0.0, -152.0, 1.0298198277160991e+266, 1e200),
+        (
+            OptionType::Put,
+            0.0,
+            -152.0,
+            152.,
+            1.,
+            1.0298198277160991e+266,
+            1e200,
+        ),
     ] {
         let market = OptionMarketParams {
             spot: 1e200,
@@ -273,7 +279,18 @@ fn both_gaussian_legs_survive_at_the_discounted_price_scale() {
         for premium in [
             bs_price(&market).unwrap(),
             bs_price_many(&market, None, None).unwrap()[0],
-            quanto_option_price(&market, rate, 0.2, 0.0).unwrap(),
+            quanto_option_price(&QuantoPriceParams {
+                spot: 1e200,
+                strike: 1e200,
+                foreign_log_carry,
+                payment_df,
+                time: 1.,
+                volatility: 4.,
+                fx_volatility: 0.2,
+                correlation: 0.,
+                option_type: side,
+            })
+            .unwrap(),
             black76_price(first, second, 4.0, 1.0, side).unwrap(),
         ] {
             assert!(

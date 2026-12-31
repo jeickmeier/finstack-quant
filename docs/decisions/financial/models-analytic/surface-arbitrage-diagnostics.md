@@ -2,16 +2,15 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** 2026-12-30. Checked diagnostic regions and independent coverage for Dupire density and time slope.
 
-**Validation status:** Source and caller paths inspected. Independent scalar and rational checks support the proposed distinctions. Production, financial and host qualification remain pending.
+**Validation status:** The cases below identify executable evidence. Runtime results belong to the shared model verification run.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked surface-arbitrage diagnostics and coverage
 
-All 27 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 27 decisions were accepted on **2026-11-10**.
 
 1. **Use one checked surface diagnostic entry point.** Consume a
    canonical validated unshifted Black annual-volatility surface with
@@ -280,7 +279,20 @@ for its own publication policy. See the
 [calibration validator](../../../../finstack-quant/calibration/src/validation/surfaces.rs)
 and [accepted calibration publication policy](../calibration-framework/17-surface-validation.md#accepted-decision-for-surface-validation-and-publication).
 
-## Follow-up tracking
+## Implementation evidence, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[Surface diagnostics](../../../../finstack-quant/models/src/volatility/arbitrage/engine.rs)
+validate the requested Dupire rectangle before evaluating checks.
+[The probe code](../../../../finstack-quant/models/src/volatility/arbitrage/checks.rs)
+uses the unsmoothed source with strict matched support and full stencils.
+A missing density observation leaves the time-slope test active, and
+conversely. Distinct finding types preserve dimensionless density and
+total variance per year. Computation errors propagate. Coverage gaps
+cannot suppress a breach when deriving the verdict.
+
+[Report tests](../../../../finstack-quant/models/src/volatility/arbitrage/tests.rs)
+include zero center variance with a negative slope, region selection,
+irregular time gaps, calendar knots present on only one row and invalid
+restored summaries. [Host tests](../../../../finstack-quant-py/tests/test_arbitrage_bindings.py)
+exercise report serialization and failed versus incomplete status.
+Coverage concerns the sampled grid and selected checks only.

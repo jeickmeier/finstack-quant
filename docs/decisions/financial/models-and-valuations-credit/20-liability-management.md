@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-20: Exchange and liability-management arithmetic
 
 - Decision status: **Accepted — complete checked exchange and liability-management package, 2026-11-13**.
-- Implementation status: Accepted target. The observed behavior appears below.
-- Validation status: Source and issuer filings inspected. Independent arithmetic examples executed. Runtime and host qualification remain open.
+- Implementation status: Checked holder comparison and tagged issuer transactions reconciled across the Rust, Python and WASM routes.
+- Validation status: The scoped Rust models run passed the tests for this record. Python API documentation checks passed.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -134,7 +134,25 @@
    assessment with their owners. The comparison and issuer effects
    are arithmetic for the supplied assumptions.
 
-## Observed behavior
+## Implementation reconciliation
+
+[Issuer arithmetic](../../../../finstack-quant/models/src/credit/liability_management.rs)
+uses same-currency Money and decimal fractions. It records the source
+terms, participating, retired and remaining principal, and signed purchase
+discount where defined. Debt transactions require gross debt and EBITDA
+together for leverage. A dropdown identifies its asset basis and the
+currency of the explicit zero amounts. The transfer fraction carries
+no holder-impairment interpretation. Restoring the issuer analysis
+replays the supplied terms.
+
+[Arithmetic tests](../../../../finstack-quant/models/tests/models/liability_management.rs)
+include premiums, fees, mixed currencies, zero participation, insufficient
+debt and loss of a monetary boundary. With target 100, gross debt 400,
+EBITDA 50 and accepted par 25, remaining target is 75 and remaining
+gross debt is 375. The restructuring notebook supplies both leverage
+inputs. This repository has no UI worker or card implementation to qualify.
+
+## Historical observations at the source revision
 
 ### Choice and rationale
 
@@ -200,8 +218,3 @@ locate the observed public fields and hurdle presentation.
   zero multiples. The observed calculation can also overflow
   with finite notional and price. These distinguish invalid or
   unresolved results from an explicitly absent leverage request.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

@@ -24,16 +24,15 @@ fn heston_pde_vs_fourier_atm() {
 
     let exact = 9.059_506_894_704_409;
 
-    let pde = HestonPde {
+    let pde = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+            .expect("valid Heston parameters"),
         r,
         q,
-        kappa,
-        theta_v,
-        vol_of_vol,
-        rho,
         strike,
-        is_call: true,
-    };
+        true,
+    )
+    .expect("valid model");
 
     // Grid: log-spot concentrated near ln(strike), variance from 0 to 1.0
     let x_min = 1.609_437_912_434_100_3;
@@ -43,14 +42,14 @@ fn heston_pde_vs_fourier_atm() {
 
     let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 81, theta_v, 0.15).expect("valid v-grid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
 
     let solver = Solver2D::new(grid, McsStepper::with_damping(4, 400));
 
     let solution = solver
         .solve(&pde, maturity)
         .expect("Heston ATM grid is within the MCS stability regime");
-    let computed = solution.interpolate(LOG_SPOT, v0);
+    let computed = solution.interpolate(LOG_SPOT, v0).expect("within domain");
 
     let rel_error = (computed - exact).abs() / exact;
     assert!(
@@ -89,28 +88,27 @@ fn heston_pde_vs_fourier_coarse_anchor() {
         (100.0, LOG_SPOT, 9.059_506_894_704_409),
         (120.0, 4.787_491_742_782_046, 1.801_625_189_934_198_2),
     ] {
-        let pde = HestonPde {
+        let pde = HestonPde::new(
+            crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+                .expect("valid Heston parameters"),
             r,
             q,
-            kappa,
-            theta_v,
-            vol_of_vol,
-            rho,
             strike,
-            is_call: true,
-        };
+            true,
+        )
+        .expect("valid model");
 
         let gx =
             Grid1D::sinh_concentrated(x_min, x_max, 141, log_strike, 0.1).expect("valid x-grid");
         let gy = Grid1D::sinh_concentrated(v_min, v_max, 61, theta_v, 0.15).expect("valid v-grid");
-        let grid = Grid2D::new(gx, gy);
+        let grid = Grid2D::new(gx, gy).expect("valid tensor");
 
         let solver = Solver2D::new(grid, McsStepper::with_damping(4, 150));
 
         let solution = solver
             .solve(&pde, maturity)
             .expect("Heston coarse grid is within the MCS stability regime");
-        let computed = solution.interpolate(LOG_SPOT, v0);
+        let computed = solution.interpolate(LOG_SPOT, v0).expect("within domain");
 
         let rel_error = (computed - exact).abs() / exact;
         assert!(
@@ -141,29 +139,28 @@ fn heston_pde_high_kappa_solves_via_upwinding() {
 
     let exact = 9.219_056_519_024_148;
 
-    let pde = HestonPde {
+    let pde = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+            .expect("valid Heston parameters"),
         r,
         q,
-        kappa,
-        theta_v,
-        vol_of_vol,
-        rho,
         strike,
-        is_call: true,
-    };
+        true,
+    )
+    .expect("valid model");
 
     let x_min = 1.609_437_912_434_100_3;
     let x_max = 6.907_755_278_982_137;
     let gx = Grid1D::sinh_concentrated(x_min, x_max, 141, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(0.0, 1.5, 61, theta_v, 0.15).expect("valid v-grid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
 
     let solver = Solver2D::new(grid, McsStepper::with_damping(4, 150));
 
     let solution = solver
         .solve(&pde, maturity)
         .expect("high-kappa Heston must solve via upwinding, not PecletViolation");
-    let computed = solution.interpolate(LOG_SPOT, v0);
+    let computed = solution.interpolate(LOG_SPOT, v0).expect("within domain");
 
     let rel_error = (computed - exact).abs() / exact;
     assert!(
@@ -183,16 +180,15 @@ fn heston_pde_high_kappa_solves_via_upwinding() {
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn heston_pde_feller_violation_converges_with_spatial_refinement() {
-    let problem = HestonPde {
-        r: 0.03,
-        q: 0.0,
-        kappa: 0.1,
-        theta_v: 0.04,
-        vol_of_vol: 1.0,
-        rho: -0.7,
-        strike: 100.0,
-        is_call: true,
-    };
+    let problem = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(0.04, 0.1, 0.04, 1.0, -0.7)
+            .expect("valid Heston parameters"),
+        0.03,
+        0.0,
+        100.0,
+        true,
+    )
+    .expect("valid model");
     let exact = 6.491_350_207_690_585;
     let mut errors = Vec::new();
     for (spot_nodes, variance_nodes) in [(201, 41), (401, 81), (801, 161)] {
@@ -207,12 +203,12 @@ fn heston_pde_feller_violation_converges_with_spatial_refinement() {
         let v_grid =
             Grid1D::sinh_concentrated(0.0, 1.5, variance_nodes, 0.04, 0.15).expect("variance grid");
         let solution = Solver2D::new(
-            Grid2D::new(x_grid, v_grid),
+            Grid2D::new(x_grid, v_grid).expect("valid tensor"),
             McsStepper::with_damping(4, 400),
         )
         .solve(&problem, 1.0)
         .expect("Feller-violating solve");
-        let value = solution.interpolate(LOG_SPOT, 0.04);
+        let value = solution.interpolate(LOG_SPOT, 0.04).expect("within domain");
         assert!(
             value.is_finite() && value >= 0.0,
             "invalid Heston value {value}"
@@ -249,39 +245,37 @@ fn heston_pde_call_and_put_against_quantlib() {
     let gx = Grid1D::sinh_concentrated(x_min, x_max, 121, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 51, theta_v, 0.2).expect("valid v-grid");
 
-    let pde_call = HestonPde {
+    let pde_call = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+            .expect("valid Heston parameters"),
         r,
         q,
-        kappa,
-        theta_v,
-        vol_of_vol,
-        rho,
         strike,
-        is_call: true,
-    };
-    let grid_call = Grid2D::new(gx.clone(), gy.clone());
+        true,
+    )
+    .expect("valid model");
+    let grid_call = Grid2D::new(gx.clone(), gy.clone()).expect("valid tensor");
     let solver_call = Solver2D::new(grid_call, McsStepper::new(200));
     let sol_call = solver_call
         .solve(&pde_call, maturity)
         .expect("Heston call grid is within the MCS stability regime");
-    let call_price = sol_call.interpolate(LOG_SPOT, v0);
+    let call_price = sol_call.interpolate(LOG_SPOT, v0).expect("within domain");
 
-    let pde_put = HestonPde {
+    let pde_put = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+            .expect("valid Heston parameters"),
         r,
         q,
-        kappa,
-        theta_v,
-        vol_of_vol,
-        rho,
         strike,
-        is_call: false,
-    };
-    let grid_put = Grid2D::new(gx, gy);
+        false,
+    )
+    .expect("valid model");
+    let grid_put = Grid2D::new(gx, gy).expect("valid tensor");
     let solver_put = Solver2D::new(grid_put, McsStepper::new(200));
     let sol_put = solver_put
         .solve(&pde_put, maturity)
         .expect("Heston put grid is within the MCS stability regime");
-    let put_price = sol_put.interpolate(LOG_SPOT, v0);
+    let put_price = sol_put.interpolate(LOG_SPOT, v0).expect("within domain");
 
     // Two independently priced legs catch offsetting price errors.
     assert!((call_price - 4.374_529_626_185_013).abs() < 0.087);
@@ -305,16 +299,15 @@ fn heston_pde_mcs_negative_correlation() {
 
     let exact = 9.187_679_416_343_453;
 
-    let pde = HestonPde {
+    let pde = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+            .expect("valid Heston parameters"),
         r,
         q,
-        kappa,
-        theta_v,
-        vol_of_vol,
-        rho,
         strike,
-        is_call: true,
-    };
+        true,
+    )
+    .expect("valid model");
 
     // Use one spatial grid throughout. Differences between time
     // refinements then isolate temporal error from the spatial bias.
@@ -324,13 +317,14 @@ fn heston_pde_mcs_negative_correlation() {
     let v_max = 1.5;
     let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 81, theta_v, 0.15).expect("valid v-grid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
 
     let [mcs_coarse, mcs_price, mcs_fine] = [100, 200, 400].map(|steps| {
         Solver2D::new(grid.clone(), McsStepper::with_damping(4, steps))
             .solve(&pde, maturity)
             .expect("negative correlation")
             .interpolate(LOG_SPOT, v0)
+            .expect("within domain")
     });
     for price in [mcs_coarse, mcs_price, mcs_fine] {
         assert!(
@@ -372,16 +366,15 @@ fn heston_pde_mcs_positive_correlation() {
 
     let exact = 8.998_545_113_487_124;
 
-    let pde = HestonPde {
+    let pde = HestonPde::new(
+        crate::volatility::heston::HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+            .expect("valid Heston parameters"),
         r,
         q,
-        kappa,
-        theta_v,
-        vol_of_vol,
-        rho,
         strike,
-        is_call: true,
-    };
+        true,
+    )
+    .expect("valid model");
 
     let x_min = 1.609_437_912_434_100_3;
     let x_max = 6.907_755_278_982_137;
@@ -390,14 +383,36 @@ fn heston_pde_mcs_positive_correlation() {
     let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 81, theta_v, 0.15).expect("valid v-grid");
 
-    let mcs_price = Solver2D::new(Grid2D::new(gx, gy), McsStepper::with_damping(4, 200))
-        .solve(&pde, maturity)
-        .expect("positive correlation")
-        .interpolate(LOG_SPOT, v0);
+    let mcs_price = Solver2D::new(
+        Grid2D::new(gx, gy).expect("valid tensor"),
+        McsStepper::with_damping(4, 200),
+    )
+    .solve(&pde, maturity)
+    .expect("positive correlation")
+    .interpolate(LOG_SPOT, v0)
+    .expect("within domain");
 
     let mcs_err = (mcs_price - exact).abs() / exact;
     assert!(
         mcs_err < 1e-3,
         "MCS vs Fourier at rho=+0.9: mcs={mcs_price:.6}, exact={exact:.6}, rel_err={mcs_err:.4e}"
     );
+}
+
+#[test]
+fn heston_diffusion_is_directed_near_both_correlation_limits() {
+    // Python Fraction.from_float products, rounded once toward +infinity
+    // on the diagonal and toward zero on the signed cross coefficient.
+    for (rho, mixed) in [
+        (0.9999999999999999, 0.011999999999999997),
+        (-0.9999999999999999, -0.011999999999999997),
+    ] {
+        let params = crate::volatility::heston::HestonParams::new(0., 2., 0.04, 0.3, rho).unwrap();
+        let pde = HestonPde::new(params, -0.01, 0.02, 100., true).unwrap();
+        assert_eq!(pde.diffusion_xx(0., 0.04, 0.), 0.02);
+        assert_eq!(pde.diffusion_yy(0., 0.04, 0.), 0.0018);
+        assert_eq!(pde.mixed_diffusion(0., 0.04, 0.), mixed);
+        assert_eq!(pde.mixed_diffusion(0., 0., 0.), 0.);
+        assert_eq!(pde.convection_y(0., 0., 0.), 0.08);
+    }
 }

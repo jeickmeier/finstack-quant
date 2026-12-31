@@ -344,14 +344,19 @@ class LmeTerms:
     """
     Terms of a liability management exercise, from the issuer's side.
 
-    Amounts use one currency. A decimal fraction of 0.05 represents 5%.
+    Amounts are Money in one currency. Decimal strings preserve exact fractions.
+    For example, "0.05" represents 5%.
     Supply only the fields of the chosen transaction.
 
     Examples
     --------
     >>> from finstack_quant.models.credit import liability_management
+    >>> from finstack_quant.core.money import Money
     >>> terms = liability_management.LmeTerms(
-    ...     lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.8, participation_fraction=1.0
+    ...     lme_type="tender_offer",
+    ...     notional=Money(100, "USD"),
+    ...     purchase_price_fraction="0.8",
+    ...     participation_fraction="1.0",
     ... )
     >>> (terms.lme_type, terms.ebitda)
     ('tender_offer', None)
@@ -361,13 +366,15 @@ class LmeTerms:
         self,
         *,
         lme_type: Literal["open_market_repurchase", "tender_offer", "amend_and_extend", "dropdown"],
-        notional: float = ...,
-        participation_fraction: float = ...,
-        purchase_price_fraction: float = ...,
-        fee_fraction: float = ...,
+        notional: Money = ...,
+        participation_fraction: str = ...,
+        purchase_price_fraction: str = ...,
+        fee_fraction: str = ...,
         asset_basis: str = ...,
-        transfer_fraction: float = ...,
-        ebitda: float | None = None,
+        transfer_fraction: str = ...,
+        currency: str = ...,
+        gross_debt: Money | None = None,
+        ebitda: Money | None = None,
     ) -> None:
         """
         Build the exercise terms by keyword.
@@ -378,27 +385,31 @@ class LmeTerms:
             Structure of the exercise, as the canonical snake_case label:
             ``open_market_repurchase``, ``tender_offer``, ``amend_and_extend``,
             or ``dropdown``.
-        notional : float
+        notional : Money
             Positive face amount of the target debt. Required for every debt
             transaction and excluded for dropdowns.
-        participation_fraction : float
+        participation_fraction : str
             Share of principal participating after proration, in [0, 1].
             Required for debt transactions and excluded for dropdowns.
-        purchase_price_fraction : float
+        purchase_price_fraction : str
             Positive price per unit of accepted par, required only for a
             repurchase or tender. A value of 1.05 represents a 5% premium.
-        fee_fraction : float
+        fee_fraction : str
             Nonnegative fee per unit of participating par, required only for
             amend-and-extend. A value of 0.02 represents a 2% fee.
         asset_basis : str
             Nonempty description of the assets subject to transfer,
             required only for a dropdown.
-        transfer_fraction : float
+        transfer_fraction : str
             Share of the named asset basis transferred, in [0, 1].
             Required only for a dropdown.
-        ebitda : float or None, optional
-            Positive EBITDA in the currency of the debt. Omit for a
-            dropdown or to skip the target leverage calculation.
+        currency : str
+            Currency code for the zero cash and debt amounts, required only for a dropdown.
+        gross_debt : Money or None, optional
+            Issuer debt including the full target par once. Supply together with EBITDA
+            to compute leverage for a debt transaction.
+        ebitda : Money or None, optional
+            Positive EBITDA for the same issuer perimeter, date basis and currency as gross debt.
 
         Raises
         ------
@@ -424,13 +435,13 @@ class LmeTerms:
         """
         ...
     @property
-    def notional(self) -> float | None:
+    def notional(self) -> Money | None:
         """
         Read the face amount of the target debt.
 
         Returns
         -------
-        float | None
+        Money | None
             Amount in the input currency, unavailable for a dropdown.
 
         Notes
@@ -439,13 +450,13 @@ class LmeTerms:
         """
         ...
     @property
-    def participation_fraction(self) -> float | None:
+    def participation_fraction(self) -> str | None:
         """
         Read the participating share of target principal.
 
         Returns
         -------
-        float | None
+        str | None
             Decimal fraction after proration, unavailable for a dropdown.
 
         Notes
@@ -454,13 +465,13 @@ class LmeTerms:
         """
         ...
     @property
-    def purchase_price_fraction(self) -> float | None:
+    def purchase_price_fraction(self) -> str | None:
         """
         Read the cash price per unit of accepted par.
 
         Returns
         -------
-        float | None
+        str | None
             Positive decimal fraction for a purchase or tender, otherwise None.
 
         Notes
@@ -469,13 +480,13 @@ class LmeTerms:
         """
         ...
     @property
-    def fee_fraction(self) -> float | None:
+    def fee_fraction(self) -> str | None:
         """
         Read the extension fee per unit of participating par.
 
         Returns
         -------
-        float | None
+        str | None
             Nonnegative decimal fraction for amend-and-extend, otherwise None.
 
         Notes
@@ -499,13 +510,13 @@ class LmeTerms:
         """
         ...
     @property
-    def transfer_fraction(self) -> float | None:
+    def transfer_fraction(self) -> str | None:
         """
         Read the transferred share of the named asset basis.
 
         Returns
         -------
-        float | None
+        str | None
             Decimal fraction in [0, 1] for a dropdown, otherwise None.
 
         Notes
@@ -514,13 +525,43 @@ class LmeTerms:
         """
         ...
     @property
-    def ebitda(self) -> float | None:
+    def currency(self) -> str | None:
+        """
+        Read the denomination of a dropdown.
+
+        Returns
+        -------
+        str | None
+            Currency code for a transfer, otherwise None.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def gross_debt(self) -> Money | None:
+        """
+        Read gross debt before the exercise.
+
+        Returns
+        -------
+        Money | None
+            Issuer debt including target par or None when leverage was omitted.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def ebitda(self) -> Money | None:
         """
         EBITDA in the notional's unit, or ``None``.
 
         Returns
         -------
-        float | None
+        Money | None
             EBITDA in the notional's unit, or ``None``.
 
         Notes
@@ -552,8 +593,12 @@ class LmeTerms:
         Examples
         --------
         >>> from finstack_quant.models.credit import liability_management
+        >>> from finstack_quant.core.money import Money
         >>> value = liability_management.LmeTerms(
-        ...     lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.8, participation_fraction=1.0
+        ...     lme_type="tender_offer",
+        ...     notional=Money(100, "USD"),
+        ...     purchase_price_fraction="0.8",
+        ...     participation_fraction="1.0",
         ... )
         >>> liability_management.LmeTerms.from_json(value.to_json()) == value
         True
@@ -880,13 +925,15 @@ class LeverageImpact(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.credit import liability_management
+    >>> from finstack_quant.core.money import Money
     >>> impact = liability_management.analyze_lme(
     ...     liability_management.LmeTerms(
     ...         lme_type="open_market_repurchase",
-    ...         notional=100.0,
-    ...         purchase_price_fraction=0.70,
-    ...         participation_fraction=0.50,
-    ...         ebitda=20.0,
+    ...         notional=Money(100, "USD"),
+    ...         purchase_price_fraction="0.70",
+    ...         participation_fraction="0.50",
+    ...         gross_debt=Money(100, "USD"),
+    ...         ebitda=Money(20, "USD"),
     ...     )
     ... ).leverage_impact
     >>> (impact.pre_leverage, impact.post_leverage)
@@ -895,13 +942,13 @@ class LeverageImpact(_FactoryOnly):
     """
 
     @property
-    def pre_total_debt(self) -> float:
+    def pre_total_debt(self) -> Money:
         """
         Return gross debt of the target instrument before the exercise.
 
         Returns
         -------
-        float
+        Money
             Outstanding face amount, in the input unit.
 
         Notes
@@ -911,13 +958,13 @@ class LeverageImpact(_FactoryOnly):
         ...
 
     @property
-    def post_total_debt(self) -> float:
+    def post_total_debt(self) -> Money:
         """
         Return gross debt of the target instrument after the exercise.
 
         Returns
         -------
-        float
+        Money
             Face amount remaining once retired par is removed.
 
         Notes
@@ -966,7 +1013,7 @@ class LeverageImpact(_FactoryOnly):
         Returns
         -------
         float
-            ``pre_leverage - post_leverage``, in turns.
+            Retired principal divided directly by positive issuer EBITDA.
 
         Notes
         -----
@@ -998,13 +1045,15 @@ class LeverageImpact(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import liability_management
+        >>> from finstack_quant.core.money import Money
         >>> value = liability_management.analyze_lme(
         ...     liability_management.LmeTerms(
         ...         lme_type="tender_offer",
-        ...         notional=100.0,
-        ...         purchase_price_fraction=0.8,
-        ...         participation_fraction=1.0,
-        ...         ebitda=20.0,
+        ...         notional=Money(100, "USD"),
+        ...         purchase_price_fraction="0.8",
+        ...         participation_fraction="1.0",
+        ...         gross_debt=Money(100, "USD"),
+        ...         ebitda=Money(20, "USD"),
         ...     )
         ... ).leverage_impact
         >>> liability_management.LeverageImpact.from_json(value.to_json()) == value
@@ -1049,7 +1098,7 @@ class LeverageImpact(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Single-row table with ``pre_total_debt``, ``post_total_debt``,
+            Single-row table with ``currency``, ``pre_total_debt``, ``post_total_debt``,
             ``pre_leverage``, ``post_leverage``, and ``leverage_reduction``.
 
         Raises
@@ -1065,7 +1114,7 @@ class LeverageImpact(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Single-row frame with ``pre_total_debt``, ``post_total_debt``,
+            Single-row frame with ``currency``, ``pre_total_debt``, ``post_total_debt``,
             ``pre_leverage``, ``post_leverage``, and ``leverage_reduction``.
 
         Raises
@@ -1083,7 +1132,7 @@ class LeverageImpact(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Single-row frame with ``pre_total_debt``, ``post_total_debt``,
+            Single-row frame with ``currency``, ``pre_total_debt``, ``post_total_debt``,
             ``pre_leverage``, ``post_leverage``, and ``leverage_reduction``.
 
         Raises
@@ -1101,7 +1150,7 @@ class LeverageImpact(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Single-row table with ``pre_total_debt``, ``post_total_debt``,
+            Single-row table with ``currency``, ``pre_total_debt``, ``post_total_debt``,
             ``pre_leverage``, ``post_leverage``, and ``leverage_reduction``.
 
         Raises
@@ -1124,16 +1173,17 @@ class LmeAnalysis(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.credit import liability_management
+    >>> from finstack_quant.core.money import Money
     >>> analysis = liability_management.analyze_lme(
     ...     liability_management.LmeTerms(
     ...         lme_type="open_market_repurchase",
-    ...         notional=100.0,
-    ...         purchase_price_fraction=0.70,
-    ...         participation_fraction=0.50,
+    ...         notional=Money(100, "USD"),
+    ...         purchase_price_fraction="0.70",
+    ...         participation_fraction="0.50",
     ...     )
     ... )
-    >>> (analysis.notional_reduction, analysis.discount_capture)
-    (50.0, 15.0)
+    >>> analysis.notional_reduction == Money(50, "USD") and analysis.discount_capture == Money(15, "USD")
+    True
 
     """
 
@@ -1155,13 +1205,58 @@ class LmeAnalysis(_FactoryOnly):
         ...
 
     @property
-    def cost(self) -> float:
+    def terms(self) -> LmeTerms:
+        """
+        Inspect the transaction used to compute this result.
+
+        Returns
+        -------
+        LmeTerms
+            Validated issuer terms including the reporting basis.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def participating_par(self) -> Money:
+        """
+        Read the par participating in the transaction.
+
+        Returns
+        -------
+        Money
+            Exact accepted or amended amount, zero for a dropdown.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def remaining_target_par(self) -> Money | None:
+        """
+        Read the target principal still outstanding.
+
+        Returns
+        -------
+        Money | None
+            Target less retired par in the input currency, unavailable for a dropdown.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def cost(self) -> Money:
         """
         Return the cash paid by the issuer.
 
         Returns
         -------
-        float
+        Money
             Repurchase consideration or consent fees, in the input unit.
 
         Notes
@@ -1171,13 +1266,13 @@ class LmeAnalysis(_FactoryOnly):
         ...
 
     @property
-    def notional_reduction(self) -> float:
+    def notional_reduction(self) -> Money:
         """
         Return the face amount retired by the exercise.
 
         Returns
         -------
-        float
+        Money
             Par extinguished; zero for amend-and-extend and dropdowns.
 
         Notes
@@ -1187,29 +1282,29 @@ class LmeAnalysis(_FactoryOnly):
         ...
 
     @property
-    def discount_capture(self) -> float:
+    def discount_capture(self) -> Money | None:
         """
-        Return the discount captured by the issuer.
+        Read the signed purchase discount in the transaction currency.
 
         Returns
         -------
-        float
-            ``notional_reduction - cost``, in the input unit.
+        Money | None
+            Retired par less cash consideration for purchases, otherwise None.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading the stored field does not raise.
         """
         ...
 
     @property
-    def discount_capture_fraction(self) -> float | None:
+    def discount_capture_fraction(self) -> str | None:
         """
         Return the discount captured as a fraction of par retired.
 
         Returns
         -------
-        float | None
+        str | None
             One minus the purchase price fraction. Negative for a premium
             and unavailable when no par is retired.
 
@@ -1220,18 +1315,18 @@ class LmeAnalysis(_FactoryOnly):
         ...
 
     @property
-    def remaining_holder_impact_fraction(self) -> float:
+    def transfer_fraction(self) -> str | None:
         """
         Return the share transferred from the named asset basis.
 
         Returns
         -------
-        float
-            Decimal share in [0, 1] for a dropdown and zero otherwise.
+        str | None
+            Decimal string in [0, 1] for a dropdown, otherwise None.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading the stored field does not raise.
         """
         ...
 
@@ -1257,10 +1352,11 @@ class LmeAnalysis(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Single-row table with ``lme_type``, ``cost``, ``notional_reduction``,
-            ``discount_capture``, ``discount_capture_fraction``, ``remaining_holder_impact_fraction``,
+            Single-row table with ``lme_type``, ``currency``, ``cost``,
+            ``participating_par``, ``remaining_target_par``, ``notional_reduction``,
+            ``discount_capture``, ``discount_capture_fraction``, ``transfer_fraction``,
             ``pre_total_debt``, ``post_total_debt``, ``pre_leverage``, ``post_leverage``,
-            and ``leverage_reduction`` (null float64 values when EBITDA is omitted).
+            and ``leverage_reduction`` (null when leverage is omitted).
 
         Raises
         ------
@@ -1275,9 +1371,10 @@ class LmeAnalysis(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Single-row frame with ``lme_type``, ``cost``, ``notional_reduction``,
-            ``discount_capture``, ``discount_capture_fraction``, ``remaining_holder_impact_fraction``,
-            and flattened nullable float64 leverage columns.
+            Single-row frame with ``lme_type``, ``currency``, ``cost``,
+            ``participating_par``, ``remaining_target_par``, ``notional_reduction``,
+            ``discount_capture``, ``discount_capture_fraction``, ``transfer_fraction``,
+            and flattened nullable leverage columns.
 
         Raises
         ------
@@ -1294,8 +1391,9 @@ class LmeAnalysis(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Single-row frame with ``lme_type``, ``cost``, ``notional_reduction``,
-            ``discount_capture``, ``discount_capture_fraction``, ``remaining_holder_impact_fraction``,
+            Single-row frame with ``lme_type``, ``currency``, ``cost``,
+            ``participating_par``, ``remaining_target_par``, ``notional_reduction``,
+            ``discount_capture``, ``discount_capture_fraction``, ``transfer_fraction``,
             and flattened nullable leverage columns.
 
         Raises
@@ -1313,8 +1411,9 @@ class LmeAnalysis(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Single-row table with ``lme_type``, ``cost``, ``notional_reduction``,
-            ``discount_capture``, ``discount_capture_fraction``, ``remaining_holder_impact_fraction``,
+            Single-row table with ``lme_type``, ``currency``, ``cost``,
+            ``participating_par``, ``remaining_target_par``, ``notional_reduction``,
+            ``discount_capture``, ``discount_capture_fraction``, ``transfer_fraction``,
             and flattened nullable leverage columns.
 
         Raises
@@ -1353,9 +1452,13 @@ class LmeAnalysis(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import liability_management
+        >>> from finstack_quant.core.money import Money
         >>> value = liability_management.analyze_lme(
         ...     liability_management.LmeTerms(
-        ...         lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.8, participation_fraction=1.0
+        ...         lme_type="tender_offer",
+        ...         notional=Money(100, "USD"),
+        ...         purchase_price_fraction="0.8",
+        ...         participation_fraction="1.0",
         ...     )
         ... )
         >>> liability_management.LmeAnalysis.from_json(value.to_json()) == value
@@ -1446,13 +1549,13 @@ def analyze_lme(terms: LmeTerms | dict[str, Any]) -> LmeAnalysis:
     ----------
     terms : LmeTerms or dict
         Validated issuer terms or a dictionary with the same transaction
-        tag and fields. Use decimal fractions for participation, cash
+        tag and fields. Use decimal strings for participation, cash
         price, extension fee and asset transfer.
 
     Returns
     -------
     LmeAnalysis
-        Cash cost, par retired, signed discount and optional target
+        Cash cost, par retired, signed discount and optional gross issuer
         leverage. The discount fraction is unavailable without retirement.
 
     Raises
@@ -1464,11 +1567,15 @@ def analyze_lme(terms: LmeTerms | dict[str, Any]) -> LmeAnalysis:
     Examples
     --------
     >>> from finstack_quant.models.credit import liability_management
+    >>> from finstack_quant.core.money import Money
     >>> terms = liability_management.LmeTerms(
-    ...     lme_type="open_market_repurchase", notional=100.0, purchase_price_fraction=0.70, participation_fraction=0.50
+    ...     lme_type="open_market_repurchase",
+    ...     notional=Money(100, "USD"),
+    ...     purchase_price_fraction="0.70",
+    ...     participation_fraction="0.50",
     ... )
-    >>> liability_management.analyze_lme(terms).discount_capture
-    15.0
+    >>> liability_management.analyze_lme(terms).discount_capture == Money(15, "USD")
+    True
 
     """
     ...

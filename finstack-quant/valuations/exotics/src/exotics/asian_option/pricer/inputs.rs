@@ -9,8 +9,10 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::closed_form::{AsianPriceParams, AsianProjection, asian_option_price};
+use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::monte_carlo::process::gbm::DriftSchedule;
+use finstack_quant_valuations_core::pricer::ModelKey;
 
 /// Exact simulation grid and one event index for every future fixing.
 /// Repeated indices retain contractual observations sharing a model time.
@@ -61,7 +63,17 @@ pub(in crate::exotics::asian_option) fn fixed_value(
     inst: &AsianOption,
     market: &MarketContext,
     as_of: Date,
+    selected: ModelKey,
 ) -> Result<Option<Money>> {
+    let config = &inst.instrument_pricing_overrides.model_config;
+    if config.asian_control_pilot_groups.is_some()
+        && (selected != ModelKey::MonteCarloGBM
+            || inst.averaging_method != AveragingMethod::Arithmetic)
+    {
+        return Err(Error::Validation(
+            "Asian geometric control requires arithmetic GBM Monte Carlo".into(),
+        ));
+    }
     inst.validate_past_fixings(as_of)?;
     if let Some(&next) = inst.fixing_dates.iter().find(|&&date| date > as_of) {
         let time = inst

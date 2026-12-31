@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package, 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Updated on 2026-12-30 in the production paths identified below.
 
-**Validation status:** Source and host paths inspected. Independent date, exact-rational and high-precision scalar checks were executed for the accepted contract. Production and empirical forecasting qualification remain pending.
+**Validation status:** Seventeen Rust extraction and dynamics tests, four VAR tests and eighteen shared term-structure state tests passed. All sixteen Python term-structure tests passed. Python and WASM passed the shared panel and Diebold–Li fixtures, and WASM passed the corresponding goldens. Empirical forecast and interval coverage remain unqualified.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -302,7 +302,24 @@ The checks cover date identities, exact rational regression and
 stability, and high-precision forecast projection. Production
 host behavior and empirical forecast qualification remain pending.
 
+## Implementation evidence (2026-12-30)
+
+[Panel validation](../../../../finstack-quant/models/src/rates/dtsm/types.rs)
+protects tenor, date and yield storage. [Diebold–Li](../../../../finstack-quant/models/src/rates/dtsm/diebold_li.rs)
+requires explicit annual decay and an explicit cadence at dynamic fit.
+Undated rows require indexed sampling. Dated rows must occupy consecutive
+Gregorian periods or business days on the selected calendar. Restoration
+checks cadence with the factor history. Extraction clears any old dynamics.
+Python and WASM pass the same choices and the example uses the new contract.
+
+[Forecast checks](../../../../finstack-quant/models/tests/models/dtsm_serde.rs)
+include independent fixed NumPy results and invalid stored cadence.
+They do not establish forecast accuracy or interval coverage on an
+out-of-sample market history.
+
 ## Observed implementation and evidence
+
+The following observations describe the original audit revision.
 
 ### Scope and input domain
 
@@ -345,8 +362,3 @@ documents the derived long-run mean as the intercept. The
 [model schema registry](../../../../finstack-quant/models/src/schema/registry.rs)
 and [dynamic term-structure notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb)
 carry the same fitted state and forecast concepts.
-
-## Follow-up tracking
-
-Implementation and validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).

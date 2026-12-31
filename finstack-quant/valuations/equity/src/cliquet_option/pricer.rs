@@ -1,6 +1,6 @@
 //! Cliquet option Monte Carlo pricer.
 
-use crate::cliquet_option::types::{CliquetOption, CliquetPayoffType};
+use crate::cliquet_option::types::CliquetOption;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -9,6 +9,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::payoff::cliquet::CliquetCallParams;
 use finstack_quant_models::monte_carlo::payoff::cliquet::CliquetCallPayoff;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
+use finstack_quant_models::monte_carlo::traits::Payoff;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
@@ -24,7 +25,10 @@ impl CliquetOptionMcPricer {
     /// Create a cliquet MC pricer with antithetic variance reduction.
     pub fn new() -> Self {
         Self {
-            config: PathDependentPricerConfig::default().with_antithetic(true),
+            config: PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), true)
+            },
         }
     }
 
@@ -39,101 +43,50 @@ impl CliquetOptionMcPricer {
         Option<finstack_quant_models::monte_carlo::results::MoneyEstimate>,
     )> {
         inst.validate()?;
-        if as_of > inst.expiry {
+        if !finstack_quant_valuations_core::instruments::PaymentDisposition::payable(
+            inst.payment_status,
+            inst.expiry,
+            as_of,
+        )? {
             return Ok((Money::from((0_i64, inst.notional.currency())), None));
         }
-        let initial_spot =
+        let n_past = inst.reset_dates.partition_point(|&d| d <= as_of);
+        let future_resets = &inst.reset_dates[n_past..];
+        let market_spot = || {
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
                 curves.get_price(&inst.spot_id)?,
                 inst.notional.currency(),
-            )?;
-
-        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
-
-        // Deterministic evaluation of past reset periods (seasoned trade).
-        //
-        // Reset dates on or before as_of are fully observed: their period
-        // returns are locked in and must come from recorded fixings, never
-        // from simulated spot (the old `t > 0` filter silently repriced a
-        // mid-life cliquet as a shorter new contract).
-        let n_past = inst.reset_dates.iter().take_while(|&&d| d <= as_of).count();
-        let has_strictly_past = inst.reset_dates.iter().take(n_past).any(|&d| d < as_of);
-        if has_strictly_past && inst.initial_level.is_none() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CliquetOption '{}' has reset dates before as_of {} but no initial_level; \
-                 the strike-set level is required to compute locked-in period returns",
-                inst.id, as_of
-            )));
-        }
-
-        // Walk the observed anchor chain: strike-set level, then each past
-        // reset fixing. A reset date equal to as_of may fall back to the
-        // current spot (today's level is observable). When no initial_level
-        // is given (fresh trade), a reset at as_of is a strike-set event,
-        // not a period observation (W-36).
-        let mut anchor: Option<f64> = inst.initial_level;
-        let mut locked_sum = 0.0;
-        let mut locked_growth = 1.0;
-        for &d in &inst.reset_dates[..n_past] {
-            let level = match crate::past_fixings::fixing_on(&inst.past_fixings, d) {
-                Some(v) => v,
-                None if d == as_of => initial_spot,
-                None => {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "CliquetOption '{}': reset date {} is before as_of {} but has no \
-                         entry in past_fixings; provide the observed fixing to price this \
-                         seasoned trade",
-                        inst.id, d, as_of
-                    )));
-                }
-            };
-            if let Some(prev) = anchor {
-                let period_return = (level / prev - 1.0)
-                    .max(inst.local_floor)
-                    .min(inst.local_cap);
-                locked_sum += period_return;
-                locked_growth *= 1.0 + period_return;
-            }
-            anchor = Some(level);
-        }
-        // Anchor for the first simulated period: last observed reset level,
-        // else the strike-set level, else (fresh trade) the current spot.
-        let sim_anchor = anchor.or(inst.initial_level).unwrap_or(initial_spot);
-
-        let future_resets = &inst.reset_dates[n_past..];
-
-        // All periods observed: the payoff is fully determined; discount the
-        // known cashflow from the contract expiry.
-        if future_resets.is_empty() {
-            let total_return = match inst.payoff_type {
-                CliquetPayoffType::Additive => locked_sum,
-                CliquetPayoffType::Multiplicative => locked_growth - 1.0,
-            };
-            let clamped = total_return
-                .max(inst.global_floor)
-                .min(inst.global_cap)
-                .max(0.0);
-            let df = if as_of == inst.expiry {
-                1.0
-            } else {
-                disc_curve.df_between_dates(as_of, inst.expiry)?
-            };
-            return Ok((
-                Money::from_model_value(
-                    clamped * inst.notional.amount() * df,
-                    inst.notional.currency(),
-                )?,
-                None,
+            )
+        };
+        // Only the inception strike-set observation is outside the return
+        // schedule. Once a contractual anchor exists, every period, including
+        // today's period end, requires its own recorded fixing.
+        if inst.strike_setting_date.is_some_and(|date| date > as_of) {
+            return Err(finstack_quant_core::Error::Validation(
+                "CliquetOption future strike setting requires a forward-start model".into(),
             ));
         }
-
-        let div_yield = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
-            curves,
-            inst.div_yield_id.as_ref(),
-        )?;
-
-        // Bootstrap, simulation and payoff use the same ordered reset knots.
-        // A future date mapped onto zero or an earlier knot fails admission.
+        let anchor = match inst.initial_level {
+            Some(level) => level,
+            None if inst.strike_setting_date == Some(as_of) => market_spot()?,
+            None => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CliquetOption '{}' requires initial_level after inception",
+                    inst.id
+                )));
+            }
+        };
+        let history = inst.reset_dates[..n_past]
+            .iter()
+            .map(|&d| {
+                crate::past_fixings::fixing_on(&inst.past_fixings, d).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "CliquetOption '{}': missing reset {} in past_fixings",
+                        inst.id, d
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let check_points = future_resets
             .iter()
             .map(|&date| {
@@ -143,7 +96,36 @@ impl CliquetOptionMcPricer {
                 Ok((t, date))
             })
             .collect::<Result<Vec<_>>>()?;
-        let reset_times: Vec<_> = check_points.iter().map(|&(t, _)| t).collect();
+        let payoff = CliquetCallPayoff::with_history(
+            CliquetCallParams {
+                reset_dates: check_points.iter().map(|&(t, _)| t).collect(),
+                local_cap: inst.local_cap,
+                local_floor: inst.local_floor,
+                global_cap: inst.global_cap,
+                global_floor: inst.global_floor,
+                notional: inst.notional,
+                initial_spot: anchor,
+                payoff_type: inst.payoff_type,
+            },
+            &history,
+        )?;
+        if future_resets.is_empty() {
+            let coupon = payoff.value(inst.notional.currency())?;
+            if as_of == inst.expiry {
+                return Ok((coupon, None));
+            }
+            let df = curves
+                .get_discount(inst.discount_curve_id.as_str())?
+                .df_between_dates(as_of, inst.expiry)?;
+            return Ok((coupon.checked_mul_f64(df)?, None));
+        }
+
+        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+        let initial_spot = market_spot()?;
+        let div_yield = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+            curves,
+            inst.div_yield_id.as_ref(),
+        )?;
 
         let process = crate::piecewise_gbm::bootstrap_forward_gbm(
             disc_curve.as_ref(),
@@ -164,6 +146,7 @@ impl CliquetOptionMcPricer {
                 &self.config,
                 &inst.instrument_pricing_overrides,
                 &inst.id,
+                Some("base"),
             )?;
 
         // PiecewiseExactGbm is exact across each constant-parameter checkpoint
@@ -171,7 +154,7 @@ impl CliquetOptionMcPricer {
         // stepping directly across `[0, check_points...]` reproduces the exact
         // joint reset distribution without unobserved daily sub-steps.
         let grid_times = std::iter::once(0.0)
-            .chain(reset_times.iter().copied())
+            .chain(payoff.event_times().iter().copied())
             .collect();
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(grid_times)?;
         let dates =
@@ -182,21 +165,7 @@ impl CliquetOptionMcPricer {
                 check_points,
             );
 
-        // Build payoff (consumes reset_times via move). The first simulated
-        // period anchors to the last observed level (`sim_anchor`), and the
-        // locked-in past returns seed the global cap/floor aggregation.
-        let payoff = CliquetCallPayoff::new(CliquetCallParams {
-            reset_dates: reset_times,
-            local_cap: inst.local_cap,
-            local_floor: inst.local_floor,
-            global_cap: inst.global_cap,
-            global_floor: inst.global_floor,
-            notional: inst.notional.amount(),
-            initial_spot: sim_anchor,
-            payoff_type: inst.payoff_type,
-        })?
-        .with_prior_locked_returns(locked_sum, locked_growth)
-        .with_observation_dates(dates);
+        let payoff = payoff.with_observation_dates(dates);
 
         // The payoff is FIXED on the last reset date but PAID at the contract
         // expiry (settlement), so the terminal cashflow is discounted from

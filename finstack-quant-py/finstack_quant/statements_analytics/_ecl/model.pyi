@@ -1426,7 +1426,7 @@ class EclConfig:
         valid for, ``"through_the_cycle"``. Default ``None``.
     downturn_lgd : DownturnLgd | None
         Downturn adjuster (``DownturnLgd.stressed`` or
-        ``DownturnLgd.regulatory_floor``); required with, and only valid for,
+        ``DownturnLgd.add_on_and_floor``); required with, and only valid for,
         ``"downturn"``. Default ``None``.
 
     Examples

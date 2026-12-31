@@ -89,7 +89,7 @@ impl<'a> PayoffCapture<'a> {
     /// # Arguments
     ///
     /// * `value` - Signed settlement in major units of the pricing currency.
-    pub fn set_settlement(&mut self, value: f64) {
+    pub fn set_settlement(&mut self, value: Money) {
         self.path.settlement = Some(value);
     }
 

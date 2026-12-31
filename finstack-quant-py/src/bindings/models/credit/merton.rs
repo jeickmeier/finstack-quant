@@ -1,7 +1,6 @@
 //! Merton structural credit model and report Python bindings.
 
 use super::paths::PySimulatedPaths;
-use super::pd;
 use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::market_data::curves::PyHazardCurve;
 use crate::bindings::core::table::PyLabeledSeries;
@@ -94,12 +93,20 @@ impl PyAssetDynamics {
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "AssetDynamics.jump_diffusion")]
     #[staticmethod]
-    fn jump_diffusion(jump_intensity: f64, jump_mean: f64, jump_vol: f64) -> Self {
+    fn jump_diffusion(
+        jump_intensity: f64,
+        jump_mean: f64,
+        jump_vol: f64,
+        omitted_mass_budget: f64,
+        max_terms: usize,
+    ) -> Self {
         Self {
             inner: AssetDynamics::JumpDiffusion {
                 jump_intensity,
                 jump_mean,
                 jump_vol,
+                omitted_mass_budget,
+                max_terms,
             },
         }
     }
@@ -141,15 +148,15 @@ pub(crate) struct PyMertonModel {
 impl PyMertonModel {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.__init__")]
     #[new]
-    #[pyo3(signature = (asset_value, asset_vol, debt_barrier, risk_free_rate, payout_rate=None, barrier_type=None, dynamics=None))]
+    #[pyo3(signature = (asset_value, asset_vol, debt_barrier, risk_free_rate, payout_rate, barrier_type, dynamics))]
     fn new(
         asset_value: f64,
         asset_vol: f64,
         debt_barrier: f64,
         risk_free_rate: f64,
-        payout_rate: Option<f64>,
-        barrier_type: Option<PyRef<'_, PyBarrierType>>,
-        dynamics: Option<PyRef<'_, PyAssetDynamics>>,
+        payout_rate: f64,
+        barrier_type: PyRef<'_, PyBarrierType>,
+        dynamics: PyRef<'_, PyAssetDynamics>,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: MertonModel::new(
@@ -158,8 +165,8 @@ impl PyMertonModel {
                 debt_barrier,
                 risk_free_rate,
                 payout_rate,
-                barrier_type.map(|value| value.inner),
-                dynamics.map(|value| value.inner),
+                barrier_type.inner,
+                dynamics.inner,
             )
             .map_err(core_to_py)?,
         })
@@ -168,15 +175,17 @@ impl PyMertonModel {
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_equity")]
     #[staticmethod]
     fn from_equity(
-        py: Python<'_>,
         equity_value: f64,
         equity_vol: f64,
         total_debt: f64,
         risk_free_rate: f64,
         payout_rate: f64,
         maturity: f64,
-    ) -> PyResult<Self> {
-        let inner = py
+        controls: &Bound<'_, PyAny>,
+    ) -> PyResult<(Self, Py<PyAny>)> {
+        let py = controls.py();
+        let controls = crate::bindings::json_bridge::py_to_serde(py, controls, "controls")?;
+        let (inner, diagnostics) = py
             .detach(|| {
                 MertonModel::from_equity(
                     equity_value,
@@ -185,52 +194,41 @@ impl PyMertonModel {
                     risk_free_rate,
                     payout_rate,
                     maturity,
+                    controls,
                 )
             })
             .map_err(core_to_py)?;
-        Ok(Self { inner })
+        Ok((
+            Self { inner },
+            crate::bindings::json_bridge::serde_to_py(py, &diagnostics)?.unbind(),
+        ))
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_cds_spread")]
+    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_cds_proxy_spread")]
     #[staticmethod]
-    fn from_cds_spread(
-        cds_spread_bp: f64,
-        recovery: f64,
-        total_debt: f64,
-        risk_free_rate: f64,
-        maturity: f64,
-        asset_value: f64,
-        payout_rate: f64,
-    ) -> PyResult<Self> {
-        let inner = Python::attach(|py| {
-            py.detach(|| {
-                MertonModel::from_cds_spread(
-                    cds_spread_bp,
-                    recovery,
-                    total_debt,
-                    risk_free_rate,
-                    maturity,
-                    asset_value,
-                    payout_rate,
-                )
-            })
-        })
-        .map_err(core_to_py)?;
-        Ok(Self { inner })
+    fn from_cds_proxy_spread(fit: &Bound<'_, PyAny>) -> PyResult<(Self, f64)> {
+        let py = fit.py();
+        let fit = crate::bindings::json_bridge::py_to_serde(py, fit, "CdsProxyFit")?;
+        let (inner, residual) = py
+            .detach(|| MertonModel::from_cds_proxy_spread(fit))
+            .map_err(core_to_py)?;
+        Ok((Self { inner }, residual))
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.from_target_pd")]
     #[staticmethod]
     fn from_target_pd(
-        py: Python<'_>,
         asset_value: f64,
         asset_vol: f64,
         risk_free_rate: f64,
         payout_rate: f64,
         target_pd: f64,
         maturity: f64,
-    ) -> PyResult<Self> {
-        let inner = py
+        controls: &Bound<'_, PyAny>,
+    ) -> PyResult<(Self, Py<PyAny>)> {
+        let py = controls.py();
+        let controls = crate::bindings::json_bridge::py_to_serde(py, controls, "controls")?;
+        let (inner, diagnostics) = py
             .detach(|| {
                 MertonModel::from_target_pd(
                     asset_value,
@@ -239,10 +237,14 @@ impl PyMertonModel {
                     payout_rate,
                     target_pd,
                     maturity,
+                    controls,
                 )
             })
             .map_err(core_to_py)?;
-        Ok(Self { inner })
+        Ok((
+            Self { inner },
+            crate::bindings::json_bridge::serde_to_py(py, &diagnostics)?.unbind(),
+        ))
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.kmv_default_point")]
@@ -275,6 +277,11 @@ impl PyMertonModel {
             })
             .map_err(core_to_py)?;
         Ok(Self { inner })
+    }
+
+    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.jump_truncation")]
+    fn jump_truncation(&self, horizon: f64) -> PyResult<Option<(usize, f64)>> {
+        self.inner.jump_truncation(horizon).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.distance_to_default")]
@@ -327,11 +334,21 @@ impl PyMertonModel {
         self.inner.debt_spread(horizon).map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.cds_par_spread")]
-    fn cds_par_spread(&self, maturity: f64, recovery: f64) -> PyResult<f64> {
-        self.inner
-            .cds_par_spread(maturity, recovery)
-            .map_err(core_to_py)
+    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.cds_proxy_spread")]
+    fn cds_proxy_spread(
+        &self,
+        maturity: f64,
+        recovery: f64,
+        intervals: usize,
+        survival_basis: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        let py = survival_basis.py();
+        let basis = crate::bindings::json_bridge::py_to_serde(py, survival_basis, "SurvivalBasis")?;
+        py.detach(|| {
+            self.inner
+                .cds_proxy_spread(maturity, recovery, intervals, basis)
+        })
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.implied_equity")]
@@ -340,7 +357,7 @@ impl PyMertonModel {
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.to_hazard_curve")]
-    #[pyo3(text_signature = "($self, id, base_date, tenors, recovery, day_count)")]
+    #[pyo3(text_signature = "($self, id, base_date, tenors, recovery, day_count, terms)")]
     fn to_hazard_curve(
         &self,
         id: &str,
@@ -348,33 +365,37 @@ impl PyMertonModel {
         tenors: Vec<f64>,
         recovery: f64,
         day_count: &Bound<'_, PyAny>,
-    ) -> PyResult<PyHazardCurve> {
+        terms: &Bound<'_, PyAny>,
+    ) -> PyResult<(PyHazardCurve, f64)> {
+        let terms =
+            crate::bindings::json_bridge::py_to_serde(terms.py(), terms, "MertonHazardTerms")?;
         let base_date = py_to_date(base_date)?;
         let day_count = extract_day_count(day_count)?;
-        let curve = self
+        let (curve, origin) = self
             .inner
-            .to_hazard_curve(id, base_date, &tenors, recovery, day_count)
+            .to_hazard_curve(id, base_date, &tenors, recovery, day_count, terms)
             .map_err(core_to_py)?;
-        Ok(PyHazardCurve::from_inner(Arc::new(curve)))
+        Ok((PyHazardCurve::from_inner(Arc::new(curve)), origin))
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonModel.simulate_paths")]
-    #[pyo3(text_signature = "($self, num_paths, num_steps, horizon, seed, antithetic)")]
+    #[pyo3(text_signature = "($self, num_paths, num_steps, horizon, seed, stream, antithetic)")]
     fn simulate_paths(
         &self,
-        py: Python<'_>,
         num_paths: usize,
         num_steps: usize,
         horizon: f64,
         seed: u64,
+        stream: u64,
         antithetic: bool,
     ) -> PyResult<PySimulatedPaths> {
-        let paths = py
-            .detach(|| {
+        let paths = Python::attach(|py| {
+            py.detach(|| {
                 self.inner
-                    .simulate_paths(num_paths, num_steps, horizon, seed, antithetic)
+                    .simulate_paths(num_paths, num_steps, horizon, seed, stream, antithetic)
             })
-            .map_err(core_to_py)?;
+        })
+        .map_err(core_to_py)?;
         Ok(PySimulatedPaths::from_inner(paths))
     }
 }
@@ -413,6 +434,21 @@ pub(crate) struct PyMertonReport {
 
 crate::bindings::macros::serde_repr!(PyMertonReport, "MertonReport");
 
+#[pymethods]
+impl PyMertonReport {
+    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.errors")]
+    #[getter]
+    fn errors(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(crate::bindings::json_bridge::serde_to_py(py, &self.inner.errors)?.unbind())
+    }
+
+    #[doc = pydoc!("finstack_quant.models.credit._merton", "MertonReport.equity_diagnostics")]
+    #[getter]
+    fn equity_diagnostics(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        Ok(crate::bindings::json_bridge::serde_to_py(py, &self.inner.equity_diagnostics)?.unbind())
+    }
+}
+
 py_getters!(PyMertonReport("MertonReport", module = "finstack_quant.models.credit._merton") |s| {
     model -> PyMertonModel = PyMertonModel {
         inner: s.inner.model.clone(),
@@ -420,29 +456,21 @@ py_getters!(PyMertonReport("MertonReport", module = "finstack_quant.models.credi
     default_point -> Option<f64> = s.inner.default_point;
     horizons -> Vec<f64> = s.inner.horizons.clone();
     default_probabilities -> Vec<f64> = s.inner.default_probabilities.clone();
-    distance_to_default -> Vec<f64> = s.inner.distance_to_default.clone();
-    grades -> Vec<pd::PyMasterScaleResult> = s
-        .inner
-        .grades
-        .iter()
-        .cloned()
-        .map(pd::PyMasterScaleResult::from_inner)
-        .collect();
+    distance_to_default -> Option<Vec<f64>> = s.inner.distance_to_default.clone();
     implied_spread -> Option<Vec<f64>> = s.inner.implied_spread.clone();
     debt_spread -> Option<Vec<f64>> = s.inner.debt_spread.clone();
     maturity -> f64 = s.inner.maturity;
     recovery -> f64 = s.inner.recovery;
-    cds_par_spread -> Option<f64> = s.inner.cds_par_spread;
+    origin_pd -> f64 = s.inner.origin_pd;
+    cds_intervals -> usize = s.inner.cds_intervals;
+    survival_basis -> &'static str = s.inner.survival_basis.as_str();
+    cds_proxy_spread -> Option<f64> = s.inner.cds_proxy_spread;
     implied_equity -> Option<(f64, f64)> = s
         .inner
         .implied_equity
         .map(|equity| (equity.value, equity.vol));
-    errors -> std::collections::BTreeMap<&'static str, String> = s
-        .inner
-        .errors
-        .iter()
-        .map(|(measure, message)| (measure.as_str(), message.clone()))
-        .collect();
+    jump_truncation -> Option<Vec<(usize,f64)>> = s.inner.jump_truncation.clone();
+    probability_basis -> &'static str = s.inner.probability_basis.as_str();
 });
 
 tabular_methods!(

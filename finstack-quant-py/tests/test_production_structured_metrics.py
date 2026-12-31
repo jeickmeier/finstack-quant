@@ -46,12 +46,10 @@ def test_cox_pool_prices_annual_intensities_above_one() -> None:
         (12.0, 63_212_055.882855766),
     ]:
         spec["stochastic_default_spec"] = {
-            "model": "intensity_process",
+            "model": "lognormal_intensity",
             "base_hazard": hazard,
-            "factor_loading": 0,
+            "log_loading": 0,
             "mean_reversion": 0,
-            "volatility": 0,
-            "correlation": 0,
         }
         deal = StructuredCredit.from_json(json.dumps(f["instrument"]))
         result = deal.price_stochastic(market, f["as_of"], num_paths=8, antithetic=True)

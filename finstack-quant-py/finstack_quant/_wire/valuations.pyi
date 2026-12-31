@@ -69,7 +69,9 @@ from finstack_quant._wire._common import (
     AssetDynamics as AssetDynamics,
     AssetPool as AssetPool,
     AssetType as AssetType,
+    AtHitPayment as AtHitPayment,
     Attributes as Attributes,
+    AutocallRow as AutocallRow,
     Autocallable as Autocallable,
     AveragingMethod as AveragingMethod,
     BalloonSpec as BalloonSpec,
@@ -100,6 +102,7 @@ from finstack_quant._wire._common import (
     BusinessDayConvention as BusinessDayConvention,
     CFKind as CFKind,
     CalibrationParameter as CalibrationParameter,
+    CalibrationSnapshot as CalibrationSnapshot,
     CallAssumption as CallAssumption,
     CallExercisePolicy as CallExercisePolicy,
     CallPut as CallPut,
@@ -128,7 +131,9 @@ from finstack_quant._wire._common import (
     CdsDocClause as CdsDocClause,
     CdsIndex as CdsIndex,
     CdsIndexConstituent as CdsIndexConstituent,
+    CdsIndexSettlement as CdsIndexSettlement,
     CdsOption as CdsOption,
+    CdsOptionOutcome as CdsOptionOutcome,
     CdsOptionSpreadModel as CdsOptionSpreadModel,
     CdsOptionStrike as CdsOptionStrike,
     CdsTranche as CdsTranche,
@@ -297,6 +302,8 @@ from finstack_quant._wire._common import (
     ImMethodology as ImMethodology,
     ImParameters as ImParameters,
     IncentiveFeeSpec as IncentiveFeeSpec,
+    IndexEvent as IndexEvent,
+    IndexEventCash as IndexEventCash,
     IndexPricing as IndexPricing,
     IndexUnderlyingParams as IndexUnderlyingParams,
     IndexationMethod as IndexationMethod,
@@ -365,12 +372,14 @@ from finstack_quant._wire._common import (
     MoneyEstimate as MoneyEstimate,
     Monitoring as Monitoring,
     MonteCarloValuationDetails as MonteCarloValuationDetails,
+    MonthlyControls as MonthlyControls,
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
     NotionalExchange as NotionalExchange,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
+    OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
     Opening as Opening,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
@@ -388,6 +397,7 @@ from finstack_quant._wire._common import (
     PathRequest as PathRequest,
     PayReceive as PayReceive,
     PaymentCalculation as PaymentCalculation,
+    PaymentDisposition as PaymentDisposition,
     PaymentType as PaymentType,
     PayoutTiming as PayoutTiming,
     PeFundWaterfallSpec as PeFundWaterfallSpec,
@@ -418,6 +428,7 @@ from finstack_quant._wire._common import (
     ProceedsSweepRule as ProceedsSweepRule,
     ProjectedFixing as ProjectedFixing,
     ProtectionLegSpec as ProtectionLegSpec,
+    ProtectionSettlement as ProtectionSettlement,
     ProtectionStartConvention as ProtectionStartConvention,
     ProtectionWindow as ProtectionWindow,
     PutExercisePolicy as PutExercisePolicy,
@@ -427,6 +438,8 @@ from finstack_quant._wire._common import (
     RangeAccrualTerms as RangeAccrualTerms,
     RateOptionType as RateOptionType,
     RateSpec as RateSpec,
+    RatingFactorRow as RatingFactorRow,
+    RatingFactorTable as RatingFactorTable,
     RealEstateAsset as RealEstateAsset,
     RealEstateFinancing as RealEstateFinancing,
     RealEstatePropertyType as RealEstatePropertyType,
@@ -438,6 +451,7 @@ from finstack_quant._wire._common import (
     RecoveryCurve as RecoveryCurve,
     RecoveryModelSpec as RecoveryModelSpec,
     RecoverySpec as RecoverySpec,
+    RegimeInitialization as RegimeInitialization,
     ReinvestmentAssumptions as ReinvestmentAssumptions,
     ReinvestmentCriteria as ReinvestmentCriteria,
     ReinvestmentPeriod as ReinvestmentPeriod,
@@ -461,6 +475,7 @@ from finstack_quant._wire._common import (
     RoundingConvention as RoundingConvention,
     RoundingMode as RoundingMode,
     RunMetadata as RunMetadata,
+    SabrParameterData as SabrParameterData,
     SabrParameters as SabrParameters,
     Sampling as Sampling,
     ScalarTimeSeries as ScalarTimeSeries,
@@ -522,12 +537,21 @@ from finstack_quant._wire._common import (
     TouchType as TouchType,
     TraceEntry as TraceEntry,
     Tranche as Tranche,
+    TrancheClaim as TrancheClaim,
+    TrancheClaimKind as TrancheClaimKind,
+    TrancheClaims as TrancheClaims,
     TrancheCopula as TrancheCopula,
     TrancheCreditEvent as TrancheCreditEvent,
     TrancheDraw as TrancheDraw,
+    TrancheLimits as TrancheLimits,
+    TranchePayment as TranchePayment,
     TranchePricingResult as TranchePricingResult,
+    TrancheQuoteBasis as TrancheQuoteBasis,
     TrancheReadvance as TrancheReadvance,
+    TrancheSchedule as TrancheSchedule,
     TrancheSeniority as TrancheSeniority,
+    TrancheSettlement as TrancheSettlement,
+    TrancheSlice as TrancheSlice,
     TrancheStructure as TrancheStructure,
     TreeDataset as TreeDataset,
     TreeEdge as TreeEdge,
@@ -1475,7 +1499,7 @@ class CreditModelConfig(TypedDict):
     stochastic_recovery_spec: NotRequired[RecoverySpec | None]
     """
     Optional stochastic recovery model for `price_stochastic`:
-    `MarketCorrelated` recoveries move with the systematic factor (and
+    `LogisticNormal` recoveries move with the systematic factor (and
     disperse per name), so a path with heavy defaults also recovers
     less. `None` keeps recoveries constant at the supplied flat recovery.
     """
@@ -3932,8 +3956,8 @@ class PeriodDiagnostics(TypedDict):
     """
     warf: NotRequired[float | None]
     """
-    Balance-weighted Moody's rating factor of the performing collateral. `None`
-    when no performing balance remains.
+    Dimensionless WARF on positive performing balances. Unavailable without
+    positive performing par and a selected table covering all those ratings.
     """
     waterfall: WaterfallDistribution
     """
@@ -3963,8 +3987,7 @@ class PoolReportDict(TypedDict):
     by_rating: list[PoolConcentrationEntry]
     """
     Balance per `PoolAsset::rating` wire form. An asset with no rating is in
-    the null-key row, not in an explicit `"NR"` row, although WARF weights
-    both with the `NR` factor.
+    the null-key row, separate from an explicit `"NR"` row.
     """
     stats: PoolStats
     """
@@ -3979,12 +4002,9 @@ class PoolReportDict(TypedDict):
     """
     warf: NotRequired[float | None]
     """
-    Moody's weighted-average rating factor, the number the `clo_warf` metric
-    and `PeriodDiagnostics::warf` report: weighted by balance over the
-    performing rows only (defaulted and non-positive-balance rows are out of
-    both numerator and denominator). An unrated asset takes the Moody's table
-    factor for `NR`. `None` when no performing balance remains; the
-    `clo_warf` metric, which must return a number, reports `0.0` there.
+    Dimensionless WARF on positive performing par, using the selected
+    pool rating-factor snapshot. Unavailable without a selection, a positive
+    performing balance and complete coverage of its ratings.
     """
 
 class RateIndexConventionsDict(TypedDict):
@@ -4408,7 +4428,9 @@ __all__ = [
     "AssetDynamics",
     "AssetPool",
     "AssetType",
+    "AtHitPayment",
     "Attributes",
+    "AutocallRow",
     "Autocallable",
     "AveragingMethod",
     "BalloonSpec",
@@ -4450,6 +4472,7 @@ __all__ = [
     "CFKind",
     "CalendarYearLadderRow",
     "CalibrationParameter",
+    "CalibrationSnapshot",
     "CallAssumption",
     "CallExercisePolicy",
     "CallPut",
@@ -4482,7 +4505,9 @@ __all__ = [
     "CdsIndex",
     "CdsIndexConstituent",
     "CdsIndexParams",
+    "CdsIndexSettlement",
     "CdsOption",
+    "CdsOptionOutcome",
     "CdsOptionSpreadModel",
     "CdsOptionStrike",
     "CdsTradeParams",
@@ -4677,6 +4702,8 @@ __all__ = [
     "ImMethodology",
     "ImParameters",
     "IncentiveFeeSpec",
+    "IndexEvent",
+    "IndexEventCash",
     "IndexPricing",
     "IndexUnderlyingParams",
     "IndexationMethod",
@@ -4761,6 +4788,7 @@ __all__ = [
     "MoneyEstimate",
     "Monitoring",
     "MonteCarloValuationDetails",
+    "MonthlyControls",
     "Ndf",
     "NdfFixingSource",
     "NdfQuoteConvention",
@@ -4772,6 +4800,7 @@ __all__ = [
     "OasResult",
     "OidEirSpec",
     "OidPolicy",
+    "OpenUnitIntervalF64Wire",
     "Opening",
     "OptionType",
     "OtcMarginSpec",
@@ -4790,6 +4819,7 @@ __all__ = [
     "PathStatistics",
     "PayReceive",
     "PaymentCalculation",
+    "PaymentDisposition",
     "PaymentRecord",
     "PaymentType",
     "PayoutTiming",
@@ -4830,6 +4860,7 @@ __all__ = [
     "ProceedsSweepRule",
     "ProjectedFixing",
     "ProtectionLegSpec",
+    "ProtectionSettlement",
     "ProtectionStartConvention",
     "ProtectionWindow",
     "PutExercisePolicy",
@@ -4841,6 +4872,8 @@ __all__ = [
     "RateIndexKind",
     "RateOptionType",
     "RateSpec",
+    "RatingFactorRow",
+    "RatingFactorTable",
     "RealEstateAsset",
     "RealEstateFinancing",
     "RealEstatePropertyType",
@@ -4853,6 +4886,7 @@ __all__ = [
     "RecoveryCurve",
     "RecoveryModelSpec",
     "RecoverySpec",
+    "RegimeInitialization",
     "ReinvestmentAssumptions",
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",
@@ -4879,6 +4913,7 @@ __all__ = [
     "RoundingConvention",
     "RoundingMode",
     "RunMetadata",
+    "SabrParameterData",
     "SabrParameters",
     "Sampling",
     "ScalarTimeSeries",
@@ -4952,14 +4987,23 @@ __all__ = [
     "Tranche",
     "TrancheAccrualPeriod",
     "TrancheCashflows",
+    "TrancheClaim",
+    "TrancheClaimKind",
+    "TrancheClaims",
     "TrancheCopula",
     "TrancheCreditEnhancement",
     "TrancheCreditEvent",
     "TrancheDraw",
+    "TrancheLimits",
     "TrancheMetrics",
+    "TranchePayment",
     "TranchePricingResult",
+    "TrancheQuoteBasis",
     "TrancheReadvance",
+    "TrancheSchedule",
     "TrancheSeniority",
+    "TrancheSettlement",
+    "TrancheSlice",
     "TrancheSolveFieldUnits",
     "TrancheStructure",
     "TreeDataset",

@@ -288,7 +288,6 @@ def master_scale() -> Row:
         {
             "0": {"input_pd": 0.02, "grade": bands[index][0], "grade_index": index, "central_pd": bands[index][2]},
             "1": [bands[grade(pd)][0] for pd in (0.5, 0.001, 0.05)],
-            "2": bands[grade(NORMAL.cdf(zmijewski()))][0],
         },
     )
 
@@ -298,15 +297,15 @@ def scoring() -> Row:
     emerging = 6.56 * 0.1 + 3.26 * 0.2 + 6.72 * 0.15 + 1.05 * 0.9
     ohlson = -1.32 - 0.407 * 5.0 + 6.03 * 0.6 - 1.43 * 0.1 + 0.0757 * 0.8 - 2.37 * 0.05 - 1.83 * 0.2 - 0.521 * 0.1
     return (
-        "Offline Altman discriminants (EM adds 3.25), Ohlson 1980 logistic and Zmijewski 1984 probit for the stated ratios.",
+        "Offline Altman discriminants (1968 sales coefficient 0.999, EM adds 3.25), Ohlson 1980 logistic and Zmijewski 1984 probit for the stated ratios.",
         TIGHT,
         [
-            {"score": 1.2 * 0.1 + 1.4 * 0.2 + 3.3 * 0.15 + 0.6 * 1.5 + 1.0 * 1.1},
+            {"score": 1.2 * 0.1 + 1.4 * 0.2 + 3.3 * 0.15 + 0.6 * 1.5 + 0.999 * 1.1},
             {"score": 0.717 * 0.1 + 0.847 * 0.2 + 3.107 * 0.15 + 0.420 * 0.9 + 0.998 * 1.1},
             {"score": emerging},
             {"score": emerging + 3.25},
-            {"score": ohlson, "implied_pd": 1 / (1 + math.exp(-ohlson))},
-            {"score": zmijewski(), "implied_pd": NORMAL.cdf(zmijewski())},
+            {"score": ohlson, "model_probability": 1 / (1 + math.exp(-ohlson))},
+            {"score": zmijewski(), "model_probability": NORMAL.cdf(zmijewski())},
         ],
     )
 
@@ -412,9 +411,9 @@ def generator() -> Row:
 
 
 def recovery() -> Row:
-    """Market-correlated recovery with location 40%, dispersion 25% and loading 40%."""
+    """Logistic-normal recovery with center 40%, logit scale 25/24 and loading 40%."""
     location, load = math.log(0.4 / 0.6), 0.4
-    scale = 0.25 / (0.4 * 0.6)
+    scale = 25 / 24
     residual = math.sqrt(1 - load**2)
     # Probabilists' Gauss-Hermite nodes integrate against the normal density.
     nodes, weights = np.polynomial.hermite_e.hermegauss(96)
@@ -427,7 +426,7 @@ def recovery() -> Row:
         return 1 / (1 + math.exp(-(location + scale * (load * z + residual * shock))))
 
     return (
-        "96-node Gauss-Hermite integration of logit-normal recovery at 40% location, 25% dispersion, 40% market loading and fixed sample shocks.",
+        "96-node Gauss-Hermite integration of logit-normal recovery at 40% center, 25/24 logit scale, 40% market loading and fixed sample shocks.",
         TIGHT,
         [
             given(0.0, scale),
@@ -458,18 +457,22 @@ def bernoulli() -> Row:
 def latent() -> Row:
     """Factor models with volatilities 20% and 25% at -30%, and 20% and 30% at 50%."""
     lower = np.linalg.cholesky(np.array([[1.0, -0.3], [-0.3, 1.0]]))
+    # CREDIT-09 pairs take a credit shock then a prepayment residual.
+    # Publish both components in the contractual prepayment, credit order.
+    paired = np.array([0.2, 0.25]) * (np.array([[0.0, 0.5], [1.0, -1.0]]) @ lower.T)[:, ::-1]
     draws = np.array([0.2, 0.3]) * (np.linalg.cholesky(np.array([[1.0, 0.5], [0.5, 1.0]])) @ np.array([1.0, -1.0]))
     return (
-        "NumPy Cholesky decompositions at -30% and 50% correlation with stated marginal volatilities.",
+        "NumPy Cholesky at -30% with credit-first innovations and prepayment-first outputs. Label-order Cholesky at 50%.",
         TIGHT,
         {
             "0": [1, -0.3, -0.3, 1],
             "1": [0.2, 0.25],
-            "2": float(0.25 * lower[1, 1] * 0.5),
+            "2": paired[0].tolist(),
             "6": float(lower[1, 0]),
             "7": 0.25,
             "8": draws.tolist(),
             "9": [1, 0, 0, 1],
+            "10": paired[1].tolist(),
         },
     )
 
@@ -618,7 +621,7 @@ SECTIONS: dict[str, Callable[[], Row]] = {
     ),
     "merton.kmv_default_point": lambda: ("KMV short debt 40 and half of long debt 60.", TIGHT, 40 + 60 // 2),
     "merton.from_equity": merton_from_equity,
-    "merton.from_cds_spread": lambda: (
+    "merton.from_cds_proxy_spread": lambda: (
         "Bisection on quarterly 40% recovery midpoint CDS at 250 bp, ACT/360 with half default accrual. Allow numerical root termination.",
         1e-09,
         bisect(lambda vol: cds_spread(vol) - 0.025, 0.01, 1.0),
@@ -659,15 +662,15 @@ SECTIONS: dict[str, Callable[[], Row]] = {
         np.linalg.cholesky(np.array([[1.0, 0.5], [0.5, 1.0]])).tolist(),
     ),
     "correlation.spec_json": lambda: (
-        "Explicit Student t degrees of freedom and market recovery inputs.",
+        "Explicit Student t degrees of freedom and logistic-normal recovery inputs.",
         TIGHT,
         [
             {"degrees_of_freedom": 5, "type": "student_t"},
             {
-                "type": "market_correlated",
-                "mean_recovery": 0.4,
-                "recovery_volatility": 0.25,
-                "factor_correlation": 0.4,
+                "type": "logistic_normal",
+                "center": 0.4,
+                "logit_scale": 1.0416666666666667,
+                "systematic_loading": 0.4,
             },
         ],
     ),

@@ -258,6 +258,15 @@ const STEPS = {
   vol_surface: () =>
     calibration.calibrationStep('AAPL-VOL', {
       kind: 'vol_surface',
+      sabr_controls: {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+      },
+      sabr_mode: 'free',
+      beta: 0.5,
       expiry_extrapolation: 'error',
       base_date: BASE,
       underlying_ticker: 'AAPL',
@@ -265,6 +274,16 @@ const STEPS = {
   swaption_vol: () =>
     calibration.calibrationStep('USD-SWPT', {
       kind: 'swaption_vol',
+      sabr_controls: {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+      },
+      sabr_mode: 'free',
+      sabr_beta: 0.5,
+      vol_convention: 'lognormal',
       ...RATES,
       discount_curve_id: 'USD-OIS',
     }),
@@ -279,14 +298,12 @@ const STEPS = {
       curve_id: 'CDX-42-V1-2031',
       maturity: '2031-05-08',
       discount_curve_id: 'USD-OIS',
-      date_regime: 'bespoke',
     }),
   student_t: () =>
     calibration.calibrationStep('T', {
       kind: 'student_t',
       base_date: BASE,
       notional: 1,
-      date_regime: 'bespoke',
       fit_id: 'TRANCHE-1-DF',
       tranche_instrument_id: 'TRANCHE-1',
       discount_curve_id: 'USD-OIS',
@@ -312,6 +329,14 @@ const STEPS = {
     calibration.calibrationStep('AAPL-SVI', {
       kind: 'svi_surface',
       expiry_extrapolation: 'error',
+      fit_controls: {
+        seed: { a: 0.04, b: 0.1, rho: 0.0, m: 0.0, sigma: 0.1 },
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 300,
+        density_points: [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+        density_tolerance: 1e-10,
+      },
       slice_vol_tolerance: 0.001,
       base_date: BASE,
       underlying_ticker: 'AAPL',
@@ -765,6 +790,10 @@ test('checked quote constructors match Python and reject invalid fields', () => 
   assert.deepEqual(plain(calibration.cdsTrancheQuote(tranche)), tranche);
   const halfPercent = { ...tranche, attachment: 0, detachment: 0.005 };
   assert.deepEqual(plain(calibration.cdsTrancheQuote(halfPercent)), halfPercent);
+  for (const coupon_bp of [0, -50]) {
+    const signed = { ...tranche, coupon_bp };
+    assert.deepEqual(plain(calibration.cdsTrancheQuote(signed)), signed);
+  }
   const senior = { ...tranche, attachment: 0.01, detachment: 1 };
   assert.deepEqual(plain(calibration.cdsTrancheQuote(senior)), senior);
   const withoutSpot = { ...xccy };
@@ -779,7 +808,7 @@ test('checked quote constructors match Python and reject invalid fields', () => 
     { detachment: 1.01 },
     { attachment: 0.07 },
     { upfront_fraction: 4.25 },
-    { coupon_bp: 0 },
+    { schedule: { type: 'bespoke', slices: [] } },
     { convention: { currency: 'USD', doc_clause: 'bad_clause' } },
     { convention: { currency: 'NOT_CURRENCY', doc_clause: 'cr14' } },
     { maturity: 'not-a-date' },

@@ -14,6 +14,13 @@ from finstack_quant._wire.valuations import InstrumentPricingOverrides, Scenario
 class AsianOption(_FactoryOnly):
     """Option on an average of observations of the underlying asset.
 
+    For arithmetic GBM Monte Carlo, set both ``asian_control_pilot_groups``
+    and ``mc_paths`` in ``instrument_pricing_overrides.model_config`` to
+    fit a geometric control on independent pilot groups and price on the
+    next ``mc_paths`` groups. Each count must be 2 through 10,000,000.
+    Omitting the pilot selects plain pricing. A constant pilot raises
+    ``ValueError`` during controlled pricing.
+
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import AsianOption

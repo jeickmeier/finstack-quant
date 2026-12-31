@@ -221,7 +221,7 @@ fn prepare_hw_swaption_input(
 fn prepare_hw_cap_schedule(
     params: &CapFloorHullWhiteStepParams,
     maturity: finstack_quant_core::dates::Date,
-) -> Result<CapFloorSchedule> {
+) -> Result<(CapFloorSchedule, finstack_quant_core::dates::Date)> {
     use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
     use finstack_quant_core::dates::StubKind;
     use finstack_quant_models::rates::clock::model_time;
@@ -262,6 +262,7 @@ fn prepare_hw_cap_schedule(
     let calendar =
         finstack_quant_core::dates::calendar_by_id_strict(&convention.market_calendar_id)?;
     let to_time = |date| model_time(params.base_date, date);
+    let mut final_fixing = None;
     let periods = periods
         .iter()
         .map(|period| {
@@ -285,6 +286,7 @@ fn prepare_hw_cap_schedule(
                     ),
                     calendar,
                 )?;
+            final_fixing = Some(fixing);
             Ok(CapletSchedule {
                 fixing_time: to_time(fixing),
                 start_time: to_time(period.get_accrual_start()),
@@ -297,7 +299,12 @@ fn prepare_hw_cap_schedule(
             })
         })
         .collect::<Result<_>>()?;
-    Ok(CapFloorSchedule { periods })
+    let horizon = final_fixing.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "cap/floor calibration requires a nonempty schedule".into(),
+        )
+    })?;
+    Ok((CapFloorSchedule { periods }, horizon))
 }
 
 /// Apply a normalized step output into the mutable market context.
@@ -484,6 +491,7 @@ fn execute_params(
 
             let mut cap_floor_quotes = Vec::new();
             let mut cap_floor_schedules = Vec::new();
+            let mut fixing_dates = vec![p.base_date];
             for quote in quotes {
                 let MarketQuote::Vol(VolQuote::CapFloorVol {
                     expiry,
@@ -511,7 +519,9 @@ fn execute_params(
                     include_first_coupon: *include_first_coupon,
                     is_normal_vol,
                 });
-                cap_floor_schedules.push(prepare_hw_cap_schedule(p, *expiry)?);
+                let (schedule, final_fixing) = prepare_hw_cap_schedule(p, *expiry)?;
+                cap_floor_schedules.push(schedule);
+                fixing_dates.push(final_fixing);
             }
 
             let initial_guess = match (p.initial_kappa, p.initial_sigma) {
@@ -564,10 +574,30 @@ fn execute_params(
                                 frequency: SwapFrequency::Annual,
                             },
                         )?;
-                    let kappa = model.kappa;
+                    // Each segment starts at the preceding quote's final live
+                    // fixing. Keep the actual contractual dates for later rolls.
+                    fixing_dates.sort_unstable();
+                    fixing_dates.pop();
+                    if fixing_dates.len() != model.get_times().len()
+                        || fixing_dates
+                            .iter()
+                            .zip(model.get_times())
+                            .any(|(&date, &time)| {
+                                finstack_quant_models::rates::clock::model_time(p.base_date, date)
+                                    .to_bits()
+                                    != time.to_bits()
+                            })
+                    {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "fitted Hull-White knots disagree with contractual fixing dates".into(),
+                        ));
+                    }
                     (
-                        kappa,
-                        CapFloorHullWhiteVolatility::Piecewise(model.into_volatility()),
+                        model.kappa(),
+                        CapFloorHullWhiteVolatility::Dated {
+                            dates: fixing_dates,
+                            values: model.get_values().to_vec(),
+                        },
                         report,
                     )
                 }

@@ -363,13 +363,15 @@ fn test_vol_models_quantlib_parity() {
             } => {
                 assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("sabr_lognormal").or_default() += 1;
-                let mut params =
-                    SabrParameters::new(*alpha, *beta, *nu, *rho).expect("valid SABR params");
-                if let Some(s) = shift {
-                    params.shift = Some(*s);
-                }
+                use finstack_quant_models::volatility::VolatilityConvention;
+                let params = SabrParameters::new(*alpha, *beta, *nu, *rho, *shift)
+                    .expect("valid SABR params");
+                let convention = match shift {
+                    Some(shift) => VolatilityConvention::ShiftedLognormal { shift: *shift },
+                    None => VolatilityConvention::Lognormal,
+                };
                 let vol = params
-                    .implied_vol_lognormal(*forward, *strike, *t)
+                    .implied_vol(*forward, *strike, *t, convention)
                     .expect("valid checked inputs");
                 check_rel(
                     &mut failures,
@@ -395,9 +397,14 @@ fn test_vol_models_quantlib_parity() {
                 assert!(ids.insert(id), "Duplicate case {id}");
                 *counts.entry("sabr_normal").or_default() += 1;
                 let params =
-                    SabrParameters::new(*alpha, *beta, *nu, *rho).expect("valid SABR params");
+                    SabrParameters::new(*alpha, *beta, *nu, *rho, None).expect("valid SABR params");
                 let vol = params
-                    .implied_vol_normal(*forward, *strike, *t)
+                    .implied_vol(
+                        *forward,
+                        *strike,
+                        *t,
+                        finstack_quant_models::volatility::VolatilityConvention::Normal,
+                    )
                     .expect("valid checked inputs");
                 check_rel(
                     &mut failures,
@@ -493,7 +500,7 @@ fn test_vol_models_quantlib_parity() {
                     &mut failures,
                     id,
                     "total_variance",
-                    params.total_variance(*k),
+                    params.total_variance(*k).expect("representable variance"),
                     expected.total_variance,
                     tol,
                 );

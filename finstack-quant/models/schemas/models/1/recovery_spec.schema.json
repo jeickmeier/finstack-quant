@@ -13,6 +13,19 @@
       "maximum": 1.0,
       "minimum": -1.0,
       "type": "number"
+    },
+    "OpenUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the open interval `(0, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "PositiveF64Wire": {
+      "description": "Finite JSON number that is strictly greater than zero.\n\nThis type is used by serde field adapters so runtime deserialization and\ngenerated schemas enforce the same positive-number contract.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/recovery_spec.schema.json",
@@ -45,31 +58,25 @@
     {
       "additionalProperties": false,
       "properties": {
-        "factor_correlation": {
-          "$ref": "#/$defs/CorrelationWire",
-          "description": "Systematic standard-normal loading in [-1, 1]; positive means low recovery in stress."
+        "center": {
+          "$ref": "#/$defs/OpenUnitIntervalF64Wire"
         },
-        "mean_recovery": {
-          "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
-          "description": "Zero-total-shock recovery location in [0, 1], not the unconditional mean."
+        "logit_scale": {
+          "$ref": "#/$defs/PositiveF64Wire"
         },
-        "recovery_volatility": {
-          "description": "Local shock scale in [0, 0.5], not realized recovery standard deviation.",
-          "format": "double",
-          "maximum": 0.5,
-          "minimum": 0.0,
-          "type": "number"
+        "systematic_loading": {
+          "$ref": "#/$defs/CorrelationWire"
         },
         "type": {
-          "const": "market_correlated",
+          "const": "logistic_normal",
           "type": "string"
         }
       },
       "required": [
         "type",
-        "mean_recovery",
-        "recovery_volatility",
-        "factor_correlation"
+        "center",
+        "logit_scale",
+        "systematic_loading"
       ],
       "type": "object"
     }

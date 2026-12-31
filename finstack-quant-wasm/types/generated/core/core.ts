@@ -90,6 +90,7 @@ export type {
   TenorUnit,
   TermBasisQuotes,
   TrancheCorrelationBinding,
+  VolConstruction,
   VolCube,
   VolInterpolationMode,
   VolQuoteType,
@@ -220,10 +221,15 @@ export interface ScheduleSpec {
   start: _common.DateWire;
   stub: _common.StubKind;
 }
+export interface SliceConstruction {
+  cube: _common.VolCube;
+  interpolation_mode: _common.VolInterpolationMode;
+}
 /**
  * Tenor-by-strike volatility quotes at a fixed option expiry, preserving quote convention and displacement.
  */
 export interface VolCubeExpirySlice {
+  construction?: SliceConstruction | null;
   displacements?: number[] | null;
   expiry: number;
   expiry_clock?: _common.VolatilityClock | null;

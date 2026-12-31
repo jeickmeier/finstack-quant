@@ -70,6 +70,23 @@ scenarios. These three shared measures are omitted from that column.
 | `breakeven` | Set a [target](../finstack-quant/valuations/core/src/metrics/README.md#holding-size-and-aggregation) with nonzero exposure. The result includes the target unit. |
 | `hvar`, `expected_shortfall` | Historical risk needs market history. The structured-credit deal overrides shortfall with a stochastic model output. |
 
+**CDS premium risk.** On single names and indices, `risky_pv01` measures
+one coupon basis point in notional currency. It includes accrual on
+default and applies the clean rebate where required. `scheduled_pv01`
+isolates the scheduled coupons. For a CDS option, pass the quoted cash
+premium and an explicit cash tolerance to `CdsOption.implied_vol`.
+
+**CDS option risk.** `spread_gamma` measures PV curvature under parallel
+par quote shifts in currency per decimal spread squared. The CDX market
+model also offers `gamma`, the change in delta across ±5 bp spot moves.
+Native option repricings attach
+`cds_option_allowance::absolute::<metric>` in the measure's units.
+A value of one in `cds_option_allowance::unresolved::<metric>` means
+the numerical allowance spans zero. The result keeps the estimated
+value. A hedge with a reference span indistinguishable from zero
+fails before division. For a bucket, the final component is the
+encoded full metric key. These diagnostics do not enter bucket sums.
+
 **Credit spread risk.** The signed scalar `cs01` measures sensitivity to
 a 1 bp widening. The applicable basis depends on the contract and model.
 
@@ -142,10 +159,26 @@ Without `short_rate_quotes`, `dv01` and `pv01` measure the gain per
 
 | Instrument (total) | Additional registered IDs | Time or carry needing other inputs | Practitioner review priority |
 | --- | --- | --- | --- |
-| `credit_default_swap` (27) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_exposure`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `spread_gamma` | — | Read `default_payout` as gross cash and `jump_to_default` as the economic P&L. Identify the loss discount basis. |
-| `cds_index` (24) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01` | — | Expose issuer CS01 and spread curvature. Read default P&L by constituent for a mixed pool. |
-| `cds_option` (22) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `delta`, `dv01`, `gamma`, `implied_vol`†, `par_spread`, `recovery01`, `vega` | — | Read the analytical horizon before scaling theta. Keep the hedge ratio separate from money risk. |
-| `cds_tranche` (23) | `bucketed_cs01`, `bucketed_dv01`, `correlation01`, `cs01`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `risky_pv01` | All five carry IDs | Add correlation buckets by attachment and maturity. Read default P&L by issuer for a named pool. |
+| `credit_default_swap` (28) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_exposure`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_annuity`, `risky_pv01`, `scheduled_pv01`, `spread_gamma` | — | Read `default_payout` as gross cash and `jump_to_default` as the economic P&L. Identify the loss discount basis. |
+| `cds_index` (25) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `premium_leg_pv`, `protection_leg_pv`, `recovery01`, `risky_pv01`, `scheduled_pv01` | — | Expose issuer CS01 and spread curvature. Read default P&L by constituent for a mixed pool. |
+| `cds_option` (23) | `bucketed_cs01`, `bucketed_dv01`, `cs01`, `delta`, `dv01`, `gamma`†, `jump_to_default`, `par_spread`, `recovery01`, `spread_gamma`, `vega` | — | Read the analytical horizon before scaling theta. Keep the hedge ratio separate from money risk. |
+| `cds_tranche` (24) | `bucketed_correlation01`, `bucketed_cs01`, `bucketed_dv01`, `correlation01`, `cs01`, `default_payout`, `dv01`, `expected_loss`, `jump_to_default`, `par_spread`, `recovery01`, `risky_pv01` | All five carry IDs | Read direct correlation risk by curve and original detachment knot in percent points. Read default P&L by issuer for a named pool. |
+
+For CDS tranches, `correlation01` is a parallel shift of the base-correlation
+source. `bucketed_correlation01::<curve>::<detachment_pct>` shifts one stored
+knot. Both report holder currency per +0.01 absolute correlation. The
+bucketed scalar adds the individual estimates. A whole-curve shock can
+differ from this sum.
+
+Native tranche risk results also report numerical allowances in the
+measure's own units. The keys `tranche_allowance::lower::<measure>` and
+`tranche_allowance::upper::<measure>` give distances below and above
+the estimate. `tranche_allowance::unresolved::<measure>` is 1 when a
+nonzero allowance spans zero, otherwise 0. Encode the entire qualified
+measure key as a single component with `MetricId::composite`. Read these
+as position diagnostics. Keep them separate from economic totals and
+bucket series. External pricers that only supply scalar marks have no
+native projection allowance.
 
 ## Mortgages and structured credit
 

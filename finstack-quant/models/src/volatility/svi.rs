@@ -43,6 +43,34 @@
 //!   *Quantitative Finance*, 14(1), 59-71. `docs/REFERENCES.md#gatheral-jacquier-2014-svi` `docs/REFERENCES.md#gatheral-volatility-surface`
 //!
 
+use finstack_quant_core::math::{
+    scaled::{ScaledFloat as Scale, scaled_float_sum},
+    stable_positive_log_ratio,
+    stats::exact::{rational, rational_to_scaled_float},
+};
+use finstack_quant_core::{Error, Result};
+
+/// Result of a finite density scan, without a continuous no-arbitrage claim.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SviDensity {
+    /// Smallest checked Durrleman factor, dimensionless.
+    pub minimum: f64,
+    /// First sampled log-forward moneyness attaining the minimum.
+    pub k: f64,
+    /// Number of distinct evaluated points.
+    pub samples: usize,
+    /// Permitted dimensionless downside at each point.
+    pub tolerance: f64,
+}
+
+impl SviDensity {
+    /// Whether a sampled factor is below the negative tolerance.
+    pub fn breached(&self) -> bool {
+        self.minimum < -self.tolerance
+    }
+}
+
 /// SVI (Stochastic Volatility Inspired) raw parameterization.
 ///
 /// Represents one slice of the volatility surface at a fixed expiry
@@ -55,7 +83,7 @@
 ///
 /// let params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect("valid SVI params");
 ///
-/// let w = params.total_variance(0.0); // ATM total variance
+/// let w = params.total_variance(0.0).unwrap(); // ATM total variance
 /// assert!(w > 0.0);
 ///
 /// let vol = params.implied_vol(0.0, 1.0).expect("valid checked inputs"); // ATM implied vol at T=1
@@ -70,9 +98,9 @@ pub struct SviParams {
     b: f64,
     /// Rotation / asymmetry parameter, in (-1, 1).
     rho: f64,
-    /// Translation (shift of minimum variance point).
+    /// Log-moneyness offset of the rounded vertex.
     m: f64,
-    /// Smoothing parameter (minimum curvature at vertex), must be > 0.
+    /// Positive smoothing width in log-moneyness units.
     sigma: f64,
 }
 
@@ -152,7 +180,7 @@ impl SviParams {
     /// use finstack_quant_models::volatility::svi::SviParams;
     ///
     /// let params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1)?;
-    /// assert!(params.total_variance(0.0) > 0.0);
+    /// assert!(params.total_variance(0.0).unwrap() > 0.0);
     /// assert!(SviParams::new(0.04, -0.1, 0.0, 0.0, 0.1).is_err());
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
@@ -179,49 +207,60 @@ impl SviParams {
     /// ```text
     /// w(k) = a + b × (ρ(k - m) + √((k - m)² + σ²))
     /// ```
-    #[inline]
-    pub fn total_variance(&self, k: f64) -> f64 {
-        if self.b == 0.0 {
-            return self.a;
-        }
-        // The wing is homogeneous of degree one. Leave headroom for both
-        // k - m and R + |k - m|, which can overflow before a tiny b is applied.
-        // A power of two preserves the represented geometry and b is at most 2.
-        let km = k - self.m;
-        let (km, sigma, slope) = if km.abs().max(self.sigma) > f64::MAX / 4.0 {
-            (k / 8.0 - self.m / 8.0, self.sigma / 8.0, self.b * 8.0)
-        } else {
-            (km, self.sigma, self.b)
-        };
-        let radius = km.hypot(sigma);
-        let level = if self.rho * km < 0.0 {
-            // R - |rho*x| = (1-|rho|)|x| + s²/(R+|x|).
-            (1.0 - self.rho.abs()).mul_add(km.abs(), sigma * (sigma / (radius + km.abs())))
-        } else {
-            self.rho.mul_add(km, radius)
-        };
-        let variance = slope.mul_add(level, self.a);
-        if self.a < 0.0
-            && variance.abs() <= f64::EPSILON.sqrt() * self.a.abs()
-            && let Some(precise) = self.variance_near_minimum(k, slope, radius)
-        {
-            // Near cancellation rationalize bR+c, where c=a+b*rho*x. Only
-            // the positive denominator needs the rounded square root.
-            return precise;
-        }
-        variance
+    pub fn total_variance(&self, k: f64) -> Result<f64> {
+        self.variance(k)?.checked_value()
     }
 
-    fn variance_near_minimum(&self, k: f64, slope: f64, radius: f64) -> Option<f64> {
-        use num_rational::BigRational;
-        use num_traits::ToPrimitive;
-        let exact = BigRational::from_float;
-        let x = exact(k)? - exact(self.m)?;
-        let b = exact(self.b)?;
-        let c = exact(self.a)? + &b * exact(self.rho)? * &x;
-        let numerator = b.pow(2) * (x.pow(2) + exact(self.sigma)?.pow(2)) - c.pow(2);
-        let denominator = exact(slope)? * exact(radius)? - c;
-        num_traits::CheckedDiv::checked_div(&numerator, &denominator)?.to_f64()
+    fn radius(&self, k: f64) -> (Scale, Scale) {
+        let x = Scale::new(k).add_scaled(Scale::new(-self.m));
+        let width = Scale::new(self.sigma);
+        let e = if x.significand() == 0.0 {
+            width.exponent()
+        } else {
+            x.exponent().max(width.exponent())
+        };
+        (
+            x,
+            Scale::normalize(x.at_exponent(e).hypot(width.at_exponent(e)), e),
+        )
+    }
+
+    fn variance(&self, k: f64) -> Result<Scale> {
+        if !k.is_finite() {
+            return Err(Error::Validation("SVI log-moneyness must be finite".into()));
+        }
+        if self.b == 0.0 {
+            return Ok(Scale::new(self.a));
+        }
+        let (x, r) = self.radius(k);
+        let b = Scale::new(self.b);
+        let level = if self.rho * x.significand() < 0.0 {
+            let s = Scale::new(self.sigma);
+            x.abs()
+                .mul_scaled(Scale::new(1.0 - self.rho.abs()))
+                .add_scaled(s.mul_scaled(s).div_scaled(r.add_scaled(x.abs())))
+        } else {
+            r.add_scaled(Scale::new(self.rho).mul_scaled(x))
+        };
+        let w = Scale::new(self.a).add_scaled(b.mul_scaled(level));
+        if self.a < 0.0
+            && (w.significand() <= 0.0 || w.exponent() < Scale::new(self.a).exponent() - 8)
+        {
+            // Rationalize a+b*rho*x+b*R. The exact numerator preserves
+            // the minimum margin even if both squares individually overflow.
+            let x = rational(k)? - rational(self.m)?;
+            let b = rational(self.b)?;
+            let c = rational(self.a)? + &b * rational(self.rho)? * &x;
+            let margin = b.pow(2) * (x.pow(2) + rational(self.sigma)?.pow(2)) - c.pow(2);
+            let denominator = Scale::new(self.b)
+                .mul_scaled(r)
+                .add_scaled(rational_to_scaled_float(&c)?.neg_scaled());
+            if denominator.significand() <= 0.0 || margin < rational(0.0)? {
+                return Err(Error::Internal("unresolved SVI variance margin".into()));
+            }
+            return Ok(rational_to_scaled_float(&margin)?.div_scaled(denominator));
+        }
+        Ok(w)
     }
 
     /// Compute the Black-Scholes implied volatility from SVI total variance.
@@ -251,19 +290,10 @@ impl SviParams {
                     .into(),
             ));
         }
-        let w = self.total_variance(k);
-        if !w.is_finite() || w < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI negative total variance w={w:.6} at k={k:.4}"
-            )));
-        }
-        let sigma = w.sqrt() / t.sqrt();
-        if !sigma.is_finite() || (w > 0.0 && sigma == 0.0) {
-            return Err(finstack_quant_core::Error::Validation(
-                "SVI implied volatility is outside the representable range".into(),
-            ));
-        }
-        Ok(sigma)
+        self.variance(k)?
+            .div_scaled(Scale::new(t))
+            .sqrt()?
+            .checked_value()
     }
 
     /// Validate SVI parameters against necessary no-arbitrage constraints.
@@ -376,30 +406,143 @@ impl SviParams {
     /// w″   = b·σ²/R³
     /// ```
     ///
-    /// Returns `f64::NEG_INFINITY` when `w(k)` is nonpositive or nonfinite.
+    /// # Arguments
+    ///
+    /// * `k` - Finite log-forward moneyness, before subtracting the smile offset.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for zero variance or an unrepresentable factor.
     ///
     /// # References
     ///
     /// - Gatheral, J., & Jacquier, A. (2014). "Arbitrage-free SVI volatility
     ///   surfaces." *Quantitative Finance*, 14(1), 59-71. Eq. (2.2) and
     ///   Theorem 2.1 (Durrleman's condition).
-    #[must_use]
-    pub fn durrleman_g(&self, k: f64) -> f64 {
-        let km = k - self.m;
-        let r = km.hypot(self.sigma);
-        let w = self.total_variance(k);
-        if !w.is_finite() || w <= 0.0 {
-            return f64::NEG_INFINITY;
+    pub fn durrleman_g(&self, k: f64) -> Result<f64> {
+        let w = self.variance(k)?;
+        if w.significand() <= 0.0 {
+            return Err(Error::Validation(format!(
+                "SVI density scan is incomplete: Durrleman g(k) undefined at zero variance, k={k}"
+            )));
         }
-        let wp = self.b * (self.rho + km / r);
-        // sigma/r is bounded by one. Form the half-curvature without
-        // squaring the width or cubing the radius at their original scale.
-        let half_wpp = self.b * (self.sigma / r).powi(2) / (2.0 * r);
-        if wp == 0.0 {
-            return 1.0 + half_wpp;
+        if self.b == 0.0 {
+            return Ok(1.0);
         }
-        let t1 = 1.0 - k * wp / (2.0 * w);
-        t1 * t1 - 0.25 * wp * wp * (1.0 / w + 0.25) + half_wpp
+        let (x, r) = self.radius(k);
+        let b = Scale::new(self.b);
+        let s = Scale::new(self.sigma);
+        let skew = Scale::new(self.rho).mul_scaled(r);
+        let mut numerator = x.add_scaled(skew);
+        if self.rho * x.significand() < 0.0
+            && (numerator.significand() == 0.0 || numerator.exponent() < x.exponent() - 8)
+        {
+            // x+rho*R loses its leading bits at the minimum.
+            let x_exact = rational(k)? - rational(self.m)?;
+            let square = x_exact.pow(2);
+            let margin =
+                &square - rational(self.rho)?.pow(2) * (&square + rational(self.sigma)?.pow(2));
+            numerator =
+                rational_to_scaled_float(&margin)?.div_scaled(x.add_scaled(skew.neg_scaled()));
+        }
+        let half_slope = b
+            .mul_scaled(numerator)
+            .div_scaled(r)
+            .mul_scaled(Scale::new(0.5));
+        let square = half_slope.mul_scaled(half_slope);
+        let t = Scale::new(1.0).add_scaled(Scale::new(-k).mul_scaled(half_slope).div_scaled(w));
+        let ratio = s.div_scaled(r);
+        let curvature = b
+            .mul_scaled(ratio)
+            .mul_scaled(ratio)
+            .div_scaled(r)
+            .mul_scaled(Scale::new(0.5));
+        let terms = [
+            t.mul_scaled(t),
+            square.div_scaled(w).neg_scaled(),
+            square.mul_scaled(Scale::new(-0.25)),
+            curvature,
+        ];
+        let g = scaled_float_sum(terms)?;
+        if g.significand() == 0.0
+            || terms
+                .iter()
+                .any(|term| term.significand() != 0.0 && term.exponent() > g.exponent() + 20)
+        {
+            return self.exact_density(k, r, w);
+        }
+        g.checked_value()
+    }
+
+    // Clear the denominators before evaluating a cancellation-prone density.
+    // Every factor is a + b*R; products reduce with R² = x² + sigma².
+    #[cold]
+    fn exact_density(&self, k: f64, r: Scale, w: Scale) -> Result<f64> {
+        use num_rational::BigRational as Q;
+        type Pair = (Q, Q);
+        let x = rational(k)? - rational(self.m)?;
+        let s2 = rational(self.sigma)?.pow(2);
+        let r2 = x.pow(2) + &s2;
+        let b = rational(self.b)?;
+        let rho = rational(self.rho)?;
+        let product = |(a, b): &Pair, (c, d): &Pair| (a * c + b * d * &r2, a * d + b * c);
+        let mul = |(a, b): &Pair, c: &Q| (a * c, b * c);
+        let add = |(a, b): &Pair, (c, d): &Pair| (a + c, b + d);
+        let radius = (rational(0.)?, rational(1.)?);
+        let variance = (rational(self.a)? + &b * &rho * &x, b.clone());
+        let slope = (&b * &x, &b * &rho);
+        let variance2 = product(&variance, &variance);
+        let t = add(
+            &mul(&product(&radius, &variance), &rational(2.)?),
+            &mul(&slope, &rational(-k)?),
+        );
+        // 16 R³ w² g = 4 R (2 R w - k p)² - R p²(4 w + w²) + 8 b sigma² w², p=R w'.
+        let first = mul(&product(&radius, &product(&t, &t)), &rational(4.)?);
+        let middle = product(
+            &product(&radius, &product(&slope, &slope)),
+            &add(&mul(&variance, &rational(4.)?), &variance2),
+        );
+        let last = mul(&variance2, &(rational(8.)? * b * s2));
+        let (a, c) = add(&add(&first, &mul(&middle, &rational(-1.)?)), &last);
+        let u = rational_to_scaled_float(&a)?;
+        let v = rational_to_scaled_float(&c)?.mul_scaled(r);
+        let numerator = if u.significand() * v.significand() < 0.0 {
+            rational_to_scaled_float(&(a.pow(2) - c.pow(2) * r2))?
+                .div_scaled(u.add_scaled(v.neg_scaled()))
+        } else {
+            u.add_scaled(v)
+        };
+        let denominator = Scale::new(16.0)
+            .mul_scaled(r)
+            .mul_scaled(r)
+            .mul_scaled(r)
+            .mul_scaled(w)
+            .mul_scaled(w);
+        numerator.div_scaled(denominator).checked_value()
+    }
+
+    /// Check a supplied finite sample of Durrleman's factor.
+    ///
+    /// # Arguments
+    ///
+    /// * `points` - At least two finite, strictly increasing log-forward moneyness coordinates.
+    /// * `tolerance` - Finite nonnegative dimensionless downside permitted at each sample.
+    pub fn scan_density(&self, points: &[f64], tolerance: f64) -> Result<SviDensity> {
+        validate_scan(points, tolerance)?;
+        let mut worst = SviDensity {
+            minimum: self.durrleman_g(points[0])?,
+            k: points[0],
+            samples: points.len(),
+            tolerance,
+        };
+        for &k in &points[1..] {
+            let g = self.durrleman_g(k)?;
+            if g < worst.minimum {
+                worst.minimum = g;
+                worst.k = k;
+            }
+        }
+        Ok(worst)
     }
 
     /// Evaluate this slice by strike: log-moneyness, implied volatility and
@@ -441,9 +584,9 @@ impl SviParams {
                     "SVI smile_table strikes must be finite and positive, got {strike}"
                 )));
             }
-            let k = (strike / forward).ln();
+            let k = stable_positive_log_ratio(strike, forward)?;
             vols.push(self.implied_vol(k, t)?);
-            g.push(self.durrleman_g(k));
+            g.push(self.durrleman_g(k)?);
             moneyness.push(k);
         }
         TableEnvelope::new(
@@ -458,101 +601,195 @@ impl SviParams {
     }
 }
 
-/// Calibrate SVI parameters to market-implied volatilities at a single expiry.
-///
-/// Uses Levenberg-Marquardt least squares minimization to fit the five SVI
-/// parameters to observed (strike, vol) pairs. Acceptance requires native
-/// quote replay and a finite Durrleman scan at the observed log-moneyness
-/// points and a 201-point grid spanning the observed range plus one log unit
-/// per wing. This check cannot certify density between samples or in the tails.
-///
-/// # Arguments
-///
-/// * `strikes` — at least five finite positive cash strikes with distinct log forward moneyness.
-/// * `vols` — positive annual Black implied volatilities in decimal units, aligned with `strikes`.
-/// * `forward` — finite positive forward price in the same units as the strikes.
-/// * `expiry` — finite positive time to expiry in years.
-/// * `max_vol_error` — finite nonnegative maximum absolute annual Black volatility error for each quote.
-///
-/// # Returns
-///
-/// Calibrated [`SviParams`] fitted by least squares to quoted total variances.
-///
-/// # Errors
-///
-/// Returns an error if:
-/// - Input arrays have different lengths
-/// - Fewer than 5 data points (5 free parameters)
-/// - Calibration fails to converge, quote replay exceeds its tolerance, or a
-///   density sample is undefined or below the dimensionless limit `-1e-10`
-///
-/// # Example
-///
-/// ```rust
-/// use finstack_quant_models::volatility::svi::{calibrate_svi, SviParams};
-///
-/// let forward = 100.0;
-/// let expiry = 1.0;
-/// let strikes = &[80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
-/// let vols = &[0.30, 0.25, 0.22, 0.20, 0.21, 0.23, 0.28];
-///
-/// let params = calibrate_svi(strikes, vols, forward, expiry, 0.01)
-///     .expect("calibration should succeed");
-/// params.validate().expect("calibrated params should be valid");
-///
-/// // ATM vol should be close to input
-/// let atm_vol = params.implied_vol(0.0, expiry).expect("valid checked inputs");
-/// assert!((atm_vol - 0.20).abs() < 0.02);
-/// ```
-///
-/// # Reference
-///
-/// Gatheral, J. (2004). "A parsimonious arbitrage-free implied volatility
-/// parameterization with application to the valuation of volatility derivatives." `docs/REFERENCES.md#gatheral-2004-svi` `docs/REFERENCES.md#carr-lee-2009`
-pub fn calibrate_svi(
-    strikes: &[f64],
-    vols: &[f64],
-    forward: f64,
-    expiry: f64,
-    max_vol_error: f64,
-) -> finstack_quant_core::Result<SviParams> {
-    let solver =
-        finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(1e-12, 1e-12, 300)?;
-    calibrate_svi_with_solver(strikes, vols, forward, expiry, max_vol_error, &solver, &[])
-        .map(|(params, _)| params)
+fn validate_scan(points: &[f64], tolerance: f64) -> Result<()> {
+    if points.len() < 2
+        || !tolerance.is_finite()
+        || tolerance < 0.0
+        || points.iter().any(|k| !k.is_finite())
+        || points.windows(2).any(|p| p[0] >= p[1])
+    {
+        return Err(Error::Validation(
+            "SVI density scan requires strictly increasing finite points and nonnegative tolerance"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+/// Explicit settings for a single raw SVI solve and mandatory sampled density test.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SviFitControls {
+    /// Raw starting tuple with strictly positive minimum and both slopes in (0,2).
+    pub seed: SviParams,
+    /// Positive residual norm tolerance in total variance units.
+    pub residual_tolerance: f64,
+    /// Positive Euclidean step tolerance in transformed coordinates.
+    pub step_tolerance: f64,
+    /// Number of attempted damped LM steps allowed.
+    pub max_iterations: usize,
+    /// Strictly ascending log-forward moneyness points spanning the observed strikes.
+    pub density_points: Vec<f64>,
+    /// Nonnegative dimensionless sampled downside tolerance.
+    pub density_tolerance: f64,
 }
 
-/// Fit an SVI slice with an explicit solver and return the actual iteration count.
-///
-/// # Arguments
-///
-/// * `strikes` - At least five finite positive cash strikes with distinct log forward moneyness.
-/// * `vols` - Positive decimal Black-Scholes implied volatilities, aligned with `strikes`.
-/// * `forward` - Finite, positive forward price in the strike units.
-/// * `expiry` - Finite, positive time to expiry in years.
-/// * `max_vol_error` - Finite nonnegative limit on each absolute model-minus-observed annual Black volatility.
-/// * `solver` - Levenberg-Marquardt settings, including stopping tolerance and iteration limit.
-/// * `additional_scan_strikes` - Additional positive cash strikes in forward
-///   units to sample for density and include in the scan range. They do not
-///   contribute to the fit objective; pass an empty slice for quote-only coverage.
-///
-/// # Returns
-///
-/// Calibrated parameters and the solver's executed iteration count.
-///
-/// # Errors
-///
-/// Rejects invalid inputs or solver settings, failed convergence, invalid parameters,
-/// and fits exceeding the SVI quote or sampled-density acceptance thresholds.
-pub fn calibrate_svi_with_solver(
+/// Accepted local fit, including replay of the actual represented raw parameters.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct SviFit {
+    /// Validated raw parameters.
+    pub parameters: SviParams,
+    /// Positive forward in original strike units.
+    pub forward: f64,
+    /// Time to expiry in years.
+    pub expiry: f64,
+    /// Full settings including original seed.
+    pub controls: SviFitControls,
+    /// Supplied absolute tolerance in annual volatility units.
+    pub max_vol_error: f64,
+    /// Original strikes in caller order.
+    pub strikes: Vec<f64>,
+    /// Original annual Black volatilities in caller order.
+    pub vols: Vec<f64>,
+    /// AnalyticFlat or literal LM termination reason.
+    pub termination: String,
+    /// Number of damped steps attempted by LM.
+    pub iterations: usize,
+    /// Actual residual callbacks including finite-difference probes.
+    pub residual_evaluations: usize,
+    /// Number of assembled central Jacobians.
+    pub jacobian_evaluations: usize,
+    /// Replayed residual norm in total variance.
+    pub objective_norm: f64,
+    /// Signed model-minus-market annual sigma errors in input order.
+    pub quote_errors: Vec<f64>,
+    /// Largest absolute replayed annual volatility error.
+    pub max_abs_error: f64,
+    /// Root mean square error in annual Black volatility.
+    pub rmse: f64,
+    /// Exact union of supplied and observed log-forward coordinates.
+    pub samples: Vec<f64>,
+    /// Finite sampled minimum and location.
+    pub density: SviDensity,
+}
+
+impl SviParams {
+    fn interior(&self) -> Result<[f64; 5]> {
+        let b = rational(self.b)?;
+        let rho = rational(self.rho)?;
+        let left = &b * (rational(1.)? - &rho);
+        let right = &b * (rational(1.)? + rho);
+        let two = rational(2.)?;
+        let zero = rational(0.)?;
+        if left <= zero || right <= zero || left >= two || right >= two {
+            return Err(Error::Validation(
+                "SVI fit requires both wing slopes strictly inside (0,2)".into(),
+            ));
+        }
+        let square = &left * &right * rational(self.sigma)?.pow(2);
+        let scale = rational_to_scaled_float(&square)?.sqrt()?;
+        let minimum = if self.a >= 0.0 {
+            scale.add_scaled(Scale::new(self.a))
+        } else {
+            let margin = square - rational(self.a)?.pow(2);
+            rational_to_scaled_float(&margin)?.div_scaled(scale.add_scaled(Scale::new(-self.a)))
+        };
+        if minimum.significand() <= 0.0 {
+            return Err(Error::Validation(
+                "SVI fit requires positive minimum variance".into(),
+            ));
+        }
+        let log = |v: Scale| {
+            f64::from(v.exponent()).mul_add(std::f64::consts::LN_2, v.significand().ln())
+        };
+        let logit = |s: num_rational::BigRational| -> Result<f64> {
+            Ok(log(rational_to_scaled_float(&s)?) - log(rational_to_scaled_float(&(&two - s))?))
+        };
+        Ok([
+            log(minimum),
+            self.sigma.ln(),
+            logit(left)?,
+            logit(right)?,
+            self.m,
+        ])
+    }
+
+    fn transformed(seed: &[f64; 5], coordinates: &[f64]) -> Result<Self> {
+        use finstack_quant_core::math::special_functions::logistic;
+        // LM damps each column by its own Jacobian norm. Near a narrow
+        // smile, log(width) can have almost no sensitivity and therefore
+        // almost no damping. An orthonormal Hadamard basis shares the
+        // minimum-variance sensitivity across all four shape directions
+        // while preserving the Euclidean log/logit step norm. Centering
+        // at the supplied seed avoids a basis round trip on the first call.
+        let [x0, x1, x2, x3, m] = coordinates else {
+            return Err(Error::Internal("SVI requires five LM coordinates".into()));
+        };
+        let (sum01, diff01) = (x0 + x1, x0 - x1);
+        let (sum23, diff23) = (x2 + x3, x2 - x3);
+        let minimum = (seed[0] + 0.5 * (sum01 + sum23)).exp();
+        let width = (seed[1] + 0.5 * (diff01 + diff23)).exp();
+        let left = 2. * logistic(seed[2] + 0.5 * (sum01 - sum23))?;
+        let right = 2. * logistic(seed[3] + 0.5 * (diff01 - diff23))?;
+        if !minimum.is_finite()
+            || minimum <= 0.
+            || !width.is_finite()
+            || width <= 0.
+            || left <= 0.
+            || right <= 0.
+            || left >= 2.
+            || right >= 2.
+        {
+            return Err(Error::Internal(
+                "SVI transformed coordinates saturated".into(),
+            ));
+        }
+        let b = 0.5 * (left + right);
+        let rho = (right - left) / (right + left);
+        let q = ((1. - rho) * (1. + rho)).sqrt();
+        let a = Scale::new(minimum)
+            .add_scaled(
+                Scale::new(-b)
+                    .mul_scaled(Scale::new(width))
+                    .mul_scaled(Scale::new(q)),
+            )
+            .checked_value()?;
+        let params = Self::new(a, b, rho, *m, width)?;
+        params.interior()?;
+        Ok(params)
+    }
+}
+
+use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
+struct SviInputs {
+    solver: LevenbergMarquardtSolver,
+    initial: [f64; 5],
+    ks: Vec<f64>,
+    samples: Vec<f64>,
+    rows: Vec<(f64, f64)>,
+}
+fn prepare_fit(
     strikes: &[f64],
     vols: &[f64],
     forward: f64,
     expiry: f64,
     max_vol_error: f64,
-    solver: &finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver,
-    additional_scan_strikes: &[f64],
-) -> finstack_quant_core::Result<(SviParams, usize)> {
+    controls: &SviFitControls,
+) -> Result<SviInputs> {
+    let solver = LevenbergMarquardtSolver::new(
+        controls.residual_tolerance,
+        controls.step_tolerance,
+        controls.max_iterations,
+    )?;
+    let initial = controls.seed.interior()?;
+    controls
+        .max_iterations
+        .checked_mul(11)
+        .and_then(|n| n.checked_add(2))
+        .and_then(|n| n.checked_mul(strikes.len()))
+        .ok_or_else(|| Error::Validation("SVI fit work budget overflow".into()))?;
+    let points = &controls.density_points;
+    validate_scan(points, controls.density_tolerance)?;
     if !max_vol_error.is_finite() || max_vol_error < 0.0 {
         return Err(finstack_quant_core::Error::Validation(
             "SVI maximum annual volatility error must be finite and nonnegative".into(),
@@ -589,7 +826,10 @@ pub fn calibrate_svi_with_solver(
         }
     }
 
-    let ks: Vec<f64> = strikes.iter().map(|&k| (k / forward).ln()).collect();
+    let ks: Vec<f64> = strikes
+        .iter()
+        .map(|&k| stable_positive_log_ratio(k, forward))
+        .collect::<Result<_>>()?;
     let mut sorted_k = ks.clone();
     sorted_k.sort_by(f64::total_cmp);
     if sorted_k.iter().any(|k| !k.is_finite()) || sorted_k.windows(2).any(|pair| pair[0] >= pair[1])
@@ -598,165 +838,235 @@ pub fn calibrate_svi_with_solver(
             "SVI optimizer strikes must have distinct finite log forward moneyness".into(),
         ));
     }
-    let density_grid = fit_density_grid(sorted_k, additional_scan_strikes, forward)?;
+    if points[0] > sorted_k[0] || points[points.len() - 1] < sorted_k[sorted_k.len() - 1] {
+        return Err(Error::Validation(
+            "SVI density points must cover all observed log-moneyness".into(),
+        ));
+    }
+    let mut samples = sorted_k;
+    samples
+        .try_reserve(points.len())
+        .map_err(|_| Error::Validation("SVI scan size overflow".into()))?;
+    samples.extend_from_slice(points);
+    samples.sort_by(f64::total_cmp);
+    samples.dedup_by(|a, b| super::same_number(*a, *b));
+    let mut rows = Vec::with_capacity(strikes.len());
+    for (&k, &sigma) in ks.iter().zip(vols) {
+        let vol = Scale::new(sigma);
+        rows.push((
+            k,
+            vol.mul_scaled(vol)
+                .mul_scaled(Scale::new(expiry))
+                .checked_value()?,
+        ));
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-    let ws: Vec<f64> = vols.iter().map(|&v| v * v * expiry).collect();
+    Ok(SviInputs {
+        solver,
+        initial,
+        ks,
+        samples,
+        rows,
+    })
+}
 
-    // Initial guesses from data:
-    // a ≈ ATM total variance
-    // b ≈ slope from wing variance difference
-    // rho ≈ 0 (no asymmetry initially)
-    // m ≈ 0 (centered)
-    // sigma ≈ 0.1
-    let atm_idx = ks
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            a.abs()
-                .partial_cmp(&b.abs())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-
-    let a_init = ws[atm_idx];
-    let b_init = 0.1_f64;
-    let rho_init = 0.0_f64;
-    let m_init = 0.0_f64;
-    let sigma_init = 0.1_f64;
-
-    let n_points = ks.len();
-
-    // Unconstrained parametrisation:
-    // x[0] = a (unconstrained)
-    // x[1] = ln(b + epsilon) → b = exp(x[1]) > 0
-    // x[2] = atanh(rho) → rho = tanh(x[2]) ∈ (-1, 1)
-    // x[3] = m (unconstrained)
-    // x[4] = ln(sigma) → sigma = exp(x[4]) > 0
-    let residuals = |x: &[f64], resid: &mut [f64]| {
-        let a = x[0];
-        let b = x[1].exp();
-        let rho = x[2].tanh();
-        let m = x[3];
-        let sigma = x[4].exp();
-
-        let params = SviParams {
-            a,
-            b,
-            rho,
-            m,
-            sigma,
-        };
-
-        for (i, (&k, &w_mkt)) in ks.iter().zip(ws.iter()).enumerate() {
-            let w_model = params.total_variance(k);
-            resid[i] = w_model - w_mkt;
+/// Fit one expiry in total variance, accepting by annual quote replay and sampled density.
+///
+/// # Arguments
+///
+/// * `strikes` - At least five distinct finite positive cash strikes in forward units.
+/// * `vols` - Positive annual Black quotes in decimal units, aligned with `strikes`.
+/// * `forward` - Positive finite forward at expiry in strike units.
+/// * `expiry` - Finite positive time in years on the same clock as the quotes.
+/// * `max_vol_error` - Nonnegative absolute annual volatility error cap per original quote.
+/// * `controls` - Mandatory seed, LM work and convergence settings, and finite density support.
+pub fn calibrate_svi(
+    strikes: &[f64],
+    vols: &[f64],
+    forward: f64,
+    expiry: f64,
+    max_vol_error: f64,
+    controls: &SviFitControls,
+) -> Result<SviFit> {
+    use finstack_quant_core::math::summation::scaled_norm;
+    let SviInputs {
+        solver,
+        initial,
+        ks,
+        samples,
+        rows,
+    } = prepare_fit(strikes, vols, forward, expiry, max_vol_error, controls)?;
+    let objective = |p: &SviParams, out: &mut [f64]| -> Result<()> {
+        for (&(k, w), slot) in rows.iter().zip(out) {
+            *slot = p.total_variance(k)? - w;
         }
         Ok(())
     };
-
-    let x0 = [
-        a_init,
-        (b_init.max(1e-6)).ln(),
-        rho_init.clamp(-0.999, 0.999).atanh(),
-        m_init,
-        sigma_init.ln(),
-    ];
-
-    let sol = solver
-        .solve_least_squares(residuals, &x0, n_points)
-        .map_err(|e| {
-            finstack_quant_core::Error::Validation(format!("SVI calibration failed: {e}"))
-        })?;
-
-    let a = sol.params[0];
-    let b = sol.params[1].exp();
-    let rho = sol.params[2].tanh();
-    let m = sol.params[3];
-    let sigma = sol.params[4].exp();
-
-    if !a.is_finite()
-        || !b.is_finite()
-        || !rho.is_finite()
-        || !m.is_finite()
-        || !sigma.is_finite()
-        || sigma <= 0.0
-    {
-        return Err(finstack_quant_core::Error::Validation(
-            "SVI calibration produced non-finite or degenerate transformed parameters".to_string(),
-        ));
-    }
-
-    let params = SviParams {
-        a,
-        b,
-        rho,
-        m,
-        sigma,
+    let (parameters, termination, iterations, residual_evaluations, jacobian_evaluations) =
+        if vols.iter().all(|v| super::same_number(*v, vols[0])) {
+            (
+                SviParams::new(rows[0].1, 0., 0., 0., 1.)?,
+                "AnalyticFlat".to_string(),
+                0,
+                0,
+                0,
+            )
+        } else {
+            let solution = solver.solve_least_squares(
+                |x, out| objective(&SviParams::transformed(&initial, x)?, out),
+                &[0., 0., 0., 0., initial[4]],
+                rows.len(),
+            )?;
+            let stats = solution.stats;
+            (
+                SviParams::transformed(&initial, &solution.params)?,
+                format!("{:?}", stats.termination_reason),
+                stats.iterations,
+                stats.residual_evals,
+                stats.jacobian_evals,
+            )
+        };
+    let mut residuals = vec![0.; rows.len()];
+    objective(&parameters, &mut residuals)?;
+    let objective_norm = scaled_norm(&residuals)?;
+    let quote_errors = check_fitted_quotes(&parameters, &ks, strikes, vols, expiry, max_vol_error)?;
+    let max_abs_error = quote_errors.iter().map(|e| e.abs()).fold(0., f64::max);
+    let rmse = if max_abs_error == 0. {
+        0.
+    } else {
+        let normalized: Vec<_> = quote_errors.iter().map(|v| v / max_abs_error).collect();
+        Scale::new(max_abs_error)
+            .mul_scaled(Scale::new(
+                scaled_norm(&normalized)? / (rows.len() as f64).sqrt(),
+            ))
+            .checked_value()?
     };
-
-    params.validate()?;
-
-    check_fitted_quotes(&params, &ks, strikes, vols, expiry, max_vol_error)?;
-    check_fitted_density(&params, &density_grid)?;
-    Ok((params, sol.stats.iterations))
-}
-
-fn fit_density_grid(
-    mut points: Vec<f64>,
-    additional_strikes: &[f64],
-    forward: f64,
-) -> finstack_quant_core::Result<Vec<f64>> {
-    const CELLS: u32 = 200;
-    for &strike in additional_strikes {
-        let k = (strike / forward).ln();
-        if !k.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI density scan strike {strike} has no finite log-moneyness at forward {forward}"
-            )));
-        }
-        points.push(k);
-    }
-    points.sort_by(f64::total_cmp);
-    let lo = points[0] - 1.0;
-    let hi = points[points.len() - 1] + 1.0;
-    let step = (hi - lo) / f64::from(CELLS);
-    points.extend((0..CELLS).map(|i| step.mul_add(f64::from(i), lo)));
-    points.push(hi);
-    points.sort_by(f64::total_cmp);
-    points.dedup_by(|a, b| (*a).partial_cmp(b) == Some(std::cmp::Ordering::Equal));
-    if points.len() < 2
-        || points.iter().any(|k| !k.is_finite())
-        || points.windows(2).any(|pair| pair[0] >= pair[1])
-    {
-        return Err(finstack_quant_core::Error::Validation(
-            "SVI density scan requires at least two finite, increasing log-moneyness points".into(),
-        ));
-    }
-    Ok(points)
-}
-
-fn check_fitted_density(params: &SviParams, grid: &[f64]) -> finstack_quant_core::Result<()> {
-    const TOLERANCE: f64 = 1e-10;
-    let mut worst = (0.0, f64::INFINITY);
-    for &k in grid {
-        let g = params.durrleman_g(k);
-        if !g.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI density scan is incomplete: Durrleman g(k) is undefined or non-finite at k={k}"
-            )));
-        }
-        if g < worst.1 {
-            worst = (k, g);
-        }
-    }
-    let (k, g) = worst;
-    if g < -TOLERANCE {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "SVI sampled negative density: Durrleman g(k)={g} at k={k} is below -{TOLERANCE}"
+    let density = parameters.scan_density(&samples, controls.density_tolerance)?;
+    if density.breached() {
+        return Err(Error::Validation(format!(
+            "SVI sampled negative density: Durrleman g(k)={} at k={} is below -{}",
+            density.minimum, density.k, density.tolerance
         )));
     }
-    Ok(())
+    Ok(SviFit {
+        parameters,
+        forward,
+        expiry,
+        controls: controls.clone(),
+        max_vol_error,
+        strikes: strikes.to_vec(),
+        vols: vols.to_vec(),
+        termination,
+        iterations,
+        residual_evaluations,
+        jacobian_evaluations,
+        objective_norm,
+        quote_errors,
+        max_abs_error,
+        rmse,
+        samples,
+        density,
+    })
+}
+
+impl serde::Serialize for SviFit {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SviFit {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = Self::deserialize(deserializer)?;
+        value
+            .validate_restored()
+            .map_err(serde::de::Error::custom)?;
+        Ok(value)
+    }
+}
+
+impl SviFit {
+    fn validate_restored(&self) -> Result<()> {
+        let c = &self.controls;
+        let inputs = prepare_fit(
+            &self.strikes,
+            &self.vols,
+            self.forward,
+            self.expiry,
+            self.max_vol_error,
+            c,
+        )?;
+        let p = &self.parameters;
+        let error = || Error::Validation("SVI fit and reported evidence disagree".into());
+        if self
+            .vols
+            .iter()
+            .all(|&v| super::same_number(v, self.vols[0]))
+        {
+            if self.termination != "AnalyticFlat"
+                || self.iterations != 0
+                || self.residual_evaluations != 0
+                || self.jacobian_evaluations != 0
+                || !super::same_number(p.a, inputs.rows[0].1)
+                || p.b != 0.
+                || p.rho != 0.
+                || p.m != 0.
+                || p.sigma.to_bits() != 1.0_f64.to_bits()
+            {
+                return Err(error());
+            }
+        } else {
+            p.interior()?;
+            if !matches!(
+                self.termination.as_str(),
+                "ConvergedResidualNorm" | "StepTooSmall" | "DampingLimit" | "MaxIterations"
+            ) || self.iterations > c.max_iterations
+                || self.jacobian_evaluations > c.max_iterations
+                || self.residual_evaluations == 0
+                || self.residual_evaluations > 11 * c.max_iterations + 1
+            {
+                return Err(error());
+            }
+        }
+        if self.quote_errors.len() != self.strikes.len()
+            || self.samples != inputs.samples
+            || self.density.samples != inputs.samples.len()
+            || !super::same_number(self.density.tolerance, c.density_tolerance)
+            || !self.samples.contains(&self.density.k)
+            || !self.density.minimum.is_finite()
+            || self.density.breached()
+            || ![self.objective_norm, self.max_abs_error, self.rmse]
+                .iter()
+                .all(|x| x.is_finite() && *x >= 0.)
+            || self.max_abs_error > self.max_vol_error
+            || self
+                .quote_errors
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > self.max_abs_error)
+        {
+            return Err(error());
+        }
+        check_fitted_quotes(
+            p,
+            &inputs.ks,
+            &self.strikes,
+            &self.vols,
+            self.expiry,
+            self.max_vol_error,
+        )?;
+        if p.scan_density(&self.samples, c.density_tolerance)?
+            .breached()
+        {
+            return Err(error());
+        }
+        Ok(())
+    }
 }
 
 fn check_fitted_quotes(
@@ -766,10 +1076,12 @@ fn check_fitted_quotes(
     vols: &[f64],
     expiry: f64,
     max_vol_error: f64,
-) -> finstack_quant_core::Result<()> {
+) -> Result<Vec<f64>> {
+    let mut errors = Vec::with_capacity(ks.len());
     for ((&strike, &k), &observed) in strikes.iter().zip(ks).zip(vols) {
         let fitted = params.implied_vol(k, expiry)?;
         let error = fitted - observed;
+        errors.push(error);
         if error.abs() > max_vol_error {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "SVI annual Black volatility error {error} at strike {strike} exceeds the absolute cap {max_vol_error}"
@@ -777,18 +1089,91 @@ fn check_fitted_quotes(
         }
     }
 
-    Ok(())
+    Ok(errors)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn controls() -> SviFitControls {
+        SviFitControls {
+            seed: SviParams::new(0.04, 0.1, 0., 0., 0.1).expect("interior seed"),
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 300,
+            density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+            density_tolerance: 1e-10,
+        }
+    }
+
+    #[test]
+    fn constant_slice_requires_coverage_and_replays_without_lm() {
+        let strikes = [110., 90., 100., 120., 80.];
+        let vols = [0.25; 5];
+        let fit = calibrate_svi(&strikes, &vols, 100., 1., 0., &controls()).unwrap();
+        assert_eq!(fit.termination, "AnalyticFlat");
+        assert_eq!(fit.iterations, 0);
+        assert_eq!(fit.parameters.a(), 0.0625);
+        assert_eq!(fit.quote_errors, [0.; 5]);
+        assert_eq!(fit.density.minimum, 1.);
+        assert_eq!(fit.density.samples, 15);
+        let mut wire = serde_json::to_value(&fit).unwrap();
+        serde_json::from_value::<SviFit>(wire.clone()).unwrap();
+        wire["density"]["samples"] = serde_json::json!(0);
+        assert!(serde_json::from_value::<SviFit>(wire).is_err());
+        let short = SviFitControls {
+            density_points: vec![-0.1, 0.1],
+            ..controls()
+        };
+        assert!(calibrate_svi(&strikes, &vols, 100., 1., 0., &short).is_err());
+        let invalid = SviFitControls {
+            seed: fit.parameters,
+            ..controls()
+        };
+        assert!(calibrate_svi(&strikes, &vols, 100., 1., 0., &invalid).is_err());
+    }
+
+    #[test]
+    fn annualization_restores_only_the_requested_quantity() {
+        // At k=m, b=1, rho=0 and a=s=T=MAX, w=2 MAX and sigma=sqrt(2).
+        let large = SviParams::new(f64::MAX, 1.0, 0.0, 0.0, f64::MAX).expect("large");
+        assert!(large.total_variance(0.0).is_err());
+        assert_eq!(
+            large.implied_vol(0.0, f64::MAX).unwrap(),
+            std::f64::consts::SQRT_2
+        );
+        // b=s=T=2^-1022, w=2^-2044 and sigma=2^-511.
+        let tiny = SviParams::new(0.0, f64::MIN_POSITIVE, 0.0, 0.0, f64::MIN_POSITIVE).unwrap();
+        assert!(tiny.total_variance(0.0).is_err());
+        assert_eq!(
+            tiny.implied_vol(0.0, f64::MIN_POSITIVE).unwrap(),
+            1.4916681462400413e-154
+        );
+        assert!(tiny.total_variance(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn explicit_scan_reports_earliest_worst_sample() {
+        let flat = SviParams::new(0.04, 0.0, 0.0, 0.0, 1.0).unwrap();
+        let report = flat.scan_density(&[-1.0, 0.0, 1.0], 0.0).unwrap();
+        assert_eq!(report.minimum, 1.0);
+        assert_eq!(report.k, -1.0);
+        assert_eq!(report.samples, 3);
+        assert!(!report.breached());
+        assert!(flat.scan_density(&[1.0, 1.0], 0.0).is_err());
+        assert!(flat.scan_density(&[0.0, 1.0], f64::NAN).is_err());
+        let zero = SviParams::new(0.0, 0.0, 0.0, 0.0, 1.0).unwrap();
+        assert!(zero.durrleman_g(0.0).is_err());
+    }
+
     #[test]
     fn raw_domain_distinguishes_asymmetric_wings_and_exact_minimum() {
         let zero_minimum = SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).expect("zero minimum");
         assert_eq!(
-            zero_minimum.total_variance(9.094947017729282e-13),
+            zero_minimum
+                .total_variance(9.094947017729282e-13)
+                .expect("representable result"),
             4.1359030627651384e-25
         );
         assert!(SviParams::new(-1e-15, 0.0, 0.0, 0.0, 0.1).is_err());
@@ -830,7 +1215,10 @@ mod tests {
         ] {
             let params = SviParams::new(0.0, 1e-308, rho, 1e308, 1e308).expect("wide smile");
 
-            assert!((params.total_variance(0.0) - expected).abs() < 1e-15);
+            assert!(
+                (params.total_variance(0.0).expect("representable result") - expected).abs()
+                    < 1e-15
+            );
             assert!((params.implied_vol(0.0, 1.0).expect("IV") - vol).abs() < 1e-15);
         }
     }
@@ -841,24 +1229,17 @@ mod tests {
         let params =
             SviParams::new(-0.009165151389911681, 0.1, 0.4, 0.0, 0.1).expect("valid slice");
         let k = -0.043643578047198484;
-        let variance = params.total_variance(k);
+        let variance = params.total_variance(k).expect("representable result");
         assert!((variance / 1.2940725391415044e-20 - 1.0).abs() < 1e-12);
         assert!(params.implied_vol(k, 1.0).expect("positive variance") > 0.0);
     }
 
     #[test]
     fn svi_total_variance_at_minimum() {
-        let params = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: -0.4,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        params.validate().expect("params should be valid");
+        let params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect("valid SVI input");
 
         // At k = m, w(m) = a + b * sigma
-        let w_at_m = params.total_variance(0.0);
+        let w_at_m = params.total_variance(0.0).expect("representable result");
         let expected = 0.08;
         assert!(
             (w_at_m - expected).abs() < 1e-12,
@@ -868,14 +1249,7 @@ mod tests {
 
     #[test]
     fn svi_implied_vol_positive() {
-        let params = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: -0.3,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        params.validate().expect("params should be valid");
+        let params = SviParams::new(0.04, 0.4, -0.3, 0.0, 0.1).expect("valid SVI input");
 
         for k in [-0.5, -0.2, 0.0, 0.2, 0.5] {
             let vol = params.implied_vol(k, 1.0).expect("valid checked inputs");
@@ -889,17 +1263,10 @@ mod tests {
     #[test]
     fn svi_wing_behavior() {
         // With negative rho, left wing should be steeper
-        let params = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: -0.5,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        params.validate().expect("params should be valid");
+        let params = SviParams::new(0.04, 0.4, -0.5, 0.0, 0.1).expect("valid SVI input");
 
-        let w_left = params.total_variance(-0.5);
-        let w_right = params.total_variance(0.5);
+        let w_left = params.total_variance(-0.5).expect("representable result");
+        let w_right = params.total_variance(0.5).expect("representable result");
 
         // Negative rho means left wing (negative k) has higher variance
         assert!(
@@ -911,54 +1278,24 @@ mod tests {
     #[test]
     fn svi_validate_rejects_invalid() {
         // Negative b
-        let bad_b = SviParams {
-            a: 0.04,
-            b: -0.1,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        assert!(bad_b.validate().is_err());
+        let bad_b = SviParams::new(0.04, -0.1, 0.0, 0.0, 0.1);
+        assert!(bad_b.is_err());
 
         // sigma = 0
-        let bad_sigma = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.0,
-        };
-        assert!(bad_sigma.validate().is_err());
+        let bad_sigma = SviParams::new(0.04, 0.4, 0.0, 0.0, 0.0);
+        assert!(bad_sigma.is_err());
 
         // rho = 1
-        let bad_rho = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: 1.0,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        assert!(bad_rho.validate().is_err());
+        let bad_rho = SviParams::new(0.04, 0.4, 1.0, 0.0, 0.1);
+        assert!(bad_rho.is_err());
 
         // No-arbitrage violation: a too negative
-        let bad_arb = SviParams {
-            a: -0.5,
-            b: 0.1,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        assert!(bad_arb.validate().is_err());
+        let bad_arb = SviParams::new(-0.5, 0.1, 0.0, 0.0, 0.1);
+        assert!(bad_arb.is_err());
 
         // Roger Lee moment bound violation: b*(1+|rho|) > 2
-        let bad_lee = SviParams {
-            a: 0.04,
-            b: 1.5,
-            rho: 0.5,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        let err = bad_lee.validate().expect_err("Lee bound should fail");
+        let bad_lee = SviParams::new(0.04, 1.5, 0.5, 0.0, 0.1);
+        let err = bad_lee.expect_err("Lee bound should fail");
         assert!(
             err.to_string().contains("Roger Lee"),
             "Expected Lee bound error, got: {err}"
@@ -966,14 +1303,8 @@ mod tests {
     }
 
     #[test]
-    fn svi_implied_vol_nan_for_bad_inputs() {
-        let params = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.1,
-        };
+    fn svi_implied_vol_rejects_nonpositive_expiry() {
+        let params = SviParams::new(0.04, 0.4, 0.0, 0.0, 0.1).expect("valid SVI input");
         assert!(params.implied_vol(0.0, 0.0).is_err());
         assert!(params.implied_vol(0.0, -1.0).is_err());
     }
@@ -999,13 +1330,126 @@ mod tests {
 
     #[test]
     fn duplicate_strikes_are_rejected_by_the_direct_fit() {
-        let result = calibrate_svi(&[90., 90., 100., 110., 110.], &[0.2; 5], 100., 1., 0.005);
+        let result = calibrate_svi(
+            &[90., 90., 100., 110., 110.],
+            &[0.2; 5],
+            100.,
+            1.,
+            0.005,
+            &controls(),
+        );
         assert!(
             result
                 .expect_err("unidentified smile")
                 .to_string()
                 .contains("distinct")
         );
+    }
+
+    #[test]
+    fn one_seed_recovers_broad_and_narrow_slices_with_both_skews() {
+        // Independent 70-digit Decimal raw SVI. Each row lists a, b, rho,
+        // m, sigma and annual Black vols at F=100, T=1. The exact log ratio
+        // and square root were evaluated before rounding to binary64.
+        let strikes = [70., 82., 92., 100., 110., 122., 140.];
+        for (expected, vols) in [
+            (
+                [0.19, 0.17, 0.3, 0.0, 0.25],
+                [
+                    0.4958383369916098,
+                    0.48388163875983,
+                    0.480155253407114,
+                    0.4821825380496477,
+                    0.490249574933099,
+                    0.5044265331899562,
+                    0.5276561640814507,
+                ],
+            ),
+            (
+                [0.08, 0.07, -0.45, -0.055, 0.06],
+                [
+                    0.3332170827034913,
+                    0.3088741439524563,
+                    0.2924725710574995,
+                    0.2897672983768784,
+                    0.29426898907513854,
+                    0.30043779278437527,
+                    0.30885542683535455,
+                ],
+            ),
+            (
+                [0.09, 0.25, 0.25, 0.12, 0.07],
+                [
+                    0.4250348702586369,
+                    0.38937159066094146,
+                    0.36202398388187573,
+                    0.3423902889592877,
+                    0.32712923238058317,
+                    0.34826429306930023,
+                    0.40050805377133014,
+                ],
+            ),
+            (
+                [0.13, 0.12, -0.15, 0.0, 0.4],
+                [
+                    0.4480304753580792,
+                    0.43261400226477204,
+                    0.42489134316815036,
+                    0.4219004621945797,
+                    0.42145961974833884,
+                    0.4242932812431267,
+                    0.4320501149715174,
+                ],
+            ),
+        ] {
+            let controls = controls();
+            let fit = calibrate_svi(&strikes, &vols, 100., 1., 1e-9, &controls)
+                .expect("interior SVI smile");
+            assert!(fit.iterations > 0 && fit.iterations <= controls.max_iterations);
+            assert!(fit.objective_norm < controls.residual_tolerance);
+            assert!(fit.max_abs_error <= 1e-9);
+            assert!(!fit.density.breached());
+            let p = fit.parameters;
+            for (actual, reference) in [p.a(), p.b(), p.rho(), p.m(), p.sigma()]
+                .into_iter()
+                .zip(expected)
+            {
+                // Parameter recovery allows for the conditioning of the broad,
+                // low-curvature slice relative to the 1e-12 residual budget.
+                assert!((actual - reference).abs() < 1e-7, "{actual} vs {reference}");
+            }
+        }
+    }
+
+    #[test]
+    fn five_observation_fit_agrees_with_independent_conic_interpolation() {
+        // At these five k, solve w²+c0 w+c1 kw+c2 k²+c3 k+c4=0 linearly.
+        // Expanding (w-a-b rho (k-m))²=b²((k-m)²+sigma²) determines the
+        // raw parameters. Offline 90-digit Decimal on the supplied quotes.
+        let strikes = [80., 90., 100., 110., 120.];
+        let vols = [
+            0.44222722492530303,
+            0.3837703227118691,
+            0.3464101615137755,
+            0.33670467074483046,
+            0.3450810915063144,
+        ];
+        let expected: [f64; 5] = [
+            0.039999999999997295,
+            0.4000000000000053,
+            -0.3999999999999915,
+            7.416397011230451e-16,
+            0.20000000000000392,
+        ];
+        let p = calibrate_svi(&strikes, &vols, 100., 1., 0.001, &controls())
+            .expect("five-point smile")
+            .parameters;
+        for (actual, reference) in [p.a(), p.b(), p.rho(), p.m(), p.sigma()]
+            .into_iter()
+            .zip(expected)
+        {
+            assert!((actual - reference).abs() <= 1e-12_f64.max(1e-9 * reference.abs()));
+        }
     }
 
     #[test]
@@ -1042,21 +1486,15 @@ mod tests {
             0.18232155679395462,
             0.26236426446749106,
         ];
-        let solver = finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(
-            1e-12, 1e-12, 300,
-        )
-        .expect("valid solver");
-        let (calibrated, iterations) =
-            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &solver, &[])
-                .expect("calibration should succeed");
-        assert!(iterations > 1 && iterations <= 300);
-        let limited =
-            finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(1e-12, 1e-12, 1)
-                .expect("valid solver");
-        assert!(
-            calibrate_svi_with_solver(&strikes, &vols, forward, expiry, 0.005, &limited, &[])
-                .is_err()
-        );
+        let fit =
+            calibrate_svi(&strikes, &vols, forward, expiry, 0.005, &controls()).expect("SVI fit");
+        assert!(fit.iterations > 1 && fit.iterations <= 300);
+        let calibrated = fit.parameters;
+        let limited = SviFitControls {
+            max_iterations: 1,
+            ..controls()
+        };
+        assert!(calibrate_svi(&strikes, &vols, forward, expiry, 0.005, &limited).is_err());
 
         for ((&k, &mkt_vol), log_k) in strikes.iter().zip(vols.iter()).zip(log_strikes) {
             let cal_vol = calibrated
@@ -1087,7 +1525,7 @@ mod tests {
             0.21159076750251338,
             0.227774382272971,
         ];
-        let error = calibrate_svi(&strikes, &steep, 100.0, 1.0, 1e-6)
+        let error = calibrate_svi(&strikes, &steep, 100.0, 1.0, 1e-6, &controls())
             .expect_err("quote replay alone cannot justify a negative-density fit");
         assert!(
             error.to_string().contains("sampled negative density"),
@@ -1106,14 +1544,20 @@ mod tests {
             0.25136668546866014,
             0.2683673334706128,
         ];
-        let fitted = calibrate_svi(&strikes, &mild, 100.0, 1.0, 1e-6).expect("mild slice");
-        assert!((fitted.durrleman_g(0.5) - 0.3396500480137886).abs() < 1e-6);
+        let fitted = calibrate_svi(&strikes, &mild, 100.0, 1.0, 1e-6, &controls())
+            .expect("mild slice")
+            .parameters;
+        assert!(
+            (fitted.durrleman_g(0.5).expect("representable result") - 0.3396500480137886).abs()
+                < 1e-6
+        );
     }
 
     #[test]
     fn fitted_svi_density_gate_distinguishes_undefined_samples() {
         let slice = SviParams::new(-1.0, 1.0, 0.0, 0.0, 1.0).expect("zero minimum is admissible");
-        let error = check_fitted_density(&slice, &[-0.5, 0.0, 0.5])
+        let error = slice
+            .scan_density(&[-0.5, 0.0, 0.5], 1e-10)
             .expect_err("the middle sample has zero total variance");
         assert!(error.to_string().contains("scan is incomplete"), "{error}");
     }
@@ -1122,7 +1566,7 @@ mod tests {
     fn calibrate_svi_rejects_insufficient_data() {
         let strikes = &[90.0, 100.0, 110.0, 120.0]; // only 4 points for 5 params
         let vols = &[0.25, 0.20, 0.21, 0.23];
-        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005);
+        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005, &controls());
         assert!(result.is_err());
     }
 
@@ -1130,7 +1574,7 @@ mod tests {
     fn calibrate_svi_rejects_mismatched_lengths() {
         let strikes = &[90.0, 100.0, 110.0, 120.0, 130.0];
         let vols = &[0.25, 0.20, 0.21];
-        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005);
+        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005, &controls());
         assert!(result.is_err());
     }
 
@@ -1139,7 +1583,7 @@ mod tests {
         let strikes = &[80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0];
         let vols = &[0.20, 0.26, 0.19, 0.27, 0.18, 0.28, 0.17];
 
-        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005);
+        let result = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005, &controls());
         assert!(
             result.is_err(),
             "alternating smile should be rejected as a poor SVI fit"
@@ -1159,7 +1603,7 @@ mod tests {
             0.2590939243315724,
             0.30281348413608217,
         ];
-        let result = calibrate_svi(strikes, &vols, 100.0, 1.0, 0.005);
+        let result = calibrate_svi(strikes, &vols, 100.0, 1.0, 0.005, &controls());
         assert!(
             result.is_err(),
             "3 vol-point perturbations should exceed production fit tolerance"
@@ -1171,7 +1615,7 @@ mod tests {
         let strikes = &[0.0, 90.0, 100.0, 110.0, 120.0];
         let vols = &[0.25, 0.22, 0.20, 0.21, 0.23];
 
-        let err = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005)
+        let err = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005, &controls())
             .expect_err("non-positive strikes should be rejected");
         assert!(
             err.to_string().to_lowercase().contains("strike"),
@@ -1184,7 +1628,7 @@ mod tests {
         let strikes = &[80.0, 90.0, 100.0, 110.0, 120.0];
         let vols = &[0.30, 0.24, f64::NAN, 0.22, 0.27];
 
-        let err = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005)
+        let err = calibrate_svi(strikes, vols, 100.0, 1.0, 0.005, &controls())
             .expect_err("non-finite vols should fail");
         assert!(
             err.to_string().to_lowercase().contains("vol"),
@@ -1195,13 +1639,7 @@ mod tests {
     #[test]
     fn svi_params_serde_validates_on_deserialize() {
         // Valid JSON round-trips.
-        let p = SviParams {
-            a: 0.04,
-            b: 0.4,
-            rho: -0.4,
-            m: 0.0,
-            sigma: 0.1,
-        };
+        let p = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect("valid SVI input");
         let json = serde_json::to_string(&p).expect("serialize");
         let back: SviParams = serde_json::from_str(&json).expect("round-trip");
         assert_eq!(p.a, back.a);
@@ -1218,6 +1656,9 @@ mod tests {
         let bad_arb = r#"{"a":-0.5,"b":0.1,"rho":0.0,"m":0.0,"sigma":0.1}"#;
         assert!(serde_json::from_str::<SviParams>(bad_arb).is_err());
 
+        let duplicate = r#"{"a":0.04,"a":0.04,"b":0.4,"rho":-0.4,"m":0.0,"sigma":0.1}"#;
+        assert!(serde_json::from_str::<SviParams>(duplicate).is_err());
+
         // Unknown field rejected.
         let unknown = r#"{"a":0.04,"b":0.4,"rho":-0.4,"m":0.0,"sigma":0.1,"extra":1.0}"#;
         assert!(serde_json::from_str::<SviParams>(unknown).is_err());
@@ -1229,10 +1670,13 @@ mod tests {
             let slice = SviParams::new(0.04, 0.1, 0.0, 0.0, width).expect("valid slice");
             // With zero skew, the first derivative vanishes at the vertex.
 
-            assert!((slice.durrleman_g(0.0) / expected - 1.0).abs() < 1e-14);
+            assert!(
+                (slice.durrleman_g(0.0).expect("representable result") / expected - 1.0).abs()
+                    < 1e-14
+            );
         }
         let flat = SviParams::new(1e-310, 0.0, 0.0, 0.0, 0.1).expect("flat slice");
-        assert!((flat.durrleman_g(0.0) - 1.0).abs() < f64::EPSILON);
+        assert!((flat.durrleman_g(0.0).expect("representable result") - 1.0).abs() < f64::EPSILON);
     }
 
     #[test]
@@ -1252,33 +1696,30 @@ mod tests {
         assert_eq!(grid.density.len(), 81);
         assert_eq!(grid.wings.len(), 201);
         for (k, expected) in grid.density {
-            let g = mild.durrleman_g(k);
+            let g = mild.durrleman_g(k).expect("representable result");
             assert!(g >= 0.0 && (g - expected).abs() < 1e-12, "k={k} g={g}");
         }
         for (k, expected_mild, expected_steep) in grid.wings {
-            assert!((mild.durrleman_g(k) - expected_mild).abs() < 1e-12, "k={k}");
             assert!(
-                (steep.durrleman_g(k) - expected_steep).abs() < 1e-12,
+                (mild.durrleman_g(k).expect("representable result") - expected_mild).abs() < 1e-12,
+                "k={k}"
+            );
+            assert!(
+                (steep.durrleman_g(k).expect("representable result") - expected_steep).abs()
+                    < 1e-12,
                 "k={k}"
             );
         }
-        assert!(steep.durrleman_g(0.5) < 0.0);
+        assert!(steep.durrleman_g(0.5).expect("representable result") < 0.0);
     }
 
     #[test]
     fn svi_symmetric_smile() {
         // With rho = 0, smile should be symmetric around m
-        let params = SviParams {
-            a: 0.04,
-            b: 0.3,
-            rho: 0.0,
-            m: 0.0,
-            sigma: 0.1,
-        };
-        params.validate().expect("params should be valid");
+        let params = SviParams::new(0.04, 0.3, 0.0, 0.0, 0.1).expect("valid SVI input");
 
-        let w_left = params.total_variance(-0.2);
-        let w_right = params.total_variance(0.2);
+        let w_left = params.total_variance(-0.2).expect("representable result");
+        let w_right = params.total_variance(0.2).expect("representable result");
 
         assert!((w_left - 0.10708203932499369).abs() < 1e-12);
         assert!(

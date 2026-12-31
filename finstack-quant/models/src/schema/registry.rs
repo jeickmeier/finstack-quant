@@ -8,12 +8,12 @@ use crate::capture::{
     TreeWindow,
 };
 use crate::closed_form::{
-    AsianPriceParams, BsGreeks, DeltaHedgeLedger, DeltaHedgeRow, ForwardGreeks, OptionCalculation,
-    OptionCalculationResult,
+    AsianPriceParams, BsGreeks, DeltaHedgeLedger, DeltaHedgeRow, ForwardGreeks,
+    LookbackPriceParams, OptionCalculation, OptionCalculationResult, QuantoPriceParams,
 };
 use crate::monte_carlo::pricer::lsmc::LsmcResult;
 use crate::monte_carlo::simulate::{
-    FbmSpec, PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec,
+    PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec,
 };
 use crate::types::{ExerciseStyle, OptionContractParams, OptionMarketParams, OptionType};
 use crate::{
@@ -23,12 +23,16 @@ use crate::{
     correlation::PortfolioLossResult,
     correlation::RecoverySpec,
     correlation::TrancheLossStatistics,
+    credit::CdsProxyFit,
     credit::CreditState,
     credit::DynamicRecoverySpec,
     credit::EndogenousHazardSpec,
     credit::EquityComparisonParams,
     credit::EquityDecision,
+    credit::MertonHazardTerms,
     credit::MertonModel,
+    credit::MertonPdControls,
+    credit::MertonPdDiagnostics,
     credit::MertonReport,
     credit::MertonReportRequest,
     credit::RatingFactorTable,
@@ -61,7 +65,6 @@ use crate::{
     credit::scoring::AltmanZDoublePrimeInput,
     credit::scoring::AltmanZPrimeInput,
     credit::scoring::AltmanZScoreInput,
-    credit::scoring::CreditScoreReport,
     credit::scoring::CreditScoreRequest,
     credit::scoring::OhlsonOScoreInput,
     credit::scoring::ScoringResult,
@@ -186,8 +189,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "Spot, strike, carry, expiry and direction shared by option pricing models.";
     Component CreditExposure = risk::credit_exposure,
         "One name in a finite credit portfolio.";
-    Output CreditScoreReport = lending::credit_score_report,
-        "A scoring model's result and the default master-scale grade of its implied PD.";
     Input CreditScoreRequest = lending::credit_score_request,
         "One scoring model and its input ratios.";
     Component CreditState = credit::credit_state,
@@ -218,8 +219,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "Bucketed inventory, execution costs and variance.";
     Component ExerciseStyle = options::exercise_style,
         "Exercise schedule convention for option models.";
-    Component FbmSpec = process::fbm_spec,
-        "Generator of the fractional increments consumed by the rough-volatility processes.";
     Component ForwardGreeks = options::forward_greeks,
         "Undiscounted forward Greeks of a European option on a forward.";
     Output FiniteDiffEstimate = simulation::finite_diff_estimate,
@@ -268,14 +267,24 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "Monte Carlo price with likelihood-ratio delta and vega from the same paths.";
     Output LvarBangiaScalar = risk::lvar_bangia_scalar,
         "Single-position VaR adjusted for a supplied stressed full spread.";
+    Input LookbackPriceParams = options::lookback_price_params,
+        "Continuous lookback with explicit monitoring history and payment discount.";
     Component MasterScale = credit::master_scale,
         "A master scale mapping continuous PDs to discrete rating grades.";
     Output MasterScaleResult = credit::master_scale_result,
         "Result of mapping a PD to a master scale grade.";
+    Input CdsProxyFit = credit::cds_proxy_fit,
+        "Quote, terms, local bracket and numerical limits for terminal GBM CDS proxy inversion.";
+    Input MertonHazardTerms = credit::merton_hazard_terms,
+        "Merton survival convention and source clock calendar for hazard export.";
+    Input MertonPdControls = credit::merton_pd_controls,
+        "Measure and log-tail repricing limit for terminal default probability inversion.";
+    Output MertonPdDiagnostics = credit::merton_pd_diagnostics,
+        "Measure and actual log-tail residual for the fitted debt barrier.";
     Input MertonModel = credit::merton_model,
         "Merton structural credit model.";
     Output MertonReport = credit::merton_report,
-        "One-call Merton report: model, term structure, grades and CDS terms.";
+        "Merton term structure, probability basis, diagnostics and CDS proxy terms.";
     Input MertonReportRequest = credit::merton_report_request,
         "Inputs of a Merton report: model source, horizons, CDS maturity and recovery.";
     Component MigrationSimulator = credit::migration_simulator,
@@ -308,6 +317,8 @@ pub const ARTIFACTS: &[SchemaArtifact] = artifacts! {
         "Portfolio credit-loss distribution and tail statistics.";
     Input ProcessSpec = process::process_spec,
         "Stochastic process to simulate, with its parameters.";
+    Input QuantoPriceParams = options::quanto_price_params,
+        "Fixed-conversion quanto with integrated foreign carry and payout discount.";
     Component RatingFactorTable = credit::rating_factor_table,
         "Rating factor table for a specific rating-agency methodology.";
     Component RatingPath = credit::rating_path,

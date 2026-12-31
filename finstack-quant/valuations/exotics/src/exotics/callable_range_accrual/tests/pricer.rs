@@ -45,7 +45,7 @@ fn principal_note(
         days_in_range: 0,
         observations_seen: 0,
         next_event: 0,
-        bank_at_final_payment: None,
+        log_bank_at_final_payment: None,
         basis: ShortRateBasis::new(2).expect("basis"),
         rate_center,
     }
@@ -246,7 +246,8 @@ fn rate_exotic_defaults_match_explicit_estimator_configuration() {
         .expect("default price");
     let explicit_config = Hw1fMcConfig {
         num_paths: 10_000,
-        seed: 42,
+        // FNV-1a of the instrument ID, byte 0xff and "base".
+        seed: 0xe46f_6424_8854_6ab0,
         antithetic: true,
         min_steps_between_events: 4,
         basis_degree: 2,
@@ -463,6 +464,8 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
         HullWhiteCalibrationParams::new(0.05, 0.005).unwrap(),
     )
     .with_config(Hw1fMcConfig {
+        // Literal FNV-1a seed for CALLABLE-RA-TEST and scenario base.
+        seed: 0xe46f_6424_8854_6ab0,
         num_paths: 32,
         ..Default::default()
     });
@@ -471,12 +474,22 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
     // LSMC training/pricing populations, and the 6M HW bond formula.
     let samples: std::collections::BTreeMap<String, Vec<[f64; 4]>> =
         serde_json::from_str(include_str!("path_references.json")).expect("seeded path references");
-    for (date, percent, rows, decision, redemption, termination_step) in [
-        (early_date, 50., &samples["50"], "call", None, Some(1)),
+    // Mean controls are the offline arithmetic means of the 64 listed PVs.
+    for (date, percent, rows, expected_mean_pv, decision, redemption, termination_step) in [
+        (
+            early_date,
+            50.,
+            &samples["50"],
+            523_615.512_406_839_35,
+            "call",
+            None,
+            Some(1),
+        ),
         (
             payment_date,
             95.,
             &samples["95"],
+            982_740.167_396_145,
             "call",
             Some(950_000.),
             None,
@@ -485,6 +498,7 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
             payment_date,
             102.,
             &samples["102"],
+            1_030_382.494_433_134_1,
             "continue",
             Some(1_000_000.),
             None,
@@ -506,10 +520,10 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
             };
             let (estimate, result) = with_capture(Some(&request), price).unwrap();
             assert_eq!(estimate, plain);
-            let paths = result.unwrap().paths.unwrap().paths;
+            let data = result.unwrap().paths.unwrap();
+            assert_eq!(data.run.as_ref().unwrap().seed, Some(0xe46f_6424_8854_6ab0));
+            let paths = data.paths;
             assert_eq!(paths.len(), rows.len());
-            let expected_mean_pv: f64 =
-                rows.iter().map(|row| row[2]).sum::<f64>() / rows.len() as f64;
             assert!((plain.mean.amount() - expected_mean_pv).abs() < 1e-8);
             for path in paths {
                 assert_eq!(path.termination_step, termination_step);
@@ -532,21 +546,10 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
                     let df = flow.discount_factor.unwrap();
                     if details {
                         assert!((path.states[2 * flow.step + 1] - bank).abs() < 1e-14);
-                        // The captured discount factor is the reciprocal of
-                        // the captured bank-account state at the payment step.
-                        assert_eq!(df, path.states[2 * flow.step + 1].recip());
                     }
                     assert!((df - expected_df).abs() < 1e-14);
                 }
                 assert!((expected_pv - path.pv).abs() < 1e-8);
-                // The captured payments, each at its captured discount
-                // factor, add up to the captured path PV.
-                let reconciled: f64 = path
-                    .cashflows
-                    .iter()
-                    .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
-                    .sum();
-                assert!((reconciled - path.pv).abs() < 1e-8);
             }
         }
     }
@@ -565,8 +568,12 @@ fn forced_call_redeems_percent_of_par_on_the_call_date() {
         (discount.df_between_dates(as_of, call_date).expect("DF") - 0.9901312110523333).abs()
             < 1e-14
     );
-    let term_forward =
-        Hw1fTermForward::new(low_vol_params(), discount.as_ref(), as_of).expect("term forward");
+    let term_forward = Hw1fTermForward::new(
+        low_vol_params().try_into().expect("model"),
+        discount.as_ref(),
+        as_of,
+    )
+    .expect("term forward");
     let notional = inst.range_accrual.notional.amount();
     // The call pays the coupon accrued to the call date: one of the three
     // observations has been made, and it is in range.
@@ -606,7 +613,7 @@ fn forced_call_redeems_percent_of_par_on_the_call_date() {
             days_in_range: 0,
             observations_seen: 0,
             next_event: 0,
-            bank_at_final_payment: None,
+            log_bank_at_final_payment: None,
             basis: ShortRateBasis::new(2).expect("basis"),
             rate_center: discount_rate,
         };

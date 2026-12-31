@@ -25,4 +25,4 @@ mod types;
 pub(super) use period::{NamePeriod, PeriodModel, hazard_period_default, run_period};
 pub(crate) use schedule::PreparedInstrumentSchedules;
 pub(crate) use source::InstrumentScheduleFlowSource;
-pub(super) use types::{FROZEN_UTILIZATION_VOL, NameState, PeriodDefaultSource, SpreadTerms};
+pub(super) use types::{NameState, PeriodDefaultSource, SpreadTerms};

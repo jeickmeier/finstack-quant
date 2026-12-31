@@ -100,6 +100,7 @@ fn test_fixed_strike_call_seasoning() {
 
     // 1. Unseasoned (default)
     let unseasoned = get_base_builder(as_of)
+        .monitoring_start_opt(Some(as_of))
         .observed_max_opt(None)
         .build()
         .unwrap();
@@ -151,6 +152,7 @@ fn test_floating_strike_put_seasoning() {
 
     // 1. Unseasoned
     let unseasoned = get_base_builder(as_of)
+        .monitoring_start_opt(Some(as_of))
         .id(InstrumentId::new("TEST-LOOKBACK-FLOAT-PUT"))
         .strike_opt(None) // Floating strike
         .option_type(finstack_quant_models::types::OptionType::Put)
@@ -186,6 +188,7 @@ fn test_fixed_strike_put_seasoning() {
 
     // 1. Unseasoned (Min = Spot = 100)
     let unseasoned = get_base_builder(as_of)
+        .monitoring_start_opt(Some(as_of))
         .id(InstrumentId::new("TEST-LOOKBACK-FIXED-PUT"))
         .option_type(finstack_quant_models::types::OptionType::Put)
         .observed_min_opt(None)

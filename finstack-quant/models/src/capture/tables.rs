@@ -149,7 +149,9 @@ impl PathDataset {
             ("pv".into(), rows.iter().map(|p| p.pv).collect()),
             (
                 "settlement".into(),
-                rows.iter().filter_map(|p| p.settlement).collect(),
+                rows.iter()
+                    .filter_map(|p| p.settlement.map(|v| v.amount()))
+                    .collect(),
             ),
             (
                 "draw_option_cost".into(),
@@ -380,7 +382,10 @@ impl PathDataset {
             floats("pv", rows.iter().map(|p| p.pv)),
             optional("draw_option_cost", rows.iter().map(|p| p.draw_option_cost)),
             optional("control", rows.iter().map(|p| p.control)),
-            optional("settlement", rows.iter().map(|p| p.settlement)),
+            optional(
+                "settlement",
+                rows.iter().map(|p| p.settlement.map(|v| v.amount())),
+            ),
         ];
         for name in names {
             columns.push(optional(
@@ -1033,7 +1038,7 @@ mod tests {
         // Decimal worksheet discounted amounts in USD are -198.60, 99,
         // 485 and 9.80. The settlement uses the separate 0.91 factor.
         p.pv = 395.2;
-        p.settlement = Some(434.2857142857143);
+        p.settlement = Some(Money::from_model_value(434.2857142857143, Currency::USD)?);
         recorder.push(p);
         let capture = recorder.finish();
         capture.validate()?;

@@ -1693,13 +1693,17 @@ fn credit_index_factor_routing_matches_independent_tranche_risk() {
     let full_matrix = engine
         .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
         .expect("full matrix");
-    // Independent 125-name conditional binomial expansion, 256-point
-    // Gauss-Legendre on [-10,10], Hagan-West DFs, ACT/360 quarterly.
-    // Correlation 25% with ±0.0001 central shocks, then +0.0001 P&L.
+    // CREDIT-18 daily protection and opening ACT/360 premium balances.
+    // SciPy 1.18.1, 125-name conditional binomial sum for 0–6 defaults
+    // (seven exhaust the band), 256-point Gauss-Legendre on [-10,10].
+    // Hagan-West forwards integrated as piecewise quadratic arcs, quarterly
+    // Following coupon payments. Buyer PVs for 24.99%, 25% and 25.01%
+    // are 6031283.402051, 6030451.776329 and 6029620.247715 USD.
+    // The 128- and 192-point controls agree to better than USD 0.000001.
     // Allow the 1e-4 USD quadrature budget of the tranche risk tests.
     for delta in [matrix.delta(0, 1), full_matrix.delta(0, 1)] {
         let value = delta.expect("correlation delta");
-        assert!((value + 831.639827428386).abs() < 1e-4, "{value}");
+        assert!((value + 831.577_167_630).abs() < 1e-4, "{value}");
     }
     let pnl = model
         .factor_stress_pnl(
@@ -1710,11 +1714,11 @@ fn credit_index_factor_routing_matches_independent_tranche_risk() {
         )
         .expect("correlation stress");
     assert!(
-        (pnl.total_pnl + 831.591265952215).abs() < 1e-4,
+        (pnl.total_pnl + 831.528_613_512).abs() < 1e-4,
         "{}",
         pnl.total_pnl
     );
-    assert!((pnl.position_pnl[0].1 + 831.591265952215).abs() < 1e-4);
+    assert!((pnl.position_pnl[0].1 + 831.528_613_512).abs() < 1e-4);
 }
 
 #[test]

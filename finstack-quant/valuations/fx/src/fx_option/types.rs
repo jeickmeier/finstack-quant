@@ -31,15 +31,11 @@
 //!
 //! # Volatility Surface Parameterization
 //!
-//! **Important**: The vol surface lookup in this implementation uses **absolute strike**
-//! as the moneyness dimension (via `finstack_quant_models::volatility::get_surface_vol_clamped(&vol_surface, t, strike)`). This is
-//! a simpler parameterization than the delta-based quoting convention used in
-//! professional FX interbank markets, where the vol surface is typically quoted in
-//! terms of delta (e.g., 25Δ put, ATM DNS, 25Δ call) and interpolated in delta space.
-//!
-//! For most use cases (flat or moderately shaped surfaces), strike-based lookup is
-//! adequate. For precise smile-sensitive pricing with market-standard FX vol surfaces,
-//! a delta-to-strike conversion layer may be needed on top of the surface provider.
+//! A positive strike uses either a Black strike surface or the ordered FX
+//! pair's delta smile, converted to strikes at the delivery forward. A quoted
+//! volatility override bypasses both surfaces. A zero-strike cash call is a
+//! discounted foreign balance and a zero-strike put is worthless. Neither
+//! needs a volatility quote.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -413,13 +409,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.domestic_discount_curve_id.clone());
         deps.add_discount_curve(self.foreign_discount_curve_id.clone());
-        deps.add_volatility_dependency(
-            finstack_quant_valuations_core::instruments::VolatilityDependency::new(
-                self.vol_surface_id.clone(),
-                None,
-                Some(self.strike),
-            ),
-        );
+        if self.strike > 0.0
+            && self
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility
+                .is_none()
+        {
+            deps.add_volatility_dependency(
+                finstack_quant_valuations_core::instruments::VolatilityDependency::new(
+                    self.vol_surface_id.clone(),
+                    None,
+                    Some(self.strike),
+                ),
+            );
+        }
         deps.add_fx_pair(self.base_currency, self.quote_currency);
         Ok(deps)
     }
@@ -614,7 +618,9 @@ impl FxOption {
         as_of: finstack_quant_core::dates::Date,
         requested_bump_abs: f64,
     ) -> finstack_quant_core::Result<Option<FxOptionVolScenarios>> {
-        if crate::market_inputs::greeks_expired(self.day_count, as_of, self.expiry)? {
+        if self.strike == 0.0
+            || crate::market_inputs::greeks_expired(self.day_count, as_of, self.expiry)?
+        {
             return Ok(None);
         }
 

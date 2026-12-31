@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-21: Cliquet local/global clamps and seasoned return aggregation
 
 - Decision status: **Accepted — complete checked Monte Carlo cliquet payoff package, 2026-11-11**.
-- Implementation status: Existing Rust payoff and dated asset GBM route observed. Shared replay, exact event binding, checked arithmetic and dated-owner reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent reset, accumulation and price examples reviewed. Runtime, host and dated product qualification are pending.
+- Implementation status: Replay and live resets share one lock transition. The Rust payoff retains Money, compensates additive sums, preserves multiplicative spans and requires completion.
+- Validation status: Reset anchors, caps and floors, and disposition of each payment. See the [implementation evidence](#implementation-evidence) for the covered cases.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -174,7 +174,15 @@
     dated market mapping and risk under applicable term sheets
     and distinguish price/model error from sampling uncertainty.
 
+## Implementation evidence
+
+`replay_and_live_share_the_contractual_anchor` checks history continuity. `positive_gross_return_survives_a_simple_return_rounded_to_minus_one` checks the gross-factor branch. `cliquet_t0_strike_setting_contributes_no_period` checks the separate inception event and a positive local floor. `fixed_cliquet_uses_the_payment_clock_and_requires_same_day_evidence` uses the independent USD 50 reference below. The dated owner and typed bindings require explicit aggregation and either a recorded initial level or a qualified inception date.
+
+All 10 cliquet payoff tests and the typed Python and WASM payment-evidence tests passed. A direct Python and WASM capture replay on 2023-12-28 retained three paths out of 128 antithetic legs and left the price unchanged. For surface-backed GBM, theta holds the quoted grid fixed in time to expiry while reanchoring the active clock at the roll date.
+
 ## Observed behavior and limitations
+
+The observations below describe the audit revision listed above.
 
 The [payoff](../../../../finstack-quant/models/src/monte_carlo/payoff/cliquet.rs)
 defaults to additive and uses mutable terms. The `1e-6` tolerance
@@ -202,7 +210,7 @@ still forwards optional width-driven stopping.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
 | Strike-set anchor `100` followed by one flat period at `100`, local floor `2%` | Lock `2%` once. Treating strike setting as a period fabricates another `2%`. |
 | `100→120→114` with local bounds `[-10%,10%]`, global bounds `[0,20%]`, notional `1000` and `D=0.95` | Locked returns `10%,-5%` give additive PV `47.50` and multiplicative PV `42.75`, including when all resets were observed. A global floor `6%` gives `57` in either mode. |
@@ -221,8 +229,3 @@ price distinctions. Existing Rust tests cover local/global bounds,
 history, delayed cash and rho. Runtime, host and dated market
 qualification remain pending.
 [Reference cases](../../../REFERENCES.md#cliquet-reset-and-accumulation-contracts).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

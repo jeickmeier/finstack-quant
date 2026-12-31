@@ -201,7 +201,7 @@ impl OptionContractParams {
             option_type: self.option_type,
             volatility,
         };
-        market.validate_allow_zero_vol()?;
+        market.validate()?;
         Ok(market)
     }
 }
@@ -219,26 +219,12 @@ impl OptionMarketParams {
         }
     }
 
-    /// Validate the structural invariants required by option models.
-    ///
-    /// # Errors
-    ///
-    /// Returns a core validation error for non-positive prices or volatility,
-    /// negative expiry time, or non-finite rate/carry inputs.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        self.validate_allow_zero_vol()?;
-        finstack_quant_core::validation::validate_f64_positive(
-            self.volatility,
-            "OptionMarketParams.volatility",
-        )
-    }
-
     /// Validate the market inputs for models that admit zero volatility.
     ///
     /// # Errors
     /// Rejects nonfinite values, nonpositive spot or strike, and negative
     /// expiry or volatility.
-    pub fn validate_allow_zero_vol(&self) -> finstack_quant_core::Result<()> {
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.contract().validate()?;
         finstack_quant_core::validation::validate_f64_non_negative(
             self.volatility,
@@ -276,11 +262,19 @@ mod tests {
             option_type: OptionType::Put,
         };
         assert!(generic.validate().is_ok());
+        assert!(
+            OptionMarketParams {
+                volatility: 0.0,
+                ..generic
+            }
+            .validate()
+            .is_ok()
+        );
     }
 
     #[test]
-    fn validate_rejects_non_positive_volatility() {
-        for volatility in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+    fn validate_rejects_negative_or_nonfinite_volatility() {
+        for volatility in [-0.1, f64::NAN, f64::INFINITY] {
             assert!(
                 OptionMarketParams {
                     spot: 100.0,

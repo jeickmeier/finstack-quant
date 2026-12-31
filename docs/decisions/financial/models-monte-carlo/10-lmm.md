@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-10: Displaced terminal-measure LMM predictor-corrector
 
 - Decision status: **Accepted — complete checked displaced LMM and terminal-bond package, 2026-11-11**.
-- Implementation status: The displaced LMM predictor-corrector and terminal-measure pricing routes exist. Checked transitions, bond ratios and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent arithmetic and integration examples reviewed. Runtime, host and product qualification are pending.
+- Implementation status: Displaced support checks, interval predictor-corrector, exact fixing eligibility and checked tenor-bond projection are implemented.
+- Validation status: Fixed independent examples and rejection cases are in the focused Rust tests. Full runtime and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -169,7 +169,7 @@
     bias. Terminal-forward and shared-kernel replay checks alone
     cannot establish these properties.
 
-## Observed behavior and limitations
+## Audit baseline — behavior and limitations
 
 The current code defaults to the dedicated predictor-corrector in
 raw dispatch. It uses two or three columns of three-wide loading
@@ -201,6 +201,28 @@ scalar engine does not use the pathwise bond product automatically.
 | Deterministic `P(0,T0)=.95,P(0,T1)=.91,P(0,T2)=.86` and `tau=[.49,.51]` | The terminal bond at `T0` is `.86/.95`, including the rate fixed there. Just after `T0`, `.86/.91` is relative to `T1`. At `T0` a unit-notional payer with strike `.07` gives PV `.028085` using either direct discounting or terminal-bond deflation. A caplet at the same strike, fixed at `T0` and paid at `T1`, has PV `.008787`. |
 | One ideal-normal step of width one before both fixings with `F=[1,1]`, `d=[0,0]`, `tau=[1,1]` and both loading rows `[1,0]` | The initial deflated first bond is `4`. Direct normal integration gives a one-step expected deflated first bond of about `4.01818227`, although the terminal forward has the exact lognormal step. |
 
+## Implementation evidence, 2026-12-30
+
+The wire derives the forward count from the opening state and requires
+exactly the declared number of loadings. The Rust model checks the
+padding in its fixed-width storage. The predictor and corrector reuse
+the same draws and publish only after both stages pass support checks.
+At fixing equality the period stays in the tenor-bond ratio and freezes
+for subsequent evolution. The Bermudan kernel checks exact exercise
+membership, annuities and positive terminal discounting.
+
+Direct tests exercise the signed three-rate example, a subnormal time
+step, the one-ULP support and knot boundaries and the ratio at fixing.
+The unshifted regression keeps the first two fixings at 2% and 4%
+through both stage checks. With a 3% terminal forward, loadings
+`[0.1,0.1]` and zero shocks over a quarter year, an independent
+decimal evaluation of `0.03 exp(-0.0025)` gives
+`0.029925093671923804`.
+The [independent numerical panel](../../../../finstack-quant/models/tests/performance/lmm.rs)
+retains its published drift and path references. Historical denominator
+probes outside displaced support now require an atomic rejection.
+Finite-step bias for interacting rates remains a pricing consideration.
+
 ## Evidence
 
 Located tests cover terminal caplet pricing, freezing, the terminal
@@ -212,14 +234,9 @@ forward mean, loading endpoints and production-loop equality.
 
 The existing dispatch, Bermudan stepping and calibration inputs were
 traced through the current Rust and host surfaces.
-[Raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
+[Raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
 [Bermudan adapter](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm.rs),
 [Bermudan kernel](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm_bermudan.rs),
 [calibration](../../../../finstack-quant/calibration/src/lmm.rs),
 [Python](../../../../finstack-quant-py/src/bindings/models/monte_carlo/engine.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs).
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

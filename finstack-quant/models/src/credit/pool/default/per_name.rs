@@ -48,14 +48,14 @@ impl PerNameCopulaDefault {
             return self.prepared.condition(&[z]);
         }
         let mixing = if self.prepared.requires_mixing() {
-            self.copula.sample_mixing(rng.next_u01())?
+            self.copula.sample_mixing(rng.next_u01()?)?
         } else {
             0.0
         };
         self.prepared.condition(&[z, mixing])
     }
 
-    fn resolve<T>(
+    fn resolve<T: From<bool>>(
         &self,
         z: f64,
         pds: &[f64],
@@ -82,6 +82,13 @@ impl PerNameCopulaDefault {
             };
             previous = Some((pd.to_bits(), marginal));
             marginals.push(marginal);
+        }
+        if pds.iter().all(|&p| p == 0.0 || p >= 1.0) {
+            // Every marginal has been validated. With no random event,
+            // neither a shared mixing draw nor a name shock is active.
+            out.clear();
+            out.extend(pds.iter().map(|&p| T::from(p >= 1.0)));
+            return Ok(());
         }
         let law = self.period(z, rng)?;
         out.clear();
@@ -132,8 +139,7 @@ impl PerNameCopulaDefault {
                 "pool systematic shock must be finite".into(),
             ));
         }
-        let law = self.period(systematic, mixing_rng)?;
-        law.validate_marginal(marginal)?;
+        self.prepared.validate_marginal(marginal)?;
         if count == 0 {
             return Ok(());
         }
@@ -142,6 +148,7 @@ impl PerNameCopulaDefault {
             out.resize(count, pd >= 1.0);
             return Ok(());
         }
+        let law = self.period(systematic, mixing_rng)?;
         let threshold = marginal.get_threshold();
         let barrier = law.event_barrier(threshold)?;
         let needs_residual = law.needs_residual();
@@ -245,6 +252,9 @@ impl PerNameCopulaDefault {
             ));
         }
         let marginal = self.copula.spec().prepare_marginal(marginal_pd)?;
+        if marginal_pd == 0.0 || marginal_pd >= 1.0 {
+            return Ok(marginal_pd);
+        }
         self.period(systematic, rng)?.probability(marginal)
     }
 }
@@ -265,7 +275,7 @@ mod tests {
     #[test]
     fn endpoints_preserve_original_indices_and_bad_batches_do_not_publish() {
         let model = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.0).unwrap();
-        let mut rng = PhiloxRng::new(1);
+        let mut rng = PhiloxRng::with_stream(1, 0);
         let mut out = vec![true];
         assert!(
             model
@@ -305,9 +315,26 @@ mod tests {
     }
 
     #[test]
+    fn endpoint_batches_do_not_consume_the_shared_student_scale() {
+        let model = PerNameCopulaDefault::new(&CopulaSpec::student_t(5.0).unwrap(), 0.2).unwrap();
+        let mut rng = PhiloxRng::with_stream(0, 0);
+        let mut rates = Vec::new();
+        model
+            .conditional_default_probs(0.0, &[0.0, 1.0], &mut rng, &mut rates)
+            .unwrap();
+        assert_eq!(rates, [0.0, 1.0]);
+        model
+            .conditional_default_probs(0.0, &[], &mut rng, &mut rates)
+            .unwrap();
+        assert!(rates.is_empty());
+        // Independent Random123 zero-key, zero-counter first midpoint.
+        assert_eq!(rng.next_u01().unwrap().to_bits(), 4606106240415483133);
+    }
+
+    #[test]
     fn non_finite_latent_and_conditional_results_are_errors() {
         let sim = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.3).expect("valid copula");
-        let mut rng = PhiloxRng::new(42);
+        let mut rng = PhiloxRng::with_stream(42, 0);
         assert!(
             sim.simulate_period(f64::NAN, &[0.05], &mut rng, |_| Ok(0.0), &mut Vec::new())
                 .is_err()
@@ -332,7 +359,7 @@ mod tests {
         let sim = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, rho).expect("copula builds");
         let marginals = [0.01_f64, 0.05, 0.20];
         let z = -1.2_f64;
-        let mut rng = PhiloxRng::new(9);
+        let mut rng = PhiloxRng::with_stream(9, 0);
         let mut out = Vec::new();
         sim.conditional_default_probs(z, &marginals, &mut rng, &mut out)
             .expect("valid copula simulation");
@@ -345,8 +372,11 @@ mod tests {
             assert!((cond - expected).abs() < 1e-12);
         }
         // No shared draw for Gaussian.
-        let mut fresh = PhiloxRng::new(9);
-        assert_eq!(rng.next_u01().to_bits(), fresh.next_u01().to_bits());
+        let mut fresh = PhiloxRng::with_stream(9, 0);
+        assert_eq!(
+            rng.next_u01().unwrap().to_bits(),
+            fresh.next_u01().unwrap().to_bits()
+        );
     }
 
     // Random123 Philox4x32-10 independent path controls. Streams 0, 1, 2
@@ -384,7 +414,7 @@ mod tests {
             ),
         ] {
             let sim = PerNameCopulaDefault::new(&spec, 0.30).unwrap();
-            let mut market = PhiloxRng::new(seed);
+            let mut market = PhiloxRng::with_stream(seed, 0);
             let mut residual = PhiloxRng::with_stream(seed, 1);
             let mut mixing = PhiloxRng::with_stream(seed, 2);
             let mut sample = OnlineStats::new();
@@ -414,7 +444,7 @@ mod tests {
         let pd = 0.05;
         let n = 20_000usize;
         let names = vec![pd; n];
-        let mut mixing = PhiloxRng::new(99);
+        let mut mixing = PhiloxRng::with_stream(99, 0);
         let mut residual = PhiloxRng::with_stream(99, 1);
         let mut out = Vec::new();
         for (z, expected, mask_target) in [
@@ -446,7 +476,7 @@ mod tests {
         let sim = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.30).expect("copula builds");
         let pd = 0.05;
         let names = vec![pd; 5_000];
-        let mut mixing = PhiloxRng::new(7);
+        let mut mixing = PhiloxRng::with_stream(7, 0);
         let mut residual = PhiloxRng::with_stream(7, 1);
         let mut out = Vec::new();
         for (z, target) in [(-2.0, 0.2504), (2.0, 0.0008)] {
@@ -472,7 +502,7 @@ mod tests {
         let pd = 0.06;
         let n = 80usize;
         let names = vec![pd; n];
-        let mut mixing = PhiloxRng::new(2024);
+        let mut mixing = PhiloxRng::with_stream(2024, 0);
         let mut residual = PhiloxRng::with_stream(2024, 1);
         let mut out = Vec::new();
         let mut rates = Vec::new();
@@ -511,7 +541,7 @@ mod tests {
         )
         .expect("copula builds");
         let pd = 0.05;
-        let mut market = PhiloxRng::new(909);
+        let mut market = PhiloxRng::with_stream(909, 0);
         let mut mixing = PhiloxRng::with_stream(909, 2);
         let mut sample = OnlineStats::new();
         for _ in 0..400_000 {
@@ -546,10 +576,10 @@ mod tests {
         let n = 8_192usize;
         let names = vec![pd; n];
 
-        let mut market = PhiloxRng::new(4242);
+        let mut market = PhiloxRng::with_stream(4242, 0);
         let mut residual = PhiloxRng::with_stream(4242, 1);
         let mut mixing = PhiloxRng::with_stream(4242, 2);
-        let mut other_mixing = PhiloxRng::new(7171);
+        let mut other_mixing = PhiloxRng::with_stream(7171, 0);
         let mut out = Vec::new();
         let mut pn = OnlineStats::new();
         let mut lhp = OnlineStats::new();
@@ -615,7 +645,7 @@ mod tests {
             sim.simulate_period(
                 leg.systematic,
                 &[0.5; 256],
-                &mut PhiloxRng::new(20_260_517),
+                &mut PhiloxRng::with_stream(20_260_517, 0),
                 |i| Ok(leg.residuals[i]),
                 &mut out,
             )
@@ -661,7 +691,7 @@ mod tests {
             sim.simulate_period(
                 z,
                 &names,
-                &mut PhiloxRng::new(seed),
+                &mut PhiloxRng::with_stream(seed, 0),
                 |_| residual.next_std_normal(),
                 &mut out,
             )
@@ -669,7 +699,7 @@ mod tests {
             assert_eq!(out.len(), n);
             let realized = mask_mean(&out);
             let lhp = sim
-                .conditional_default_prob(z, pd, &mut PhiloxRng::new(seed))
+                .conditional_default_prob(z, pd, &mut PhiloxRng::with_stream(seed, 0))
                 .unwrap();
             assert!((lhp - expected).abs() < 1e-12);
             assert!((realized - mask_target).abs() < 1e-12);
@@ -683,7 +713,7 @@ mod tests {
         let names = vec![0.05; 100];
 
         let run = |seed: u64| {
-            let mut rng = PhiloxRng::new(seed);
+            let mut rng = PhiloxRng::with_stream(seed, 0);
             let mut residual = PhiloxRng::with_stream(seed, 1);
             let mut mixing = PhiloxRng::with_stream(seed, 2);
             let mut out = Vec::new();
@@ -711,7 +741,7 @@ mod tests {
 #[test]
 fn mixed_marginal_endpoints_remain_exact_and_bad_inputs_fail() {
     let model = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.99).unwrap();
-    let mut rng = PhiloxRng::new(123);
+    let mut rng = PhiloxRng::with_stream(123, 0);
     for z in [-8.0, 8.0] {
         let mut out = Vec::new();
         model
@@ -756,7 +786,7 @@ fn homogeneous_period_validates_marginal_law_and_clears_out_on_error() {
         0.3,
     )
     .unwrap();
-    let mut rng = PhiloxRng::new(7);
+    let mut rng = PhiloxRng::with_stream(7, 0);
     let m_gauss = gaussian.prepare_marginal(0.05).unwrap();
     let m_t5 = student_t5.prepare_marginal(0.05).unwrap();
     let m_t5_zero = student_t5.prepare_marginal(0.0).unwrap();
@@ -786,6 +816,15 @@ fn homogeneous_period_validates_marginal_law_and_clears_out_on_error() {
             .is_err()
     );
     assert!(out.is_empty());
+
+    // A valid empty pool also consumes no common scale. The first 52-bit
+    // midpoint is the independent Random123 Philox4x32-10 vector for key 7,
+    // counter zero, taking words 0 and 1 in little-endian order.
+    student_t5
+        .simulate_homogeneous_period(0.0, m_t5, 0, &mut rng, |_| Ok(0.0), &mut out)
+        .unwrap();
+    assert!(out.is_empty());
+    assert_eq!(rng.next_u01().unwrap(), 0.7501522221031126);
 
     // Non-finite systematic shock clears prior buffer.
     out = vec![true, true];

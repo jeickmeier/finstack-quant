@@ -13,6 +13,9 @@ use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::arbitrage::{
     ArbitrageCheckConfig, ArbitrageStatus, check_surface,
 };
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrFitControls, SabrFitMode,
+};
 
 #[test]
 fn checked_black_scholes_rejects_invalid_inputs_without_masking_nan() {
@@ -163,11 +166,13 @@ fn empirical_es_has_exact_tail_mass_and_is_invariant_to_replication() {
     for (confidence, expected) in [(0.75, 20.0), (0.625, 16.666_666_666_666_668), (0.99, 20.0)] {
         let result = PortfolioLossResult::from_losses(losses.clone(), confidence).unwrap();
         let repeated = PortfolioLossResult::from_losses(losses.repeat(10), confidence).unwrap();
-        assert!((result.expected_shortfall - expected).abs() < 1e-12);
-        assert!((result.expected_shortfall - repeated.expected_shortfall).abs() < 1e-12);
+        assert!((result.get_expected_shortfall() - expected).abs() < 1e-12);
+        assert!(
+            (result.get_expected_shortfall() - repeated.get_expected_shortfall()).abs() < 1e-12
+        );
     }
     let tied = PortfolioLossResult::from_losses(vec![0.0, 10.0, 10.0, 20.0], 0.5).unwrap();
-    assert_eq!(tied.expected_shortfall, 15.0);
+    assert_eq!(tied.get_expected_shortfall(), 15.0);
     let tranche = PortfolioLossResult::from_losses(losses, 0.75)
         .unwrap()
         .tranche_loss_statistics(0.0, 100.0, 100.0)
@@ -268,13 +273,7 @@ fn arbitrage_checks_reject_missing_or_invalid_forwards_and_tolerance() {
 
 #[test]
 fn pde_rejects_exercise_dates_that_would_be_silently_dropped() {
-    let problem = BlackScholesPde {
-        sigma: 0.2,
-        rate: 0.1,
-        dividend: 0.0,
-        strike: 100.0,
-        is_call: false,
-    };
+    let problem = BlackScholesPde::new(0.2, 0.1, 0.0, 100., false).expect("valid model");
     let grid = Grid1D::uniform(1.0, 6.0, 401).unwrap();
     let payoffs: Vec<_> = grid.points()[1..grid.n() - 1]
         .iter()
@@ -296,7 +295,8 @@ fn pde_rejects_exercise_dates_that_would_be_silently_dropped() {
         .unwrap()
         .solve(&problem, 1.0)
         .unwrap()
-        .interpolate(3.912023005428146);
+        .interpolate(3.912023005428146)
+        .expect("valid query");
     let bermudan = Solver1D::builder()
         .grid(grid)
         .crank_nicolson(10)
@@ -309,7 +309,14 @@ fn pde_rejects_exercise_dates_that_would_be_silently_dropped() {
     // (2000 x 2000) at spot 50. Exercise at exactly half a year and at
     // expiry. Allow one cent for interpolation and ten CN time steps.
     assert!((european - 40.489516152872014).abs() < 0.01);
-    assert!((bermudan.interpolate(3.912023005428146) - 45.122964661718335).abs() < 0.01);
+    assert!(
+        (bermudan
+            .interpolate(3.912023005428146)
+            .expect("valid query")
+            - 45.122964661718335)
+            .abs()
+            < 0.01
+    );
 }
 
 #[test]
@@ -341,7 +348,6 @@ fn arbitrage_check_config_requires_explicit_selection_and_rejects_unknown_fields
 
 #[test]
 fn sabr_explicit_shift_fits_negative_rate_smile() {
-    use finstack_quant_core::market_data::surfaces::VolQuoteType;
     use finstack_quant_models::volatility::sabr::SabrCalibrator;
 
     // Decimal exact CEV with midpoint correction, alpha .05, beta .5, nu .4, rho -.1, shift .02.
@@ -354,19 +360,30 @@ fn sabr_explicit_shift_fits_negative_rate_smile() {
         0.3844683330485394,
         0.37155554205605185,
     ];
-    let fitted = SabrCalibrator::new()
-        .with_shift(Some(0.02))
-        .expect("finite shift")
-        .calibrate(
-            forward,
-            &strikes,
-            &vols,
-            1.0,
-            0.5,
-            VolQuoteType::ShiftedBlackLognormal,
-        )
-        .expect("shifted Black calibration")
-        .parameters;
+    let fitted = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward,
+        strikes: strikes.to_vec(),
+        market_vols: vols.to_vec(),
+        time_to_expiry: 1.0,
+        beta: 0.5,
+        convention: finstack_quant_models::volatility::VolatilityConvention::ShiftedLognormal {
+            shift: 0.02,
+        },
+        shift: Some(0.02),
+        mode: SabrFitMode::Free,
+        max_abs_quote_error: 1e-4,
+        companion_quotes: vec![],
+    })
+    .expect("shifted Black calibration")
+    .parameters;
     let shift = fitted
         .shift()
         .expect("negative-rate fit must carry a shift");
@@ -376,7 +393,14 @@ fn sabr_explicit_shift_fits_negative_rate_smile() {
     // Same 1 bp relative quote budget as the normal calibration.
     for (k, target) in strikes.into_iter().zip(vols) {
         let fitted_vol = fitted
-            .implied_vol(forward, k, 1.0, VolQuoteType::ShiftedBlackLognormal)
+            .implied_vol(
+                forward,
+                k,
+                1.0,
+                finstack_quant_models::volatility::VolatilityConvention::ShiftedLognormal {
+                    shift: 0.02,
+                },
+            )
             .unwrap();
         assert!((fitted_vol / target - 1.0).abs() < 1e-4);
     }

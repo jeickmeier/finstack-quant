@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-19: Lookback extrema and conditional lognormal bridge sampling
 
 - Decision status: **Accepted — complete checked Monte Carlo lookback package, 2026-11-11**.
-- Implementation status: Existing fixed and floating payoffs and dated asset GBM pricing observed. Checked monitoring, extremum arithmetic, completion and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent payoff, bridge and price examples reviewed. Runtime, host and dated product qualification are pending.
+- Implementation status: The Rust lookbacks track required observations separately from terminal spot, retain anchored log excursions and consume one uniform per active cell. The dated GBM route uses stored knots.
+- Validation status: Extrema, explicit history, observation completeness and payment timing. See the [implementation evidence](#implementation-evidence) for the covered cases.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -193,7 +193,15 @@
     imply pathwise agreement across grids. Qualify model, dated
     sources and sampling uncertainty separately.
 
+## Implementation evidence
+
+`anchored_excursion_survives_rounding_and_rejects_invalid_draws` exercises sub-ulp excursions. `floating_terminal_is_separate_from_discrete_observations` checks the two observation roles. The independent conditional-extremum integral is the reference for `antithetic_lookback_matches_independent_conditional_extremum_integral`. Dated history and monitoring profiles also depend on the analytic lookback owner.
+
+The Rust workspace run passed all 23 lookback payoff tests and the conditional-extremum integral check. An offline NumPy replay for `LOOKBACK-FIXED-CALL` uses the Philox key `0x4a7416bc599d42f7`, streams 0 through 1,999, and 252 intervals. Drawing at inception reproduced the old USD 0.00398690242735 per bp reference. Reserving the first uniform for the first active bridge gives USD 0.00414325881384 per bp with the same path budget, bump and price tolerance.
+
 ## Observed behavior and limitations
+
+The observations below describe the audit revision listed above.
 
 The [payoff](../../../../finstack-quant/models/src/monte_carlo/payoff/lookback.rs)
 has separate fixed/floating types with infinity sentinels for missing
@@ -220,7 +228,7 @@ the separate analytic and MC model owners.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
 | Observations `90,110`, `K=100`, unmonitored terminal `120` | Unit fixed call `10`, floating call `30` and floating put `0`. With terminal monitoring the fixed call becomes `20`. |
 | Certified history maximum `125`, no future observations, `K=100`, `Q=-2` | Fixed call settles `-50` without a terminal spot. A unit floating put with the same maximum and terminal fixing `105` settles `20`. |
@@ -235,8 +243,3 @@ named continuous grid/seed comparison. The examples check the
 proposed payoff and ideal bridge law. Runtime behavior and dated
 market and host qualification remain pending.
 [Accepted analytic benchmarks](../models-analytic/lookback-extrema.md#independent-bounded-reference-checks).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

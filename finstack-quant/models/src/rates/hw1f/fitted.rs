@@ -78,7 +78,31 @@ impl FittedHullWhite {
     ///
     /// * `grid` - Actual event and observation nodes in ACT/365F years since the valuation date.
     pub fn prepare_grid(&self, grid: &TimeGrid) -> Result<Vec<FittedHullWhiteStep>> {
-        if grid.get_num_steps() > MAX_WORKSPACE_BYTES / size_of::<FittedHullWhiteStep>() {
+        self.prepare_steps(grid, |transition, curve, end| {
+            let endpoint_shift = transition.shift(curve, end)?;
+            Ok(FittedHullWhiteStep {
+                transition,
+                endpoint_shift,
+            })
+        })
+    }
+
+    pub(super) fn model_curve(&self) -> Result<ModelDiscountCurve<'_>> {
+        ModelDiscountCurve::new(self.curve.as_ref(), self.as_of)
+    }
+
+    /// A conditional integral needs log discount ratios only. Defer the
+    /// instantaneous forward until a consumer asks for an endpoint rate.
+    pub(super) fn integrated_steps(&self, grid: &TimeGrid) -> Result<Vec<Transition>> {
+        self.prepare_steps(grid, |transition, _, _| Ok(transition))
+    }
+
+    fn prepare_steps<T>(
+        &self,
+        grid: &TimeGrid,
+        mut assemble: impl FnMut(Transition, &ModelDiscountCurve<'_>, f64) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        if grid.get_num_steps() > MAX_WORKSPACE_BYTES / size_of::<T>() {
             return Err(Error::Validation(format!(
                 "Hull-White step storage exceeds {MAX_WORKSPACE_BYTES} bytes"
             )));
@@ -87,7 +111,6 @@ impl FittedHullWhite {
         let kappa = self.params.kappa;
         let mut state_variance = 0.0;
         let mut state_integral_covariance = 0.0;
-        let mut log_df = 0.0;
         let mut steps = Vec::new();
         steps
             .try_reserve_exact(grid.get_num_steps())
@@ -95,12 +118,12 @@ impl FittedHullWhite {
         for pair in grid.get_times().windows(2) {
             let (start, end) = (pair[0], pair[1]);
             let decay = (-kappa * (end - start)).exp();
-            let b = hw_b(kappa, start, end);
+            let b = hw_b(kappa, start, end)?;
             let root = self.interval_root(start, end)?;
-            let next_log_df = curve.get_df(end)?.ln();
+            let discount_log = curve.log_ratio(start, end)?;
             // Half the increment in unconditional integrated-state variance,
             // including its covariance with the preceding integrated path.
-            let integral_shift = log_df - next_log_df
+            let integral_shift = discount_log
                 + b * state_integral_covariance
                 + 0.5
                     * (b * b * state_variance
@@ -109,28 +132,25 @@ impl FittedHullWhite {
             state_integral_covariance = decay * (state_integral_covariance + b * state_variance)
                 + root.state * root.integral_state;
             state_variance = decay.powi(2) * state_variance + root.state.powi(2);
-            let endpoint_shift = curve.instantaneous_forward(end)? + state_integral_covariance;
-            if ![
-                integral_shift,
-                state_integral_covariance,
-                state_variance,
-                endpoint_shift,
-            ]
-            .iter()
-            .all(|v| v.is_finite())
+            if ![integral_shift, state_integral_covariance, state_variance]
+                .iter()
+                .all(|v| v.is_finite())
             {
                 return Err(Error::Internal(format!(
                     "Hull–White coefficients out of range on [{start}, {end}]"
                 )));
             }
-            steps.push(FittedHullWhiteStep {
-                decay,
-                b,
-                root,
-                integral_shift,
-                endpoint_shift,
-            });
-            log_df = next_log_df;
+            steps.push(assemble(
+                Transition {
+                    decay,
+                    b,
+                    root,
+                    integral_shift,
+                    state_integral_covariance,
+                },
+                &curve,
+                end,
+            )?);
         }
         Ok(steps)
     }
@@ -146,13 +166,13 @@ impl FittedHullWhite {
             let sigma = self.params.get_values()[index];
             let kappa = self.params.kappa;
             let z = kappa * h;
-            let b = hw_b(kappa, left, right);
+            let b = hw_b(kappa, left, right)?;
             let variance_time = if z == 0.0 {
                 h
             } else {
                 -(-2.0 * z).exp_m1() * 0.5 / kappa
             };
-            let state = sigma * variance_time.sqrt();
+            let state = self.params.endpoint_loading(left, right)?;
             let integral_state = if sigma == 0.0 {
                 0.0
             } else {
@@ -207,13 +227,50 @@ struct JointRoot {
     integral_independent: f64,
 }
 
-/// Prepared Hull–White transition from the preceding to the receiving grid node.
 #[derive(Debug, Copy, Clone)]
-pub struct FittedHullWhiteStep {
+pub(super) struct Transition {
     decay: f64,
     b: f64,
     root: JointRoot,
     integral_shift: f64,
+    state_integral_covariance: f64,
+}
+
+impl Transition {
+    pub(super) fn shift(&self, curve: &ModelDiscountCurve<'_>, end: f64) -> Result<f64> {
+        let shift = curve.instantaneous_forward(end)? + self.state_integral_covariance;
+        if !shift.is_finite() {
+            return Err(Error::Internal(
+                "non-finite Hull-White endpoint shift".into(),
+            ));
+        }
+        Ok(shift)
+    }
+
+    pub(super) fn advance(
+        &self,
+        centered_state: f64,
+        z_state: f64,
+        z_bank: f64,
+    ) -> Result<(f64, f64)> {
+        let next = self.decay * centered_state + self.root.state * z_state;
+        let log_bank_increment = self.b * centered_state
+            + self.integral_shift
+            + self.root.integral_state * z_state
+            + self.root.integral_independent * z_bank;
+        if !next.is_finite() || !log_bank_increment.is_finite() {
+            return Err(Error::Internal(
+                "non-finite Hull–White path transition".into(),
+            ));
+        }
+        Ok((next, log_bank_increment))
+    }
+}
+
+/// Prepared Hull–White transition from the preceding to the receiving grid node.
+#[derive(Debug, Copy, Clone)]
+pub struct FittedHullWhiteStep {
+    transition: Transition,
     endpoint_shift: f64,
 }
 
@@ -226,17 +283,7 @@ impl FittedHullWhiteStep {
     /// * `z_state` - Standard normal innovation for the endpoint.
     /// * `z_bank` - Independent standard normal innovation for the conditional integral.
     pub fn advance(&self, centered_state: f64, z_state: f64, z_bank: f64) -> Result<(f64, f64)> {
-        let next = self.decay * centered_state + self.root.state * z_state;
-        let log_bank_increment = self.b * centered_state
-            + self.integral_shift
-            + self.root.integral_state * z_state
-            + self.root.integral_independent * z_bank;
-        if !next.is_finite() || !log_bank_increment.is_finite() {
-            return Err(Error::Internal(
-                "non-finite Hull–White path transition".into(),
-            ));
-        }
-        Ok((next, log_bank_increment))
+        self.transition.advance(centered_state, z_state, z_bank)
     }
 
     /// Recover the annual decimal short rate at the receiving endpoint.
@@ -285,10 +332,10 @@ mod tests {
         // Offline Cholesky of the endpoint and integral covariance,
         // integrating the Ho-Lee kernels over five years. Check the raw
         // loadings and log bank shift to binary64 precision.
-        assert!((step.root.state - 0.0447213595499958).abs() < 1e-14);
-        assert!((step.root.integral_state - 0.11180339887498945).abs() < 1e-14);
-        assert!((step.root.integral_independent - 0.0645497224367905).abs() < 1e-14);
-        assert!((step.integral_shift - 0.15833333333333333).abs() < 1e-14);
+        assert!((step.transition.root.state - 0.0447213595499958).abs() < 1e-14);
+        assert!((step.transition.root.integral_state - 0.11180339887498945).abs() < 1e-14);
+        assert!((step.transition.root.integral_independent - 0.0645497224367905).abs() < 1e-14);
+        assert!((step.transition.integral_shift - 0.15833333333333333).abs() < 1e-14);
         assert!((step.endpoint_shift - 0.035).abs() < 1e-14);
     }
 
@@ -364,7 +411,7 @@ mod tests {
             (split[1], 0.02401328185487679, 0.030063222219857987),
             (split[2], 0.006016540912847893, 0.03010158667616809),
         ] {
-            assert!((step.integral_shift - area).abs() < 1e-13);
+            assert!((step.transition.integral_shift - area).abs() < 1e-13);
             assert!((step.endpoint_shift - endpoint).abs() < 1e-13);
         }
     }

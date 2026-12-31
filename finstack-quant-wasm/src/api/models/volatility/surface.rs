@@ -67,6 +67,8 @@ pub fn calibrate_local_vol(
 /// @param surface - `core.VolSurface` handle of unshifted Black implied volatilities (decimals) on expiries in years and positive cash strikes, at least two expiries and three strikes.
 /// @param forwards - Forward price of the underlying for each surface expiry, in strike units and in the order of `surface.expiries`; finite and positive. For a flat carry, `F(T) = S * exp((r - q) * T)`.
 /// @param wingPolicy - Require observed matched strikes ("strict") or extend boundary implied volatility ("flat").
+/// @param region - Half-open source indices [first row, end row, first column, end column] or null for all nodes. Stencils use the full source.
+/// @param sigmaStrikes - Positive Gaussian smoothing bandwidth in cash strike units or null to preserve the original quotes.
 /// @returns The `LocalVolSurface` object: `expiries` in years, `strikes`, and `local_vols` as annualized decimals in row-major order (`local_vols[i * strikes.length + j]` for expiry `i`, strike `j`).
 ///
 /// @example
@@ -80,7 +82,7 @@ pub fn calibrate_local_vol(
 ///   [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
 ///   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" },
 /// );
-/// const local = models.volatility.localVolFromImpliedVol(implied, [100, 100], 'flat');
+/// const local = models.volatility.localVolFromImpliedVol(implied, [100, 100], 'flat', null, null);
 /// console.log(local.expiries, local.strikes); // [0.5, 1] [90, 100, 110]
 /// console.log(local.local_vols.every((v) => Math.abs(v - 0.2) < 1e-12)); // true
 /// ```
@@ -91,81 +93,49 @@ pub fn calibrate_local_vol(
 /// `validation` error if `surface` has fewer than two expiries or three
 /// strikes, is not an unshifted Black strike surface, `forwards` has
 /// the wrong length or a non-positive entry, the policy is unknown, strict
-/// remapping leaves observed support, or a node fails the Dupire checks.
+/// remapping leaves observed support, the region or bandwidth is invalid,
+/// or a node fails the Dupire checks.
 #[wasm_bindgen(js_name = localVolFromImpliedVol, unchecked_return_type = "generated.models.LocalVolSurface")]
 pub fn local_vol_from_implied_vol(
     surface: &JsVolSurface,
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] forwards: JsValue,
     #[wasm_bindgen(js_name = "wingPolicy", unchecked_param_type = "\"strict\" | \"flat\"")]
     wing_policy: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "[number, number, number, number] | null")]
+    region: JsValue,
+    #[wasm_bindgen(js_name = "sigmaStrikes",unchecked_param_type = "number | null")]
+    sigma_strikes:JsValue,
 ) -> Result<JsValue, JsValue> {
     let wing_policy = js_wire(&wing_policy, "wingPolicy")?;
     let forwards = js_f64_seq(&forwards, "forwards")?;
-    let local = LocalVolSurface::from_implied_vol(&surface.inner, &forwards, wing_policy)
-        .map_err(to_js_err)?;
-    to_js_value(&local)
-}
-
-/// Extract Dupire local volatility after Gaussian smoothing of the implied
-/// volatilities along the strike axis.
-///
-/// Twin of the Rust and Python `LocalVolSurface.from_implied_vol_smoothed`.
-/// Smoothing regularises the second strike derivative, the usual source of a
-/// non-positive Dupire density on market-calibrated grids.
-/// @param surface - `core.VolSurface` handle, as for `localVolFromImpliedVol`.
-/// @param forwards - One forward per surface expiry, as for `localVolFromImpliedVol`.
-/// @param sigmaStrikes - Standard deviation of the Gaussian kernel in strike (price) units, non-negative; zero disables smoothing.
-/// @param wingPolicy - Require observed matched strikes ("strict") or extend boundary implied volatility ("flat").
-/// @returns The `LocalVolSurface` object on the grid of `surface`.
-///
-/// @example
-/// ```typescript
-/// import init, { core, models } from "finstack-quant-wasm";
-/// await init();
-/// const implied = new core.VolSurface(
-///   "FLAT",
-///   [0.5, 1.0],
-///   [90, 100, 110],
-///   [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
-///   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" },
-/// );
-/// const local = models.volatility.localVolFromImpliedVolSmoothed(implied, [100, 100], 5.0, 'flat');
-/// console.log(local.local_vols.length); // 6
-/// ```
-///
-/// # Errors
-///
-/// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-/// `validation` error if `sigmaStrikes` is negative or non-finite, or for any
-/// error of `localVolFromImpliedVol` on the smoothed surface.
-#[wasm_bindgen(js_name = localVolFromImpliedVolSmoothed, unchecked_return_type = "generated.models.LocalVolSurface")]
-pub fn local_vol_from_implied_vol_smoothed(
-    surface: &JsVolSurface,
-    #[wasm_bindgen(unchecked_param_type = "NumericArray")] forwards: JsValue,
-    #[wasm_bindgen(js_name = "sigmaStrikes", unchecked_param_type = "number")]
-    sigma_strikes: JsValue,
-    #[wasm_bindgen(js_name = "wingPolicy", unchecked_param_type = "\"strict\" | \"flat\"")]
-    wing_policy: JsValue,
-) -> Result<JsValue, JsValue> {
-    let wing_policy = js_wire(&wing_policy, "wingPolicy")?;
-    let forwards = js_f64_seq(&forwards, "forwards")?;
-    let sigma_strikes = js_f64(&sigma_strikes, "sigmaStrikes")?;
-    let local = LocalVolSurface::from_implied_vol_smoothed(
+    let region = if region.is_null() {
+        None
+    } else {
+        Some(js_wire(&region, "region")?)
+    };
+    let sigma_strikes = if sigma_strikes.is_null() {
+        None
+    } else {
+        Some(js_f64(&sigma_strikes, "sigmaStrikes")?)
+    };
+    let local = LocalVolSurface::from_implied_vol(
         &surface.inner,
         &forwards,
-        sigma_strikes,
         wing_policy,
+        region,
+        sigma_strikes,
     )
     .map_err(to_js_err)?;
     to_js_value(&local)
 }
 
-/// Evaluate a local volatility surface using its time buckets or bilinear pointwise grid and flat strike extrapolation.
+/// Evaluate a local volatility surface using its time buckets or bilinear pointwise grid and the selected boundary.
 ///
 /// Twin of the Rust and Python `LocalVolSurface.value`.
 /// @param localVol - `LocalVolSurface` object or JSON (`kind`, `expiries`, `strikes`, `local_vols`), validated on decode.
 /// @param expiry - Time in years from the valuation date.
 /// @param strike - Level of the underlying in price units.
+/// @param boundary - "strict" rejects unsupported coordinates and "flat" holds the nearest boundary. Calibrated time buckets start at zero.
 /// @returns The local volatility as an annualized decimal.
 ///
 /// @example
@@ -173,8 +143,8 @@ pub fn local_vol_from_implied_vol_smoothed(
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const local = { kind: "explicit" as const, expiries: [1, 2], strikes: [100, 200], local_vols: [0.1, 0.2, 0.3, 0.4] };
-/// console.log(models.volatility.localVolValue(local, 1.5, 150)); // 0.25
-/// console.log(models.volatility.localVolValue(local, 9, 50)); // 0.3
+/// console.log(models.volatility.localVolValue(local, 1.5, 150, "flat")); // 0.25
+/// console.log(models.volatility.localVolValue(local, 9, 50, "flat")); // 0.3
 /// ```
 ///
 /// # Errors
@@ -182,7 +152,7 @@ pub fn local_vol_from_implied_vol_smoothed(
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
 /// `validation` error if `localVol` is malformed: an empty or unsorted axis,
 /// a non-positive strike, a negative volatility or a value count that does
-/// not match the grid.
+/// not match the grid. Invalid coordinates and strict extrapolation also fail.
 #[wasm_bindgen(js_name = localVolValue)]
 pub fn local_vol_value(
     #[wasm_bindgen(
@@ -192,9 +162,17 @@ pub fn local_vol_value(
     local_vol: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "\"strict\" | \"flat\"")] boundary: JsValue,
 ) -> Result<f64, JsValue> {
+    let boundary = js_wire(&boundary, "boundary")?;
     let local_vol: LocalVolSurface = from_js_json(&local_vol, "localVol")?;
-    Ok(local_vol.value(js_f64(&expiry, "expiry")?, js_f64(&strike, "strike")?))
+    local_vol
+        .value(
+            js_f64(&expiry, "expiry")?,
+            js_f64(&strike, "strike")?,
+            boundary,
+        )
+        .map_err(to_js_err)
 }
 
 /// Report the requested arbitrage and volatility-bound checks on a volatility surface.
@@ -204,6 +182,7 @@ pub fn local_vol_value(
 /// price_abs_tol for call bounds, vertical spreads and convexity in unit premium.
 /// Spreads include the zero-strike call at the forward. Set check_butterfly or check_local_vol_density
 /// for density or Dupire signs. Supply one positive forward_prices entry per expiry for these checks.
+/// Optionally restrict the Dupire check with dupire_region, half-open indices [first row, end row, first column, end column]. Otherwise check the full grid.
 /// A positive max_volatility cap in native annual quote units works without forwards.
 /// @returns The `ArbitrageReport` object (`vol_surface_id`, `violations` in evaluation order, `status`, `coverage`, `calendar_coverage_gaps`, `counts_by_type`).
 ///
@@ -277,26 +256,33 @@ pub fn get_surface_vol_clamped(
 /// @param cube - `core.VolCube` handle.
 /// @param tenor - Underlying tenor in years, within the cube grid.
 /// @param strikes - Strictly increasing strikes of the output surface.
-/// @param convention - `"lognormal"` for Black volatilities or `"normal"` for
-/// absolute Bachelier volatilities; shifted-lognormal is rejected.
+/// @param convention - Annual absolute rate volatility with `"normal"`, relative Black
+/// volatility with `"black_lognormal"` for unshifted rows or `"shifted_black_lognormal"`
+/// for displaced rows. Total variance requires a common quote displacement.
 /// @param interpolationMode - Output expiry interpolation on the sampled sigma grid.
+/// @param outputId - Nonblank identifier for the sampled grid, distinct in purpose from the original source identifier.
 /// @returns The expiry by strike `core.VolSurface` handle in `convention`.
 ///
 /// # Errors
 ///
 /// Throws a `validation` error if the tenor is outside the cube, the strikes
-/// are invalid, a SABR evaluation fails, or `convention` is shifted-lognormal.
+/// are invalid or the output family disagrees with the stored shifts. Throws a
+/// `computation` error if the SABR expansion cannot resolve a positive finite volatility.
 #[wasm_bindgen(js_name = materializeCubeTenorSlice)]
 pub fn materialize_cube_tenor_slice(
     cube: &JsVolCube,
     #[wasm_bindgen(unchecked_param_type = "number")] tenor: JsValue,
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "VolatilityConvention")] convention: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "'normal' | 'black_lognormal' | 'shifted_black_lognormal'"
+    )]
+    convention: JsValue,
     #[wasm_bindgen(
         js_name = "interpolationMode",
         unchecked_param_type = "\"vol\" | \"total_variance\""
     )]
     interpolation_mode: JsValue,
+    #[wasm_bindgen(js_name = "outputId", unchecked_param_type = "string")] output_id: JsValue,
 ) -> Result<JsVolSurface, JsValue> {
     let surface = vol::materialize_cube_tenor_slice(
         &cube.inner,
@@ -304,6 +290,7 @@ pub fn materialize_cube_tenor_slice(
         &js_f64_seq(&strikes, "strikes")?,
         js_wire(&convention, "convention")?,
         js_wire(&interpolation_mode, "interpolationMode")?,
+        &crate::utils::input::js_string(&output_id, "outputId")?,
     )
     .map_err(to_js_err)?;
     Ok(JsVolSurface::from_inner(Arc::new(surface)))
@@ -313,26 +300,41 @@ pub fn materialize_cube_tenor_slice(
 /// @param cube - `core.VolCube` handle.
 /// @param expiry - Option expiry in years, within the cube grid.
 /// @param strikes - Strictly increasing strikes of the output surface.
-/// @param convention - `"lognormal"` for Black volatilities or `"normal"` for
-/// absolute Bachelier volatilities; shifted-lognormal is rejected.
+/// @param convention - Annual absolute rate volatility with `"normal"`, relative Black
+/// volatility with `"black_lognormal"` for unshifted rows or `"shifted_black_lognormal"`
+/// for displaced rows. Total variance requires a common quote displacement.
+/// @param interpolationMode - Interpolate the sampled grid in annual sigma or total variance at fixed expiry.
+/// @param outputId - Nonblank identifier for the sampled grid, distinct in purpose from the original source identifier.
 /// @returns The tenor by strike `core.VolCubeExpirySlice` handle in `convention`.
 ///
 /// # Errors
 ///
 /// Throws a `validation` error if the expiry is outside the cube, the strikes
-/// are invalid, a SABR evaluation fails, or `convention` is shifted-lognormal.
+/// are invalid or the output family disagrees with the stored shifts. Throws a
+/// `computation` error if the SABR expansion cannot resolve a positive finite volatility.
 #[wasm_bindgen(js_name = materializeCubeExpirySlice)]
 pub fn materialize_cube_expiry_slice(
     cube: &JsVolCube,
     #[wasm_bindgen(unchecked_param_type = "number")] expiry: JsValue,
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] strikes: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "VolatilityConvention")] convention: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "'normal' | 'black_lognormal' | 'shifted_black_lognormal'"
+    )]
+    convention: JsValue,
+    #[wasm_bindgen(
+        js_name = "interpolationMode",
+        unchecked_param_type = "'vol' | 'total_variance'"
+    )]
+    interpolation_mode: JsValue,
+    #[wasm_bindgen(js_name = "outputId", unchecked_param_type = "string")] output_id: JsValue,
 ) -> Result<JsVolCubeExpirySlice, JsValue> {
     let surface = vol::materialize_cube_expiry_slice(
         &cube.inner,
         js_f64(&expiry, "expiry")?,
         &js_f64_seq(&strikes, "strikes")?,
         js_wire(&convention, "convention")?,
+        js_wire(&interpolation_mode, "interpolationMode")?,
+        &crate::utils::input::js_string(&output_id, "outputId")?,
     )
     .map_err(to_js_err)?;
     Ok(JsVolCubeExpirySlice {
@@ -394,6 +396,8 @@ pub fn get_cube_expiry_slice_vol_clamped(
 /// @param surface - `core.FxDeltaVolSurface` handle.
 /// @param deliveryForwards - Outright FX delivery forwards (quote per unit of base), one positive value per expiry.
 /// @param interpolationMode - Output grid interpolation in implied volatility ("vol") or total variance ("total_variance").
+/// @param outputId - Nonblank identifier for the sampled grid, distinct in purpose from the original source identifier.
+/// @param deltaRelTol - Positive finite relative tolerance when replaying each represented forward delta.
 /// @returns The strike-space `core.VolSurface` handle.
 /// @throws Error - Throws `invalid_type` for mistyped arguments or `validation` when forwards mismatch length, are non-positive, wing conversion fails, or the interpolation mode is invalid.
 #[wasm_bindgen(js_name = materializeFxDeltaSurface)]
@@ -406,14 +410,23 @@ pub fn materialize_fx_delta_surface(
         unchecked_param_type = "'vol' | 'total_variance'"
     )]
     interpolation_mode: JsValue,
+    #[wasm_bindgen(js_name = "outputId", unchecked_param_type = "string")] output_id: JsValue,
+    #[wasm_bindgen(js_name = "deltaRelTol", unchecked_param_type = "number")]
+    delta_rel_tol: JsValue,
 ) -> Result<JsVolSurface, JsValue> {
     let delivery_forwards = js_f64_seq(&delivery_forwards, "deliveryForwards")?;
     let mode = crate::utils::wire::parse_label(&crate::utils::input::js_string(
         &interpolation_mode,
         "interpolationMode",
     )?)?;
-    let materialized = vol::materialize_fx_delta_surface(&surface.inner, &delivery_forwards, mode)
-        .map_err(to_js_err)?;
+    let materialized = vol::materialize_fx_delta_surface(
+        &surface.inner,
+        &delivery_forwards,
+        mode,
+        &crate::utils::input::js_string(&output_id, "outputId")?,
+        js_f64(&delta_rel_tol, "deltaRelTol")?,
+    )
+    .map_err(to_js_err)?;
     Ok(JsVolSurface::from_inner(Arc::new(materialized)))
 }
 

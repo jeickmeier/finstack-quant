@@ -1,5 +1,58 @@
 {
   "$defs": {
+    "AtHitPayment": {
+      "description": "Evidence for the cash earned at an observed qualifying barrier hit.\nOnly complete payment and a fully outstanding amount are represented.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The entire contractual amount remains due.",
+          "properties": {
+            "due_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Confirmed cash date, including any separately established lag."
+            },
+            "hit_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Eligible first hit, on the contract calendar."
+            },
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "hit_date",
+            "due_date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Payment or another complete discharge is confirmed.",
+          "properties": {
+            "discharge_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective settlement or discharge date."
+            },
+            "hit_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Eligible first hit, on the contract calendar."
+            },
+            "status": {
+              "const": "discharged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "hit_date",
+            "discharge_date"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Attributes": {
       "additionalProperties": false,
       "description": "User-defined tags and key-value metadata for instrument classification.\n\nTags are a sorted set of labels. Metadata is a sorted string-to-string map.\nBoth fields are public so callers can insert, remove, and iterate entries\ndirectly. [`Attributes::add_tag`] and [`Attributes::set_meta`] are the\nin-place writers; [`Attributes::with_tag`] and [`Attributes::with_meta`]\nreturn the bag for construction chains.\n\n[`Attributes::matches_selector`] accepts three forms:\n\n- `\"*\"` matches every attribute set\n- `\"tag:<name>\"` matches when that tag is present\n- `\"meta:<key>=<value>\"` matches an exact metadata entry\n\nAny other selector text returns `false`.\n\n# Examples\n\n```\nuse finstack_quant_core::types::Attributes;\n\nlet attrs = Attributes::new()\n    .with_tag(\"energy\")\n    .with_meta(\"region\", \"NA\");\nassert!(attrs.has_tag(\"energy\"));\nassert_eq!(attrs.get_meta(\"region\"), Some(\"NA\"));\nassert!(attrs.matches_selector(\"meta:region=NA\"));\nassert!(!attrs.matches_selector(\"sector:energy\"));\n```",
@@ -26,6 +79,17 @@
       "additionalProperties": false,
       "description": "Barrier option with a total trade rebate and explicit contractual monitoring.\nContinuous monitoring uses closed-form pricing by default. Discrete monitoring\nobserves only the supplied dates and uses Monte Carlo by default.",
       "properties": {
+        "at_hit_payment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AtHitPayment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dated evidence for nonzero at-hit cash earned by an observed hit."
+        },
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and grouping"
@@ -93,8 +157,19 @@
           },
           "description": "Contractual monitoring: continuous or an explicit, strictly increasing\nset of observation dates no later than expiry. Discrete pricing does not\ninterpolate hits between those dates."
         },
+        "monitoring_start_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First eligible continuous observation date. An absent date requires\nprior state evidence. Discrete eligibility follows the schedule."
+        },
         "observed_barrier_breached": {
-          "description": "Processed monitoring history before the current spot observation.\n\nA recorded hit activates a knock-in or ends a knock-out. The latter\nassumes any at-hit rebate has settled. An unpaid at-hit receivable\nmust be tracked separately. An at-expiry rebate remains due.\nSupply history after a past discrete observation and at expiry.\nContinuous monitoring has no start date on this contract. Supply\nknown history explicitly for a seasoned continuous position.",
+          "description": "Processed breach history. A prior hit does not establish payment.",
           "type": [
             "boolean",
             "null"
@@ -129,7 +204,7 @@
               "type": "null"
             }
           ],
-          "description": "Payment timing of the rebate. Required exactly when `rebate` is set.\n\nFor a knock-out, `at_hit` pays the rebate at the first qualifying hit\nand `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is\nonly determined at expiry, so it must be `at_expiry`; `at_hit` is\nrejected. The analytical pricer values at-hit knock-out rebates via\nthe discounted first-passage closed form; Monte Carlo applies at-hit\ntiming via `with_rebate_at_hit`."
+          "description": "Payment timing of the rebate. Required exactly when `rebate` is set.\n\nFor a knock-out, `at_hit` pays the rebate at the first qualifying hit\nand `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is\nonly determined at expiry and must use `at_expiry`. The analytical\npricer discounts first-passage cash. Monte Carlo samples the payment\ncurve at simulation knots for the hit-time discount."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -1530,6 +1605,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -1607,7 +1692,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -1631,7 +1716,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -1709,7 +1794,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -1726,6 +1811,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -2045,7 +2155,7 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {
@@ -2156,6 +2266,7 @@
           "monitoring": {
             "type": "continuous"
           },
+          "monitoring_start_date": "2023-12-28",
           "option_type": "call",
           "quantity": 100000.0,
           "rebate": {

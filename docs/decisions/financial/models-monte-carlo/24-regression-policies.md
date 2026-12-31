@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-24: LSMC bases, SVD cutoff and standardized polynomial reduction
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing basis families, SVD and standardized policies observed. Checked fitting, replay and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent scaling, rank and polynomial examples reviewed. Runtime, host and financial qualification are pending.
+- Implementation status: The standardized continuation policy requires a declared schema, fixed degree and bounded full-rank solve. Bond and swaption owners select live features.
+- Validation status: Five Rust standardized-policy tests passed, including the shifted linear design and singular-ratio test. Product benchmark and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -148,7 +148,9 @@
 
 ## Observed behavior and limitations
 
-The [basis code](../../../../finstack-quant/models/src/monte_carlo/pricer/basis.rs)
+These observations describe earlier implementations. See [the reconciliation](#implementation-reconciliation) for current behavior.
+
+The former `pricer/basis.rs` module
 exposes raw powers, strike-centered powers and unweighted Laguerre
 in `S/K`. Laguerre admits degrees 1–4 and requires positive
 strike. Raw and normalized powers require positive degree
@@ -188,10 +190,58 @@ standalone routes accept the current basis selector.
 
 Selected source tests cover manufactured polynomial recovery,
 singular designs and automatic reduction. The examples above
-check the proposed numerical contract. Runtime, host and
-financial qualification remain pending.
+check the proposed numerical contract.
 
-## Follow-up tracking
+## Implementation reconciliation
 
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+The [standardized predictor](../../../../finstack-quant/models/src/monte_carlo/pricer/polynomial.rs)
+freezes sample transforms, all total-degree terms, column scales, response
+scale and coefficients. Its tests distinguish a declared intercept from
+constant, sparse and rank-deficient active designs and check held-out
+quadratic and cubic responses. The standalone holder keeps strike-centered
+powers. Both use the strict solver in
+[lsq.rs](../../../../finstack-quant/models/src/monte_carlo/pricer/lsq.rs).
+The separate general minimum-norm solver does not fit these policies.
+
+The [bond policy](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/policy.rs)
+selects stochastic factors and excludes hazard from rate-only make-whole.
+The [swaption fits](../../../../finstack-quant/valuations/rates/src/swaption/pricing/monte_carlo_lsmc.rs)
+use the Hull–White state or LMM swap rate and annuity. Product owners retain
+exercise eligibility, settlement, calibration and pricing-stage conventions.
+A successful solve alone cannot establish the value of those exercise rights.
+
+### Swaption policy references
+
+An offline NumPy worksheet used integer Philox4×32-10 streams addressed
+by base group and draw pair, open-interval midpoints and reflected
+Box–Muller. Least-squares SVD and independent QR projection selected
+the same exercise decisions on these panels. All amounts are USD.
+These are in-sample policy checks. They do not measure out-of-sample
+exercise error.
+
+The [LMM exercise panel](../../../../finstack-quant/valuations/rates/src/swaption/pricing/tests/lmm_bermudan.rs)
+uses twelve steps per year, triangular covariance contraction on
+the live rates, displaced predictor-corrector evolution and terminal
+bond units. With 25,000 seed-42 antithetic pairs the former incomplete
+six-term cubic gives 13,094.093557288315. The ten-column total-degree
+cubic on standardized swap rate and annuity gives 13,093.003556710286
+with pair-mean standard error 25.745101068080785. The year-two and
+year-one fits use 38,327 and 40,125 eligible legs respectively.
+
+For the 2.5% strike and seed 99, the six-column quadratic requires six
+eligible groups. The former extra ten-row minimum suppressed valid fits.
+
+| Independent unpaired paths | Year-three European | Three-date policy |
+| ---: | ---: | ---: |
+| 5 | 11,140.267546988198 | 11,140.267546988198 |
+| 6 | 10,811.702010224823 | 26,318.288733329173 |
+| 12 | 9,024.716397319055 | 22,580.848627842108 |
+
+The [Hull–White panel](../../../../finstack-quant/valuations/rates/src/swaption/pricing/tests/numeraire.rs)
+uses 60,000 unpaired seed-7 paths. The worksheet takes a Cholesky
+factor of the joint Gaussian covariance of the OU endpoint and
+integral, fits the initial 4% continuous curve and discounts each
+training response by the realized bank-account ratio. The former
+swap-rate cubic gives 68,004.35046187365. The standardized centered
+factor cubic gives 68,003.63566304879, as specified by
+[rates record 08](../valuations-rates/08-hull-white-swaptions.md).

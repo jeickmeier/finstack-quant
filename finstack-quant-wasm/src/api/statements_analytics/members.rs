@@ -780,7 +780,8 @@ pub fn evaluate_credit_context(
 /// Calculate the elected credit score from admitted annual monetary statement observations.
 ///
 /// The inputs are standard taxonomy items read from the results by id. Every
-/// model reads `total_assets` and `total_liabilities`. The Altman models add
+/// model reads `total_assets`. Zmijewski uses `total_debt` while the other
+/// models use `total_liabilities`. The Altman models add
 /// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
 /// and Z-prime add `revenue`; every Altman model but the original Z-score
 /// adds `total_equity` as book equity. Zmijewski adds `net_income`,
@@ -792,7 +793,7 @@ pub fn evaluate_credit_context(
 /// @param results - Evaluated statements and reporting periods.
 /// @param period - Exact full-year period label with matched stocks and flows.
 /// @param model - Scoring model, including dated market equity where required.
-/// @returns Canonical score, classification zone and model-implied PD when present.
+/// @returns Canonical score, classification zone and model probability when present.
 /// @throws If observations, units, dates, model inputs or resulting ratios are inadmissible.
 #[wasm_bindgen(js_name = scoreStatement, unchecked_return_type = "generated.models.ScoringResult")]
 pub fn score_statement(
@@ -850,7 +851,7 @@ pub fn score_series(
 
 /// Export a credit score series in request order.
 /// @param series - Fiscal periods and their native scores from scoreStatementSeries or scoreSeries.
-/// @returns One row per period with model, raw score, risk zone and decimal implied PD (null if unavailable).
+/// @returns One row per period with model, raw score, risk zone and decimal model probability (null if unavailable).
 /// @throws If the series is malformed, periods repeat or the counts differ.
 #[wasm_bindgen(js_name = scoreSeriesTable, unchecked_return_type = "TableEnvelope")]
 pub fn score_series_table(

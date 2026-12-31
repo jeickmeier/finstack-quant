@@ -41,6 +41,13 @@ leaf `mod.rs` rustdoc.
 the `"fx"` JSON category, but its metrics and pricer register with the exotics
 shards. See Registration below.
 
+A historical barrier or touch event earning immediate nonzero quote cash
+requires `at_hit_payment` with its qualifying hit date. An unpaid claim
+specifies its due date and retains the full quote amount in the settlement
+schedule. A discharged claim supplies its discharge date. An overdue claim
+with unresolved settlement raises an error. The base notional scales only
+the option premium. Rebates and touch payouts are quote-currency totals.
+
 ## Public surface
 
 Import path: `finstack_quant_valuations_fx::<leaf>::<Type>` (or

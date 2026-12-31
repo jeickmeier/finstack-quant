@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package, 2026-11-11).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Updated on 2026-12-30 in the production paths identified below.
 
-**Validation status:** Source and host paths inspected. Independent date, exact-rational and high-precision scalar checks were executed for the accepted distinctions. Production fit, restore and scenario qualification remain pending.
+**Validation status:** Eleven Rust PCA tests and eighteen shared state tests passed, including the two-row threshold case after separation of the structural mean direction. Python and WASM passed the shared PCA fixture, small score and restoration checks. WASM passed the PCA golden. Empirical direction stability remains unqualified.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -282,7 +282,46 @@ The fixtures verify exact sample arithmetic, range distinctions and
 subspace behavior. They leave production solver, state and empirical
 qualification open.
 
+## Implementation evidence (2026-12-30)
+
+[Yield PCA](../../../../finstack-quant/models/src/rates/dtsm/pca.rs)
+requires real tenors and a cadence. A dated change panel carries the full
+sequence of interval endpoints through fits, prefix views and restoration.
+The score table uses each interval's ending date. Undated indexed sampling
+requires explicit selection. The shared panel rejects nonfinite changes.
+Python and WASM use the same checked Rust entry points. Applying a scenario
+requires exact base maturity equality, even for zero shocks. A zero prefix
+preserves the rows and tenor means with no retained score columns.
+
+The bounded thin SVD uses one binary scale for the centered panel. When
+there are no more changes than tenors, orthogonal contrasts separate the
+structurally zero mean direction before decomposition. This keeps the
+finite-precision solver from assigning positive mass to that direction
+while preserving every singular value returned on the contrast space. The fit
+stores the exponent, full represented singular spectrum and retained left
+and loading directions. Every restored state checks the same dimensions,
+rank, orientation and Gram constraints. An exact dyadic squared-mass test
+counts discarded positive variance at the threshold. A view checks all
+displayed diagnostics against the same spectrum. Absolute variance and
+score access can fail independently of scenario application. Record 28's
+paired changes at 1e-200 have explicit Rust, Python and WASM tests for
+usable volatility and unrepresentable variance.
+
+A separate NumPy SVD of the centered changes from the unchanged benchmark
+panel gave fifth and sixth singular values 0.00349424 and 1.01021e-16.
+Five axes clear the 249-row resolution cutoff. The three-factor fixture
+has three resolved axes by the same independent check. The retained
+dimensions replace the full null-space output. Both comparisons retain
+the original variance controls and tolerances for all resolved columns.
+
+[State checks](../../../../finstack-quant/models/tests/models/dtsm_serde.rs)
+cover business-day continuity across a weekend, tampered cadence, retained
+dates and an independent fixed covariance-eigenpair scenario. This evidence
+does not establish empirical stability of individual principal directions.
+
 ## Observed implementation and evidence
+
+The following observations describe the original audit revision.
 
 ### Scope and input domain
 
@@ -326,8 +365,3 @@ returns the view through its generated object surface. The
 [WASM parity fixtures](../../../../finstack-quant-wasm/tests/facade/models_parity.test.mjs)
 and [dynamic term-structure notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb)
 carry the observed API and result conventions.
-
-## Follow-up tracking
-
-Implementation and validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).

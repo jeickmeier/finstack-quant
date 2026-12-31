@@ -1,5 +1,6 @@
 //! Contractual pool history and dependence model for an index tranche.
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_cashflows::builder::{SchedulePeriod, period_accrual};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::{TrancheInterval, TrancheStrike};
 use finstack_quant_core::{Error, Result};
@@ -139,6 +140,16 @@ pub(super) struct Erosion {
 
 impl Erosion {
     pub(super) fn new(interval: TrancheInterval, loss: f64, recovered: f64) -> Result<Self> {
+        let live = (1.0 - loss.max(recovered)) - loss.min(recovered);
+        Self::from_pool(interval, loss, recovered, live)
+    }
+
+    pub(super) fn from_pool(
+        interval: TrancheInterval,
+        loss: f64,
+        recovered: f64,
+        pool_factor: f64,
+    ) -> Result<Self> {
         // Work in the quoted coordinates until after netting. Rounding
         // two fractional strikes first can change the payoff by an entire
         // default state on a band a few floating-point steps wide.
@@ -147,7 +158,6 @@ impl Erosion {
         let width = d - a;
         let loss_hit = loss.mul_add(100.0, -a);
         let recovery_hit = recovery_hit_pct(recovered, d);
-        let pool_factor = (1.0 - loss.max(recovered)) - loss.min(recovered);
         let prior_loss = (loss_hit / width).clamp(0.0, 1.0);
         let exhausted = loss_hit >= width || recovery_hit >= width || pool_factor == 0.0;
         let prior_wd = if exhausted {
@@ -191,11 +201,10 @@ impl Erosion {
 pub(super) fn accrued_outstanding(
     events: &[TrancheCreditEvent],
     interval: TrancheInterval,
-    day_count: DayCount,
-    start: Date,
+    period: &SchedulePeriod,
     end: Date,
 ) -> Result<f64> {
-    let mut anchor = start;
+    let mut anchor = period.get_accrual_start();
     let mut loss: f64 = 0.0;
     let mut recovery: f64 = 0.0;
     let mut accrued = 0.0;
@@ -206,7 +215,7 @@ pub(super) fn accrued_outstanding(
             .ok_or_else(|| Error::Validation("tranche event date out of range".into()))?;
         if effective > anchor {
             accrued += Erosion::new(interval, loss, recovery)?.outstanding
-                * day_count.year_fraction(anchor, effective, DayCountContext::default())?;
+                * period_accrual(period, anchor, effective)?;
             anchor = effective;
         }
         loss += event.loss;
@@ -214,7 +223,7 @@ pub(super) fn accrued_outstanding(
     }
     Ok(accrued
         + Erosion::new(interval, loss, recovery)?.outstanding
-            * day_count.year_fraction(anchor, end, DayCountContext::default())?)
+            * period_accrual(period, anchor, end)?)
 }
 
 #[cfg(test)]
@@ -233,8 +242,14 @@ mod tests {
         let accrual = accrued_outstanding(
             &events,
             TrancheInterval::from_percent(3.0, 7.0).expect("valid strikes"),
-            DayCount::Act360,
-            date!(2025 - 01 - 01),
+            &SchedulePeriod::from_authored(
+                date!(2025 - 01 - 01),
+                date!(2025 - 01 - 31),
+                date!(2025 - 01 - 31),
+                finstack_quant_core::dates::DayCount::Act360,
+                &Default::default(),
+            )
+            .expect("authored period"),
             date!(2025 - 01 - 31),
         )
         .expect("earned coupon");

@@ -108,6 +108,8 @@ pub(super) type PrefixCheckpoints = Arc<Vec<CachedPrefixEval>>;
 
 struct CachedTopology {
     base_date: Date,
+    source_base_date: Date,
+    calendar_id: Option<String>,
     day_count: DayCount,
     knot_times: SmallU64List,
     grids: FxHashMap<(u64, u64), Arc<PreparedIsdaGrid>>,
@@ -117,7 +119,7 @@ struct CachedTopology {
 
 pub(super) struct CachedPrefixEval {
     pub(super) prefix_rates: SmallU64List,
-    pub(super) sp_asof_bits: u64,
+    pub(super) t_asof_bits: u64,
     pub(super) prot_window_start: usize,
     pub(super) prot_integral: NeumaierAccumulator,
     pub(super) prot_sp_start: f64,
@@ -128,6 +130,8 @@ pub(super) struct CachedPrefixEval {
 impl CachedTopology {
     fn matches(&self, curve: &HazardCurve) -> bool {
         self.base_date == curve.base_date()
+            && self.source_base_date == curve.source_base_date()
+            && self.calendar_id.as_deref() == curve.calendar_id()
             && self.day_count == curve.day_count()
             && self.knot_times.as_slice().len() == curve.len()
             && self
@@ -377,6 +381,8 @@ impl IsdaWindowCache {
         }
         let last = cached.get_or_insert_with(|| CachedTopology {
             base_date: grid.surv.base_date(),
+            source_base_date: grid.surv.source_base_date(),
+            calendar_id: grid.surv.calendar_id().map(str::to_owned),
             day_count: grid.surv.day_count(),
             knot_times: SmallU64List::from_iter(grid.surv.knots().iter().map(|t| t.to_bits())),
             grids: FxHashMap::default(),
@@ -793,6 +799,8 @@ impl IsdaWindowCache {
         }
         *cached = Some(CachedTopology {
             base_date: surv_base,
+            source_base_date: surv.source_base_date(),
+            calendar_id: surv.calendar_id().map(str::to_owned),
             day_count: surv_dc,
             knot_times: SmallU64List::from_iter(surv.knots().iter().map(|t| t.to_bits())),
             grids: FxHashMap::default(),

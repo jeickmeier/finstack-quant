@@ -96,7 +96,9 @@ def test_empty_market_identifies_the_missing_input(name: str, factory: Callable[
         "FxForward": (KeyError, "USD-OIS"),
         "FxOption": (KeyError, "fx_matrix"),
         "EquityOption": (RuntimeError, "Curve not found: USD-OIS"),
-        "CdsTranche": (KeyError, "USD-OIS"),
+        # Live tranche pricing resolves the exact pool and law before
+        # looking up discount factors for the resulting cash rows.
+        "CdsTranche": (KeyError, "Credit index 'CDX-IG-42-CURVE' required for tranche 'CDX-IG-42-3-7'"),
         "ConvertibleBond": (RuntimeError, "Requested item not found: ACME"),
         "StructuredCredit": (KeyError, "USD-SOFR-DISC"),
     }

@@ -108,11 +108,11 @@ def builder(draw_repay_spec: dict[str, object] | None = None, *, credit: bool = 
     return b
 
 
-def with_sampling(facility: RevolvingCredit, *, mc_paths: int = 8) -> RevolvingCredit:
-    """Price with ``mc_paths`` antithetic estimators (``2 * mc_paths`` simulated paths)."""
+def with_sampling(facility: RevolvingCredit, *, mc_paths: int = 8, antithetic: bool = True) -> RevolvingCredit:
+    """Request independent estimator groups with paired legs by default."""
     envelope = json.loads(facility.to_json())
     envelope["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"mc_paths": mc_paths, "mc_antithetic": True}
+        "model_config": {"mc_paths": mc_paths, "mc_antithetic": antithetic}
     }
     return RevolvingCredit.from_json(json.dumps(envelope))
 
@@ -254,7 +254,8 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert paths is not None
     assert paths.is_complete()
     assert paths.num_paths_total == 16
-    assert [factor["name"] for factor in paths.factors] == ["utilization", "short_rate", "credit_spread"]
+    # This floating facility projects the index from its market forward curve.
+    assert [factor["name"] for factor in paths.factors] == ["utilization", "forward_rate", "credit_spread"]
     states = paths.to_numpy()
     assert states.shape[0] == 16
     assert states.shape[2] == 3
@@ -335,11 +336,27 @@ def test_composite_capture_identifies_one_leg_and_closes_failed_delivery() -> No
     assert result.capture.paths is None
 
 
-def test_constant_spread_at_the_margin_has_zero_option_cost() -> None:
+def test_constant_spread_rejects_unresolved_antithetic_pv_interval() -> None:
+    # With a literal constant spread, these eight seeded pair midpoints
+    # have positive PV dispersion but lose a 95% endpoint to rounding.
+    # MC 01 section 7 requires failure of the whole estimate in this case.
     facility = with_sampling(builder(stochastic_spec(0.25, {"constant": 0.025}, credit=False)).build())
+    with pytest.raises(ValueError, match="Monte Carlo 95% interval must strictly bracket the mean"):
+        price_instrument(
+            facility, market(), AS_OF, metrics=["draw_option_cost"], extras={"capture": {"paths": {"mode": "all"}}}
+        )
+
+
+def test_constant_spread_at_the_margin_has_zero_option_cost() -> None:
+    # Independent legs resolve the PV interval. Constant spread at the
+    # contractual margin has exactly zero draw cost on every realized path.
+    facility = with_sampling(
+        builder(stochastic_spec(0.25, {"constant": 0.025}, credit=False)).build(), antithetic=False
+    )
     result = price_instrument(
         facility, market(), AS_OF, metrics=["draw_option_cost"], extras={"capture": {"paths": {"mode": "all"}}}
     )
+    assert result.capture.paths.num_paths_total == 8
     assert (result.capture.paths.outcomes_table().to_pandas()["draw_option_cost"] == 0.0).all()
     assert result["draw_option_cost"] == 0.0
 

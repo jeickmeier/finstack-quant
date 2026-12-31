@@ -1,5 +1,44 @@
 {
   "$defs": {
+    "CalibrationSnapshot": {
+      "additionalProperties": false,
+      "description": "Caller-selected immutable calibration identity and intended use.",
+      "properties": {
+        "applicability": {
+          "description": "Population, purpose and restrictions on use.",
+          "type": "string"
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective date of this version."
+        },
+        "id": {
+          "description": "Scale or table identifier, trimmed and normalized to ASCII lowercase on admission.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Citation or provenance of the supplied data.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Explicit source revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "source",
+        "effective_date",
+        "applicability"
+      ],
+      "type": "object"
+    },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
     "MasterScaleGrade": {
       "additionalProperties": false,
       "description": "A single grade in a master scale.",
@@ -35,46 +74,24 @@
     {
       "grades": [
         {
-          "central_pd": 0.00004,
-          "label": "AAA",
-          "upper_pd": 0.0001
-        },
-        {
-          "central_pd": 0.0002,
-          "label": "AA",
-          "upper_pd": 0.0005
-        },
-        {
-          "central_pd": 0.0007,
+          "central_pd": 0.005,
           "label": "A",
-          "upper_pd": 0.001
+          "upper_pd": 0.01
         },
         {
-          "central_pd": 0.002,
-          "label": "BBB",
-          "upper_pd": 0.005
-        },
-        {
-          "central_pd": 0.01,
-          "label": "BB",
-          "upper_pd": 0.02
-        },
-        {
-          "central_pd": 0.04,
+          "central_pd": 0.05,
           "label": "B",
-          "upper_pd": 0.07
-        },
-        {
-          "central_pd": 0.12,
-          "label": "CCC",
-          "upper_pd": 0.25
-        },
-        {
-          "central_pd": 0.4,
-          "label": "CC/C",
           "upper_pd": 1.0
         }
-      ]
+      ],
+      "probability_basis": "corporate_1y_default_ttc",
+      "snapshot": {
+        "applicability": "Synthetic corporate credits",
+        "effective_date": "2026-11-11",
+        "id": "example",
+        "source": "Illustrative rows",
+        "version": "1"
+      }
     }
   ],
   "properties": {
@@ -83,9 +100,17 @@
         "$ref": "#/$defs/MasterScaleGrade"
       },
       "type": "array"
+    },
+    "probability_basis": {
+      "type": "string"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/CalibrationSnapshot"
     }
   },
   "required": [
+    "snapshot",
+    "probability_basis",
     "grades"
   ],
   "title": "MasterScale",

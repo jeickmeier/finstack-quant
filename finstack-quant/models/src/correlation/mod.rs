@@ -42,7 +42,8 @@ mod portfolio_loss;
 mod recovery;
 
 pub use copula::spec::{
-    ConditionalDefault, Copula, CopulaSpec, FactorPairIntegrand, PreparedCopula, PreparedMarginal,
+    ConditionalDefault, Copula, CopulaExpectation, CopulaSpec, FactorPairIntegrand, PreparedCopula,
+    PreparedMarginal,
 };
 pub use copula::student_t::student_t_mixing_quadrature;
 pub use error::{Error, Result};

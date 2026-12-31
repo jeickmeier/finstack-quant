@@ -22,7 +22,7 @@ const sample = { mode: 'sample', count: 5, seed: '18446744073709551615', payoffs
 const column = (table, name) => table.columns.find((col) => col.name === name).data.values;
 
 test('GBM capture retains physical IDs and exact coordinates without mutating the pricer', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(32, '11', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(32, '11', false, false);
   const base = pricer.priceGbm(market, grid, 'USD');
   const result = pricer.priceGbm(market, grid, 'USD', sample);
   assert.deepEqual(result.estimate, base.estimate);
@@ -80,7 +80,7 @@ test('GBM capture retains physical IDs and exact coordinates without mutating th
 });
 
 test('restoring MC diagnostics checks individual observations and estimator identities', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(32, '11', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(32, '11', false, false);
   const result = pricer.priceGbm(market, grid, 'USD', sample);
   const validate = (mutate) => {
     const copy = structuredClone(result);
@@ -108,7 +108,7 @@ test('restoring MC diagnostics checks individual observations and estimator iden
 });
 
 test('restoring GBM paths checks each PV, settlement and payment even with unchanged summaries', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(32, '11', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(32, '11', false, false);
   const price = (options) => pricer.priceGbm(market, grid, 'USD', { ...sample, ...options });
   const reject = (result, mutate) => {
     const copy = structuredClone(result);
@@ -137,7 +137,7 @@ test('restoring GBM paths checks each PV, settlement and payment even with uncha
 });
 
 test('full exports deliver ordered chunks from one execution and isolate consumer errors', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(100001, '11', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(100001, '11', false, false);
   const collect = () =>
     pricer.priceGbm(market, { type: 'times', times: [0, 1] }, 'USD', {
       mode: 'all',
@@ -174,7 +174,7 @@ test('full exports deliver ordered chunks from one execution and isolate consume
   pricer.free();
 
   assert.throws(() => models.capture.withPathChunks(null, collect), TypeError);
-  const small = new models.monteCarlo.EuropeanPricer(8, '7', false);
+  const small = new models.monteCarlo.EuropeanPricer(8, '7', false, false);
   const price = () => small.priceGbm(market, grid, 'USD', { mode: 'all' });
   const failed = models.capture.withPathChunks(() => {
     throw new Error('consumer closed');
@@ -188,7 +188,7 @@ test('full exports deliver ordered chunks from one execution and isolate consume
 });
 
 test('chunk callbacks reject async results without leaking rejected promises', async () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(8, '7', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(8, '7', false, false);
   const price = () => pricer.priceGbm(market, grid, 'USD', { mode: 'all' });
   const base = price();
   const { withPathChunks } = models.capture;
@@ -230,7 +230,7 @@ test('chunk callbacks reject async results without leaking rejected promises', a
 });
 
 test('direct and wrapped generator callbacks never count as delivered chunks or completed prices', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(8, '7', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(8, '7', false, false);
   const price = () => pricer.priceGbm(market, grid, 'USD', { mode: 'all' });
   const base = price();
   const { withPathChunks } = models.capture;
@@ -265,7 +265,7 @@ test('direct and wrapped generator callbacks never count as delivered chunks or 
 });
 
 test('nested prices and subsequent failures cannot append to the first export', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(8, '11', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(8, '11', false, false);
   const price = () => pricer.priceGbm(market, grid, 'USD', { mode: 'all' });
   const { withPathChunks } = models.capture;
   const outer = [];
@@ -301,7 +301,14 @@ test('Heston and paired Asian capture preserve full-sample pricing and coordinat
   const contract = { ...market };
   delete contract.volatility;
   const heston = { v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 };
-  const controls = { time_grid: grid, num_paths: 32, seed: '7' };
+  const controls = {
+    time_grid: grid,
+    num_paths: 32,
+    seed: '7',
+    currency: 'USD',
+    antithetic: false,
+    use_parallel: false,
+  };
   const price = (settings) => models.monteCarlo.priceHeston(contract, heston, settings);
   const observed = price({ ...controls, capture: sample });
   assert.deepEqual(observed.estimate, price(controls).estimate);

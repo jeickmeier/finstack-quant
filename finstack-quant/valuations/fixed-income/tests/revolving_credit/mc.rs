@@ -108,8 +108,8 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
         .insert(hazard)
         .expect("insert market curve");
 
-    // Zero utilization volatility means a fixed balance. Market-anchored
-    // credit has its own volatility and is subject to CIR validation.
+    // Opening utilization equals the target, with zero utilization volatility.
+    // Market-anchored credit has its own independent volatility parameter.
     let facility = |spread_vol| {
         RevolvingCredit::builder()
             .id("RC-MC-ANCHOR".into())
@@ -152,12 +152,11 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
             .unwrap()
     };
 
-    let error = facility(0.0)
-        .value(&market, val_date)
-        .expect_err("zero CIR volatility");
+    // Zero CIR volatility gives the deterministic DCF cited below.
+    let deterministic = facility(0.0).value(&market, val_date).unwrap();
     assert!(
-        matches!(error, finstack_quant_core::Error::Validation(ref reason) if reason.contains("CIR sigma")),
-        "{error}"
+        (deterministic.amount() - 2_120_974.43).abs() < 2_000.0,
+        "{deterministic:?}"
     );
 
     // Independent deterministic credit DCF with 2% hazard and 40% recovery,
@@ -607,8 +606,6 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
                         interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
                             hw1f_mean_reversion: 0.03,
                             hw1f_sigma: sigma,
-                            initial: 0.04,
-                            theta: 0.04,
                         }),
                         util_credit_corr: None,
                     }),

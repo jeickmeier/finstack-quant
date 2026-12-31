@@ -51,6 +51,7 @@ from finstack_quant.core.market_data import (
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, CreditRating, Rate
 from finstack_quant.models.credit import RatingFactorTable
+from tests.models.credit_snapshots import FACTOR_TABLE
 
 _USD_SERIES = {
     "series_id": "US-CPI-U",
@@ -454,7 +455,7 @@ class TestCoreTypesParity:
         assert CreditRating.from_name("BBB+") == CreditRating.BBB_PLUS
         assert CreditRating.from_name("Baa1") == CreditRating.BBB_PLUS
         assert str(CreditRating.BBB_PLUS) == "BBB+"
-        assert RatingFactorTable.from_registry_id("moodys_standard").get_factor(CreditRating.BBB_PLUS) > 0.0
+        assert RatingFactorTable.from_json(FACTOR_TABLE).get_factor(CreditRating.BBB_PLUS) > 0.0
 
 
 class TestDayCountParity:
@@ -1045,7 +1046,7 @@ class TestMarketContextParity:
             day_count="act_365f",
         )
         correlation = BaseCorrelationCurve("CDX-IG-CORR", [(3.0, 0.20), (10.0, 0.45)])
-        index = CreditIndexData(125, 0.40, hazard, correlation)
+        index = CreditIndexData(125, 0.40, hazard, correlation, [])
         mc = MarketContext()
         mc.insert(hazard).insert(correlation)
         mc.insert_credit_index("CDX-IG", index)

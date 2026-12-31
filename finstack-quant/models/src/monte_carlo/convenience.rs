@@ -1,44 +1,11 @@
-//! Registry-defaulted construction of the convenience Monte Carlo pricers.
-//!
-//! Python and WebAssembly use the same Rust defaults for path count, seed,
-//! execution mode and currency. Terminal and Asian pricing require an explicit
-//! simulation grid. An Asian contract supplies its own fixing schedule.
-//!
-//! # Examples
-//!
-//! ```
-//! use finstack_quant_models::monte_carlo::convenience;
-//! use finstack_quant_models::types::{OptionMarketParams, OptionType};
-//!
-//! let pricer = convenience::european_pricer(Some(1_000), Some(7), Some(false))
-//!     .expect("valid path count");
-//! let params = OptionMarketParams {
-//!     option_type: OptionType::Call,
-//!     spot: 100.0,
-//!     strike: 100.0,
-//!     rate: 0.05,
-//!     dividend_yield: 0.0,
-//!     volatility: 0.2,
-//!     time_to_expiry: 1.0,
-//! };
-//! use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
-//! let grid = TimeGridSpec::Uniform { expiry: 1.0, num_steps: 1 };
-//! let result = pricer.price_gbm(&params, &grid, None).expect("valid inputs");
-//! assert!(result.estimate.mean.amount() > 0.0);
-//! ```
-
-use std::str::FromStr;
-
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::{Error, Result};
+//! Checked pricing budgets and explicit path-dependent sampling modes.
 
 use super::engine::MAX_NUM_PATHS;
-use super::pricer::european::EuropeanPricer;
 use super::pricer::path_dependent::{PathDependentPricer, PathDependentPricerConfig};
-use super::registry::embedded_defaults;
 use super::simulate::TimeGridSpec;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::{Error, Result};
 
 pub(super) fn validate_estimator_count(groups: usize) -> Result<()> {
     if !(2..=MAX_NUM_PATHS).contains(&groups) {
@@ -135,67 +102,17 @@ pub(in crate::monte_carlo) fn pricing_grid(
     spec.build()
 }
 
-/// Resolve the currency stamped on a convenience estimate.
-///
-/// # Arguments
-///
-/// * `currency` - Currency chosen by the caller; `None` selects the registry
-///   default currency (`convenience.default_currency`).
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] if the registry default is not a valid
-/// currency code.
-pub(crate) fn resolve_currency(currency: Option<Currency>) -> Result<Currency> {
-    match currency {
-        Some(currency) => Ok(currency),
-        None => {
-            let code = &embedded_defaults()?.default_currency;
-            Currency::from_str(code).map_err(|err| {
-                Error::Validation(format!("invalid registry default currency '{code}': {err}"))
-            })
-        }
-    }
-}
-
-/// Build a GBM European pricer, taking omitted settings from the registry.
-///
-/// # Arguments
-///
-/// * `num_paths` - Number of Monte Carlo paths; `None` uses the registry
-///   default.
-/// * `seed` - Seed of the path-indexed random streams; `None` uses the
-///   registry default.
-/// * `use_parallel` - Whether paths run on the thread pool (ignored on
-///   `wasm32`); `None` uses the registry default.
-///
-/// # Errors
-///
-/// Returns an error for an independent estimator count outside `2..=10_000_000`.
-pub fn european_pricer(
-    num_paths: Option<usize>,
-    seed: Option<u64>,
-    use_parallel: Option<bool>,
-) -> Result<EuropeanPricer> {
-    let defaults = &embedded_defaults()?.european_pricer;
-    Ok(
-        EuropeanPricer::new(num_paths.unwrap_or(defaults.num_paths))?
-            .with_seed(seed.unwrap_or(defaults.seed))
-            .with_parallel(use_parallel.unwrap_or(defaults.use_parallel)),
-    )
-}
-
 /// Build a path-dependent (Asian) pricer with Philox or serial Sobol sampling.
 ///
 /// # Arguments
 ///
 /// * `num_paths` - Independent Philox estimators (pairs count once) or total
-///   Sobol points in `2..=10_000_000`. Defaults to the registry or profile count.
-/// * `seed` - Effective stream seed. Defaults to the registry or profile seed.
-/// * `use_parallel` - Request native thread-pool execution. Defaults to the
-///   Philox registry value or false for Sobol, which rejects true.
-/// * `antithetic` - Request antithetic pairs. Defaults to the Philox
-///   configuration value or false for Sobol, which rejects true.
+///   Sobol points in `2..=10_000_000`. Required unless supplied by the profile.
+/// * `seed` - Effective stream seed. Required unless supplied by the profile.
+/// * `use_parallel` - Request native thread-pool execution. Required for Philox.
+///   Sobol and WASM require serial execution.
+/// * `antithetic` - Request antithetic pairs. Required for Philox.
+///   Sobol rejects true.
 /// * `sobol` - Complete serial equal-block design, including the seed. None uses Philox.
 ///   A supplied path count or seed must agree with the Sobol design.
 ///
@@ -213,10 +130,15 @@ pub fn path_dependent_pricer(
     let mut config = if let Some(profile) = sobol {
         PathDependentPricerConfig::sobol(profile)?
     } else {
-        let defaults = &embedded_defaults()?.path_dependent_pricer;
-        PathDependentPricerConfig::new(defaults.num_paths)
-            .with_seed(defaults.seed)
-            .with_parallel(defaults.use_parallel)
+        let (Some(count), Some(key), Some(parallel), Some(paired)) =
+            (num_paths, seed, use_parallel, antithetic)
+        else {
+            return Err(Error::Validation(
+                "Philox requires explicit num_paths, seed, use_parallel and antithetic controls"
+                    .into(),
+            ));
+        };
+        PathDependentPricerConfig::new(count, key, parallel, paired)
     };
     config.num_paths = num_paths.unwrap_or(config.num_paths);
     config.seed = seed.unwrap_or(config.seed);
@@ -247,36 +169,24 @@ mod tests {
     }
 
     #[test]
-    fn omitted_settings_resolve_to_the_registry_defaults() {
-        let defaults = embedded_defaults().expect("embedded registry");
-        let european = european_pricer(None, None, None).expect("defaults are valid");
-        assert_eq!(european.num_paths(), defaults.european_pricer.num_paths);
-        assert_eq!(european.seed(), defaults.european_pricer.seed);
-
+    fn philox_requires_all_controls() {
+        assert!(path_dependent_pricer(None, None, None, None, None).is_err());
+        assert!(path_dependent_pricer(Some(2), Some(0), Some(false), None, None).is_err());
+        assert!(
+            path_dependent_pricer(
+                Some(MAX_NUM_PATHS + 1),
+                Some(9),
+                Some(false),
+                Some(false),
+                None
+            )
+            .is_err()
+        );
         let asian =
-            path_dependent_pricer(None, None, None, None, None).expect("defaults are valid");
-        assert_eq!(
-            asian.config().num_paths,
-            defaults.path_dependent_pricer.num_paths
-        );
-        assert_eq!(
-            resolve_currency(None).expect("default").to_string(),
-            defaults.default_currency
-        );
-        assert_eq!(
-            resolve_currency(Some(Currency::EUR)).expect("explicit"),
-            Currency::EUR
-        );
-    }
-
-    #[test]
-    fn explicit_settings_override_the_registry() {
-        let european = european_pricer(Some(123), Some(9), Some(false)).expect("valid");
-        assert_eq!(european.num_paths(), 123);
-        assert_eq!(european.seed(), 9);
-        assert!(!european.use_parallel());
-        assert!(european_pricer(Some(0), None, None).is_err());
-        assert!(european_pricer(Some(MAX_NUM_PATHS + 1), None, None).is_err());
-        assert!(path_dependent_pricer(Some(MAX_NUM_PATHS + 1), None, None, None, None).is_err());
+            path_dependent_pricer(Some(123), Some(9), Some(false), Some(true), None).unwrap();
+        assert_eq!(asian.config().num_paths, 123);
+        assert_eq!(asian.config().seed, 9);
+        assert!(!asian.config().use_parallel);
+        assert!(asian.config().antithetic);
     }
 }

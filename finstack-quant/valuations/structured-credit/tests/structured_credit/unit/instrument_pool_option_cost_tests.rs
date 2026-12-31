@@ -242,6 +242,10 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
         .model_config
         .structured_credit_pool_granularity =
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+    deal.credit_model.correlation_structure = Some(
+        finstack_quant_models::credit::pool::CorrelationStructure::flat(0.30)
+            .expect("spread correlation"),
+    );
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
     let market = market()
@@ -380,6 +384,10 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
             .model_config
             .structured_credit_pool_granularity =
             Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+        deal.credit_model.correlation_structure = Some(
+            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.30)
+                .expect("spread correlation"),
+        );
         deal.credit_model.stochastic_default_spec =
             Some(StochasticDefaultSpec::gaussian_copula(0.01, 0.3));
         deal

@@ -16,10 +16,10 @@
 //!   European prices from [`merton_jump_cos_price`] against QuantLib's Bates
 //!   engine in the near-degenerate limit, QuantLib's own jump-diffusion test
 //!   table, and Merton's Poisson series.
-//! - `cds_par_spread`: [`MertonModel::cds_par_spread`] against QuantLib
+//! - `cds_par_spread`: [`MertonModel::cds_proxy_spread`] against QuantLib
 //!   `MidPointCdsEngine` on a survival curve whose quarterly nodes are the
 //!   model's survival function.
-//! - `cds_calibration`: [`MertonModel::from_cds_spread`] must return the asset
+//! - `cds_calibration`: [`MertonModel::from_cds_proxy_spread`] must return the asset
 //!   volatility a QuantLib par spread was generated from.
 //! - `hazard_curve`: [`MertonModel::to_hazard_curve`] survival at its pillars
 //!   against the closed-form survival, and between pillars against QuantLib
@@ -46,8 +46,6 @@
 //!   flat continuously compounded discount rate and an ACT/360 premium on an
 //!   ACT/365F time axis. QuantLib runs on Actual/360 with 90-day quarters and
 //!   its par spread is divided by 365/360.
-//! - `merton_report` grades are not checked: the master scale has no external
-//!   reference in this suite.
 //!
 //! # Tolerances
 //!
@@ -79,8 +77,8 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use finstack_quant_models::credit::{
-    AssetDynamics, MertonBarrierType, MertonModel, MertonReport, MertonReportMeasure,
-    MertonReportRequest, MertonReportSource, merton_report,
+    AssetDynamics, CdsProxyFit, MertonBarrierType, MertonHazardTerms, MertonModel, MertonReport,
+    MertonReportMeasure, MertonReportRequest, MertonReportSource, SurvivalBasis, merton_report,
 };
 use finstack_quant_models::fourier::cos::merton_jump_cos_price;
 use finstack_quant_models::types::{OptionContractParams, OptionType};
@@ -171,9 +169,9 @@ impl ModelInputs {
             self.asset_vol,
             self.debt_barrier,
             self.rate,
-            Some(self.payout_rate),
-            Some(barrier),
-            Some(AssetDynamics::GeometricBrownian),
+            self.payout_rate,
+            barrier,
+            AssetDynamics::GeometricBrownian,
         )
         .expect("valid reference model")
     }
@@ -267,6 +265,8 @@ enum MertonCase {
     JumpQuantlibTable(JumpCase),
     JumpSeries(JumpCase),
     CdsParSpread {
+        cds_intervals: usize,
+        survival_basis: SurvivalBasis,
         id: String,
         #[serde(flatten)]
         firm: ModelInputs,
@@ -275,6 +275,7 @@ enum MertonCase {
         expected: CdsExpected,
     },
     CdsCalibration {
+        cds_intervals: usize,
         id: String,
         cds_spread_bp: f64,
         recovery: f64,
@@ -286,6 +287,7 @@ enum MertonCase {
         expected: CalibrationExpected,
     },
     HazardCurve {
+        survival_basis: SurvivalBasis,
         id: String,
         #[serde(flatten)]
         firm: ModelInputs,
@@ -297,6 +299,8 @@ enum MertonCase {
     /// Priced by the `merton_mc` golden in the `valuations` target.
     McBond {},
     Report {
+        cds_intervals: usize,
+        survival_basis: SurvivalBasis,
         id: String,
         source: ReportSource,
         horizons: Vec<f64>,
@@ -326,13 +330,16 @@ fn report_value(report: &MertonReport, field: &str, index: Option<usize>) -> Res
         "model.asset_value" => Ok(report.model.asset_value()),
         "model.asset_vol" => Ok(report.model.asset_vol()),
         "default_probabilities" => at(&report.default_probabilities),
-        "distance_to_default" => at(&report.distance_to_default),
+        "distance_to_default" => measure(
+            &report.distance_to_default,
+            MertonReportMeasure::DistanceToDefault,
+        ),
         "implied_spread" => measure(&report.implied_spread, MertonReportMeasure::ImpliedSpread),
         "debt_spread" => measure(&report.debt_spread, MertonReportMeasure::DebtSpread),
-        "cds_par_spread" => report.cds_par_spread.ok_or_else(|| {
+        "cds_proxy_spread" => report.cds_proxy_spread.ok_or_else(|| {
             format!(
                 "rejected: {:?}",
-                report.errors.get(&MertonReportMeasure::CdsParSpread)
+                report.errors.get(&MertonReportMeasure::CdsProxySpread)
             )
         }),
         "implied_equity.value" | "implied_equity.vol" => report
@@ -451,9 +458,21 @@ fn merton_models_match_external_references() {
                 expected,
             } => {
                 *counts.entry("kmv_published").or_default() += 1;
-                let model =
-                    MertonModel::from_equity(*equity, *equity_vol, *liability, *rate, 0.0, *t)
-                        .expect("published KMV inputs invert");
+                let model = MertonModel::from_equity(
+                    *equity,
+                    *equity_vol,
+                    *liability,
+                    *rate,
+                    0.0,
+                    *t,
+                    finstack_quant_models::credit::MertonEquityControls {
+                        max_iterations: 100,
+                        value_rel_tol: 1e-11,
+                        vol_rel_tol: 1e-11,
+                    },
+                )
+                .expect("published KMV inputs invert")
+                .0;
                 let dd = model
                     .distance_to_default_with_drift(*drift, *t)
                     .expect("geometric Brownian dynamics support a physical drift");
@@ -509,9 +528,21 @@ fn merton_models_match_external_references() {
                 expected,
             } => {
                 *counts.entry("equity_inversion").or_default() += 1;
-                let model =
-                    MertonModel::from_equity(*equity, *equity_vol, *debt, *rate, *payout_rate, *t)
-                        .expect("reference equity inputs invert");
+                let model = MertonModel::from_equity(
+                    *equity,
+                    *equity_vol,
+                    *debt,
+                    *rate,
+                    *payout_rate,
+                    *t,
+                    finstack_quant_models::credit::MertonEquityControls {
+                        max_iterations: 100,
+                        value_rel_tol: 1e-11,
+                        vol_rel_tol: 1e-11,
+                    },
+                )
+                .expect("reference equity inputs invert")
+                .0;
                 let pd = model.default_probability(*t).expect("valid model horizon");
                 let spread = model.debt_spread(*t).expect("terminal barrier debt spread");
                 let tol = expected.tolerance_rel;
@@ -578,11 +609,11 @@ fn merton_models_match_external_references() {
                     *asset_vol,
                     *debt_barrier,
                     *rate,
-                    Some(*payout_rate),
-                    Some(MertonBarrierType::FirstPassage {
+                    *payout_rate,
+                    MertonBarrierType::FirstPassage {
                         barrier_growth_rate: *barrier_growth_rate,
-                    }),
-                    Some(AssetDynamics::GeometricBrownian),
+                    },
+                    AssetDynamics::GeometricBrownian,
                 )
                 .expect("valid first-passage model");
                 let pd = model.default_probability(*t).expect("valid model horizon");
@@ -609,6 +640,8 @@ fn merton_models_match_external_references() {
                 check_jump(&mut failures, jump);
             }
             MertonCase::CdsParSpread {
+                cds_intervals,
+                survival_basis,
                 id,
                 firm,
                 maturity,
@@ -616,7 +649,12 @@ fn merton_models_match_external_references() {
                 expected,
             } => {
                 *counts.entry("cds_par_spread").or_default() += 1;
-                match firm.build().cds_par_spread(*maturity, *recovery) {
+                match firm.build().cds_proxy_spread(
+                    *maturity,
+                    *recovery,
+                    *cds_intervals,
+                    *survival_basis,
+                ) {
                     Ok(spread) => check(
                         &mut failures,
                         id,
@@ -630,6 +668,7 @@ fn merton_models_match_external_references() {
                 }
             }
             MertonCase::CdsCalibration {
+                cds_intervals,
                 id,
                 cds_spread_bp,
                 recovery,
@@ -641,16 +680,21 @@ fn merton_models_match_external_references() {
                 expected,
             } => {
                 *counts.entry("cds_calibration").or_default() += 1;
-                match MertonModel::from_cds_spread(
-                    *cds_spread_bp,
-                    *recovery,
-                    *debt_barrier,
-                    *rate,
-                    *maturity,
-                    *asset_value,
-                    *payout_rate,
-                ) {
-                    Ok(model) => check(
+                match MertonModel::from_cds_proxy_spread(CdsProxyFit {
+                    quote_bp: *cds_spread_bp,
+                    recovery: *recovery,
+                    debt_barrier: *debt_barrier,
+                    risk_free_rate: *rate,
+                    maturity: *maturity,
+                    asset_value: *asset_value,
+                    payout_rate: *payout_rate,
+                    intervals: *cds_intervals,
+                    bracket: [0.2, 0.4],
+                    vol_tolerance: 1e-10,
+                    max_iterations: 100,
+                    quote_tolerance_bp: 1e-6,
+                }) {
+                    Ok((model, _)) => check(
                         &mut failures,
                         id,
                         "asset_vol",
@@ -659,10 +703,11 @@ fn merton_models_match_external_references() {
                         expected.tolerance_abs,
                         false,
                     ),
-                    Err(error) => failures.push(format!("[{id}] from_cds_spread: {error}")),
+                    Err(error) => failures.push(format!("[{id}] from_cds_proxy_spread: {error}")),
                 }
             }
             MertonCase::HazardCurve {
+                survival_basis,
                 id,
                 firm,
                 tenors,
@@ -680,8 +725,12 @@ fn merton_models_match_external_references() {
                     tenors,
                     *recovery,
                     DayCount::Act365F,
+                    MertonHazardTerms {
+                        survival_basis: *survival_basis,
+                        calendar_id: None,
+                    },
                 ) {
-                    Ok(curve) => curve,
+                    Ok((curve, _)) => curve,
                     Err(error) => {
                         failures.push(format!("[{id}] to_hazard_curve: {error}"));
                         continue;
@@ -719,6 +768,8 @@ fn merton_models_match_external_references() {
                 *counts.entry("mc_bond").or_default() += 1;
             }
             MertonCase::Report {
+                cds_intervals,
+                survival_basis,
                 id,
                 source,
                 horizons,
@@ -741,16 +792,26 @@ fn merton_models_match_external_references() {
                         payout_rate,
                         maturity,
                     } => MertonReportSource::Equity {
+                        controls: finstack_quant_models::credit::MertonEquityControls {
+                            max_iterations: 100,
+                            value_rel_tol: 1e-11,
+                            vol_rel_tol: 1e-11,
+                        },
                         equity_value: *equity_value,
                         equity_vol: *equity_vol,
-                        short_term_debt: *short_term_debt,
-                        long_term_debt: *long_term_debt,
+                        debt_barrier: MertonModel::kmv_default_point(
+                            *short_term_debt,
+                            *long_term_debt,
+                        )
+                        .expect("selected KMV barrier"),
                         risk_free_rate: *rate,
                         payout_rate: *payout_rate,
                         maturity: *maturity,
                     },
                 };
                 let report = match merton_report(&MertonReportRequest {
+                    cds_intervals: *cds_intervals,
+                    survival_basis: *survival_basis,
                     source,
                     horizons: horizons.clone(),
                     maturity: *maturity,

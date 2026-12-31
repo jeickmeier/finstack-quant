@@ -50,8 +50,17 @@ impl std::fmt::Display for CapFloorHullWhiteKey {
 pub enum CapFloorHullWhiteVolatility {
     /// Positive constant short-rate volatility.
     Scalar(f64),
-    /// Right-continuous absolute volatility by ACT/365F time from the model's base date.
+    /// Numeric knots on the declared ACT/365F origin. These cannot be rolled.
     Piecewise(PiecewiseConstantCurve),
+    /// Right-continuous volatility fitted on contractual fixing dates.
+    Dated {
+        /// Ordered effective dates beginning at the fit origin.
+        #[schemars(with = "Vec<crate::wire::DateWire>")]
+        #[serde(deserialize_with = "crate::wire::DateWire::deserialize_dates")]
+        dates: Vec<Date>,
+        /// Absolute annual short-rate volatilities, one per date. The last extends flat.
+        values: Vec<f64>,
+    },
 }
 
 /// Complete fitted model for one cap/floor strip.
@@ -105,6 +114,16 @@ impl MarketContext {
         {
             return Err(Error::Validation(
                 "cap/floor Hull-White scalar volatility must be positive and finite".into(),
+            ));
+        }
+        if let CapFloorHullWhiteVolatility::Dated { dates, values } = &model.volatility
+            && (dates.first() != Some(&model.base_date)
+                || dates.len() != values.len()
+                || dates.windows(2).any(|p| p[0] >= p[1])
+                || values.iter().any(|v| !v.is_finite() || *v < 0.0))
+        {
+            return Err(Error::Validation(
+                "dated Hull-White volatility needs one nonnegative finite value per ordered effective date starting at the fit origin".into(),
             ));
         }
         Arc::make_mut(&mut self.cap_floor_hw1f_models).insert(model.key.clone(), model);

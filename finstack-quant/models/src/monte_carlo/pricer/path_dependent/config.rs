@@ -100,38 +100,30 @@ pub struct PathDependentPricerConfig {
     pub min_steps: usize,
     /// Explicit equal-block Sobol design. None selects Philox sampling.
     pub sobol: Option<SobolProfile>,
-    /// Enable antithetic variates (default: false)
+    /// Enable antithetic variates
     pub antithetic: bool,
 }
 
-impl Default for PathDependentPricerConfig {
-    fn default() -> Self {
-        let defaults = &crate::monte_carlo::generated_defaults::PATH_DEPENDENT_PRICER_DEFAULTS;
-        Self {
-            num_paths: defaults.num_paths,
-            seed: defaults.seed,
-            use_parallel: defaults.use_parallel,
-            chunk_size: defaults.chunk_size,
-            capture: None,
-            steps_per_year: defaults.steps_per_year,
-            min_steps: defaults.min_steps,
-            sobol: None,
-            antithetic: defaults.antithetic,
-        }
-    }
-}
-
 impl PathDependentPricerConfig {
-    /// Create a Philox run with the registry seed and execution settings.
+    /// Create a fixed-budget Philox run. Pricing requires an explicit time grid.
     ///
     /// # Arguments
     ///
     /// * `num_paths` - Independent observations, 2 through 10,000,000.
-    ///   Each antithetic pair contributes one observation.
-    pub fn new(num_paths: usize) -> Self {
+    /// * `seed` - Root stream key, including zero.
+    /// * `use_parallel` - Use native worker threads. WASM requires false.
+    /// * `antithetic` - Average two reflected trajectories per independent group.
+    pub fn new(num_paths: usize, seed: u64, use_parallel: bool, antithetic: bool) -> Self {
         Self {
             num_paths,
-            ..Default::default()
+            seed,
+            use_parallel,
+            antithetic,
+            chunk_size: (num_paths / 64).clamp(100, 10_000),
+            capture: None,
+            sobol: None,
+            steps_per_year: 252.0,
+            min_steps: 8,
         }
     }
 
@@ -168,12 +160,8 @@ impl PathDependentPricerConfig {
     /// Rejects inadmissible block shapes and trajectory counts.
     pub fn sobol(profile: SobolProfile) -> Result<Self> {
         Ok(Self {
-            num_paths: profile.total_points()?,
-            seed: profile.seed,
-            use_parallel: false,
-            antithetic: false,
             sobol: Some(profile),
-            ..Self::default()
+            ..Self::new(profile.total_points()?, profile.seed, false, false)
         })
     }
 
@@ -279,6 +267,11 @@ impl PathDependentPricerConfig {
     /// - the retained trajectory count exceeds the capture limit or is invalid.
     pub fn validate(&self) -> Result<()> {
         crate::monte_carlo::convenience::validate_estimator_count(self.num_paths)?;
+        if cfg!(target_arch = "wasm32") && self.use_parallel {
+            return Err(finstack_quant_core::Error::Validation(
+                "parallel execution is unavailable on WASM".into(),
+            ));
+        }
         if self.chunk_size == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "PathDependentPricerConfig: chunk_size must be greater than zero".to_string(),

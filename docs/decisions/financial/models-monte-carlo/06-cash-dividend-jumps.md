@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-06: Exact GBM subintervals and discrete dividend jumps
 
 - Decision status: **Accepted — complete discrete-dividend jump package, 2026-11-11**.
-- Implementation status: Existing dividend process and subinterval stepper observed. The accepted checked jump values, exact knot placement and caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent jump, claim-value, grid and forward examples checked. Runtime, host and financial qualification are pending.
+- Implementation status: Checked dated cash preparation, exact ex nodes, capped jumps and fixed innovation counts are implemented.
+- Validation status: Fixed independent examples and rejection cases are in the focused Rust tests. Full runtime and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -142,15 +142,15 @@
    economics retain their owners. A future dated product caller
    needs the adapter above.
 
-## Observed choice and domain
+## Audit baseline — choice and domain
 
 GBM with explicit cash/proportional dividends requires the dedicated exact-dividend scheme. Parameters retain continuous yield q as well; callers determine whether that represents residual yield. Cash dividends are nonnegative amounts per share; proportional dividends are fractions in [0,1]. The process sorts finite nonnegative times and rejects duplicates; `simulate_paths` more strictly rejects time-zero events.
 
-## Observed algorithm and selection
+## Audit baseline — algorithm and selection
 
 At each outer step select dividends in (t,t+dt], using four machine epsilons of relative endpoint tolerance. Split into diffusion subintervals and zero-duration jumps. Each positive subinterval above 1e-10 consumes a distinct normal, evolves exact GBM, then applies its jump: cash `max(S-D,0)` or proportional `S*max(1-p,0)`. Allocate `number_of_dividends+1` factor slots per outer step as the maximum random budget. With no dividends in the interval, consume z[0] for the whole step. Cash depletion makes zero absorbing.
 
-## Observed limitations
+## Audit baseline — limitations
 
 The low-level interval selector excludes origin events, while raw
 simulation rejects them. The selector uses an epsilon around both
@@ -174,6 +174,18 @@ Check forward and distributional limits independently, then qualify
 any product selection and existing host path output on the effective
 grid.
 
+## Implementation evidence, 2026-12-30
+
+The Rust cash adapter preserves the source schedule, discounts each
+eligible payment from ex to pay and aggregates in Money at a common
+ex date. Its worked example checks both the capped and surviving
+states. The raw uniform route returns the union with the jump grid.
+Explicit grids must contain every jump. Replay rejects a recovery after
+depletion. Tests include adjacent ex dates, small positive intervals
+and the independent one-year lognormal atom and residual mean at a
+cash ex-value of 100. The dated owner retains responsibility for
+cash entitlement and the share and discount basis.
+
 ## Evidence
 
 Existing tests cover cash, proportional and multiple jumps, ordinary
@@ -182,12 +194,7 @@ The located production route is raw path simulation through the
 existing Rust, Python and WASM surfaces.
 [Process](../../../../finstack-quant/models/src/monte_carlo/process/gbm_dividends.rs),
 [stepper](../../../../finstack-quant/models/src/monte_carlo/discretization/exact_gbm_dividends.rs),
-[simulation dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
-[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
+[simulation dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
+[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs),
 [Python simulation](../../../../finstack-quant-py/src/bindings/models/monte_carlo/engine.rs),
 [WASM simulation](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

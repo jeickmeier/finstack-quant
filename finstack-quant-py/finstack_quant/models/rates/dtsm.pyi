@@ -11,7 +11,7 @@ Typed wrappers over the Rust engines:
 
 Yields are continuously compounded zero rates in decimal form (``0.045`` for
 4.5%). Tenors are in years and the Diebold-Li decay ``lambda_`` is per year
-(default ``0.7308``, the years-equivalent of Diebold-Li's ``0.0609`` months
+(for example ``0.7308``, the years-equivalent of Diebold-Li's ``0.0609`` months
 value).
 
 Examples
@@ -223,9 +223,10 @@ class YieldPanel:
         list[list[float]]
             ``changes[t][tenor] = yields[t+1][tenor] - yields[t][tenor]``.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        RuntimeError
+            If an adjacent difference exceeds the numerical range.
 
         Examples
         --------
@@ -407,7 +408,7 @@ class FactorTimeSeries(_FactoryOnly):
     --------
     >>> from finstack_quant.models.rates.dtsm import DieboldLi, YieldPanel
     >>> panel = YieldPanel([1.0, 2.0, 5.0, 10.0], [[0.02, 0.025, 0.03, 0.035], [0.021, 0.026, 0.031, 0.036]])
-    >>> fts = DieboldLi().extract_factors(panel).factors
+    >>> fts = DieboldLi(0.7308).extract_factors(panel).factors
     >>> (len(fts.level), fts.num_dates)
     (2, 2)
     """
@@ -589,7 +590,7 @@ class FactorTimeSeries(_FactoryOnly):
         --------
         >>> from finstack_quant.models.rates.dtsm import DieboldLi, YieldPanel
         >>> panel = YieldPanel([1.0, 2.0, 5.0, 10.0], [[0.02, 0.025, 0.03, 0.035], [0.021, 0.026, 0.031, 0.036]])
-        >>> fts = DieboldLi().extract_factors(panel).factors
+        >>> fts = DieboldLi(0.7308).extract_factors(panel).factors
         >>> fts.to_pandas().columns.tolist()
         ['level', 'slope', 'curvature']
         """
@@ -649,7 +650,7 @@ class FactorTimeSeries(_FactoryOnly):
         --------
         >>> from finstack_quant.models.rates.dtsm import DieboldLi, FactorTimeSeries, YieldPanel
         >>> panel = YieldPanel([1.0, 2.0, 5.0, 10.0], [[0.02, 0.025, 0.03, 0.035], [0.021, 0.026, 0.031, 0.036]])
-        >>> fts = DieboldLi().extract_factors(panel).factors
+        >>> fts = DieboldLi(0.7308).extract_factors(panel).factors
         >>> FactorTimeSeries.from_json(fts.to_json()).num_dates
         2
         """
@@ -679,7 +680,7 @@ class FactorTimeSeries(_FactoryOnly):
         --------
         >>> from finstack_quant.models.rates.dtsm import DieboldLi, FactorTimeSeries, YieldPanel
         >>> panel = YieldPanel([1.0, 2.0, 5.0, 10.0], [[0.02, 0.025, 0.03, 0.035], [0.021, 0.026, 0.031, 0.036]])
-        >>> fts = DieboldLi().extract_factors(panel).factors
+        >>> fts = DieboldLi(0.7308).extract_factors(panel).factors
         >>> FactorTimeSeries.from_json(fts.to_json()).r_squared_avg == fts.r_squared_avg
         True
         """
@@ -709,11 +710,9 @@ class DieboldLi:
 
     Parameters
     ----------
-    lambda_ : float or None, default None
-        Decay parameter for tenors **in years**; finite and positive. ``None``
-        uses the Rust default ``0.7308`` (years-equivalent of Diebold-Li's
-        canonical ``0.0609`` months value). Named ``lambda_`` because
-        ``lambda`` is a Python keyword.
+    lambda_ : float
+        Finite positive decay in inverse maturity years. The monthly
+        0.0609 in Diebold-Li corresponds to 0.7308 per year.
 
     Raises
     ------
@@ -734,12 +733,12 @@ class DieboldLi:
     ...         [0.019, 0.026, 0.029, 0.036],
     ...     ],
     ... )
-    >>> model = DieboldLi().fit(panel)
+    >>> model = DieboldLi(0.7308).fit(panel, "indexed")
     >>> (model.lambda_, model.forecast(2).horizon)
     (0.7308, 2)
     """
 
-    def __init__(self, lambda_: float | None = None) -> None: ...
+    def __init__(self, lambda_: float) -> None: ...
     @property
     def lambda_(self) -> float:
         """
@@ -872,7 +871,7 @@ class DieboldLi:
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import DieboldLi
-        >>> DieboldLi().loading_matrix()
+        >>> DieboldLi(0.7308).loading_matrix()
         []
         """
         ...
@@ -902,13 +901,20 @@ class DieboldLi:
         --------
         >>> from finstack_quant.models.rates.dtsm import DieboldLi, YieldPanel
         >>> panel = YieldPanel([1.0, 2.0, 5.0, 10.0], [[0.02, 0.025, 0.03, 0.035], [0.021, 0.026, 0.031, 0.036]])
-        >>> DieboldLi().extract_factors(panel).factors.num_dates
+        >>> DieboldLi(0.7308).extract_factors(panel).factors.num_dates
         2
         """
         ...
 
-    def fit_var(self) -> DieboldLi:
+    def fit_var(self, cadence: str) -> DieboldLi:
         """Fit VAR(1) dynamics to the extracted factors.
+
+        Parameters
+        ----------
+        cadence : str
+            Use ``indexed`` for equally spaced undated data, ``daily``, ``weekly``,
+            ``monthly``, ``quarterly``, ``semi_annual`` or ``annual`` for consecutive
+            Gregorian slots, or ``business:<calendar-id>`` for consecutive business dates.
 
         Returns
         -------
@@ -938,18 +944,22 @@ class DieboldLi:
         ...         [0.019, 0.026, 0.029, 0.036],
         ...     ],
         ... )
-        >>> len(DieboldLi().extract_factors(panel).fit_var().intercept)
+        >>> len(DieboldLi(0.7308).extract_factors(panel).fit_var("indexed").intercept)
         3
         """
         ...
 
-    def fit(self, panel: YieldPanel) -> DieboldLi:
+    def fit(self, panel: YieldPanel, cadence: str) -> DieboldLi:
         """Run :meth:`extract_factors` then :meth:`fit_var`.
 
         Parameters
         ----------
         panel : YieldPanel
             Yield panel with at least three tenors and six successive observations.
+        cadence : str
+            Use ``indexed`` for equally spaced undated data, ``daily``, ``weekly``,
+            ``monthly``, ``quarterly``, ``semi_annual`` or ``annual`` for consecutive
+            Gregorian slots, or ``business:<calendar-id>`` for consecutive business dates.
 
         Returns
         -------
@@ -977,7 +987,7 @@ class DieboldLi:
         ...         [0.019, 0.026, 0.029, 0.036],
         ...     ],
         ... )
-        >>> DieboldLi().fit(panel).phi is not None
+        >>> DieboldLi(0.7308).fit(panel, "indexed").phi is not None
         True
         """
         ...
@@ -1020,7 +1030,7 @@ class DieboldLi:
         ...         [0.019, 0.026, 0.029, 0.036],
         ...     ],
         ... )
-        >>> len(DieboldLi().fit(panel).forecast(3).yields)
+        >>> len(DieboldLi(0.7308).fit(panel, "indexed").forecast(3).yields)
         4
         """
         ...
@@ -1069,7 +1079,7 @@ class DieboldLi:
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import DieboldLi
-        >>> DieboldLi.from_json(DieboldLi().to_json()).factors is None
+        >>> DieboldLi.from_json(DieboldLi(0.7308).to_json()).factors is None
         True
         """
         ...
@@ -1106,7 +1116,7 @@ class YieldForecast(_FactoryOnly):
     ...     [0.021, 0.024, 0.031, 0.034],
     ...     [0.019, 0.026, 0.029, 0.036],
     ... ]
-    >>> fc = DieboldLi().fit(YieldPanel(tenors, yields)).forecast(2)
+    >>> fc = DieboldLi(0.7308).fit(YieldPanel(tenors, yields), "indexed").forecast(2)
     >>> (fc.horizon, len(fc.yields), len(fc.factors))
     (2, 4, 3)
     """
@@ -1269,7 +1279,7 @@ class YieldForecast(_FactoryOnly):
         ...     [0.021, 0.024, 0.031, 0.034],
         ...     [0.019, 0.026, 0.029, 0.036],
         ... ]
-        >>> DieboldLi().fit(YieldPanel(tenors, yields)).forecast(2).to_pandas().columns.tolist()
+        >>> DieboldLi(0.7308).fit(YieldPanel(tenors, yields), "indexed").forecast(2).to_pandas().columns.tolist()
         ['tenor', 'yield', 'lower_95', 'upper_95']
         """
         ...
@@ -1398,19 +1408,23 @@ class YieldPca(_FactoryOnly):
     >>> panel = YieldPanel(
     ...     [1.0, 2.0, 5.0], [[0.01, 0.02, 0.03], [0.012, 0.021, 0.031], [0.011, 0.023, 0.032], [0.013, 0.022, 0.034]]
     ... )
-    >>> pca = YieldPca.fit(panel)
+    >>> pca = YieldPca.fit(panel, "indexed")
     >>> (pca.num_components, len(pca.loading(0)))
-    (3, 3)
+    (2, 3)
     """
 
     @classmethod
-    def fit(cls, panel: YieldPanel) -> YieldPca:
+    def fit(cls, panel: YieldPanel, cadence: str) -> YieldPca:
         """Fit PCA to the first differences of ``panel``.
 
         Parameters
         ----------
         panel : YieldPanel
             Panel with at least two tenors and three observations.
+        cadence : str
+            Use ``indexed`` for equally spaced undated data, ``daily``, ``weekly``,
+            ``monthly``, ``quarterly``, ``semi_annual`` or ``annual`` for consecutive
+            Gregorian slots, or ``business:<calendar-id>`` for consecutive business dates.
 
         Returns
         -------
@@ -1426,7 +1440,7 @@ class YieldPca(_FactoryOnly):
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPanel, YieldPca
         >>> panel = YieldPanel([1.0, 2.0], [[0.01, 0.02], [0.012, 0.021], [0.011, 0.023]])
-        >>> YieldPca.fit(panel).tenors
+        >>> YieldPca.fit(panel, "indexed").tenors
         [1.0, 2.0]
         """
         ...
@@ -1436,6 +1450,8 @@ class YieldPca(_FactoryOnly):
         cls,
         yield_changes: Sequence[Sequence[float]],
         tenors: Sequence[float],
+        cadence: str,
+        dates: Sequence[datetime.date] | None = None,
     ) -> YieldPca:
         """Fit PCA to already-differenced yields on a declared tenor grid.
 
@@ -1445,6 +1461,12 @@ class YieldPca(_FactoryOnly):
             ``yield_changes[t][tenor]`` in decimal units.
         tenors : Sequence[float]
             Strictly ascending positive maturities in years aligned with each column of ``yield_changes``.
+        cadence : str
+            Use ``indexed`` for equally spaced undated data, ``daily``, ``weekly``,
+            ``monthly``, ``quarterly``, ``semi_annual`` or ``annual`` for consecutive
+            Gregorian slots, or ``business:<calendar-id>`` for consecutive business dates.
+        dates : Sequence[datetime.date] or None, default None
+            Dated change intervals require one more boundary than change rows. Omit for indexed data.
 
         Returns
         -------
@@ -1460,7 +1482,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).tenors
+        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed").tenors
         [1.0, 5.0]
         """
         ...
@@ -1488,12 +1510,12 @@ class YieldPca(_FactoryOnly):
     @property
     def num_components(self) -> int:
         """
-        Number of loading axes, including the null space.
+        Number of numerically resolved loading axes.
 
         Returns
         -------
         int
-            One axis per tenor. With ``m`` yield-change rows, at most
+            Only numerically resolved directions are retained. With ``m`` yield-change rows, at most
             ``m - 1`` axes can have positive variance after centering.
 
         Notes
@@ -1512,9 +1534,10 @@ class YieldPca(_FactoryOnly):
         list[float]
             Eigenvalues of the yield-change covariance in squared decimal yield units, sorted descending.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Raises
+        ------
+        RuntimeError
+            If requested eigenvalues cannot be represented in binary64.
         """
         ...
 
@@ -1544,9 +1567,10 @@ class YieldPca(_FactoryOnly):
         list[list[float]]
             ``scores[t][k]``: the projection of observation ``t`` onto component ``k``, in decimal yield-change units.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
+        Raises
+        ------
+        RuntimeError
+            If requested scores cannot be represented in binary64.
         """
         ...
 
@@ -1667,7 +1691,11 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).loading(0))
+        >>> len(
+        ...     YieldPca.fit_yield_changes(
+        ...         [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ...     ).loading(0)
+        ... )
         2
         """
         ...
@@ -1696,7 +1724,7 @@ class YieldPca(_FactoryOnly):
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
         >>> YieldPca.fit_yield_changes(
-        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
         ... ).components_for_threshold(1.0) >= 1
         True
         """
@@ -1726,16 +1754,24 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).scenario([2.0]))
+        >>> len(
+        ...     YieldPca.fit_yield_changes(
+        ...         [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ...     ).scenario([2.0])
+        ... )
         2
         """
         ...
 
-    def apply_scenario(self, base_yields: Sequence[float], shocks: Sequence[float]) -> list[float]:
+    def apply_scenario(
+        self, tenors: Sequence[float], base_yields: Sequence[float], shocks: Sequence[float]
+    ) -> list[float]:
         """Return ``base_yields`` shifted by :meth:`scenario`.
 
         Parameters
         ----------
+        tenors : Sequence[float]
+            Maturities in years in exactly the fitted tenor order.
         base_yields : Sequence[float]
             Base curve, one decimal yield per tenor.
         shocks : Sequence[float]
@@ -1749,7 +1785,7 @@ class YieldPca(_FactoryOnly):
         Raises
         ------
         ValueError
-            For a base curve of the wrong length, excess shocks, nonfinite
+            For mismatched tenors, the wrong base curve length, excess shocks, nonfinite
             inputs or a nonzero shock on a numerically unresolved direction.
         RuntimeError
             If a shifted yield is outside the representable range.
@@ -1757,8 +1793,8 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0])
-        >>> pca.apply_scenario([0.02, 0.03], [0.0]) == [0.02, 0.03]
+        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed")
+        >>> pca.apply_scenario([1.0, 5.0], [0.02, 0.03], [0.0]) == [0.02, 0.03]
         True
         """
         ...
@@ -1769,7 +1805,7 @@ class YieldPca(_FactoryOnly):
         Parameters
         ----------
         num_components : int
-            Number of components to keep (``1..=num_components``).
+            Number of components to keep (``0..=num_components``). Zero retains only the mean.
 
         Returns
         -------
@@ -1779,12 +1815,18 @@ class YieldPca(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``num_components`` is zero or too large.
+            If ``num_components`` is negative or too large.
+        RuntimeError
+            If any reconstructed yield change exceeds binary64 range.
 
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> len(YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).reconstruct(1))
+        >>> len(
+        ...     YieldPca.fit_yield_changes(
+        ...         [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ...     ).reconstruct(1)
+        ... )
         3
         """
         ...
@@ -1795,7 +1837,7 @@ class YieldPca(_FactoryOnly):
         Parameters
         ----------
         n_components : int
-            Components to keep (``1..=num_components``).
+            Components to keep (``0..=num_components``). Zero retains only the mean.
 
         Returns
         -------
@@ -1805,14 +1847,16 @@ class YieldPca(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``n_components`` is zero or exceeds ``num_components``.
+            If ``n_components`` is negative or exceeds ``num_components``.
+        RuntimeError
+            If the requested scores or absolute variance diagnostics exceed binary64 range.
 
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(
-        ...     1
-        ... ).num_components
+        >>> YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ... ).truncated(1).num_components
         1
         """
         ...
@@ -1851,7 +1895,7 @@ class YieldPca(_FactoryOnly):
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
         >>> YieldPca.fit_yield_changes(
-        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
         ... ).to_pandas().columns.tolist()
         ['PC1', 'PC2']
         """
@@ -1900,8 +1944,8 @@ class YieldPca(_FactoryOnly):
         Returns
         -------
         str
-            JSON document with loadings, scores, means and tenors. Eigenvalues
-            and shares are derived from the complete score matrix on restoration.
+            JSON with loadings, left vectors, the full scaled spectrum, means and tenor grid.
+            Restoration derives scores, eigenvalues and shares from the represented spectrum.
 
         Raises
         ------
@@ -1911,7 +1955,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0])
+        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed")
         >>> YieldPca.from_json(pca.to_json()).num_components == pca.num_components
         True
         """
@@ -1940,7 +1984,7 @@ class YieldPca(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0])
+        >>> pca = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed")
         >>> YieldPca.from_json(pca.to_json()).tenors
         [1.0, 5.0]
         """
@@ -1974,7 +2018,7 @@ class YieldPcaView(_FactoryOnly):
     --------
     >>> from finstack_quant.models.rates.dtsm import YieldPca
     >>> changes = [[0.001, 0.002, 0.003], [0.002, 0.001, 0.002], [-0.001, 0.0, 0.001]]
-    >>> view = YieldPca.fit_yield_changes(changes, [1.0, 2.0, 5.0]).truncated(2)
+    >>> view = YieldPca.fit_yield_changes(changes, [1.0, 2.0, 5.0], "indexed").truncated(2)
     >>> (view.num_components, len(view.explained_variance_ratio), view.tenors)
     (2, 2, [1.0, 2.0, 5.0])
     """
@@ -2188,7 +2232,9 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ... ).truncated(1)
         >>> view.to_pandas().shape
         (2, 1)
         """
@@ -2237,7 +2283,7 @@ class YieldPcaView(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Columns ``PC1, PC2, ...``.
+            Columns ``PC1, PC2, ...`` preceded by interval-end ``date`` for dated changes.
 
         Raises
         ------
@@ -2247,7 +2293,9 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ... ).truncated(1)
         >>> view.to_scores_table().to_pandas().shape
         (3, 1)
         """
@@ -2269,7 +2317,9 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca, YieldPcaView
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ... ).truncated(1)
         >>> YieldPcaView.from_json(view.to_json()) == view
         True
         """
@@ -2298,7 +2348,9 @@ class YieldPcaView(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.rates.dtsm import YieldPca, YieldPcaView
-        >>> view = YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).truncated(1)
+        >>> view = YieldPca.fit_yield_changes(
+        ...     [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0], "indexed"
+        ... ).truncated(1)
         >>> YieldPcaView.from_json(view.to_json()).num_components
         1
         """

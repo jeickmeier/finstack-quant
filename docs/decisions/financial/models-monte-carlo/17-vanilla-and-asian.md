@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-17: Terminal payoffs and weighted historical Asian fixings
 
 - Decision status: **Accepted — complete checked terminal and Asian payoffs package, 2026-11-11**.
-- Implementation status: Existing terminal and Asian payoffs, capture and pricing routes observed. Checked terms, completion, exact schedules and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent payoff, range and geometric-control examples reviewed. Runtime, host and product qualification are pending.
+- Implementation status: Checked signed terminal constructors, terminal event checks, Money digital amounts and scaled intrinsic arithmetic are in place. Asian rows retain ordered ties and history.
+- Validation status: Signed terminal amounts, repeated fixing dates, historical observations and geometric controls. See the [implementation evidence](#implementation-evidence) for the covered cases.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -173,7 +173,15 @@
     Independently qualify product cashflows, control matching, sample
     uncertainty and host results under their own contracts.
 
+## Implementation evidence
+
+`signed_terminal_cash_and_strict_digital_ties` and `widened_difference_survives_quantity_scaling` cover terminal settlement. `historical_rows_keep_equal_weight_with_distinct_dated_multipliers` checks tied rows and history. `asian_quantity_scales_the_full_product_before_conversion` and `asian_pricing_distinguishes_oversized_sums_from_unrepresentable_settlements` check the complete scaled payoff, including a resolved out-of-the-money put when its geometric average exceeds binary64 range.
+
+The Rust workspace run passed all 11 vanilla and 23 Asian payoff tests. The Python one-fixing and geometric-benchmark test also passed.
+
 ## Observed behavior and limitations
+
+The observations below describe the audit revision listed above.
 
 [Terminal payoffs](../../../../finstack-quant/models/src/monte_carlo/payoff/vanilla.rs)
 initialize and reset terminal spot to zero. An early put or forward
@@ -189,12 +197,12 @@ sum of multipliers and sum of their logarithms at each node. Arithmetic
 uses Kahan accumulation. Geometric sends every nonpositive spot to the
 same zero-average branch. A partial `value()` divides by observed count,
 and reset restores the supplied aggregates. Current convenience
-[pricing and LRM](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
+[pricing and LRM](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/asian.rs)
 select arithmetic and infer fixing steps `1..=num_steps`. Current
 [capture](../../../../finstack-quant/models/src/monte_carlo/engine/simulation.rs)
 calls `value()` at intermediate nodes.
 
-The [dated GBM route](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs)
+The [dated GBM route](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mc.rs)
 pairs target and control on one path and applies per-fixing carry
 multipliers. The [Heston route](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/heston_mc_pricer.rs)
 also applies dated multipliers. The shared fixing mapper uses a
@@ -204,7 +212,7 @@ pricing decisions.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
 | Terminal `S=-5`, `K=F=-10`, `q=-2` | European call and forward each settle `-10`. Put settles zero. Both cash digitals settle zero on a separate path with `S=K=-10`. An unobserved terminal put errors on final valuation. |
 | `S=1.2e308`, `K=-1.2e308`, `q=1e-300` | Call is approximately `2.4e8`. Direct binary64 subtraction overflows before applying the quantity. |
@@ -220,8 +228,3 @@ historical reset and geometric comparisons. The independent examples
 check the proposed formulas and edge cases. Runtime and product
 qualification remain pending.
 [Primary references](../../../REFERENCES.md#discrete-asian-payoff-and-settlement).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

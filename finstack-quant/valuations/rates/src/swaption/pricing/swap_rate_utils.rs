@@ -5,7 +5,7 @@
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, hw_b, hw_ln_a};
+use finstack_quant_models::rates::hull_white::{HullWhiteParams, hw_b, hw_ln_a};
 use finstack_quant_models::rates::hw1f::Hw1fTermForward;
 use time::macros::date;
 
@@ -18,7 +18,7 @@ fn reconstructed_bond_rejects_invalid_curve_samples() {
 
 #[test]
 fn test_hw_bond_price_b_factor() {
-    assert!((hw_b(0.1, 0., 1.) - 0.9516258196404043).abs() < 1e-10);
+    assert!((hw_b(0.1, 0., 1.).unwrap() - 0.9516258196404043).abs() < 1e-10);
 }
 
 #[test]
@@ -50,10 +50,7 @@ fn test_bond_price_exact_a_reproduces_curve_non_flat() {
         .build()
         .expect("curve");
     let fwd = Hw1fTermForward::new(
-        HullWhiteCalibrationParams {
-            kappa: 0.2,
-            sigma: 0.015,
-        },
+        HullWhiteParams::constant(0.2, 0.015).expect("model"),
         &curve,
         as_of,
     )
@@ -64,10 +61,7 @@ fn test_bond_price_exact_a_reproduces_curve_non_flat() {
         (2.5, 2.5, 0.047590958087858175, 0.8935823366906183),
         (4., 3., 0.044227582159358646, 0.8902617531428597),
     ] {
-        let price = fwd
-            .period_coeffs(t, tau, tau)
-            .expect("curve")
-            .discount_factor(r);
+        let price = fwd.bond_price(t, t + tau, r).expect("curve");
         assert!(
             (price - expected).abs() < 1e-9,
             "t={t}, tenor={tau}, price={price}"
@@ -98,19 +92,13 @@ fn test_bond_price_reprices_curve_at_t0() {
         .build()
         .expect("curve");
     let fwd = Hw1fTermForward::new(
-        HullWhiteCalibrationParams {
-            kappa: 0.15,
-            sigma: 0.01,
-        },
+        HullWhiteParams::constant(0.15, 0.01).expect("model"),
         &curve,
         as_of,
     )
     .unwrap();
     for (maturity, expected) in bonds {
-        let price = fwd
-            .period_coeffs(0., maturity, maturity)
-            .expect("curve")
-            .discount_factor(0.025);
+        let price = fwd.bond_price(0., maturity, 0.025).expect("curve");
         assert!(
             (price - expected).abs() < 1e-6,
             "maturity={maturity}, price={price}"

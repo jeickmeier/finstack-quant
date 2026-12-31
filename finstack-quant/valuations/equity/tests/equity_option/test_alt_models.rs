@@ -67,6 +67,15 @@ fn price_call(
     strike: f64,
 ) -> f64 {
     let mut call = create_call(as_of, expiry, strike);
+    if model == ModelKey::MonteCarloRoughHeston {
+        let config = &mut call.instrument_pricing_overrides.model_config;
+        config.mc_paths = Some(100_000);
+        config.mc_seed_scenario = Some("base".into());
+        config.rough_steps = Some(100);
+        config.rough_history_budget = Some(1_000_000_000);
+        config.rough_use_parallel = Some(false);
+        config.mc_antithetic = Some(false);
+    }
     if model == ModelKey::RoughHestonFourier {
         call.instrument_pricing_overrides
             .model_config

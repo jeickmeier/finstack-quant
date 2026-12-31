@@ -32,34 +32,18 @@
 //!
 //! # Pricing Model: ISDA CDS Standard Model
 //!
-//! ## Present Value of Premium Leg (with accrual-on-default)
-//!
-//! ```text
-//! PV_prem = S · Σᵢ τᵢ · DF(tᵢ) · P(tᵢ) + S · Σᵢ ½·τᵢ · DF(tᵢ) · [P(tᵢ₋₁) - P(tᵢ)]
-//! ```
-//!
-//! where:
-//! - S = CDS spread (running coupon)
-//! - τᵢ = day count fraction for period i
-//! - DF(tᵢ) = discount factor to payment date i
-//! - P(t) = survival probability to time t
-//! - Second term = accrual on default
-//!
-//! ## Present Value of Protection Leg
-//!
-//! ```text
-//! PV_prot = (1 - R) · Σᵢ DF(tᵢ) · [P(tᵢ₋₁) - P(tᵢ)]
-//! ```
-//!
-//! where R = recovery rate (typically 40% for senior unsecured debt).
+//! The premium annuity sums scheduled coupons weighted by survival and
+//! discount, plus integrated accrual on default. The protection leg integrates
+//! loss given default against the same conditional default law. Each leg
+//! discounts at its own payment dates.
 //!
 //! ## CDS Par Spread
 //!
-//! The par spread S₀ that makes PV_CDS = 0:
-//!
-//! ```text
-//! S₀ = (1 - R) · Σ DF(tᵢ)·[P(tᵢ₋₁) - P(tᵢ)] / Risky Annuity
-//! ```
+//! Both Bloomberg displays use the premium annuity including default accrual.
+//! Standard clean par subtracts the accrued rebate PV in the denominator.
+//! The full-premium display keeps the entire annuity. Use
+//! [`CreditDefaultSwap::zero_upfront_spread`] for the coupon that zeros
+//! the residual clean mark irrespective of the displayed quote.
 //!
 //! # ISDA Conventions (Post-Big Bang 2009)
 //!

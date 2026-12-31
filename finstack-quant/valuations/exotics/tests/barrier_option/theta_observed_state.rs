@@ -49,7 +49,7 @@ fn discrete_barrier_theta_observes_the_held_spot_on_dates_inside_the_roll() {
         (BarrierType::UpAndOut, 120.0, false, -0.1274906031663341),
         (BarrierType::DownAndIn, SPOT, true, -0.05472401724213327),
     ] {
-        let mut option = create_down_and_out_call(expiry, 100.0, barrier, DayCount::Act365F);
+        let mut option = create_down_and_out_call(as_of, expiry, 100.0, barrier, DayCount::Act365F);
         option.barrier_type = barrier_type;
         option.monitoring = Monitoring::Discrete {
             observation_dates: vec![as_of, date!(2024 - 02 - 02), date!(2024 - 03 - 04), expiry],
@@ -82,7 +82,7 @@ fn discrete_barrier_theta_observes_the_held_spot_on_dates_inside_the_roll() {
 fn continuous_barrier_theta_capped_at_expiry_uses_the_held_spot() {
     let expiry = date!(2024 - 04 - 02);
     let as_of = date!(2024 - 04 - 01);
-    let option = create_down_and_out_call(expiry, 95.0, 80.0, DayCount::Act365F);
+    let option = create_down_and_out_call(as_of, expiry, 95.0, 80.0, DayCount::Act365F);
 
     // QuantLib 1.43 analytic barrier, one ACT/365F day remaining.
     let expected = -0.010273206744364494;

@@ -164,28 +164,18 @@ fn bs_price_rejects_non_finite_result() {
 
 #[wasm_bindgen_test]
 fn quanto_option_price_rejects_non_finite_result() {
-    // Same degenerate-maturity path: a non-finite quanto price must throw.
-    let result = quanto_option_price(
-        JsValue::from_str(
-            r#"{"spot": 100.0, "strike": 100.0, "rate": -1.0, "volatility": 0.20, "time_to_expiry": 1.0e6, "dividend_yield": 0.0, "option_type": "put"}"#,
-        ),
-        JsValue::from(0.01),
-        JsValue::from(0.10),
-        JsValue::from(0.3),
-    );
+    // A finite payment discount and payoff can overflow in combination.
+    let result = quanto_option_price(JsValue::from_str(
+        r#"{"spot":100,"strike":100,"foreign_log_carry":0,"payment_df":1e308,"volatility":0.20,"time":1,"fx_volatility":0.1,"correlation":0.3,"option_type":"put"}"#,
+    ));
     assert!(
         result.is_err(),
         "a non-finite quanto option price must produce an error"
     );
     // QuantLib 1.43 blackFormula, 40 bp quanto-adjusted carry and 3% domestic discounting.
-    let call = quanto_option_price(
-        JsValue::from_str(
-            r#"{"spot": 100.0, "strike": 100.0, "rate": 0.03, "volatility": 0.20, "time_to_expiry": 1.0, "dividend_yield": 0.0, "option_type": "call"}"#,
-        ),
-        JsValue::from(0.01),
-        JsValue::from(0.10),
-        JsValue::from(0.3),
-    )
+    let call = quanto_option_price(JsValue::from_str(
+        r#"{"spot":100,"strike":100,"foreign_log_carry":0.01,"payment_df":0.9704455335485082,"volatility":0.20,"time":1,"fx_volatility":0.1,"correlation":0.3,"option_type":"call"}"#,
+    ))
     .expect("valid quanto call");
     assert!((call - 7.941_662_340_083_143).abs() < 1e-12);
 }

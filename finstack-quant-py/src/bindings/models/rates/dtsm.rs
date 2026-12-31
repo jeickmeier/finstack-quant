@@ -191,34 +191,34 @@ impl PyYieldPanel {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.yield_changes")]
-    fn yield_changes(&self) -> Vec<Vec<f64>> {
-        rows_of(&self.inner.yield_changes())
+    fn yield_changes(&self) -> PyResult<Vec<Vec<f64>>> {
+        Ok(rows_of(&self.inner.yield_changes().map_err(core_to_py)?))
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.to_numpy")]
     fn to_numpy<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-        let yields = &self.inner.yields;
+        let yields = self.inner.yields();
         Array2::from_shape_fn(yields.shape(), |index| yields[index]).into_pyarray(py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPanel.to_pandas")]
     #[pyo3(text_signature = "($self)")]
     fn to_pandas<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        dated_arrow_to_pandas(py, self.to_arrow_table()?, self.inner.dates.is_some())
+        dated_arrow_to_pandas(py, self.to_arrow_table()?, self.inner.dates().is_some())
     }
 }
 
 serde_repr!(PyYieldPanel, "YieldPanel");
 
 py_getters!(PyYieldPanel("YieldPanel", module = "finstack_quant.models.rates.dtsm") |s| {
-    tenors -> Vec<f64> = s.inner.tenors.clone();
-    yields -> Vec<Vec<f64>> = rows_of(&s.inner.yields);
+    tenors -> Vec<f64> = s.inner.tenors().to_vec();
+    yields -> Vec<Vec<f64>> = rows_of(s.inner.yields());
     num_dates -> usize = s.inner.num_dates();
     num_tenors -> usize = s.inner.num_tenors();
 });
 
 py_py_getters!(PyYieldPanel("YieldPanel", module = "finstack_quant.models.rates.dtsm") |s, py, 'py| {
-    dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = dates_to_py(py, s.inner.dates.as_deref());
+    dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = dates_to_py(py, s.inner.dates());
 });
 
 tabular_methods!(
@@ -319,9 +319,8 @@ impl PyDieboldLi {
 #[pymethods]
 impl PyDieboldLi {
     #[new]
-    #[pyo3(signature = (lambda_ = None))]
-    #[pyo3(text_signature = "(lambda_=None)")]
-    fn new(lambda_: Option<f64>) -> PyResult<Self> {
+    #[pyo3(text_signature = "(lambda_)")]
+    fn new(lambda_: f64) -> PyResult<Self> {
         DieboldLi::new(lambda_)
             .map(Self::from_inner)
             .map_err(core_to_py)
@@ -342,18 +341,18 @@ impl PyDieboldLi {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.fit_var")]
-    fn fit_var(&self, py: Python<'_>) -> PyResult<Self> {
+    fn fit_var(&self, py: Python<'_>, cadence: &str) -> PyResult<Self> {
         let model = self.inner.clone();
-        py.detach(|| model.fit_var())
+        py.detach(|| model.fit_var(cadence))
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "DieboldLi.fit")]
-    #[pyo3(text_signature = "($self, panel)")]
-    fn fit(&self, py: Python<'_>, panel: PyYieldPanel) -> PyResult<Self> {
+    #[pyo3(text_signature = "($self, panel, cadence)")]
+    fn fit(&self, py: Python<'_>, panel: PyYieldPanel, cadence: &str) -> PyResult<Self> {
         let model = self.inner.clone();
-        py.detach(|| model.fit(&panel.inner))
+        py.detach(|| model.fit(&panel.inner, cadence))
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -461,23 +460,32 @@ impl PyYieldPca {
 impl PyYieldPca {
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.fit")]
     #[classmethod]
-    #[pyo3(text_signature = "($cls, panel)")]
-    fn fit(_cls: &Bound<'_, PyType>, py: Python<'_>, panel: PyYieldPanel) -> PyResult<Self> {
-        py.detach(|| YieldPca::fit(&panel.inner))
+    #[pyo3(text_signature = "($cls, panel, cadence)")]
+    fn fit(
+        _cls: &Bound<'_, PyType>,
+        py: Python<'_>,
+        panel: PyYieldPanel,
+        cadence: &str,
+    ) -> PyResult<Self> {
+        py.detach(|| YieldPca::fit(&panel.inner, cadence))
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.fit_yield_changes")]
     #[classmethod]
-    #[pyo3(text_signature = "($cls, yield_changes, tenors)")]
+    #[pyo3(signature=(yield_changes,tenors,cadence,dates=None))]
+    #[pyo3(text_signature = "($cls, yield_changes, tenors, cadence, dates=None)")]
     fn fit_yield_changes(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
         yield_changes: Vec<Vec<f64>>,
         tenors: Vec<f64>,
+        cadence: &str,
+        dates: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        py.detach(|| YieldPca::fit_yield_changes(yield_changes, tenors))
+        let dates = extract_dates(dates)?;
+        py.detach(|| YieldPca::fit_yield_changes(yield_changes, tenors, cadence, dates))
             .map(Self::from_inner)
             .map_err(core_to_py)
     }
@@ -506,10 +514,15 @@ impl PyYieldPca {
     }
 
     #[doc = pydoc!("finstack_quant.models.rates.dtsm", "YieldPca.apply_scenario")]
-    #[pyo3(text_signature = "($self, base_yields, shocks)")]
-    fn apply_scenario(&self, base_yields: Vec<f64>, shocks: Vec<f64>) -> PyResult<Vec<f64>> {
+    #[pyo3(text_signature = "($self, tenors, base_yields, shocks)")]
+    fn apply_scenario(
+        &self,
+        tenors: Vec<f64>,
+        base_yields: Vec<f64>,
+        shocks: Vec<f64>,
+    ) -> PyResult<Vec<f64>> {
         self.inner
-            .apply_scenario(&base_yields, &shocks)
+            .apply_scenario(&tenors, &base_yields, &shocks)
             .map_err(core_to_py)
     }
 
@@ -536,9 +549,9 @@ serde_repr!(PyYieldPca, "YieldPca");
 
 py_getters!(PyYieldPca("YieldPca", module = "finstack_quant.models.rates.dtsm") |s| {
     num_components -> usize = s.inner.num_components();
-    eigenvalues -> Vec<f64> = s.inner.eigenvalues().to_vec();
+    eigenvalues -> PyResult<Vec<f64>> = s.inner.eigenvalues().map_err(core_to_py);
     loadings -> Vec<Vec<f64>> = rows_of(s.inner.loadings());
-    scores -> Vec<Vec<f64>> = rows_of(s.inner.scores());
+    scores -> PyResult<Vec<Vec<f64>>> = s.inner.scores().map(|scores| rows_of(&scores)).map_err(core_to_py);
     tenors -> Vec<f64> = s.inner.tenors().to_vec();
     variance_explained -> Vec<f64> = s.inner.variance_explained().to_vec();
     cumulative_variance -> Vec<f64> = s.inner.cumulative_variance().to_vec();

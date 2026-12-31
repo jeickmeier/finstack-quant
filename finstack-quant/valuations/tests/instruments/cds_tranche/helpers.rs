@@ -1,39 +1,55 @@
 //! Shared test fixtures and utilities for CDS tranche tests.
 
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::term_structures::{
-    BaseCorrelationCurve, CreditIndexData, HazardCurve,
+    BaseCorrelationCurve, CreditIndexData, CreditIndexDataBuilder, HazardCurve,
 };
 use finstack_quant_core::money::Money;
 pub use finstack_quant_test_utils::assert::{approx_eq, relative_eq};
 use finstack_quant_valuations::instruments::PayReceive;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+    CdsTranche, CdsTrancheParams, TrancheSchedule, TrancheSettlement, TrancheTerms,
+};
 use std::sync::Arc;
 use time::Month;
+use time::macros::date;
 
 /// Standard base date for test scenarios
 pub fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
 }
 
-/// Standard 5-year maturity date
-fn tranche_schedule() -> ScheduleParams {
-    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-        stub: finstack_quant_core::dates::StubKind::ShortBack,
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: Some("weekends_only".into()),
-        grid: finstack_quant_core::dates::GridMode::Natural,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-    })
-    .expect("valid schedule conventions")
+pub(super) const STANDARD_MATURITY: Date = date!(2030 - 01 - 01);
+
+/// The scenarios supply numerical Gaussian correlations for CDX 42 v1 at
+/// the Jan 2025 close. Each builder binds its own curve and pool inputs.
+pub(super) fn gaussian_index(maturity: Date) -> CreditIndexDataBuilder {
+    CreditIndexData::builder().numeric_tranche(
+        42,
+        1,
+        maturity,
+        base_date(),
+        finstack_quant_models::correlation::CopulaSpec::Gaussian
+            .fingerprint()
+            .expect("Gaussian copula fingerprint"),
+    )
+}
+
+pub(super) fn tranche_schedule() -> TrancheSchedule {
+    TrancheSchedule::Quarterly {
+        first_accrual_day: date!(2024 - 12 - 20),
+        calendar_id: "weekends_only".into(),
+    }
+}
+
+pub(super) fn tranche_terms() -> TrancheTerms {
+    TrancheTerms {
+        first_covered_day: date!(2024 - 12 - 20),
+        settlement: TrancheSettlement::same_day(),
+    }
 }
 
 /// Create a standard discount curve for testing (USD-OIS)
@@ -61,14 +77,10 @@ pub fn standard_hazard_curve() -> HazardCurve {
 
 /// Create a standard base correlation curve.
 ///
-/// The slope must be gentle enough to stay arbitrage-free at the tranchelet
-/// level: a steeply rising base correlation (e.g. 0.25 → 0.45 over the
-/// 3% → 7% strikes) pushes the equity-tranche EL *down* enough that the
-/// tranchelet decomposition `EL(0,D) − EL(0,A)` goes negative at short
-/// horizons (low PD) — genuine base-correlation arbitrage, which the tranche
-/// pricer now rejects with an explicit error when arbitrage validation is
-/// enabled (the default). The shape below was verified to keep
-/// `EL(0,D) ≥ EL(0,A)` across all payment-date PDs for this index.
+/// Positive loss differences at every coupon date can hide negative
+/// daily loss differences. On 2025-01-02 the 10–15% layer has a pool
+/// loss of -1.34455386e-10. The pricing unit tests verify its rejection
+/// against the scoped cap budget. Other adjacent layers remain admissible.
 pub fn standard_correlation_curve() -> BaseCorrelationCurve {
     BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
         .knots(vec![
@@ -84,7 +96,7 @@ pub fn standard_correlation_curve() -> BaseCorrelationCurve {
 
 /// Create standard credit index data (homogeneous pool)
 pub fn standard_credit_index() -> CreditIndexData {
-    CreditIndexData::builder()
+    gaussian_index(STANDARD_MATURITY)
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(standard_hazard_curve()))
         .base_correlation_curve(Arc::new(standard_correlation_curve()))
@@ -122,7 +134,7 @@ pub fn replayable_market_context() -> MarketContext {
         "USD-OIS",
     )
     .expect("index hazard calibration should succeed");
-    let index = CreditIndexData::builder()
+    let index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation))
@@ -244,7 +256,7 @@ pub fn market_context_with_issuers(n: usize) -> MarketContext {
         issuer_curves.insert(id, Arc::new(hz));
     }
 
-    let index = CreditIndexData::builder()
+    let index = gaussian_index(STANDARD_MATURITY)
         .index_credit_curve(Arc::clone(&index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
         .equal_weighted(issuer_curves, 0.40)
@@ -262,15 +274,15 @@ pub fn mezzanine_tranche() -> CdsTranche {
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
+        STANDARD_MATURITY,
         500.0, // 5% running coupon
     )
     .expect("valid tranche parameters");
     CdsTranche::new(
         "CDX_IG42_3_7_5Y",
         &tranche_params,
-        &tranche_schedule(),
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        tranche_schedule(),
+        tranche_terms(),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
@@ -284,15 +296,15 @@ pub fn equity_tranche() -> CdsTranche {
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
+        STANDARD_MATURITY,
         1000.0, // 10% running coupon (typical for equity)
     )
     .expect("valid tranche parameters");
     CdsTranche::new(
         "CDX_IG42_0_3_5Y",
         &tranche_params,
-        &tranche_schedule(),
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        tranche_schedule(),
+        tranche_terms(),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
@@ -308,15 +320,15 @@ pub fn senior_tranche() -> CdsTranche {
         7.0,
         10.0,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
+        STANDARD_MATURITY,
         100.0, // 1% running coupon (typical for senior)
     )
     .expect("valid tranche parameters");
     CdsTranche::new(
         "CDX_IG42_7_10_5Y",
         &tranche_params,
-        &tranche_schedule(),
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        tranche_schedule(),
+        tranche_terms(),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
@@ -337,15 +349,15 @@ pub fn custom_tranche(
         attach_pct,
         detach_pct,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
+        STANDARD_MATURITY,
         coupon_bp,
     )
     .expect("valid tranche parameters");
     CdsTranche::new(
         "CDX_IG42_CUSTOM",
         &tranche_params,
-        &tranche_schedule(),
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+        tranche_schedule(),
+        tranche_terms(),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         side,

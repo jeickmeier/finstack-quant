@@ -127,8 +127,8 @@ pub struct CapturedPath {
     pub draw_option_cost: Option<f64>,
     /// Discounted control value on the same innovations as the target payoff.
     pub control: Option<f64>,
-    /// Final undiscounted settlement, when applicable.
-    pub settlement: Option<f64>,
+    /// Exact pre-discount settlement in dataset currency, when applicable.
+    pub settlement: Option<Money>,
     /// Other named economic outcomes calculated by the instrument.
     pub outcomes: BTreeMap<String, f64>,
     /// Decisions and other observations in execution order.
@@ -242,32 +242,40 @@ impl CapturedPath {
                     | "range_coupon"
             )
         });
-        if discount.is_none() && terminal.is_none() {
-            return Ok(());
-        }
         let mismatch = || {
             Error::Validation(format!(
                 "inconsistent settlement, discounted PV or terminal cash on physical path {}",
                 self.path_id
             ))
         };
-        let df = discount.ok_or_else(mismatch)?;
-        // Reproduce the engine's single multiplication before any conversion
-        // to Money. A reordered set of PVs can pass every distribution check.
-        if df < 0.0
-            || self.settlement.map(|amount| amount * df) != Some(self.pv)
-            || self
-                .payoffs
-                .last()
-                .is_some_and(|last| *last != self.settlement)
+        if self
+            .settlement
+            .is_some_and(|cash| cash.currency() != currency)
         {
             return Err(mismatch());
         }
-        if let Some(flow) = terminal
-            && (self.cashflows.len() != 1
-                || flow.discount_factor != Some(df)
-                || flow.amount
-                    != Money::from_model_value(self.settlement.ok_or_else(mismatch)?, currency)?)
+        if discount.is_none() && terminal.is_none() {
+            return Ok(());
+        }
+        // Replay the checked decimal discount on the actual settlement. A
+        // binary64 snapshot can lose precision, especially on multi-date legs.
+        let df = discount.ok_or_else(mismatch)?;
+        let value = self.settlement.ok_or_else(mismatch)?;
+        if df <= 0.0
+            || terminal.is_some_and(|flow| {
+                self.cashflows.len() != 1
+                    || flow.discount_factor != Some(df)
+                    || flow.amount != value
+            })
+            || value
+                .checked_mul(finstack_quant_core::decimal::f64_to_decimal(df)?)?
+                .amount()
+                .to_bits()
+                != self.pv.to_bits()
+            || self
+                .payoffs
+                .last()
+                .is_some_and(|last| *last != Some(value.amount()))
         {
             return Err(mismatch());
         }
@@ -356,6 +364,37 @@ finstack_quant_core::wire_fields! {
 finstack_quant_core::checked_wire!(PathDataset, PathDatasetWire, PathDataset::validate);
 
 impl PathDataset {
+    // Storage common to every trajectory. A streamed delivery owns a copy
+    // of this header while the recorder retains its template for later blocks.
+    fn header_bytes(&self) -> usize {
+        let numeric = self
+            .run
+            .as_ref()
+            .map_or(0, |run| run.times.capacity())
+            .saturating_add(self.correlation.as_ref().map_or(0, Vec::capacity));
+        let mut bytes = size_of::<Self>()
+            .saturating_add(numeric.saturating_mul(size_of::<f64>()))
+            .saturating_add(self.model.capacity())
+            .saturating_add(self.basis.as_ref().map_or(0, String::capacity))
+            .saturating_add(CaptureBudget::outcome_bytes(
+                self.parameters.len(),
+                self.parameters.keys().map(String::capacity).sum(),
+            ));
+        for factors in [&self.factors, &self.simulation_factors] {
+            bytes = bytes.saturating_add(
+                factors
+                    .capacity()
+                    .saturating_mul(size_of::<FactorDescriptor>()),
+            );
+            for factor in factors {
+                bytes = bytes
+                    .saturating_add(factor.name.capacity())
+                    .saturating_add(factor.unit.capacity());
+            }
+        }
+        bytes
+    }
+
     /// Find a retained trajectory by its physical ID.
     ///
     /// # Arguments
@@ -520,6 +559,7 @@ impl PathDataset {
         }
         let mut previous = None;
         let mut budget = CaptureBudget::default();
+        budget.charge(self.header_bytes())?;
         let discount = self.parameters.get("settlement_discount_factor").copied();
         for (row, path) in self.paths.iter().enumerate() {
             budget.charge(path.bytes())?;
@@ -616,7 +656,6 @@ impl PathDataset {
                     .chain(&path.simulation_states)
                     .chain(path.payoffs.iter().flatten())
                     .chain(path.outcomes.values())
-                    .chain(&path.settlement)
                     .chain(&path.draw_option_cost)
                     .chain(&path.control)
                     .chain(std::iter::once(&path.pv))
@@ -679,6 +718,7 @@ pub struct PathRecorder {
     data: PathDataset,
     selection: PathSelection,
     budget: CaptureBudget,
+    header_bytes: std::sync::OnceLock<usize>,
     error: Option<String>,
     sent: usize,
     streaming: bool,
@@ -739,6 +779,7 @@ impl PathRecorder {
             data,
             selection,
             budget: CaptureBudget::default(),
+            header_bytes: std::sync::OnceLock::new(),
             error: None,
             sent: 0,
             streaming,
@@ -782,6 +823,20 @@ impl PathRecorder {
         )
     }
 
+    fn shared_bytes(&self) -> usize {
+        *self.header_bytes.get_or_init(|| {
+            self.data
+                .header_bytes()
+                .saturating_mul(1 + usize::from(self.streaming))
+        })
+    }
+
+    pub(crate) fn storage_with_header(&self, rows: usize) -> Result<usize> {
+        rows.checked_add(self.shared_bytes())
+            .filter(|&bytes| bytes <= CaptureBudget::MAX_BYTES)
+            .ok_or_else(over_budget)
+    }
+
     pub(crate) fn remaining_bytes(&self) -> usize {
         let spare = self.data.paths.capacity() - self.data.paths.len();
         let ranked = match &self.selection {
@@ -792,6 +847,7 @@ impl PathRecorder {
         };
         CaptureBudget::MAX_BYTES
             .saturating_sub(self.budget.used)
+            .saturating_sub(self.shared_bytes())
             .saturating_sub(spare.saturating_mul(size_of::<CapturedPath>()))
             .saturating_sub(ranked)
     }
@@ -805,8 +861,13 @@ impl PathRecorder {
         self.error.is_none() && id < self.data.num_paths_total && self.selection.contains(id)
     }
 
+    pub(crate) fn get_dataset(&self) -> &PathDataset {
+        &self.data
+    }
+
     /// Attach process metadata once before the first path is submitted.
     pub fn dataset_mut(&mut self) -> &mut PathDataset {
+        self.header_bytes = std::sync::OnceLock::new();
         &mut self.data
     }
 

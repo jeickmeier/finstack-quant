@@ -24,6 +24,10 @@ pub(super) struct Target {
 }
 
 impl Target {
+    pub(super) fn display_price(&self) -> Result<f64> {
+        native(&self.premium)
+    }
+
     pub(super) fn inverse_premium(&self) -> Result<Option<f64>> {
         if self.at_intrinsic {
             Ok(None)
@@ -263,6 +267,11 @@ impl Grid {
                 if !reduction.is_zero() {
                     let intrinsic = self.intrinsic(i);
                     let at_intrinsic = value == intrinsic;
+                    if self.anchor != 0 && value >= self.calls[0] {
+                        return Err(Error::Internal(
+                            "changed Black target reaches the support bound".into(),
+                        ));
+                    }
                     if !at_intrinsic {
                         let rounded = exact(native(&value)?)?;
                         if rounded <= intrinsic || (self.anchor != 0 && rounded >= self.calls[0]) {

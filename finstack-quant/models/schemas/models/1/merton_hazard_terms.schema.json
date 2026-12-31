@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "SurvivalBasis": {
+      "description": "Origin convention and interpretation of the sampled survival law.",
+      "oneOf": [
+        {
+          "const": "terminal_proxy",
+          "description": "Sample terminal marginals at the requested knots only.",
+          "type": "string"
+        },
+        {
+          "const": "unconditional",
+          "description": "First passage or CreditGrades with unit survival at the origin.",
+          "type": "string"
+        },
+        {
+          "const": "alive_conditional",
+          "description": "CreditGrades conditional on being alive at the origin.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/merton_hazard_terms.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Merton survival convention and source clock calendar for hazard export.",
+  "examples": [
+    {
+      "calendar_id": null,
+      "survival_basis": "terminal_proxy"
+    }
+  ],
+  "properties": {
+    "calendar_id": {
+      "description": "Registered calendar identifier required for business-day clocks.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "survival_basis": {
+      "$ref": "#/$defs/SurvivalBasis",
+      "description": "Explicit interpretation of sampled survival."
+    }
+  },
+  "required": [
+    "survival_basis"
+  ],
+  "title": "MertonHazardTerms",
+  "type": "object"
+}

@@ -1,11 +1,11 @@
 //! Systematic-factor generation, AR(1) evolution, and period shock aggregation.
 
-use super::{PreparedDefault, PreparedPrepayment, PreparedRun, StochasticPricer};
+use super::{PreparedPrepayment, PreparedRun, StochasticPricer};
 use crate::structured_credit::pricing::simulation_engine::{PerNamePeriodInput, PeriodPoolShock};
 use crate::structured_credit::types::StructuredCredit;
 use finstack_quant_core::Result;
-use finstack_quant_models::correlation::LatentFactorSpec;
-use finstack_quant_models::credit::pool::PrepaymentState;
+
+use finstack_quant_models::credit::pool::{PrepaymentState, StochasticPrepaySpec};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 
@@ -16,18 +16,23 @@ const PREPAY_REGIME_SEED_SALT: u64 = 0x5052_4550_4159_5247; // "PREPAYRG"
 pub(super) struct PrepaymentPath {
     pub(super) burnout: f64,
     model_state: PrepaymentState,
-    transition_rng: PhiloxRng,
+    regime_seed: u64,
+    stream: u64,
     mirror_draws: bool,
 }
 
 impl PrepaymentPath {
-    pub(super) fn next_uniform(&mut self) -> f64 {
-        let uniform = self.transition_rng.next_u01();
-        if self.mirror_draws {
+    // Address 0 belongs exclusively to age-only initialization. Every applied
+    // month owns its one-based address, including after a seasoned restart.
+    pub(super) fn uniform_at(&self, month: u32) -> Result<f64> {
+        let uniform =
+            PhiloxRng::with_stream_u01_offset(self.regime_seed, self.stream, u64::from(month))
+                .next_u01()?;
+        Ok(if self.mirror_draws {
             1.0 - uniform
         } else {
             uniform
-        }
+        })
     }
 }
 
@@ -46,36 +51,34 @@ impl StochasticPricer {
         path_index: usize,
         antithetic: bool,
     ) -> Result<Vec<f64>> {
-        let base_rng = PhiloxRng::new(self.config.tree_config.seed);
-        if antithetic {
-            let mut rng = base_rng.substream((path_index / 2) as u64);
-            let mut factors = self.random_factors(instrument, &mut rng)?;
-            if path_index % 2 == 1 {
-                factors.iter_mut().for_each(|z| *z = -*z);
-            }
-            Ok(factors)
-        } else {
-            let mut rng = base_rng.substream(path_index as u64);
-            self.random_factors(instrument, &mut rng)
-        }
-    }
-
-    fn random_factors(
-        &self,
-        instrument: &StructuredCredit,
-        rng: &mut PhiloxRng,
-    ) -> Result<Vec<f64>> {
         let month_count = self.month_count(instrument);
-        if !self.has_stochastic_rates() {
+        if !self.has_stochastic_rates() || month_count == 0 {
             return Ok(vec![0.0; month_count]);
         }
-        (0..month_count).map(|_| rng.next_std_normal()).collect()
+        let stream = if antithetic {
+            path_index / 2
+        } else {
+            path_index
+        };
+        let mut rng = PhiloxRng::with_stream_normal_offset(
+            self.config.tree_config.seed,
+            stream as u64,
+            u64::from(self.config.tree_config.seasoning_months),
+        )?;
+        let mut factors = vec![0.0; month_count];
+        if self.factor_mean_reversion() == 0.0 {
+            // A persistent factor has a single innovation at the start of the path.
+            factors.fill(rng.next_std_normal()?);
+        } else {
+            rng.fill_std_normals(&mut factors)?;
+        }
+        if antithetic && path_index % 2 == 1 {
+            factors.iter_mut().for_each(|z| *z = -*z);
+        }
+        Ok(factors)
     }
 
     /// Configured systematic-factor mean-reversion speed κ (per year).
-    ///
-    /// For [`LatentFactorSpec::SingleFactor`], κ is taken from the factor spec
-    /// (clamped to non-negative). Other factor specs default to `0.0`.
     ///
     /// Semantics match the OU / random-walk convention used elsewhere in this
     /// module and in `factor_model.rs`:
@@ -88,10 +91,7 @@ impl StochasticPricer {
     /// without renormalization would leave the period factor with variance
     /// other than 1 and de-calibrate the copula barrier `Φ⁻¹(PD)`.
     pub(super) fn factor_mean_reversion(&self) -> f64 {
-        match &self.config.tree_config.factor_spec {
-            LatentFactorSpec::SingleFactor { mean_reversion, .. } => mean_reversion.max(0.0),
-            _ => 0.0,
-        }
+        self.config.tree_config.factor_mean_reversion
     }
 
     /// Normalizing divisor that keeps the aggregated period factor `N(0,1)`.
@@ -187,14 +187,16 @@ impl StochasticPricer {
         let months_per_period = months_per_period.max(1);
         let payment_periods = self.payment_period_count(instrument);
         // Burnout and the latent regime persist across payment periods.
-        let mut prepayment = self.prepayment_path(prepared, path);
+        let mut prepayment = self.prepayment_path(prepared, path)?;
         let mut shocks = Vec::with_capacity(payment_periods);
 
         for (period, month_slice) in factors.chunks_exact(months_per_period).enumerate() {
             let start = period * months_per_period;
             shocks.push(self.aggregate_monthly_shocks(
                 prepared,
-                start as u32,
+                u32::try_from(start).map_err(|_| {
+                    finstack_quant_core::Error::Validation("pool model month overflow".into())
+                })?,
                 month_slice,
                 &mut prepayment,
             )?);
@@ -210,7 +212,7 @@ impl StochasticPricer {
         &self,
         prepared: &PreparedRun,
         path: (usize, bool),
-    ) -> PrepaymentPath {
+    ) -> Result<PrepaymentPath> {
         let (path_index, antithetic) = path;
         let stream_index = if antithetic {
             path_index / 2
@@ -218,18 +220,26 @@ impl StochasticPricer {
             path_index
         };
         let mut prepayment = PrepaymentPath {
-            burnout: 1.0,
+            burnout: match &self.config.tree_config.prepay_spec {
+                StochasticPrepaySpec::RefinancingBurnout {
+                    initial_burnout, ..
+                } => *initial_burnout,
+                _ => 1.0,
+            },
             model_state: PrepaymentState::default(),
-            transition_rng: PhiloxRng::new(self.config.tree_config.seed ^ PREPAY_REGIME_SEED_SALT)
-                .substream(stream_index as u64),
+            regime_seed: self.config.tree_config.seed ^ PREPAY_REGIME_SEED_SALT,
+            stream: stream_index as u64,
             mirror_draws: antithetic && path_index % 2 == 1,
         };
         if let PreparedPrepayment::Model(model) = &prepared.prepay_model {
-            let uniform = prepayment.next_uniform();
-            prepayment.model_state =
-                model.initial_state(self.config.tree_config.seasoning_months, uniform);
+            let age = self.config.tree_config.seasoning_months;
+            let draw = model
+                .needs_initial_draw(age)
+                .then(|| prepayment.uniform_at(0))
+                .transpose()?;
+            prepayment.model_state = model.initial_state(age, draw)?;
         }
-        prepayment
+        Ok(prepayment)
     }
 
     /// Period systematic factor (item 10).
@@ -267,7 +277,13 @@ impl StochasticPricer {
         for (offset, factor) in factors.iter().enumerate() {
             let (smm, mdr, factor) = self.monthly_rates(
                 prepared,
-                start_month.saturating_add(offset as u32 + 1),
+                u32::try_from(offset)
+                    .ok()
+                    .and_then(|n| n.checked_add(1))
+                    .and_then(|n| start_month.checked_add(n))
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation("pool model month overflow".into())
+                    })?,
                 *factor,
                 prepayment,
             )?;
@@ -324,20 +340,21 @@ impl StochasticPricer {
             .config
             .tree_config
             .seasoning_months
-            .saturating_add(month_offset);
+            .checked_add(month_offset)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("pool seasoning overflow".into())
+            })?;
         let factor_path = [factor];
 
-        Ok((
-            self.conditional_smm(prepared, seasoning, &factor_path, prepayment)?,
-            self.conditional_mdr(prepared, seasoning, &factor_path)?,
-            factor,
-        ))
+        let mdr = self.conditional_mdr(prepared, seasoning, &factor_path)?;
+        let smm = self.conditional_smm(prepared, seasoning, &factor_path, prepayment)?;
+        Ok((smm, mdr, factor))
     }
 
     /// Conditional SMM for one month, advancing the path's burnout state.
     ///
     /// Hard-coding `burnout = 1.0` here (or never calling
-    /// `update_burnout`) leaves the Richard-Roll burnout channel inert:
+    /// `update_burnout`) leaves the RefinancingBurnout burnout channel inert:
     /// seasoned pools that have already refinanced heavily get modelled with
     /// full prepayment propensity while `has_burnout()` still returns true.
     ///
@@ -355,27 +372,35 @@ impl StochasticPricer {
     ) -> Result<f64> {
         match &prepared.prepay_model {
             PreparedPrepayment::Model(model) => {
-                let uniform = prepayment.next_uniform();
-                let realized = model
-                    .sample_smm(
-                        seasoning,
-                        factors,
-                        self.config.tree_config.market_refi_rate.unwrap_or(f64::NAN),
-                        prepayment.burnout,
-                        &mut prepayment.model_state,
-                        uniform,
-                    )?
-                    .clamp(0.0, 0.50);
+                let refi = self.config.tree_config.market_refi_rate.unwrap_or(f64::NAN);
+                let mut state = prepayment.model_state.clone();
+                let draw = model
+                    .needs_transition_draw(&state)
+                    .then(|| prepayment.uniform_at(seasoning))
+                    .transpose()?;
+                let realized = model.sample_smm(
+                    seasoning,
+                    factors,
+                    refi,
+                    prepayment.burnout,
+                    &mut state,
+                    draw,
+                )?;
                 if model.has_burnout() {
-                    let expected = model.expected_smm(seasoning)?;
+                    let controls = match &self.config.tree_config.prepay_spec {
+                        StochasticPrepaySpec::RefinancingBurnout {
+                            baseline_controls, ..
+                        } => *baseline_controls,
+                        _ => None,
+                    };
+                    let expected = model.expected_smm(seasoning, controls)?.rate;
                     prepayment.burnout =
-                        model.update_burnout(prepayment.burnout, realized, expected);
+                        model.update_burnout(prepayment.burnout, realized, expected)?;
                 }
+                prepayment.model_state = state;
                 Ok(realized)
             }
-            PreparedPrepayment::Deterministic(spec) => {
-                spec.smm(seasoning).map(|rate| rate.clamp(0.0, 0.50))
-            }
+            PreparedPrepayment::Deterministic(spec) => spec.smm(seasoning),
         }
     }
 
@@ -385,14 +410,12 @@ impl StochasticPricer {
         seasoning: u32,
         factors: &[f64],
     ) -> Result<f64> {
-        let rate = match &prepared.default_model {
-            // The copula plan owns the period's common factors and mixing.
-            // Monthly aggregation supplies only the unconditional marginal.
-            PreparedDefault::Model(model) if prepared.copula_rho.is_some() => {
-                model.expected_mdr(seasoning)?
-            }
-            PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors)?,
-            PreparedDefault::Deterministic(spec) => spec.mdr(seasoning, None)?,
+        let rate = if prepared.copula_rho.is_some()
+            || !self.config.tree_config.default_spec.is_stochastic()
+        {
+            prepared.default_model.expected_mdr(seasoning, None)?.rate
+        } else {
+            prepared.default_model.conditional_mdr(seasoning, factors)?
         };
         if !(0.0..=1.0).contains(&rate) {
             return Err(finstack_quant_core::Error::Validation(format!(

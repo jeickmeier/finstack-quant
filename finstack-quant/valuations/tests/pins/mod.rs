@@ -87,6 +87,34 @@ impl Pin {
     }
 }
 
+#[test]
+fn cds_tranche_original_mezzanine_skew_rejects_the_first_negative_close() {
+    let mut pin = load("cds_tranche/cdx_ig_5y_3_7_mezz");
+    // The original 25% / 35% skew gives -4.344962733e-10 of pool
+    // erosion on May 1 in the independent daily binomial integration.
+    let curve = pin.market.envelope["prior_market"]
+        .as_array_mut()
+        .expect("prior market")
+        .iter_mut()
+        .find(|item| item["id"] == "CDX.NA.IG.BASECORR")
+        .expect("index correlation curve");
+    curve["correlations"] = serde_json::json!([0.25, 0.35, 0.45, 0.55]);
+    let instrument = parse_boxed_instrument_from_json(&pin.instrument.to_string(), None, None)
+        .expect("parse tranche");
+    let error = price_instrument(
+        &instrument,
+        &pin.market(),
+        &pin.metadata.valuation_date,
+        &pin.model,
+        &[],
+        pricing_options(),
+    )
+    .expect_err("the terminal payoff cannot override negative first-day erosion");
+    let message = error.to_string();
+    assert!(message.contains("base-correlation arbitrage"), "{message}");
+    assert!(message.contains("2026-05-01"), "{message}");
+}
+
 /// Prices one pin and compares every recorded value.
 fn check(name: &str) {
     let pin = load(name);

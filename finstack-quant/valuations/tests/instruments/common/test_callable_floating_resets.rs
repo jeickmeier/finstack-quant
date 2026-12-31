@@ -161,12 +161,18 @@ fn check_frn_prices(
     // Independent credit leaves the same marginal discount and survival
     // curves. Check every sampled route against its own reference and bound
     // reported MC standard error against the 20,000-path regression pin.
-    for (sigma, hazard_vol, expected, max_se) in [
-        (0.012, None, volatile_rate_pv, max_rate_only_se),
-        (0.0, Some(0.02), flat_rate_pv, max_credit_se),
-        (0.012, Some(0.02), volatile_rate_pv, max_credit_se),
+    for (sigma, hazard_vol, rho, expected, max_se) in [
+        (0.012, None, None, volatile_rate_pv, max_rate_only_se),
+        (0.0, Some(0.02), None, flat_rate_pv, max_credit_se),
+        (
+            0.012,
+            Some(0.02),
+            Some(0.0),
+            volatile_rate_pv,
+            max_credit_se,
+        ),
     ] {
-        let result = valuation(bond, market, Some(sigma), hazard_vol, None);
+        let result = valuation(bond, market, Some(sigma), hazard_vol, rho);
         let Some(ValuationDetails::MonteCarlo(details)) = &result.details else {
             panic!("stochastic floater must report Monte Carlo diagnostics");
         };
@@ -205,16 +211,12 @@ fn frn_pv_reflects_term_sofr_payment_timing() {
     );
 }
 
-#[test]
-fn frn_pv_invariant_to_rate_vol_without_correlation() {
+fn published_market() -> MarketContext {
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
 
-    // Standard two-business-day reset lag. The first rate is known and the
-    // March 28 fixing covers April 1 to July 1, paid exactly on July 1.
-    let bond = credit_frn("FRN-ALIGNED", date!(2025 - 07 - 01), None);
-    let market = market().insert_series(
+    market().insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
             vec![(date!(2024 - 12 - 30), 0.04)],
@@ -223,7 +225,38 @@ fn frn_pv_invariant_to_rate_vol_without_correlation() {
             SeriesExtrapolation::Error,
         )
         .expect("published term fixing"),
+    )
+}
+
+#[test]
+fn two_stochastic_factors_require_explicit_correlation() {
+    let mut bond = credit_frn("FRN-ALIGNED", date!(2025 - 07 - 01), None);
+    let model = &mut bond.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.012);
+    model.hazard_sigma = Some(0.02);
+    let err = finstack_quant_valuations::pricer::STANDARD
+        .pricers()
+        .price_with_metrics(
+            &bond,
+            ModelKey::RatesCredit,
+            &published_market(),
+            as_of(),
+            &[],
+            Default::default(),
+        )
+        .expect_err("omitted correlation");
+    assert!(
+        err.to_string().contains("rate_credit_correlation required"),
+        "{err}"
     );
+}
+
+#[test]
+fn frn_pv_invariant_to_rate_vol_without_correlation() {
+    // Standard two-business-day reset lag. The first rate is known and the
+    // March 28 fixing covers April 1 to July 1, paid exactly on July 1.
+    let bond = credit_frn("FRN-ALIGNED", date!(2025 - 07 - 01), None);
+    let market = published_market();
     // Same calculation with no payment adjustment: USD 29306.95354883
     // coupons, 965883.23311618 principal, 5848.58860866 recovery.
     let reference = 1_001_038.775_273_66;
@@ -267,7 +300,7 @@ fn floored_frn_gains_value_under_rate_vol() {
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn correlation_moves_floating_pv() {
     let bond = floating_credit_bond();
-    let independent = price(&bond, Some(0.012), Some(0.02), None);
+    let independent = price(&bond, Some(0.012), Some(0.02), Some(0.0));
     let positive = price(&bond, Some(0.012), Some(0.02), Some(0.4));
     let negative = price(&bond, Some(0.012), Some(0.02), Some(-0.4));
 
@@ -310,8 +343,8 @@ fn mid_period_call_prices_with_stochastic_rates() {
     let deterministic = price(&bond, Some(0.0), Some(0.02), None);
     assert!(deterministic.is_finite() && deterministic > 0.0);
 
-    let uncallable = price(&floating_credit_bond(), Some(0.012), Some(0.02), None);
-    let stochastic = price(&bond, Some(0.012), Some(0.02), None);
+    let uncallable = price(&floating_credit_bond(), Some(0.012), Some(0.02), Some(0.0));
+    let stochastic = price(&bond, Some(0.012), Some(0.02), Some(0.0));
     assert!(
         stochastic.is_finite() && stochastic > 0.0,
         "between-reset stochastic call must produce a finite positive value: {stochastic}"
@@ -362,21 +395,52 @@ fn floating_credit_loan(coupon_type: CouponType) -> TermLoan {
         .unwrap()
 }
 
-fn price_loan(loan: &TermLoan, sigma: Option<f64>) -> finstack_quant_core::Result<f64> {
+// January 3 settlement, a published opening reset, then the March 28
+// fixing for April 1 to July 1. All live events are on daily nodes.
+fn aligned_floating_loan() -> TermLoan {
+    let mut loan = floating_credit_loan(CouponType::Cash);
+    loan.maturity = date!(2025 - 07 - 01);
+    let RateSpec::Floating(spec) = &mut loan.rate else {
+        panic!("expected floating loan")
+    };
+    spec.reset_lag_days = 2;
+    loan.instrument_pricing_overrides.model_config.tree_steps = Some(179);
+    loan
+}
+
+fn price_loan(
+    loan: &TermLoan,
+    sigma: Option<f64>,
+    market: &MarketContext,
+) -> finstack_quant_core::Result<f64> {
     let mut loan = loan.clone();
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = sigma;
     TermLoanTreePricer
-        .price_callable(&loan, &market(), as_of())
+        .price_callable(&loan, market, as_of())
         .map(|m| m.amount())
 }
 
-/// The term-loan tree folds projected coupons at the coupon-period
-/// boundary. Its independent-factor price should be invariant to rate vol.
+#[test]
+fn floating_loan_rejects_future_fixing_before_settlement() {
+    let loan = floating_credit_loan(CouponType::Cash);
+    let deterministic = price_loan(&loan, None, &market()).unwrap();
+    assert!(deterministic.is_finite() && deterministic > 0.0);
+    let err = price_loan(&loan, Some(0.012), &market()).expect_err("January 2 precedes settlement");
+    assert!(
+        err.to_string()
+            .contains("term coupon event 2025-01-02 requires an exact tree node"),
+        "{err}"
+    );
+}
+
+/// The index matures at payment so independent credit leaves the
+/// unconditional forward unchanged under the payment measure.
 #[test]
 fn floating_loan_pv_invariant_to_rate_vol_without_correlation() {
-    let loan = floating_credit_loan(CouponType::Cash);
-    let deterministic = price_loan(&loan, None).unwrap();
-    let stochastic = price_loan(&loan, Some(0.012)).unwrap();
+    let loan = aligned_floating_loan();
+    let market = published_market();
+    let deterministic = price_loan(&loan, None, &market).unwrap();
+    let stochastic = price_loan(&loan, Some(0.012), &market).unwrap();
     assert!(
         (stochastic - deterministic).abs() < 0.5,
         "option-free floating loan PV must not move with rate vol at rho = 0: \
@@ -384,12 +448,8 @@ fn floating_loan_pv_invariant_to_rate_vol_without_correlation() {
     );
 }
 
-/// A standing (effective-dated) loan call provision stays priceable under
-/// stochastic rates: exercise is discretized to the floating periods'
-/// reset/payment slices, and the call can only cheapen the loan relative
-/// to its non-callable twin.
 #[test]
-fn floating_loan_standing_call_prices_under_stochastic_rates() {
+fn floating_loan_standing_call_rejects_unrepresented_fixings() {
     let mut callable = floating_credit_loan(CouponType::Cash);
     callable.call_schedule = Some(LoanCallSchedule {
         calls: vec![LoanCall {
@@ -398,10 +458,47 @@ fn floating_loan_standing_call_prices_under_stochastic_rates() {
             call_type: LoanCallType::Hard,
         }],
     });
-    let non_callable = floating_credit_loan(CouponType::Cash);
+    let err = price_loan(&callable, Some(0.012), &market()).expect_err("fixing before settlement");
+    assert!(
+        err.to_string()
+            .contains("term coupon event 2025-01-02 requires an exact tree node"),
+        "{err}"
+    );
 
-    let callable_pv = price_loan(&callable, Some(0.012)).unwrap();
-    let non_callable_pv = price_loan(&non_callable, Some(0.012)).unwrap();
+    let mut aligned = aligned_floating_loan();
+    aligned.call_schedule = Some(standing_call());
+    let err = price_loan(&aligned, Some(0.012), &published_market()).expect_err("pending coupon");
+    assert!(
+        err.to_string().contains("intervening exercise right"),
+        "{err}"
+    );
+}
+
+fn standing_call() -> LoanCallSchedule {
+    LoanCallSchedule {
+        calls: vec![LoanCall {
+            date: date!(2025 - 02 - 03),
+            price_pct_of_par: 100.0,
+            call_type: LoanCallType::Hard,
+        }],
+    }
+}
+
+/// A standing call can exercise throughout a known coupon. There is no
+/// unobserved pending fixing to carry across those decision dates.
+#[test]
+fn floating_loan_standing_call_prices_under_stochastic_rates() {
+    let mut non_callable = aligned_floating_loan();
+    non_callable.maturity = date!(2025 - 04 - 01);
+    non_callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(88);
+    let mut callable = non_callable.clone();
+    callable.call_schedule = Some(standing_call());
+    let market = published_market();
+    let callable_pv = price_loan(&callable, Some(0.012), &market).unwrap();
+    let non_callable_pv = price_loan(&non_callable, Some(0.012), &market).unwrap();
     assert!(
         callable_pv.is_finite() && callable_pv > 0.0,
         "callable floating loan must price under stochastic rates"
@@ -421,13 +518,13 @@ fn floating_loan_standing_call_prices_under_stochastic_rates() {
 fn floating_pik_loan_rejected_only_under_stochastic_rates() {
     let loan = floating_credit_loan(CouponType::Pik);
 
-    let deterministic = price_loan(&loan, None).unwrap();
+    let deterministic = price_loan(&loan, None, &market()).unwrap();
     assert!(
         deterministic.is_finite() && deterministic > 0.0,
         "deterministic-rate floating PIK must keep pricing"
     );
 
-    let err = price_loan(&loan, Some(0.012)).expect_err("stochastic-rate floating PIK");
+    let err = price_loan(&loan, Some(0.012), &market()).expect_err("stochastic-rate floating PIK");
     let msg = err.to_string();
     assert!(
         msg.contains("PIK") && msg.contains("path-dependent"),
@@ -438,11 +535,11 @@ fn floating_pik_loan_rejected_only_under_stochastic_rates() {
 /// A loan paying 400 bp over an index projected and discounted at 4% continuous,
 /// quoted at 109.3, has a continuous whole spread of 186.870949 bp: the constant spread at
 /// which its projected coupons and par are worth the quote at settlement.
-/// Without a call neither rate volatility nor the 3% hazard curve changes it.
+/// Whole spread discounting excludes the 3% hazard curve.
 /// The independent program starts each index period two SOFR business days after
 /// the reset date and rolls both ends over weekends, Good Friday and 4 July.
 #[test]
-fn floating_loan_oas_solves_under_stochastic_rates() {
+fn floating_loan_oas_rejects_future_fixing_before_settlement() {
     let mut loan = floating_credit_loan(CouponType::Cash);
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.hw1f_sigma = Some(0.012);
@@ -451,12 +548,40 @@ fn floating_loan_oas_solves_under_stochastic_rates() {
     let pricer = TermLoanTreePricer;
 
     let clean_px = 109.3;
+    let err = pricer
+        .calculate_oas(&loan, &market, as_of(), clean_px)
+        .expect_err("fixing before settlement");
+    assert!(
+        err.to_string()
+            .contains("term coupon event 2025-01-02 requires an exact tree node"),
+        "{err}"
+    );
+    loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of(), clean_px)
         .unwrap();
     assert!(
         (oas_bp - 186.870_949_495).abs() < 1e-6,
         "whole spread at the quote: {oas_bp} bp"
+    );
+}
+
+/// An independent continuous-spread solve discounts two cashflows per
+/// unit principal at 4% plus spread from January 3. April pays 0.02 on
+/// day 88. July pays exp(0.04 * 91/365) + 0.04 * 91/360 on day 179.
+/// At par the dirty target includes two days of 8% ACT/360 accrued.
+#[test]
+fn floating_loan_oas_solves_under_stochastic_rates() {
+    let mut loan = aligned_floating_loan();
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.012);
+    model.oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
+    let oas_bp = TermLoanTreePricer
+        .calculate_oas(&loan, &published_market(), as_of(), 100.0)
+        .unwrap();
+    assert!(
+        (oas_bp - 401.220_073_692).abs() < 1e-6,
+        "whole spread at par: {oas_bp} bp"
     );
 }
 

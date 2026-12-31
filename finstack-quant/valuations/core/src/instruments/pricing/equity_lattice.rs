@@ -8,6 +8,8 @@ use finstack_quant_core::{Error, Result};
 pub struct AlignedLattice {
     /// Total number of time steps on the lattice.
     pub steps: usize,
+    /// Maximum visited nodes admitted by the product owner.
+    pub budget: usize,
     /// Lattice step indices corresponding to each input event date, in input order.
     pub nodes: Vec<usize>,
 }
@@ -138,7 +140,11 @@ pub fn aligned_lattice_nodes(
         .into_iter()
         .map(|t| (u128::from(t) * n / u128::from(horizon)) as usize)
         .collect();
-    Ok(AlignedLattice { steps, nodes })
+    Ok(AlignedLattice {
+        steps,
+        nodes,
+        budget,
+    })
 }
 
 #[cfg(test)]
@@ -204,6 +210,7 @@ mod tests {
             lattice,
             AlignedLattice {
                 steps: 4,
+                budget: usize::MAX,
                 nodes: vec![2],
             }
         );

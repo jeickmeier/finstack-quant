@@ -14,7 +14,7 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_equity::autocallable::Autocallable;
+use finstack_quant_valuations_equity::autocallable::{AutocallRow, Autocallable};
 
 /// Standard curve IDs
 pub const DISC_ID: &str = "USD_DISC";
@@ -34,17 +34,14 @@ pub fn build_discount_curve_with_day_count(
     )
 }
 
-/// Build a flat undated vol surface.
-///
-/// The vol surface expiries are year fractions computed assuming the standard
-/// vol surface convention (typically ACT/365F for equity options).
-pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
+/// Build a flat ACT/365F volatility surface anchored on the valuation date.
+pub fn build_flat_vol_surface(vol: f64, base_date: Date, vol_surface_id: &str) -> VolSurface {
     finstack_quant_valuations_test_support::volatility::flat_vol_surface(
         vol_surface_id,
-        &[0.25, 0.5, 0.75, 1.0, 2.0, 5.0],
+        &[0.001, 0.25, 0.5, 0.75, 1.0, 2.0, 5.0],
         &[50.0, 80.0, 100.0, 120.0, 150.0, 200.0],
         vol,
-        None,
+        Some(finstack_quant_valuations_test_support::volatility::act365f_clock(base_date)),
     )
 }
 
@@ -59,35 +56,37 @@ pub fn create_quarterly_autocallable(
     day_count: DayCount,
     seed_scenario: Option<&str>,
 ) -> Autocallable {
-    let n = observation_dates.len();
-    let autocall_barriers = vec![1.0; n]; // 100% of initial spot
-    let coupon_barriers = vec![0.7; n];
-    let coupons = vec![0.02; n]; // 2% per observation
-
     Autocallable {
         id: "AUTO_DC_TEST".into(),
         underlying_ticker: SPOT_ID.into(),
-        payment_dates: observation_dates.clone(),
+
         expiry: *observation_dates
             .last()
             .expect("observation_dates cannot be empty"),
-        observation_dates,
-        autocall_barriers,
-        coupon_barriers,
-        coupons,
+        observations: observation_dates
+            .into_iter()
+            .map(|date| AutocallRow {
+                date,
+                payment_date: Some(date),
+                call: Some(1.),
+                coupon: Some((0.7, 0.02)),
+                coupon_status: None,
+            })
+            .collect(),
         memory_coupons: false, // non-memory autocallable
-        final_barrier: 0.6,    // 60% knock-in barrier
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
         },
-        cap_level: 1.5, // 150% cap
         notional: Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
         day_count,
         discount_curve_id: CurveId::new(DISC_ID),
         spot_id: SPOT_ID.into(),
         vol_surface_id: CurveId::new(VOL_ID),
         div_yield_id: Some(finstack_quant_core::types::PriceId::new(DIV_ID)),
-        initial_level: None,
+        principal_status: None,
+        strike_setting_date: None,
+        initial_level: Some(100.),
         past_fixings: vec![],
         instrument_pricing_overrides: seed_scenario
             .map(|scenario| InstrumentPricingOverrides::default().with_mc_seed_scenario(scenario))

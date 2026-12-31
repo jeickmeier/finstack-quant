@@ -18,6 +18,9 @@ pub struct ArbitrageCheckConfig {
     pub check_butterfly: bool,
     /// Check the signs of Dupire density and time slope on strict matched support.
     pub check_local_vol_density: bool,
+    /// Original half-open indices [first row, end row, first strike, end strike].
+    /// An enabled Dupire check without this field selects all nodes.
+    pub dupire_region: Option<[usize; 4]>,
     /// Maximum nonnegative excess of unit call premiums above sampled price constraints.
     pub price_abs_tol: Option<f64>,
     /// Maximum nonnegative fall in total variance at matched forward moneyness.
@@ -113,6 +116,12 @@ pub fn check_surface(
         Some(values) => values,
         None => &[],
     };
+    if config.dupire_region.is_some() && !config.check_local_vol_density {
+        return Err(finstack_quant_core::Error::Validation(
+            "dupire_region requires a Dupire sign check".into(),
+        ));
+    }
+    let region = crate::volatility::dupire::checked_region(surface, config.dupire_region)?;
     let mut all_violations = Vec::new();
     let mut coverage = Vec::new();
     let mut record = |family: &str,
@@ -128,7 +137,7 @@ pub fn check_surface(
 
     if config.check_butterfly {
         let mut evaluated = 0;
-        let findings = butterfly_violations(surface, forwards, &mut evaluated);
+        let findings = butterfly_violations(surface, forwards, &mut evaluated)?;
         record(
             "butterfly_density",
             evaluated,
@@ -151,12 +160,13 @@ pub fn check_surface(
     }
 
     if config.check_local_vol_density {
-        let probes = local_vol_probes(surface, forwards);
+        let probes = local_vol_probes(surface, forwards, region)?;
+        let [r0, r1, c0, c1] = region;
         for (family, (evaluated, findings, gaps)) in ["dupire_density", "dupire_time_slope"]
             .into_iter()
             .zip(probes)
         {
-            record(family, evaluated, rows * columns, findings, gaps);
+            record(family, evaluated, (r1 - r0) * (c1 - c0), findings, gaps);
         }
     }
 

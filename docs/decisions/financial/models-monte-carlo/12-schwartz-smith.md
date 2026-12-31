@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-12: Schwartz–Smith joint Gaussian transition and futures expectation
 
 - Decision status: **Accepted — complete checked Schwartz–Smith paths and expectations package, 2026-11-11**.
-- Implementation status: The exact Gaussian transition and commodity pricing caller exist. Checked state, scaled covariance and expectation, and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent arithmetic examples reviewed. Runtime, host and product qualification are pending.
+- Implementation status: The checked Gaussian transition, log and level expectations and the commodity single-expiry forward pin are implemented.
+- Validation status: Fixed independent examples and rejection cases are in the focused Rust tests. Full runtime and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -163,7 +163,7 @@
     discount and forward. Assess calibrated market fit and
     product accuracy under their own controls.
 
-## Observed behavior and limitations
+## Audit baseline — behavior and limitations
 
 The live code validates strictly positive speed and volatilities
 at its checked parameter constructor, defaults `lambda_x` to
@@ -189,23 +189,63 @@ split and adjusts long drift through a ratio of price levels.
 | Zero volatilities and drifts, `kappa=ln(2),h=1` and `S0=100` | Changing `X0` from `0` to `.2`, with the same spot, lowers the log expectation by `.1`. |
 | `T=kappa=1,S0=100,X0=0,lambda_x=0,sigma_x=.3,sigma_y=.15,rho=.3` with a target of `103` | Full terminal log variance is `.07847716734`. Direct log pin gives `mu_y=-.00967978143`. A unit European call at strike `100` and discount `.97` has lognormal benchmark `12.48293125517`. |
 
+## Implementation evidence, 2026-12-30
+
+The Rust process requires an explicit premium and preserves both raw
+coordinates. Scaled integrated loadings include the orthogonal component
+at unit correlation when mean reversion separates the Brownian kernels.
+The commodity owner solves for long drift in log space and checks the
+target mean. A unit-call test exercises the production engine with a
+one-year target of 103 and discount 0.97 against the independently
+tabulated price 12.48293125517. Its starting long drift overflows the
+unadjusted level expectation, so the pin must use log moments.
+
+The registered coefficients are illustrative. A single expiry mean
+does not identify risk premia or establish market calibration.
+
+### Historical oil curve and risk-premium evidence
+
+[Schwartz and Smith (2000), §§2–3 and 6.1, Tables 2–3 and note 9](https://www.anderson.ucla.edu/documents/areas/fac/finance/72.pdf)
+supply an independently estimated oil calibration. The Enron panel covers
+163 observations of ten forward maturities between January 1993 and
+May 1996. Their Kalman likelihood estimates use log-price measurement
+errors. The fit is imperfect, with the nine-year mean absolute log error
+reported as 0.0332. Use deterministic discounting for this comparison of
+forwards with risk-neutral means.
+
+The [historical curve test](../../../../finstack-quant/models/src/monte_carlo/process/schwartz_smith.rs)
+uses the published 16 May 1996 log state (0.119, 2.857), speed 1.19,
+volatilities 0.158 and 0.115 and correlation 0.189. The figures use a
+physical long drift of 0.03 and long premium 0.014. Their rounded
+difference 0.016 is the pricing drift used here. The unrestricted Table 2
+pricing estimate is 0.0161. The illustrated short shift of 0.05 differs
+from the estimate 0.014. Decreasing that shift by 0.036 and adding
+0.036/1.19 to X while subtracting it from Y preserves the entire pricing
+curve. This demonstrates why a cross-section cannot identify that premium
+without additional state information.
+
+An independent 75-digit Decimal worksheet used the joint Gaussian means
+and covariance of equations (3) and (8) and integrated the exponential of
+the sum. The ten nominal tenors run from two months to nine years.
+The one-year pricing and physical means are 18.053642720968277 and
+18.851300016017394 USD per barrel. The fixed test tolerance of 1e-13
+covers binary64 arithmetic on the rounded published inputs. The published
+spot is checked at its quoted cent precision. These references qualify
+the historical calibrated model curve. They do not reproduce the
+underlying proprietary observations or validate a current market fit.
+
 ## Evidence
 
 Existing tests cover Gaussian means and covariance, raw field names,
 partition moments and commodity pricing. Some comparisons reuse
 production formulas. [Process and expectation](../../../../finstack-quant/models/src/monte_carlo/process/schwartz_smith.rs),
 [transition](../../../../finstack-quant/models/src/monte_carlo/discretization/schwartz_smith.rs),
-[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
+[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs),
 [partition tests](../../../../finstack-quant/models/tests/models/lookback_commodity_regressions.rs),
 [commodity option tests](../../../../finstack-quant/valuations/exotics/tests/commodity_spot_option/mc_pricing.rs).
 
 Existing production and host routes were traced.
-[Raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
+[Raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
 [commodity option](../../../../finstack-quant/valuations/exotics/src/commodity/commodity_spot_option/types.rs),
 [Python](../../../../finstack-quant-py/src/bindings/models/monte_carlo/engine.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs).
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use crate::api::core::market_hazard::JsHazardCurve;
 use crate::utils::input::{
-    from_js_json, js_bool, js_f64, js_f64_seq, js_json_value, js_opt_f64, js_string, js_u64,
-    js_uint, present,
+    from_js_json, js_bool, js_f64, js_f64_seq, js_json_value, js_string, js_u64, js_uint,
 };
 use crate::utils::wire::js_parse;
 use crate::utils::{parse_iso_date, to_js_err, to_js_value};
@@ -16,22 +15,11 @@ use finstack_quant_models::credit::{
 };
 use wasm_bindgen::prelude::*;
 
-fn optional_wire<T: serde::de::DeserializeOwned>(
-    value: Option<&JsValue>,
-    label: &str,
-) -> Result<Option<T>, JsValue> {
-    present(value)
-        .map(|value| serde_json::from_value(js_json_value(value, label)?).map_err(to_js_err))
-        .transpose()
-}
-
-/// One Merton report: the model, its term structure, grades and CDS terms.
+/// One Merton report: the model, its term structure and CDS terms.
 ///
-/// An equity source takes the KMV default point (short-term debt plus half of
-/// long-term debt) as its barrier, and grades come from the default PD master
-/// scale, so every host gets the same numbers.
-/// @param request - `MertonReportRequest` object or JSON text: `source` (`{ kind: "model", model }` with canonical `MertonModel` JSON, or `{ kind: "equity", equity_value, equity_vol, short_term_debt, long_term_debt, risk_free_rate, payout_rate, maturity }` in the firm's monetary unit, decimals and years), `horizons` (years, finite and positive, in display order), `maturity` (CDS and implied-equity years) and `recovery` (decimal fraction of par).
-/// @returns `MertonReport` plain object; per-horizon arrays align with `horizons`, and a measure Rust rejects for this model is `null` with its message under its field name in `errors`.
+/// Equity calibration uses an explicit positive debt barrier in equity units.
+/// @param request - `MertonReportRequest` object or JSON text: `source` (`{ kind: "model", model }` with canonical `MertonModel` JSON, or `{ kind: "equity", equity_value, equity_vol, debt_barrier, risk_free_rate, payout_rate, maturity, controls }` in the firm's monetary unit, decimals and years), `horizons` (years, finite and positive, in display order), `maturity` (CDS and implied-equity years) , `cds_intervals` (positive uniform count), `survival_basis` and `recovery` (decimal fraction of par).
+/// @returns `MertonReport` plain object; per-horizon arrays align with `horizons`, and a measure Rust rejects for this model is `null` with the failed horizon and message under its field name in `errors`.
 ///
 /// # Errors
 ///
@@ -103,7 +91,7 @@ impl JsMertonBarrierType {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const dynamics = models.credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1);
+/// const dynamics = models.credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1, 1e-16, 1_000_000);
 /// const barrier = models.credit.MertonBarrierType.terminal();
 /// const model = new models.credit.MertonModel(
 ///     100, 0.2, 60, 0.03, 0, JSON.parse(barrier.toJson()), JSON.parse(dynamics.toJson()),
@@ -133,6 +121,8 @@ impl JsAssetDynamics {
     /// @param jumpIntensity - Poisson jump arrival rate per year; non-negative.
     /// @param jumpMean - Mean of the log jump size (dimensionless).
     /// @param jumpVol - Standard deviation of the log jump size; non-negative.
+    /// @param omittedMassBudget - Maximum omitted Poisson probability strictly between zero and one half.
+    /// @param maxTerms - Maximum conditional normal terms from 1 through 1,000,000.
     /// @returns The jump-diffusion dynamics.
     ///
     /// # Errors
@@ -144,12 +134,17 @@ impl JsAssetDynamics {
         #[wasm_bindgen(js_name = "jumpIntensity", unchecked_param_type = "number")] jump_intensity: JsValue,
         #[wasm_bindgen(js_name = "jumpMean", unchecked_param_type = "number")] jump_mean: JsValue,
         #[wasm_bindgen(js_name = "jumpVol", unchecked_param_type = "number")] jump_vol: JsValue,
+        #[wasm_bindgen(js_name = "omittedMassBudget", unchecked_param_type = "number")]
+        omitted_mass_budget: JsValue,
+        #[wasm_bindgen(js_name = "maxTerms", unchecked_param_type = "number")] max_terms: JsValue,
     ) -> Result<JsAssetDynamics, JsValue> {
         Ok(Self {
             inner: AssetDynamics::JumpDiffusion {
                 jump_intensity: js_f64(&jump_intensity, "jumpIntensity")?,
                 jump_mean: js_f64(&jump_mean, "jumpMean")?,
                 jump_vol: js_f64(&jump_vol, "jumpVol")?,
+                omitted_mass_budget: js_f64(&omitted_mass_budget, "omittedMassBudget")?,
+                max_terms: js_uint(&max_terms, "maxTerms")?,
             },
         })
     }
@@ -188,9 +183,9 @@ impl JsAssetDynamics {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const model = new models.credit.MertonModel(100, 0.25, 60, 0.03);
+/// const model = new models.credit.MertonModel(100, 0.25, 60, 0.03, 0, 'terminal', 'geometric_brownian');
 /// console.log(model.defaultProbability(1), model.distanceToDefault(1));
-/// const curve = model.toHazardCurve("ACME", "2025-01-15", [1, 3, 5], 0.4, "act_365f");
+/// const [curve] = model.toHazardCurve("ACME", "2025-01-15", [1, 3, 5], 0.4, "act_365f", { survival_basis: "terminal_proxy" });
 /// console.log(curve.sp(5));
 /// curve.free();
 /// model.free();
@@ -225,14 +220,14 @@ wasm_getters!(JsMertonModel, MertonModel |s| {
 
 #[wasm_bindgen(js_class = MertonModel)]
 impl JsMertonModel {
-    /// Merton model with optional payout, barrier monitoring, and asset dynamics.
+    /// Merton model with explicit payout, barrier monitoring, and asset dynamics.
     /// @param assetValue - Current fair value of the firm's assets in monetary units; positive.
     /// @param assetVol - Annualized volatility of firm-asset returns, as a decimal; positive.
     /// @param debtBarrier - Positive debt face value defining the default barrier.
     /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal, such as 0.05 for 5%.
     /// @param payoutRate - Continuously compounded asset payout rate as a decimal. Defaults to zero.
-    /// @param barrierType - Terminal or first-passage barrier in the wire form. Defaults to terminal monitoring.
-    /// @param dynamics - Geometric Brownian motion, jump-diffusion or CreditGrades specification in the wire form. Defaults to geometric Brownian motion.
+    /// @param barrierType - Terminal or first-passage barrier in the wire form.
+    /// @param dynamics - Geometric Brownian motion, jump-diffusion or CreditGrades specification in the wire form.
     ///
     /// # Errors
     ///
@@ -250,27 +245,24 @@ impl JsMertonModel {
         debt_barrier: JsValue,
         #[wasm_bindgen(js_name = "riskFreeRate", unchecked_param_type = "number")]
         risk_free_rate: JsValue,
-        #[wasm_bindgen(
-            js_name = "payoutRate",
-            unchecked_optional_param_type = "number | null"
-        )]
-        payout_rate: Option<JsValue>,
+        #[wasm_bindgen(js_name = "payoutRate", unchecked_param_type = "number")]
+        payout_rate: JsValue,
         #[wasm_bindgen(
             js_name = "barrierType",
-            unchecked_optional_param_type = "generated.models.MertonBarrierType | null"
+            unchecked_param_type = "generated.models.MertonBarrierType"
         )]
-        barrier_type: Option<JsValue>,
-        #[wasm_bindgen(unchecked_optional_param_type = "generated.models.AssetDynamics | null")]
-        dynamics: Option<JsValue>,
+        barrier_type: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.AssetDynamics")] dynamics: JsValue,
     ) -> Result<JsMertonModel, JsValue> {
         MertonModel::new(
             js_f64(&asset_value, "assetValue")?,
             js_f64(&asset_vol, "assetVol")?,
             js_f64(&debt_barrier, "debtBarrier")?,
             js_f64(&risk_free_rate, "riskFreeRate")?,
-            js_opt_f64(payout_rate.as_ref(), "payoutRate")?,
-            optional_wire(barrier_type.as_ref(), "barrierType")?,
-            optional_wire(dynamics.as_ref(), "dynamics")?,
+            js_f64(&payout_rate, "payoutRate")?,
+            serde_json::from_value(js_json_value(&barrier_type, "barrierType")?)
+                .map_err(to_js_err)?,
+            serde_json::from_value(js_json_value(&dynamics, "dynamics")?).map_err(to_js_err)?,
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
@@ -283,13 +275,10 @@ impl JsMertonModel {
     /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal.
     /// @param payoutRate - Continuous dividend or payout yield on assets, as a decimal.
     /// @param maturity - Calibration horizon in years; positive and finite.
-    /// @returns The calibrated model.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is out of range and a
-    /// `computation` error if the calibration does not converge.
-    #[wasm_bindgen(js_name = fromEquity)]
+    /// @param controls - Positive iteration count and finite nonnegative relative price and volatility error limits.
+    /// @returns A pair containing the calibrated model and its repricing diagnostics.
+    /// @throws A validation error for invalid inputs or a computation error for unrepresentable results or unmet budgets.
+    #[wasm_bindgen(js_name = fromEquity,unchecked_return_type = "[MertonModel, generated.models.MertonEquityDiagnostics]")]
     pub fn from_equity(
         #[wasm_bindgen(js_name = "equityValue", unchecked_param_type = "number")]
         equity_value: JsValue,
@@ -300,78 +289,49 @@ impl JsMertonModel {
         #[wasm_bindgen(js_name = "payoutRate", unchecked_param_type = "number")]
         payout_rate: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] maturity: JsValue,
-    ) -> Result<JsMertonModel, JsValue> {
-        MertonModel::from_equity(
+        #[wasm_bindgen(unchecked_param_type = "generated.models.MertonEquityControls")]
+        controls: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let (inner, diagnostics) = MertonModel::from_equity(
             js_f64(&equity_value, "equityValue")?,
             js_f64(&equity_vol, "equityVol")?,
             js_f64(&total_debt, "totalDebt")?,
             js_f64(&risk_free_rate, "riskFreeRate")?,
             js_f64(&payout_rate, "payoutRate")?,
             js_f64(&maturity, "maturity")?,
+            from_js_json(&controls, "controls")?,
         )
-        .map(|inner| Self { inner })
-        .map_err(to_js_err)
+        .map_err(to_js_err)?;
+        let pair = js_sys::Array::new();
+        pair.push(&JsValue::from(Self { inner }));
+        pair.push(&to_js_value(&diagnostics)?);
+        Ok(pair.into())
     }
 
-    /// Calibrate asset volatility to a target CDS par spread.
-    ///
-    /// The objective is a time-only CDS par spread proxy built from the model's
-    /// survival curve. A quote that no volatility in `[0.01, 2.0]` reproduces,
-    /// or one consistent with several volatilities, is rejected rather than
-    /// resolved arbitrarily.
-    /// @param cdsSpreadBp - Target CDS par spread in basis points.
-    /// @param recovery - Recovery rate at default as a fraction from 0 through 1.
-    /// @param totalDebt - Total debt face value in the firm's monetary units.
-    /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal.
-    /// @param maturity - CDS maturity in years; positive and finite.
-    /// @param assetValue - Assumed current firm asset value in monetary units.
-    /// @param payoutRate - Continuous payout rate on assets, as a decimal.
-    /// @returns The calibrated model.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is out of range or the quote is
-    /// unattainable or ambiguous.
-    #[wasm_bindgen(js_name = fromCdsSpread)]
-    pub fn from_cds_spread(
-        #[wasm_bindgen(js_name = "cdsSpreadBp", unchecked_param_type = "number")]
-        cds_spread_bp: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] recovery: JsValue,
-        #[wasm_bindgen(js_name = "totalDebt", unchecked_param_type = "number")] total_debt: JsValue,
-        #[wasm_bindgen(js_name = "riskFreeRate", unchecked_param_type = "number")]
-        risk_free_rate: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] maturity: JsValue,
-        #[wasm_bindgen(js_name = "assetValue", unchecked_param_type = "number")]
-        asset_value: JsValue,
-        #[wasm_bindgen(js_name = "payoutRate", unchecked_param_type = "number")]
-        payout_rate: JsValue,
-    ) -> Result<JsMertonModel, JsValue> {
-        MertonModel::from_cds_spread(
-            js_f64(&cds_spread_bp, "cdsSpreadBp")?,
-            js_f64(&recovery, "recovery")?,
-            js_f64(&total_debt, "totalDebt")?,
-            js_f64(&risk_free_rate, "riskFreeRate")?,
-            js_f64(&maturity, "maturity")?,
-            js_f64(&asset_value, "assetValue")?,
-            js_f64(&payout_rate, "payoutRate")?,
-        )
-        .map(|inner| Self { inner })
-        .map_err(to_js_err)
+    /// Fit a terminal GBM volatility in a caller-selected bracket.
+    /// @param fit - Positive quote and repricing tolerance in basis points, increasing positive volatility bracket, solver tolerance and iteration limit, positive asset and debt in matching units, decimal rates and recovery below one, ACT/365F maturity and positive interval count.
+    /// @returns A pair containing the fitted model and signed residual in basis points.
+    /// @throws If the bracket fails, a survival trial is invalid or repricing misses tolerance.
+    #[wasm_bindgen(js_name = fromCdsProxySpread, unchecked_return_type="[MertonModel, number]")]
+    pub fn from_cds_proxy_spread(
+        #[wasm_bindgen(unchecked_param_type = "generated.models.CdsProxyFit")] fit: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let (inner, residual) =
+            MertonModel::from_cds_proxy_spread(from_js_json(&fit, "fit")?).map_err(to_js_err)?;
+        Ok(js_sys::Array::of2(&JsValue::from(Self { inner }), &JsValue::from(residual)).into())
     }
 
     /// Calibrate the default barrier to a target cumulative default probability.
     /// @param assetValue - Current fair value of the firm's assets in monetary units.
     /// @param assetVol - Annualized volatility of firm-asset returns as a decimal; positive.
-    /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal; pass the physical asset return to calibrate against a real-world default rate.
+    /// @param riskFreeRate - Continuously compounded risk-free rate as a decimal, retained for either fit measure.
     /// @param payoutRate - Continuous payout rate on assets as a decimal; it enters the calibration drift and is carried on the model.
     /// @param targetPd - Target cumulative default probability strictly between 0 and 1.
     /// @param maturity - Calibration horizon in years; positive and finite.
-    /// @returns The calibrated model.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if an input is out of range.
-    #[wasm_bindgen(js_name = fromTargetPd)]
+    /// @param controls - Risk-neutral measure or physical annual decimal return before payouts and finite nonnegative log-tail error limit.
+    /// @returns A pair containing the calibrated model and its repricing diagnostics.
+    /// @throws A validation error for invalid inputs or a computation error for unrepresentable results or unmet budgets.
+    #[wasm_bindgen(js_name = fromTargetPd,unchecked_return_type = "[MertonModel, generated.models.MertonPdDiagnostics]")]
     pub fn from_target_pd(
         #[wasm_bindgen(js_name = "assetValue", unchecked_param_type = "number")]
         asset_value: JsValue,
@@ -382,17 +342,23 @@ impl JsMertonModel {
         payout_rate: JsValue,
         #[wasm_bindgen(js_name = "targetPd", unchecked_param_type = "number")] target_pd: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] maturity: JsValue,
-    ) -> Result<JsMertonModel, JsValue> {
-        MertonModel::from_target_pd(
+        #[wasm_bindgen(unchecked_param_type = "generated.models.MertonPdControls")]
+        controls: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let (inner, diagnostics) = MertonModel::from_target_pd(
             js_f64(&asset_value, "assetValue")?,
             js_f64(&asset_vol, "assetVol")?,
             js_f64(&risk_free_rate, "riskFreeRate")?,
             js_f64(&payout_rate, "payoutRate")?,
             js_f64(&target_pd, "targetPd")?,
             js_f64(&maturity, "maturity")?,
+            from_js_json(&controls, "controls")?,
         )
-        .map(|inner| Self { inner })
-        .map_err(to_js_err)
+        .map_err(to_js_err)?;
+        let pair = js_sys::Array::new();
+        pair.push(&JsValue::from(Self { inner }));
+        pair.push(&to_js_value(&diagnostics)?);
+        Ok(pair.into())
     }
 
     /// Moody's KMV default point: short-term debt plus half of long-term debt.
@@ -455,11 +421,30 @@ impl JsMertonModel {
         .map_err(to_js_err)
     }
 
+    /// Inspect the Poisson mixture cutoff before pricing.
+    /// @param horizon - Nonnegative model horizon in years.
+    /// @returns Retained term count and natural log of omitted probability, or null without active jumps or at time zero.
+    /// @throws For invalid time, insufficient term budget or unresolved intensity or probability.
+    #[wasm_bindgen(js_name = jumpTruncation, unchecked_return_type = "[number, number] | null")]
+    pub fn jump_truncation(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] horizon: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let diagnostics = self
+            .inner
+            .jump_truncation(js_f64(&horizon, "horizon")?)
+            .map_err(to_js_err)?;
+        match diagnostics {
+            Some(pair) => to_js_value(&pair),
+            None => Ok(JsValue::NULL),
+        }
+    }
+
     /// Risk-neutral distance to default `d2` over a horizon.
     ///
     /// Lower values indicate higher default risk. This is not the Moody's KMV
     /// distance to default; use `distanceToDefaultWithDrift` for that.
-    /// @param horizon - Forward-looking horizon in years.
+    /// @param horizon - Positive finite horizon in years for terminal GBM.
     /// @returns Distance to default in standard deviations.
     ///
     /// # Errors
@@ -477,7 +462,7 @@ impl JsMertonModel {
 
     /// Physical-measure (Moody's KMV) distance to default.
     /// @param assetDrift - Expected physical total return on firm assets as a continuously compounded decimal, replacing the risk-free rate.
-    /// @param horizon - Forward-looking horizon in years.
+    /// @param horizon - Positive finite horizon in years for terminal GBM.
     /// @returns Distance to default in standard deviations under the physical drift.
     ///
     /// # Errors
@@ -501,12 +486,12 @@ impl JsMertonModel {
     }
 
     /// Cumulative default probability under the pricing law or the native driftless CreditGrades approximation.
-    /// @param horizon - Elapsed model years. CreditGrades requires a non-negative horizon and retains its origin default probability at zero. Other laws return zero for a non-positive horizon.
+    /// @param horizon - Finite nonnegative model years. Zero tests the initial barrier or native CreditGrades origin mass.
     /// @returns Default probability in `[0, 1]`.
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `horizon` is not a number. A non-finite horizon, a negative CreditGrades horizon, an undefined variate, or an active jump mixture exceeding one million terms raises a validation error.
+    /// Throws a `TypeError` if `horizon` is not a number. A non-finite horizon, a negative horizon, an undefined variate, or an active jump mixture exceeding the requested term budget raises a validation error.
     /// Numerically unresolved structural probabilities raise a computation error.
     #[wasm_bindgen(js_name = defaultProbability)]
     pub fn default_probability(
@@ -527,7 +512,7 @@ impl JsMertonModel {
     /// # Errors
     ///
     /// Throws a `TypeError` if `horizons` is not an array of numbers. A non-finite horizon or undefined variate raises
-    /// a validation error, as does a negative CreditGrades horizon. Numerically unresolved structural probabilities raise a computation error.
+    /// a validation error, as does a negative horizon. Numerically unresolved structural probabilities raise a computation error.
     #[wasm_bindgen(js_name = defaultProbabilities)]
     pub fn default_probabilities(
         &self,
@@ -541,15 +526,15 @@ impl JsMertonModel {
             .into_boxed_slice())
     }
 
-    /// Physical-measure (Moody's KMV) default probability, the theoretical EDF.
+    /// Physical-measure model probability. For jumps supply physical jump parameters at construction.
     /// @param assetDrift - Expected physical total return on firm assets as a continuously compounded decimal, replacing the risk-free rate.
-    /// @param horizon - Forward-looking horizon in years.
+    /// @param horizon - Nonnegative finite model years. Zero tests the initial barrier.
     /// @returns Default probability in `[0, 1]` under the physical drift.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if `assetDrift` is not finite, the jump mixture
-    /// exceeds one million terms or the model uses driftless CreditGrades dynamics.
+    /// exceeds the requested term budget or the model uses driftless CreditGrades dynamics.
     #[wasm_bindgen(js_name = defaultProbabilityWithDrift)]
     pub fn default_probability_with_drift(
         &self,
@@ -609,27 +594,36 @@ impl JsMertonModel {
             .map_err(to_js_err)
     }
 
-    /// Time-only CDS par spread proxy implied by the model's survival curve, not a contractual CDS valuation.
-    /// @param maturity - CDS maturity in years; positive and finite.
-    /// @param recovery - Obligation recovery as a fraction of par from 0 through 1, independent of CreditGrades barrier mean recovery.
-    /// @returns CDS par spread per year, as a decimal.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if `maturity` is not positive, `recovery`
-    /// is outside `[0, 1]`, CreditGrades has origin default mass, or the
-    /// implied survival curve cannot be bootstrapped. Unresolved CreditGrades
-    /// survival tails can raise a computation error.
-    #[wasm_bindgen(js_name = cdsParSpread)]
-    pub fn cds_par_spread(
+    /// Calculate a time-only CDS proxy using midpoint default payments.
+    /// @param maturity - Positive elapsed ACT/365F years.
+    /// @param recovery - Independent obligation recovery as a decimal in [0,1].
+    /// @param intervals - Positive uniform interval count for ACT/360 accrual.
+    /// @param survivalBasis - Terminal proxy, unconditional continuous survival or CreditGrades conditional on survival at origin.
+    /// @returns Annual proxy spread as a decimal.
+    /// @throws If terms or survival are invalid or a price cannot be represented.
+    #[wasm_bindgen(js_name = cdsProxySpread)]
+    pub fn cds_proxy_spread(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] maturity: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] recovery: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] intervals: JsValue,
+        #[wasm_bindgen(
+            js_name = "survivalBasis",
+            unchecked_param_type = "generated.models.SurvivalBasis"
+        )]
+        survival_basis: JsValue,
     ) -> Result<f64, JsValue> {
+        let basis = serde_json::from_value(serde_json::Value::String(js_string(
+            &survival_basis,
+            "survivalBasis",
+        )?))
+        .map_err(to_js_err)?;
         self.inner
-            .cds_par_spread(
+            .cds_proxy_spread(
                 js_f64(&maturity, "maturity")?,
                 js_f64(&recovery, "recovery")?,
+                js_uint(&intervals, "intervals")?,
+                basis,
             )
             .map_err(to_js_err)
     }
@@ -641,7 +635,7 @@ impl JsMertonModel {
     /// # Errors
     ///
     /// Throws a `validation` error if `horizon` is not positive and finite, the
-    /// model is not terminal GBM, or the inversion is ill-conditioned.
+    /// model is not terminal GBM, or a computation error for an unresolved equity price, delta or volatility.
     #[wasm_bindgen(js_name = impliedEquity)]
     pub fn implied_equity(
         &self,
@@ -658,18 +652,19 @@ impl JsMertonModel {
     /// probabilities.
     /// @param id - Identifier assigned to the hazard curve.
     /// @param baseDate - Valuation date in ISO-8601 form, such as `"2025-01-15"`.
-    /// @param tenors - Non-empty grid of positive finite distinct tenors in years as a `number[]` or `Float64Array`. CreditGrades requires increasing input order; other laws sort the tenors.
+    /// @param tenors - Non-empty grid of positive finite distinct tenors in years as a `number[]` or `Float64Array`. Must be strictly increasing.
     /// @param recovery - Obligation recovery as a fraction from 0 through 1, independent of CreditGrades barrier mean recovery.
     /// @param dayCount - Day-count convention the curve uses for year fractions, such as `"act_365f"` or `"act_360"`.
-    /// @returns The bootstrapped `core.HazardCurve` handle.
+    /// @param terms - Explicit survival basis and registered calendar identifier for business-day clocks.
+    /// @returns The bootstrapped hazard curve handle and raw origin default probability.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the date or day count does not parse,
-    /// a tenor or recovery is invalid, CreditGrades has origin default mass,
+    /// a tenor or recovery is invalid, the origin convention is invalid,
     /// or the implied survival curve is inadmissible. Unresolved CreditGrades
     /// survival tails can raise a computation error.
-    #[wasm_bindgen(js_name = toHazardCurve)]
+    #[wasm_bindgen(js_name = toHazardCurve,unchecked_return_type="[HazardCurve, number]")]
     pub fn to_hazard_curve(
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -677,7 +672,8 @@ impl JsMertonModel {
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] tenors: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] recovery: JsValue,
         #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
-    ) -> Result<JsHazardCurve, JsValue> {
+        #[wasm_bindgen(unchecked_param_type = "generated.models.MertonHazardTerms")] terms: JsValue,
+    ) -> Result<JsValue, JsValue> {
         let id = js_string(&id, "id")?;
         let base_date = parse_iso_date(&js_string(&base_date, "baseDate")?)?;
         let tenors = js_f64_seq(&tenors, "tenors")?;
@@ -685,12 +681,24 @@ impl JsMertonModel {
         // `FromStr` applies the canonical parser's outer whitespace and
         // ASCII case normalization, unlike strict serde labels.
         let day_count: DayCount = js_parse(&day_count, "dayCount")?;
-        self.inner
-            .to_hazard_curve(&id, base_date, &tenors, recovery, day_count)
-            .map(|curve| JsHazardCurve {
+        let (curve, origin) = self
+            .inner
+            .to_hazard_curve(
+                &id,
+                base_date,
+                &tenors,
+                recovery,
+                day_count,
+                from_js_json(&terms, "terms")?,
+            )
+            .map_err(to_js_err)?;
+        Ok(js_sys::Array::of2(
+            &JsValue::from(JsHazardCurve {
                 inner: Arc::new(curve),
-            })
-            .map_err(to_js_err)
+            }),
+            &JsValue::from(origin),
+        )
+        .into())
     }
 
     /// Simulate firm-asset paths by Monte Carlo.
@@ -698,7 +706,8 @@ impl JsMertonModel {
     /// @param numSteps - Number of time steps per path; at least 1.
     /// @param horizon - Simulation horizon in years; positive and finite.
     /// @param seed - Unsigned 64-bit PCG64 seed as a safe integer or decimal string. Replay requires the same model, arguments, generator and numerical build.
-    /// @param antithetic - When `true`, pair successive paths and share their jump marks. An unpaired path draws only its own marks.
+    /// @param stream - PCG stream selector as a safe integer or exact unsigned 64-bit decimal string.
+    /// @param antithetic - Pair successive paths, requiring an even path count.
     /// @returns The simulated paths. Zero intensity or identically zero log marks reproduce seeded GBM paths.
     ///
     /// # Errors
@@ -714,6 +723,7 @@ impl JsMertonModel {
         #[wasm_bindgen(js_name = "numSteps", unchecked_param_type = "number")] num_steps: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] horizon: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] stream: JsValue,
         #[wasm_bindgen(unchecked_param_type = "boolean")] antithetic: JsValue,
     ) -> Result<JsSimulatedPaths, JsValue> {
         let num_paths: usize = js_uint(&num_paths, "numPaths")?;
@@ -722,7 +732,14 @@ impl JsMertonModel {
         let seed = js_u64(&seed, "seed")?;
         let antithetic = js_bool(&antithetic, "antithetic")?;
         self.inner
-            .simulate_paths(num_paths, num_steps, horizon, seed, antithetic)
+            .simulate_paths(
+                num_paths,
+                num_steps,
+                horizon,
+                seed,
+                js_u64(&stream, "stream")?,
+                antithetic,
+            )
             .map(|inner| JsSimulatedPaths { inner })
             .map_err(to_js_err)
     }

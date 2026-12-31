@@ -34,16 +34,17 @@ fn terminal_payoff_is_fixed_on_last_observation_not_at_expiry() {
     ];
 
     let mut at_obs =
-        create_quarterly_autocallable(observation_dates.clone(), DayCount::Act365F, Some("base"));
+        create_quarterly_autocallable(observation_dates, DayCount::Act365F, Some("base"));
     // Barriers far above the deterministic ~3%/yr drift so the note never
     // autocalls and always reaches the terminal payoff.
-    at_obs.autocall_barriers = vec![1.5; observation_dates.len()];
-    at_obs.coupons = vec![0.0; observation_dates.len()];
+    for row in &mut at_obs.observations {
+        row.call = Some(1.5);
+        row.coupon = Some((0.7, 0.));
+    }
 
     let mut deferred = at_obs.clone();
     deferred.expiry = date!(2026 - 07 - 01); // six-month settlement gap
-    let last_payment = deferred.payment_dates.len() - 1;
-    deferred.payment_dates[last_payment] = deferred.expiry;
+    deferred.observations.last_mut().unwrap().payment_date = Some(deferred.expiry);
 
     // Independent USD values at 3% continuous ACT/365F. The fully participating
     // note carries no net discount until the 181-day settlement gap starts.
@@ -62,13 +63,14 @@ fn early_autocall_is_discounted_to_contractual_payment_date() {
         date!(2026 - 01 - 01),
     ];
     let mut same_day =
-        create_quarterly_autocallable(observation_dates.clone(), DayCount::Act365F, Some("base"));
-    same_day.autocall_barriers = vec![1.0; observation_dates.len()];
-    same_day.coupon_barriers = vec![2.0; observation_dates.len()];
-    same_day.coupons = vec![0.0; observation_dates.len()];
+        create_quarterly_autocallable(observation_dates, DayCount::Act365F, Some("base"));
+    for row in &mut same_day.observations {
+        row.call = Some(1.);
+        row.coupon = Some((2., 0.));
+    }
 
     let mut delayed = same_day.clone();
-    delayed.payment_dates[0] = date!(2025 - 05 - 01);
+    delayed.observations[0].payment_date = Some(date!(2025 - 05 - 01));
 
     let market = build_market_with_day_count(as_of, 100.0, 1e-4, 0.03, 0.0, DayCount::Act365F);
     // USD 100,000 on day 90 or 120 at 3% continuous ACT/365F.
@@ -93,28 +95,33 @@ fn terminal_principal_and_last_coupon_use_their_own_payment_dates() {
     // Independent USD cashflow values at 8% continuous ACT/365F. Principal
     // pays on day 546. Coupons pay on days 181 and 365 or 396. The day-365
     // values exclude coupons already paid by the roll date.
-    for (coupon, final_coupon_payment, expected, expected_rolled) in [
+    use finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged;
+    for (coupon, final_coupon_payment, last_status, expected, expected_rolled) in [
         (
             0.0,
             date!(2026 - 01 - 01),
+            Some(Discharged),
             88721.2074935624,
             96110.5367062828,
         ),
         (
             0.0,
             date!(2026 - 02 - 01),
+            None,
             88721.2074935624,
             96110.5367062828,
         ),
         (
             0.02,
             date!(2026 - 01 - 01),
+            Some(Discharged),
             92489.6509204614,
             96110.5367062828,
         ),
         (
             0.02,
             date!(2026 - 02 - 01),
+            None,
             92477.1491742754,
             98096.9937263163,
         ),
@@ -125,11 +132,13 @@ fn terminal_principal_and_last_coupon_use_their_own_payment_dates() {
             Some("separate-settlement"),
         );
         note.expiry = date!(2026 - 07 - 01);
-        note.payment_dates[1] = final_coupon_payment;
-        note.autocall_barriers = vec![10.0; 2];
-        note.coupon_barriers = vec![0.1; 2];
-        note.coupons = vec![coupon; 2];
+        note.observations[1].payment_date = Some(final_coupon_payment);
+        for row in &mut note.observations {
+            row.call = Some(10.);
+            row.coupon = Some((0.1, coupon));
+        }
         note.final_payoff_type = FinalPayoffType::CapitalProtection {
+            cap_level: 1.5,
             floor: 1.0,
             participation_rate: 0.0,
         };
@@ -143,6 +152,8 @@ fn terminal_principal_and_last_coupon_use_their_own_payment_dates() {
         // Roll across the final observation with its known fixing.
         let roll_date = observations[1];
         note.initial_level = Some(100.0);
+        note.observations[0].coupon_status = Some(Discharged);
+        note.observations[1].coupon_status = last_status;
         note.past_fixings = observations.iter().map(|&date| (date, 100.0)).collect();
         let rolled_pv = note.value(&market, roll_date).unwrap().amount();
         assert!((rolled_pv - expected_rolled).abs() < 1e-7);

@@ -16,25 +16,10 @@
 //! - [`LatentTwoFactor`]: Two-factor model (prepayment + credit factors)
 //! - [`LatentMultiFactor`]: N-factor model with custom correlation matrix
 //!
-//! # Mathematical Framework
-//!
-//! For entity i, the latent variable depends on factors:
-//! ```text
-//! Aᵢ = β₁·Z₁ + β₂·Z₂ + ... + γᵢ·εᵢ
-//! ```
-//!
-//! where:
-//! - Zₖ are systematic factors (standard normal)
-//! - βₖ are factor loadings
-//! - εᵢ is the idiosyncratic component
-//! - γᵢ = √(1 - Σβₖ²) ensures Var(Aᵢ) = 1
-//!
-//! # Correlation Matrix Requirements
-//!
-//! For `LatentMultiFactor`, the correlation matrix must be:
-//! - **Symmetric**: ρᵢⱼ = ρⱼᵢ
-//! - **Unit diagonal**: ρᵢᵢ = 1
-//! - **Positive semi-definite**: All eigenvalues ≥ 0 (verified via Cholesky)
+//! Innovation order is credit then prepayment residual for a named pair.
+//! For authored matrices both axes follow the supplied labels. Systematic
+//! variance for standardized correlated exposures is βᵀRβ. A zero scale
+//! suppresses that output and leaves its Pearson correlation undefined.
 //!
 //! # References
 //!
@@ -113,11 +98,11 @@ impl LatentFactorKind {
     ///
     /// Human-readable factor names aligned with [`Self::volatilities`].
     #[must_use]
-    pub fn factor_names(&self) -> Vec<&'static str> {
+    pub fn factor_names(&self) -> Vec<&str> {
         match self {
             LatentFactorKind::Single(_) => vec!["Market"],
             LatentFactorKind::Two(_) => vec!["Prepayment", "Credit"],
-            LatentFactorKind::Multi(m) => vec!["Factor"; m.num_factors],
+            LatentFactorKind::Multi(m) => m.labels.iter().map(String::as_str).collect(),
         }
     }
 
@@ -135,42 +120,82 @@ impl LatentFactorKind {
         }
     }
 
-    /// Compute a single factor value given one standard normal draw.
-    ///
-    /// **Important:** For multi-factor models this returns only the *diagonal*
-    /// Cholesky contribution `L[i,i] * z * vol[i]`, ignoring cross-factor
-    /// correlation.  To generate properly correlated factor vectors, use
-    /// [`LatentMultiFactor::generate_correlated_factors`] instead.
+    /// Transform a complete vector in one operation, in the output order of
+    /// [Self::factor_names]. Paired outputs are prepayment, then credit.
     ///
     /// # Arguments
     ///
-    /// * `factor_index` - Index of the factor to evaluate.
-    /// * `z` - One standard-normal draw for that diagonal contribution.
-    ///
-    /// # Returns
-    ///
-    /// The requested factor's diagonal contribution, scaled by its volatility.
-    #[must_use]
-    pub fn diagonal_factor_contribution(&self, factor_index: usize, z: f64) -> f64 {
-        match self {
-            LatentFactorKind::Single(m) => z * m.volatility,
-            LatentFactorKind::Two(m) => match factor_index {
-                // For the 2×2 correlation matrix: L[0,0] = 1, L[1,1] = √(1 − ρ²).
-                0 => z * m.prepay_vol,
-                1 => m.cholesky_l11 * z * m.credit_vol,
-                _ => 0.0,
-            },
-            LatentFactorKind::Multi(m) => {
-                if factor_index < m.num_factors {
-                    let n = m.num_factors;
-                    let l_ii = m.cholesky_factor.get_factor()[factor_index * n + factor_index];
-                    z * l_ii * m.volatilities[factor_index]
-                } else {
-                    0.0
-                }
-            }
+    /// * `independent_z` - One finite standard normal innovation per factor.
+    ///   Use credit then independent prepayment residual for a pair, or
+    ///   the original label order for an authored matrix.
+    pub fn generate_correlated_factors(&self, independent_z: &[f64]) -> Result<Vec<f64>> {
+        if independent_z.len() != self.num_factors() {
+            return Err(Error::FactorDrawLengthMismatch {
+                expected: self.num_factors(),
+                actual: independent_z.len(),
+            });
         }
+        for &z in independent_z {
+            finstack_quant_core::validation::validate_f64_finite(z, "latent innovation")?;
+        }
+        let mut out = match self {
+            Self::Single(_) => independent_z.to_vec(),
+            Self::Two(pair) => vec![
+                finstack_quant_core::math::summation::scaled_dot(
+                    &[pair.cholesky_l10, pair.cholesky_l11],
+                    independent_z,
+                )?,
+                independent_z[0],
+            ],
+            Self::Multi(m) => return m.generate_correlated_factors(independent_z),
+        };
+        apply_scales(&mut out, self.volatilities())?;
+        Ok(out)
     }
+
+    /// Variance of a linear exposure to the standardized factors, βᵀRβ.
+    ///
+    /// # Arguments
+    ///
+    /// * `loadings` - One finite coefficient per factor in output label order,
+    ///   before any scenario scale is applied.
+    pub fn systematic_variance(&self, loadings: &[f64]) -> Result<f64> {
+        use finstack_quant_core::math::summation::scaled_dot;
+        let n = self.num_factors();
+        if loadings.len() != n {
+            return Err(Error::FactorDrawLengthMismatch {
+                expected: n,
+                actual: loadings.len(),
+            });
+        }
+        let projected = self
+            .correlation_matrix()
+            .chunks_exact(n)
+            .map(|row| scaled_dot(row, loadings))
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        let variance = scaled_dot(loadings, &projected)?;
+        if variance < 0.0 {
+            return Err(finstack_quant_core::Error::Internal(
+                "negative systematic variance".into(),
+            )
+            .into());
+        }
+        Ok(variance)
+    }
+}
+
+fn apply_scales(values: &mut [f64], scales: &[f64]) -> Result<()> {
+    for (index, (value, &scale)) in values.iter_mut().zip(scales).enumerate() {
+        let product = *value * scale;
+        if !product.is_finite() || (product == 0.0 && *value != 0.0 && scale != 0.0) {
+            return Err(finstack_quant_core::Error::Internal(format!(
+                "volatility scaling out of range for latent factor {index}"
+            ))
+            .into());
+        }
+        *value = product;
+    }
+    Ok(())
 }
 
 /// Factor model specification for configuration and serialization.
@@ -187,8 +212,6 @@ pub enum LatentFactorSpec {
     SingleFactor {
         /// Finite non-negative factor volatility (decimal).
         volatility: f64,
-        /// Finite non-negative mean-reversion speed per year.
-        mean_reversion: f64,
     },
 
     /// Two-factor model for prepayment and credit.
@@ -203,8 +226,10 @@ pub enum LatentFactorSpec {
 
     /// Multi-factor model with custom correlation matrix.
     MultiFactor {
-        /// Number of factors
-        num_factors: usize,
+        /// Unique, nonblank variable and innovation labels in original order.
+        labels: Vec<String>,
+        /// Numerical PSD tolerance for pivoted factorization.
+        psd_tolerance: f64,
         /// Factor volatilities
         volatilities: Vec<f64>,
         /// Correlation matrix (flattened row-major)
@@ -220,9 +245,6 @@ enum RawLatentFactorSpec {
         #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
         /// Finite non-negative decimal factor volatility.
         volatility: f64,
-        #[schemars(with = "finstack_quant_core::wire::NonNegativeF64Wire")]
-        /// Finite non-negative mean-reversion speed per year.
-        mean_reversion: f64,
     },
     #[serde(rename = "two_factor")]
     Two {
@@ -238,9 +260,12 @@ enum RawLatentFactorSpec {
     },
     #[serde(rename = "multi_factor")]
     Multi {
-        #[schemars(range(min = 1))]
-        /// Positive number of factors.
-        num_factors: usize,
+        /// Original variable and innovation labels.
+        #[schemars(length(min = 1))]
+        labels: Vec<String>,
+        /// Explicit numerical PSD tolerance.
+        #[schemars(range(min = 0.0))]
+        psd_tolerance: f64,
         #[schemars(with = "Vec<finstack_quant_core::wire::NonNegativeF64Wire>")]
         /// One finite non-negative decimal volatility per factor.
         volatilities: Vec<f64>,
@@ -255,13 +280,7 @@ impl TryFrom<RawLatentFactorSpec> for LatentFactorSpec {
 
     fn try_from(raw: RawLatentFactorSpec) -> Result<Self> {
         let spec = match raw {
-            RawLatentFactorSpec::Single {
-                volatility,
-                mean_reversion,
-            } => Self::SingleFactor {
-                volatility,
-                mean_reversion,
-            },
+            RawLatentFactorSpec::Single { volatility } => Self::SingleFactor { volatility },
             RawLatentFactorSpec::Two {
                 prepay_vol,
                 credit_vol,
@@ -272,11 +291,13 @@ impl TryFrom<RawLatentFactorSpec> for LatentFactorSpec {
                 correlation,
             },
             RawLatentFactorSpec::Multi {
-                num_factors,
+                labels,
+                psd_tolerance,
                 volatilities,
                 correlations,
             } => Self::MultiFactor {
-                num_factors,
+                labels,
+                psd_tolerance,
                 volatilities,
                 correlations,
             },
@@ -290,15 +311,6 @@ fn validate_volatility(index: usize, value: f64) -> Result<()> {
     finstack_quant_core::wire::NonNegativeF64Wire::try_from(value)
         .map(|_| ())
         .map_err(|_| Error::InvalidVolatility { index, value })
-}
-
-fn validate_single_factor(volatility: f64, mean_reversion: f64) -> Result<()> {
-    validate_volatility(0, volatility)?;
-    finstack_quant_core::wire::NonNegativeF64Wire::try_from(mean_reversion)
-        .map(|_| ())
-        .map_err(|_| Error::InvalidMeanReversion {
-            value: mean_reversion,
-        })
 }
 
 fn validate_two_factor(prepay_vol: f64, credit_vol: f64, correlation: f64) -> Result<()> {
@@ -332,15 +344,6 @@ fn validate_factor_volatilities(num_factors: usize, volatilities: &[f64]) -> Res
     Ok(())
 }
 
-impl Default for LatentFactorSpec {
-    fn default() -> Self {
-        LatentFactorSpec::SingleFactor {
-            volatility: 1.0,
-            mean_reversion: 0.0,
-        }
-    }
-}
-
 impl LatentFactorSpec {
     /// Create a checked single-factor specification.
     ///
@@ -348,18 +351,13 @@ impl LatentFactorSpec {
     ///
     /// * `volatility` - Finite, non-negative decimal factor volatility; zero
     ///   disables innovations and no upper cap is applied.
-    /// * `mean_reversion` - Finite, non-negative speed per year; zero disables
-    ///   mean reversion and no upper cap is applied.
     ///
     /// # Errors
     ///
     /// Returns a validation error for a negative or non-finite input.
-    pub fn single_factor(volatility: f64, mean_reversion: f64) -> Result<Self> {
-        validate_single_factor(volatility, mean_reversion)?;
-        Ok(Self::SingleFactor {
-            volatility,
-            mean_reversion,
-        })
+    pub fn single_factor(volatility: f64) -> Result<Self> {
+        validate_volatility(0, volatility)?;
+        Ok(Self::SingleFactor { volatility })
     }
 
     /// Create a checked two-factor specification.
@@ -392,16 +390,15 @@ impl LatentFactorSpec {
     /// # Errors
     ///
     /// Returns [`crate::correlation::Error`] if any specification contains a
-    /// negative or non-finite volatility or mean-reversion speed, an invalid
+    /// negative or non-finite volatility , an invalid
     /// correlation, a zero factor count, or inconsistent vector dimensions. Call
     /// [`finstack_quant_core::math::linalg::nearest_correlation`] explicitly before
     /// construction when projection is part of the caller's policy.
     pub fn build(&self) -> Result<LatentFactorKind> {
         Ok(match self {
-            LatentFactorSpec::SingleFactor {
-                volatility,
-                mean_reversion,
-            } => LatentFactorKind::Single(LatentSingleFactor::new(*volatility, *mean_reversion)?),
+            LatentFactorSpec::SingleFactor { volatility } => {
+                LatentFactorKind::Single(LatentSingleFactor::new(*volatility)?)
+            }
             LatentFactorSpec::TwoFactor {
                 prepay_vol,
                 credit_vol,
@@ -412,11 +409,13 @@ impl LatentFactorSpec {
                 *correlation,
             )?),
             LatentFactorSpec::MultiFactor {
-                num_factors,
+                labels,
+                psd_tolerance,
                 volatilities,
                 correlations,
             } => LatentFactorKind::Multi(LatentMultiFactor::new(
-                *num_factors,
+                labels.clone(),
+                *psd_tolerance,
                 volatilities.clone(),
                 correlations.clone(),
             )?),
@@ -432,7 +431,7 @@ impl LatentFactorSpec {
         match self {
             LatentFactorSpec::SingleFactor { .. } => 1,
             LatentFactorSpec::TwoFactor { .. } => 2,
-            LatentFactorSpec::MultiFactor { num_factors, .. } => *num_factors,
+            LatentFactorSpec::MultiFactor { labels, .. } => labels.len(),
         }
     }
 }
@@ -444,7 +443,6 @@ impl LatentFactorSpec {
 #[derive(Debug, Clone)]
 pub struct LatentSingleFactor {
     volatility: f64,
-    mean_reversion: f64,
     correlation_matrix: Vec<f64>,
     volatilities: Vec<f64>,
 }
@@ -454,7 +452,6 @@ impl LatentSingleFactor {
     ///
     /// # Arguments
     /// * `volatility` - Finite, non-negative decimal factor volatility; no upper cap.
-    /// * `mean_reversion` - Finite non-negative mean-reversion speed per year; no upper cap.
     ///
     /// # Returns
     ///
@@ -465,14 +462,13 @@ impl LatentSingleFactor {
     /// ```rust
     /// use finstack_quant_models::correlation::LatentSingleFactor;
     ///
-    /// let model = LatentSingleFactor::new(0.25, 0.10).expect("valid model inputs");
+    /// let model = LatentSingleFactor::new(0.25).expect("valid model inputs");
     /// assert!((model.volatility() - 0.25).abs() < 1e-10);
     /// ```
-    pub fn new(volatility: f64, mean_reversion: f64) -> Result<Self> {
-        validate_single_factor(volatility, mean_reversion)?;
+    pub fn new(volatility: f64) -> Result<Self> {
+        validate_volatility(0, volatility)?;
         Ok(Self {
             volatility,
-            mean_reversion,
             correlation_matrix: vec![1.0],
             volatilities: vec![volatility],
         })
@@ -495,15 +491,6 @@ impl LatentSingleFactor {
     /// The single-factor volatility in decimal form.
     pub fn volatility(&self) -> f64 {
         self.volatility
-    }
-
-    /// Get the mean reversion speed.
-    ///
-    /// # Returns
-    ///
-    /// The mean-reversion speed.
-    pub fn mean_reversion(&self) -> f64 {
-        self.mean_reversion
     }
 }
 
@@ -543,30 +530,8 @@ impl LatentTwoFactor {
             correlation_matrix: vec![1.0, correlation, correlation, 1.0],
             volatilities: vec![prepay_vol, credit_vol],
             cholesky_l10: correlation,
-            cholesky_l11: (1.0 - correlation * correlation).sqrt(),
+            cholesky_l11: ((1.0 - correlation) * (1.0 + correlation)).sqrt(),
         })
-    }
-
-    /// Standard RMBS calibration with negative prepay-credit correlation.
-    ///
-    /// Uses: prepay_vol=0.20, credit_vol=0.25, correlation=-0.30
-    ///
-    /// # Returns
-    ///
-    /// The crate's default RMBS-oriented two-factor calibration.
-    pub fn rmbs_standard() -> Result<Self> {
-        Self::new(0.20, 0.25, -0.30)
-    }
-
-    /// Standard CLO calibration.
-    ///
-    /// Uses: prepay_vol=0.15, credit_vol=0.30, correlation=-0.20
-    ///
-    /// # Returns
-    ///
-    /// The crate's default CLO-oriented two-factor calibration.
-    pub fn clo_standard() -> Result<Self> {
-        Self::new(0.15, 0.30, -0.20)
     }
 
     /// Number of factors in the model (always 2).
@@ -609,8 +574,8 @@ impl LatentTwoFactor {
     /// Get Cholesky `L[1][0]` coefficient for correlated factor generation.
     ///
     /// For generating correlated factors from independent normals (z1, z2):
-    /// - Factor 1 = z1 * prepay_vol
-    /// - Factor 2 = (l10 * z1 + l11 * z2) * credit_vol
+    /// - Credit = z1 * credit_vol
+    /// - Prepayment = (l10 * z1 + l11 * z2) * prepay_vol
     ///
     /// # Returns
     ///
@@ -630,11 +595,8 @@ impl LatentTwoFactor {
 
     /// Loadings of a name on the two independent shocks, given its asset correlation.
     ///
-    /// The name's credit quality is `sqrt(ρ) C + sqrt(1 - ρ) ε`, where the
-    /// credit factor `C = L10 z1 + L11 z2` is built from the two independent
-    /// shocks. The loadings on `(z1, z2)` are therefore
-    /// `[sqrt(ρ) L10, sqrt(ρ) L11]`, and two names with the same `ρ` have asset
-    /// correlation `ρ` because `L10² + L11² = 1`.
+    /// The credit shock is the first innovation and the independent
+    /// prepayment residual has zero loading in credit quality.
     ///
     /// # Arguments
     ///
@@ -651,7 +613,7 @@ impl LatentTwoFactor {
             "asset_correlation",
         )?;
         let scale = asset_correlation.sqrt();
-        Ok([scale * self.cholesky_l10, scale * self.cholesky_l11])
+        Ok([scale, 0.0])
     }
 }
 
@@ -671,6 +633,7 @@ impl LatentTwoFactor {
 /// Invalid matrices are rejected; correlation repair is an explicit caller policy.
 #[derive(Debug, Clone)]
 pub struct LatentMultiFactor {
+    labels: Vec<String>,
     num_factors: usize,
     volatilities: Vec<f64>,
     correlation_matrix: Vec<f64>,
@@ -681,10 +644,16 @@ pub struct LatentMultiFactor {
 }
 
 impl LatentMultiFactor {
+    /// Original variable and innovation names in matrix order.
+    pub fn factor_names(&self) -> &[String] {
+        &self.labels
+    }
+
     /// Create a multi-factor model.
     ///
     /// # Arguments
-    /// * `num_factors` - Number of factors (must be ≥ 1)
+    /// * `labels` - Unique nonblank names in original variable and innovation order.
+    /// * `psd_tolerance` - Finite nonnegative numerical PSD tolerance.
     /// * `volatilities` - Factor volatilities (one per factor)
     /// * `correlations` - Correlation matrix (flattened row-major, n×n values)
     ///
@@ -694,8 +663,13 @@ impl LatentMultiFactor {
     /// # Returns
     ///
     /// A validated multi-factor model.
-    pub fn new(num_factors: usize, volatilities: Vec<f64>, correlations: Vec<f64>) -> Result<Self> {
-        let n = num_factors;
+    pub fn new(
+        labels: Vec<String>,
+        psd_tolerance: f64,
+        volatilities: Vec<f64>,
+        correlations: Vec<f64>,
+    ) -> Result<Self> {
+        let n = labels.len();
         validate_factor_volatilities(n, &volatilities)?;
         if n.checked_mul(n) != Some(correlations.len()) {
             return Err(CorrelationError::InvalidSize {
@@ -715,10 +689,21 @@ impl LatentMultiFactor {
             }
         }
 
-        let cholesky = factor_correlation_matrix(&correlations, n, 1e-10)?;
+        let mut seen = std::collections::HashSet::new();
+        if labels
+            .iter()
+            .any(|label| label.trim().is_empty() || !seen.insert(label.as_str()))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "factor labels must be unique and nonblank".into(),
+            )
+            .into());
+        }
+        let cholesky = factor_correlation_matrix(&correlations, n, psd_tolerance)?;
 
         Ok(Self {
             num_factors: n,
+            labels,
             volatilities,
             correlation_matrix: correlations,
             cholesky_factor: cholesky,
@@ -733,14 +718,19 @@ impl LatentMultiFactor {
     ///
     /// A multi-factor model with an identity correlation matrix.
     /// # Arguments
-    /// * `num_factors` - Positive number of factors; zero is rejected.
+    /// * `labels` - Unique nonblank names in original variable and innovation order.
+    /// * `psd_tolerance` - Finite nonnegative numerical PSD tolerance.
     /// * `volatilities` - One finite, non-negative decimal volatility per factor;
     ///   zero values and arbitrarily large finite values are preserved.
     ///
     /// # Errors
     /// Returns the same volatility-validation errors as [`Self::new`].
-    pub fn uncorrelated(num_factors: usize, volatilities: Vec<f64>) -> Result<Self> {
-        let n = num_factors;
+    pub fn uncorrelated(
+        labels: Vec<String>,
+        psd_tolerance: f64,
+        volatilities: Vec<f64>,
+    ) -> Result<Self> {
+        let n = labels.len();
         validate_factor_volatilities(n, &volatilities)?;
         let size = n.checked_mul(n).ok_or_else(|| {
             Error::Core(finstack_quant_core::Error::Validation(
@@ -757,7 +747,7 @@ impl LatentMultiFactor {
         for i in 0..n {
             correlations[i * n + i] = 1.0;
         }
-        Self::new(num_factors, volatilities, correlations)
+        Self::new(labels, psd_tolerance, volatilities, correlations)
     }
 
     /// Number of factors in the model.
@@ -833,15 +823,7 @@ impl LatentMultiFactor {
         }
         let mut out = vec![0.0; self.num_factors];
         self.cholesky_factor.apply(independent_z, &mut out)?;
-        for (index, (value, vol)) in out.iter_mut().zip(&self.volatilities).enumerate() {
-            *value *= *vol;
-            if !value.is_finite() {
-                return Err(finstack_quant_core::Error::Internal(format!(
-                    "volatility scaling overflowed for latent factor {index}"
-                ))
-                .into());
-            }
-        }
+        apply_scales(&mut out, &self.volatilities)?;
         Ok(out)
     }
 }

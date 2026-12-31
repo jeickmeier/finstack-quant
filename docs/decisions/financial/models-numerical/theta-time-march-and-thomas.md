@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-014: Theta time marching, startup damping and Thomas solves
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Independent exact-arithmetic, binary64 range, startup and event checks executed. Production solver, price, risk and host qualification remain open.
+- Implementation status: Checked theta profile, prepared event grids and common Thomas factors. Updated 2026-12-30.
+- Validation status: Scoped Rust checks on an isolated checkout. See the dated reconciliation for coverage and limits.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked theta marching and tridiagonal solves
@@ -67,7 +67,11 @@
    Remove the old Rannacher name for this 1D profile.
    Keep four full startup intervals for the existing 1D
    equity route and two for the existing barrier route on
-   grids that admit them. Treat these counts as product
+   grids that admit them. **Amended 2026-12-30.** For each of
+   [015](pde-exercise-projection.md)'s American layers, apply
+   the same startup count on that layer's N, 2N or 4N intervals.
+   This gives 7N full theta steps with no exercise-triggered
+   restart. Treat these counts as product
    configurations subject to qualification. The separate 2D
    startup scheme belongs to [016](mcs-adi-time-march.md).
    [Startup analysis](../../../REFERENCES.md#checked-theta-marching-and-tridiagonal-solves)
@@ -182,6 +186,9 @@
 
 ## Observed choice and algorithm
 
+The following observations describe the audit baseline. See the
+[dated reconciliation](#reconciliation-on-2026-12-30) for the current solver.
+
 [stepper.rs](../../../../finstack-quant/models/src/pde/stepper.rs) marches calendar model time backward from T to zero with positive h=t_from−t_to. Solve (I−θh A_to)u_new=(I+(1−θ)h A_from)u_old plus both endpoint-weighted source/boundary corrections. CN uses θ=1/2, implicit Euler 1 and explicit 0. `custom` clamps finite θ to [0,1]; nonfinite θ fails at stepping. `rannacher(k,N)` uses θ=1 for the first k **full** intervals and θ=1/2 thereafter; it does not split them into halfsteps.
 
 [operator.rs](../../../../finstack-quant/models/src/pde/operator.rs) solves I−αA using unpivoted Thomas elimination and back substitution. Each pivot must be finite and exceed 1e−12·max(|constituent diagonal|,|elimination term|,1); otherwise return `ThomasError`. No pivoting or alternate solver fallback exists. Even θ=0 follows the identity-system Thomas path. RHS finiteness and solution residuals are not independently checked here.
@@ -233,7 +240,24 @@ For θ<1/2 require h≤dx_min²/(2 max|a|), sampling diffusion at interior nodes
 
 Inline `heat_equation_cn_converges_faster`, `explicit_step_rejects_cfl_violation`, `cfl_bound_uses_max_diffusion_over_step_interval_not_just_t_from`, `thomas_rejects_degenerate_pivot`, and `thomas_accepts_well_conditioned_system` cover heat diffusion and algebra. They do not certify pure-advection/reaction behavior. [Higham](../../../REFERENCES.md#higham-accuracy-and-stability) and [Numerical Recipes](../../../REFERENCES.md#press-numerical-recipes) are generic references; they do not establish startup-damping accuracy for a specific product.
 
-## Follow-up tracking
+## Reconciliation on 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[Solver1D](../../../../finstack-quant/models/src/pde/solver.rs)
+accepts exact prepared time grids. The damped Crank–Nicolson profile
+counts full implicit intervals. Backward Euler omits the departing
+operator. Incoming and outgoing barrier intervals select the actual
+observation phase, with identical restart windows for the paired legs.
+The [common line solver](../../../../finstack-quant/models/src/pde/operator.rs)
+admits finite nonzero pivots and checks the original componentwise
+residual at 64 machine epsilons without a unit floor. For subnormal tail
+nodes the same factors are applied in exponent-separated arithmetic.
+The residual in that branch is checked on the scaled candidate before
+rounding the field to binary64. This leaves a limitation for values
+smaller than the least representable ordinate.
+
+Tests cover tiny pivots, a rejected residual, failure atomicity, exact
+event knots and independent Black premiums under four theta schedules.
+The barrier suite checks replay and eight continuous prices against
+QuantLib 1.44.1 AnalyticBarrierEngine, alongside independent monitoring
+and rebate cases. American methodology is tracked in
+[015](pde-exercise-projection.md).

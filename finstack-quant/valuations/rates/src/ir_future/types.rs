@@ -708,9 +708,9 @@ impl InterestRateFuture {
                 observation.observation_end,
                 DayCountContext::default(),
             )?;
-            let b = hw_b(kappa, t, u);
+            let b = hw_b(kappa, t, u)?;
             let variance = model.state_variance(t)?;
-            let cov_integral = 0.5 * sigma * sigma * hw_b(kappa, 0.0, t).powi(2);
+            let cov_integral = 0.5 * sigma * sigma * hw_b(kappa, 0.0, t)?.powi(2);
             // c is the deterministic shift in 1/P(t,u); another half of
             // its Gaussian variance appears when taking the Q expectation.
             let marginal_exponent = b * cov_integral + b * b * variance;

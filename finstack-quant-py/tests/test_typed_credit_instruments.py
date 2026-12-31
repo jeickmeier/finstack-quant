@@ -14,6 +14,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import (
     CdsIndex,
+    CdsOption,
     CreditDefaultSwap,
     PremiumLegSpec,
     ProtectionLegSpec,
@@ -128,6 +129,15 @@ class TestCreditDefaultSwapTyped:
         payload = json.loads(_cds().to_json())
         assert payload["instrument"]["type"] == "credit_default_swap"
         assert CreditDefaultSwap.from_json(_cds().to_json()).id == "CDS-1"
+
+    @pytest.mark.parametrize("amount", [0.0, -1.0])
+    def test_cds_requires_positive_notional(self, amount: float) -> None:
+        with pytest.raises(ValueError, match="notional must be finite and positive"):
+            _cds().to_builder().notional(Money(amount, Currency("USD"))).build()
+        payload = json.loads(_cds_hand_written_json())
+        payload["instrument"]["spec"]["notional"]["amount"] = str(amount)
+        with pytest.raises(ValueError, match="notional must be finite and positive"):
+            CreditDefaultSwap.from_json(json.dumps(payload))
 
     def test_invalid_convention_raises(self) -> None:
         with pytest.raises(ValueError, match="invalid convention"):
@@ -292,6 +302,13 @@ class TestPremiumLegSpecTyped:
         assert "coupon_bp=100" in repr(leg)
 
 
+def test_option_outcome_roundtrip() -> None:
+    state = {"status": "expired"}
+    option = CdsOption.example().to_builder().outcome({"status": "expired"}).build()
+    assert option.outcome == state
+    assert CdsOption.from_json(option.to_json()).outcome == state
+
+
 class TestCdsIndexTyped:
     def test_builder_round_trip(self) -> None:
         premium, protection = _legs()
@@ -374,6 +391,19 @@ class TestCdsIndexTyped:
         index = builder.build()
         payload = json.loads(index.to_json())
         assert payload["instrument"]["spec"]["pricing"] == value
+
+    def test_index_settlement_snapshot(self) -> None:
+        state: dict[str, object] = {"as_of": "2025-08-15", "events": [], "earned": []}
+        trade = (
+            CdsIndex
+            .example()
+            .to_builder()
+            .index_factor(0.8)
+            .settlement({"as_of": "2025-08-15", "events": [], "earned": []})
+            .build()
+        )
+        assert trade.settlement == state
+        assert CdsIndex.from_json(trade.to_json()).settlement == state
 
     def test_defaults_are_keyed_by_constituent(self) -> None:
         # No rates and no hazard: a default pays (1 - R) of its slice and saves

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete explicit checked SABR quote package with exact CEV distance and Hagan midpoint time correction, 2026-11-10.
 
-**Implementation status:** The exact-CEV quote, its derivatives and the prepared calibration law are implemented. Broader source and market qualification remain open.
+**Implementation status:** The public model and quote paths now use checked immutable data and an explicit quote convention.
 
-**Validation status:** Independent formula and gradient references cover signed wings, ATM and endpoint limits. The focused production SABR and host tests check replay and refusal behavior, not approximation accuracy for all markets.
+**Validation status:** Regression inputs and coverage are listed below. Complete market and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -333,7 +333,19 @@ Record 16 was accepted on **2026-11-08**, with reconciliation/qualification
 pending. Its acceptance does not adopt this record's complete expansions,
 thresholds, range policy or financial accuracy.
 
-## Follow-up tracking
+## Implementation reconciliation, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+`models/src/volatility/sabr/parameters.rs` stores the checked cube
+parameter data. The quote request names its convention independently of
+beta. Shifted Black checks the literal displacement, including explicit
+zero. Normal keeps original distances, including the exact zero-beta
+case. The direct API, prepared residuals and gradients share
+`sabr/expansion.rs`. The corresponding Python and WASM methods accept
+the same convention wire values.
+
+`sabr/tests.rs` and `volatility/tests/sabr_expansion.rs` exercise the
+exact CEV distance, midpoint correction and displaced-coordinate
+limits. Source agreement does not establish market accuracy of this
+asymptotic expansion.
+
+The 2026-12-30 model run passed the two expansion and two parameter-state tests, along with the direct quote cases in the SABR suite.

@@ -308,6 +308,22 @@ class RangeAccrual(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_status(self) -> str | None:
+        """Read settlement evidence for the range coupon.
+
+        Returns
+        -------
+        str | None
+            Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+
+        Raises
+        ------
+        ValueError
+            If serialization of the recorded evidence fails.
+        """
+        ...
+
 class RangeAccrualBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -374,6 +390,26 @@ class RangeAccrualBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> RangeAccrualBuilder:
+        """Set settlement evidence for the range coupon.
+
+        Parameters
+        ----------
+        value : str | None
+            Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+
+        Returns
+        -------
+        RangeAccrualBuilder
+            Active builder carrying the settlement evidence.
+
+        Raises
+        ------
+        ValueError
+            If a status is unknown or the builder has already been consumed.
         """
         ...
 

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package, 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Updated on 2026-12-30 in the production paths identified below.
 
-**Validation status:** Source and caller paths inspected. Independent scalar, high-precision and Gaussian checks support the accepted distinctions. Production and end-to-end qualification remain pending.
+**Validation status:** All 29 Rust kernel tests passed, including independent term, continuous and scheduled futures controls. The same run passed 54 Hull–White calibration unit tests and five calibration regressions. Ten Python Hull–White tests passed. Python and WASM passed the shared scalar and parameter fixtures, and WASM passed both golden references. Vendor qualification remains separate.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -267,7 +267,33 @@ These checks compare independent analytic, integrated Gaussian and
 scalar formulas. Production pricing, calibration and host qualification
 remain pending.
 
+## Implementation evidence (2026-12-30)
+
+[Payment measures](../../../../finstack-quant/models/src/rates/hull_white_payments.rs)
+use the checked volatility schedule, explicit term fixing or continuous
+accumulation, the quoted futures rate and a full term period for the ATM
+Normal quote. The ATM inverse replays the price with caller-supplied absolute
+and relative limits. [Swaption cash flows](../../../../finstack-quant/valuations/rates/src/swaption/pricing/hw_cashflows.rs)
+and [calibration](../../../../finstack-quant/calibration/src/hull_white/contractual_swaption.rs)
+select the accumulation convention. Python and WASM forward the same inputs.
+
+The [bond-option kernel](../../../../finstack-quant/models/src/rates/hull_white.rs)
+retains the original discounted-leg spread and evaluates Black time value in
+log units when a detached strike product exceeds binary64 range. The public
+loading and OU transition reject invalid coordinates. Ordered caplets use
+checked compensated summation.
+
+The retired quote-independent bias and volatility approximation answered
+different questions. [Independent references](../../../../goldens/data/models/generate_models_independent.py)
+use the simple-futures exponential correction and a centered Gaussian
+integral for the ATM caplet at the supplied gross forward. Kernel tests cover
+piecewise sigma and the difference between term and continuous accumulation.
+This evidence does not qualify extreme Black tails, every fitted curve
+adapter, or end-to-end calibration and risk.
+
 ## Observed implementation and evidence
+
+The following observations describe the original audit revision.
 
 ### Scope and input domain
 
@@ -306,14 +332,9 @@ period kernel. Swaption coupon preparation calls the current adjustment
 with its aggregate period fields. The generic futures and Normal-volatility
 helpers are public through the model hosts. Actual term and overnight
 futures pricing has a separate product owner. See the
-[cap/floor pricer](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer.rs),
+[cap/floor pricer](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer/mod.rs),
 [calibration pricing](../../../../finstack-quant/calibration/src/hull_white/pricing.rs),
 [swaption valuation cash flows](../../../../finstack-quant/valuations/rates/src/swaption/pricing/hw_cashflows.rs),
 [contractual swaption fit](../../../../finstack-quant/calibration/src/hull_white/contractual_swaption.rs),
 [Python kernels](../../../../finstack-quant-py/src/bindings/models/rates/hull_white.rs)
 and [WASM kernels](../../../../finstack-quant-wasm/src/api/models/rates/hull_white.rs).
-
-## Follow-up tracking
-
-Implementation and validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).

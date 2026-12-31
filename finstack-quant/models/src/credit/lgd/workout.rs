@@ -3,15 +3,15 @@
 //! Computes LGD via:
 //!
 //! ```text
-//! gross_recovery = sum(collateral_i.book_value * (1 - haircut_i))
-//! net_recovery   = (gross_recovery - costs * EAD) * DF(workout_years)
-//! LGD            = 1 - clamp(net_recovery / EAD, 0, 1)
+//! gross_recovery  = min(EAD, sum(collateral_i.book_value * (1 - haircut_i)))
+//! signed_proceeds = (gross_recovery - costs * EAD) * DF(workout_years)
+//! net_recovery    = max(signed_proceeds, 0)
+//! LGD             = 1 - net_recovery / EAD
 //! ```
 //!
-//! Both recoveries and workout costs are realized during the workout period
-//! and are discounted back to the default date with the same discount factor,
-//! per the Basel workout-LGD methodology (costs were previously left
-//! undiscounted; fixed per the ).
+//! Both liquidation proceeds and workout costs are realized at the
+//! supplied resolution time. Discount the signed net amount once at
+//! the caller's annual effective rate.
 //!
 //! # References
 //!
@@ -20,6 +20,7 @@
 //! - Qi, M. & Yang, X. (2009). "Loss Given Default of High Loan-to-Value
 //!   Residential Mortgages." Journal of Banking & Finance. `docs/REFERENCES.md#basel-ii-2006`
 
+use finstack_quant_core::math::elementary::{log, log1p};
 use finstack_quant_core::validation::require_finite_input;
 use finstack_quant_core::{InputError, Result};
 
@@ -55,17 +56,20 @@ pub enum WorkoutCollateralType {
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "CollateralPieceWire")]
 pub struct CollateralPiece {
+    /// Caller-assigned unique workout identifier.
+    id: u32,
     /// Collateral asset class.
-    pub collateral_type: WorkoutCollateralType,
+    collateral_type: WorkoutCollateralType,
     /// Book value (pre-haircut) of the collateral.
-    pub book_value: f64,
+    book_value: f64,
     /// Liquidation haircut in \[0, 1\]. Applied as: liquidation_value = book_value * (1 - haircut).
-    pub haircut: f64,
+    haircut: f64,
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CollateralPieceWire {
+    id: u32,
     /// Collateral asset class.
     collateral_type: WorkoutCollateralType,
     /// Book value (pre-haircut) of the collateral.
@@ -76,7 +80,7 @@ struct CollateralPieceWire {
 impl TryFrom<CollateralPieceWire> for CollateralPiece {
     type Error = finstack_quant_core::Error;
     fn try_from(wire: CollateralPieceWire) -> Result<Self> {
-        Self::new(wire.collateral_type, wire.book_value, wire.haircut)
+        Self::new(wire.id, wire.collateral_type, wire.book_value, wire.haircut)
     }
 }
 
@@ -84,6 +88,7 @@ impl CollateralPiece {
     /// Create a new collateral piece.
     ///
     /// # Arguments
+    /// * `id` - Unique unsigned identifier of this piece in the workout.
     /// * `collateral_type` - Asset class used to identify this recovery-waterfall entry.
     /// * `book_value` - Finite, non-negative collateral value in the same monetary units as EAD.
     /// * `haircut` - Finite liquidation discount as a decimal fraction in `[0, 1]`.
@@ -92,6 +97,7 @@ impl CollateralPiece {
     ///
     /// Returns an error if inputs are non-finite, `book_value < 0`, or `haircut` is not in \[0, 1\].
     pub fn new(
+        id: u32,
         collateral_type: WorkoutCollateralType,
         book_value: f64,
         haircut: f64,
@@ -106,11 +112,34 @@ impl CollateralPiece {
                 "collateral haircut must lie in [0, 1]".to_string(),
             ));
         }
+        if book_value > 0.0 && haircut < 1.0 && book_value * (1.0 - haircut) == 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "positive collateral proceeds underflow".into(),
+            ));
+        }
         Ok(Self {
+            id,
             collateral_type,
             book_value,
             haircut,
         })
+    }
+
+    /// Unique identifier within this workout.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+    /// Caller-selected collateral class.
+    pub fn collateral_type(&self) -> WorkoutCollateralType {
+        self.collateral_type
+    }
+    /// Pre-haircut value in EAD monetary units.
+    pub fn book_value(&self) -> f64 {
+        self.book_value
+    }
+    /// Decimal liquidation haircut.
+    pub fn haircut(&self) -> f64 {
+        self.haircut
     }
 
     /// Net liquidation value after haircut.
@@ -126,9 +155,9 @@ impl CollateralPiece {
 #[serde(try_from = "WorkoutCostsWire")]
 pub struct WorkoutCosts {
     /// Direct costs as fraction of EAD (legal fees, administrative). Typical: 3-8%.
-    pub direct_cost_rate: f64,
+    direct_cost_rate: f64,
     /// Indirect costs as fraction of EAD (opportunity cost, management distraction). Typical: 2-5%.
-    pub indirect_cost_rate: f64,
+    indirect_cost_rate: f64,
 }
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
@@ -168,9 +197,24 @@ impl WorkoutCosts {
         })
     }
 
+    /// Direct resolution cost as a fraction of EAD.
+    pub fn direct_cost_rate(&self) -> f64 {
+        self.direct_cost_rate
+    }
+    /// Indirect resolution cost as a fraction of EAD.
+    pub fn indirect_cost_rate(&self) -> f64 {
+        self.indirect_cost_rate
+    }
+
     /// Total cost rate (direct + indirect).
-    pub fn total_rate(&self) -> f64 {
-        self.direct_cost_rate + self.indirect_cost_rate
+    pub fn total_rate(&self) -> Result<f64> {
+        let sum = self.direct_cost_rate + self.indirect_cost_rate;
+        if !sum.is_finite() {
+            return Err(finstack_quant_core::Error::Computation(
+                "total workout cost rate overflow".into(),
+            ));
+        }
+        Ok(sum)
     }
 
     /// Zero costs (for testing or when costs are embedded elsewhere).
@@ -180,22 +224,6 @@ impl WorkoutCosts {
             indirect_cost_rate: 0.0,
         }
     }
-
-    /// Standard workout costs from the credit assumptions registry.
-    ///
-    /// # Errors
-    ///
-    /// Propagates registry load/validation errors. There is intentionally no
-    /// `Default` impl for this type: a `Default` that swallowed registry
-    /// errors silently zeroed the costs (2026-06-09 core quant review minor
-    /// finding). Use [`WorkoutCosts::standard`] and handle the `Result`, or
-    /// [`WorkoutCosts::zero`] when costs are deliberately zero.
-    pub fn standard() -> Result<Self> {
-        let defaults = crate::credit::registry::embedded_registry()?.workout_lgd_defaults(
-            crate::credit::registry::embedded_registry()?.default_workout_lgd_id(),
-        )?;
-        Self::new(defaults.direct_cost_rate, defaults.indirect_cost_rate)
-    }
 }
 
 /// Workout-based LGD model using a collateral-first recovery waterfall.
@@ -203,21 +231,22 @@ impl WorkoutCosts {
 /// Computes LGD via the formula:
 ///
 /// ```text
-/// gross_recovery = sum(collateral_i.book_value * (1 - haircut_i))
-/// net_recovery   = (gross_recovery - costs * EAD) * DF(workout_years)
-/// LGD            = 1 - clamp(net_recovery / EAD, 0, 1)
+/// gross_recovery  = min(EAD, sum(collateral_i.book_value * (1 - haircut_i)))
+/// signed_proceeds = (gross_recovery - costs * EAD) * DF(workout_years)
+/// net_recovery    = max(signed_proceeds, 0)
+/// LGD             = 1 - net_recovery / EAD
 /// ```
 ///
 /// where `DF` is the discount factor for the expected time-to-resolution
 /// and costs include both direct (legal, administrative) and indirect
 /// (opportunity cost) components. Costs are discounted to the default date
-/// with the same factor as recoveries (Basel workout-LGD methodology).
+/// with the same factor as recoveries.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "WorkoutLgdWire")]
 pub struct WorkoutLgd {
-    /// Ordered collateral waterfall (highest priority first).
+    /// Eligible collateral, each piece counted once.
     collateral: Vec<CollateralPiece>,
-    /// Expected workout duration in years. Typical: 1-5 years.
+    /// Nonnegative duration until resolution in years.
     workout_years: f64,
     /// Discount rate for time-value-of-money during workout.
     discount_rate: f64,
@@ -227,12 +256,13 @@ pub struct WorkoutLgd {
 
 /// Outcome of evaluating a [`WorkoutLgd`] model at one exposure at default.
 ///
-/// All three fields are consistent with each other: `lgd = 1 - net_recovery / ead`
-/// clamped to `[0, 1]` and `recovery_rate = 1 - lgd`.
+/// Receipts and costs settle together. The loss rate complements bounded recovery.
 #[derive(
     Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 pub struct WorkoutLgdResult {
+    /// Signed present value of proceeds less costs, in EAD units.
+    pub signed_proceeds: f64,
     /// Net recovery amount in the same monetary units as the EAD, after the
     /// collateral cap, workout costs, and discounting to the default date.
     pub net_recovery: f64,
@@ -245,9 +275,9 @@ pub struct WorkoutLgdResult {
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WorkoutLgdWire {
-    /// Ordered collateral waterfall (highest priority first).
+    /// Eligible collateral, each piece counted once.
     collateral: Vec<CollateralPiece>,
-    /// Expected workout duration in years. Typical: 1-5 years.
+    /// Nonnegative duration until resolution in years.
     workout_years: f64,
     /// Discount rate for time-value-of-money during workout.
     discount_rate: f64,
@@ -278,8 +308,19 @@ impl WorkoutLgd {
         if workout_years < 0.0 || discount_rate < 0.0 {
             return Err(InputError::NegativeValue.into());
         }
+        let mut ids = std::collections::BTreeSet::new();
         for piece in &collateral {
-            CollateralPiece::new(piece.collateral_type, piece.book_value, piece.haircut)?;
+            if !ids.insert(piece.id) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "duplicate collateral id".into(),
+                ));
+            }
+            CollateralPiece::new(
+                piece.id,
+                piece.collateral_type,
+                piece.book_value,
+                piece.haircut,
+            )?;
         }
         WorkoutCosts::new(costs.direct_cost_rate, costs.indirect_cost_rate)?;
         Ok(Self {
@@ -305,47 +346,80 @@ impl WorkoutLgd {
     ///
     /// # Errors
     ///
-    /// Returns an error if `ead` is non-finite or `ead <= 0`.
+    /// Rejects nonpositive or nonfinite EAD and unrepresentable proceeds.
     pub fn evaluate(&self, ead: f64) -> Result<WorkoutLgdResult> {
-        let net_recovery = self.net_recovery(ead)?;
-        let lgd = (1.0 - net_recovery / ead).clamp(0.0, 1.0);
-        Ok(WorkoutLgdResult {
-            net_recovery,
-            lgd,
-            recovery_rate: 1.0 - lgd,
-        })
-    }
-
-    /// Net recovery amount after collateral cap, discounting, and workout costs.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `ead` is non-finite or `ead <= 0`.
-    fn net_recovery(&self, ead: f64) -> Result<f64> {
         require_finite_input(ead)?;
         if ead <= 0.0 {
             return Err(InputError::NonPositiveValue.into());
         }
-
-        let gross_recovery: f64 = self
-            .collateral
-            .iter()
-            .map(|c| c.liquidation_value())
-            .sum::<f64>()
-            .min(ead); // Recovery capped at EAD
-
-        let df = finstack_quant_core::math::Compounding::ANNUAL
-            .df_from_rate(self.discount_rate, self.workout_years)?;
-        let total_costs = self.costs.total_rate() * ead;
-        // Discount both recoveries and workout costs to the default date
-        // (Basel workout-LGD;
-        // costs were previously left undiscounted).
-        let net_recovery = ((gross_recovery - total_costs) * df).max(0.0);
-
-        Ok(net_recovery)
+        // The cap is part of the payoff. Validate all pieces at construction,
+        // then accumulate only the part of each receipt still eligible.
+        let mut gross = 0.0;
+        let mut correction = 0.0;
+        for piece in &self.collateral {
+            let receipt = piece.liquidation_value();
+            if receipt >= ead - gross {
+                gross = ead;
+                break;
+            }
+            let y = receipt - correction;
+            let next = gross + y;
+            if next >= ead {
+                gross = ead;
+                break;
+            }
+            correction = (next - gross) - y;
+            gross = next;
+        }
+        let costs = self.costs.direct_cost_rate + self.costs.indirect_cost_rate;
+        let log_df = -self.workout_years * log1p(self.discount_rate);
+        let undiscounted = (-costs).mul_add(ead, gross);
+        let signed_proceeds = if undiscounted.is_finite() {
+            if undiscounted == 0.0 {
+                if gross == 0.0 && costs > 0.0 {
+                    return Err(finstack_quant_core::Error::Computation(
+                        "workout costs underflow".into(),
+                    ));
+                }
+                0.0
+            } else {
+                finstack_quant_core::math::scale_mul_exp(undiscounted.abs(), log_df)
+                    .map_err(|_| {
+                        finstack_quant_core::Error::Computation(
+                            "discounted workout proceeds underflowed".into(),
+                        )
+                    })?
+                    .copysign(undiscounted)
+            }
+        } else {
+            // A cost larger than the amount range can discount back into range.
+            let scale = self
+                .costs
+                .direct_cost_rate
+                .max(self.costs.indirect_cost_rate);
+            let relative = self.costs.direct_cost_rate / scale
+                + self.costs.indirect_cost_rate / scale
+                - (gross / ead) / scale;
+            -finstack_quant_core::math::scale_mul_exp(ead, log_df + log(scale) + log(relative))?
+        };
+        let net_recovery = signed_proceeds.max(0.0);
+        let recovery_rate = net_recovery / ead;
+        // A represented monetary amount can imply a fraction smaller than
+        // half the minimum subnormal. Preserve the amount in that case.
+        if !(0.0..=1.0).contains(&recovery_rate) {
+            return Err(finstack_quant_core::Error::Computation(
+                "workout recovery rate outside representable range".into(),
+            ));
+        }
+        Ok(WorkoutLgdResult {
+            signed_proceeds,
+            net_recovery,
+            lgd: 1.0 - recovery_rate,
+            recovery_rate,
+        })
     }
 
-    /// Ordered collateral waterfall, highest priority first.
+    /// Eligible collateral pieces in input order.
     pub fn collateral(&self) -> &[CollateralPiece] {
         &self.collateral
     }
@@ -388,19 +462,19 @@ impl WorkoutLgdBuilder {
         self
     }
 
-    /// Set expected workout duration in years (default: 2.0).
+    /// Set expected workout duration in years.
     pub fn workout_years(mut self, years: f64) -> Self {
         self.workout_years = Some(years);
         self
     }
 
-    /// Set discount rate for workout period (default: 0.05).
+    /// Set discount rate for workout period.
     pub fn discount_rate(mut self, rate: f64) -> Self {
         self.discount_rate = Some(rate);
         self
     }
 
-    /// Set workout costs (default: 5% direct + 3% indirect).
+    /// Set workout costs.
     pub fn costs(mut self, costs: WorkoutCosts) -> Self {
         self.costs = Some(costs);
         self
@@ -412,20 +486,13 @@ impl WorkoutLgdBuilder {
     ///
     /// Returns an error if workout duration, discount rate, costs or collateral are non-finite or outside their accepted ranges.
     pub fn build(self) -> Result<WorkoutLgd> {
-        let defaults = crate::credit::registry::embedded_registry()?.workout_lgd_defaults(
-            crate::credit::registry::embedded_registry()?.default_workout_lgd_id(),
-        )?;
-        let workout_years = self.workout_years.unwrap_or(defaults.workout_years);
-        let discount_rate = self.discount_rate.unwrap_or(defaults.discount_rate);
-
+        let missing =
+            |name| finstack_quant_core::Error::Validation(format!("missing workout {name}"));
         WorkoutLgd::from_parts(
             self.collateral,
-            workout_years,
-            discount_rate,
-            match self.costs {
-                Some(costs) => costs,
-                None => WorkoutCosts::new(defaults.direct_cost_rate, defaults.indirect_cost_rate)?,
-            },
+            self.workout_years.ok_or_else(|| missing("duration"))?,
+            self.discount_rate.ok_or_else(|| missing("discount rate"))?,
+            self.costs.ok_or_else(|| missing("costs"))?,
         )
     }
 }
@@ -437,7 +504,12 @@ mod tests {
 
     #[test]
     fn replay_and_builder_reject_invalid_workout_inputs() {
-        let model = WorkoutLgd::builder().build().expect("valid model");
+        let model = WorkoutLgd::builder()
+            .workout_years(2.0)
+            .discount_rate(0.05)
+            .costs(WorkoutCosts::new(0.05, 0.03).unwrap())
+            .build()
+            .expect("valid model");
         let mut wire = serde_json::to_value(&model).expect("serialize");
         for field in ["workout_years", "discount_rate"] {
             let mut invalid = wire.clone();
@@ -448,7 +520,7 @@ mod tests {
         assert!(serde_json::from_value::<WorkoutLgd>(wire).is_err());
         assert!(
             serde_json::from_str::<CollateralPiece>(
-                r#"{"collateral_type":"cash","book_value":100.0,"haircut":1.1}"#
+                r#"{"id":1,"collateral_type":"cash","book_value":100.0,"haircut":1.1}"#
             )
             .is_err()
         );
@@ -462,13 +534,29 @@ mod tests {
             direct_cost_rate: -1.0,
             indirect_cost_rate: 0.0,
         };
-        assert!(WorkoutLgd::builder().costs(bad_costs).build().is_err());
+        assert!(
+            WorkoutLgd::builder()
+                .workout_years(2.0)
+                .discount_rate(0.05)
+                .costs(bad_costs)
+                .build()
+                .is_err()
+        );
         let bad_piece = CollateralPiece {
+            id: 1,
             collateral_type: WorkoutCollateralType::Cash,
             book_value: -1.0,
             haircut: 0.0,
         };
-        assert!(WorkoutLgd::builder().collateral(bad_piece).build().is_err());
+        assert!(
+            WorkoutLgd::builder()
+                .workout_years(2.0)
+                .discount_rate(0.05)
+                .costs(WorkoutCosts::zero())
+                .collateral(bad_piece)
+                .build()
+                .is_err()
+        );
         let replay: WorkoutLgd =
             serde_json::from_str(&serde_json::to_string(&model).expect("serialize"))
                 .expect("valid replay");
@@ -480,7 +568,7 @@ mod tests {
 
     #[test]
     fn collateral_piece_liquidation_value() {
-        let piece = CollateralPiece::new(WorkoutCollateralType::RealEstate, 80.0, 0.30)
+        let piece = CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 80.0, 0.30)
             .expect("valid collateral");
         assert!((piece.liquidation_value() - 56.0).abs() < 1e-12);
     }
@@ -509,19 +597,63 @@ mod tests {
     #[test]
     fn collateral_piece_validation() {
         // Negative book value
-        assert!(CollateralPiece::new(WorkoutCollateralType::Cash, -1.0, 0.0).is_err());
+        assert!(CollateralPiece::new(2, WorkoutCollateralType::Cash, -1.0, 0.0).is_err());
         // Haircut out of range
-        assert!(CollateralPiece::new(WorkoutCollateralType::Cash, 100.0, -0.1).is_err());
-        assert!(CollateralPiece::new(WorkoutCollateralType::Cash, 100.0, 1.1).is_err());
-        assert!(CollateralPiece::new(WorkoutCollateralType::Cash, f64::NAN, 0.0).is_err());
+        assert!(CollateralPiece::new(2, WorkoutCollateralType::Cash, 100.0, -0.1).is_err());
+        assert!(CollateralPiece::new(2, WorkoutCollateralType::Cash, 100.0, 1.1).is_err());
+        assert!(CollateralPiece::new(2, WorkoutCollateralType::Cash, f64::NAN, 0.0).is_err());
     }
 
     #[test]
-    fn workout_costs_default() {
-        let costs = WorkoutCosts::standard().expect("registry costs");
+    fn explicit_inputs_and_loss_of_recovery_precision() {
+        let cash = CollateralPiece::new(17, WorkoutCollateralType::Cash, 1e-20, 0.0).unwrap();
+        let setup = WorkoutLgd::builder().workout_years(0.0).discount_rate(0.0);
+        assert!(setup.clone().build().is_err());
+        assert!(
+            setup
+                .clone()
+                .costs(WorkoutCosts::zero())
+                .collateral(cash)
+                .collateral(cash)
+                .build()
+                .is_err()
+        );
+        let tiny = setup
+            .clone()
+            .costs(WorkoutCosts::zero())
+            .collateral(cash)
+            .build()
+            .unwrap()
+            .evaluate(100.0)
+            .unwrap();
+        // CREDIT-06 hand example. Loss rounds to one but the direct rate survives.
+        assert_eq!(tiny.lgd, 1.0);
+        assert!((tiny.recovery_rate - 1e-22).abs() < 1e-37);
+        let loss = setup
+            .collateral_pieces(vec![])
+            .costs(WorkoutCosts::new(0.05, 0.03).unwrap())
+            .build()
+            .unwrap()
+            .evaluate(100.0)
+            .unwrap();
+        assert_eq!(loss.signed_proceeds, -8.0);
+        assert_eq!(loss.net_recovery, 0.0);
+        assert_eq!(loss.recovery_rate, 0.0);
+        assert_eq!(loss.lgd, 1.0);
+        assert!(
+            WorkoutCosts::new(f64::MAX, f64::MAX)
+                .unwrap()
+                .total_rate()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn explicit_workout_costs() {
+        let costs = WorkoutCosts::new(0.05, 0.03).expect("explicit costs");
         assert!((costs.direct_cost_rate - 0.05).abs() < 1e-12);
         assert!((costs.indirect_cost_rate - 0.03).abs() < 1e-12);
-        assert!((costs.total_rate() - 0.08).abs() < 1e-12);
+        assert!((costs.total_rate().unwrap() - 0.08).abs() < 1e-12);
     }
 
     #[test]
@@ -536,7 +668,7 @@ mod tests {
     #[test]
     fn workout_lgd_single_collateral() {
         // Single collateral: RE $80M, 30% haircut, EAD $100M, 2yr workout at 5%, 8% total costs
-        let piece = CollateralPiece::new(WorkoutCollateralType::RealEstate, 80.0, 0.30)
+        let piece = CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 80.0, 0.30)
             .expect("valid collateral");
         let costs = WorkoutCosts::new(0.05, 0.03).expect("valid costs");
 
@@ -553,8 +685,7 @@ mod tests {
 
         // gross_recovery = 80 * 0.70 = 56.0 (capped at 100)
         // df = (1.05)^-2 = 0.907029...
-        // Costs are discounted alongside recoveries (Basel workout-LGD;
-        // ):
+        // Costs are discounted alongside recoveries.
         // net = (56.0 - 8.0) * 0.907029 = 43.5374
         // LGD = 1 - 43.5374 / 100 = 0.564626
         let expected_lgd = 0.564_625_850_340_136;
@@ -571,6 +702,7 @@ mod tests {
         let model = WorkoutLgd::builder()
             .workout_years(2.0)
             .discount_rate(0.05)
+            .costs(WorkoutCosts::new(0.05, 0.03).unwrap())
             .build()
             .expect("valid model");
 
@@ -585,7 +717,7 @@ mod tests {
     #[test]
     fn workout_lgd_collateral_exceeds_ead() {
         // Collateral liquidation value > EAD: recovery capped at EAD
-        let piece = CollateralPiece::new(WorkoutCollateralType::Cash, 200.0, 0.0)
+        let piece = CollateralPiece::new(2, WorkoutCollateralType::Cash, 200.0, 0.0)
             .expect("valid collateral");
 
         let model = WorkoutLgd::builder()
@@ -606,7 +738,12 @@ mod tests {
 
     #[test]
     fn workout_lgd_ead_validation() {
-        let model = WorkoutLgd::builder().build().expect("valid model");
+        let model = WorkoutLgd::builder()
+            .workout_years(2.0)
+            .discount_rate(0.05)
+            .costs(WorkoutCosts::new(0.05, 0.03).unwrap())
+            .build()
+            .expect("valid model");
         assert!(model.evaluate(0.0).is_err());
         assert!(model.evaluate(-1.0).is_err());
         assert!(model.evaluate(f64::NAN).is_err());
@@ -635,9 +772,9 @@ mod tests {
 
     #[test]
     fn workout_lgd_multiple_collateral() {
-        let p1 = CollateralPiece::new(WorkoutCollateralType::Cash, 20.0, 0.0).expect("valid");
+        let p1 = CollateralPiece::new(2, WorkoutCollateralType::Cash, 20.0, 0.0).expect("valid");
         let p2 =
-            CollateralPiece::new(WorkoutCollateralType::RealEstate, 60.0, 0.25).expect("valid");
+            CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 60.0, 0.25).expect("valid");
 
         let model = WorkoutLgd::builder()
             .collateral(p1)
@@ -667,9 +804,12 @@ mod tests {
     #[test]
     fn workout_lgd_recovery_rate_complement() {
         let piece =
-            CollateralPiece::new(WorkoutCollateralType::Equipment, 50.0, 0.40).expect("valid");
+            CollateralPiece::new(6, WorkoutCollateralType::Equipment, 50.0, 0.40).expect("valid");
         let model = WorkoutLgd::builder()
             .collateral(piece)
+            .workout_years(2.0)
+            .discount_rate(0.05)
+            .costs(WorkoutCosts::new(0.05, 0.03).unwrap())
             .build()
             .expect("valid model");
 
@@ -680,9 +820,12 @@ mod tests {
     #[test]
     fn workout_lgd_serialization_roundtrip() {
         let piece =
-            CollateralPiece::new(WorkoutCollateralType::RealEstate, 80.0, 0.30).expect("valid");
+            CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 80.0, 0.30).expect("valid");
         let model = WorkoutLgd::builder()
             .collateral(piece)
+            .workout_years(2.0)
+            .discount_rate(0.05)
+            .costs(WorkoutCosts::new(0.05, 0.03).unwrap())
             .build()
             .expect("valid model");
 

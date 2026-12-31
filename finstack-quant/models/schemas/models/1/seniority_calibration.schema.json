@@ -4,14 +4,6 @@
       "additionalProperties": false,
       "description": "Beta distribution parameterization for recovery rates.\n\nThe Beta distribution is defined on \\[0,1\\] and parameterized here by\nits mean and standard deviation, which map to shape parameters:\n\n```text\nalpha = mean * ((mean * (1 - mean) / variance) - 1)\nbeta = (1 - mean) * ((mean * (1 - mean) / variance) - 1)\n```\n\nConstraint: variance < mean * (1 - mean), ensuring alpha > 0 and beta > 0.\n\n# References\n\n- Altman, E. I., Resti, A., & Sironi, A. (2005). \"Recovery Risk.\" Risk Books. `docs/REFERENCES.md#altman-et-al-2005-recovery`\n- Schuermann, T. (2004). \"What Do We Know About Loss Given Default?\"\n  Wharton Financial Institutions Center Working Paper 04-01. `docs/REFERENCES.md#schuermann-2004-lgd`",
       "properties": {
-        "alpha": {
-          "format": "double",
-          "type": "number"
-        },
-        "beta_param": {
-          "format": "double",
-          "type": "number"
-        },
         "mean": {
           "format": "double",
           "type": "number"
@@ -23,14 +15,12 @@
       },
       "required": [
         "mean",
-        "std_dev",
-        "alpha",
-        "beta_param"
+        "std_dev"
       ],
       "type": "object"
     },
     "SeniorityClass": {
-      "description": "Debt seniority classification for recovery rate modeling.\n\nRecovery rates vary significantly by position in the capital structure.\nThese classes align with rating agency (Moody's, S&P) reporting categories.",
+      "description": "Debt seniority classification for recovery rate modeling.\n\nRecovery rates vary significantly by position in the capital structure.\nThe caller selects an explicit class supported by the scenario.",
       "oneOf": [
         {
           "const": "1st_lien_secured",
@@ -67,26 +57,62 @@
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/seniority_calibration.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Historical recovery calibration by seniority class.",
   "examples": [
     {
       "classes": [
         [
+          "1st_lien_secured",
+          {
+            "mean": 0.7,
+            "std_dev": 0.2
+          }
+        ],
+        [
+          "2nd_lien_secured",
+          {
+            "mean": 0.4,
+            "std_dev": 0.15
+          }
+        ],
+        [
           "senior_secured",
           {
-            "alpha": 1.5,
-            "beta_param": 1.5,
-            "mean": 0.5,
+            "mean": 0.52,
             "std_dev": 0.25
+          }
+        ],
+        [
+          "senior_unsecured",
+          {
+            "mean": 0.37,
+            "std_dev": 0.24
+          }
+        ],
+        [
+          "subordinated",
+          {
+            "mean": 0.28,
+            "std_dev": 0.2
+          }
+        ],
+        [
+          "junior_subordinated",
+          {
+            "mean": 0.17,
+            "std_dev": 0.15
           }
         ]
       ],
-      "source": "Illustrative secured recoveries"
+      "id": "illustrative_recovery_a_v1",
+      "population": "Hypothetical corporate credits with six distinct seniority classes",
+      "recovery_basis": "Fraction of claim principal recovered at resolution",
+      "source": "Illustrative scenario A, version 1. No empirical observation window."
     }
   ],
   "properties": {
     "classes": {
-      "description": "Per-seniority Beta recovery parameters.",
       "items": {
         "maxItems": 2,
         "minItems": 2,
@@ -102,13 +128,24 @@
       },
       "type": "array"
     },
+    "id": {
+      "type": "string"
+    },
+    "population": {
+      "type": "string"
+    },
+    "recovery_basis": {
+      "type": "string"
+    },
     "source": {
-      "description": "Source label (e.g., \"Moody's 1982-2023\").",
       "type": "string"
     }
   },
   "required": [
+    "id",
     "source",
+    "recovery_basis",
+    "population",
     "classes"
   ],
   "title": "SeniorityCalibration",

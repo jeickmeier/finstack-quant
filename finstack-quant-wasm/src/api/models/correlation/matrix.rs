@@ -30,7 +30,7 @@ checked_inputs! {
 /// @param id - Unique, nonempty obligor identifier without surrounding whitespace.
 /// @param notional - Non-negative exposure at default in the portfolio loss currency.
 /// @param defaultProbability - Default probability over the horizon, a decimal from 0 through 1.
-/// @param lgd - Loss given default, a decimal fraction from 0 through 1.
+/// @param lgd - Fixed decimal loss fraction in [0, 1] or null when selecting a shared recovery law.
 /// @param assetCorrelation - Pairwise asset correlation through the factor, a decimal from 0 through 1.
 /// @returns The exposure as a plain object with one factor loading.
 /// @throws TypeError when a numeric argument is not a number. Throws FinstackError when the correlation is outside [0, 1] or a numeric field is nonfinite.
@@ -47,7 +47,7 @@ pub fn credit_exposure_one_factor(
     #[wasm_bindgen(unchecked_param_type = "number")] notional: JsValue,
     #[wasm_bindgen(js_name = defaultProbability, unchecked_param_type = "number")]
     default_probability: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] lgd: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number | null")] lgd: JsValue,
     #[wasm_bindgen(js_name = assetCorrelation, unchecked_param_type = "number")]
     asset_correlation: JsValue,
 ) -> Result<JsValue, JsValue> {
@@ -55,7 +55,11 @@ pub fn credit_exposure_one_factor(
         js_string(&id, "id")?,
         js_f64(&notional, "notional")?,
         js_f64(&default_probability, "defaultProbability")?,
-        js_f64(&lgd, "lgd")?,
+        if lgd.is_null() {
+            None
+        } else {
+            Some(js_f64(&lgd, "lgd")?)
+        },
         js_f64(&asset_correlation, "assetCorrelation")?,
     )
     .map_err(to_js_err)?;
@@ -194,15 +198,15 @@ json_round_trip!(JsPortfolioLossResult, PortfolioLossResult);
 
 wasm_getters!(JsPortfolioLossResult, PortfolioLossResult |s| {
     /// Loss per simulated path, in path order.
-    losses -> Box<[f64]> = s.inner.losses.clone().into_boxed_slice();
+    losses -> Box<[f64]> = s.inner.get_losses().to_vec().into_boxed_slice();
     /// Arithmetic mean path loss.
-    expected_loss as expectedLoss -> f64 = s.inner.expected_loss;
+    expected_loss as expectedLoss -> f64 = s.inner.get_expected_loss();
     /// Loss-positive nearest-rank VaR at `confidence` (larger is worse).
-    var -> f64 = s.inner.var;
+    var -> f64 = s.inner.get_var();
     /// Probability-weighted mean loss in the worst `1 - confidence` tail.
-    expected_shortfall as expectedShortfall -> f64 = s.inner.expected_shortfall;
+    expected_shortfall as expectedShortfall -> f64 = s.inner.get_expected_shortfall();
     /// Confidence used for `var` and `expectedShortfall`, in `(0, 1)`.
-    confidence -> f64 = s.inner.confidence;
+    confidence -> f64 = s.inner.get_confidence();
 });
 
 #[wasm_bindgen(js_class = PortfolioLossResult)]
@@ -451,7 +455,7 @@ pub fn cholesky_psd(
 /// Use a Gaussian or Student-t copula. Losses accumulate in UTF-8 ID order.
 /// @param exposures - Array of `CreditExposure` objects (`id`, `notional`, `default_probability`, `lgd`, `factor_loadings`), or its JSON text, all in one currency. The exact sum of squared binary64 loadings per name must be at most one.
 /// @param config - `PortfolioLossConfig` object or JSON: `num_paths` (1 to `maxPortfolioLossPaths()`), `seed`, `confidence` in `(0, 1)` and `copula` (a `CopulaSpec` in JSON form, for example `CopulaSpec.gaussian().toJson()` parsed).
-/// @param recovery - Optional `RecoverySpec` in JSON form (`spec.toJson()` or a plain object); when given, each defaulted name uses its sampled recovery. Stochastic recovery with nonzero systematic loading requires `config.recovery_factor_index` to select the zero-based raw Gaussian coordinate, including for Student-t. Omit this index for constant or independent severity.
+/// @param recovery - Optional `RecoverySpec` in JSON form (`spec.toJson()` or a plain object); when given, omit every fixed `lgd`. Without a recovery law, supply a fixed decimal `lgd` for every name. Stochastic recovery with nonzero systematic loading requires `config.recovery_factor_index` to select the zero-based raw Gaussian coordinate, including for Student-t. Omit this index for constant or independent severity.
 /// @returns The simulated `PortfolioLossResult` handle.
 ///
 /// # Errors

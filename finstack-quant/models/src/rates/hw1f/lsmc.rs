@@ -1,9 +1,10 @@
 //! Callable issuer policies trained on separate independent base streams and replayed in contractual order.
 
 use super::FittedHullWhite;
+use super::discount_cash;
 use crate::capture::{CapturedCashflow, PricingEvent};
 use crate::monte_carlo::pricer::lsq::solve_full_rank;
-use crate::rates::hw1f::config::Hw1fMcConfig;
+use crate::rates::hw1f::config::Hw1fSampling;
 use crate::rates::hw1f::exercise::ExerciseBoundaryPayoff;
 use crate::rates::hw1f::mc::{
     Hw1fPaths, build_event_aligned_grid, check_run_storage, money_estimate_from_pairs,
@@ -12,6 +13,8 @@ use finstack_quant_core::Error;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_sum};
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 
@@ -38,7 +41,7 @@ pub struct Hw1fLsmcPricer {
     /// or prices the call independently.
     pub exercise_times: Vec<f64>,
     /// Runtime Monte Carlo configuration.
-    pub config: Hw1fMcConfig,
+    pub config: Hw1fSampling,
     /// Currency for the returned PV estimate.
     pub currency: Currency,
 }
@@ -49,8 +52,11 @@ struct Snapshot {
     basis_len: usize,
     common_state: bool,
     call: f64,
-    bank: f64,
-    retained_pv: f64,
+    // Integral after this decision through the next decision.
+    next_log_bank: f64,
+    // Cash after this decision through the next decision (inclusive),
+    // expressed in this decision's units. Never subtract completed PVs.
+    subsequent: NeumaierAccumulator,
 }
 
 impl Snapshot {
@@ -64,6 +70,7 @@ struct Policy {
     coefficients: Vec<f64>,
     scales: Vec<f64>,
     response_scale: f64,
+    common_state: bool,
 }
 
 impl Policy {
@@ -77,7 +84,11 @@ impl Policy {
         scratch: &mut Vec<f64>,
     ) -> Result<Self> {
         let width = rows.first().map_or(0, |row| row.len());
-        if width == 0 || groups < width.max(2) || (width == 1) != common {
+        if width == 0
+            || response.len() != rows.len()
+            || groups < width.max(2)
+            || (common && width != 1)
+        {
             return Err(Error::Validation(format!(
                 "insufficient eligible training groups or invalid decision basis: {groups} groups for {width} columns"
             )));
@@ -102,11 +113,13 @@ impl Policy {
         let response_scale = response.iter().fold(0.0_f64, |scale, y| scale.max(y.abs()));
         let m = rows.len();
         let coefficients = if common {
-            let sum: f64 = response.iter().sum();
             let mean = if response_scale == 0.0 {
                 0.0
             } else {
-                sum / (m as f64 * response_scale)
+                scaled_float_sum(response.iter().copied().map(ScaledFloat::new))?
+                    .div_scaled(ScaledFloat::new(m as f64))
+                    .div_scaled(ScaledFloat::new(response_scale))
+                    .checked_value()?
             };
             vec![mean]
         } else {
@@ -114,17 +127,19 @@ impl Policy {
             scratch.resize(m * (width + 1), 0.0);
             let (cols_buf, rhs_buf) = scratch.split_at_mut(m * width);
             for (j, col) in cols_buf.chunks_exact_mut(m).enumerate() {
-                let inv_scale = 1.0 / scales[j];
                 for (dst, row) in col.iter_mut().zip(rows.iter()) {
-                    *dst = row[j] * inv_scale;
+                    *dst = ScaledFloat::new(row[j])
+                        .div_scaled(ScaledFloat::new(scales[j]))
+                        .checked_value()?;
                 }
             }
             if response_scale == 0.0 {
                 rhs_buf.fill(0.0);
             } else {
-                let inv_resp = 1.0 / response_scale;
                 for (dst, &y) in rhs_buf.iter_mut().zip(response.iter()) {
-                    *dst = y * inv_resp;
+                    *dst = ScaledFloat::new(y)
+                        .div_scaled(ScaledFloat::new(response_scale))
+                        .checked_value()?;
                 }
             }
             solve_full_rank(scratch, m, width, tolerance, iterations)?.0
@@ -138,6 +153,7 @@ impl Policy {
             coefficients,
             scales,
             response_scale,
+            common_state: common,
         })
     }
 
@@ -145,25 +161,24 @@ impl Policy {
         let basis = state.basis(basis_data);
         if basis.len() != self.scales.len()
             || basis[0].to_bits() != 1.0_f64.to_bits()
-            || state.common_state != (self.scales.len() == 1)
+            || state.common_state != self.common_state
         {
             return Err(Error::Validation(
                 "inconsistent issuer decision basis on replay".into(),
             ));
         }
-        let estimate = self.response_scale
-            * basis
-                .iter()
-                .zip(&self.scales)
-                .zip(&self.coefficients)
-                .map(|((x, s), c)| (x / s) * c)
-                .sum::<f64>();
-        if !estimate.is_finite() {
-            return Err(Error::Validation(
-                "non-finite issuer continuation prediction".into(),
-            ));
-        }
-        Ok(estimate)
+        let terms = basis
+            .iter()
+            .zip(&self.scales)
+            .zip(&self.coefficients)
+            .flat_map(|((&value, &scale), &coefficient)| {
+                ScaledFloat::new(value)
+                    .div_scaled(ScaledFloat::new(scale))
+                    .mul_exact(ScaledFloat::new(coefficient))
+            });
+        scaled_float_sum(terms)?
+            .mul_scaled(ScaledFloat::new(self.response_scale))
+            .checked_value()
     }
     fn exercise(&self, state: &Snapshot, basis_data: &[f64]) -> Result<bool> {
         Ok(state.call < self.continuation(state, basis_data)?)
@@ -178,9 +193,8 @@ impl Hw1fLsmcPricer {
     /// # Arguments
     ///
     /// * `payoff_factory` - Constructs the initial contractual payoff state for each simulated path.
-    /// * `capture` - Optional diagnostics on the held-out valuation streams. Simulated
-    ///   states continue through the final knot for retained-cash valuation, while
-    ///   economic events stop when the issuer exercises its call.
+    /// * `capture` - Optional diagnostics on the held-out valuation streams.
+    ///   Economic events stop when the issuer exercises its call.
     pub fn price<F, P>(
         &self,
         payoff_factory: F,
@@ -194,12 +208,11 @@ impl Hw1fLsmcPricer {
         self.validate_inputs()?;
 
         let overflow = || Error::Validation("issuer path allocation overflows".into());
-        let config = Hw1fMcConfig {
+        let config = Hw1fSampling {
             num_paths: self
                 .training_groups
                 .checked_add(self.config.num_paths)
                 .ok_or_else(overflow)?,
-            oos_lsmc: false,
             ..self.config
         };
         let split = config.split();
@@ -210,7 +223,7 @@ impl Hw1fLsmcPricer {
         let training_legs = self.training_groups * split.multiplicity;
         let n_ex = self.exercise_times.len();
         let count = training_legs.checked_mul(n_ex).ok_or_else(overflow)?;
-        let fixed_bytes = count as u128 * (size_of::<Snapshot>() + size_of::<f64>()) as u128
+        let fixed_bytes = count as u128 * size_of::<Snapshot>() as u128
             + n_paths as u128 * size_of::<f64>() as u128
             + self.event_times.len() as u128 * size_of::<Option<usize>>() as u128
             + n_ex as u128 * (size_of::<usize>() + size_of::<Policy>()) as u128
@@ -229,10 +242,7 @@ impl Hw1fLsmcPricer {
             &self.sampling_times,
         )?;
         let mut recorder = super::mc::rate_recorder(
-            &Hw1fMcConfig {
-                oos_lsmc: false,
-                ..self.config
-            },
+            &self.config,
             self.currency,
             &grid,
             "hull_white_issuer",
@@ -253,11 +263,12 @@ impl Hw1fLsmcPricer {
             .try_reserve_exact((count * 4).min(max_basis))
             .map_err(|_| overflow())?;
         let mut full = vec![0.0; n_paths];
-        let mut retained = vec![0.0; count];
+        let mut previous_decision: Option<usize> = None;
 
         let driver = Hw1fPaths {
             model: &self.model,
             grid: &grid,
+            event_exercise: &event_exercise,
             event_step_indices: &event_step_indices,
             config: &config,
         };
@@ -268,15 +279,35 @@ impl Hw1fLsmcPricer {
             0..self.training_groups,
             None,
             |p, event, payoff: &P, r, bank, _| {
-                if let Some(ex) = event_exercise[event]
-                    && !payoff.is_path_inactive()
-                {
+                if event == 0 {
+                    previous_decision = None;
+                }
+                let payment = cash_in_currency(
+                    payoff.scheduled_cash(event, bank.log()?, self.currency)?,
+                    self.currency,
+                )?;
+                if let Some(index) = previous_decision {
+                    let state = &mut snapshots[index];
+                    state
+                        .subsequent
+                        .add(discount_cash(payment, bank.interval()?)?)?;
+                    if event_exercise[event].is_some() {
+                        state.next_log_bank = bank.interval()?;
+                    }
+                }
+                if let Some(ex) = event_exercise[event] {
+                    let index = p * n_ex + ex;
+                    bank.reset_interval();
+                    previous_decision = Some(index);
+                    if payoff.is_path_inactive() {
+                        return Ok(false);
+                    }
+                    let r =
+                        r.ok_or_else(|| Error::Validation("missing issuer decision rate".into()))?;
                     let call = payoff.intrinsic_at(ex, r, self.currency)?;
                     let basis = payoff.continuation_basis(ex, self.exercise_times[ex], r);
                     if call.currency() != self.currency
                         || !call.amount().is_finite()
-                        || !bank.is_finite()
-                        || bank <= 0.0
                         || basis.is_empty()
                         || !basis.iter().all(|v| v.is_finite())
                     {
@@ -304,32 +335,15 @@ impl Hw1fLsmcPricer {
                         basis_len,
                         common_state: payoff.common_decision_state(ex),
                         call: call.amount(),
-                        bank,
-                        retained_pv: 0.0,
+                        next_log_bank: 0.0,
+                        subsequent: NeumaierAccumulator::new(),
                     };
                 }
                 Ok(false)
             },
-            |p, payoff: &P| {
-                let value = payoff.value(self.currency)?;
-                if value.currency() != self.currency {
-                    return Err(Error::Validation("invalid issuer cash currency".into()));
-                }
-                full[p] = value.amount();
-                for ex in 0..n_ex {
-                    let after = payoff.value_after(ex, self.currency)?;
-                    let kept = full[p] - after.amount();
-                    if !kept.is_finite() || after.currency() != self.currency {
-                        return Err(Error::Validation("invalid retained cash".into()));
-                    }
-                    retained[p * n_ex + ex] = kept;
-                }
-                Ok(full[p])
-            },
+            // Training collects decision-unit cash, never a priced path.
+            |_, _| Ok(0.0),
         )?;
-        for (snapshot, kept) in snapshots.iter_mut().zip(retained) {
-            snapshot.retained_pv = kept;
-        }
         let mut policies = Vec::with_capacity(n_ex);
         let mut rows: Vec<&[f64]> = Vec::with_capacity(training_legs);
         let mut response: Vec<f64> = Vec::with_capacity(training_legs);
@@ -340,8 +354,14 @@ impl Hw1fLsmcPricer {
             rows.clear();
             response.clear();
             let mut common = None;
-            for (p, pv) in full[..training_legs].iter().enumerate() {
-                let s = &snapshots[p * n_ex + ex];
+            for (p, pv) in full[..training_legs].iter_mut().enumerate() {
+                let index = p * n_ex + ex;
+                let s = &snapshots[index];
+                let mut continuation = s.subsequent;
+                if ex + 1 < n_ex {
+                    continuation.add(discount_cash(*pv, s.next_log_bank)?)?;
+                }
+                *pv = continuation.get_total()?;
                 if s.basis_len == 0 {
                     continue;
                 }
@@ -357,7 +377,7 @@ impl Hw1fLsmcPricer {
                     last_group = Some(group);
                 }
                 rows.push(s.basis(&basis_data));
-                response.push((pv - s.retained_pv) * s.bank);
+                response.push(*pv);
             }
             let width = rows.first().map_or(0, |row| row.len());
             let scratch = rows.len() as u128 * (width as u128 + 1);
@@ -396,23 +416,32 @@ impl Hw1fLsmcPricer {
             for (p, pv) in full[..training_legs].iter_mut().enumerate() {
                 let s = &snapshots[p * n_ex + ex];
                 if s.basis_len > 0 && policy.exercise(s, &basis_data)? {
-                    *pv = s.retained_pv + s.call / s.bank;
+                    *pv = s.call;
                 }
             }
             policies.push(policy);
         }
-        let called = std::cell::Cell::new(None);
+        let realized = std::cell::Cell::new(DatedCash::default());
         driver.simulate(
             &payoff_factory,
             self.training_groups..config.num_paths,
             recorder.as_mut(),
             |_, event, payoff: &P, rate, bank, trace| {
+                let payment = cash_in_currency(
+                    payoff.scheduled_cash(event, bank.log()?, self.currency)?,
+                    self.currency,
+                )?;
+                let mut leg = realized.get();
+                leg.record(payment, bank.log()?)?;
+                realized.set(leg);
                 if payoff.is_path_inactive() {
                     return Ok(false);
                 }
                 let Some(ex) = event_exercise[event] else {
                     return Ok(false);
                 };
+                let rate =
+                    rate.ok_or_else(|| Error::Validation("missing issuer decision rate".into()))?;
                 let call = payoff.intrinsic_at(ex, rate, self.currency)?;
                 let basis = payoff.continuation_basis(ex, self.exercise_times[ex], rate);
                 if call.currency() != self.currency
@@ -429,18 +458,19 @@ impl Hw1fLsmcPricer {
                     basis_len: basis.len(),
                     common_state: payoff.common_decision_state(ex),
                     call: call.amount(),
-                    bank,
-                    retained_pv: 0.0,
+                    next_log_bank: 0.0,
+                    subsequent: NeumaierAccumulator::new(),
                 };
                 let continuation = policies[n_ex - 1 - ex].continuation(&state, &basis)?;
                 let exercise = state.call < continuation;
                 if exercise {
-                    called.set(Some((ex, state.call / bank)));
+                    leg.record(state.call, bank.log()?)?;
+                    realized.set(leg);
                 }
                 if let Some(leg) = trace {
                     let step = event_step_indices[event];
                     let time = grid.get_time(step)?;
-                    leg.write(bank, |path| {
+                    leg.write(bank.log()?, |path| {
                         path.event(
                             if exercise { "call" } else { "continue" },
                             PricingEvent {
@@ -454,7 +484,7 @@ impl Hw1fLsmcPricer {
                         )?;
                         if exercise {
                             path.outcome("call_time", time)?;
-                            path.set_settlement(state.call);
+                            path.set_settlement(call);
                             path.cashflow(
                                 "call",
                                 CapturedCashflow {
@@ -473,16 +503,8 @@ impl Hw1fLsmcPricer {
                 }
                 Ok(exercise)
             },
-            |p, payoff: &P| {
-                let value = payoff.value(self.currency)?;
-                if value.currency() != self.currency {
-                    return Err(Error::Validation("invalid issuer cash currency".into()));
-                }
-                let pv = issuer_path_pv(
-                    value,
-                    called.take(),
-                    (0..n_ex).map(|ex| payoff.value_after(ex, self.currency)),
-                )?;
+            |p, _| {
+                let pv = realized.take().present_value()?;
                 full[p] = pv;
                 Ok(pv)
             },
@@ -529,27 +551,27 @@ impl Hw1fLsmcPricer {
     }
 }
 
-// Select the held-out path settlement after checking every exercise split.
-// A call replaces only the cashflows strictly after that decision.
-fn issuer_path_pv(
-    value: Money,
-    selected: Option<(usize, f64)>,
-    after: impl Iterator<Item = Result<Money>>,
-) -> Result<f64> {
-    let mut pv = value.amount();
-    for (ex, amount_after) in after.enumerate() {
-        let after = amount_after?;
-        let kept = value.amount() - after.amount();
-        if !kept.is_finite() || after.currency() != value.currency() {
-            return Err(Error::Validation("invalid retained cash".into()));
-        }
-        if let Some((at, amount)) = selected
-            && ex == at
-        {
-            pv = kept + amount;
-        }
+/// Realized cash in origin units. Each event is admitted on its own
+/// payment node before any later decision can terminate the path.
+#[derive(Default, Clone, Copy, Debug)]
+struct DatedCash(NeumaierAccumulator);
+
+impl DatedCash {
+    fn record(&mut self, amount: f64, log_bank: f64) -> Result<()> {
+        self.0.add(discount_cash(amount, log_bank)?)
     }
-    Ok(pv)
+
+    fn present_value(self) -> Result<f64> {
+        self.0.get_total()
+    }
+}
+
+fn cash_in_currency(payment: Option<Money>, currency: Currency) -> Result<f64> {
+    match payment {
+        None => Ok(0.0),
+        Some(cash) if cash.currency() == currency && cash.amount().is_finite() => Ok(cash.amount()),
+        Some(_) => Err(Error::Validation("invalid scheduled issuer cash".into())),
+    }
 }
 
 /// Return type of [`build_grid_with_exercise_map`]: `(grid, event_step_indices, exercise_event_indices)`.
@@ -597,10 +619,35 @@ mod tests {
             basis_len: 1,
             common_state: true,
             call: 10.0,
-            bank: 1.0,
-            retained_pv: 0.0,
+            next_log_bank: 0.0,
+            subsequent: NeumaierAccumulator::new(),
         };
         assert!(policy.exercise(&state, &basis_data).unwrap());
+
+        // A literal degree-zero regression can be chosen even for varying
+        // states. It remains distinct from a structurally common decision.
+        let constant =
+            Policy::fit(&rows, &[0.0, 30.0], 2, false, 1e-12, 1000, &mut scratch).unwrap();
+        assert!(constant.continuation(&state, &basis_data).is_err());
+        let distinct = Snapshot {
+            common_state: false,
+            ..state
+        };
+        assert!((constant.continuation(&distinct, &basis_data).unwrap() - 15.0).abs() < 1e-13);
+
+        // The mean of a constant vector is that constant, even when the
+        // unscaled sum and sample count times the scale both overflow.
+        let large = Policy::fit(
+            &rows,
+            &[1.0e308, 1.0e308],
+            2,
+            true,
+            1e-12,
+            1000,
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(large.continuation(&state, &basis_data).unwrap(), 1.0e308);
         let rows: Vec<&[f64]> = vec![&[1.0, 2.0], &[1.0, 2.0]];
         assert!(Policy::fit(&rows, &[10.0, 20.0], 2, false, 1e-12, 1000, &mut scratch).is_err());
     }
@@ -637,21 +684,17 @@ mod tests {
         // Independently discounted USD 50,000 at year 1 and USD 1,000,000
         // at year 2, with a par call at 1.5 years. Flat continuous rates
         // are -2% and 3%. Allow 1e-8 USD for decimal/binary64 conversion.
-        let full = Money::from_model_value(1_091_820.841_193_726, Currency::USD).unwrap();
-        let redemption = Money::from_model_value(1_040_810.774_192_388_2, Currency::USD).unwrap();
-        let pv = issuer_path_pv(
-            full,
-            Some((0, 1_030_454.533_953_517)),
-            [Ok(redemption)].into_iter(),
-        )
-        .unwrap();
-        assert!((pv - 1_081_464.600_954_854_9).abs() < 1e-8);
-        let full = Money::from_model_value(990_286.810_261_674_1, Currency::USD).unwrap();
-        let redemption = Money::from_model_value(941_764.533_584_248_7, Currency::USD).unwrap();
-        let pv = issuer_path_pv(full, None, [Ok(redemption)].into_iter()).unwrap();
-        assert!((pv - 990_286.810_261_674_1).abs() < 1e-8);
+        // The log bank inputs are the integrated rates r t.
+        let mut called = DatedCash::default();
+        called.record(50_000.0, -0.02).unwrap();
+        called.record(1_000_000.0, -0.03).unwrap();
+        assert!((called.present_value().unwrap() - 1_081_464.600_954_854_9).abs() < 1e-8);
+        let mut held = DatedCash::default();
+        held.record(50_000.0, 0.03).unwrap();
+        held.record(1_000_000.0, 0.06).unwrap();
+        assert!((held.present_value().unwrap() - 990_286.810_261_674_1).abs() < 1e-8);
         let wrong_currency = Money::from((1_i64, Currency::EUR));
-        assert!(issuer_path_pv(full, None, [Ok(wrong_currency)].into_iter()).is_err());
+        assert!(cash_in_currency(Some(wrong_currency), Currency::USD).is_err());
     }
 
     #[derive(Debug, Clone)]
@@ -661,9 +704,7 @@ mod tests {
         notional: f64,
         calls: [f64; 2],
         event_idx: usize,
-        bank_c1: f64,
-        bank_c2: f64,
-        bank_mat: f64,
+        cash: DatedCash,
     }
 
     impl crate::monte_carlo::traits::Payoff for TwoCouponCallablePayoff {
@@ -672,32 +713,22 @@ mod tests {
             s: &mut crate::monte_carlo::traits::PathState,
         ) -> finstack_quant_core::Result<()> {
             let bank = s
-                .get(crate::monte_carlo::traits::StateKey::BankAccount)
-                .unwrap_or(1.0);
-            match self.event_idx {
-                0 => self.bank_c1 = bank,
-                2 => self.bank_c2 = bank,
-                4 => self.bank_mat = bank,
-                _ => {}
+                .get(crate::monte_carlo::traits::StateKey::LogBankAccount)
+                .ok_or_else(|| Error::Validation("missing coupon bank".into()))?;
+            if let Some(payment) = self.scheduled_cash(self.event_idx, bank, Currency::USD)? {
+                self.cash.record(payment.amount(), bank)?;
             }
             self.event_idx += 1;
             Ok(())
         }
 
         fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::from_model_value(
-                self.coupon_1 / self.bank_c1
-                    + self.coupon_2 / self.bank_c2
-                    + self.notional / self.bank_mat,
-                ccy,
-            )
+            Money::from_model_value(self.cash.present_value()?, ccy)
         }
 
         fn reset(&mut self) {
             self.event_idx = 0;
-            self.bank_c1 = 1.0;
-            self.bank_c2 = 1.0;
-            self.bank_mat = 1.0;
+            self.cash = DatedCash::default();
         }
     }
 
@@ -717,17 +748,19 @@ mod tests {
                 .row(r)
         }
 
-        fn value_after(
+        fn scheduled_cash(
             &self,
-            exercise_idx: usize,
+            event_idx: usize,
+            _log_bank: f64,
             ccy: Currency,
-        ) -> finstack_quant_core::Result<Money> {
-            let pv_after = match exercise_idx {
-                0 => self.coupon_2 / self.bank_c2 + self.notional / self.bank_mat,
-                1 => self.notional / self.bank_mat,
-                _ => 0.0,
+        ) -> finstack_quant_core::Result<Option<Money>> {
+            let amount = match event_idx {
+                0 => self.coupon_1,
+                2 => self.coupon_2,
+                4 => self.notional,
+                _ => return Ok(None),
             };
-            Money::from_model_value(pv_after, ccy)
+            Money::from_model_value(amount, ccy).map(Some)
         }
     }
 
@@ -743,9 +776,10 @@ mod tests {
                 sampling_times: Vec::new(),
                 event_times: vec![1.0, 1.5, 2.0, 2.5, 3.0],
                 exercise_times: vec![1.5, 2.5],
-                config: Hw1fMcConfig {
+                config: Hw1fSampling {
                     num_paths: 400,
-                    ..Default::default()
+                    seed: 42,
+                    antithetic: true,
                 },
                 currency: Currency::USD,
             };
@@ -757,9 +791,7 @@ mod tests {
                         notional: 1_000_000.0,
                         calls,
                         event_idx: 0,
-                        bank_c1: 1.0,
-                        bank_c2: 1.0,
-                        bank_mat: 1.0,
+                        cash: DatedCash::default(),
                     },
                     None,
                 )
@@ -782,7 +814,7 @@ mod tests {
             "first-call PV {pv_call_first}"
         );
 
-        // Case 2 (+3% rate, large pre-call coupon_1=200k): must subtract retained_pv
+        // Case 2 (+3% rate, large pre-call coupon_1=200k): exclude prior cash
         // from regression response so coupon_1 does not trigger a spurious call.
         // Analytic zero-vol PV = 200_000*exp(-0.03) + 30_000*exp(-0.06) + 1_000_000*exp(-0.09).
         let pv_no_call = run(
@@ -797,7 +829,7 @@ mod tests {
         );
 
         // Case 3 (+1% rate, lower second call 980k): calls at t=2.5 (ex=1) updating
-        // *pv = s.retained_pv + s.call/s.bank, then continues at t=1.5 (ex=0)
+        // keeps the coupon at its own date, then continues at t=1.5 (ex=0)
         // because continuation (~980.2k) < 1_000_000.
         // Analytic zero-vol PV = 40_000*exp(-0.01) + 10_000*exp(-0.02) + 980_000*exp(-0.025).
         let pv_second_call = run(

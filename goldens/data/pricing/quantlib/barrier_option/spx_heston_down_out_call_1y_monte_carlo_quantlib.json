@@ -28,6 +28,7 @@
         "monitoring": {
           "type": "continuous"
         },
+        "monitoring_start_date": "2026-04-30",
         "option_type": "call",
         "quantity": 1.0,
         "rebate": null,

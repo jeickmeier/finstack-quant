@@ -67,7 +67,11 @@ fn premium(level: Option<&BigRational>, vol: f64, h: f64) -> Result<BigRational>
     let Some(a) = level else {
         return Ok(total / exact(TAU.sqrt())?);
     };
-    let u = (vol * (0.5 / SQRT_2)) * h;
+    // Form the dimensionless argument from the complete product. Dividing a
+    // subnormal quote first can erase it before a large horizon restores it.
+    let u = (total.clone() / exact(2.0 * SQRT_2)?)
+        .to_f64()
+        .ok_or_else(|| Error::Internal("unresolved ATM deviation".into()))?;
     if u <= 2.0_f64.powi(-27) {
         return Ok(a * total / exact(TAU.sqrt())?);
     }
@@ -99,6 +103,16 @@ fn normal_gap(a: &BigRational, vol: f64, t: f64, p: &BigRational) -> Result<BigR
         ));
     }
     Ok(diff / (tau * (a + p)))
+}
+
+// Absolute error bound of the linearized Black ATM law: the unrounded
+// premium is below its linear term by at most that term times sigma² T / 24.
+fn omitted_term(level: Option<&BigRational>, vol: f64, h: f64) -> Result<BigRational> {
+    if level.is_none() || vol * h > 2.0 * SQRT_2 * 2.0_f64.powi(-27) {
+        return Ok(BigRational::zero());
+    }
+    let sd = exact(vol)? * exact(h)?;
+    Ok(premium(level, vol, h)? * sd.pow(2) / exact(24.0)?)
 }
 
 /// Match the original at-the-forward (strike equals forward) unit premium.
@@ -192,6 +206,13 @@ pub fn convert_atm_volatility(
     };
     let residual = (actual - &reference).abs();
     let tolerance = exact(price_abs_tol)?.min(&reference * exact(price_rel_tol)?);
+    let uncertainty =
+        omitted_term(source.as_ref(), vol, h)? + omitted_term(target.as_ref(), candidate, h)?;
+    if !uncertainty.is_zero() && (&residual - &tolerance).abs() <= uncertainty {
+        return Err(Error::Internal(
+            "small-variance ATM replay cannot resolve the supplied tolerance".into(),
+        ));
+    }
     if residual > tolerance {
         return Err(InputError::VolatilityConversionFailed {
             tolerance: tolerance.to_f64().unwrap_or(f64::INFINITY),
@@ -200,6 +221,12 @@ pub fn convert_atm_volatility(
         .into());
     }
     Ok(candidate)
+}
+
+// Exact quote and calibration identity. A signed zero represents the same
+// financial input, and an unordered comparison never identifies a match.
+pub(super) fn same_number(a: f64, b: f64) -> bool {
+    a.partial_cmp(&b) == Some(std::cmp::Ordering::Equal)
 }
 
 #[cfg(test)]

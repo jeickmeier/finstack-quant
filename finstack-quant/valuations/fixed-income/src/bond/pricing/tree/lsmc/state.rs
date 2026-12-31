@@ -3,7 +3,7 @@
 use super::engine::*;
 use super::policy::*;
 use crate::bond::{Bond, CallPut, ReturnFloorKind};
-use crate::rates_credit::continuous_frp_weight;
+use crate::rates_credit::recovery_pv;
 use finstack_quant_cashflows::builder::{
     CompiledFloatingCoupon, FloatingCouponReplayState, TermObservation,
 };
@@ -123,8 +123,7 @@ pub(super) struct ConditionalRate {
     pub(super) observation_step: usize,
     pub(super) accrual: f64,
     pub(super) base_index_rate: f64,
-    pub(super) base_discount_forward: f64,
-    pub(super) conditional_discount_factors: Vec<f64>,
+    pub(super) rates: Vec<f64>,
 }
 
 impl ConditionalRate {
@@ -146,30 +145,12 @@ impl ConditionalRate {
                     "bond hazard LSMC conditional rate step is outside the sampled path".into(),
                 )
             })?;
-        let node_df = self
-            .conditional_discount_factors
-            .get(state.rate_node)
-            .copied()
-            .ok_or_else(|| {
-                Error::Internal(format!(
-                    "bond hazard LSMC rate node {} is outside conditional-forward slice {}",
-                    state.rate_node, self.observation_step
-                ))
-            })?;
-        if !node_df.is_finite() || node_df <= 0.0 {
-            return Err(Error::Internal(
-                "bond hazard LSMC conditional discount factor is not positive and finite".into(),
-            ));
-        }
-        let node_forward = (1.0 / node_df - 1.0) / self.accrual;
-        let rate = self.base_index_rate + node_forward - self.base_discount_forward;
-        if rate.is_finite() {
-            Ok(rate)
-        } else {
-            Err(Error::Internal(
-                "bond hazard LSMC produced a non-finite conditional index rate".into(),
+        self.rates.get(state.rate_node).copied().ok_or_else(|| {
+            Error::Internal(format!(
+                "rate node {} outside fixing slice {} for quote {} and accrual {}",
+                state.rate_node, self.observation_step, self.base_index_rate, self.accrual
             ))
-        }
+        })
     }
 }
 
@@ -314,64 +295,38 @@ pub(super) struct StepReplay {
 pub(super) struct IntervalTerms {
     /// Risk-free-plus-OAS discount factor times interval survival.
     pub(super) risky_df: f64,
-    /// Discounted default weight of the interval (`continuous_frp_weight`).
+    /// Discounted default weight of the interval for unit par at full recovery.
     pub(super) frp_weight: f64,
 }
 
-/// Discount factor, over each interval, of the OAS on the short rate.
-enum OasDiscount {
-    /// One factor per interval: a continuous spread moves every rate alike.
-    Constant(Vec<f64>),
-    /// A periodic spread moves the continuous rate by an amount that depends on
-    /// its level.
-    ByRate {
-        oas: LatticeSpread,
-        years: Vec<f64>,
-        /// Factors of the rate nodes paths usually visit.
-        usual: BandTable<f64>,
-    },
-}
-
-impl OasDiscount {
-    /// `years` are the interval lengths; `tree` holds the nodes to tabulate.
-    fn new(oas: LatticeSpread, years: Vec<f64>, tree: Option<&RatesCreditTree>) -> Result<Self> {
-        if oas.is_constant() {
-            let shift = oas.shift(0.0)?;
-            return Ok(Self::Constant(
-                years.iter().map(|dt| (-shift * dt).exp()).collect(),
+impl IntervalTerms {
+    fn from_state(factor: &RatesCreditPathState, oas: LatticeSpread, dt: f64) -> Result<Self> {
+        let interval = factor.departing()?;
+        let log_discount = -(interval.short_rate + oas.shift(interval.short_rate)?) * dt;
+        let integrated = interval.hazard_rate * dt;
+        let risky_df = (log_discount - integrated).exp();
+        let frp_weight = recovery_pv(log_discount, integrated, 1.0, 1.0)?;
+        if !log_discount.is_finite()
+            || !integrated.is_finite()
+            || !risky_df.is_finite()
+            || !frp_weight.is_finite()
+        {
+            return Err(Error::Validation(
+                "unrepresentable risky discount or recovery weight".into(),
             ));
         }
-        let usual = match tree {
-            Some(tree) => {
-                let bands = (0..years.len()).map(|step| tree.usual_rate_nodes(step));
-                BandTable::build(bands, |step, node| {
-                    let rate = tree.state_at(step, node, 0)?.short_rate;
-                    Ok::<_, Error>((-oas.shift(rate)? * years[step]).exp())
-                })?
-            }
-            None => BandTable::default(),
-        };
-        Ok(Self::ByRate { oas, years, usual })
-    }
-
-    /// Factor over the interval starting at `factor`.
-    #[inline]
-    fn at(&self, factor: &RatesCreditPathState) -> Result<f64> {
-        match self {
-            Self::Constant(factors) => Ok(factors[factor.step]),
-            Self::ByRate { oas, years, usual } => match usual.get(factor.step, factor.rate_node) {
-                Some(discount) => Ok(discount),
-                None => Ok((-oas.shift(factor.short_rate)? * years[factor.step]).exp()),
-            },
-        }
+        Ok(Self {
+            risky_df,
+            frp_weight,
+        })
     }
 }
-
 /// Everything one pricing run reuses across paths: the replay's arithmetic with
 /// the run's OAS, minus whatever depends on the sampled path.
 pub(super) struct ReplayTerms {
     /// Discount factor of the OAS on the short rate.
-    oas_df: OasDiscount,
+    oas: LatticeSpread,
+    dt: f64,
     /// Product state per step, when no coupon re-fixes on the path: a fixed
     /// coupon bond's balance and cash are the same on every path.
     static_steps: Option<Vec<StepReplay>>,
@@ -401,26 +356,19 @@ impl ReplayTerms {
         };
         let model = tree.get_config();
         let tabled = model.hazard_vol == 0.0 && model.rate_vol > 0.0;
-        let years: Vec<f64> = template.times.windows(2).map(|t| t[1] - t[0]).collect();
-        let steps = years.len();
-        // The interval table already holds the OAS of the usual nodes.
-        let oas_df = OasDiscount::new(config.oas, years, (!tabled).then_some(tree))?;
+        let steps = model.steps;
+        let dt = tree.time_grid()?[steps] / steps as f64;
         let intervals = if tabled {
             let bands = (0..steps).map(|step| tree.usual_rate_nodes(step));
             Some(BandTable::build(bands, |step, node| {
-                let factor = tree.state_at(step, node, 0)?;
-                let interval_df = factor.discount_to_next * oas_df.at(&factor)?;
-                Ok::<_, finstack_quant_core::Error>(IntervalTerms {
-                    risky_df: interval_df * factor.survival_to_next,
-                    frp_weight: continuous_frp_weight(interval_df, factor.survival_to_next)
-                        .unwrap_or(f64::NAN),
-                })
+                IntervalTerms::from_state(&tree.state_at(step, node, 0)?, config.oas, dt)
             })?)
         } else {
             None
         };
         Ok(Self {
-            oas_df,
+            oas: config.oas,
+            dt,
             static_steps,
             intervals,
         })
@@ -468,17 +416,10 @@ impl ReplayTerms {
             .intervals
             .as_ref()
             .and_then(|table| table.get(factor.step, factor.rate_node))
-            // A NaN weight marks a node whose weight failed; recomputing it on
-            // demand reports that failure only if a path reaches the node.
-            .filter(|terms| !terms.frp_weight.is_nan())
         {
             return Ok(terms);
         }
-        let interval_df = factor.discount_to_next * self.oas_df.at(factor)?;
-        Ok(IntervalTerms {
-            risky_df: interval_df * factor.survival_to_next,
-            frp_weight: continuous_frp_weight(interval_df, factor.survival_to_next)?,
-        })
+        IntervalTerms::from_state(factor, self.oas, self.dt)
     }
 }
 

@@ -17,9 +17,15 @@
           "description": "Liquidation haircut in \\[0, 1\\]. Applied as: liquidation_value = book_value * (1 - haircut).",
           "format": "double",
           "type": "number"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
+        "id",
         "collateral_type",
         "book_value",
         "haircut"
@@ -103,7 +109,8 @@
         {
           "book_value": 80.0,
           "collateral_type": "receivables",
-          "haircut": 0.25
+          "haircut": 0.25,
+          "id": 4
         }
       ],
       "costs": {
@@ -116,7 +123,7 @@
   ],
   "properties": {
     "collateral": {
-      "description": "Ordered collateral waterfall (highest priority first).",
+      "description": "Eligible collateral, each piece counted once.",
       "items": {
         "$ref": "#/$defs/CollateralPiece"
       },
@@ -132,7 +139,7 @@
       "type": "number"
     },
     "workout_years": {
-      "description": "Expected workout duration in years. Typical: 1-5 years.",
+      "description": "Nonnegative duration until resolution in years.",
       "format": "double",
       "type": "number"
     }

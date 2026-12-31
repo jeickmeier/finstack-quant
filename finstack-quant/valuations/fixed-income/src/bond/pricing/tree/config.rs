@@ -4,9 +4,7 @@ use crate::bond::Bond;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 
 /// Resolve explicit rates-credit lattice inputs from valuation pricing overrides.
@@ -16,7 +14,7 @@ pub(crate) fn resolve_rates_credit_config(
 ) -> finstack_quant_core::Result<
     finstack_quant_models::trees::two_factor_rates_credit::RatesCreditConfig,
 > {
-    use finstack_quant_models::trees::two_factor_rates_credit::{KAPPA_MAX, RatesCreditConfig};
+    use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditConfig;
 
     let model = &overrides.model_config;
     let quotes = &overrides.market_quotes;
@@ -62,7 +60,7 @@ pub(crate) fn resolve_rates_credit_config(
     let hazard_vol = model.hazard_sigma.unwrap_or(0.0);
     let rate_mean_reversion = model.hw1f_mean_reversion.unwrap_or(0.0);
     let hazard_mean_reversion = model.hazard_mean_reversion.unwrap_or(0.0);
-    let correlation = model.rate_credit_correlation.unwrap_or(0.0);
+    let correlation = model.rate_credit_correlation;
 
     for (label, value) in [
         ("hw1f_sigma", rate_vol),
@@ -76,30 +74,14 @@ pub(crate) fn resolve_rates_credit_config(
             )));
         }
     }
-    for (label, value) in [
-        ("hw1f_mean_reversion", rate_mean_reversion),
-        ("hazard_mean_reversion", hazard_mean_reversion),
-    ] {
-        if value > KAPPA_MAX {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{label} = {value:.4} exceeds the rates-credit binomial-lattice limit \
-                 (KAPPA_MAX = {KAPPA_MAX}); reduce it or use HullWhiteTree"
-            )));
-        }
+    if correlation.is_some_and(|rho| !(-1.0..=1.0).contains(&rho)) {
+        return Err(finstack_quant_core::Error::Validation(
+            "rate_credit_correlation must be finite and in [-1, 1]".into(),
+        ));
     }
-    if !correlation.is_finite() || !(-1.0..=1.0).contains(&correlation) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "rate_credit_correlation must be finite and in [-1, 1], got {correlation}"
-        )));
+    if (rate_vol > 0.0 && hazard_vol > 0.0) != correlation.is_some() {
+        return Err(finstack_quant_core::Error::Validation("rate_credit_correlation required for two stochastic factors and inert for a deterministic factor".into()));
     }
-    if correlation != 0.0 && (rate_vol <= 0.0 || hazard_vol <= 0.0) {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "rate_credit_correlation = {correlation} is inert because hw1f_sigma = \
-             {rate_vol} and hazard_sigma = {hazard_vol}; set both volatilities \
-             positive or leave correlation unset"
-        )));
-    }
-
     Ok(RatesCreditConfig {
         steps,
         rate_vol,
@@ -107,6 +89,7 @@ pub(crate) fn resolve_rates_credit_config(
         correlation,
         rate_mean_reversion,
         hazard_mean_reversion,
+        ..RatesCreditConfig::default()
     })
 }
 
@@ -410,7 +393,7 @@ pub(crate) fn bond_tree_config(
                     .as_ref()
                     .unwrap_or(&bond.discount_curve_id);
                 let params = resolve_hw1f_params(
-                    Hw1fParamFamily::Swaption(curve_id.as_str()),
+                    curve_id.as_str(),
                     model,
                     None,
                     &format!("Bond '{}' Hull-White tree", bond.id.as_str()),
@@ -721,9 +704,11 @@ mod tests {
             (None, Some(0.02), 0.0, 0.02),
             (Some(0.012), Some(0.02), 0.012, 0.02),
         ] {
-            let config =
-                super::resolve_rates_credit_config(&rates_credit_overrides(rate, hazard, None), 64)
-                    .expect("valid rates-credit regime");
+            let config = super::resolve_rates_credit_config(
+                &rates_credit_overrides(rate, hazard, rate.and(hazard).map(|_| 0.0)),
+                64,
+            )
+            .expect("valid rates-credit regime");
             assert_eq!(config.steps, 64);
             assert_eq!(config.rate_vol, expected_rate);
             assert_eq!(config.hazard_vol, expected_hazard);

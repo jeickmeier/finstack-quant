@@ -79,6 +79,10 @@ pub struct RangeAccrual {
     /// Contract terms of the range accrual, serialized flat at this level.
     #[serde(flatten)]
     pub terms: RangeAccrualTerms,
+    /// Evidence for the single coupon. Required on and after its due date.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -583,17 +587,18 @@ impl RangeAccrualTerms {
         &self,
         label: &str,
         id: &InstrumentId,
-    ) -> finstack_quant_core::Result<f64> {
+    ) -> finstack_quant_core::Result<Money> {
         match (
             self.past_observations_in_range,
             self.total_past_observations,
         ) {
-            (Some(in_range), Some(total)) if total == self.observation_dates.len() => {
-                let accrual_fraction = in_range as f64 / total as f64;
-                Ok(self.notional.amount()
-                    * self.coupon_rate
-                    * self.accrual_year_fraction()?
-                    * accrual_fraction)
+            (Some(in_range), Some(total))
+                if total == self.observation_dates.len() && in_range <= total =>
+            {
+                let rate = finstack_quant_core::decimal::f64_to_decimal(
+                    self.coupon_rate * self.accrual_year_fraction()?,
+                )?;
+                self.notional.checked_mul_fraction(rate, in_range, total)
             }
             _ => Err(finstack_quant_core::Error::Validation(format!(
                 "{label} '{id}' is fully observed but historical fixing counts are missing or invalid"
@@ -629,8 +634,7 @@ impl RangeAccrualTerms {
         } else {
             self.rolled_for_theta(market, start, due, label, id)?
         };
-        let coupon = rolled.as_ref().unwrap_or(self).fixed_coupon(label, id)?;
-        let paid = Money::from_model_value(coupon, self.notional.currency())?;
+        let paid = rolled.as_ref().unwrap_or(self).fixed_coupon(label, id)?;
         PeriodCash::paid_on(paid, true, market, due, base_currency)
     }
 
@@ -685,7 +689,8 @@ impl RangeAccrualTerms {
 
 impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        false
+        self.payment_status
+            == Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::RangeAccrual,
@@ -738,14 +743,25 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        let Some(terms) =
+        let terms =
             self.terms
-                .rolled_for_theta(market, as_of, rolled_date, "RangeAccrual", &self.id)?
-        else {
+                .rolled_for_theta(market, as_of, rolled_date, "RangeAccrual", &self.id)?;
+        let paid = self
+            .terms
+            .payment_date
+            .or_else(|| self.terms.observation_dates.last().copied())
+            .is_some_and(|due| due > as_of && due <= rolled_date);
+        if terms.is_none() && !paid {
             return Ok(None);
-        };
+        }
         let mut observed = self.clone();
-        observed.terms = terms;
+        if let Some(terms) = terms {
+            observed.terms = terms;
+        }
+        if paid {
+            observed.payment_status =
+                Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged);
+        }
         Ok(Some(Box::new(observed)))
     }
 

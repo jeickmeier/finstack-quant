@@ -99,18 +99,14 @@ pub struct FxTouchOption {
     pub foreign_discount_curve_id: CurveId,
     /// FX volatility surface ID
     pub vol_surface_id: CurveId,
-    /// Processed touch state required after monitoring starts and at expiry.
-    ///
-    /// `Some(true)` means the barrier was touched during the option life,
-    /// `Some(false)` means it was observed not to have touched, and `None`
-    /// means the historical touch state is unavailable.
-    ///
-    /// A recorded touch assumes at-hit cash has settled. Track any unpaid
-    /// at-hit receivable separately. A one-touch paid at expiry retains
-    /// its payout after a recorded hit.
+    /// Processed breach history. A prior hit does not establish payment.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,
+    /// Dated evidence for nonzero at-hit cash earned by an observed hit.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_hit_payment: Option<finstack_quant_valuations_core::instruments::AtHitPayment>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -175,6 +171,15 @@ impl FxTouchOption {
                 "FxTouchOption no-touch payout_timing must be at_expiry".to_string(),
             ));
         }
+        finstack_quant_valuations_core::instruments::AtHitPayment::validate(
+            self.at_hit_payment,
+            self.observed_barrier_breached == Some(true)
+                && self.payout_timing == PayoutTiming::AtHit
+                && self.payout_amount.amount() != 0.,
+            &finstack_quant_valuations_core::instruments::Monitoring::Continuous,
+            self.monitoring_start_date,
+            self.expiry,
+        )?;
         let start = self.monitoring_start_date.ok_or_else(|| {
             finstack_quant_core::Error::Validation(
                 "FxTouchOption requires monitoring_start_date".to_string(),
@@ -217,6 +222,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
+
+    fn has_only_terminal_payment(&self) -> bool {
+        self.at_hit_payment.is_none()
+    }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        if let Some(payment) = self.at_hit_payment {
+            self.validate()?;
+            return payment.outstanding_date(as_of);
+        }
+        Ok(Some(self.expiry))
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::FxTouchOption,
         crate::FX
@@ -333,7 +355,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
             || self
                 .monitoring_start_date
                 .is_some_and(|start| start < rolled_date);
-        if hold.observations && monitored && self.observed_barrier_breached.is_none() {
+        if hold.observations && monitored && self.observed_barrier_breached != Some(true) {
             let spot = pricer::fx_spot(self, market, as_of)?;
             held.observed_barrier_breached = Some(match self.barrier_direction {
                 BarrierDirection::Up => spot >= self.barrier,
@@ -482,7 +504,21 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
     }
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for FxTouchOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for FxTouchOption {
+    fn raw_cashflow_schedule(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
+        let payment = self.at_hit_payment.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "FxTouchOption cashflow schedule requires a recorded at-hit settlement".into(),
+            )
+        })?;
+        payment.schedule(self.payout_amount, as_of)
+    }
+}
 
 #[cfg(test)]
 mod tests {

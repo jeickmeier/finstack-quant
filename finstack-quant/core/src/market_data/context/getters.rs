@@ -487,9 +487,6 @@ impl MarketContext {
         maturity: crate::dates::Date,
     ) -> Result<Arc<CreditIndexData>> {
         let index = self.get_credit_index(id.as_ref())?;
-        if index.correlation_bindings.is_empty() {
-            return Ok(index);
-        }
         let binding = index.correlation_bindings.iter().find(|b| b.series == series && b.index_version == index_version && b.maturity == maturity)
             .ok_or_else(|| crate::Error::Validation(format!("No correlation binding for {} series {series} version {index_version} maturing {maturity}", id.as_ref())))?;
         let curve = self.get_base_correlation(&binding.curve_id)?;

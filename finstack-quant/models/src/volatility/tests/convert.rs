@@ -320,3 +320,27 @@ fn test_zero_time_to_expiry() {
         .is_err()
     );
 }
+
+#[test]
+fn atm_replay_requires_a_resolved_positive_component() {
+    use VolatilityConvention::{Lognormal, Normal, ShiftedLognormal};
+    // With F=T=1 and positive sigma, erf lies strictly below its linear
+    // term. Equal rounded linear premiums cannot establish an exact match.
+    assert!(convert_atm_volatility(1e-10, Normal, Lognormal, 1.0, 1.0, 0.0, 1e-9).is_err());
+    // MODELS-ANALYTIC-22: D/A_t is about 2^-2074, below binary64.
+    let target = ShiftedLognormal {
+        shift: f64::from_bits(1),
+    };
+    assert!(
+        convert_atm_volatility(
+            150.0,
+            Lognormal,
+            target,
+            2.0_f64.powi(1000),
+            1.0,
+            1e-12,
+            1e-9
+        )
+        .is_err()
+    );
+}

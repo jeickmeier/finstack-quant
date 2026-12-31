@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-004: Ho–Lee additive lattice and curve-fitting drift
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Source and callers inspected. Independent exact and Decimal references were executed for target anchoring, row fitting, state prices and a finite-tree bond option. Production, external option and risk qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including deterministic states, quote bases and curve replay. Source and callers inspected. Independent exact and Decimal references were executed for target anchoring, row fitting, state prices and a finite-tree bond option. Production, external option and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked Ho–Lee curve fitting
@@ -195,7 +195,7 @@
 
 ### Choice, scope and rationale
 
-[ho_lee.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/ho_lee.rs) fits each grid discount factor using additive normal moves and a deterministic row shift. This permits negative rates and exact recombination without mean reversion. [config.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/config.rs) defaults to Ho–Lee, N=100, absolute normal σ=0.01 per sqrt(year), continuous compounding and a 0.1 bp relative-DF fit tolerance. These are observed defaults, not adopted calibrations.
+`ho_lee.rs` (now [fit.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/fit.rs)) fits each grid discount factor using additive normal moves and a deterministic row shift. This permits negative rates and exact recombination without mean reversion. [config.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/config.rs) defaults to Ho–Lee, N=100, absolute normal σ=0.01 per sqrt(year), continuous compounding and a 0.1 bp relative-DF fit tolerance. These are observed defaults, not adopted calibrations.
 
 ### Algorithm and controls
 
@@ -222,7 +222,28 @@ preparation reconstructs its own local times and factors.
 
 [tests.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/tests.rs): `ho_lee_stored_lattice_prices_zero_coupon_to_calibration_curve` checks calibration/rollback duality to 1e−8; `ho_lee_noncontinuous_compounding_reprices_curve` tests Simple and several periodic conventions to 0.1 relative-DF bp; failure tests verify preservation of old state. [Brent](../../../REFERENCES.md#brent-1973) is the root-method reference and [Brigo–Mercurio](../../../REFERENCES.md#brigo-mercurio-2006-interest-rate-models) is background. These are not independent option-price benchmarks.
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[Shared calibration](../../../../finstack-quant/models/src/trees/short_rate_tree/fit.rs)
+fits the continuous additive drift in log space, brackets the lowest
+simple or periodic quote inside its domain, then replays the stored
+departures with the original branch weights. Work and storage limits
+apply before publication. [Tests](../../../../finstack-quant/models/src/trees/short_rate_tree/tests.rs)
+include the independent two-step quotes above, the deterministic grid,
+compounding domains and failed recalibration. Independent callable
+instrument qualification remains separate.
+
+The eight-step capture test passed against an independent two-year
+unit redemption of 0.9003245225862655 for a flat 5% continuous
+curve and a 25 bp continuous OAS, within 1e-10 per unit. This is a
+discount and rollback check. Exercise-value convergence remains a
+separate qualification.
+
+The [callable zero test](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/tests.rs)
+uses a two-year USD 100 redemption on two annual Simple intervals.
+The year-one issuer strike bisects the two adjacent conditional bond
+values. Integrating the crossing with the production cell convention
+adds 1/48 of their gap to each bracketing holder value. Rational
+enumeration gives USD 19000/297 at issue. This control passed within USD 1e-9.
+Scaled state prices and a compensated log residual preserve near-par
+discount differences during calibration.

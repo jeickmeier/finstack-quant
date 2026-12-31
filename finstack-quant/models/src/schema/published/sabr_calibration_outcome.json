@@ -1,0 +1,64 @@
+{
+  "accepted_steps": 5,
+  "atm_evaluations": 0,
+  "candidate_reprices": 27,
+  "controls": {
+    "max_iterations": 2000,
+    "nu_bounds": [
+      0.001,
+      2.0
+    ],
+    "residual_tolerance": 1e-12,
+    "rho_bounds": [
+      -0.99,
+      0.99
+    ],
+    "step_tolerance": 1e-12
+  },
+  "jacobian_evaluations": 52,
+  "max_abs_quote_error": 0.0,
+  "parameters": {
+    "alpha": 0.020001046844194917,
+    "beta": 0.5,
+    "nu": 0.3994257688852135,
+    "rho": -0.29977493015956136
+  },
+  "pin_solves": 0,
+  "quote_errors": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "rejections": [],
+  "request": {
+    "beta": 0.5,
+    "companion_quotes": [],
+    "convention": "lognormal",
+    "forward": 0.03,
+    "market_vols": [
+      0.17141227430837952,
+      0.1177656380947416,
+      0.11185805002773835
+    ],
+    "max_abs_quote_error": 0.0001,
+    "mode": "free",
+    "shift": null,
+    "strikes": [
+      0.02,
+      0.03,
+      0.04
+    ],
+    "time_to_expiry": 2.0
+  },
+  "residual_evaluations": 67,
+  "termination": "ConvergedResidualNorm",
+  "total_iterations": 58,
+  "weighted_norm": 0.0,
+  "winning_index": 7,
+  "winning_iterations": 5,
+  "winning_start": [
+    0.02039760685658613,
+    1.5002499999999999,
+    0.0
+  ]
+}

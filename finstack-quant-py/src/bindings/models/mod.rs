@@ -50,6 +50,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "delta_hedge",
             "factor",
             "heston_price",
+            "satisfies_feller",
             "liquidity",
             "lookback_option_price",
             "merton_jump_cos_price",

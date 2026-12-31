@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_scoring_model.schema.json",
-      "bytes": 25176,
+      "bytes": 24865,
       "kind": "input",
       "path": "schemas/statements_analytics/1/credit_scoring_model.schema.json",
       "summary": "Elected statistical credit model and any matching market-equity observation.",
@@ -290,7 +290,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_config.schema.json",
-      "bytes": 7867,
+      "bytes": 7577,
       "kind": "input",
       "path": "schemas/statements_analytics/1/ecl_config.schema.json",
       "summary": "Configuration for ECL calculation.",
@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/goal_seek_result.schema.json",
-      "bytes": 522967,
+      "bytes": 523651,
       "kind": "output",
       "path": "schemas/statements_analytics/1/goal_seek_result.schema.json",
       "summary": "Outcome of a `goal_seek` solve.",
@@ -632,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/score_series.schema.json",
-      "bytes": 3349,
+      "bytes": 3577,
       "kind": "output",
       "path": "schemas/statements_analytics/1/score_series.schema.json",
       "summary": "Fiscal periods and their native credit scores in request order.",

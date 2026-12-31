@@ -1,244 +1,209 @@
-//! Euler-Maruyama discretization scheme.
-//!
-//! Implements the first-order explicit Euler-Maruyama method for general SDEs:
-//!
-//! ```text
-//! X_{t+Δt} = X_t + μ(t, X_t)Δt + σ(t, X_t)√Δt Z
-//! ```
-//!
-//! where Z ~ N(0, I) and μ, σ are drift and diffusion coefficients.
-//!
-//! This is a generic scheme that works for any `StochasticProcess`,
-//! though specialized schemes (like exact GBM or QE for Heston) may be more accurate.
+//! Checked coordinatewise Itô increments and the typed local-volatility scheme.
 
-use super::super::traits::{Discretization, StochasticProcess};
+use crate::monte_carlo::process::{
+    brownian::{BrownianProcess, MultiBrownianProcess},
+    local_vol::LocalVolProcess,
+};
+use crate::monte_carlo::traits::{Discretization, StochasticProcess};
+use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+use finstack_quant_core::{Error, Result};
 
-/// Generic Euler-Maruyama discretization.
-///
-/// First-order explicit scheme for SDEs. Works for any process but may
-/// have lower accuracy than specialized schemes for particular SDEs.
-///
-/// # Convergence
-///
-/// - Weak order: O(Δt)
-/// - Strong order: O(√Δt)
-///
-/// # When to use
-///
-/// Use when:
-/// - No exact or specialized scheme is available
-/// - Process has general (non-diagonal) diffusion
-/// - Quick prototyping is needed
-///
-/// Avoid when:
-/// - Exact schemes exist (GBM, OU)
-/// - Specialized schemes are more accurate (QE for Heston)
-///
-/// # Euler + Heston
-///
-/// Pairing [`EulerMaruyama`] with [`crate::monte_carlo::process::heston::HestonProcess`] is a
-/// **biased research scheme**: the process applies partial truncation
-/// (`v = max(v, 0)` in drift and diffusion) and the engine applies
-/// Cholesky to the declared factor correlation. Production Heston
-/// Europeans use [`crate::monte_carlo::discretization::qe_heston::QeHeston`] via
-/// [`crate::monte_carlo::pricer::heston::price_heston`].
-#[derive(Debug, Clone, Default)]
+pub(crate) fn validate_step(n: usize, t: f64, dt: f64, x: &[f64], z: &[f64]) -> Result<()> {
+    if n == 0
+        || x.len() != n
+        || z.len() != n
+        || !t.is_finite()
+        || t < 0.0
+        || !dt.is_finite()
+        || dt <= 0.0
+        || x.iter().chain(z).any(|v| !v.is_finite())
+    {
+        return Err(Error::Validation(
+            "step requires a valid interval and one finite state and innovation per coordinate"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn additive<P: StochasticProcess>(
+    p: &P,
+    t: f64,
+    dt: f64,
+    x: &mut [f64],
+    z: &[f64],
+    work: &mut [f64],
+) -> Result<()> {
+    let n = p.dim();
+    validate_step(n, t, dt, x, z)?;
+    if p.num_factors() != n || work.len() / 2 < n {
+        return Err(Error::Validation(
+            "invalid diagonal diffusion or workspace shape".into(),
+        ));
+    }
+    let work = &mut work[..2 * n];
+    work.fill(f64::NAN);
+    let (candidate, sigma) = work.split_at_mut(n);
+    p.drift(t, x, candidate)?;
+    p.diffusion(t, x, sigma)?;
+    let width = Scale::new(dt);
+    let root = Scale::new(dt.sqrt());
+    for i in 0..n {
+        if !candidate[i].is_finite() || !sigma[i].is_finite() {
+            return Err(Error::Validation(format!(
+                "incomplete or invalid coefficients at coordinate {i}"
+            )));
+        }
+        let [drift, error] = Scale::new(candidate[i]).mul_exact(width);
+        let [noise, remainder] = Scale::new(sigma[i])
+            .mul_scaled(root)
+            .mul_exact(Scale::new(z[i]));
+        candidate[i] =
+            scaled_float_sum([Scale::new(x[i]), drift, error, noise, remainder])?.to_f64()?;
+    }
+    p.validate_initial_domain(candidate)?;
+    x.copy_from_slice(candidate);
+    Ok(())
+}
+
+/// Diagonal Euler–Maruyama for processes explicitly declaring coordinatewise diffusion.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct EulerMaruyama;
-
 impl EulerMaruyama {
-    /// Create a new Euler-Maruyama discretization.
+    /// Construct a stateless Euler stepper.
     pub fn new() -> Self {
         Self
     }
 }
-
 impl<P: StochasticProcess> Discretization<P> for EulerMaruyama {
-    #[inline]
+    fn scheme_id(&self) -> &'static str {
+        "euler"
+    }
     fn step(
         &self,
-        process: &P,
+        p: &P,
         t: f64,
         dt: f64,
         x: &mut [f64],
         z: &[f64],
         work: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        let dim = process.dim();
-
-        // Compute drift: work[0..dim] = μ(t, x)
-        process.drift(t, x, &mut work[0..dim]);
-
-        // Compute diffusion: work[dim..2*dim] = σ(t, x)
-        process.diffusion(t, x, &mut work[dim..2 * dim])?;
-
-        // Euler step: x_{t+dt} = x_t + μ(t,x)dt + σ(t,x)√dt * Z
-        let sqrt_dt = dt.sqrt();
-        for i in 0..dim {
-            x[i] += work[i] * dt + work[dim + i] * sqrt_dt * z[i];
+    ) -> Result<()> {
+        if !p.coordinatewise_euler() || p.dedicated_scheme().is_some() {
+            return Err(Error::Validation(
+                "process does not admit coordinatewise Euler".into(),
+            ));
         }
-        Ok(())
+        additive(p, t, dt, x, z, work)
     }
-
-    fn work_size(&self, process: &P) -> usize {
-        2 * process.dim() // drift + diffusion vectors
+    fn work_size(&self, p: &P) -> usize {
+        p.dim().saturating_mul(2)
     }
 }
 
-/// Log-Euler discretization for processes with log-normal dynamics.
-///
-/// Applies Euler-Maruyama to the log-transformed state:
-///
-/// ```text
-/// ln(X_{t+Δt}) = ln(X_t) + (μ/X - ½(σ/X)²)Δt + (σ/X)√Δt Z
-/// ```
-///
-/// This ensures positivity for processes with proportional diffusion. For plain
-/// GBM, prefer [`crate::monte_carlo::discretization::exact::ExactGbm`], which uses the
-/// analytical transition and has no time-discretization error.
-#[derive(Debug, Clone, Default)]
-pub struct LogEuler;
+/// Exact additive Gaussian increments with engine-owned instantaneous correlation.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ExactBrownian;
 
+macro_rules! exact_brownian {
+    ($process:ty) => {
+        impl Discretization<$process> for ExactBrownian {
+            fn scheme_id(&self) -> &'static str {
+                "exact_brownian"
+            }
+            fn step(
+                &self,
+                p: &$process,
+                t: f64,
+                dt: f64,
+                x: &mut [f64],
+                z: &[f64],
+                work: &mut [f64],
+            ) -> Result<()> {
+                additive(p, t, dt, x, z, work)
+            }
+            fn work_size(&self, p: &$process) -> usize {
+                p.dim().saturating_mul(2)
+            }
+        }
+    };
+}
+exact_brownian!(BrownianProcess);
+exact_brownian!(MultiBrownianProcess);
+
+/// Left-node log-Euler step using the relative local volatility directly.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LogEuler;
 impl LogEuler {
-    /// Create a new log-Euler discretization.
+    /// Construct the local-volatility scheme.
     pub fn new() -> Self {
         Self
     }
 }
-
-impl<P: StochasticProcess> Discretization<P> for LogEuler {
-    #[inline]
+impl Discretization<LocalVolProcess> for LogEuler {
+    fn scheme_id(&self) -> &'static str {
+        "local_vol_log_euler"
+    }
     fn step(
         &self,
-        process: &P,
+        p: &LocalVolProcess,
         t: f64,
         dt: f64,
         x: &mut [f64],
         z: &[f64],
-        work: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        let dim = process.dim();
-
-        // Compute drift and diffusion in original space
-        process.drift(t, x, &mut work[0..dim]);
-        process.diffusion(t, x, &mut work[dim..2 * dim])?;
-
-        // Transform to log-space and apply Euler
-        let sqrt_dt = dt.sqrt();
-        for i in 0..dim {
-            let x_safe = x[i].max(f64::MIN_POSITIVE);
-            let mu_x = work[i] / x_safe;
-            let sigma_x = work[dim + i] / x_safe;
-
-            let drift_term = (mu_x - 0.5 * sigma_x * sigma_x) * dt;
-            let diffusion_term = sigma_x * sqrt_dt * z[i];
-
-            x[i] *= (drift_term + diffusion_term).exp();
-        }
+        _work: &mut [f64],
+    ) -> Result<()> {
+        validate_step(1, t, dt, x, z)?;
+        let (r, q, sigma) = p.coefficients(t, x[0])?;
+        x[0] = super::exact::flat_spot(x[0], r, q, sigma, dt, z[0])?;
         Ok(())
     }
-
-    fn work_size(&self, process: &P) -> usize {
-        2 * process.dim()
+    fn work_size(&self, _p: &LocalVolProcess) -> usize {
+        0
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::process::gbm::{GbmParams, GbmProcess};
     use super::*;
+    use crate::monte_carlo::process::brownian::BrownianParams;
 
     #[test]
-    fn test_euler_maruyama_step() {
-        let params = GbmParams::new(0.05, 0.02, 0.2).unwrap();
-        let process = GbmProcess::new(params);
-        let disc = EulerMaruyama::new();
-
-        let t = 0.0;
-        let dt = 0.01; // 1% of a year
-        let mut x = vec![100.0];
-        let z = vec![0.5]; // Half a std dev
-        let work_size = disc.work_size(&process);
-        assert_eq!(work_size, 2 * process.dim());
-        let mut work = vec![0.0; work_size];
-
-        disc.step(&process, t, dt, &mut x, &z, &mut work)
-            .expect("valid simulation step");
-
-        assert!(x[0] > 0.0);
-        // Should have moved up (positive drift + positive shock)
-        assert!(x[0] > 100.0);
-    }
-
-    #[test]
-    fn test_log_euler_positivity() {
-        let params = GbmParams::new(0.05, 0.02, 0.4).unwrap(); // High vol
-        let process = GbmProcess::new(params);
-        let disc = LogEuler::new();
-
-        let t = 0.0;
-        let dt = 0.1; // Larger step
-        let mut x = vec![100.0];
-
-        // Test multiple large negative shocks
-        for _ in 0..100 {
-            let z = vec![-3.0]; // Very negative shock
-            let mut work = vec![0.0; disc.work_size(&process)];
-
-            disc.step(&process, t, dt, &mut x, &z, &mut work)
-                .expect("valid simulation step");
-
-            // Log-Euler should maintain positivity
-            assert!(x[0] > 0.0, "State should remain positive");
+    fn additive_retains_extreme_intermediate_products() {
+        // Binary power cases in decision 05, complete sums are representable.
+        for (mu, sigma, start, h, expected) in [
+            (
+                8.98846567431158e307,
+                0.0,
+                -8.98846567431158e307,
+                2.0,
+                8.98846567431158e307,
+            ),
+            (
+                f64::from_bits(1),
+                f64::from_bits(1),
+                0.0,
+                0.25,
+                f64::from_bits(1),
+            ),
+        ] {
+            let process = BrownianProcess::new(BrownianParams::new(mu, sigma).unwrap());
+            let mut x = [start];
+            ExactBrownian
+                .step(&process, 0., h, &mut x, &[1.], &mut [0.; 2])
+                .unwrap();
+            assert_eq!(x, [expected]);
         }
     }
 
     #[test]
-    fn test_log_euler_mixed_shock_positivity() {
-        let params = GbmParams::new(0.05, 0.02, 0.5).unwrap(); // High vol
-        let process = GbmProcess::new(params);
-        let disc = LogEuler::new();
-
-        let t = 0.0;
-        let dt = 0.1; // Larger step
-        let mut x = vec![100.0];
-
-        // Test multiple large shocks
-        for shock in [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0] {
-            let z = vec![shock];
-            let mut work = vec![0.0; disc.work_size(&process)];
-
-            disc.step(&process, t, dt, &mut x, &z, &mut work)
-                .expect("valid simulation step");
-
-            // Log-Euler should maintain positivity
-            assert!(
-                x[0] > 0.0,
-                "State should remain positive with shock {}",
-                shock
-            );
-        }
-    }
-
-    #[test]
-    fn test_euler_convergence() {
-        // Test that Euler converges to expected mean as dt -> 0
-        let params = GbmParams::new(0.05, 0.02, 0.2).unwrap();
-        let process = GbmProcess::new(params);
-        let disc = EulerMaruyama::new();
-
-        let t = 0.0;
-        let dt = 0.001; // Very small step
-        let x0 = 100.0;
-
-        // Zero shock should give pure drift
-        let mut x = vec![x0];
-        let z = vec![0.0];
-        let mut work = vec![0.0; disc.work_size(&process)];
-
-        disc.step(&process, t, dt, &mut x, &z, &mut work)
-            .expect("valid simulation step");
-
-        // Pure 3% annual drift over one thousandth of a year.
-        assert!((x[0] - 100.003).abs() < 1e-12);
+    fn late_overflow_is_atomic() {
+        let p = MultiBrownianProcess::new(vec![2., f64::MAX], vec![1., 0.], None, None).unwrap();
+        let mut x = [1., 1.];
+        assert!(
+            ExactBrownian
+                .step(&p, 0., 2., &mut x, &[0.; 2], &mut [0.; 4])
+                .is_err()
+        );
+        assert_eq!(x, [1., 1.]);
     }
 }

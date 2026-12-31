@@ -11,11 +11,11 @@
 //! - `vol` is annualized lognormal volatility (decimal); `normal_vol` is an
 //!   absolute (Bachelier) volatility in the units of the forward.
 //! - `expiry` is time to expiry in years.
-//! - Black-Scholes Greeks use canonical Rust scaling: `vega` and `rho_*` are
-//!   per-1% move and `theta` is per day under ACT/365 (or 252 via
-//!   `theta_days_per_year`). Forward-option Greeks are undiscounted and their
+//! - Black-Scholes vega and rhos are per unit of decimal volatility or rate.
+//!   Theta is annual. Forward-option Greeks are undiscounted and their
 //!   `vega` is per unit volatility change.
-//! - `bs_greeks` and the barrier / lookback / quanto prices use `OptionMarketParams`.
+//! - `bs_greeks` and barriers use `OptionMarketParams`. Lookback and quanto prices
+//!   each take a prepared request with a payment discount.
 //!   Asian pricing takes one `AsianPriceParams` dictionary of prepared fixings and
 //!   payment terms. Heston pricing takes the option contract and variance dynamics separately.
 
@@ -33,13 +33,12 @@ use crate::bindings::macros::{
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::closed_form::{
-    AsianPriceParams, BsGreeks, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR,
-    DeltaHedgeLedger, DeltaHedgeRow, ForwardGreeks, IvControls, OptionCalculation,
-    OptionCalculationResult, OptionGreeks, OptionModel, asian_option_price, bachelier_greeks,
-    bachelier_price, barrier_option_price, black_shifted_greeks, black_shifted_price,
-    black76_greeks, black76_price, bs_greeks, bs_price, heston_price, implied_vol,
-    lookback_option_price, option_calculation, quanto_option_price, vanilla_expiry_payoff,
-    vanilla_expiry_payoff_curve,
+    AsianPriceParams, BsGreeks, DeltaHedgeLedger, DeltaHedgeRow, ForwardGreeks, IvControls,
+    LookbackPriceParams, OptionCalculation, OptionCalculationResult, OptionGreeks, OptionModel,
+    QuantoPriceParams, asian_option_price, bachelier_greeks, bachelier_price, barrier_option_price,
+    black_shifted_greeks, black_shifted_price, black76_greeks, black76_price, bs_greeks, bs_price,
+    heston_price, implied_vol, lookback_option_price, option_calculation, quanto_option_price,
+    vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
 };
 use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::heston::HestonParams;
@@ -82,7 +81,7 @@ wire_methods!(
     OptionMarketParams,
     "OptionMarketParams",
     module = "finstack_quant.models._closed_form",
-    validate = validate_allow_zero_vol
+    validate = validate
 );
 
 #[pymethods]
@@ -108,7 +107,7 @@ impl PyOptionMarketParams {
             dividend_yield,
             option_type: crate::bindings::extract::parse_label(option_type, "option_type")?,
         };
-        inner.validate_allow_zero_vol().map_err(core_to_py)?;
+        inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
@@ -550,14 +549,13 @@ fn bs_price_many<'py>(
 #[doc = pydoc!("finstack_quant.models._closed_form", "bs_greeks_many")]
 #[pyfunction]
 #[pyo3(
-    signature = (market, spots=None, strikes=None, theta_days_per_year=DEFAULT_THETA_DAYS_PER_YEAR),
-    text_signature = "(market, spots=None, strikes=None, theta_days_per_year=365.0)"
+    signature = (market, spots=None, strikes=None),
+    text_signature = "(market, spots=None, strikes=None)"
 )]
 fn bs_greeks_many(
     market: &Bound<'_, PyAny>,
     spots: Option<&Bound<'_, PyAny>>,
     strikes: Option<&Bound<'_, PyAny>>,
-    theta_days_per_year: f64,
 ) -> PyResult<Vec<Option<PyBsGreeks>>> {
     let py = market.py();
     let market = option_market(market)?;
@@ -568,7 +566,6 @@ fn bs_greeks_many(
             &market,
             spots.as_deref(),
             strikes.as_deref(),
-            theta_days_per_year,
         )
     })
     .map(|rows| {
@@ -606,15 +603,11 @@ fn vanilla_expiry_payoff_curve_wrapper(strike: f64, is_call: bool) -> PyResult<V
 #[doc = pydoc!("finstack_quant.models._closed_form", "bs_greeks")]
 #[pyfunction(name = "bs_greeks")]
 #[pyo3(
-    signature = (market, theta_days_per_year=DEFAULT_THETA_DAYS_PER_YEAR),
-    text_signature = "(market, theta_days_per_year=365.0)"
+    signature = (market),
+    text_signature = "(market)"
 )]
-fn bs_greeks_wrapper(
-    market: &Bound<'_, PyAny>,
-    theta_days_per_year: f64,
-) -> PyResult<Option<PyBsGreeks>> {
-    // theta_days_per_year validation (finite, > 0) lives in `bs_greeks`.
-    bs_greeks(&option_market(market)?, theta_days_per_year)
+fn bs_greeks_wrapper(market: &Bound<'_, PyAny>) -> PyResult<Option<PyBsGreeks>> {
+    bs_greeks(&option_market(market)?)
         .map(|g| g.map(PyBsGreeks::from_inner))
         .map_err(core_to_py)
 }
@@ -784,26 +777,25 @@ fn asian_option_wrapper(py: Python<'_>, params: &Bound<'_, PyAny>) -> PyResult<f
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "lookback_option_price")]
 #[pyfunction(name = "lookback_option_price")]
-#[pyo3(signature = (market, extremum, strike_type=DEFAULT_LOOKBACK_STRIKE_TYPE))]
-#[pyo3(text_signature = "(market, extremum, strike_type='fixed')")]
-fn lookback_option_wrapper(
-    market: &Bound<'_, PyAny>,
-    extremum: f64,
-    strike_type: &str,
-) -> PyResult<f64> {
-    lookback_option_price(&option_market(market)?, extremum, strike_type).map_err(core_to_py)
+fn lookback_option_wrapper(py: Python<'_>, params: &Bound<'_, PyAny>) -> PyResult<f64> {
+    let params: LookbackPriceParams = if let Ok(text) = params.cast::<pyo3::types::PyString>() {
+        deserialize_json_with_context(text.to_str()?, "invalid LookbackPriceParams")?
+    } else {
+        py_to_serde(py, params, "LookbackPriceParams")?
+    };
+    py.detach(move || lookback_option_price(&params))
+        .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "quanto_option_price")]
 #[pyfunction(name = "quanto_option_price")]
-#[pyo3(signature = (market, rate_foreign, vol_fx, correlation))]
-fn quanto_option_wrapper(
-    market: &Bound<'_, PyAny>,
-    rate_foreign: f64,
-    vol_fx: f64,
-    correlation: f64,
-) -> PyResult<f64> {
-    quanto_option_price(&option_market(market)?, rate_foreign, vol_fx, correlation)
+fn quanto_option_wrapper(py: Python<'_>, params: &Bound<'_, PyAny>) -> PyResult<f64> {
+    let params: QuantoPriceParams = if let Ok(text) = params.cast::<pyo3::types::PyString>() {
+        deserialize_json_with_context(text.to_str()?, "invalid QuantoPriceParams")?
+    } else {
+        py_to_serde(py, params, "QuantoPriceParams")?
+    };
+    py.detach(move || quanto_option_price(&params))
         .map_err(core_to_py)
 }
 
@@ -846,11 +838,11 @@ impl PyHestonParams {
 serde_repr!(PyHestonParams, "HestonParams");
 
 py_getters!(PyHestonParams("HestonParams", module = "finstack_quant.models._closed_form") |s| {
-    v0 -> f64 = s.inner.v0;
-    kappa -> f64 = s.inner.kappa;
-    theta -> f64 = s.inner.theta;
-    vol_of_vol -> f64 = s.inner.vol_of_vol;
-    rho -> f64 = s.inner.rho;
+    v0 -> f64 = s.inner.get_v0();
+    kappa -> f64 = s.inner.get_kappa();
+    theta -> f64 = s.inner.get_theta();
+    vol_of_vol -> f64 = s.inner.get_vol_of_vol();
+    rho -> f64 = s.inner.get_rho();
 });
 
 wire_methods!(
@@ -859,6 +851,13 @@ wire_methods!(
     "HestonParams",
     module = "finstack_quant.models._closed_form"
 );
+
+#[doc = pydoc!("finstack_quant.models._closed_form", "satisfies_feller")]
+#[pyfunction]
+fn satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> PyResult<bool> {
+    finstack_quant_models::volatility::heston::satisfies_feller(kappa, theta, vol_of_vol)
+        .map_err(core_to_py)
+}
 
 #[doc = pydoc!("finstack_quant.models._closed_form", "heston_price")]
 #[pyfunction(name = "heston_price")]
@@ -904,5 +903,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(lookback_option_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(quanto_option_wrapper, m)?)?;
     m.add_function(wrap_pyfunction!(heston_price_wrapper, m)?)?;
+    m.add_function(wrap_pyfunction!(satisfies_feller, m)?)?;
     Ok(())
 }

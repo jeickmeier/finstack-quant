@@ -51,12 +51,22 @@ impl super::super::Interpolator {
         if exact_f64_eq(x, x0) || exact_f64_eq(y0, y1) {
             return Ok(y0);
         }
+        // Averaging rounds the exact midpoint only once. A rounded half-weight
+        // alone is insufficient: the two offsets may have different residuals.
+        let (left_dx, left_err) = crate::math::summation::two_sum(x, -x0);
+        let (right_dx, right_err) = crate::math::summation::two_sum(x1, -x);
+        if left_dx.is_finite()
+            && exact_f64_eq(left_dx, right_dx)
+            && exact_f64_eq(left_err, right_err)
+        {
+            return Ok(y0.midpoint(y1));
+        }
         // Anchor at the smaller magnitude to preserve small contributions.
         // FMA rounds a subnormal blend only once.
         let (base, delta, dx) = if y0.abs() <= y1.abs() {
-            (y0, y1 - y0, x - x0)
+            (y0, y1 - y0, left_dx)
         } else {
-            (y1, y0 - y1, x1 - x)
+            (y1, y0 - y1, right_dx)
         };
         let width = x1 - x0;
         let weight = dx / width;
@@ -293,5 +303,29 @@ impl LogLinearStrategy {
             self.log_diffs.len() - 1
         };
         self.segment_log_slope(knots[seg_idx], knots[seg_idx + 1], seg_idx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::math::interp::Interpolator;
+
+    #[test]
+    fn exact_midpoint_rounds_once() {
+        // Decimal evaluation of the binary64 inputs gives
+        // 0.01999999999999999954897189624603015545..., nearest 0.02.
+        assert_eq!(
+            Interpolator::linear_segment((0., 0.01), (2., 0.03), 1.).unwrap(),
+            0.02
+        );
+        assert_eq!(
+            Interpolator::linear_segment((-1., -f64::MAX), (1., f64::MAX), 0.).unwrap(),
+            0.
+        );
+        // Both rounded offsets equal 1, but the true location is off-centre.
+        assert_eq!(
+            Interpolator::linear_segment((-1., -1.), (1., 1.), 1e-20).unwrap(),
+            1e-20
+        );
     }
 }

@@ -30,7 +30,7 @@ macro_rules! finite_credit_input {
             $crate::credit::input::finite_credit_input!($ty, Wire, [$($field),+]);
         };
     };
-    ($ty:ident, $wire:ident, [$($field:ident),+ $(,)?] $(, $slice:ident)? $(,)?) => {
+    ($ty:ident, $wire:ident, [$($field:ident),+ $(,)?] $(, $slice:ident)* $(,)?) => {
         impl $ty {
             /// Check that every supplied numeric field can be represented in JSON.
             /// Financial range and cross-field constraints remain with the calculation.
@@ -42,7 +42,7 @@ macro_rules! finite_credit_input {
                 $($crate::credit::input::check_finite(stringify!($field), self.$field)?;)+
                 $(finstack_quant_core::validation::validate_f64_slice_finite(
                     self.$slice.as_slice(), stringify!($slice),
-                )?;)?
+                )?;)*
                 Ok(())
             }
         }

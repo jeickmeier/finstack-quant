@@ -1,6 +1,6 @@
 //! Vanilla Monte Carlo payoffs.
 //!
-//! These payoffs are evaluated against a single terminal spot observed at
+//! These payoffs are evaluated against a single terminal fixing observed at
 //! `maturity_step`. The generic engine reports discounted present values, but
 //! each payoff in this module returns an undiscounted
 //! [`finstack_quant_core::money::Money`] amount and relies on the caller or engine to
@@ -14,25 +14,51 @@
 //!   vanilla payoff to trigger on the terminal simulation point, it should
 //!   usually equal `TimeGrid::num_steps()`.
 
-use crate::monte_carlo::traits::PathState;
 use crate::monte_carlo::traits::Payoff;
+use crate::monte_carlo::traits::{PathState, StateKey};
 use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{Result, validation::validate_f64_finite};
+
+// Widen the difference before applying quantity when opposite-signed levels
+// overflow. A nonzero intrinsic may not silently disappear in the product.
+pub(super) fn signed_difference(left: f64, right: f64, quantity: f64) -> Result<f64> {
+    if left.partial_cmp(&right) == Some(std::cmp::Ordering::Equal) || quantity == 0.0 {
+        return Ok(0.0);
+    }
+    let gap = left - right;
+    let value = if gap.is_finite() {
+        gap * quantity
+    } else {
+        (0.5 * left - 0.5 * right) * (2.0 * quantity)
+    };
+    if !value.is_finite() || value == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "terminal payoff outside numeric range".into(),
+        ));
+    }
+    Ok(value)
+}
 
 fn required_fixing(fixing: Option<f64>) -> finstack_quant_core::Result<f64> {
     fixing.ok_or_else(|| {
-        finstack_quant_core::Error::Validation("missing terminal spot observation".into())
+        finstack_quant_core::Error::Validation("missing terminal observation".into())
     })
 }
 
 // `Payoff` for an amount read from the one spot at `maturity_step`. The type's
-// `payoff_at` gives the amount, its `event_at` names what happened, and `$money`
-// and `$amount` set how strictly the amount is rounded and checked.
+// `settle` gives the cash amount and `event_at` names what happened.
 macro_rules! terminal_payoff {
-    ($payoff:ty, $component:literal, $money:path, $amount:path) => {
+    ($payoff:ty, $component:literal, $observable:expr $(, $cash:ident)?) => {
         impl Payoff for $payoff {
             observation_methods!($component);
+
+            $(
+                fn validate_settlement(&self, currency: Currency, _discount_factor: f64) -> Result<()> {
+                    super::check_currency(self.$cash, currency)
+                }
+            )?
 
             fn capture(
                 &self,
@@ -48,23 +74,33 @@ macro_rules! terminal_payoff {
             }
 
             fn supports_lrm_greeks(&self) -> bool {
-                self.maturity_step > 0
+                self.maturity_step > 0 && ($observable)(self) == StateKey::Spot
             }
 
-            /// Store the terminal spot.
+            /// Store the terminal fixing.
             ///
             /// # Errors
             ///
-            /// Returns an error when the process did not populate a finite `SPOT`
+            /// Returns an error when the process did not populate the requested finite
             /// state variable, a wiring bug between process and payoff. A silent
             /// 0.0 would pay the full strike on a put, make a digital put always
             /// pay and settle a forward at ±F × N.
             #[inline]
             fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
                 if state.step == self.maturity_step {
+                    if self.terminal_spot.is_some() {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "repeated terminal observation".into(),
+                        ));
+                    }
+                    let key = ($observable)(self);
                     self.terminal_spot = Some(super::require_finite_state(
-                        state.spot(),
-                        "SPOT",
+                        state.get(key),
+                        match key {
+                            StateKey::ShortRate => "SHORT_RATE",
+                            StateKey::Utilization => "UTILIZATION",
+                            _ => "SPOT",
+                        },
                         state.step,
                     )?);
                 }
@@ -76,23 +112,17 @@ macro_rules! terminal_payoff {
             }
 
             fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-                $money(
-                    self.payoff_at(required_fixing(self.terminal_spot)?),
-                    currency,
-                )
+                self.settle(required_fixing(self.terminal_spot)?, currency)
             }
 
             #[inline]
             fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-                $amount(
-                    self.payoff_at(required_fixing(self.terminal_spot)?),
-                    currency,
-                )
+                self.amount(required_fixing(self.terminal_spot)?, currency)
             }
 
             fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
                 self.terminal_spot
-                    .map(|spot| $amount(self.payoff_at(spot), currency))
+                    .map(|spot| self.amount(spot, currency))
                     .transpose()
             }
 
@@ -109,18 +139,19 @@ macro_rules! terminal_payoff {
 /// Pays `max(S_T - K, 0) * notional` for a call and `max(K - S_T, 0) *
 /// notional` for a put at `maturity_step`.
 ///
-/// `S_T` is the spot stored in [`PathState`] at the configured maturity step.
+/// `S_T` is spot, a short rate or a drawn fraction, selected at construction.
 #[derive(Debug, Clone)]
 pub struct European {
+    observable: StateKey,
     calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Call or put payoff
-    pub option_type: OptionType,
+    option_type: OptionType,
     /// Strike price
-    pub strike: f64,
+    strike: f64,
     /// Notional amount
-    pub notional: f64,
+    notional: f64,
     /// Maturity step index
-    pub maturity_step: usize,
+    maturity_step: usize,
     /// Terminal spot (accumulated during simulation)
     terminal_spot: Option<f64>,
 }
@@ -140,19 +171,79 @@ impl European {
     /// # Returns
     ///
     /// A payoff that records the spot when `state.step == maturity_step`.
-    pub fn new(option_type: OptionType, strike: f64, notional: f64, maturity_step: usize) -> Self {
-        Self {
+    pub fn new(
+        option_type: OptionType,
+        strike: f64,
+        notional: f64,
+        maturity_step: usize,
+    ) -> Result<Self> {
+        validate_f64_finite(strike, "European strike")?;
+        validate_f64_finite(notional, "European quantity")?;
+        Ok(Self {
+            observable: StateKey::Spot,
             calendar: None,
             option_type,
             strike,
             notional,
             maturity_step,
             terminal_spot: None,
-        }
+        })
     }
 
-    fn payoff_at(&self, spot: f64) -> f64 {
-        self.option_type.intrinsic(spot, self.strike) * self.notional
+    /// Observe a terminal drawn fraction and pay its undiscounted intrinsic.
+    ///
+    /// # Arguments
+    ///
+    /// * `option_type` - Call for utilization above the strike, put for utilization below.
+    /// * `strike` - Finite strike expressed as a decimal drawn fraction.
+    /// * `notional` - Finite signed cash amount per unit drawn fraction.
+    /// * `maturity_step` - Grid index at which to observe utilization.
+    pub fn on_utilization(
+        option_type: OptionType,
+        strike: f64,
+        notional: f64,
+        maturity_step: usize,
+    ) -> Result<Self> {
+        Ok(Self {
+            observable: StateKey::Utilization,
+            ..Self::new(option_type, strike, notional, maturity_step)?
+        })
+    }
+
+    /// Observe a signed terminal short rate and pay its undiscounted intrinsic.
+    ///
+    /// This payoff does not integrate the rate or provide a bank account.
+    ///
+    /// # Arguments
+    ///
+    /// * `option_type` - Call for a rate above the strike, put for a rate below.
+    /// * `strike` - Finite signed decimal rate on the process clock.
+    /// * `notional` - Finite signed cash amount per unit decimal rate.
+    /// * `maturity_step` - Grid index at which to observe the short rate.
+    pub fn on_short_rate(
+        option_type: OptionType,
+        strike: f64,
+        notional: f64,
+        maturity_step: usize,
+    ) -> Result<Self> {
+        Ok(Self {
+            observable: StateKey::ShortRate,
+            ..Self::new(option_type, strike, notional, maturity_step)?
+        })
+    }
+
+    fn settle(&self, spot: f64, currency: Currency) -> Result<Money> {
+        Money::from_model_value(
+            option_amount(self.option_type, spot, self.strike, self.notional)?,
+            currency,
+        )
+    }
+
+    fn amount(&self, spot: f64, currency: Currency) -> Result<f64> {
+        super::model_value_amount(
+            option_amount(self.option_type, spot, self.strike, self.notional)?,
+            currency,
+        )
     }
 
     fn event_at(&self, spot: f64) -> &'static str {
@@ -164,12 +255,20 @@ impl European {
     }
 }
 
-terminal_payoff!(
-    European,
-    "option",
-    Money::from_model_value,
-    super::model_value_amount
-);
+terminal_payoff!(European, "option", |p: &European| p.observable);
+
+pub(super) fn option_amount(
+    kind: OptionType,
+    spot: f64,
+    strike: f64,
+    quantity: f64,
+) -> Result<f64> {
+    match kind {
+        OptionType::Call if spot > strike => signed_difference(spot, strike, quantity),
+        OptionType::Put if spot < strike => signed_difference(strike, spot, quantity),
+        _ => Ok(0.0),
+    }
+}
 
 /// Digital (binary) option payoff.
 ///
@@ -184,13 +283,13 @@ terminal_payoff!(
 pub struct Digital {
     calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Strike price
-    pub strike: f64,
+    strike: f64,
     /// Payout amount (if condition met)
-    pub payout: f64,
+    payout: Money,
     /// Maturity step index
-    pub maturity_step: usize,
+    maturity_step: usize,
     /// Is this a call (true) or put (false)?
-    pub is_call: bool,
+    is_call: bool,
     /// Terminal spot
     terminal_spot: Option<f64>,
 }
@@ -199,27 +298,36 @@ impl Digital {
     observation_calendar!();
 
     /// Create a digital call that pays `payout` when `S_T > strike`.
-    pub fn call(strike: f64, payout: f64, maturity_step: usize) -> Self {
-        Self {
+    ///
+    /// # Arguments
+    ///
+    /// * `strike` - Finite trigger level in spot units, with equality a miss.
+    /// * `payout` - Signed fixed cash in the run currency.
+    /// * `maturity_step` - Zero-based index of the sole spot fixing.
+    pub fn call(strike: f64, payout: Money, maturity_step: usize) -> Result<Self> {
+        validate_f64_finite(strike, "digital strike")?;
+        Ok(Self {
             calendar: None,
             strike,
             payout,
             maturity_step,
             is_call: true,
             terminal_spot: None,
-        }
+        })
     }
 
     /// Create a digital put that pays `payout` when `S_T < strike`.
-    pub fn put(strike: f64, payout: f64, maturity_step: usize) -> Self {
-        Self {
-            calendar: None,
-            strike,
-            payout,
-            maturity_step,
+    ///
+    /// # Arguments
+    ///
+    /// * `strike` - Finite trigger level in spot units, with equality a miss.
+    /// * `payout` - Signed fixed cash in the run currency.
+    /// * `maturity_step` - Zero-based index of the sole spot fixing.
+    pub fn put(strike: f64, payout: Money, maturity_step: usize) -> Result<Self> {
+        Ok(Self {
             is_call: false,
-            terminal_spot: None,
-        }
+            ..Self::call(strike, payout, maturity_step)?
+        })
     }
 
     fn is_hit(&self, spot: f64) -> bool {
@@ -230,8 +338,22 @@ impl Digital {
         }
     }
 
-    fn payoff_at(&self, spot: f64) -> f64 {
-        if self.is_hit(spot) { self.payout } else { 0.0 }
+    fn settle(&self, spot: f64, currency: Currency) -> Result<Money> {
+        if self.payout.currency() != currency {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: currency,
+                actual: self.payout.currency(),
+            });
+        }
+        Ok(if self.is_hit(spot) {
+            self.payout
+        } else {
+            Money::zero(currency)
+        })
+    }
+
+    fn amount(&self, spot: f64, currency: Currency) -> Result<f64> {
+        Ok(self.settle(spot, currency)?.amount())
     }
 
     fn event_at(&self, spot: f64) -> &'static str {
@@ -243,25 +365,22 @@ impl Digital {
     }
 }
 
-terminal_payoff!(Digital, "digital", Money::new, super::strict_money_amount);
+terminal_payoff!(Digital, "digital", |_: &Digital| StateKey::Spot, payout);
 
 /// Forward contract payoff.
 ///
-/// Pays `(S_T - F) * notional` for a long position and `(F - S_T) * notional`
-/// for a short position.
+/// Pays `(S_T - F) * notional` for a signed position.
 ///
 /// Unlike an option payoff, this amount can be negative.
 #[derive(Debug, Clone)]
 pub struct Forward {
     calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Forward price
-    pub forward_price: f64,
+    forward_price: f64,
     /// Notional amount
-    pub notional: f64,
+    notional: f64,
     /// Maturity step index
-    pub maturity_step: usize,
-    /// Is this a long (true) or short (false) position?
-    pub is_long: bool,
+    maturity_step: usize,
     /// Terminal spot
     terminal_spot: Option<f64>,
 }
@@ -269,33 +388,37 @@ pub struct Forward {
 impl Forward {
     observation_calendar!();
 
-    /// Create a long forward position.
-    pub fn long(forward_price: f64, notional: f64, maturity_step: usize) -> Self {
-        Self {
+    /// Create a cash-settled forward position.
+    ///
+    /// # Arguments
+    ///
+    /// * `forward_price` - Finite delivery level in spot units.
+    /// * `notional` - Signed quantity, positive for long and negative for short.
+    /// * `maturity_step` - Zero-based index of the sole spot fixing.
+    pub fn new(forward_price: f64, notional: f64, maturity_step: usize) -> Result<Self> {
+        validate_f64_finite(forward_price, "delivery price")?;
+        validate_f64_finite(notional, "forward quantity")?;
+        Ok(Self {
             calendar: None,
             forward_price,
             notional,
             maturity_step,
-            is_long: true,
             terminal_spot: None,
-        }
+        })
     }
 
-    /// Create a short forward position.
-    pub fn short(forward_price: f64, notional: f64, maturity_step: usize) -> Self {
-        Self {
-            calendar: None,
-            forward_price,
-            notional,
-            maturity_step,
-            is_long: false,
-            terminal_spot: None,
-        }
+    fn settle(&self, spot: f64, currency: Currency) -> Result<Money> {
+        Money::from_model_value(
+            signed_difference(spot, self.forward_price, self.notional)?,
+            currency,
+        )
     }
 
-    fn payoff_at(&self, spot: f64) -> f64 {
-        let diff = spot - self.forward_price;
-        (if self.is_long { diff } else { -diff }) * self.notional
+    fn amount(&self, spot: f64, currency: Currency) -> Result<f64> {
+        super::model_value_amount(
+            signed_difference(spot, self.forward_price, self.notional)?,
+            currency,
+        )
     }
 
     fn event_at(&self, _spot: f64) -> &'static str {
@@ -303,12 +426,7 @@ impl Forward {
     }
 }
 
-terminal_payoff!(
-    Forward,
-    "forward",
-    Money::from_model_value,
-    super::model_value_amount
-);
+terminal_payoff!(Forward, "forward", |_: &Forward| StateKey::Spot);
 
 #[cfg(test)]
 mod tests {
@@ -322,8 +440,48 @@ mod tests {
     }
 
     #[test]
+    fn signed_terminal_cash_and_strict_digital_ties() {
+        // Independent cases in decision 17.
+        let cash = Money::from_decimal_str("-9007199254740993", Currency::USD).unwrap();
+        let mut call = European::new(OptionType::Call, -10.0, -2.0, 1).unwrap();
+        let mut forward = Forward::new(-10.0, -2.0, 1).unwrap();
+        let mut state = create_terminal_state(1, 1.0, -5.0);
+        call.on_event(&mut state).unwrap();
+        forward.on_event(&mut state).unwrap();
+        assert_eq!(call.value_amount(Currency::USD).unwrap(), -10.0);
+        assert_eq!(forward.value_amount(Currency::USD).unwrap(), -10.0);
+        for mut digital in [
+            Digital::call(-10.0, cash, 1).unwrap(),
+            Digital::put(-10.0, cash, 1).unwrap(),
+        ] {
+            digital
+                .on_event(&mut create_terminal_state(1, 1.0, -10.0))
+                .unwrap();
+            assert!(digital.on_event(&mut state).is_err());
+            assert_eq!(
+                digital.value(Currency::USD).unwrap(),
+                Money::zero(Currency::USD)
+            );
+            assert!(digital.value(Currency::EUR).is_err());
+        }
+        let mut signed = Digital::call(-10.0, cash, 1).unwrap();
+        signed.on_event(&mut state).unwrap();
+        assert_eq!(signed.value(Currency::USD).unwrap(), cash);
+        assert!(Digital::put(f64::NAN, cash, 1).is_err());
+        assert!(European::new(OptionType::Put, 10.0, f64::INFINITY, 1).is_err());
+    }
+
+    #[test]
+    fn widened_difference_survives_quantity_scaling() {
+        let mut call = European::new(OptionType::Call, -1.2e308, 1e-300, 1).unwrap();
+        call.on_event(&mut create_terminal_state(1, 1.0, 1.2e308))
+            .unwrap();
+        assert!((call.value_amount(Currency::USD).unwrap() - 2.4e8).abs() < 1e-6);
+    }
+
+    #[test]
     fn test_european_call() {
-        let mut call = European::new(OptionType::Call, 100.0, 1.0, 10);
+        let mut call = European::new(OptionType::Call, 100.0, 1.0, 10).expect("valid payoff");
 
         // Simulate path with terminal spot = 110
         let mut state = create_terminal_state(10, 1.0, 110.0);
@@ -340,7 +498,7 @@ mod tests {
 
     #[test]
     fn test_european_call_otm() {
-        let mut call = European::new(OptionType::Call, 100.0, 1.0, 10);
+        let mut call = European::new(OptionType::Call, 100.0, 1.0, 10).expect("valid payoff");
 
         // Out of the money
         let mut state = create_terminal_state(10, 1.0, 90.0);
@@ -352,7 +510,7 @@ mod tests {
 
     #[test]
     fn test_european_put() {
-        let mut put = European::new(OptionType::Put, 100.0, 1.0, 10);
+        let mut put = European::new(OptionType::Put, 100.0, 1.0, 10).expect("valid payoff");
 
         // In the money
         let mut state = create_terminal_state(10, 1.0, 90.0);
@@ -364,7 +522,8 @@ mod tests {
 
     #[test]
     fn test_digital_call() {
-        let mut digital = Digital::call(100.0, 50.0, 10);
+        let mut digital =
+            Digital::call(100.0, Money::new(50.0, Currency::USD).unwrap(), 10).unwrap();
 
         // Above strike
         let mut state = create_terminal_state(10, 1.0, 110.0);
@@ -384,7 +543,8 @@ mod tests {
 
     #[test]
     fn test_digital_put() {
-        let mut digital = Digital::put(100.0, 50.0, 10);
+        let mut digital =
+            Digital::put(100.0, Money::new(50.0, Currency::USD).unwrap(), 10).unwrap();
 
         // Below strike
         let mut state = create_terminal_state(10, 1.0, 90.0);
@@ -396,7 +556,7 @@ mod tests {
 
     #[test]
     fn test_forward_long() {
-        let mut forward = Forward::long(100.0, 1.0, 10);
+        let mut forward = Forward::new(100.0, 1.0, 10).expect("valid payoff");
 
         // Spot above forward price
         let mut state = create_terminal_state(10, 1.0, 110.0);
@@ -408,7 +568,7 @@ mod tests {
 
     #[test]
     fn test_forward_short() {
-        let mut forward = Forward::short(100.0, 1.0, 10);
+        let mut forward = Forward::new(100.0, -1.0, 10).expect("valid payoff");
 
         // Spot above forward price (loss for short)
         let mut state = create_terminal_state(10, 1.0, 110.0);
@@ -432,14 +592,14 @@ mod tests {
             payoff.reset();
             assert!(payoff.value(Currency::USD).is_err());
         }
-        check(European::new(OptionType::Put, 100.0, 1.0, 1));
-        check(Digital::put(100.0, 100.0, 1));
-        check(Forward::short(100.0, 1.0, 1));
+        check(European::new(OptionType::Put, 100.0, 1.0, 1).expect("valid payoff"));
+        check(Digital::put(100.0, Money::new(100.0, Currency::USD).unwrap(), 1).unwrap());
+        check(Forward::new(100.0, -1.0, 1).expect("valid payoff"));
     }
 
     #[test]
     fn test_notional_scaling() {
-        let mut call = European::new(OptionType::Call, 100.0, 10.0, 10);
+        let mut call = European::new(OptionType::Call, 100.0, 10.0, 10).expect("valid payoff");
 
         let mut state = create_terminal_state(10, 1.0, 110.0);
         call.on_event(&mut state).expect("valid payoff event");

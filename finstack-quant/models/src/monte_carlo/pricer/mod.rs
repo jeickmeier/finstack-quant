@@ -11,7 +11,6 @@
 //! use cases; the lower-level engine remains the more flexible option when you
 //! need custom combinations.
 
-pub mod basis;
 pub mod european;
 pub mod heston;
 pub mod lsmc;

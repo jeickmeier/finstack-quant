@@ -321,6 +321,9 @@ py_builder_setters!(PyCdsIndexBuilder("CdsIndexBuilder", module = "finstack_quan
         let convention: CdsValuationConvention = parse_label(value, "valuation_convention")?;
     } => |b| b.valuation_convention(convention);
     include_valuation_date_cashflows(value: bool) => |b| b.include_valuation_date_cashflows(value);
+    settlement(value: &Bound<'_, PyAny>) {
+        let state = crate::bindings::json_bridge::py_to_serde(value.py(), value, "settlement")?;
+    } => |b| b.settlement(state);
     upfront(value: &Bound<'_, PyAny>) {
         let (date, money) = dated_money_from_py(value, "upfront")?;
     } => |b| b.upfront((date, money));
@@ -333,6 +336,9 @@ py_builder_setters!(PyCdsIndexBuilder("CdsIndexBuilder", module = "finstack_quan
 });
 
 py_py_getters!(PyCdsIndex("CdsIndex", module = "finstack_quant.valuations.instruments._credit.cds_index") |s, py, 'py| {
+    settlement -> PyResult<Option<Bound<'py, PyAny>>> = {
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.settlement.as_ref())
+    };
     upfront -> PyResult<Option<(Bound<'py, PyAny>, PyMoney)>> = {
         s.inner
             .upfront

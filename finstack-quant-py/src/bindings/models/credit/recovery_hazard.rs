@@ -84,8 +84,10 @@ impl PyDynamicRecoverySpec {
 
     #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "DynamicRecoverySpec.recovery_at_notional")]
     #[pyo3(text_signature = "($self, notional)")]
-    fn recovery_at_notional(&self, notional: f64) -> f64 {
-        self.inner.recovery_at_notional(notional)
+    fn recovery_at_notional(&self, notional: f64) -> PyResult<f64> {
+        self.inner
+            .recovery_at_notional(notional)
+            .map_err(core_to_py)
     }
 }
 
@@ -94,7 +96,7 @@ serde_repr!(PyDynamicRecoverySpec, "DynamicRecoverySpec");
 py_getters!(PyDynamicRecoverySpec("DynamicRecoverySpec", module = "finstack_quant.models.credit._recovery_hazard") |s| {
     kind -> PyResult<String> = extract::tag(s.inner.model());
     base_recovery -> f64 = s.inner.base_recovery();
-    base_notional -> f64 = s.inner.base_notional();
+    base_notional -> Option<f64> = s.inner.base_notional();
 });
 
 serde_getters!(
@@ -183,8 +185,8 @@ serde_repr!(PyEndogenousHazardSpec, "EndogenousHazardSpec");
 
 py_getters!(PyEndogenousHazardSpec("EndogenousHazardSpec", module = "finstack_quant.models.credit._recovery_hazard") |s| {
     kind -> PyResult<String> = extract::tag(s.inner.leverage_hazard_map());
-    base_hazard_rate -> f64 = s.inner.base_hazard_rate();
-    base_leverage -> f64 = s.inner.base_leverage();
+    base_hazard_rate -> Option<f64> = s.inner.base_hazard_rate();
+    base_leverage -> Option<f64> = s.inner.base_leverage();
 });
 
 serde_getters!(

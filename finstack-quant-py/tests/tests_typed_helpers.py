@@ -17,7 +17,7 @@ from collections.abc import Sequence
 import datetime
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
@@ -45,6 +45,28 @@ from finstack_quant.valuations.instruments import (
     Tranche,
     TrancheStructure,
 )
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.valuations import TrancheSchedule, TrancheSettlement
+
+TRANCHE_SCHEDULE: TrancheSchedule = {
+    "type": "quarterly",
+    "first_accrual_day": "2024-06-20",
+    "calendar_id": "weekends_only",
+}
+TRANCHE_SETTLEMENT: TrancheSettlement = {
+    "protection": {"type": "civil_day"},
+    "include_today": True,
+    "quote": {"type": "dirty"},
+    "claims": {"type": "scheduled"},
+    "limits": {
+        "normalized_tolerance": 1e-8,
+        "max_depth": 20,
+        "max_factor_evaluations": 100_000_000,
+        "max_state_visits": 20_000_000_000,
+        "grid_step": 0.001,
+    },
+}
 
 _STRUCTURED_CREDIT_FIXTURE = (
     Path(__file__).resolve().parents[2]
@@ -315,12 +337,12 @@ def build_cds_tranche() -> CdsTranche:
         .notional(Money(10_000_000.0, Currency("USD")))
         .maturity(datetime.date(2029, 6, 20))
         .coupon_bp(100.0)
-        .frequency(Tenor.quarterly())
-        .day_count(DayCount.ACT_360)
+        .schedule(TRANCHE_SCHEDULE)
+        .first_covered_day(datetime.date(2024, 6, 20))
+        .settlement(TRANCHE_SETTLEMENT)
         .discount_curve_id("USD-OIS")
         .credit_index_id("CDX-IG-42-CURVE")
         .side("pay")
-        .date_regime("bespoke")
         .build()
     )
 

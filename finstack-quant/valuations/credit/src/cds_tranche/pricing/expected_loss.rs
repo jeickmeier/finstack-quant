@@ -19,9 +19,6 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy)]
 struct ElInvariants {
     erosion: Erosion,
-    /// Tranche maturity: the horizon the base-correlation curve is quoted for
-    /// and the only date at which a negative tranchelet loss is arbitrage.
-    maturity: Date,
 }
 
 impl ElInvariants {
@@ -53,9 +50,9 @@ impl ElInvariants {
             correlation,
             PoolExposure::Recovery,
         )?;
-        let el = erosion.prior_loss + erosion.outstanding * loss.clamp(0.0, 1.0);
-        let wd = erosion.prior_wd + erosion.outstanding * recovery.clamp(0.0, 1.0);
-        Ok((el.min(1.0), wd))
+        let el = erosion.prior_loss + erosion.outstanding * loss;
+        let wd = erosion.prior_wd + erosion.outstanding * recovery;
+        Ok((el, wd))
     }
 }
 
@@ -73,109 +70,53 @@ impl CdsTranchePricer {
             (el_to_detach, rec_to_detach_cap),
         ]: [(f64, f64); 2],
     ) -> Result<(f64, f64)> {
-        // Base correlations are quoted for the tranche maturity, so the
-        // tranchelet loss is only guaranteed non-negative there. Applying the
-        // same pair of correlations at an earlier date is a model
-        // interpolation in time, and a steep skew dips slightly below zero at
-        // short horizons (order 1e-5 of pool notional) without any arbitrage
-        // in the quotes. Those interim losses are floored at zero and the
-        // curve is then made monotone in time; arbitrage at maturity is still
-        // an error (see `resolve_tranchelet_difference`).
-        let current_portfolio_loss_fraction = if date < inv.maturity {
-            let diff = el_to_detach - el_to_attach;
-            if !diff.is_finite() {
-                return Err(Error::Validation(
-                    "non-finite base-correlation loss difference".to_owned(),
-                ));
-            }
-            if diff < 0.0 {
-                tracing::debug!(
-                    attach_pct = inv.erosion.interval.attachment_pct(),
-                    detach_pct = inv.erosion.interval.detachment_pct(),
-                    ?date,
-                    gap = diff,
-                    "interim base-correlation tranchelet loss floored at zero"
-                );
-            }
-            diff.max(0.0)
-        } else {
+        let resolve = |higher, lower| {
             self.resolve_tranchelet_difference(
-                el_to_detach,
-                el_to_attach,
+                higher,
+                lower,
                 inv.erosion.interval.attachment_pct(),
                 inv.erosion.interval.detachment_pct(),
                 date,
-            )?
+            )
         };
-        let tranche_loss_fraction = (current_portfolio_loss_fraction * inv.erosion.pool_factor)
-            / inv.erosion.interval.width();
-        let el_fraction = (tranche_loss_fraction + inv.erosion.prior_loss).clamp(0.0, 1.0);
-
-        // Senior-side recovery writedown: recovered pool notional G erodes
-        // the structure from the top, so the tranche [A, D] (current-pool
-        // strikes) loses E[(G − (1−D))⁺] − E[(G − (1−A))⁺] of notional.
-        // Using E[(G−s)⁺] = E[G] − E[min(G,s)] this is
-        //     E[min(G, 1−A)] − E[min(G, 1−D)],
-        // a difference of two capped recovered-notional expectations
-        // evaluated with the SAME copula machinery as the loss side. The
-        // base correlations are sticky to the original strikes, mirroring
-        // the loss decomposition: the (1−A) cap pairs with ρ(A) and the
-        // (1−D) cap with ρ(D). Any small negative residual from that
-        // correlation mismatch is benign and clamped to zero (the recovery
-        // leg has no arbitrage-validation contract).
-        let current_portfolio_wd_fraction = (rec_to_attach_cap - rec_to_detach_cap).max(0.0);
-        let tranche_wd_fraction = (current_portfolio_wd_fraction * inv.erosion.pool_factor)
-            / inv.erosion.interval.width();
-        let wd_fraction =
-            (tranche_wd_fraction + inv.erosion.prior_wd).clamp(0.0, 1.0 - el_fraction);
-
-        Ok((el_fraction, wd_fraction))
+        // Principal erodes from the top. Its cap order is reversed.
+        let loss = resolve(el_to_detach, el_to_attach)?;
+        let recovery = resolve(rec_to_attach_cap, rec_to_detach_cap)?;
+        let erosion = inv.erosion;
+        Ok((
+            erosion.prior_loss + (loss * erosion.pool_factor) / erosion.interval.width(),
+            erosion.prior_wd + (recovery * erosion.pool_factor) / erosion.interval.width(),
+        ))
     }
 
-    /// Reconcile the base-correlation tranchelet difference `EL(0,D) − EL(0,A)`.
-    ///
-    /// The two equity expected losses are computed at *different* correlations
-    /// (`ρ(D)` and `ρ(A)` from the base-correlation curve). A well-formed,
-    /// arbitrage-free base-correlation curve guarantees `EL(0,D) ≥ EL(0,A)` —
-    /// a wider equity tranche must have at least as much expected loss. When
-    /// the difference is negative the curve is *not* arbitrage-free at the
-    /// `[A, D]` strikes.
-    ///
-    /// Behaviour:
-    /// - A negative gap within the sum of both converged integration budgets
-    ///   and floating-point subtraction error is clamped to zero.
-    /// - A negative gap *beyond* the tolerance is genuine base-correlation
-    ///   arbitrage and returns an explicit [`Error::Validation`] naming the
-    ///   strikes and the magnitude, so the caller cannot unknowingly price a
-    ///   senior tranche with zero protection.
+    /// Reject negative increments on either side. An overlap with the
+    /// quadrature allowance identifies an unresolved result, never a zero.
     fn resolve_tranchelet_difference(
         &self,
-        el_to_detach: f64,
-        el_to_attach: f64,
+        higher: f64,
+        lower: f64,
         attach_pct: f64,
         detach_pct: f64,
         date: Date,
     ) -> Result<f64> {
-        let diff = el_to_detach - el_to_attach;
-        let error_budget = 2.0 * INTEGRATION_TOLERANCE
-            + 16.0 * f64::EPSILON * (el_to_detach.abs() + el_to_attach.abs());
+        let diff = higher - lower;
         if !diff.is_finite() {
             return Err(Error::Validation(
-                "non-finite base-correlation loss difference".to_owned(),
+                "non-finite base-correlation tranchelet difference".to_owned(),
             ));
         }
-        if diff >= -error_budget {
-            // Non-negative (up to numerical noise) — clamp the tiny residual.
-            return Ok(diff.max(0.0));
+        if diff >= 0.0 {
+            return Ok(diff);
         }
-
-        // Genuine base-correlation arbitrage: EL(0,D) < EL(0,A).
+        let budget =
+            2.0 * self.integration_tolerance() + 16.0 * f64::EPSILON * (higher.abs() + lower.abs());
+        let reason = if diff < -budget {
+            "base-correlation arbitrage"
+        } else {
+            "numerically unresolved base-correlation tranchelet"
+        };
         Err(Error::Validation(format!(
-            "base-correlation arbitrage at strikes [{attach_pct:.4}%, {detach_pct:.4}%] \
-                 on {date:?}: equity EL(0,{detach_pct:.4}%)={el_to_detach:.8} is below \
-                 EL(0,{attach_pct:.4}%)={el_to_attach:.8} (gap {diff:.2e}, integration budget {error_budget:.2e}). The base-correlation \
-                 curve is not arbitrage-free at these detachment points; pricing this tranche \
-                 would assign it negative protection. Recalibrate with nonnegative tranche-loss constraints."
+            "{reason} at [{attach_pct}%, {detach_pct}%] on {date}: negative erosion {diff:.5e} (integration budget {budget:.5e})"
         )))
     }
 
@@ -189,10 +130,7 @@ impl CdsTranchePricer {
     /// `1 − el_fraction − wd_fraction`, while only the loss side triggers
     /// protection payments.
     ///
-    /// Any computed EL or WD value that is less than the previous date's is
-    /// clamped to maintain monotonicity. This prevents small arbitrage
-    /// opportunities that can arise from base correlation model
-    /// inconsistencies.
+    /// Both cumulative components must remain feasible and nondecreasing.
     #[cfg(test)]
     pub(super) fn build_el_wd_curve(
         &self,
@@ -200,20 +138,62 @@ impl CdsTranchePricer {
         index_data: &CreditIndexData,
         dates: &[Date],
     ) -> Result<Vec<ElWdPoint>> {
-        self.prepare_el_wd_curve(tranche, index_data, dates)?
-            .evaluate(self, index_data.base_correlation_curve())
+        self.prepare_el_wd_curve(
+            tranche,
+            index_data,
+            index_data.index_credit_curve().base_date(),
+            dates,
+        )?
+        .evaluate(self, index_data.base_correlation_curve())
     }
 
     pub(super) fn prepare_el_wd_curve(
         &self,
         tranche: &CdsTranche,
         index_data: &CreditIndexData,
+        as_of: Date,
         dates: &[Date],
     ) -> Result<PreparedExpectedLoss> {
-        let inv = ElInvariants {
-            erosion: tranche.erosion()?,
-            maturity: tranche.maturity,
+        if dates.first().is_some_and(|&date| date <= as_of)
+            || dates.last().is_some_and(|&date| date > tranche.maturity)
+            || dates.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(Error::Validation(
+                "tranche projection dates must increase from valuation close through maturity"
+                    .into(),
+            ));
+        }
+        let historical = tranche.erosion()?;
+        let erosion = if historical.exhausted() {
+            historical
+        } else {
+            // Use the original count or the original surviving exposures.
+            // The historical residual checks consistency but never rescales
+            // a live name to absorb historical representation error.
+            let factor = if let Some(members) = index_data.members() {
+                let exited = tranche.exited_issuers();
+                finstack_quant_core::math::summation::neumaier_sum(
+                    members
+                        .iter()
+                        .filter(|(id, _)| !exited.contains(id.as_str()))
+                        .map(|(_, member)| member.weight),
+                )?
+            } else {
+                let count = index_data.num_constituents();
+                super::pool::live_name_count(count, historical.pool_factor)? as f64
+                    / f64::from(count)
+            };
+            use finstack_quant_core::math::summation::neumaier_sum;
+            let (loss, recovered) = tranche.recognized_amounts()?;
+            let total = neumaier_sum([loss, recovered, factor])?;
+            if factor <= 0.0 || (total - 1.0).abs() > f64::EPSILON {
+                return Err(Error::Validation(
+                    "live exposures and recognized tranche events do not reconcile".into(),
+                ));
+            }
+            Erosion::from_pool(historical.interval, loss, recovered, factor)?
         };
+        let inv = ElInvariants { erosion };
         let pools = if inv.erosion.exhausted() {
             Vec::new()
         } else {
@@ -223,6 +203,7 @@ impl CdsTranchePricer {
                     PreparedPool::new(
                         self,
                         index_data,
+                        as_of,
                         date,
                         &tranche.credit_events,
                         inv.erosion.pool_factor,
@@ -233,6 +214,7 @@ impl CdsTranchePricer {
         Ok(PreparedExpectedLoss {
             inv,
             dates: dates.to_vec(),
+            terms: tranche.clone(),
             pools,
             attachment: None,
         })
@@ -267,15 +249,23 @@ impl CdsTranchePricer {
         maturity: Date,
         exposure: PoolExposure,
     ) -> Result<f64> {
-        PreparedPool::new(self, index_data, maturity, &[], 1.0)?.expectation(
+        PreparedPool::new(
+            self,
+            index_data,
+            index_data.index_credit_curve().base_date(),
+            maturity,
+            &[],
+            1.0,
+        )?
+        .expectation(
             self,
             PoolPayoff::Cap(finstack_quant_core::types::Rate::from_percent(cap_pct)?.as_decimal()),
-            self.smooth_correlation_boundary(correlation),
+            correlation,
             exposure,
         )
     }
 
-    /// Exact capped expectations for nonbinding strikes and the shared Student-t
+    /// Exact capped expectations for nonbinding strikes and the shared
     /// default event at unit correlation, applicable only to valid finite pools.
     /// Invalid inputs still reach the checked conditional/integration path, so
     /// eliminating an integral cannot conceal its validation failures.
@@ -301,7 +291,7 @@ impl CdsTranchePricer {
         } else if cap >= exposure
             || count == 1
             || default_prob.to_bits() == 1.0_f64.to_bits()
-            || (correlation.to_bits() == 1.0_f64.to_bits() && self.copula_spec.is_student_t())
+            || correlation.to_bits() == 1.0_f64.to_bits()
         {
             Some(cap.min(exposure) * default_prob)
         } else {
@@ -349,9 +339,10 @@ impl CdsTranchePricer {
 pub(super) struct PreparedExpectedLoss {
     inv: ElInvariants,
     dates: Vec<Date>,
+    terms: CdsTranche,
     pub(super) pools: Vec<PreparedPool>,
     // One raw attachment state only. Caps, pool data and copula are immutable;
-    // the actual twice-smoothed interpolation result is the remaining key.
+    // the actual interpolation result is the remaining key.
     attachment: Option<Mutex<Option<AttachmentExpectations>>>,
 }
 struct AttachmentExpectations {
@@ -389,14 +380,38 @@ impl PreparedExpectedLoss {
                 self.dates.len()
             ]);
         }
-        // Preserve both established smoothing passes, including their rounding
-        // near boundaries. Preparation does not change the correlation model.
-        let inputs = [
-            correlation.get_correlation(inv.erosion.interval.attachment_pct())?,
-            correlation.get_correlation(inv.erosion.interval.detachment_pct())?,
-        ]
-        .map(|rho| pricer.smooth_correlation_boundary(pricer.fixed_correlation.unwrap_or(rho)));
-        let effective = inputs.map(|rho| pricer.smooth_correlation_boundary(rho));
+        let scoped;
+        let pricer = if pricer.budget.is_none() {
+            scoped = pricer.for_projection(&self.terms)?;
+            &scoped
+        } else {
+            pricer
+        };
+        if let Some(b) = &pricer.budget {
+            let mut work = b
+                .work
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            work.closes = self.dates.len();
+            let discrepancy = (inv.erosion.pool_factor - self.terms.erosion()?.pool_factor).abs()
+                / inv.erosion.interval.width();
+            work.arithmetic_allowance += discrepancy;
+            work.channel_allowance += discrepancy;
+            if work.channel_allowance > self.terms.settlement.limits.normalized_tolerance {
+                return Err(Error::Validation(
+                    "unresolved tranche pool representation".into(),
+                ));
+            }
+        }
+        let inputs = if let Some(rho) = pricer.fixed_correlation {
+            [rho; 2]
+        } else {
+            [
+                correlation.get_correlation(inv.erosion.interval.attachment_pct())?,
+                correlation.get_correlation(inv.erosion.interval.detachment_pct())?,
+            ]
+        };
+        let effective = inputs;
         let [corr_attach, corr_detach] = effective;
         let strikes = [
             inv.erosion.eff_attach,
@@ -418,6 +433,10 @@ impl PreparedExpectedLoss {
             )));
         }
         let correlation_bits = corr_attach.to_bits();
+        let common = correlation_bits == corr_detach.to_bits();
+        // A jointly integrated attachment is specific to both strikes. Only
+        // carry independently integrated attachments across calibration trials.
+        let store_attachment = !common && self.attachment.is_some();
         let cached_attachment = self.attachment.as_ref().and_then(|cache| {
             cache
                 .lock()
@@ -426,58 +445,199 @@ impl PreparedExpectedLoss {
                 .filter(|entry| entry.correlation_bits == correlation_bits)
                 .map(|entry| Arc::clone(&entry.caps))
         });
-        let mut new_attachment = Vec::with_capacity(
-            if self.attachment.is_some() && cached_attachment.is_none() {
+        let mut new_attachment =
+            Vec::with_capacity(if store_attachment && cached_attachment.is_none() {
                 self.dates.len()
             } else {
                 0
-            },
-        );
+            });
         let mut curve = Vec::with_capacity(self.dates.len());
-        let mut prev_el = 0.0;
-        let mut prev_wd = 0.0;
-        for (i, (&date, pool)) in self.dates.iter().zip(&self.pools).enumerate() {
-            let (mut el_fraction, mut wd_fraction) = if direct {
-                inv.direct_band(pricer, pool, corr_attach)?
+        let mut prev_el = inv.erosion.prior_loss;
+        let mut prev_wd = inv.erosion.prior_wd;
+        let evaluate = |p: &CdsTranchePricer, i: usize| -> Result<_> {
+            let pool = &self.pools[i];
+            if direct {
+                return Ok((inv.direct_band(p, pool, corr_attach)?, None));
+            }
+            let (attachment, detachment) = if common
+                && let super::pool::PoolKind::Homogeneous(names) = &pool.kind
+                && (strikes[3] >= names.amount(PoolExposure::Recovery)
+                    || strikes[0] >= names.amount(PoolExposure::Loss))
+            {
+                // If both recovery caps or both loss caps are unrestricted,
+                // that channel is the marginal mean. The two other caps can
+                // share the entire finite conditional default law.
+                let loss = names.amount(PoolExposure::Loss);
+                let recovery = names.amount(PoolExposure::Recovery);
+                let pd = names.marginal.get_probability();
+                if strikes[3] >= recovery {
+                    let (a, d) = names.caps(p, [strikes[0], strikes[2]], [loss; 2], corr_attach)?;
+                    ((a, pd * recovery), (d, pd * recovery))
+                } else {
+                    let (a, d) =
+                        names.caps(p, [strikes[1], strikes[3]], [recovery; 2], corr_attach)?;
+                    ((pd * loss, a), (pd * loss, d))
+                }
             } else {
-                let attachment = if let Some(cached) = &cached_attachment {
+                let a = if let Some(cached) = &cached_attachment {
                     cached[i]
                 } else {
-                    let caps = pool.pair(pricer, strikes[0], strikes[1], corr_attach)?;
-                    if self.attachment.is_some() {
-                        new_attachment.push(caps);
-                    }
-                    caps
+                    pool.pair(p, strikes[0], strikes[1], corr_attach)?
                 };
-                let detachment = pool.pair(pricer, strikes[2], strikes[3], corr_detach)?;
-                observe(
-                    strikes,
-                    inputs,
-                    effective,
-                    [attachment.0, attachment.1, detachment.0, detachment.1],
-                );
-                pricer.el_wd_fraction_from_caps(&inv, date, [attachment, detachment])?
+                (a, pool.pair(p, strikes[2], strikes[3], corr_detach)?)
             };
-            if el_fraction < prev_el - 1e-6 {
-                tracing::debug!(
-                    "EL decreased from {:.6} to {:.6} at {:?} (delta={:.6}) - enforcing monotonicity",
-                    prev_el,
-                    el_fraction,
-                    date,
-                    el_fraction - prev_el
-                );
-            }
-            el_fraction = el_fraction.max(prev_el);
-            wd_fraction = wd_fraction.max(prev_wd);
-            wd_fraction = wd_fraction.min(1.0 - el_fraction);
-            curve.push(ElWdPoint {
-                el_fraction,
-                wd_fraction,
+            // A thin tail can be smaller than the rounding error in either
+            // cap even for a wide tranche. Under a common law resolve that
+            // payoff directly instead of subtracting nearly equal integrals.
+            let threshold = 2.0 * p.integration_tolerance();
+            let near_tail = common
+                && match &pool.kind {
+                    super::pool::PoolKind::Homogeneous(names) => {
+                        (strikes[0] > 0.0
+                            && strikes[0] < names.amount(PoolExposure::Loss)
+                            && (detachment.0 - attachment.0).abs() <= threshold)
+                            || (strikes[3] > 0.0
+                                && strikes[3] < names.amount(PoolExposure::Recovery)
+                                && (attachment.1 - detachment.1).abs() <= threshold)
+                    }
+                    super::pool::PoolKind::Heterogeneous(_) => false,
+                };
+            let point = if near_tail {
+                inv.direct_band(p, pool, corr_attach)?
+            } else {
+                p.el_wd_fraction_from_caps(&inv, self.dates[i], [attachment, detachment])?
+            };
+            Ok((point, Some((attachment, detachment))))
+        };
+        // A named pool can qualify for the binomial only on some dates.
+        // Batch dates only after proving the same finite count bound on
+        // every close. Reserve all four scalar calls for a named pool,
+        // plus both direct channels for a possible common-law tail.
+        #[cfg(not(target_arch = "wasm32"))]
+        let ceiling = self.pools.first().and_then(|first| {
+            let super::pool::PoolKind::Homogeneous(names) = &first.kind else {
+                return None;
+            };
+            let count = names.count;
+            let uniform = self.pools.iter().all(|pool| {
+                pool.separate_pair == first.separate_pair
+                && matches!(&pool.kind, super::pool::PoolKind::Homogeneous(other) if other.count == count)
             });
-            prev_el = el_fraction;
-            prev_wd = wd_fraction;
+            let caps = if first.separate_pair { 4 } else { 2 };
+            let integrals = if direct {2} else if common {caps + 2} else {caps};
+            uniform.then_some((count+1, integrals))
+        });
+        let mut start = 0;
+        while start < self.dates.len() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let batch = if let (Some(b), Some((states, integrals))) = (&pricer.budget, ceiling)
+                && start > 0
+            {
+                b.batch(states, integrals).min(self.dates.len() - start)
+            } else {
+                1
+            };
+            #[cfg(target_arch = "wasm32")]
+            let batch = 1;
+            let mut values = Vec::with_capacity(batch);
+            if batch == 1 {
+                values.push(evaluate(pricer, start));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if batch > 1 {
+                use rayon::prelude::*;
+                let daily: Vec<_> = (start..start + batch)
+                    .into_par_iter()
+                    .map(|i| {
+                        let scoped = pricer.for_projection(&self.terms)?;
+                        #[cfg(test)]
+                        let before = super::sensitivities::take_pmf_evaluations();
+                        let point = evaluate(&scoped, i);
+                        #[cfg(test)]
+                        let measured = {
+                            let visits = super::sensitivities::take_pmf_evaluations();
+                            super::sensitivities::add_pmf_evaluations(before);
+                            visits
+                        };
+                        let b = scoped.budget.as_ref().ok_or_else(|| {
+                            Error::Internal("absent daily projection budget".into())
+                        })?;
+                        let work = *b
+                            .work
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        Ok::<_, Error>((
+                            point,
+                            work,
+                            #[cfg(test)]
+                            measured,
+                        ))
+                    })
+                    .collect();
+                for item in daily {
+                    let completed = item?;
+                    #[cfg(test)]
+                    super::sensitivities::add_pmf_evaluations(completed.2);
+                    if let Some(b) = &pricer.budget {
+                        b.merge(completed.1);
+                    }
+                    values.push(completed.0);
+                }
+            }
+            for (index, point) in values.into_iter().enumerate() {
+                let ((el_fraction, wd_fraction), caps) = point?;
+                let date = self.dates[start + index];
+                if let Some((attachment, detachment)) = caps {
+                    if store_attachment && cached_attachment.is_none() {
+                        new_attachment.push(attachment);
+                    }
+                    observe(
+                        strikes,
+                        inputs,
+                        effective,
+                        [attachment.0, attachment.1, detachment.0, detachment.1],
+                    );
+                }
+                if !el_fraction.is_finite()
+                    || !wd_fraction.is_finite()
+                    || el_fraction < prev_el
+                    || wd_fraction < prev_wd
+                    || el_fraction + wd_fraction > 1.0
+                {
+                    let allowance = pricer.budget.as_ref().map_or(0.0, |b| {
+                        let work = b
+                            .work
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        2.0 * (work.channel_allowance
+                            + 2.0 * work.grid_allowance / inv.erosion.interval.width())
+                    });
+                    let violation = (prev_el - el_fraction)
+                        .max(prev_wd - wd_fraction)
+                        .max(el_fraction + wd_fraction - 1.0);
+                    let reason = if el_fraction.is_finite()
+                        && wd_fraction.is_finite()
+                        && violation <= allowance
+                    {
+                        "numerically unresolved"
+                    } else {
+                        "inconsistent"
+                    };
+                    return Err(Error::Validation(format!(
+                        "{reason} tranche erosion on {date}: loss {prev_el} -> {el_fraction}, principal {prev_wd} -> {wd_fraction}, allowance {allowance}"
+                    )));
+                }
+                curve.push(ElWdPoint {
+                    el_fraction,
+                    wd_fraction,
+                });
+                prev_el = el_fraction;
+                prev_wd = wd_fraction;
+            }
+            start += batch;
         }
         if !direct
+            && store_attachment
             && cached_attachment.is_none()
             && let Some(cache) = &self.attachment
         {
@@ -498,25 +658,114 @@ mod production_credit_audit {
     use super::*;
     use time::Month;
     #[test]
-    fn base_correlation_clamps_only_numerical_budget() {
-        let date = Date::from_calendar_date(2030, Month::January, 1).expect("date");
-        let tolerance = INTEGRATION_TOLERANCE;
-        let pricer = CdsTranchePricer::new();
-        assert_eq!(
-            pricer
-                .resolve_tranchelet_difference(0.01 - tolerance, 0.01, 3.0, 7.0, date)
-                .expect("noise"),
-            0.0
+    fn dated_numeric_source_is_checked_before_pricing_or_trial_reuse() -> Result<()> {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+        use time::macros::date;
+        let trade = CdsTranche::example()?;
+        let as_of = date!(2029 - 12 - 18);
+        let hazard = Arc::new(
+            HazardCurve::builder("IG-HAZ")
+                .base_date(as_of)
+                .knots([(1.0, 0.02)])
+                .recovery_rate(0.4)
+                .day_count(DayCount::Act365F)
+                .build()?,
         );
+        let discount = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)?;
+        let curve = Arc::new(
+            BaseCorrelationCurve::builder("IG-BC")
+                .knots([(3.0, 0.25)])
+                .build()?,
+        );
+        let other = BaseCorrelationCurve::builder("OTHER")
+            .knots([(3.0, 0.25)])
+            .build()?;
+        let pool = CreditIndexData::builder()
+            .homogeneous(125, 0.4)
+            .index_credit_curve(Arc::clone(&hazard))
+            .base_correlation_curve(Arc::clone(&curve))
+            .build()?;
+        let mut market = MarketContext::new()
+            .insert(hazard)?
+            .insert(discount)?
+            .insert(Arc::clone(&curve))?
+            .insert_credit_index("CDX.NA.IG.HAZARD", pool.clone())?;
+        let pricer = CdsTranchePricer::gaussian();
+        assert!(pricer.prepare(&trade, &market, as_of).is_err());
+        assert!(pricer.price_tranche(&trade, &market, as_of).is_err());
+        for (origin, spec) in [
+            (date!(2029 - 12 - 19), CopulaSpec::Gaussian),
+            (
+                as_of,
+                CopulaSpec::student_t(32.0).expect("valid degrees of freedom"),
+            ),
+        ] {
+            let wrong = pool
+                .to_builder()
+                .numeric_tranche(42, 1, trade.maturity, origin, spec.fingerprint()?)
+                .build()?;
+            market.insert_credit_index_mut("CDX.NA.IG.HAZARD", wrong)?;
+            assert!(pricer.prepare(&trade, &market, as_of).is_err());
+            assert!(
+                pricer
+                    .calculate_expected_loss(&trade, &market, as_of)
+                    .is_err()
+            );
+        }
+        let bound = pool
+            .to_builder()
+            .numeric_tranche(
+                42,
+                1,
+                trade.maturity,
+                as_of,
+                CopulaSpec::Gaussian.fingerprint()?,
+            )
+            .build()?;
+        market.insert_credit_index_mut("CDX.NA.IG.HAZARD", bound)?;
+        let report = pricer.project(&trade, &market, as_of)?;
+        assert_eq!(report.as_of, as_of);
+        assert_eq!(report.copula, CopulaSpec::Gaussian);
+        assert_eq!(
+            report.protection,
+            crate::cds_tranche::ProtectionSettlement::CivilDay
+        );
+        assert_eq!(report.initial_outstanding, 1.0);
+        assert_eq!(report.prior_loss, 0.0);
+        assert_eq!(report.prior_writedown, 0.0);
+        assert_eq!(report.closes.len(), 2);
+        assert_eq!(report.closes[0].premium_payment, date!(2029 - 12 - 20));
+        assert_eq!(report.closes[0].cumulative_writedown, 0.0);
+        assert_eq!(report.closes[0].closing, report.closes[1].opening);
+        let source = report.correlation_source.expect("active numeric source");
+        assert_eq!(source.market_origin, as_of);
+        assert_eq!(source.curve_id.as_str(), "IG-BC");
+        assert!(source.quote_ids.is_empty());
+        let prepared = pricer.prepare(&trade, &market, as_of)?;
+        assert!(prepared.price(&curve).is_ok());
+        assert!(prepared.price(&other).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn negative_erosion_distinguishes_unresolved_and_inconsistent_results() {
+        let date = Date::from_calendar_date(2030, Month::January, 1).expect("date");
+        let pricer = CdsTranchePricer::gaussian();
+        let noise = pricer
+            .resolve_tranchelet_difference(0.0099999999, 0.01, 3.0, 7.0, date)
+            .expect_err("negative within the numerical budget");
+        assert!(noise.to_string().contains("numerically unresolved"));
         let error = pricer
-            .resolve_tranchelet_difference(0.01 - 4.0 * tolerance, 0.01, 3.0, 7.0, date)
+            .resolve_tranchelet_difference(0.0099999996, 0.01, 3.0, 7.0, date)
             .expect_err("materially negative loss");
-        assert!(error.to_string().contains("integration budget"));
+        assert!(error.to_string().contains("base-correlation arbitrage"));
     }
 
     #[test]
     fn gaussian_nonbinding_caps_use_literal_marginal_probability() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         // Uncapped Bernoulli means in pool units, rounded to nearest binary64.
         let pds = [0.0_f64, 1e-8, 0.05, 0.9, 1.0];
         for (recovery, exposure, amount, means) in [
@@ -559,7 +808,7 @@ mod production_credit_audit {
 
     #[test]
     fn gaussian_cap_seam_preserves_finite_pool_value() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         // Limiting uncapped Bernoulli means at 12% default probability.
         for (recovery, exposure, amount, expected) in [
             (0.0, PoolExposure::Loss, 1.0_f64, 0.12),
@@ -583,7 +832,7 @@ mod production_credit_audit {
 
     #[test]
     fn cap_identity_validates_inputs_and_preserves_student_t_marginals() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         for (cap, means) in [(0.0, [0.0, 0.0]), (1.0, [0.0006, 0.00006])] {
             assert!(
                 pricer
@@ -617,7 +866,7 @@ mod production_credit_audit {
 
     #[test]
     fn paired_caps_resolve_each_component_independently() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         for (loss_cap, recovery_cap, shared_nodes) in [
             (0.0, 1.0, false),
             (0.03, 1.0, false),
@@ -722,7 +971,7 @@ mod paired_integration_accuracy {
             "../../../tests/fixtures/tranche_distribution.json"
         ))
         .expect("independent finite-pool reference");
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         assert_eq!(reference.paired.len(), 7);
         for case in reference.paired {
             for ([loss_cap, recovery_cap], [loss, recovery]) in

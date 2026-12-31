@@ -147,9 +147,20 @@ fn test_zero_vol_otm_cap() {
             .expect("insert market curve")
             .insert_surface(vol_surface);
 
-        let pv = cap.value(&market, as_of).unwrap().amount();
-
-        assert_eq!(pv, 0.0, "vol {volatility}");
+        let result = cap.value(&market, as_of);
+        if volatility == 0.0 {
+            assert_eq!(result.expect("zero-volatility payoff").amount(), 0.0);
+        } else {
+            // At one day and 0.0001 vol the first call is over 62,000
+            // standard deviations OTM. Its positive unit premium underflows.
+            let error = result.expect_err("positive tail below binary64 range");
+            assert!(
+                error
+                    .to_string()
+                    .contains("Black-76 premium is outside the representable range"),
+                "{error}"
+            );
+        }
     }
 }
 
@@ -196,9 +207,26 @@ fn test_very_high_strike() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
-    let pv = cap.value(&market, as_of).unwrap();
+    // Jan 1 rolls to Jan 2. At 30% volatility d1 < -146. The first
+    // required unit premium is positive and smaller than half a binary64 ulp at zero.
+    let error = cap
+        .value(&market, as_of)
+        .expect_err("unrepresentable first call");
+    assert!(
+        error
+            .to_string()
+            .contains("Black-76 premium is outside the representable range"),
+        "{error}"
+    );
 
-    // Should price without error and have small positive value
+    // QuantLib 1.44 BlackCalculator, remaining 19 quarterly ACT/360
+    // payments with Federal Reserve Modified Following resets and payments.
+    let forward_start = CapFloor {
+        start_date: date!(2024 - 04 - 01),
+        ..cap
+    };
+    let pv = forward_start.value(&market, as_of).expect("forward start");
+    assert!((pv.amount() - 2.921_983_970_343_225).abs() < 1e-6, "{pv:?}");
     assert!(pv.amount() >= 0.0);
     assert!(pv.amount() < 1_000.0);
 }
@@ -246,9 +274,26 @@ fn test_very_low_strike_floor() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
-    let pv = floor.value(&market, as_of).unwrap();
-
-    // Should price without error
+    // At one day and 30% volatility the first put has d2 > 249.
+    let error = floor
+        .value(&market, as_of)
+        .expect_err("unrepresentable first put");
+    assert!(
+        error
+            .to_string()
+            .contains("Black-76 premium is outside the representable range"),
+        "{error}"
+    );
+    // Same independent 19-payment QuantLib calculation as the high strike cap.
+    let forward_start = CapFloor {
+        start_date: date!(2024 - 04 - 01),
+        ..floor
+    };
+    let pv = forward_start.value(&market, as_of).expect("forward start");
+    assert!(
+        (pv.amount() - 2.183_780_167_134_184e-7).abs() < 1e-12,
+        "{pv:?}"
+    );
     assert!(pv.amount() >= 0.0);
 }
 

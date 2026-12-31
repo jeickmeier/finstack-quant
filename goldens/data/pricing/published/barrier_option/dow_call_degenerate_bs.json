@@ -140,6 +140,7 @@
         "monitoring": {
           "type": "continuous"
         },
+        "monitoring_start_date": "2026-04-30",
         "discount_curve_id": "USD-OIS",
         "spot_id": "SPX-SPOT",
         "vol_surface_id": "SPX-VOL",

@@ -1,6 +1,6 @@
 //! Benchmarks for credit rating-migration Monte Carlo.
 //!
-//! `MigrationSimulator::empirical_matrix` and `simulate` run one Gillespie path
+//! `MigrationSimulator::simulated_transition_matrix` and `simulate` run one Gillespie path
 //! per sample (millions in a VaR/CVA run), so this measures the per-path cost —
 //! the path that shares the `RatingScale` via `Arc` instead of cloning it.
 
@@ -37,7 +37,7 @@ fn build_generator(n: usize) -> GeneratorMatrix {
         .map(|i| format!("R{i}"))
         .chain(std::iter::once("D".to_string()))
         .collect();
-    let scale = RatingScale::custom(labels, None).expect("valid scale");
+    let scale = RatingScale::custom(labels, Some("D")).expect("valid scale");
 
     let data = reference(n).generator;
     GeneratorMatrix::new(scale, &data).expect("valid generator")
@@ -79,7 +79,7 @@ fn check_paths(paths: &RatingPaths, repeated: &RatingPaths, sim: &MigrationSimul
             assert!(state == previous_state + 1 || state == n - 1);
         }
         let &(terminal_time, terminal_state) = events.last().expect("initial event");
-        assert_eq!(path.state_at(HORIZON), terminal_state);
+        assert_eq!(path.state_at(HORIZON).unwrap(), terminal_state);
         assert_eq!(path.defaulted(), terminal_state == n - 1);
         assert_eq!(
             path.default_time(),
@@ -88,7 +88,7 @@ fn check_paths(paths: &RatingPaths, repeated: &RatingPaths, sim: &MigrationSimul
         terminal_counts[terminal_state] += 1;
     }
     check_probability(
-        paths.default_rate(),
+        paths.default_frequency().expect("designated default"),
         targets.five[0][n - 1],
         targets.path_tolerance[n - 1],
     );
@@ -147,17 +147,23 @@ fn benchmark_migration(c: &mut Criterion) {
                     MigrationSimulator::new(build_generator(n), HORIZON).expect("valid simulator");
                 {
                     let paths = sim
-                        .simulate(0, RECORDED_PATHS, 42)
+                        .simulate(0, RECORDED_PATHS, 42, 0, 1000000)
                         .expect("valid simulation");
                     let repeated = sim
-                        .simulate(0, RECORDED_PATHS, 42)
+                        .simulate(0, RECORDED_PATHS, 42, 0, 1000000)
                         .expect("valid simulation");
                     check_paths(&paths, &repeated, &sim);
                 }
                 b.iter(|| {
                     black_box(
-                        sim.simulate(black_box(0), black_box(RECORDED_PATHS), black_box(42))
-                            .expect("benchmark uses a valid initial state"),
+                        sim.simulate(
+                            black_box(0),
+                            black_box(RECORDED_PATHS),
+                            black_box(42),
+                            0,
+                            1000000,
+                        )
+                        .expect("benchmark uses a valid initial state"),
                     )
                 });
             },
@@ -168,7 +174,9 @@ fn benchmark_migration(c: &mut Criterion) {
         group.throughput(Throughput::Elements(physical_paths as u64));
         group.bench_with_input(
             BenchmarkId::new(
-                format!("empirical_matrix_500_per_state_{physical_paths}_physical_paths"),
+                format!(
+                    "simulated_transition_matrix_500_per_state_{physical_paths}_physical_paths"
+                ),
                 n,
             ),
             &n,
@@ -177,17 +185,22 @@ fn benchmark_migration(c: &mut Criterion) {
                     MigrationSimulator::new(build_generator(n), HORIZON).expect("valid simulator");
                 {
                     let matrix = sim
-                        .empirical_matrix(PATHS_PER_STATE, 7)
+                        .simulated_transition_matrix(PATHS_PER_STATE, 7, 0, 1000000)
                         .expect("valid matrix");
                     let repeated = sim
-                        .empirical_matrix(PATHS_PER_STATE, 7)
+                        .simulated_transition_matrix(PATHS_PER_STATE, 7, 0, 1000000)
                         .expect("valid matrix");
                     check_matrix(&matrix, &repeated, &sim);
                 }
                 b.iter(|| {
                     black_box(
-                        sim.empirical_matrix(black_box(PATHS_PER_STATE), black_box(7))
-                            .expect("benchmark uses a positive path count"),
+                        sim.simulated_transition_matrix(
+                            black_box(PATHS_PER_STATE),
+                            black_box(7),
+                            0,
+                            1000000,
+                        )
+                        .expect("benchmark uses a positive path count"),
                     )
                 });
             },
@@ -226,15 +239,25 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
                 }
             }
 
-            let q1 = GeneratorMatrix::from_transition_matrix(&p1, Some(1e-6))
-                .expect("valid generator extraction");
-            let q2 = GeneratorMatrix::from_transition_matrix(&p1, Some(1e-6))
-                .expect("valid generator repeat");
+            let q1 = GeneratorMatrix::from_transition_matrix(
+                &p1,
+                finstack_quant_models::credit::migration::FitMode::DiagonalAdjustment,
+                1e-6,
+                1e-6,
+            )
+            .expect("valid generator extraction");
+            let q2 = GeneratorMatrix::from_transition_matrix(
+                &p1,
+                finstack_quant_models::credit::migration::FitMode::DiagonalAdjustment,
+                1e-6,
+                1e-6,
+            )
+            .expect("valid generator repeat");
             assert_eq!(q1.n_states(), n);
             assert!(
-                q1.round_trip_error().is_finite() && q1.round_trip_error() < 1e-6,
+                q1.fit().unwrap().residual.is_finite() && q1.fit().unwrap().residual < 1e-6,
                 "generator round-trip error too large: {}",
-                q1.round_trip_error()
+                q1.fit().unwrap().residual
             );
             let q1_rows = q1.to_rows();
             let q2_rows = q2.to_rows();
@@ -264,8 +287,13 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
 
             b.iter(|| {
                 black_box(
-                    GeneratorMatrix::from_transition_matrix(black_box(&p1), black_box(Some(1e-6)))
-                        .expect("bench: generator extraction"),
+                    GeneratorMatrix::from_transition_matrix(
+                        black_box(&p1),
+                        finstack_quant_models::credit::migration::FitMode::DiagonalAdjustment,
+                        black_box(1e-6),
+                        black_box(1e-6),
+                    )
+                    .expect("bench: generator extraction"),
                 )
             });
         });

@@ -738,8 +738,7 @@ mod tests {
             "maturity": "2030-06-20",
             "discount_curve_id": "USD-OIS",
             "currency": "USD",
-            "base_date": "2025-01-01",
-            "date_regime": "standard"
+            "base_date": "2025-01-01"
         }))
         .expect("base correlation step");
         let conflicting: CalibrationStep = serde_json::from_value(serde_json::json!({
@@ -757,7 +756,7 @@ mod tests {
             "id": "student-a",
             "quote_set": "quotes",
             "kind": "student_t",
-            "base_date": "2025-03-20", "notional": 1000000, "date_regime": "standard",
+            "base_date": "2025-03-20", "notional": 1000000,
             "fit_id": "TRANCHE_STUDENT_T_DF",
             "tranche_instrument_id": "TRANCHE",
             "discount_curve_id": "USD-OIS", "correlation": 0.3
@@ -767,7 +766,7 @@ mod tests {
             "id": "student-b",
             "quote_set": "quotes",
             "kind": "student_t",
-            "base_date": "2025-03-20", "notional": 1000000, "date_regime": "standard",
+            "base_date": "2025-03-20", "notional": 1000000,
             "fit_id": "TRANCHE_STUDENT_T_DF",
             "tranche_instrument_id": "TRANCHE",
             "discount_curve_id": "USD-OIS", "correlation": 0.3

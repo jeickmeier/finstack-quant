@@ -150,7 +150,7 @@ fn yield_panel() -> YieldPanel {
 #[test]
 fn migration_contracts_validate_against_their_schemas() {
     let scale =
-        RatingScale::custom(vec!["IG".into(), "HY".into(), "D".into()], None).expect("scale");
+        RatingScale::custom(vec!["IG".into(), "HY".into(), "D".into()], Some("D")).expect("scale");
     assert_wire_matches_schema("RatingScale", &scale);
     let matrix = TransitionMatrix::new(
         scale,
@@ -159,11 +159,18 @@ fn migration_contracts_validate_against_their_schemas() {
     )
     .expect("valid matrix");
     assert_wire_matches_schema("TransitionMatrix", &matrix);
-    let generator = GeneratorMatrix::from_transition_matrix(&matrix, None).expect("generator");
+    let generator = GeneratorMatrix::from_transition_matrix(
+        &matrix,
+        finstack_quant_models::credit::migration::FitMode::DiagonalAdjustment,
+        1e-2,
+        1e-2,
+    )
+    .expect("generator");
     assert_wire_matches_schema("GeneratorMatrix", &generator);
     let simulator = MigrationSimulator::new(generator, 1.0).expect("simulator");
     assert_wire_matches_schema("MigrationSimulator", &simulator);
-    let master = MasterScale::default_calibration().expect("embedded master scale");
+    let master = serde_json::from_str::<MasterScale>(include_str!("../data/pd_scale.json"))
+        .expect("explicit master scale");
     assert_wire_matches_schema("MasterScale", &master);
 }
 
@@ -174,8 +181,11 @@ fn nalgebra_matrices_validate_as_data_rows_cols_tuples() {
     assert_eq!(wire["yields"][1], json!(8));
     assert_eq!(wire["yields"][2], json!(4));
     assert_wire_matches_schema("YieldPanel", &panel);
-    assert_wire_matches_schema("YieldPca", &YieldPca::fit(&panel).expect("pca"));
-    let model = DieboldLi::new(None).unwrap().fit(&panel).expect("fit");
+    assert_wire_matches_schema("YieldPca", &YieldPca::fit(&panel, "daily").expect("pca"));
+    let model = DieboldLi::new(0.7308)
+        .unwrap()
+        .fit(&panel, "daily")
+        .expect("fit");
     assert_wire_matches_schema("DieboldLi", &model);
 }
 
@@ -318,7 +328,10 @@ fn liquidity_profile_and_captured_path_validate_against_their_schemas() {
     let mut path = CapturedPath::new(3);
     path.point(0.0, &[100.0, 0.04], None);
     path.point(0.25, &[101.0, 0.04], Some(1.0));
-    path.settlement = Some(1.0);
+    path.settlement = Some(finstack_quant_core::money::Money::from((
+        1_i64,
+        finstack_quant_core::currency::Currency::USD,
+    )));
     path.pv = 0.99;
     assert_wire_matches_schema("CapturedPath", &path);
 }
@@ -336,7 +349,7 @@ fn checked_exposure_recovery_and_factor_schemas_reject_out_of_range_wire_values(
         ),
         (
             "RecoverySpec",
-            json!({"type": "market_correlated", "mean_recovery": 0.4, "recovery_volatility": 0.6, "factor_correlation": 0.4}),
+            json!({"type": "logistic_normal", "center": 0.4, "logit_scale": 0.0, "systematic_loading": 0.4}),
         ),
         (
             "LatentFactorSpec",
@@ -370,7 +383,7 @@ fn checked_exposure_recovery_and_factor_schemas_reject_out_of_range_wire_values(
     for correlation in [-1.0, 1.0] {
         assert_wire_matches_schema(
             "RecoverySpec",
-            &RecoverySpec::market_correlated(0.4, 0.5, correlation).expect("recovery"),
+            &RecoverySpec::logistic_normal(0.4, 0.5, correlation).expect("recovery"),
         );
         assert_wire_matches_schema(
             "LatentFactorSpec",
@@ -379,7 +392,7 @@ fn checked_exposure_recovery_and_factor_schemas_reject_out_of_range_wire_values(
     }
     assert_wire_matches_schema(
         "LatentFactorSpec",
-        &LatentFactorSpec::single_factor(3.0, 20.0).expect("factors"),
+        &LatentFactorSpec::single_factor(3.0).expect("factors"),
     );
 }
 

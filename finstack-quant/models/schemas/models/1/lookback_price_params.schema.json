@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "OptionType": {
+      "description": "Option payoff direction used by analytical and numerical model engines.",
+      "oneOf": [
+        {
+          "const": "call",
+          "description": "Call option.",
+          "type": "string"
+        },
+        {
+          "const": "put",
+          "description": "Put option.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/lookback_price_params.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Continuous lookback with explicit monitoring history and payment discount.",
+  "examples": [
+    {
+      "carry": 0.03,
+      "discount": 0.96,
+      "extremum": 95.0,
+      "option_type": "call",
+      "spot": 100.0,
+      "strike": null,
+      "time": 1.0,
+      "volatility": 0.2
+    }
+  ],
+  "properties": {
+    "carry": {
+      "description": "Annual continuous net carry, signed decimal.",
+      "format": "double",
+      "type": "number"
+    },
+    "discount": {
+      "description": "Positive discount factor from payment to valuation.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "extremum": {
+      "description": "Inclusive maximum for fixed calls and floating puts, minimum otherwise.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "option_type": {
+      "$ref": "#/$defs/OptionType",
+      "description": "Call or put payoff direction."
+    },
+    "spot": {
+      "description": "Positive current price in underlying units.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "strike": {
+      "description": "Positive fixed strike in spot units, or explicit null for floating.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "time": {
+      "description": "Remaining inclusive monitoring horizon in nonnegative model years.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "volatility": {
+      "description": "Nonnegative annual decimal relative volatility.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    }
+  },
+  "required": [
+    "spot",
+    "strike",
+    "time",
+    "carry",
+    "discount",
+    "volatility",
+    "extremum",
+    "option_type"
+  ],
+  "title": "LookbackPriceParams",
+  "type": "object"
+}

@@ -11,9 +11,7 @@
 //! of Financial Distress Prediction Models." *Journal of Accounting Research*,
 //! 22, 59-82. `docs/REFERENCES.md#zmijewski-1984`
 
-use finstack_quant_core::math::special_functions::norm_cdf;
-
-use super::types::{ScoringResult, ScoringZone};
+use super::types::{ScoringModel, ScoringResult};
 use finstack_quant_core::Result;
 
 /// Input for the Zmijewski (1984) probit bankruptcy prediction model.
@@ -28,8 +26,8 @@ use finstack_quant_core::Result;
 pub struct ZmijewskiInput {
     /// Net Income / Total Assets (ROA).
     pub net_income_to_total_assets: f64,
-    /// Total Liabilities / Total Assets (leverage / financial leverage ratio).
-    pub total_liabilities_to_total_assets: f64,
+    /// Total Debt / Total Assets (leverage / financial leverage ratio).
+    pub total_debt_to_total_assets: f64,
     /// Current Assets / Current Liabilities (current ratio / liquidity).
     pub current_assets_to_current_liabilities: f64,
 }
@@ -38,7 +36,7 @@ crate::credit::input::finite_credit_input!(
     ZmijewskiInput,
     [
         net_income_to_total_assets,
-        total_liabilities_to_total_assets,
+        total_debt_to_total_assets,
         current_assets_to_current_liabilities
     ]
 );
@@ -50,21 +48,8 @@ crate::credit::input::finite_credit_input!(
 /// PD = Phi(Y)
 /// ```
 ///
-/// Zone classification on implied PD:
-/// - PD < 0.10: Safe
-/// - 0.10 <= PD <= 0.50: Grey
-/// - PD > 0.50: Distress
-///
-/// # Coefficient convention
-///
-/// This uses Zmijewski's originally published 1984 coefficients, including
-/// the counterintuitively positive coefficient (+0.004) on the current
-/// ratio (CACL). Zmijewski noted this sign in the original paper; it is
-/// economically weak (higher liquidity should reduce distress probability)
-/// but statistically insignificant in the original sample. Many subsequent
-/// replications (e.g. Grice & Dugan 2003) refit the model and report a
-/// small negative coefficient. If your calibration target is a refit
-/// version rather than the original paper, negate the CACL term.
+/// The named historical specification uses the positive liquidity coefficient
+/// reported in Shumway Table 4. It has no automatic zone or grade.
 ///
 /// # Errors
 ///
@@ -77,26 +62,10 @@ crate::credit::input::finite_credit_input!(
 pub fn zmijewski_score(input: &ZmijewskiInput) -> Result<ScoringResult> {
     input.validate_finite()?;
 
-    let y = -4.336 - 4.513 * input.net_income_to_total_assets
-        + 5.679 * input.total_liabilities_to_total_assets
-        + 0.004 * input.current_assets_to_current_liabilities;
-
-    // Probit transform: PD = Phi(Y)
-    crate::credit::input::check_finite("probit score", y)?;
-    let implied_pd = norm_cdf(y)?;
-
-    let zone = if implied_pd < 0.10 {
-        ScoringZone::Safe
-    } else if implied_pd > 0.50 {
-        ScoringZone::Distress
-    } else {
-        ScoringZone::Grey
-    };
-
-    Ok(ScoringResult {
-        score: y,
-        zone,
-        implied_pd: Some(implied_pd),
-        model: "Zmijewski Probit (1984)".to_string(),
-    })
+    ScoringModel::ZmijewskiScore.evaluate(&[
+        (-43360, 1.0),
+        (-45130, input.net_income_to_total_assets),
+        (56790, input.total_debt_to_total_assets),
+        (40, input.current_assets_to_current_liabilities),
+    ])
 }

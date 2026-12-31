@@ -11,7 +11,7 @@
 use crate::dividend01::dividend01_central_diff;
 use crate::equity_option::EquityOption;
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::traits::Discounting;
+
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -31,22 +31,39 @@ impl MetricCalculator for DividendRiskCalculator {
             return Ok(0.0);
         }
 
-        let future =
-            super::super::pricing::inputs::future_discrete_dividends(option, context.as_of)
-                .collect::<Vec<_>>();
+        let european =
+            option.exercise_style == finstack_quant_models::types::ExerciseStyle::European;
+        let live = |date| date > context.as_of && (!european || date <= option.expiry);
+        let future = option
+            .discrete_dividends
+            .iter()
+            .filter(|(date, _)| live(*date))
+            .collect::<Vec<_>>();
         if future.is_empty() {
             return dividend01_central_diff(option, option.div_yield_id.as_ref(), context);
         }
-        let discount = context
-            .curves
-            .get_discount(option.discount_curve_id.as_str())?;
-        let mut dividend_pv = 0.0;
-        for (date, amount) in future {
-            dividend_pv += amount * discount.df_between_dates(context.as_of, *date)?;
-        }
-        let inputs = super::super::pricing::collect_inputs(option, &context.curves, context.as_of)?;
-        let raw_spot = inputs.spot + dividend_pv;
-        if dividend_pv <= 0.0 || inputs.spot <= 0.0 || !dividend_pv.is_finite() {
+        let detailed = super::super::pricing::inputs::collect_detailed_inputs(
+            option,
+            &context.curves,
+            context.as_of,
+        )?;
+        let raw_spot = detailed.raw_spot;
+        let dividend_pv = if european {
+            detailed.div_pv
+        } else {
+            let carry = detailed.inputs.r - detailed.inputs.q;
+            let mut pv = 0.0;
+            for &(date, amount) in future {
+                let time = option.day_count.year_fraction(
+                    context.as_of,
+                    date,
+                    finstack_quant_core::dates::DayCountContext::default(),
+                )?;
+                pv += finstack_quant_core::math::scale_mul_exp(amount, -carry * time)?;
+            }
+            pv
+        };
+        if dividend_pv <= 0.0 || dividend_pv >= raw_spot || !dividend_pv.is_finite() {
             return Err(finstack_quant_core::Error::Validation(
                 "discrete Dividend01 requires positive dividend PV and prepaid spot".into(),
             ));
@@ -54,21 +71,23 @@ impl MetricCalculator for DividendRiskCalculator {
         // Express the cash schedule as its prepaid-forward-equivalent yield,
         // q = -ln((S-PV(D))/S)/T. Move q by one bp, scaling future cash amounts
         // proportionally and preserving their dates. Past dividends stay fixed.
-        let q = -(inputs.spot / raw_spot).ln() / t;
+        let q = -(-dividend_pv / raw_spot).ln_1p() / t;
         let q_down = (q - ONE_BASIS_POINT).max(0.0);
         let q_up = q + ONE_BASIS_POINT;
         let price = |yield_quote: f64| -> Result<f64> {
             let scale = raw_spot * -(-yield_quote * t).exp_m1() / dividend_pv;
             let mut bumped = option.clone();
-            bumped.div_yield_id = None;
+            if european {
+                bumped.div_yield_id = None;
+            }
             for (date, amount) in &mut bumped.discrete_dividends {
-                if *date > context.as_of && *date <= option.expiry {
+                if live(*date) {
                     *amount *= scale;
                 }
             }
-            bumped.discrete_dividends.retain(|(date, amount)| {
-                *date <= context.as_of || *date > option.expiry || *amount > 0.0
-            });
+            bumped
+                .discrete_dividends
+                .retain(|(date, amount)| !live(*date) || *amount > 0.0);
             context.reprice_instrument_raw(&bumped, &context.curves, context.as_of)
         };
         finstack_quant_valuations_core::metrics::scaled_central_diff_by_width(

@@ -1,6 +1,6 @@
 //! Bump-size routing through metric overrides and the sensitivity extension.
 //!
-//! The original default bit patterns guard reproducibility only. Fixed
+//! Default-versus-explicit bit comparisons guard routing only. Fixed
 //! numerical references below were calculated offline using the specified
 //! European and path-dependent formulas, with no engine prices as inputs.
 //! The 1e-12 scaled tolerances check the prescribed finite bump widths.
@@ -64,6 +64,38 @@ fn assert_rel(label: &str, actual: f64, expected: f64, tol: f64) {
         diff <= tol * expected.abs().max(1.0),
         "{label}: expected {expected}, got {actual} (diff {diff}, rel tol {tol})"
     );
+}
+
+/// Exercise the same pricing route with and without the documented widths.
+/// Check the bits directly: no financial results are calculated in this test.
+fn assert_default_routing<I: Instrument>(
+    default: &I,
+    explicit: &I,
+    market: &MarketContext,
+    as_of: Date,
+    ids: &[MetricId],
+) {
+    for id in ids {
+        let implicit = measure(
+            default,
+            market,
+            as_of,
+            id.clone(),
+            PricingOptions::default(),
+        );
+        let specified = measure(
+            explicit,
+            market,
+            as_of,
+            id.clone(),
+            PricingOptions::default(),
+        );
+        assert_eq!(
+            implicit.to_bits(),
+            specified.to_bits(),
+            "{id}: default {implicit} vs explicit {specified}"
+        );
+    }
 }
 
 /// Compare every value with its pinned bit pattern and report all mismatches.
@@ -144,34 +176,21 @@ fn equity_fixture() -> (EquityOption, MarketContext, Date) {
 #[test]
 fn equity_option_defaults_are_bit_identical() {
     let (opt, market, as_of) = equity_fixture();
-    let d = PricingOptions::default;
-    assert_pins(&[
-        (
-            "vanna",
-            measure(&opt, &market, as_of, MetricId::Vanna, d()),
-            0x3f3720cead480000,
-        ),
-        (
-            "volga",
-            measure(&opt, &market, as_of, MetricId::Volga, d()),
-            0x3ef208f984000000,
-        ),
-        (
-            "charm",
-            measure(&opt, &market, as_of, MetricId::Charm, d()),
-            0xc0142f1e783b7840,
-        ),
-        (
-            "speed",
-            measure(&opt, &market, as_of, MetricId::Speed, d()),
-            0xbfac6cb09b99c000,
-        ),
-        (
-            "color",
-            measure(&opt, &market, as_of, MetricId::Color, d()),
-            0x40073fbf6da03100,
-        ),
-    ]);
+    let mut explicit = opt.clone();
+    explicit.metric_pricing_overrides = overrides(Some(0.01), Some(0.01), Some(1.0));
+    assert_default_routing(
+        &opt,
+        &explicit,
+        &market,
+        as_of,
+        &[
+            MetricId::Vanna,
+            MetricId::Volga,
+            MetricId::Charm,
+            MetricId::Speed,
+            MetricId::Color,
+        ],
+    );
 }
 
 #[test]
@@ -228,14 +247,15 @@ fn equity_option_charm_honours_explicit_spot_bump() {
         PricingOptions::default(),
     );
 
-    // Offline spot-form Black–Scholes, CPython math.erfc, binary64,
-    // dated ACT/365F discount ratios. The 102 / 98 USD premiums are
-    // 722.4933406015004 / 501.34110841963843 with 181 days left and
-    // 720.6966732317242 / 499.60005348563857 with 180 days left.
-    // Their annualized delta roll is the routing reference. The 60-digit
-    // value is -5.074634764732143 before premium cancellation and the
-    // factor of 365 amplify binary64 rounding.
-    assert_rel("annual charm", charm, -5.074_634_764_598_755_5, 1e-12);
+    // MODELS-ANALYTIC-01 §7, offline Black–Scholes using log1p relative
+    // moneyness, fused d1/d2 numerators and dated ACT/365F discount ratios.
+    // A 76-digit Decimal erf series rounded at each binary64 CDF gives
+    // 102 / 98 USD premiums of 722.4933406015004 / 501.34110841963775
+    // at 181 days and 720.6966732317242 / 499.60005348563993 at 180.
+    // The annualized roll amplifies premium rounding. The former
+    // ln(S/K) routing value was -5.0746347645987555 and the unrounded
+    // mathematical result is -5.074634764732143.
+    assert_rel("annual charm", charm, -5.074_634_764_785_486, 1e-12);
 }
 
 #[test]
@@ -496,17 +516,23 @@ fn quanto_option() -> QuantoOption {
 #[test]
 fn quanto_defaults_are_bit_identical() {
     let (opt, market) = (quanto_option(), quanto_market());
-    let m = |id| measure(&opt, &market, QUANTO_AS_OF, id, PricingOptions::default());
-    assert_pins(&[
-        ("delta", m(MetricId::Delta), 0x402d387eb9b2e33f),
-        ("gamma", m(MetricId::Gamma), 0x3f5998b5a0d6c17b),
-        // Currency per volatility percentage point (0.01), rather than per decimal sigma.
-        ("vega", m(MetricId::Vega), 0x40aee02c44085cf0),
-        ("rho", m(MetricId::Rho), 0xc01e1b66ed314000),
-        ("foreign_rho", m(MetricId::ForeignRho), 0x4049b76ea7a3a000),
-        ("fx01", m(MetricId::Fx01), 0x0000000000000000),
-        ("fx_vega", m(MetricId::FxVega), 0x4069b5dd2fd70700),
-    ]);
+    let mut explicit = opt.clone();
+    explicit.metric_pricing_overrides = overrides(Some(0.01), Some(0.01), Some(1.0));
+    assert_default_routing(
+        &opt,
+        &explicit,
+        &market,
+        QUANTO_AS_OF,
+        &[
+            MetricId::Delta,
+            MetricId::Gamma,
+            MetricId::Vega,
+            MetricId::Rho,
+            MetricId::ForeignRho,
+            MetricId::Fx01,
+            MetricId::FxVega,
+        ],
+    );
 }
 
 #[test]
@@ -593,15 +619,22 @@ fn barrier_fixture() -> (FxBarrierOption, MarketContext, Date) {
 #[test]
 fn fx_barrier_defaults_are_bit_identical() {
     let (opt, market, as_of) = barrier_fixture();
-    let m = |id| measure(&opt, &market, as_of, id, PricingOptions::default());
-    assert_pins(&[
-        ("delta", m(MetricId::Delta), 0x411bdd91514d091a),
-        ("gamma", m(MetricId::Gamma), 0x4124b16b0ea673f9),
-        ("vega", m(MetricId::Vega), 0x4092ef1227c30300),
-        ("rho", m(MetricId::Rho), 0x40464c009e48f000),
-        ("vanna", m(MetricId::Vanna), 0xc0e2b4c78f954fe0),
-        ("volga", m(MetricId::Volga), 0xc086ad0d63475500),
-    ]);
+    let mut explicit = opt.clone();
+    explicit.metric_pricing_overrides = overrides(Some(0.01), Some(0.01), Some(1.0));
+    assert_default_routing(
+        &opt,
+        &explicit,
+        &market,
+        as_of,
+        &[
+            MetricId::Delta,
+            MetricId::Gamma,
+            MetricId::Vega,
+            MetricId::Rho,
+            MetricId::Vanna,
+            MetricId::Volga,
+        ],
+    );
 }
 
 #[test]
@@ -679,6 +712,7 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
         );
     let option = LookbackOption::builder()
         .id(InstrumentId::new("LOOKBACK-ROUTING"))
+        .monitoring_start_opt(Some(as_of))
         .underlying_ticker("SPX".to_string())
         .strike_opt(Some(100.0))
         .option_type(OptionType::Call)

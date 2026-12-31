@@ -6,7 +6,8 @@
     {
       "lgd": 0.47619047619047616,
       "net_recovery": 52.38095238095238,
-      "recovery_rate": 0.5238095238095238
+      "recovery_rate": 0.5238095238095238,
+      "signed_proceeds": 52.38095238095238
     }
   ],
   "properties": {
@@ -24,9 +25,15 @@
       "description": "Recovery rate `1 - lgd` as a decimal fraction in `[0, 1]`.",
       "format": "double",
       "type": "number"
+    },
+    "signed_proceeds": {
+      "description": "Signed present value of proceeds less costs, in EAD units.",
+      "format": "double",
+      "type": "number"
     }
   },
   "required": [
+    "signed_proceeds",
     "net_recovery",
     "lgd",
     "recovery_rate"

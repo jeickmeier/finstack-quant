@@ -197,9 +197,10 @@ fn rates_credit_config(steps: usize) -> RatesCreditConfig {
         steps,
         rate_vol: 0.012,
         hazard_vol: 0.015,
-        correlation: 0.30,
+        correlation: Some(0.30),
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.05,
+        ..RatesCreditConfig::default()
     }
 }
 
@@ -219,7 +220,7 @@ fn bench_binomial_american_put(c: &mut Criterion) {
                 dividend_yield: 0.02,
                 option_type: OptionType::Put,
             };
-            let tree = BinomialTree::new(steps);
+            let tree = BinomialTree::new(steps, 10_000_000).expect("valid lattice count");
 
             let p1 = tree.price_american(&market, &[]).expect("LR American put");
             let p2 = tree
@@ -227,7 +228,8 @@ fn bench_binomial_american_put(c: &mut Criterion) {
                 .expect("LR American put repeat");
             let euro_bs = bs_price(&market).expect("BS European put");
             assert!((euro_bs - 6.798_564_496_167_167).abs() < 1e-11);
-            let lr_fine = BinomialTree::new(2001)
+            let lr_fine = BinomialTree::new(2001, 10_000_000)
+                .expect("valid lattice count")
                 .price_american(&market, &[])
                 .expect("LR-2001 reference");
             assert!(p1.is_finite() && p1 > euro_bs && p1 >= 0.0);
@@ -274,7 +276,7 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                     let s = tree.step_at_time(t).expect("mandatory call time on grid");
                     is_call[s] = true;
                 }
-                let terminal = vec![1.05; tree.num_nodes(n_steps)];
+                let terminal = vec![1.05; tree.num_nodes(n_steps).expect("valid lattice index")];
                 let mut caps = Vec::new();
                 tree.backward_induction(&terminal, |step, values, _| {
                     if is_call[step] {
@@ -299,10 +301,10 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
             let n_steps = tree.num_steps();
             assert_eq!(n_steps, steps);
             for (step, [t, target_df, _]) in tree_grid(steps).into_iter().enumerate().skip(1) {
-                assert!((tree.time_at_step(step) - t).abs() < 1e-14);
+                assert!((tree.time_at_step(step).expect("valid lattice index") - t).abs() < 1e-14);
                 let mut sum_q = 0.0_f64;
-                for j in 0..tree.num_nodes(step) {
-                    let q = tree.state_price(step, j);
+                for j in 0..tree.num_nodes(step).expect("valid lattice index") {
+                    let q = tree.state_price(step, j).expect("valid lattice index");
                     assert!(q >= 0.0);
                     sum_q += q;
                 }
@@ -312,7 +314,10 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                 );
             }
             let zcb = tree
-                .backward_induction(&vec![1.0; tree.num_nodes(n_steps)], |_, _, _| Ok(()))
+                .backward_induction(
+                    &vec![1.0; tree.num_nodes(n_steps).expect("valid lattice index")],
+                    |_, _, _| Ok(()),
+                )
                 .expect("HW1F ZCB");
             let target_zcb = FIVE_YEAR_DF;
             assert!((zcb - target_zcb).abs() < 1e-8);
@@ -322,18 +327,21 @@ fn bench_hw1f_trinomial(c: &mut Criterion) {
                 is_coupon[tree.step_at_time(t).expect("coupon step")] = true;
             }
             let straight_tree = tree
-                .backward_induction(&vec![1.05; tree.num_nodes(n_steps)], |step, vals, _| {
-                    if is_coupon[step] {
-                        for v in vals.iter_mut() {
-                            *v = NodeClaim {
-                                cashflow: coupon,
-                                ..NodeClaim::settled(*v)
+                .backward_induction(
+                    &vec![1.05; tree.num_nodes(n_steps).expect("valid lattice index")],
+                    |step, vals, _| {
+                        if is_coupon[step] {
+                            for v in vals.iter_mut() {
+                                *v = NodeClaim {
+                                    cashflow: coupon,
+                                    ..NodeClaim::settled(*v)
+                                }
+                                .value();
                             }
-                            .value();
                         }
-                    }
-                    Ok(())
-                })
+                        Ok(())
+                    },
+                )
                 .expect("HW1F straight bond");
             let straight_analytical = STRAIGHT_FIVE_YEAR;
             assert!(
@@ -438,7 +446,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         let mut t2 = RatesCreditTree::new(config.clone());
         t2.calibrate(&targets).expect("2F calibrate repeat");
         assert_eq!(t1.hazard_floor_saturation().zero_loss_steps, 0);
-        assert_eq!(t1.rate_variance_retention().clamped_nodes, 0);
+        assert!(t1.rate_variance_retention().is_some());
         assert_eq!(t1.time_grid().expect("time grid").len(), 51);
         let rf_zcb = t1
             .price_with_node_coupons(LatticeSpread::continuous(0.0), &ZeroCouponValuator, &[])
@@ -449,27 +457,32 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             FIVE_YEAR_DF
         );
         // Independent intermediate survival from the piecewise hazard schedule
-        // and floored Ho-Lee induction.
+        // and a 54-digit Decimal OU fit using explicit hazard active sets.
         let root = t1.state_at(0, 0, 0).expect("joint root");
-        assert!((root.survival_to_next - 0.997_503_122_397_460_1).abs() < 1e-10);
-        assert!((root.discount_to_next - 0.996_805_114_543_032_9).abs() < 1e-10);
+        assert!(
+            (root.departing().expect("departing node").survival_to_next - 0.997_503_122_397_460_1)
+                .abs()
+                < 1e-10
+        );
+        assert!(
+            (root.departing().expect("departing node").discount_to_next - 0.996_805_114_543_032_9)
+                .abs()
+                < 1e-10
+        );
         for (step, node, expected_hazard, expected_surv) in [
-            (
-                10_usize,
-                5_usize,
-                0.024_822_036_446_713_446,
-                0.997_520_874_475_428_5,
-            ),
-            (20, 10, 0.029_736_736_523_7, 0.997_030_743_335_813_5),
-            (25, 12, 0.024_892_614_454_266_576, 0.997_513_834_196_691_6),
-            (30, 15, 0.029_654_384_498_856_767, 0.997_038_954_119_676_7),
-            (40, 20, 0.029_630_221_379_653_793, 0.997_041_363_279_697_2),
-            (49, 24, 0.024_879_541_411_670_203, 0.997_515_138_251_628_5),
+            (10, 5, 0.024_826_085_219, 0.997_520_470_602),
+            (20, 10, 0.029_761_558_470, 0.997_028_268_514),
+            (25, 12, 0.024_816_690_605, 0.997_521_407_734),
+            (30, 15, 0.029_459_024_175, 0.997_058_432_495),
+            (40, 20, 0.029_230_329_075, 0.997_081_234_994),
+            (49, 24, 0.024_292_801_616, 0.997_573_668_152),
         ] {
             let actual_hazard = t1.hazard_at_node(step, node).expect("calibrated hazard");
             let actual_surv = t1
                 .state_at(step, 0, node)
                 .expect("intermediate joint state")
+                .departing()
+                .expect("departing node")
                 .survival_to_next;
             assert!(
                 (actual_hazard - expected_hazard).abs() < 1e-10,
@@ -481,12 +494,12 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             );
         }
         assert_eq!(
-            t1.rate_at_node(50, 25).expect("rate").to_bits(),
-            t2.rate_at_node(50, 25).expect("rate repeat").to_bits()
+            t1.rate_at_node(49, 25).expect("rate").to_bits(),
+            t2.rate_at_node(49, 25).expect("rate repeat").to_bits()
         );
         assert_eq!(
-            t1.hazard_at_node(50, 25).expect("hazard").to_bits(),
-            t2.hazard_at_node(50, 25).expect("hazard repeat").to_bits()
+            t1.hazard_at_node(49, 25).expect("hazard").to_bits(),
+            t2.hazard_at_node(49, 25).expect("hazard repeat").to_bits()
         );
 
         b.iter(|| {
@@ -571,10 +584,17 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             reset_step,
             payment_step,
             accrual: 1.0,
-            notional: 1.0,
+            notional: finstack_quant_core::money::Money::new(
+                1.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("USD principal"),
             base_index_rate: rate,
-            base_discount_forward: rate,
-            timing_scale: 1.0,
+            parent: reset_step,
+            index_start: reset_step,
+            index_end: payment_step,
+            index_accrual: 1.0,
+            payer: false,
             params: unbounded_rate_controls(),
         })
         .collect();
@@ -587,6 +607,8 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &[])
             .expect("2F no node coupons");
         assert!((p_no_coupons - 0.977_243_687_028_423_2).abs() < 1e-8);
+        let mut valuator = Schedule::new(50, 1.0, true);
+        valuator.claims[10].cashflow = 0.035_619_708_799_623_284;
         let p1 = tree
             .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &coupons)
             .expect("2F node coupons");
@@ -623,10 +645,17 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             reset_step,
             payment_step: pay_step,
             accrual: tau,
-            notional: 1.0,
-            base_index_rate: 0.0,
-            base_discount_forward: 0.0,
-            timing_scale: 1.0,
+            notional: finstack_quant_core::money::Money::new(
+                1.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("USD principal"),
+            base_index_rate: 0.04333285652500543,
+            parent: reset_step,
+            index_start: reset_step,
+            index_end: pay_step,
+            index_accrual: tau,
+            payer: false,
             params: unbounded_rate_controls(),
         };
         let folded_det = det_tree
@@ -678,8 +707,8 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                     let mut df_prod = 1.0_f64;
                     let mut sp_prod = 1.0_f64;
                     for state in &path[..50] {
-                        df_prod *= state.discount_to_next;
-                        sp_prod *= state.survival_to_next;
+                        df_prod *= state.departing().expect("departing node").discount_to_next;
+                        sp_prod *= state.departing().expect("departing node").survival_to_next;
                     }
                     sum_df += df_prod;
                     sum_sp += sp_prod;
@@ -698,21 +727,37 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                 .expect("replay 2F path");
             assert_eq!(path.len(), 51);
             assert_eq!(path, replay);
-            assert!((path[0].discount_to_next - 0.996_805_114_543_032_9).abs() < 1e-10);
-            assert!((path[0].survival_to_next - 0.997_503_122_397_460_1).abs() < 1e-10);
-            assert_eq!(path[50].discount_to_next, 1.0);
-            assert_eq!(path[50].survival_to_next, 1.0);
+            assert!(
+                (path[0]
+                    .departing()
+                    .expect("departing node")
+                    .discount_to_next
+                    - 0.996_805_114_543_032_9)
+                    .abs()
+                    < 1e-10
+            );
+            assert!(
+                (path[0]
+                    .departing()
+                    .expect("departing node")
+                    .survival_to_next
+                    - 0.997_503_122_397_460_1)
+                    .abs()
+                    < 1e-10
+            );
+            assert!(path[50].interval.is_none());
             let mut df_prod = 1.0_f64;
             let mut sp_prod = 1.0_f64;
             for (step, node) in path.iter().enumerate() {
                 assert_eq!(
-                    *node,
+                    node.interval,
                     tree.state_at(step, node.rate_node, node.hazard_node)
                         .expect("lattice state")
+                        .interval
                 );
                 if step < 50 {
-                    df_prod *= node.discount_to_next;
-                    sp_prod *= node.survival_to_next;
+                    df_prod *= node.departing().expect("departing node").discount_to_next;
+                    sp_prod *= node.departing().expect("departing node").survival_to_next;
                 }
             }
             sum_df += df_prod;

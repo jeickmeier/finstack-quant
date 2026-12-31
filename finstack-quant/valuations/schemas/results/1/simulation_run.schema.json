@@ -1612,7 +1612,7 @@
           ]
         },
         "warf": {
-          "description": "Balance-weighted Moody's rating factor of the performing collateral. `None`\nwhen no performing balance remains.",
+          "description": "Dimensionless WARF on positive performing balances. Unavailable without\npositive performing par and a selected table covering all those ratings.",
           "format": "double",
           "type": [
             "number",

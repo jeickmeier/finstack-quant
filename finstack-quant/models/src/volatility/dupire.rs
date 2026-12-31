@@ -29,10 +29,14 @@
 //!   Wiley. Chapter 1, eq. (1.10). `docs/REFERENCES.md#gatheral-volatility-surface`
 
 use crate::volatility::get_surface_vol;
+use finstack_quant_core::Result;
 use finstack_quant_core::market_data::surfaces::VolSurface;
+use finstack_quant_core::math::{scaled::ScaledFloat as Scale, stable_positive_log_ratio};
 
 /// Support for fixed-moneyness observations beyond a neighboring smile's strike grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ImpliedWingPolicy {
     /// Require all remapped strikes to lie on observed support.
@@ -41,81 +45,75 @@ pub enum ImpliedWingPolicy {
     Flat,
 }
 
-/// Dupire inputs at one grid node.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct DupireNode {
-    /// Slope of total variance in expiry at fixed log-moneyness, `∂w/∂T`;
-    /// `None` when a neighbouring expiry cannot be read (see
-    /// [`ImpliedWingPolicy::Strict`]) or the expiries coincide.
-    pub(crate) dw_dt: Option<f64>,
-    /// Denominator `g` of the Dupire formula.
-    pub(crate) density: f64,
-}
-
-/// Evaluate the Dupire numerator and denominator at grid node
-/// (`expiry_index`, `strike_index`) of `surface`.
-///
-/// `forwards` holds one finite positive forward per surface expiry. Returns
-/// `None` when the node's total variance is zero.
-/// The caller guarantees at least two expiries and three strikes.
-pub(crate) fn dupire_node(
+pub(super) fn checked_region(
     surface: &VolSurface,
-    forwards: &[f64],
-    expiry_index: usize,
-    strike_index: usize,
-    lookup: ImpliedWingPolicy,
-) -> Option<DupireNode> {
-    let density = node_density(surface, forwards[expiry_index], expiry_index, strike_index)?;
-    let dw_dt = finite_diff_time(
-        surface,
-        surface.expiries(),
-        forwards,
-        expiry_index,
-        surface.secondary_values()[strike_index],
-        lookup,
-    );
-    Some(DupireNode { dw_dt, density })
+    region: Option<[usize; 4]>,
+) -> Result<[usize; 4]> {
+    let expiries = surface.expiries();
+    let strikes = surface.secondary_values();
+    let region = region.unwrap_or([0, expiries.len(), 0, strikes.len()]);
+    let [r0, r1, c0, c1] = region;
+    if r0 >= r1 || c0 >= c1 || r1 > expiries.len() || c1 > strikes.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Dupire output region must be nonempty and inside the source grid".into(),
+        ));
+    }
+    Ok(region)
 }
 
+/// A missing density means a thin smile or zero centre variance. All other
+/// failures are errors, never missing observations.
 pub(super) fn node_density(
     surface: &VolSurface,
     forward: f64,
     expiry_index: usize,
     strike_index: usize,
-) -> Option<f64> {
-    let expiries = surface.expiries();
+) -> Result<Option<Scale>> {
     let strikes = surface.secondary_values();
-    let t = expiries[expiry_index];
-    let big_k = strikes[strike_index];
-    let k = (big_k / forward).ln(); // log-moneyness
     let n = strikes.len();
     if n < 3 {
-        return None;
+        return Ok(None);
     }
-    let variance = |j: usize| surface.vols()[expiry_index * n + j].powi(2) * t;
-    let w = variance(strike_index);
-    if w <= 0.0 {
-        return None;
+    let k = stable_positive_log_ratio(strikes[strike_index], forward)?;
+    let t = Scale::new(surface.expiries()[expiry_index]);
+    let sigma = |idx: usize| Scale::new(surface.vols()[expiry_index * n + idx]);
+    let centre = sigma(strike_index);
+    if centre.is_zero() {
+        return Ok(None);
     }
-    // The same log-strike quadratic supplies interior and edge derivatives.
+    let w = centre.mul_scaled(centre).mul_scaled(t);
     let first = strike_index.saturating_sub(1).min(n - 3);
-    let [x, y, z] = [strikes[first], strikes[first + 1], strikes[first + 2]];
-    let h0 = ((y - x) / x).ln_1p();
-    let h1 = ((z - y) / y).ln_1p();
-    let left = (variance(first + 1) - variance(first)) / h0;
-    let right = (variance(first + 2) - variance(first + 1)) / h1;
-    let a = (right - left) / (h0 + h1);
-    let dw_dk = match strike_index - first {
-        0 => left - a * h0,
-        1 => left + a * h0,
-        _ => right + a * h1,
+    let h0 = stable_positive_log_ratio(strikes[first + 1], strikes[first])?;
+    let h1 = stable_positive_log_ratio(strikes[first + 2], strikes[first + 1])?;
+    // Difference of squares before rounding either variance.
+    let slope = |i, h| {
+        let (l, r) = (sigma(i), sigma(i + 1));
+        r.add_scaled(l.neg_scaled())
+            .mul_scaled(r.add_scaled(l))
+            .mul_scaled(t)
+            .div_scaled(Scale::new(h))
     };
-    let d2w_dk2 = 2.0 * a;
-
-    let term1 = 1.0 - k / w * dw_dk;
-    let term2 = 0.25 * (-0.25 - 1.0 / w + k * k / (w * w)) * dw_dk * dw_dk;
-    let term3 = 0.5 * d2w_dk2;
-    Some(term1 + term2 + term3)
+    let left = slope(first, h0);
+    let right = slope(first + 1, h1);
+    let a = right
+        .add_scaled(left.neg_scaled())
+        .div_scaled(Scale::new(h0 + h1));
+    let dw = match strike_index - first {
+        0 => left.add_scaled(a.mul_scaled(Scale::new(-h0))),
+        1 => left.add_scaled(a.mul_scaled(Scale::new(h0))),
+        _ => right.add_scaled(a.mul_scaled(Scale::new(h1))),
+    };
+    let ratio = dw.div_scaled(w);
+    let base = Scale::new(1.).add_scaled(ratio.mul_scaled(Scale::new(-0.5 * k)));
+    let correction = dw
+        .mul_scaled(ratio)
+        .mul_scaled(Scale::new(0.25))
+        .add_scaled(dw.mul_scaled(dw).mul_scaled(Scale::new(0.0625)));
+    Ok(Some(
+        base.mul_scaled(base)
+            .add_scaled(correction.neg_scaled())
+            .add_scaled(a),
+    ))
 }
 
 /// Round K * F_j / F_i once and enforce support on the unrounded ratio.
@@ -178,39 +176,58 @@ pub(crate) fn finite_diff_time(
     ei: usize,
     center_strike: f64,
     lookup: ImpliedWingPolicy,
-) -> Option<f64> {
-    let total_var = |idx: usize| -> Option<f64> {
-        let t = expiries[idx];
-        let strikes = surface.secondary_values();
-        let strike = matched_strike(
-            center_strike,
-            forwards[ei],
-            forwards[idx],
-            *strikes.first()?,
-            *strikes.last()?,
-            lookup,
-        )?;
-        let v = get_surface_vol(surface, t, strike).ok()?;
-        Some(v * v * t)
-    };
+) -> Result<Option<Scale>> {
     let n = expiries.len();
     if n < 2 {
-        return None;
+        return Ok(None);
     }
-    let t = expiries[ei];
-    let center = total_var(ei)?;
+    let strikes = surface.secondary_values();
+    let sample = |i: usize| -> Result<Option<Scale>> {
+        let Some(k) = matched_strike(
+            center_strike,
+            forwards[ei],
+            forwards[i],
+            strikes[0],
+            strikes[strikes.len() - 1],
+            lookup,
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some(Scale::new(get_surface_vol(surface, expiries[i], k)?)))
+    };
+    let secant = |i: usize| -> Result<Option<Scale>> {
+        let Some(l) = sample(i)? else {
+            return Ok(None);
+        };
+        let Some(r) = sample(i + 1)? else {
+            return Ok(None);
+        };
+        let gap = Scale::new(expiries[i + 1] - expiries[i]);
+        // Keep exact constants and retain small moves across close tenors.
+        let change = r.add_scaled(l.neg_scaled()).mul_scaled(r.add_scaled(l));
+        Ok(Some(r.mul_scaled(r).add_scaled(
+            change.mul_scaled(Scale::new(expiries[i])).div_scaled(gap),
+        )))
+    };
     if ei == 0 {
-        return Some((total_var(1)? - center) / (expiries[1] - t));
+        return secant(0);
     }
-    let h_left = t - expiries[ei - 1];
-    let left = (center - total_var(ei - 1)?) / h_left;
     if ei == n - 1 {
-        return Some(left);
+        return secant(ei - 1);
     }
-    let h_right = expiries[ei + 1] - t;
-    let right = (total_var(ei + 1)? - center) / h_right;
-    let span = h_left + h_right;
-    Some(left * (h_right / span) + right * (h_left / span))
+    let Some(left) = secant(ei - 1)? else {
+        return Ok(None);
+    };
+    let Some(right) = secant(ei)? else {
+        return Ok(None);
+    };
+    let h0 = Scale::new(expiries[ei] - expiries[ei - 1]);
+    let h1 = Scale::new(expiries[ei + 1] - expiries[ei]);
+    Ok(Some(
+        left.mul_scaled(h1)
+            .add_scaled(right.mul_scaled(h0))
+            .div_scaled(h0.add_scaled(h1)),
+    ))
 }
 
 #[cfg(test)]

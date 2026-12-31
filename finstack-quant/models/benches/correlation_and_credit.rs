@@ -57,7 +57,7 @@ fn build_portfolio_exposures() -> Vec<CreditExposure> {
             id: format!("name_{i:03}"),
             notional: 1_000_000.0 + (i % 5) as f64 * 250_000.0,
             default_probability: 0.01 + 0.0006 * i as f64,
-            lgd: 0.60,
+            lgd: Some(0.60),
             factor_loadings: vec![0.45, 0.25],
         })
         .collect()
@@ -69,25 +69,28 @@ fn check_portfolio_loss_result(
     expected: f64,
     tolerance: f64,
 ) {
-    assert_eq!(res.losses.len(), PORTFOLIO_PATHS);
-    assert!(res.losses.iter().all(|&l| l.is_finite() && l >= 0.0));
-    assert!(res.expected_loss.is_finite() && res.expected_loss >= 0.0);
-    assert!(res.var.is_finite() && res.expected_shortfall.is_finite());
-    assert!(res.expected_loss <= res.var + 1e-6);
-    assert!(res.var <= res.expected_shortfall + 1e-6);
-    assert!(res.expected_shortfall <= 187_500_000.0 + 1e-6);
-    assert!((res.expected_loss - expected).abs() <= tolerance);
-    assert_eq!(res.expected_loss.to_bits(), repeat.expected_loss.to_bits());
-    assert_eq!(res.var.to_bits(), repeat.var.to_bits());
+    assert_eq!(res.get_losses().len(), PORTFOLIO_PATHS);
+    assert!(res.get_losses().iter().all(|&l| l.is_finite() && l >= 0.0));
+    assert!(res.get_expected_loss().is_finite() && res.get_expected_loss() >= 0.0);
+    assert!(res.get_var().is_finite() && res.get_expected_shortfall().is_finite());
+    assert!(res.get_expected_loss() <= res.get_var() + 1e-6);
+    assert!(res.get_var() <= res.get_expected_shortfall() + 1e-6);
+    assert!(res.get_expected_shortfall() <= 187_500_000.0 + 1e-6);
+    assert!((res.get_expected_loss() - expected).abs() <= tolerance);
     assert_eq!(
-        res.expected_shortfall.to_bits(),
-        repeat.expected_shortfall.to_bits()
+        res.get_expected_loss().to_bits(),
+        repeat.get_expected_loss().to_bits()
+    );
+    assert_eq!(res.get_var().to_bits(), repeat.get_var().to_bits());
+    assert_eq!(
+        res.get_expected_shortfall().to_bits(),
+        repeat.get_expected_shortfall().to_bits()
     );
     assert!(
-        res.losses
+        res.get_losses()
             .iter()
             .map(|v| v.to_bits())
-            .eq(repeat.losses.iter().map(|v| v.to_bits()))
+            .eq(repeat.get_losses().iter().map(|v| v.to_bits()))
     );
 }
 
@@ -368,8 +371,12 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
     });
 
     group.bench_function("125x5000_corr_recovery_parallel", |b| {
-        let exposures = build_portfolio_exposures();
-        let recovery = RecoverySpec::market_correlated(0.40, 0.25, 0.40).expect("valid recovery");
+        let mut exposures = build_portfolio_exposures();
+        for exposure in &mut exposures {
+            exposure.lgd = None;
+        }
+        let recovery =
+            RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.40).expect("valid recovery");
         let cfg = PortfolioLossConfig {
             num_paths: PORTFOLIO_PATHS,
             seed: SEED,
@@ -385,7 +392,7 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
         // 60-node Gaussian integration of the logistic-normal recovery,
         // first coupled to defaults and then independent of them.
         check_portfolio_loss_result(&res1, &res2, 5_833_530.91, 580_000.0);
-        assert!(res1.expected_loss > 5_173_110.60);
+        assert!(res1.get_expected_loss() > 5_173_110.60);
         b.iter(|| {
             black_box(
                 simulate_portfolio_loss(
@@ -419,8 +426,21 @@ fn bench_merton_credit(c: &mut Criterion) {
         let cal_all = |xs: &[(f64, f64, f64)]| -> Vec<MertonModel> {
             xs.iter()
                 .map(|&(e, se, debt)| {
-                    MertonModel::from_equity(e, se, debt, 0.04, 0.01, 1.0)
-                        .expect("Merton calibration")
+                    MertonModel::from_equity(
+                        e,
+                        se,
+                        debt,
+                        0.04,
+                        0.01,
+                        1.0,
+                        finstack_quant_models::credit::MertonEquityControls {
+                            max_iterations: 100,
+                            value_rel_tol: 1e-11,
+                            vol_rel_tol: 1e-11,
+                        },
+                    )
+                    .expect("Merton calibration")
+                    .0
                 })
                 .collect()
         };
@@ -447,11 +467,11 @@ fn bench_merton_credit(c: &mut Criterion) {
             0.25,
             75.0,
             0.04,
-            Some(0.01),
-            Some(MertonBarrierType::FirstPassage {
+            0.01,
+            MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            }),
-            Some(AssetDynamics::GeometricBrownian),
+            },
+            AssetDynamics::GeometricBrownian,
         )
         .expect("valid first-passage Merton model");
         let horizons: Vec<f64> = (1..=20).map(|k| k as f64 * 0.5).collect();
@@ -489,14 +509,22 @@ fn bench_merton_credit(c: &mut Criterion) {
     // 3. simulate_2000x52
     group.throughput(Throughput::Elements(2_000));
     group.bench_function("simulate_2000x52", |b| {
-        let model = MertonModel::new(100.0, 0.25, 75.0, 0.04, Some(0.01), None, None)
-            .expect("valid Merton model");
+        let model = MertonModel::new(
+            100.0,
+            0.25,
+            75.0,
+            0.04,
+            0.01,
+            finstack_quant_models::credit::MertonBarrierType::Terminal,
+            finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid Merton model");
 
         let p1 = model
-            .simulate_paths(2_000, 52, 1.0, SEED, true)
+            .simulate_paths(2_000, 52, 1.0, SEED, 0, true)
             .expect("Merton simulate");
         let p2 = model
-            .simulate_paths(2_000, 52, 1.0, SEED, true)
+            .simulate_paths(2_000, 52, 1.0, SEED, 0, true)
             .expect("Merton simulate repeat");
         assert_eq!(p1.num_paths, 2_000);
         assert_eq!(p1.num_steps, 52);
@@ -523,6 +551,7 @@ fn bench_merton_credit(c: &mut Criterion) {
                         black_box(52),
                         black_box(1.0),
                         black_box(SEED),
+                        black_box(0),
                         black_box(true),
                     )
                     .expect("bench: Merton simulate"),
@@ -542,16 +571,16 @@ fn bench_credit_pool(c: &mut Criterion) {
         let sim = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.25)
             .expect("valid PerNameCopulaDefault");
         let pds: Vec<f64> = (0..100).map(|i| 0.001 + 0.00004 * i as f64).collect();
-        let mut factor_rng = PhiloxRng::new(100);
+        let mut factor_rng = PhiloxRng::with_stream(100, 0);
         let z_factors: Vec<f64> = (0..60)
             .map(|_| factor_rng.next_std_normal().expect("valid normal"))
             .collect();
 
         let run_once = |zs: &[f64]| {
-            let mut rng = PhiloxRng::new(SEED);
+            let mut rng = PhiloxRng::with_stream(SEED, 0);
             let mut out = Vec::with_capacity(100);
             let mut events = Vec::with_capacity(6000);
-            let mut residuals = PhiloxRng::new(38);
+            let mut residuals = PhiloxRng::with_stream(38, 0);
             for &z in zs {
                 sim.simulate_period(z, &pds, &mut rng, |_| residuals.next_std_normal(), &mut out)
                     .expect("simulate_period");
@@ -565,9 +594,9 @@ fn bench_credit_pool(c: &mut Criterion) {
         assert_eq!(first, run_once(&z_factors));
 
         // Unconditional mean PD recovery check over 200 i.i.d. systematic draws.
-        let mut chk_z_rng = PhiloxRng::new(777);
-        let mut chk_rng = PhiloxRng::new(888);
-        let mut residuals = PhiloxRng::new(89);
+        let mut chk_z_rng = PhiloxRng::with_stream(777, 0);
+        let mut chk_rng = PhiloxRng::with_stream(888, 0);
+        let mut residuals = PhiloxRng::with_stream(89, 0);
         let mut chk_out = Vec::with_capacity(100);
         let mut events = Vec::with_capacity(20_000);
         for _ in 0..200 {
@@ -593,9 +622,8 @@ fn bench_credit_pool(c: &mut Criterion) {
     group.bench_function("copula_based_60m", |b| {
         let model: Box<dyn StochasticDefault> = StochasticDefaultSpec::gaussian_copula(0.03, 0.25)
             .build()
-            .expect("valid default spec")
-            .expect("stochastic default model");
-        let mut rng = PhiloxRng::new(SEED);
+            .expect("valid default spec");
+        let mut rng = PhiloxRng::with_stream(SEED, 0);
         let draws: Vec<f64> = (0..6_000)
             .map(|_| rng.next_std_normal().expect("valid normal"))
             .collect();
@@ -624,7 +652,9 @@ fn bench_credit_pool(c: &mut Criterion) {
         // 3% annual default converted to monthly, with six standard
         // errors of the 6,000-draw conditional mean from Gaussian quadrature.
         let expected_mdr = 0.002_535_048_613_836_688;
-        assert!((model.expected_mdr(12).expect("expected MDR") - expected_mdr).abs() < 1e-14);
+        assert!(
+            (model.expected_mdr(12, None).expect("expected MDR").rate - expected_mdr).abs() < 1e-14
+        );
         assert!(
             (mean(&mdrs).expect("sample mean").expect("monthly rates") - expected_mdr).abs()
                 <= 0.000_491
@@ -632,14 +662,29 @@ fn bench_credit_pool(c: &mut Criterion) {
         b.iter(|| black_box(eval(black_box(&draws))));
     });
 
-    // 3. richard_roll_prepay_60m
-    group.bench_function("richard_roll_prepay_60m", |b| {
-        let model: Box<dyn StochasticPrepayment> =
-            StochasticPrepaySpec::richard_roll(0.06, 2.0, 0.055, 0.15)
-                .build()
-                .expect("valid prepayment spec")
-                .expect("stochastic prepayment model");
-        let mut rng = PhiloxRng::new(SEED);
+    // 3. refinancing_burnout_prepay_60m
+    group.bench_function("refinancing_burnout_prepay_60m", |b| {
+        let model: Box<dyn StochasticPrepayment> = StochasticPrepaySpec::RefinancingBurnout {
+            base_cpr: 0.06,
+            refi_sensitivity: 2.0,
+            pool_coupon: 0.055,
+            burnout_rate: 0.15,
+            refi_slope: 20.0,
+            initial_burnout: 1.0,
+            baseline_controls: Some(finstack_quant_models::credit::pool::MonthlyControls {
+                cutoff: 10.0,
+                tail_budget: 1e-20,
+                order: 16,
+                tolerance: 1e-12,
+                max_depth: 24,
+                max_evaluations: 20_000,
+            }),
+            log_loading: 0.08,
+        }
+        .build()
+        .expect("valid prepayment spec")
+        .expect("stochastic prepayment model");
+        let mut rng = PhiloxRng::with_stream(SEED, 0);
         let scenarios: Vec<(f64, f64)> = (0..6_000)
             .map(|_| {
                 let z = rng.next_std_normal().expect("valid normal");
@@ -648,7 +693,22 @@ fn bench_credit_pool(c: &mut Criterion) {
             })
             .collect();
         let expected_smms: Vec<f64> = (1..=60)
-            .map(|m| model.expected_smm(m).expect("expected SMM"))
+            .map(|m| {
+                model
+                    .expected_smm(
+                        m,
+                        Some(finstack_quant_models::credit::pool::MonthlyControls {
+                            cutoff: 10.0,
+                            tail_budget: 1e-20,
+                            order: 16,
+                            tolerance: 1e-12,
+                            max_depth: 24,
+                            max_evaluations: 20_000,
+                        }),
+                    )
+                    .expect("expected SMM")
+                    .rate
+            })
             .collect();
 
         let baseline = pool_controls().smm;
@@ -659,14 +719,16 @@ fn bench_credit_pool(c: &mut Criterion) {
         let eval = |sc: &[(f64, f64)]| {
             let mut events = Vec::with_capacity(sc.len());
             for path in sc.chunks_exact(60) {
-                let mut state = model.initial_state(0, 0.5);
+                let mut state = model.initial_state(0, None).expect("initial state");
                 let mut burnout = 1.0_f64;
                 for (idx, &(z, rate)) in path.iter().enumerate() {
                     let month = (idx + 1) as u32;
                     let smm = model
-                        .sample_smm(month, &[z], rate, burnout, &mut state, 0.5)
+                        .sample_smm(month, &[z], rate, burnout, &mut state, None)
                         .expect("valid monthly rate");
-                    burnout = model.update_burnout(burnout, smm, expected_smms[idx]);
+                    burnout = model
+                        .update_burnout(burnout, smm, expected_smms[idx])
+                        .expect("valid burnout");
                     events.push((smm, burnout));
                 }
             }
@@ -744,12 +806,12 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
     group.throughput(Throughput::Elements(100));
     group.bench_function("workout_lgd_100", |b| {
         let pieces = vec![
-            CollateralPiece::new(WorkoutCollateralType::Cash, 15.0, 0.02).expect("cash"),
-            CollateralPiece::new(WorkoutCollateralType::Securities, 25.0, 0.05).expect("sec"),
-            CollateralPiece::new(WorkoutCollateralType::Receivables, 30.0, 0.25).expect("rec"),
-            CollateralPiece::new(WorkoutCollateralType::Inventory, 20.0, 0.40).expect("inv"),
-            CollateralPiece::new(WorkoutCollateralType::Equipment, 35.0, 0.35).expect("equip"),
-            CollateralPiece::new(WorkoutCollateralType::RealEstate, 50.0, 0.30).expect("re"),
+            CollateralPiece::new(2, WorkoutCollateralType::Cash, 15.0, 0.02).expect("cash"),
+            CollateralPiece::new(3, WorkoutCollateralType::Securities, 25.0, 0.05).expect("sec"),
+            CollateralPiece::new(4, WorkoutCollateralType::Receivables, 30.0, 0.25).expect("rec"),
+            CollateralPiece::new(5, WorkoutCollateralType::Inventory, 20.0, 0.40).expect("inv"),
+            CollateralPiece::new(6, WorkoutCollateralType::Equipment, 35.0, 0.35).expect("equip"),
+            CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 50.0, 0.30).expect("re"),
         ];
         let model = WorkoutLgd::builder()
             .collateral_pieces(pieces)

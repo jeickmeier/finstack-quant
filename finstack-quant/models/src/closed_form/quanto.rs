@@ -31,247 +31,233 @@
 //! - σ_asset is the asset volatility
 //! - σ_fx is the FX rate volatility
 
-use super::black::{D1D2Terms, SMALL_SD, deterministic_log_moneyness, regular_price, scaled_price};
-use super::vanilla::{checked_closed_form_value, validate_spot_model_inputs};
-use crate::types::{OptionMarketParams, OptionType};
+use super::black::deterministic_log_moneyness;
+use super::prepared::{log_premium, read_object};
+use crate::types::OptionType;
+use finstack_quant_core::math::scaled::ScaledFloat;
+use finstack_quant_core::validation::{
+    validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
+};
 use finstack_quant_core::{Error, Result};
 
-/// Compute the quanto drift adjustment.
-///
-/// # Arguments
-///
-/// * `correlation` - Correlation between asset and FX rate (ρ)
-/// * `vol_asset` - Asset volatility (σ_S)
-/// * `vol_fx` - FX rate volatility (σ_X)
-///
-/// # Returns
-///
-/// Quanto adjustment: -ρ * σ_S * σ_X
-///
-/// This signed adjustment is added to the foreign risk-free rate in the BS formula.
-#[inline]
-fn quanto_drift_adjustment(correlation: f64, vol_asset: f64, vol_fx: f64) -> f64 {
-    -correlation * vol_asset * vol_fx
+finstack_quant_core::wire_fields! {
+    /// Terminal inputs for a unit fixed-conversion quanto under the payout measure.
+    #[derive(Debug,Clone,Copy,PartialEq,schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct QuantoPriceParams {
+        /// Positive price in asset currency.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        pub spot:f64,
+        /// Positive strike in the same asset currency.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        pub strike:f64,
+        /// Nonnegative time to fixing in model years.
+        #[schemars(range(min = 0.0))]
+        pub time:f64,
+        /// Integrated foreign net carry through fixing, zero at zero time.
+        pub foreign_log_carry:f64,
+        /// Positive payout currency discount factor to payment.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        pub payment_df:f64,
+        /// Nonnegative annual decimal asset volatility.
+        #[schemars(range(min = 0.0))]
+        pub volatility:f64,
+        /// Nonnegative annual decimal FX volatility over the same horizon.
+        #[schemars(range(min = 0.0))]
+        pub fx_volatility:f64,
+        /// Asset correlation with payout currency per asset currency in [-1,1].
+        #[schemars(range(min = -1.0,max = 1.0))]
+        pub correlation:f64,
+        /// European call or put on the foreign asset.
+        pub option_type:OptionType,
+    }
+    #[serde(remote = "QuantoPriceParams", deny_unknown_fields)]
+    struct QuantoPriceParamsWire;
 }
 
-/// Quanto option price in domestic currency, finiteness-checked.
-///
-/// Correlation is with the FX quote in domestic currency per foreign unit.
-/// Discount the foreign asset payoff at the domestic rate. The product
-/// owner applies the contractual conversion and quantity once.
+impl QuantoPriceParams {
+    fn validate(&self) -> Result<()> {
+        validate_f64_positive(self.spot, "quanto spot")?;
+        validate_f64_positive(self.strike, "quanto strike")?;
+        validate_f64_positive(self.payment_df, "quanto payment_df")?;
+        validate_f64_finite(self.foreign_log_carry, "quanto foreign_log_carry")?;
+        validate_f64_non_negative(self.time, "quanto time")?;
+        validate_f64_non_negative(self.volatility, "quanto volatility")?;
+        validate_f64_non_negative(self.fx_volatility, "quanto fx_volatility")?;
+        if !(-1.0..=1.0).contains(&self.correlation) {
+            return Err(Error::Validation(
+                "quanto correlation must be in [-1, 1]".into(),
+            ));
+        }
+        if self.time == 0.0 && self.foreign_log_carry != 0.0 {
+            return Err(Error::Validation(
+                "quanto foreign_log_carry must vanish at zero time".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn covariance(&self) -> Result<f64> {
+        [self.volatility, self.fx_volatility, self.time]
+            .into_iter()
+            .fold(ScaledFloat::new(self.correlation), |product, value| {
+                product.mul_scaled(ScaledFloat::new(value))
+            })
+            .checked_value()
+            .map_err(|_| unresolved())
+    }
+}
+
+impl serde::Serialize for QuantoPriceParams {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        QuantoPriceParamsWire::serialize(self, serializer)
+    }
+}
+impl<'de> serde::Deserialize<'de> for QuantoPriceParams {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        read_object!(deserializer, QuantoPriceParams, QuantoPriceParamsWire)
+    }
+}
+
+fn unresolved() -> Error {
+    Error::Internal("unresolved quanto geometry or price".into())
+}
+
+/// Discounted premium per asset unit and unit contractual conversion.
 ///
 /// # Arguments
 ///
-/// * `market` - The foreign asset: `spot` and `strike` in foreign currency,
-///   `rate` = the **domestic** risk-free rate and `dividend_yield` = the
-///   asset's continuous dividend yield (continuously compounded decimals),
-///   `volatility` = the annualized foreign-asset volatility (decimal),
-///   `time_to_expiry` in years and the call/put `option_type`.
-/// * `rate_foreign` - Foreign risk-free rate, continuously compounded decimal.
-/// * `vol_fx` - Annualized FX-rate volatility, decimal.
-/// * `correlation` - Correlation between asset and FX returns, in `[-1, 1]`.
+/// * `params` - Foreign asset terms, integrated carry, payout discount and
+///   annual volatilities. Correlate the asset with payout per asset currency.
+///   Reverse the correlation sign for a reciprocal FX source before calling.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` if any input is outside its valid domain or
-/// if the resulting option price is non-finite. Returns `Error::Internal`
-/// for unresolved geometry or an unrepresentable positive premium.
-pub fn quanto_option_price(
-    market: &OptionMarketParams,
-    rate_foreign: f64,
-    vol_fx: f64,
-    correlation: f64,
-) -> Result<f64> {
-    let &OptionMarketParams {
-        spot,
-        strike,
-        rate: rate_domestic,
-        volatility: vol_asset,
-        time_to_expiry: expiry,
-        dividend_yield: div_yield,
-        ..
-    } = market;
-    validate_spot_model_inputs(
-        "quanto option",
-        spot,
-        rate_domestic,
-        div_yield,
-        vol_asset,
-        expiry,
-    )?;
-    finstack_quant_core::validation::validate_f64_positive(strike, "quanto option strike")?;
-    if !rate_foreign.is_finite() {
-        return Err(Error::Validation(format!(
-            "quanto option rate_foreign must be finite, got {rate_foreign}"
-        )));
+/// Invalid input yields validation failure. Unresolved covariance or a
+/// positive result outside the representable range yields a computation error.
+pub fn quanto_option_price(params: &QuantoPriceParams) -> Result<f64> {
+    params.validate()?;
+    let p = params;
+    let covariance = p.covariance()?;
+    let m = deterministic_log_moneyness(p.spot, p.strike, p.foreign_log_carry, covariance, 1.0)
+        .ok_or_else(unresolved)?;
+    let sd = p.volatility * p.time.sqrt();
+    let log_sd = p.volatility.ln() + 0.5 * p.time.ln();
+    let premium = log_premium(p.option_type, p.strike.ln(), m, sd, log_sd)?;
+    if log_sd == f64::NEG_INFINITY && premium == f64::NEG_INFINITY {
+        return Ok(0.0);
     }
-    if !vol_fx.is_finite() || vol_fx < 0.0 {
-        return Err(Error::Validation(format!(
-            "quanto option vol_fx must be finite and non-negative, got {vol_fx}"
-        )));
-    }
-    if !correlation.is_finite() || !(-1.0..=1.0).contains(&correlation) {
-        return Err(Error::Validation(format!(
-            "quanto option correlation must be in [-1, 1], got {correlation}"
-        )));
-    }
-    let side = market.option_type;
-    if expiry == 0.0 {
-        return Ok(side.intrinsic(spot, strike));
-    }
-    let drift = rate_foreign - div_yield + quanto_drift_adjustment(correlation, vol_asset, vol_fx);
-    let terms = D1D2Terms::new(drift, 0.0, vol_asset, expiry);
-    if !drift.is_finite()
-        || !terms.sigma_sqrt_t.is_finite()
-        || (vol_asset > 0.0 && terms.sigma_sqrt_t == 0.0)
-    {
-        return Err(Error::Internal(
-            "unresolved quanto drift or volatility".into(),
-        ));
-    }
-    // Keep the ordinary forward subtraction before payout discounting.
-    // If either the forward or a tail is unresolved, work in payout units.
-    let discount = (-rate_domestic * expiry).exp();
-    if terms.sigma_sqrt_t >= SMALL_SD
-        && discount.is_normal()
-        && let Some(price) = regular_price(
-            terms.evaluate(spot, strike),
-            spot * (drift * expiry).exp(),
-            strike,
-            side,
-        )
-        && (discount * price).is_normal()
-    {
-        return Ok(discount * price);
-    }
-    let first = spot * ((drift - rate_domestic) * expiry).exp();
-    let second = strike * discount;
-    let price = if vol_asset == 0.0 {
-        let m = deterministic_log_moneyness(spot, strike, rate_foreign, div_yield, expiry)
-            .ok_or_else(|| Error::Internal("unresolved deterministic quanto strike".into()))?;
-        let distance = if side == OptionType::Call { m } else { -m };
-        if distance <= 0.0 {
-            return Ok(0.0);
-        }
-        first.max(second) * -(-distance).exp_m1()
+    let price = (p.payment_df.ln() + premium).exp();
+    if price.is_finite() && price > 0.0 {
+        Ok(price)
     } else {
-        let m = terms
-            .log_moneyness(spot, strike)
-            .ok_or_else(|| Error::Internal("unresolved quanto strike".into()))?;
-        scaled_price(m, terms.sigma_sqrt_t, first, second, side)
-    };
-    if price <= 0.0 {
-        return Err(Error::Internal(
-            "positive quanto premium is unresolved".into(),
-        ));
+        Err(unresolved())
     }
-    checked_closed_form_value(price, "quanto option price")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_quanto_drift_adjustment() {
-        let adj = quanto_drift_adjustment(0.5, 0.2, 0.1);
-        assert!((adj - (-0.01)).abs() < 1e-10);
-
-        let adj_neg = quanto_drift_adjustment(-0.5, 0.2, 0.1);
-        assert!((adj_neg - 0.01).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_quanto_zero_correlation_vs_vanilla() {
-        // With zero correlation and r_dom = r_for, should match vanilla BS
-        let spot = 100.0;
-        let strike = 100.0;
-        let time = 1.0;
-        let rate = 0.05;
-        let div_yield = 0.02;
-        let vol = 0.2;
-
-        let quanto_call_price = quanto_option_price(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate,
-                volatility: vol,
-                time_to_expiry: time,
-                dividend_yield: div_yield,
-                option_type: OptionType::Call,
-            },
-            rate,
-            0.1,
-            0.0,
-        )
-        .unwrap();
-
-        // 100-digit integration of the terminal lognormal payoff.
-        assert!((quanto_call_price - 9.227_005_508_154_049).abs() < 1e-12);
+    fn request() -> QuantoPriceParams {
+        QuantoPriceParams {
+            spot: 100.,
+            strike: 100.,
+            time: 1.,
+            foreign_log_carry: 0.02,
+            payment_df: 0.951229424500714,
+            volatility: 0.2,
+            fx_volatility: 0.1,
+            correlation: 0.5,
+            option_type: OptionType::Call,
+        }
     }
 
     #[test]
     fn quanto_call_and_put_by_correlation() {
-        let spot = 100.0;
-        let strike = 100.0;
-        let time = 1.0;
-        let r_dom = 0.05;
-        let r_for = 0.03;
-        let div_yield = 0.01;
-        let vol_asset = 0.2;
-        let vol_fx = 0.1;
-        let correlation = 0.5;
-
-        let price = |option_type, rho| {
-            quanto_option_price(
-                &OptionMarketParams {
-                    spot,
-                    strike,
-                    rate: r_dom,
-                    volatility: vol_asset,
-                    time_to_expiry: time,
-                    dividend_yield: div_yield,
-                    option_type,
-                },
-                r_for,
-                vol_fx,
-                rho,
-            )
-            .unwrap()
-        };
         // Independent Decimal integration under domestic pricing with
         // net foreign drifts of 1% and 3%. Allow binary64 rounding.
-        for (side, rho, expected) in [
-            (OptionType::Call, correlation, 8.102_643_534_463_217),
-            (OptionType::Put, correlation, 7.146_642_069_302_296),
-            (OptionType::Call, -0.5, 9.227_005_508_154_049),
+        for (option_type, correlation, foreign_log_carry, expected) in [
+            (OptionType::Call, 0.5, 0.02, 8.102_643_534_463_217),
+            (OptionType::Put, 0.5, 0.02, 7.146_642_069_302_296),
+            (OptionType::Call, -0.5, 0.02, 9.227_005_508_154_049),
+            (OptionType::Call, 0.0, 0.03, 9.227_005_508_154_049),
         ] {
-            let actual = price(side, rho);
+            let actual = quanto_option_price(&QuantoPriceParams {
+                option_type,
+                correlation,
+                foreign_log_carry,
+                ..request()
+            })
+            .unwrap();
             assert!((actual - expected).abs() < 1e-12, "{actual}");
         }
     }
 
     #[test]
+    fn scaled_covariance() {
+        // Record 07, independent Gaussian integrals at unit total deviations
+        // and at the tiny deviation equal to the integrated covariance.
+        for (spot, time, volatility, fx_volatility, correlation, expected) in [
+            (
+                1.,
+                f64::from_bits(1 << 34),
+                2f64.powi(520),
+                2f64.powi(520),
+                0.5,
+                0.144610075925,
+            ),
+            (
+                2f64.powi(100),
+                1.,
+                2f64.powi(-100),
+                2f64.powi(1000),
+                2f64.powi(-1000),
+                0.083315470588,
+            ),
+            (1e100, 1., 0., 1., 0., 1e100),
+        ] {
+            let mut p = QuantoPriceParams {
+                spot,
+                strike: spot,
+                time,
+                volatility,
+                fx_volatility,
+                correlation,
+                foreign_log_carry: 0.,
+                payment_df: 1.,
+                option_type: OptionType::Call,
+            };
+            if volatility == 0. {
+                p.strike = 1.;
+                p.foreign_log_carry = 700.;
+                p.payment_df = 9.85967654375977e-305;
+            }
+            assert!((quanto_option_price(&p).unwrap() / expected - 1.).abs() < 1e-11);
+        }
+    }
+
+    #[test]
     fn quanto_rejects_nonfinite_premium() {
-        // Degenerate maturity with a negative domestic rate drives the price
-        // non-finite; the price must be rejected.
-        assert!(
-            quanto_option_price(
-                &OptionMarketParams {
-                    spot: 100.0,
-                    strike: 100.0,
-                    rate: -1.0,
-                    volatility: 0.20,
-                    time_to_expiry: 1.0e6,
-                    dividend_yield: 0.0,
-                    option_type: OptionType::Put
-                },
-                0.01,
-                0.10,
-                0.3
-            )
-            .is_err()
-        );
+        assert!(matches!(
+            quanto_option_price(&QuantoPriceParams {
+                payment_df: f64::MAX,
+                ..request()
+            }),
+            Err(Error::Internal(_))
+        ));
+        assert!(matches!(
+            quanto_option_price(&QuantoPriceParams {
+                time: 0.,
+                ..request()
+            }),
+            Err(Error::Validation(_))
+        ));
     }
 }

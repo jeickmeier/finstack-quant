@@ -5,7 +5,7 @@
 //! without increasing the total number of nodes.
 
 use super::boundary::GridEdge;
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, math::scaled::ScaledFloat as Scale};
 
 /// A sorted one-dimensional grid of spatial points.
 ///
@@ -20,6 +20,52 @@ pub struct Grid1D {
     lower_edge: GridEdge,
     /// Boundary geometry at the last point.
     upper_edge: GridEdge,
+}
+
+pub(super) fn blend(a: f64, b: f64, w: f64) -> f64 {
+    if w == 0.0 {
+        a
+    } else if w >= 1.0 {
+        b
+    } else if a.is_sign_positive() == b.is_sign_positive() {
+        (b - a).mul_add(w, a)
+    } else {
+        w.mul_add(b, (1.0 - w) * a)
+    }
+}
+
+/// A point on an admitted axis. Work from the nearer end so a tiny but
+/// economically significant distance survives even on an extreme width.
+#[derive(Clone, Copy)]
+pub(super) struct Bracket {
+    near: usize,
+    far: usize,
+    fraction: Scale,
+}
+
+impl Bracket {
+    pub(super) fn sample<const N: usize>(self, at: impl Fn(usize) -> [Scale; N]) -> [Scale; N] {
+        let a = at(self.near);
+        if self.fraction.is_zero() {
+            return a;
+        }
+        let b = at(self.far);
+        std::array::from_fn(|i| {
+            let delta = b[i].add_scaled(a[i].neg_scaled());
+            a[i].add_scaled(delta.mul_scaled(self.fraction))
+        })
+    }
+}
+
+fn points_buffer(n: usize) -> Result<Vec<f64>> {
+    if n > finstack_quant_core::math::MAX_WORKSPACE_BYTES / size_of::<f64>() {
+        return Err(Error::Validation("PDE grid exceeds workspace".into()));
+    }
+    let mut points = Vec::new();
+    points
+        .try_reserve_exact(n)
+        .map_err(|e| Error::Internal(format!("PDE grid allocation: {e}")))?;
+    Ok(points)
 }
 
 impl Grid1D {
@@ -61,7 +107,7 @@ impl Grid1D {
     ///
     /// * `x_min` - Finite lower bound of the numerical state grid.
     /// * `x_max` - Finite upper bound of the numerical state grid.
-    /// * `n` - Count of elements, paths, or periods requested by the caller
+    /// * `n` - Number of nodes including both endpoints, at least three.
     pub fn uniform(x_min: f64, x_max: f64, n: usize) -> Result<Self> {
         if n < 3 {
             return Err(Error::Validation(format!(
@@ -73,19 +119,11 @@ impl Grid1D {
                 "Invalid bounds: x_min={x_min} must be less than x_max={x_max}"
             )));
         }
-        let dx = (x_max - x_min) / (n - 1) as f64;
-        let mut points: Vec<f64> = (0..n).map(|i| x_min + i as f64 * dx).collect();
-        points[0] = x_min;
-        points[n - 1] = x_max;
-        if !points
-            .windows(2)
-            .all(|w| w[0].is_finite() && w[1].is_finite() && w[1] > w[0])
-        {
-            return Err(Error::Validation(
-                "Grid points must be strictly increasing".into(),
-            ));
-        }
-        Ok(Self::from_checked(points))
+        let mut points = points_buffer(n)?;
+        points.push(x_min);
+        points.extend((1..n - 1).map(|i| blend(x_min, x_max, i as f64 / (n - 1) as f64)));
+        points.push(x_max);
+        Self::from_points(points)
     }
 
     /// Create a non-uniform grid concentrated near `center` using a sinh transformation.
@@ -152,18 +190,10 @@ impl Grid1D {
             ))
         };
 
-        if !a_range.is_finite() || a_range.abs() < 1e-15 {
-            // Degenerate: the sinh parameter range has collapsed, so the
-            // mapping is effectively linear and the requested concentration
-            // near `center` is lost. This happens when `intensity` is so
-            // large that `d` dwarfs the domain width, or when `center` sits
-            // far outside the domain. Silently returning a uniform grid would
-            // hand back a grid with none of the requested strike resolution
-            // and no signal — so this is reported as an error instead.
+        if !a_range.is_finite() || a_range <= 0.0 {
             return Err(degenerate_err());
         }
-
-        let mut points = Vec::with_capacity(n);
+        let mut points = points_buffer(n)?;
         for i in 0..n {
             let xi = i as f64 / (n - 1) as f64;
             let x = center + d * (a_min + xi * a_range).sinh();
@@ -181,12 +211,15 @@ impl Grid1D {
             return Err(degenerate_err());
         }
 
-        Ok(Self::from_checked(points))
+        Self::from_points(points)
     }
 
     /// Create a grid from user-supplied points.
     ///
-    /// Points must be sorted in strictly increasing order with at least 3 elements.
+    /// # Arguments
+    ///
+    /// * `points` - At least three finite increasing knots, including both edges.
+    ///   Each adjacent spacing must be finite and positive.
     pub fn from_points(points: Vec<f64>) -> Result<Self> {
         if points.len() < 3 {
             return Err(Error::Validation(format!(
@@ -200,7 +233,10 @@ impl Grid1D {
             ));
         }
         for i in 1..points.len() {
-            if !points[i].is_finite() || points[i] <= points[i - 1] {
+            if !points[i].is_finite()
+                || points[i] <= points[i - 1]
+                || !(points[i] - points[i - 1]).is_finite()
+            {
                 return Err(Error::Validation(
                     "Grid points must be strictly increasing".into(),
                 ));
@@ -229,18 +265,25 @@ impl Grid1D {
 
     /// Grid spacing to the left of point `i`: `x[i] - x[i-1]`.
     ///
-    /// Valid for `i` in `1..n`.
+    /// # Arguments
+    ///
+    /// * `i` - Node index in `1..n`.
     #[inline]
-    pub fn h_left(&self, i: usize) -> f64 {
-        self.points[i] - self.points[i - 1]
+    pub fn h_left(&self, i: usize) -> Result<f64> {
+        if i == 0 || i >= self.n() {
+            return Err(Error::Validation("PDE spacing index outside grid".into()));
+        }
+        Ok(self.points[i] - self.points[i - 1])
     }
 
     /// Grid spacing to the right of point `i`: `x[i+1] - x[i]`.
     ///
-    /// Valid for `i` in `0..n-1`.
+    /// # Arguments
+    ///
+    /// * `i` - Node index in `0..n-1`.
     #[inline]
-    pub fn h_right(&self, i: usize) -> f64 {
-        self.points[i + 1] - self.points[i]
+    pub fn h_right(&self, i: usize) -> Result<f64> {
+        self.h_left(i.saturating_add(1))
     }
 
     /// Lower boundary value `x[0]`.
@@ -255,35 +298,55 @@ impl Grid1D {
         self.points[self.points.len() - 1]
     }
 
-    /// Linearly interpolate a solution vector at an arbitrary point `x`.
-    ///
-    /// `values` must have the same length as the grid. Returns the boundary
-    /// value for points outside the grid domain.
+    /// Interpolate within the closed axis, preserving exact knot values.
     ///
     /// # Arguments
     ///
-    /// * `values` - Solution values at each grid point, in grid order.
-    /// * `x` - Coordinate at which to interpolate; values outside the grid
-    ///   domain are clamped to the nearest boundary value.
-    pub fn interpolate(&self, values: &[f64], x: f64) -> f64 {
-        debug_assert_eq!(values.len(), self.points.len());
+    /// * `values` - Finite signed ordinates, one per grid node.
+    /// * `x` - Finite query coordinate inside the closed axis.
+    pub fn interpolate(&self, values: &[f64], x: f64) -> Result<f64> {
+        self.check_field(values)?;
+        self.interpolate_checked(values, x)
+    }
 
-        if x <= self.points[0] {
-            return values[0];
+    fn check_field(&self, values: &[f64]) -> Result<()> {
+        if values.len() != self.n() || values.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "PDE field must have one finite ordinate per knot".into(),
+            ));
         }
-        if x >= self.points[self.points.len() - 1] {
-            return values[values.len() - 1];
-        }
+        Ok(())
+    }
 
-        let idx = match self.points.binary_search_by(|p| p.total_cmp(&x)) {
-            Ok(i) => return values[i], // exact match
-            Err(i) => i - 1,           // x is between points[i-1] and points[i]
+    pub(super) fn bracket(&self, x: f64) -> Result<Bracket> {
+        if !(self.x_min()..=self.x_max()).contains(&x) {
+            return Err(Error::Validation(format!(
+                "PDE query {x} outside [{}, {}]",
+                self.x_min(),
+                self.x_max()
+            )));
+        }
+        let i = self
+            .points
+            .partition_point(|&v| v <= x)
+            .saturating_sub(1)
+            .min(self.n() - 2);
+        let left = x - self.points[i];
+        let right = self.points[i + 1] - x;
+        let (near, far, distance) = if left <= right {
+            (i, i + 1, left)
+        } else {
+            (i + 1, i, right)
         };
+        Ok(Bracket {
+            near,
+            far,
+            fraction: Scale::new(distance).div_scaled(Scale::new(self.h_right(i)?)),
+        })
+    }
 
-        let x0 = self.points[idx];
-        let x1 = self.points[idx + 1];
-        let t = (x - x0) / (x1 - x0);
-        values[idx] * (1.0 - t) + values[idx + 1] * t
+    pub(super) fn interpolate_checked(&self, values: &[f64], x: f64) -> Result<f64> {
+        self.bracket(x)?.sample(|i| [Scale::new(values[i])])[0].checked_value()
     }
 
     /// First and second derivative of a solution vector at `x`, in the grid's
@@ -308,56 +371,44 @@ impl Grid1D {
     /// node, `x` is outside the domain or not finite, or a derivative is not
     /// finite.
     pub fn derivatives(&self, values: &[f64], x: f64) -> Result<(f64, f64)> {
-        if values.len() != self.n() || !(self.x_min()..=self.x_max()).contains(&x) {
-            return Err(Error::Validation(format!(
-                "PDE derivatives need {} values and a query in [{}, {}]; got {} values at {x}",
-                self.n(),
-                self.x_min(),
-                self.x_max(),
-                values.len()
-            )));
-        }
-        let left = find_interval(&self.points, x);
-        let weight = (x - self.points[left]) / self.h_right(left);
-        let (first_left, second_left) = self.nodal_derivatives(values, left);
-        let (first_right, second_right) = self.nodal_derivatives(values, left + 1);
-        let first = first_left * (1.0 - weight) + first_right * weight;
-        let second = second_left * (1.0 - weight) + second_right * weight;
-        if !first.is_finite() || !second.is_finite() {
-            return Err(Error::Validation(format!(
-                "PDE derivatives at {x} are not finite"
-            )));
-        }
-        Ok((first, second))
+        self.check_field(values)?;
+        self.derivatives_checked(values, x)
     }
 
-    /// Derivatives at `node` of the parabola through its nearest three nodes.
-    fn nodal_derivatives(&self, values: &[f64], node: usize) -> (f64, f64) {
+    pub(super) fn derivatives_checked(&self, values: &[f64], x: f64) -> Result<(f64, f64)> {
+        let [first, second] = self
+            .bracket(x)?
+            .sample(|i| self.nodal_derivatives(|k| values[k], i));
+        Ok((first.checked_value()?, second.checked_value()?))
+    }
+
+    /// Derivatives of the local quadratic at the actual node. Keep spans,
+    /// slopes and curvature scaled through the final interpolation.
+    pub(super) fn nodal_derivatives(
+        &self,
+        value: impl Fn(usize) -> f64,
+        node: usize,
+    ) -> [Scale; 2] {
         let mid = node.clamp(1, self.n() - 2);
-        let (below, above) = (self.h_left(mid), self.h_right(mid));
-        let slope_below = (values[mid] - values[mid - 1]) / below;
-        let slope_above = (values[mid + 1] - values[mid]) / above;
-        let curvature = (slope_above - slope_below) / (below + above);
-        let z = self.points[node];
-        let offset = (z - self.points[mid - 1]) + (z - self.points[mid]);
-        (slope_below + curvature * offset, 2.0 * curvature)
-    }
-}
-
-/// Find the interval index containing `x`: the largest `i` where `pts[i] <= x`.
-///
-/// Clamps to `0` for values below and `pts.len() - 2` for values above.
-/// Uses [`f64::total_cmp`] for NaN-safety.
-pub(crate) fn find_interval(pts: &[f64], x: f64) -> usize {
-    match pts.binary_search_by(|p| p.total_cmp(&x)) {
-        Ok(i) => i.min(pts.len().saturating_sub(2)),
-        Err(i) => {
-            if i == 0 {
-                0
-            } else {
-                (i - 1).min(pts.len().saturating_sub(2))
-            }
-        }
+        let below = Scale::new(self.points[mid] - self.points[mid - 1]);
+        let above = Scale::new(self.points[mid + 1] - self.points[mid]);
+        let u = Scale::new(value(mid));
+        let left = u.add_scaled(Scale::new(-value(mid - 1))).div_scaled(below);
+        let right = Scale::new(value(mid + 1))
+            .add_scaled(u.neg_scaled())
+            .div_scaled(above);
+        let curvature = right
+            .add_scaled(left.neg_scaled())
+            .div_scaled(below.add_scaled(above));
+        let offset = match node.cmp(&mid) {
+            std::cmp::Ordering::Less => below.neg_scaled(),
+            std::cmp::Ordering::Equal => below,
+            std::cmp::Ordering::Greater => below.add_scaled(above).add_scaled(above),
+        };
+        [
+            left.add_scaled(curvature.mul_scaled(offset)),
+            curvature.mul_scaled(Scale::new(2.)),
+        ]
     }
 }
 
@@ -366,13 +417,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn extraction_keeps_the_full_scale_of_affine_data() {
+        // y=x on the binary64 endpoints. Its slope is exactly one and the
+        // full span exceeds binary64 even though both cell widths fit.
+        let grid = Grid1D::from_points(vec![-f64::MAX, 0., f64::MAX]).expect("axis");
+        let (first, second) = grid.derivatives(grid.points(), f64::MAX).expect("affine");
+        assert_eq!(first.to_bits(), 1f64.to_bits());
+        assert_eq!(second.abs().to_bits(), 0);
+        let price = grid
+            .interpolate(grid.points(), f64::from_bits(1))
+            .expect("subnormal query");
+        assert_eq!(price.to_bits(), 1);
+    }
+
+    #[test]
     fn uniform_grid_basic() {
         let g = Grid1D::uniform(-1.0, 1.0, 5).expect("valid grid");
         assert_eq!(g.n(), 5);
         assert_eq!(g.n_interior(), 3);
         assert!((g.points()[0] - (-1.0)).abs() < 1e-15);
         assert!((g.points()[4] - 1.0).abs() < 1e-15);
-        assert!((g.h_left(1) - 0.5).abs() < 1e-15);
+        assert!((g.h_left(1).expect("valid spacing") - 0.5).abs() < 1e-15);
     }
 
     #[test]
@@ -385,8 +450,8 @@ mod tests {
         let g = Grid1D::sinh_concentrated(-5.0, 5.0, 101, 0.0, 0.1).expect("valid grid");
         assert_eq!(g.n(), 101);
         let mid = g.n() / 2;
-        let h_center = g.h_right(mid);
-        let h_boundary = g.h_right(0);
+        let h_center = g.h_right(mid).expect("valid spacing");
+        let h_boundary = g.h_right(0).expect("valid spacing");
         assert!(h_center < h_boundary, "center spacing should be smaller");
     }
 
@@ -395,27 +460,15 @@ mod tests {
         assert!(Grid1D::from_points(vec![1.0, 0.5, 2.0]).is_err());
     }
 
-    /// [P6-7] `sinh_concentrated` must **error** when the sinh parameter range
-    /// collapses, rather than silently returning a uniform grid that has none
-    /// of the requested strike concentration.
-    ///
-    /// An enormous `intensity` makes the local scale `d` dwarf the domain
-    /// width, collapsing `a_range` below `1e-15`. The old code silently
-    /// returned `Grid1D::uniform` here; the fix reports [`Error::Validation`].
     #[test]
-    fn sinh_concentrated_errors_on_degenerate_concentration() {
-        // intensity = 1e16 on a unit domain with a centred concentration
-        // point collapses the sinh range (a_range ≈ 1e-16 < 1e-15).
-        let result = Grid1D::sinh_concentrated(0.0, 1.0, 51, 0.5, 1e16);
-        match result {
-            Err(Error::Validation(msg)) => {
-                assert!(msg.contains("degenerated to uniform"), "got: {msg}");
-                assert!(msg.contains("intensity="), "got: {msg}");
-                assert!(msg.contains("center=0.5"), "got: {msg}");
-                assert!(msg.contains("[0, 1]"), "got: {msg}");
-            }
-            other => panic!("expected validation error, got {other:?}"),
-        }
+    fn valid_near_linear_sinh_and_wide_uniform_axes() {
+        let g = Grid1D::sinh_concentrated(0., 1., 51, 0.5, 1e16).expect("distinct knots");
+        assert_eq!(g.points()[25], 0.5);
+        let wide = Grid1D::uniform(-f64::MAX, f64::MAX, 3).expect("finite adjacent widths");
+        assert_eq!(wide.points(), &[-f64::MAX, 0., f64::MAX]);
+        assert!(wide.h_left(0).is_err());
+        assert!(wide.h_right(usize::MAX).is_err());
+        assert!(Grid1D::uniform(0., 1., usize::MAX).is_err());
     }
 
     /// `u = 3x² − 2x + 1` is its own parabola on every triple, so both
@@ -454,7 +507,7 @@ mod tests {
         let g = Grid1D::uniform(0.0, 1.0, 5).expect("valid grid");
         let values: Vec<f64> = g.points().iter().map(|x| x * x).collect();
         for (i, &x) in g.points().iter().enumerate() {
-            let interp = g.interpolate(&values, x);
+            let interp = g.interpolate(&values, x).expect("valid query");
             assert!((interp - values[i]).abs() < 1e-14);
         }
     }

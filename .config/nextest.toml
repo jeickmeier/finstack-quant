@@ -7,6 +7,13 @@ slow-timeout = { period = "20s", terminate-after = 3 }
 # Match the `--no-fail-fast` the mise rust-test-* tasks pass.
 fail-fast = false
 
+[[profile.default.overrides]]
+# Daily loss projection uses the machine's Rayon pool inside each test
+# process. Reserve those cores so concurrent repricings do not each start
+# another full pool. Keep the default 60-second limit and test selection.
+filter = 'test(/cds_tranche|credit_index_tranche|base_correlation|published_goldens|full_credit_desk/)'
+threads-required = "num-cpus"
+
 [profile.default.junit]
 path = "junit.xml"
 store-success-output = false

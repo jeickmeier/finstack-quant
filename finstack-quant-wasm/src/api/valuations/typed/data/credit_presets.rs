@@ -73,7 +73,7 @@ macro_rules! tranche_preset {
         /// @param notional - Positive tranche notional as a `Money` plain object.
         /// @param maturity - Maturity date as an ISO-8601 string.
         /// @param couponBp - Finite running coupon in basis points.
-        /// @returns The `CdsTrancheParams` plain object for `CdsTranche.standard`.
+        /// @returns The `CdsTrancheParams` plain object for `CdsTranche.new`.
         /// @throws Error - Throws with kind `validation` for malformed market terms or a nonpositive `notional`, and kind `invalid_type` for a wrong argument type.
         #[wasm_bindgen(js_name = $js_name, unchecked_return_type = "generated.valuations.CdsTrancheParams")]
         pub fn $name(
@@ -111,7 +111,7 @@ tranche_preset!(
 
 /// Expected loss of a finite homogeneous credit pool, counted up to a cap (mirrors Rust `expected_pool_loss`).
 ///
-/// Returns `E[min(L, cap)]`, where `L` is the loss on the whole pool and each default loses `1 - recovery_rate` of one name's equal share. The expected loss between two attachment points is the difference of two capped losses. Pass `1 - recovery_rate` as the recovery to get the expected capped recovered amount. The correlation is used exactly as given; tranche pricing smooths a correlation near 0.01 and 0.99 first, so its results differ there.
+/// Returns `E[min(L, cap)]`, where `L` is the loss on the whole pool and each default loses `1 - recovery_rate` of one name's equal share. The expected loss between two attachment points is the difference of two capped losses. Pass `1 - recovery_rate` as the recovery to get the expected capped recovered amount. Pool and tranche valuation both use the literal asset correlation.
 /// @param params - `PoolLossParams` with every key required: `num_constituents` (at least 1), `default_probability` and `recovery_rate` (decimals in [0, 1]), `correlation` (the effective one, a decimal in [0, 1)) and `copula`, such as `{ type: "gaussian" }`.
 /// @param cap - Largest loss counted, as a finite non-negative fraction of pool notional (`0.03` for a 3% equity tranche). A cap at or above `1 - recovery_rate` gives the uncapped expected loss.
 /// @returns Expected capped loss as a fraction of pool notional.

@@ -20,21 +20,12 @@ pub(crate) struct PyRatingFactorTable {
 
 #[pymethods]
 impl PyRatingFactorTable {
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.default_calibration")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn default_calibration() -> PyResult<Self> {
-        RatingFactorTable::default_calibration()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.from_registry_id")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(id)")]
-    fn from_registry_id(id: &str) -> PyResult<Self> {
-        RatingFactorTable::from_registry_id(id)
-            .map(|inner| Self { inner })
+    #[doc = pydoc!("finstack_quant.models.credit._rating", "RatingFactorTable.rating_from_warf")]
+    #[pyo3(text_signature = "($self, warf)")]
+    fn rating_from_warf(&self, warf: f64) -> PyResult<String> {
+        self.inner
+            .rating_from_warf(warf)
+            .and_then(|r| finstack_quant_core::wire::serde_label(&r))
             .map_err(core_to_py)
     }
 
@@ -49,9 +40,8 @@ impl PyRatingFactorTable {
 crate::bindings::macros::serde_repr!(PyRatingFactorTable, "RatingFactorTable");
 
 py_getters!(PyRatingFactorTable("RatingFactorTable", module = "finstack_quant.models.credit._rating") |s| {
-    agency -> String = s.inner.agency().to_string();
+    snapshot_id -> String = s.inner.get_snapshot_id().to_owned();
     methodology -> String = s.inner.methodology().to_string();
-    default_factor -> f64 = s.inner.default_factor();
 });
 
 wire_methods!(

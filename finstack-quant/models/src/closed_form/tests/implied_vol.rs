@@ -719,3 +719,21 @@ fn black_and_normal_vols_for_one_independent_atm_quote() {
     assert!((black - 0.20).abs() < 1e-13);
     assert!((normal - 0.00998335830360034).abs() < 1e-13);
 }
+
+#[test]
+fn discounted_cap_is_checked_before_binary64_rounding() {
+    // A = exp(2^-54) is strictly above the quote even though round(A)=1.
+    // B = A, so the ATM target has a finite positive inverse below 20.
+    let model = OptionModel::BlackScholes {
+        spot: 1.0,
+        strike: 1.0,
+        rate: -5.551_115_123_125_783e-17,
+        div_yield: -5.551_115_123_125_783e-17,
+        expiry: 1.0,
+        is_call: true,
+    };
+    let controls = IvControls::new(20.0, 1e-12, 200, 0.0, 1e-9).unwrap();
+    let iv = implied_vol(&model, 1.0, &controls).unwrap();
+    assert!((16.0..17.0).contains(&iv));
+    assert!(implied_vol(&model, 1.0_f64.next_up(), &controls).is_err());
+}

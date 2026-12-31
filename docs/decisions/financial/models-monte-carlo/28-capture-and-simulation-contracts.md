@@ -2,8 +2,8 @@
 
 - Decision status: **Accepted — full package on 2026-11-11**.
 - Capture amendment, 2026-12-12. The shared pricing contract covers physical legs, typed product cashflows and bounded full export in Rust, Python and WASM.
-- Implementation status: [Pricing capture and equivalence checks](../../../PRICING_CAPTURE.md) map the capture contract to its owners. Raw model selection and financial qualification remain separate.
-- Validation status: Source, selected tests, primary references and independent selection, storage, grid, quantile and cashflow examples reviewed. Runtime, host and financial qualification are pending.
+- Implementation status: Checked raw dispatch and replay are implemented alongside [pricing capture](../../../PRICING_CAPTURE.md).
+- Validation status: Selected native and cross-host tests passed. Broader product qualification remains separate.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -223,6 +223,48 @@
     and native/host parity. Qualify model transition moments
     and product convergence on independent references.
 
+## Implementation reconciliation, 2026-12-30
+
+Raw simulation requires explicit scheme, pairing and execution controls.
+The admitted request travels with the returned paths. Restoration rebuilds
+the admitted layout without drawing, checks counts, labels, exact times,
+initial projections and state domains, and rejects unsupported combinations.
+It does not rerun the simulated trajectories or establish authenticity.
+Pricing capture retains the exact settlement amount and currency, numeric
+PV and projections, physical membership and the original execution grid.
+The outcomes table projects settlement to binary64. The direct GBM
+European and Asian and Heston QE-M European routes retain typed market
+and contract inputs alongside the reported grid, seed, currency and
+sampling design. Checked restoration reconciles the model, labels,
+opening coordinates and discount with any retained dataset. Callback
+contracts outside those routes carry the explicit `unavailable` tag.
+
+The Rust tests `gbm_exact_paths_match_independent_reflected_box_muller_draws`,
+`restored_paths_require_admitted_replay_layout_and_coordinates`,
+`workload_is_bounded_before_allocation` and
+`streamed_all_preserves_each_antithetic_leg_above_the_retained_limit`
+passed. They cover independently tabulated GBM paths, malformed replay,
+allocation admission and bounded full export. The native pricing tests
+`gbm_capture_reconciles_each_settlement_before_export_and_on_restore`,
+`captured_heston_retains_both_coordinates_and_correlation`,
+`explicit_asian_schedule_keeps_history_ties_and_non_fixing_grid_nodes` and
+`capture_preserves_coupon_memory_payment_dates_and_stops_at_call` also
+passed. They exercise the distinct direct contracts and an event-driven
+payoff with dated cashflows. Pricing equivalence remains
+a per-product qualification, including the treatment of dated cashflows.
+
+The [Python parity suite](../../../../finstack-quant-py/tests/test_models_wasm_parity.py)
+and [WASM facade suite](../../../../finstack-quant-wasm/tests/facade/models_parity.test.mjs)
+passed the selected raw simulation, GBM capture and inventory checks.
+The seven raw cases cover GBM, local volatility, Hull–White, multi-asset
+GBM, CIR++, Heston and rough Bergomi. Each checks the explicit replay
+request alongside the simulated output. The capture case includes the
+actual grid and currency-bearing settlement. These checks establish
+agreement on those inputs and leave other model and payoff combinations
+to their respective qualification suites.
+
+The observations below describe the audited source revision.
+
 ## Capture and standalone simulation
 
 The [shared contract](../../../../finstack-quant/models/src/capture/mod.rs)
@@ -263,8 +305,3 @@ Existing source tests cover path selection, subset quantiles,
 model steps and serialization. Independent examples check the
 chosen diagnostic meanings and resource boundaries. Runtime,
 host and financial qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

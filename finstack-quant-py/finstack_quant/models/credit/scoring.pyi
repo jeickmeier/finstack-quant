@@ -2,8 +2,8 @@
 Academic credit scoring: Altman Z-Score family, Ohlson O-Score, Zmijewski.
 
 Each model takes its input struct (``AltmanZScoreInput``, ...) and returns a
-:class:`ScoringResult`. :func:`credit_score_report` scores one model and
-grades its implied PD on the default PD master scale in one call.
+:class:`ScoringResult`. :func:`credit_score` scores one model and
+returns only the Altman screen or native model probability.
 
 Examples
 --------
@@ -15,7 +15,7 @@ Examples
 ...     market_equity_to_total_liabilities=1.5,
 ...     sales_to_total_assets=1.0,
 ... )
->>> assert abs(scoring.altman_z_score(ratios).score - 3.055) < 1e-10
+>>> assert abs(scoring.altman_z_score(ratios).score - 3.054) < 1e-10
 
 """
 
@@ -29,14 +29,12 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 
-from .pd import MasterScaleResult
 from finstack_quant._wire.models import CreditScoreRequest
 
 __all__ = [
     "AltmanZDoublePrimeInput",
     "AltmanZPrimeInput",
     "AltmanZScoreInput",
-    "CreditScoreReport",
     "OhlsonOScoreInput",
     "ScoringResult",
     "ZmijewskiInput",
@@ -44,7 +42,7 @@ __all__ = [
     "altman_z_double_prime",
     "altman_z_prime",
     "altman_z_score",
-    "credit_score_report",
+    "credit_score",
     "ohlson_o_score",
     "zmijewski_score",
 ]
@@ -706,7 +704,7 @@ class OhlsonOScoreInput:
         Parameters
         ----------
         log_total_assets_adjusted : float
-            ``log(total assets / GNP price-level index)`` on Ohlson's 1970s deflator scale (X1).
+            Natural log of nominal USD assets in dollars over the preceding year’s US GNP index (1968 = 100).
         total_liabilities_to_total_assets : float
             Total liabilities / total assets (X2).
         working_capital_to_total_assets : float
@@ -736,12 +734,12 @@ class OhlsonOScoreInput:
     @property
     def log_total_assets_adjusted(self) -> float:
         """
-        ``log(total assets / GNP price-level index)`` on Ohlson's 1970s deflator scale (X1).
+        Natural log of nominal USD assets in dollars over the preceding year’s US GNP index (1968 = 100).
 
         Returns
         -------
         float
-            ``log(total assets / GNP price-level index)`` on Ohlson's 1970s deflator scale (X1).
+            Natural log of nominal USD assets in dollars over the preceding year’s US GNP index (1968 = 100).
 
         Notes
         -----
@@ -965,7 +963,7 @@ class ZmijewskiInput:
     >>> from finstack_quant.models.credit import scoring
     >>> ratios = scoring.ZmijewskiInput(
     ...     net_income_to_total_assets=0.05,
-    ...     total_liabilities_to_total_assets=0.5,
+    ...     total_debt_to_total_assets=0.5,
     ...     current_assets_to_current_liabilities=1.5,
     ... )
     >>> ratios.net_income_to_total_assets
@@ -976,7 +974,7 @@ class ZmijewskiInput:
         self,
         *,
         net_income_to_total_assets: float,
-        total_liabilities_to_total_assets: float,
+        total_debt_to_total_assets: float,
         current_assets_to_current_liabilities: float,
     ) -> None:
         """
@@ -986,8 +984,8 @@ class ZmijewskiInput:
         ----------
         net_income_to_total_assets : float
             Net income / total assets (ROA).
-        total_liabilities_to_total_assets : float
-            Total liabilities / total assets (debt ratio).
+        total_debt_to_total_assets : float
+            Total debt / total assets (debt ratio).
         current_assets_to_current_liabilities : float
             Current assets / current liabilities (current ratio).
 
@@ -1016,14 +1014,14 @@ class ZmijewskiInput:
         """
         ...
     @property
-    def total_liabilities_to_total_assets(self) -> float:
+    def total_debt_to_total_assets(self) -> float:
         """
-        Total liabilities / total assets (debt ratio).
+        Total debt / total assets (debt ratio).
 
         Returns
         -------
         float
-            Total liabilities / total assets (debt ratio).
+            Total debt / total assets (debt ratio).
 
         Notes
         -----
@@ -1071,7 +1069,7 @@ class ZmijewskiInput:
         >>> from finstack_quant.models.credit import scoring
         >>> value = scoring.ZmijewskiInput(
         ...     net_income_to_total_assets=0.05,
-        ...     total_liabilities_to_total_assets=0.5,
+        ...     total_debt_to_total_assets=0.5,
         ...     current_assets_to_current_liabilities=1.5,
         ... )
         >>> scoring.ZmijewskiInput.from_json(value.to_json()) == value
@@ -1134,12 +1132,12 @@ class ScoringResult(_FactoryOnly):
     >>> from finstack_quant.models.credit import scoring
     >>> ratios = scoring.ZmijewskiInput(
     ...     net_income_to_total_assets=0.05,
-    ...     total_liabilities_to_total_assets=0.5,
+    ...     total_debt_to_total_assets=0.5,
     ...     current_assets_to_current_liabilities=1.5,
     ... )
     >>> result = scoring.zmijewski_score(ratios)
-    >>> (result.zone, result.implied_pd is not None, result.model)
-    ('safe', True, 'Zmijewski Probit (1984)')
+    >>> (result.zone, result.model_probability is not None, result.model)
+    (None, True, 'zmijewski_score')
     """
 
     @property
@@ -1158,14 +1156,14 @@ class ScoringResult(_FactoryOnly):
         """
         ...
     @property
-    def zone(self) -> str:
+    def zone(self) -> str | None:
         """
-        Risk zone: ``"safe"``, ``"grey"`` or ``"distress"``.
+        Altman screen (safe, grey or distress) or None for probability models.
 
         Returns
         -------
-        str
-            Risk zone: ``"safe"``, ``"grey"`` or ``"distress"``.
+        str | None
+            Altman screen (safe, grey or distress) or None for probability models.
 
         Notes
         -----
@@ -1173,14 +1171,14 @@ class ScoringResult(_FactoryOnly):
         """
         ...
     @property
-    def implied_pd(self) -> float | None:
+    def model_probability(self) -> float | None:
         """
-        Native implied probability of default as a decimal, or ``None`` for the Altman family.
+        Native historical model probability as a decimal, or ``None`` for the Altman family.
 
         Returns
         -------
         float | None
-            Native implied probability of default as a decimal, or ``None`` for the Altman family.
+            Native historical model probability as a decimal, or ``None`` for the Altman family.
 
         Notes
         -----
@@ -1190,12 +1188,12 @@ class ScoringResult(_FactoryOnly):
     @property
     def model(self) -> str:
         """
-        Name of the model that produced this result.
+        Canonical snake-case request tag of the selected historical model.
 
         Returns
         -------
         str
-            Name of the model that produced this result.
+            Canonical snake-case request tag of the selected historical model.
 
         Notes
         -----
@@ -1228,7 +1226,7 @@ class ScoringResult(_FactoryOnly):
         >>> from finstack_quant.models.credit import scoring
         >>> ratios = scoring.ZmijewskiInput(
         ...     net_income_to_total_assets=0.05,
-        ...     total_liabilities_to_total_assets=0.5,
+        ...     total_debt_to_total_assets=0.5,
         ...     current_assets_to_current_liabilities=1.5,
         ... )
         >>> value = scoring.zmijewski_score(ratios)
@@ -1274,7 +1272,7 @@ class ScoringResult(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Single-row table with ``model``, ``score``, ``zone``, and ``implied_pd``.
+            Single-row table with ``model``, ``score``, ``zone``, and ``model_probability``.
 
         Raises
         ------
@@ -1289,7 +1287,7 @@ class ScoringResult(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Single-row frame with ``model``, ``score``, ``zone``, and ``implied_pd``.
+            Single-row frame with ``model``, ``score``, ``zone``, and ``model_probability``.
 
         Raises
         ------
@@ -1306,7 +1304,7 @@ class ScoringResult(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Single-row frame with ``model``, ``score``, ``zone``, and ``implied_pd``.
+            Single-row frame with ``model``, ``score``, ``zone``, and ``model_probability``.
 
         Raises
         ------
@@ -1323,7 +1321,7 @@ class ScoringResult(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Single-row table with ``model``, ``score``, ``zone``, and ``implied_pd``.
+            Single-row table with ``model``, ``score``, ``zone``, and ``model_probability``.
 
         Raises
         ------
@@ -1352,134 +1350,11 @@ class ScoringResult(_FactoryOnly):
         """
         ...
 
-class CreditScoreReport(_FactoryOnly):
-    """
-    A scoring model's result and the default master-scale grade of its implied PD.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.credit import scoring
-    >>> ratios = {"net_income_to_total_assets": 0.05, "total_liabilities_to_total_assets": 0.5}
-    >>> ratios["current_assets_to_current_liabilities"] = 1.5
-    >>> report = scoring.credit_score_report({"model": "zmijewski_score", "input": ratios})
-    >>> (report.result.zone, report.grade is not None)
-    ('safe', True)
-    """
-
-    @property
-    def result(self) -> ScoringResult:
-        """
-        The scoring model's result.
-
-        Returns
-        -------
-        ScoringResult
-            The scoring model's result.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-    @property
-    def grade(self) -> MasterScaleResult | None:
-        """
-        Default master-scale grade of the implied PD, or ``None`` for the Altman family.
-
-        Returns
-        -------
-        MasterScaleResult | None
-            Default master-scale grade of the implied PD, or ``None`` when the
-            model has no native implied PD (the Altman family).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
-        """
-        ...
-    @staticmethod
-    def from_json(json: str) -> CreditScoreReport:
-        """
-        Deserialize a ``CreditScoreReport`` from its canonical JSON form.
-
-        Parameters
-        ----------
-        json : str
-            JSON text produced by :meth:`to_json` (strict serde; unknown or
-            invalid fields are rejected).
-
-        Returns
-        -------
-        CreditScoreReport
-            Reconstructed value.
-
-        Raises
-        ------
-        ValueError
-            If the payload is not valid ``CreditScoreReport`` JSON.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import scoring
-        >>> ratios = {"net_income_to_total_assets": 0.05, "total_liabilities_to_total_assets": 0.5}
-        >>> ratios["current_assets_to_current_liabilities"] = 1.5
-        >>> value = scoring.credit_score_report({"model": "zmijewski_score", "input": ratios})
-        >>> scoring.CreditScoreReport.from_json(value.to_json()) == value
-        True
-        """
-        ...
-
-    def to_json(self) -> str:
-        """
-        Serialize to compact canonical JSON.
-
-        Returns
-        -------
-        str
-            JSON text accepted by :meth:`from_json`.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails.
-        """
-        ...
-
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """
-        Support ``pickle`` through the canonical JSON representation.
-
-        Returns
-        -------
-        tuple[Any, tuple[str]]
-            ``(from_json, (json,))`` so unpickling rebuilds the value.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails.
-        """
-        ...
-    def __repr__(self) -> str:
-        """
-        Python-style representation rendered from the canonical fields.
-
-        Returns
-        -------
-        str
-            ``Name(field=value, ...)`` with Python literals.
-
-        Notes
-        -----
-        This method does not raise.
-        """
-        ...
-
 def altman_z_score(input: AltmanZScoreInput) -> ScoringResult:
     """
     Original Altman Z-Score (1968) for publicly traded manufacturers.
 
-    ``Z = 1.2 * X1 + 1.4 * X2 + 3.3 * X3 + 0.6 * X4 + 1.0 * X5``
+    ``Z = 1.2 * X1 + 1.4 * X2 + 3.3 * X3 + 0.6 * X4 + 0.999 * X5``
 
     Zone cutoffs: Z > 2.99 safe, 1.81 <= Z <= 2.99 grey, Z < 1.81 distress.
 
@@ -1492,12 +1367,15 @@ def altman_z_score(input: AltmanZScoreInput) -> ScoringResult:
     -------
     ScoringResult
         Raw score, zone (``"safe"`` / ``"grey"`` / ``"distress"``) and
-        ``implied_pd``: ``None`` (calibrate score-to-PD separately).
+        ``model_probability``: ``None`` (calibrate score-to-PD separately).
 
     Raises
     ------
     ValueError
         If any ratio is non-finite.
+
+    RuntimeError
+        If the complete score is outside the representable range.
 
     Examples
     --------
@@ -1531,12 +1409,15 @@ def altman_z_prime(input: AltmanZPrimeInput) -> ScoringResult:
     -------
     ScoringResult
         Raw score, zone (``"safe"`` / ``"grey"`` / ``"distress"``) and
-        ``implied_pd``: ``None``.
+        ``model_probability``: ``None``.
 
     Raises
     ------
     ValueError
         If any ratio is non-finite.
+
+    RuntimeError
+        If the complete score is outside the representable range.
 
     Examples
     --------
@@ -1570,12 +1451,15 @@ def altman_z_double_prime(input: AltmanZDoublePrimeInput) -> ScoringResult:
     -------
     ScoringResult
         Raw score, zone (``"safe"`` / ``"grey"`` / ``"distress"``) and
-        ``implied_pd``: ``None``.
+        ``model_probability``: ``None``.
 
     Raises
     ------
     ValueError
         If any ratio is non-finite.
+
+    RuntimeError
+        If the complete score is outside the representable range.
 
     Examples
     --------
@@ -1608,12 +1492,15 @@ def altman_em_score(input: AltmanZDoublePrimeInput) -> ScoringResult:
     -------
     ScoringResult
         Raw score, zone (``"safe"`` / ``"grey"`` / ``"distress"``) and
-        ``implied_pd``: ``None``.
+        ``model_probability``: ``None``.
 
     Raises
     ------
     ValueError
         If any ratio is non-finite.
+
+    RuntimeError
+        If the complete score is outside the representable range.
 
     Examples
     --------
@@ -1635,7 +1522,7 @@ def ohlson_o_score(input: OhlsonOScoreInput) -> ScoringResult:
 
     ``O = -1.32 - 0.407 * X1 + 6.03 * X2 - 1.43 * X3 + 0.0757 * X4 - 1.72 * X5 - 2.37 * X6 - 1.83 * X7 + 0.285 * X8 - 0.521 * X9; PD = 1 / (1 + exp(-O))``
 
-    Zone cutoffs: PD < 0.019 safe, 0.019 <= PD <= 0.038 grey, PD > 0.038 distress.
+    The native probability has no automatic grade or screen.
 
     Parameters
     ----------
@@ -1645,13 +1532,16 @@ def ohlson_o_score(input: OhlsonOScoreInput) -> ScoringResult:
     Returns
     -------
     ScoringResult
-        Raw score, zone (``"safe"`` / ``"grey"`` / ``"distress"``) and
-        ``implied_pd``: the logistic probability.
+        Raw score, no zone, and ``model_probability`` carrying the logistic probability.
 
     Raises
     ------
     ValueError
-        If any ratio is non-finite or an indicator is not exactly 0 or 1.
+        If any ratio is non-finite or an indicator is not exactly 0 or 1,
+        or if normalized earnings change falls outside [-1, 1].
+
+    RuntimeError
+        If the complete score is outside the representable range.
 
     Examples
     --------
@@ -1667,8 +1557,8 @@ def ohlson_o_score(input: OhlsonOScoreInput) -> ScoringResult:
     ...     negative_net_income_two_years=0.0,
     ...     net_income_change=0.1,
     ... )
-    >>> scoring.ohlson_o_score(ratios).zone
-    'grey'
+    >>> scoring.ohlson_o_score(ratios).zone is None
+    True
     """
     ...
 
@@ -1678,7 +1568,7 @@ def zmijewski_score(input: ZmijewskiInput) -> ScoringResult:
 
     ``Y = -4.336 - 4.513 * ROA + 5.679 * DebtRatio + 0.004 * CurrentRatio; PD = Phi(Y)``
 
-    Zone cutoffs: PD < 0.10 safe, 0.10 <= PD <= 0.50 grey, PD > 0.50 distress.
+    The native probability has no automatic grade or screen.
 
     Parameters
     ----------
@@ -1688,34 +1578,32 @@ def zmijewski_score(input: ZmijewskiInput) -> ScoringResult:
     Returns
     -------
     ScoringResult
-        Raw score, zone (``"safe"`` / ``"grey"`` / ``"distress"``) and
-        ``implied_pd``: the probit probability.
+        Raw score, no zone, and ``model_probability`` carrying the probit probability.
 
     Raises
     ------
     ValueError
         If any ratio is non-finite.
 
+    RuntimeError
+        If the complete score is outside the representable range.
+
     Examples
     --------
     >>> from finstack_quant.models.credit import scoring
     >>> ratios = scoring.ZmijewskiInput(
     ...     net_income_to_total_assets=0.05,
-    ...     total_liabilities_to_total_assets=0.5,
+    ...     total_debt_to_total_assets=0.5,
     ...     current_assets_to_current_liabilities=1.5,
     ... )
-    >>> scoring.zmijewski_score(ratios).zone
-    'safe'
+    >>> scoring.zmijewski_score(ratios).zone is None
+    True
     """
     ...
 
-def credit_score_report(request: CreditScoreRequest) -> CreditScoreReport:
+def credit_score(request: CreditScoreRequest) -> ScoringResult:
     """
-    Score one model and grade its implied PD on the default PD master scale.
-
-    The implied PD of a model that has one (Ohlson, Zmijewski) is graded on the
-    default PD master scale, so every host gets the same grade; the Altman
-    family has no implied PD and no grade.
+    Score one explicitly selected model without grading.
 
     Parameters
     ----------
@@ -1728,22 +1616,26 @@ def credit_score_report(request: CreditScoreRequest) -> CreditScoreReport:
 
     Returns
     -------
-    CreditScoreReport
-        The model's result and the default master-scale grade of its implied PD.
+    ScoringResult
+        Model tag, raw score and either an Altman screen or a native probability.
 
     Raises
     ------
     ValueError
         If the request is malformed or has an unknown model or field, a ratio is
-        non-finite, or an Ohlson indicator is not exactly 0 or 1.
+        non-finite, or an Ohlson indicator is not exactly 0 or 1,
+        or if normalized earnings change falls outside [-1, 1].
+
+    RuntimeError
+        If the complete score is outside the representable range.
 
     Examples
     --------
     >>> from finstack_quant.models.credit import scoring
-    >>> ratios = {"net_income_to_total_assets": 0.05, "total_liabilities_to_total_assets": 0.5}
+    >>> ratios = {"net_income_to_total_assets": 0.05, "total_debt_to_total_assets": 0.5}
     >>> ratios["current_assets_to_current_liabilities"] = 1.5
-    >>> report = scoring.credit_score_report({"model": "zmijewski_score", "input": ratios})
-    >>> report.grade is not None
+    >>> report = scoring.credit_score({"model": "zmijewski_score", "input": ratios})
+    >>> report.model_probability is not None
     True
     """
     ...

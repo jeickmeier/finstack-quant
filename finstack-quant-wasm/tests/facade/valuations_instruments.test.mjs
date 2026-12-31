@@ -239,7 +239,6 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   // bounded OU utilization on 160 steps. Independent 48-digit Decimal ledger:
   // fund changes at midperiod, accrue on average balances ACT/360, discount at
   // 3% to USNY payment dates, and apply 250 bp hazard to contractual maturity.
-  // The first coupon uses the decimal forms of the binary64 accrual and balance.
   assert.equal(paths.run.seed, '15116833557685656328');
   assert.equal(paths.run.num_steps, 160);
   assert.ok(Math.abs(Number(pv.mean.amount) - 10697023.62842485) < 1e-7);
@@ -278,8 +277,13 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   assert.equal(first.schedule.opening.balance.amount, '10000000');
   assert.equal(first.schedule.flows[1].accrual.day_count, 'act_360');
   assert.equal(first.schedule.flows[1].accrual.end, first.dates[1]);
+  // Independent 70-digit Decimal replay of the first 11 steps (77 ACT/365F days),
+  // summing the three binary64 OU terms with expm1 gain and variance at each step,
+  // gives closing utilization 0.28945267501246913. The USD 50M line draws an
+  // average fraction 0.24472633750623457. The 91-day coupon factor in decimal
+  // is 0.015166666666666665, with the product rounded to 23 fractional places.
   assert.deepEqual(first.schedule.flows[1].amount, {
-    amount: '185584.13927556124068947187448',
+    amount: '185584.13927556119518947187448',
     currency: 'USD',
   });
   for (const estimate of [pv, cost]) {
@@ -951,6 +955,62 @@ test('typed rates and inflation builders preserve the canonical trade when chang
     assert.deepEqual(JSON.parse(copy.toJson()), expected, name);
     assert.notEqual(trade.id, newId, name);
   }
+});
+
+test('autocallable decimal knock-in includes 70 on a 100 reference', () => {
+  const due = '2024-12-31';
+  const { Autocallable } = valuations.instruments;
+  const market = new core.MarketContext();
+  for (const [level, expected] of [
+    [69.99999999999999, 699.9999999999999],
+    [70, 700],
+    [70.00000000000001, 1000],
+  ]) {
+    const note = Autocallable.example()
+      .toBuilder()
+      .observations([{ date: due, payment_date: null, call: null, coupon: null }])
+      .initialLevel(100)
+      .notional(new core.Money(1000, new core.Currency('USD')))
+      .finalPayoffType({ knock_in_put: { final_barrier: 0.7, strike_ratio: 1 } })
+      .pastFixings([[due, level]])
+      .principalStatus('pending')
+      .build();
+    const result = note.price(market.toJson(), due);
+    assert.ok(Math.abs(Number(result.value.amount) - expected) < 1e-12);
+  }
+});
+
+test('payoff payment evidence and explicit strike setting survive typed builds', () => {
+  const { Autocallable, CliquetOption, RangeAccrual } = valuations.instruments;
+  const cliquet = CliquetOption.example()
+    .toBuilder()
+    .initialLevel(null)
+    .strikeSettingDate('2024-01-01')
+    .paymentStatus('pending')
+    .build();
+  assert.equal(cliquet.strikeSettingDate, '2024-01-01');
+  assert.equal(cliquet.initialLevel, null);
+  assert.equal(cliquet.paymentStatus, 'pending');
+  const rows = [
+    {
+      date: '2024-06-28',
+      payment_date: '2024-06-28',
+      call: null,
+      coupon: [0.7, 0.02],
+      coupon_status: 'discharged',
+    },
+    { date: '2024-12-31', payment_date: '2024-12-31', call: 1.0, coupon: null },
+  ];
+  const note = Autocallable.example()
+    .toBuilder()
+    .observations(rows)
+    .principalStatus('pending')
+    .build();
+  assert.deepEqual(note.observations, rows);
+  assert.equal(note.principalStatus, 'pending');
+  const coupon = RangeAccrual.example().toBuilder().paymentStatus('discharged').build();
+  assert.equal(coupon.paymentStatus, 'discharged');
+  assert.equal(coupon.toBuilder().paymentStatus(null).build().paymentStatus, null);
 });
 
 test('typed WASM setters accept JS numbers, integers, booleans, dates, nulls, currencies, and bracket/brace IDs', () => {

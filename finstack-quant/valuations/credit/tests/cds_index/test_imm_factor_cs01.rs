@@ -9,7 +9,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_credit::CreditParams;
-use finstack_quant_valuations_credit::cds_index::{CdsIndex, CdsIndexConstituent, CdsIndexParams};
+use finstack_quant_valuations_credit::cds_index::{
+    CdsIndex, CdsIndexConstituent, CdsIndexParams, CdsIndexSettlement, IndexEvent, IndexEventCash,
+};
 use time::Month;
 
 fn flat_discount(
@@ -149,7 +151,11 @@ fn index_factor_scales_pv() {
     .expect("valid test parameters")
     .with_constituents(cons.clone());
 
-    let idx_scaled = CdsIndex::from_preset(
+    // The fifth original name has exited. The remaining four retain their
+    // original 20% shares, giving the USD 8m case below.
+    let mut surviving = cons;
+    surviving[4].defaulted = true;
+    let mut idx_scaled = CdsIndex::from_preset(
         &preset,
         finstack_quant_valuations_credit::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-SCALED"),
@@ -165,7 +171,17 @@ fn index_factor_scales_pv() {
     )
     .expect("valid test parameters")
     .with_index_factor(0.8)
-    .with_constituents(cons);
+    .with_constituents(surviving);
+    idx_scaled.settlement = Some(CdsIndexSettlement {
+        as_of,
+        events: vec![IndexEvent {
+            id: "N5-1".into(),
+            reference_entity: Some("N5".into()),
+            effective: as_of,
+            cash: IndexEventCash::Settled,
+        }],
+        earned: vec![],
+    });
 
     let pv_base = idx_base.value(&ctx, as_of).unwrap().amount();
     let pv_scaled = idx_scaled.value(&ctx, as_of).unwrap().amount();

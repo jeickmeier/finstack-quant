@@ -19,7 +19,6 @@
   "description": "Factor model specification for configuration and serialization.",
   "examples": [
     {
-      "mean_reversion": 0.1,
       "type": "single_factor",
       "volatility": 0.2
     }
@@ -28,10 +27,6 @@
     {
       "additionalProperties": false,
       "properties": {
-        "mean_reversion": {
-          "$ref": "#/$defs/NonNegativeF64Wire",
-          "description": "Finite non-negative mean-reversion speed per year."
-        },
         "type": {
           "const": "single_factor",
           "type": "string"
@@ -43,8 +38,7 @@
       },
       "required": [
         "type",
-        "volatility",
-        "mean_reversion"
+        "volatility"
       ],
       "type": "object"
     },
@@ -86,11 +80,19 @@
           },
           "type": "array"
         },
-        "num_factors": {
-          "description": "Positive number of factors.",
-          "format": "uint",
-          "minimum": 1,
-          "type": "integer"
+        "labels": {
+          "description": "Original variable and innovation labels.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "psd_tolerance": {
+          "description": "Explicit numerical PSD tolerance.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
         },
         "type": {
           "const": "multi_factor",
@@ -106,7 +108,8 @@
       },
       "required": [
         "type",
-        "num_factors",
+        "labels",
+        "psd_tolerance",
         "volatilities",
         "correlations"
       ],

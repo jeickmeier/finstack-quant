@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-18: Barrier observation, Brownian-bridge crossing and rebate timing
 
 - Decision status: **Accepted — complete checked Monte Carlo barrier monitoring and rebate package, 2026-11-11**.
-- Implementation status: Existing barrier payoff, asset GBM/Heston and FX GBM routes observed. Checked monitoring, first-passage timing, rebate discounting and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent crossing, first-passage and price examples reviewed. Runtime, host and product qualification are pending.
+- Implementation status: The Rust monitor checks ordered touches, addresses draws by active cell and uses integrated Heston variance. The terminal branch shares checked intrinsic arithmetic.
+- Validation status: Discrete and continuous monitoring, hit timing, rebate disposition and endpoint crossings. See the [implementation evidence](#implementation-evidence) for the covered cases.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -218,7 +218,15 @@
     Qualify actual dated markets, rebate discounting, product price
     and host parity on each applicable route.
 
+## Implementation evidence
+
+`remediation_bridge_retains_rare_hits`, `remediation_first_passage_rebate` and `capture_preserves_interior_passage_and_original_rebate` cover crossing, timing and captured cash. `at_hit_rebate_uses_the_dated_node_factor` checks a non-flat curve and rejects inconsistent settlement. Asset and FX owners distinguish unpaid and discharged historical hits through `AtHitPayment`. The asset owner requires continuous monitoring inception or explicit breach evidence.
+
+The Rust workspace run passed all 18 barrier payoff tests. The Python nested monitoring test and the WASM historical hit payment test also passed. These checks cover contractual events and cash. Independent convergence of the continuous Heston approximation remains open.
+
 ## Observed behavior and limitations
+
+The observations below describe the audit revision listed above.
 
 The [payoff](../../../../finstack-quant/models/src/monte_carlo/payoff/barrier.rs)
 sorts and deduplicates discrete steps, uses inclusive endpoint touch,
@@ -234,7 +242,7 @@ does not shift its barrier.
 
 The [asset GBM](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pricer.rs),
 [asset Heston](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/heston_mc_pricer.rs)
-and [FX GBM](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs)
+and [FX GBM](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer/mc.rs)
 paths share this payoff. The dated adapter uses a tolerance to map
 monitoring times. Asset GBM supplies a datewise carry schedule, and
 FX GBM uses terminal-implied flat carry. Asset and FX pass rebates
@@ -246,7 +254,7 @@ evidence remains separate from approval and price qualification.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
 | Safe log distances `a=b=0.5` and `V=0.02` | `p=exp(-25)≈1.3887943865e-11`. The Philox midpoint `U=2^-40+2^-53` selects a hit. The old `-20` cutoff misses it. |
 | Deterministic spot `100→120→100` on `[0,0.5,1]`, up barrier `110` | The first segment crosses. Treating `[0,1]` as one affine deterministic cell misses the interior carry change. |
@@ -260,8 +268,3 @@ The examples check ideal formulas and selected numerical
 distinctions. Seeded runtime replay, numerical range, Heston
 convergence, host and dated product prices remain pending.
 [Accepted analytic benchmarks](../models-analytic/barriers-and-rebates.md#independent-bounded-reference-checks).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

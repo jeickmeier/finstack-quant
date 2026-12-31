@@ -4,22 +4,36 @@ use crate::monte_carlo::traits::StateKey;
 #[test]
 fn test_autocallable_creation() {
     let observation_dates = vec![0.25, 0.5, 0.75, 1.0];
-    let barriers = vec![1.05, 1.05, 1.05, 1.05];
-    let coupons = vec![0.08, 0.08, 0.08, 0.10];
+    let observations = vec![
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.08)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.08)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.08)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.10)),
+        },
+    ];
 
     let payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
         observation_dates,
-        autocall_barriers: barriers.clone(),
-        coupon_barriers: barriers,
-        coupons,
+        observations,
         memory_coupons: false,
-        final_barrier: 0.75,
         final_payoff_type: FinalPayoffType::CapitalProtection {
+            cap_level: 1.2,
             floor: 0.9,
             participation_rate: 1.0,
         },
-        cap_level: 1.2,
-        notional: 100_000.0,
+        notional: Money::from((100_000_i64, Currency::USD)),
         initial_spot: 100.0,
         payment_df_ratios: vec![1.0, 1.0, 1.0, 1.0],
     })
@@ -33,14 +47,31 @@ fn test_autocallable_creation() {
 #[test]
 fn test_autocallable_early_exercise() {
     let observation_dates = vec![0.25, 0.5];
-    let barriers = vec![1.05, 1.05];
-    let coupons = vec![0.08, 0.10];
+    let observations = vec![
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.08)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.10)),
+        },
+    ];
 
-    let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates, autocall_barriers: barriers.clone(), coupon_barriers: barriers, coupons, memory_coupons: false, final_barrier: // memory_coupons
-        0.75, final_payoff_type: FinalPayoffType::CapitalProtection {
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates,
+        observations,
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::CapitalProtection {
+            cap_level: 1.2,
             floor: 0.9,
             participation_rate: 1.0,
-        }, cap_level: 1.2, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0, 1.0] })
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0, 1.0],
+    })
     .expect("test fixture is well-formed");
 
     let mut early = PathState::new(9, 0.25_f64.next_down());
@@ -70,23 +101,38 @@ fn capture_preserves_coupon_memory_payment_dates_and_stops_at_call() {
         date!(2026 - 10 - 05),
     ];
     let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
         observation_dates: vec![0.25, 0.50, 0.75],
-        autocall_barriers: vec![1.10; 3],
-        coupon_barriers: vec![0.90; 3],
-        coupons: vec![0.02, 0.03, 0.04],
+        observations: vec![
+            AutocallObservation {
+                call: Some(1.10),
+                coupon: Some((0.90, 0.02)),
+            },
+            AutocallObservation {
+                call: Some(1.10),
+                coupon: Some((0.90, 0.03)),
+            },
+            AutocallObservation {
+                call: Some(1.10),
+                coupon: Some((0.90, 0.04)),
+            },
+        ],
         memory_coupons: true,
-        final_barrier: 0.70,
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
         },
-        cap_level: 1.5,
-        notional: 1000.0,
+        notional: Money::from((1000_i64, Currency::USD)),
         initial_spot: 100.0,
         payment_df_ratios: vec![1.02, 1.01, 1.00],
     })
     .unwrap()
     .with_payment_schedule(
-        dates.into_iter().zip([0.969, 0.9595, 0.95]).collect(),
+        dates
+            .into_iter()
+            .zip([0.969, 0.9595, 0.95])
+            .map(Some)
+            .collect(),
         dates[2],
         vec![],
     )
@@ -131,16 +177,25 @@ fn capture_preserves_coupon_memory_payment_dates_and_stops_at_call() {
 #[test]
 fn test_autocallable_capital_protection() {
     let observation_dates = vec![1.0];
-    let barriers = vec![1.20]; // Very high barrier, unlikely to hit
-    let coupons = vec![0.0];
+    let observations = vec![AutocallObservation {
+        call: Some(1.20),
+        coupon: Some((1.20, 0.0)),
+    }];
 
-    let mut payoff = AutocallablePayoff::new(
-        AutocallableParams { observation_dates, autocall_barriers: barriers.clone(), coupon_barriers: barriers, coupons, memory_coupons: false, final_barrier: // memory_coupons
-        0.75, final_payoff_type: FinalPayoffType::CapitalProtection {
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates,
+        observations,
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::CapitalProtection {
+            cap_level: 1.2,
             floor: 0.9,
             participation_rate: 1.0,
-        }, cap_level: 1.2, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0] },
-    )
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0],
+    })
     .expect("test fixture is well-formed");
 
     // Not autocalled, final spot is below initial
@@ -158,20 +213,29 @@ fn test_autocallable_capital_protection() {
     // Expected: 90_000.0 (0.9 * 100_000.0)
     assert!(
         (value.amount() - 90_000.0).abs() < 1e-6,
-        "Expected 90_000.0 but got {}. final_spot={}",
-        value.amount(),
-        payoff.final_spot.unwrap()
+        "Expected 90_000.0 but got {}",
+        value.amount()
     );
 }
 
 #[test]
 fn missing_spot_event_returns_error() {
-    let mut payoff = AutocallablePayoff::new(
-        AutocallableParams { observation_dates: vec![1.0], autocall_barriers: vec![2.0], coupon_barriers: vec![2.0], coupons: vec![0.0], memory_coupons: false, final_barrier: // memory_coupons
-        0.75, final_payoff_type: FinalPayoffType::Participation {
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates: vec![1.0],
+        observations: vec![AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.0)),
+        }],
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
-        }, cap_level: 1.5, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0] },
-    )
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0],
+    })
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(100, 1.0);
@@ -184,16 +248,25 @@ fn missing_spot_event_returns_error() {
 #[test]
 fn test_autocallable_reset() {
     let observation_dates = vec![0.25];
-    let barriers = vec![1.05];
-    let coupons = vec![0.08];
+    let observations = vec![AutocallObservation {
+        call: Some(1.05),
+        coupon: Some((1.05, 0.08)),
+    }];
 
-    let mut payoff = AutocallablePayoff::new(
-        AutocallableParams { observation_dates, autocall_barriers: barriers.clone(), coupon_barriers: barriers, coupons, memory_coupons: false, final_barrier: // memory_coupons
-        0.75, final_payoff_type: FinalPayoffType::CapitalProtection {
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates,
+        observations,
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::CapitalProtection {
+            cap_level: 1.2,
             floor: 0.9,
             participation_rate: 1.0,
-        }, cap_level: 1.2, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0] },
-    )
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0],
+    })
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(10, 0.25);
@@ -203,14 +276,28 @@ fn test_autocallable_reset() {
 
     payoff.reset();
     assert!(payoff.autocalled_at.is_none());
-    assert_eq!(payoff.min_spot_observed, f64::INFINITY);
+    assert_eq!(payoff.min_spot_observed, None);
 }
 
 #[test]
 fn test_final_knock_in_barrier_scales_from_initial_spot() {
-    let notional = 100_000.0;
-    let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates: vec![1.0], autocall_barriers: vec![2.0], coupon_barriers: vec![2.0], coupons: vec![0.0], memory_coupons: false, final_barrier: // memory_coupons
-        0.6, final_payoff_type: FinalPayoffType::KnockInPut { strike_ratio: 1.0 }, cap_level: 1.2, notional, initial_spot: 100.0, payment_df_ratios: vec![1.0] })
+    let notional = Money::from((100_000_i64, Currency::USD));
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates: vec![1.0],
+        observations: vec![AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.0)),
+        }],
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::KnockInPut {
+            final_barrier: 0.6,
+            strike_ratio: 1.0,
+        },
+        notional,
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0],
+    })
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(100, 1.0);
@@ -236,9 +323,23 @@ fn test_final_knock_in_barrier_scales_from_initial_spot() {
 /// 0.55; 1e-9 relative covers the two f64 divisions.
 #[test]
 fn knock_in_put_strike_is_a_ratio_of_initial_spot() {
-    let notional = 100_000.0;
-    let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates: vec![1.0], autocall_barriers: vec![2.0], coupon_barriers: vec![2.0], coupons: vec![0.0], memory_coupons: false, final_barrier: // memory_coupons
-        0.6, final_payoff_type: FinalPayoffType::KnockInPut { strike_ratio: 1.0 }, cap_level: 1.2, notional, initial_spot: 200.0, payment_df_ratios: vec![1.0] })
+    let notional = Money::from((100_000_i64, Currency::USD));
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates: vec![1.0],
+        observations: vec![AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.0)),
+        }],
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::KnockInPut {
+            final_barrier: 0.6,
+            strike_ratio: 1.0,
+        },
+        notional,
+        initial_spot: 200.0,
+        payment_df_ratios: vec![1.0],
+    })
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(100, 1.0);
@@ -257,14 +358,39 @@ fn knock_in_put_strike_is_a_ratio_of_initial_spot() {
 #[test]
 fn skipped_observations_are_not_filled_from_a_later_spot() {
     let observation_dates = vec![0.25, 0.5, 0.75, 1.0];
-    let barriers = vec![2.0, 2.0, 1.05, 2.0];
-    let coupons = vec![0.05, 0.06, 0.07, 0.08];
+    let observations = vec![
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.05)),
+        },
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.06)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.07)),
+        },
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.08)),
+        },
+    ];
 
-    let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates, autocall_barriers: barriers.clone(), coupon_barriers: barriers, coupons, memory_coupons: false, final_barrier: // memory_coupons
-        0.75, final_payoff_type: FinalPayoffType::CapitalProtection {
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates,
+        observations,
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::CapitalProtection {
+            cap_level: 1.2,
             floor: 0.9,
             participation_rate: 1.0,
-        }, cap_level: 1.2, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0, 1.0, 1.0, 1.0] })
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0, 1.0, 1.0, 1.0],
+    })
     .expect("test fixture is well-formed");
 
     let mut state = PathState::new(1, 0.75);
@@ -277,17 +403,18 @@ fn skipped_observations_are_not_filled_from_a_later_spot() {
 #[test]
 fn participation_caps_the_spot_ratio_before_applying_the_rate() {
     let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
         observation_dates: vec![1.0],
-        autocall_barriers: vec![2.0],
-        coupon_barriers: vec![2.0],
-        coupons: vec![0.0],
+        observations: vec![AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.0)),
+        }],
         memory_coupons: false,
-        final_barrier: 0.6,
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.2,
             participation_rate: 0.5,
         },
-        cap_level: 1.2,
-        notional: 100_000.0,
+        notional: Money::from((100_000_i64, Currency::USD)),
         initial_spot: 100.0,
         payment_df_ratios: vec![1.0],
     })
@@ -315,11 +442,24 @@ fn participation_caps_the_spot_ratio_before_applying_the_rate() {
 fn knock_in_barrier_monitored_only_at_discrete_observation_dates() {
     // Single observation date at t = 1.0; final knock-in barrier 60%.
     let observation_dates = vec![1.0];
-    let barriers = vec![2.0]; // unreachable autocall barrier
-    let coupons = vec![0.0];
+    let observations = vec![AutocallObservation {
+        call: Some(2.0),
+        coupon: Some((2.0, 0.0)),
+    }];
 
-    let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates, autocall_barriers: barriers.clone(), coupon_barriers: barriers, coupons, memory_coupons: false, final_barrier: 0.6, final_payoff_type: // 60% knock-in barrier => barrier level = 60.0
-        FinalPayoffType::KnockInPut { strike_ratio: 1.0 }, cap_level: 1.5, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0] })
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates,
+        observations,
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::KnockInPut {
+            final_barrier: 0.6,
+            strike_ratio: 1.0,
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0],
+    })
     .expect("test fixture is well-formed");
 
     // Intermediate (non-observation) time step at t = 0.5 with spot = 40,
@@ -331,8 +471,7 @@ fn knock_in_barrier_monitored_only_at_discrete_observation_dates() {
 
     // The dip must NOT have been recorded — discrete monitoring only.
     assert_eq!(
-        payoff.min_spot_observed,
-        f64::INFINITY,
+        payoff.min_spot_observed, None,
         "an intermediate-step dip must not be recorded for discrete knock-in monitoring"
     );
 
@@ -362,21 +501,31 @@ fn memory_coupons_accrue_unpaid_earlier_coupons_on_autocall() {
     // Three observation dates. Barriers 0 and 1 are unreachable (200%),
     // barrier 2 is 105%. The path breaches only at observation 2.
     let observation_dates = vec![0.25, 0.5, 0.75];
-    let barriers = vec![2.0, 2.0, 1.05];
-    let coupons = vec![0.03, 0.04, 0.05];
+    let observations = vec![
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.03)),
+        },
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.04)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.05)),
+        },
+    ];
 
     let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
         observation_dates,
-        autocall_barriers: barriers.clone(),
-        coupon_barriers: barriers,
-        coupons,
+        observations,
         memory_coupons: true,
-        final_barrier: 0.6,
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
         },
-        cap_level: 1.5,
-        notional: 100_000.0,
+        notional: Money::from((100_000_i64, Currency::USD)),
         initial_spot: 100.0,
         payment_df_ratios: vec![1.0, 1.0, 1.0],
     })
@@ -411,13 +560,34 @@ fn memory_coupons_accrue_unpaid_earlier_coupons_on_autocall() {
 #[test]
 fn non_memory_autocall_pays_only_the_autocall_date_coupon() {
     let observation_dates = vec![0.25, 0.5, 0.75];
-    let barriers = vec![2.0, 2.0, 1.05];
-    let coupons = vec![0.03, 0.04, 0.05];
+    let observations = vec![
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.03)),
+        },
+        AutocallObservation {
+            call: Some(2.0),
+            coupon: Some((2.0, 0.04)),
+        },
+        AutocallObservation {
+            call: Some(1.05),
+            coupon: Some((1.05, 0.05)),
+        },
+    ];
 
-    let mut payoff = AutocallablePayoff::new(AutocallableParams { observation_dates, autocall_barriers: barriers.clone(), coupon_barriers: barriers, coupons, memory_coupons: false, final_barrier: // memory_coupons DISABLED
-        0.6, final_payoff_type: FinalPayoffType::Participation {
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates,
+        observations,
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
-        }, cap_level: 1.5, notional: 100_000.0, initial_spot: 100.0, payment_df_ratios: vec![1.0, 1.0, 1.0] })
+        },
+        notional: Money::from((100_000_i64, Currency::USD)),
+        initial_spot: 100.0,
+        payment_df_ratios: vec![1.0, 1.0, 1.0],
+    })
     .expect("test fixture is well-formed");
 
     for (step, time) in [(1, 0.25), (2, 0.5)] {
@@ -443,17 +613,24 @@ fn non_memory_autocall_pays_only_the_autocall_date_coupon() {
 #[test]
 fn coupon_barrier_releases_memory_without_autocall() {
     let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
         observation_dates: vec![0.5, 1.0],
-        autocall_barriers: vec![2.0, 2.0],
-        coupon_barriers: vec![0.95, 0.95],
-        coupons: vec![0.03, 0.04],
+        observations: vec![
+            AutocallObservation {
+                call: Some(2.0),
+                coupon: Some((0.95, 0.03)),
+            },
+            AutocallObservation {
+                call: Some(2.0),
+                coupon: Some((0.95, 0.04)),
+            },
+        ],
         memory_coupons: true,
-        final_barrier: 0.6,
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
         },
-        cap_level: 1.5,
-        notional: 100_000.0,
+        notional: Money::from((100_000_i64, Currency::USD)),
         initial_spot: 100.0,
         payment_df_ratios: vec![1.0, 1.0],
     })
@@ -477,17 +654,18 @@ fn coupon_barrier_releases_memory_without_autocall() {
 #[test]
 fn autocall_redemption_uses_contractual_payment_discount_ratio() {
     let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
         observation_dates: vec![0.5],
-        autocall_barriers: vec![1.0],
-        coupon_barriers: vec![2.0],
-        coupons: vec![0.0],
+        observations: vec![AutocallObservation {
+            call: Some(1.0),
+            coupon: Some((2.0, 0.0)),
+        }],
         memory_coupons: false,
-        final_barrier: 0.6,
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
         },
-        cap_level: 1.5,
-        notional: 100_000.0,
+        notional: Money::from((100_000_i64, Currency::USD)),
         initial_spot: 100.0,
         payment_df_ratios: vec![0.97],
     })
@@ -500,4 +678,161 @@ fn autocall_redemption_uses_contractual_payment_discount_ratio() {
         payoff.value(Currency::USD).expect("valid payoff").amount(),
         97_000.0
     );
+}
+
+#[test]
+fn live_trigger_geometry_distinguishes_contract_decimal_from_binary() {
+    // 70% of the contractual 100 level is exactly 70. The nearest binary
+    // 0.7 is strictly smaller, so 70 exceeds the raw binary threshold.
+    for (convention, level, expected) in [
+        (
+            TriggerConvention::ContractDecimal,
+            69.999_999_999_999_99,
+            699.999_999_999_999_9,
+        ),
+        (TriggerConvention::ContractDecimal, 70., 700.),
+        (
+            TriggerConvention::ContractDecimal,
+            70.000_000_000_000_01,
+            1000.,
+        ),
+        (TriggerConvention::Binary, 70., 1000.),
+    ] {
+        let mut payoff = AutocallablePayoff::new(AutocallableParams {
+            trigger_convention: convention,
+            observation_dates: vec![1.],
+            observations: vec![AutocallObservation {
+                call: None,
+                coupon: None,
+            }],
+            memory_coupons: false,
+            final_payoff_type: FinalPayoffType::KnockInPut {
+                final_barrier: 0.7,
+                strike_ratio: 1.,
+            },
+            notional: Money::from((1000_i64, Currency::USD)),
+            initial_spot: 100.,
+            payment_df_ratios: vec![1.],
+        })
+        .unwrap();
+        let mut state = PathState::new(1, 1.);
+        state.set(StateKey::Spot, level);
+        payoff.on_event(&mut state).unwrap();
+        assert!((payoff.value(Currency::USD).unwrap().amount() - expected).abs() < 1e-12);
+    }
+    // In the opposite direction binary 0.1 exceeds the published 10%.
+    let row = AutocallObservation {
+        call: Some(0.1),
+        coupon: Some((0.1, 0.02)),
+    };
+    let decision = row
+        .observe(100., 1000., None, TriggerConvention::ContractDecimal)
+        .unwrap();
+    assert!(decision.called);
+    assert_eq!(decision.earned, Some(Decimal::new(2, 2)));
+}
+
+#[test]
+fn rejected_final_payment_does_not_consume_the_observation() {
+    // At 200 the note owes twice the largest representable principal.
+    // A rejected callback must leave this same fixing available at par.
+    let notional = Money::from_decimal_str("79228162514264337593543950335", Currency::USD).unwrap();
+    let mut payoff = AutocallablePayoff::new(AutocallableParams {
+        trigger_convention: TriggerConvention::Binary,
+        observation_dates: vec![1.],
+        observations: vec![AutocallObservation {
+            call: None,
+            coupon: None,
+        }],
+        memory_coupons: false,
+        final_payoff_type: FinalPayoffType::Participation {
+            participation_rate: 1.,
+            cap_level: 2.,
+        },
+        notional,
+        initial_spot: 100.,
+        payment_df_ratios: vec![1.],
+    })
+    .unwrap();
+    let mut state = PathState::new(1, 1.);
+    state.set(StateKey::Spot, 200.);
+    assert!(payoff.on_event(&mut state).is_err());
+    assert!(payoff.value(Currency::USD).is_err());
+    state.set(StateKey::Spot, 100.);
+    payoff.on_event(&mut state).unwrap();
+    assert_eq!(payoff.value(Currency::USD).unwrap(), notional);
+}
+
+#[test]
+fn rounded_trigger_must_not_fabricate_an_inclusive_call() {
+    // Binary64 0.1 is just above 1/10. Its exact product with 1000
+    // exceeds 100, even though the nearest binary64 product equals 100.
+    let row = AutocallObservation {
+        call: Some(0.1),
+        coupon: Some((0.1, 0.02)),
+    };
+    let decision = row
+        .observe(100., 1000., Some(Decimal::ZERO), TriggerConvention::Binary)
+        .unwrap();
+    assert!(!decision.called);
+    assert_eq!(decision.earned, None);
+    assert_eq!(decision.memory, Decimal::new(2, 2));
+}
+
+#[test]
+fn capital_protection_caps_before_oversized_performance() {
+    // MC-20 capital protection pays 150% at the capped performance.
+    let ratio = FinalPayoffType::CapitalProtection {
+        cap_level: 1.2,
+        floor: 0.9,
+        participation_rate: 1.25,
+    }
+    .redemption_ratio(1e300, Some(1e300), 1e-300, TriggerConvention::Binary)
+    .unwrap();
+    assert_eq!(ratio, 1.5);
+}
+
+#[test]
+fn call_and_memory_release_have_independent_triggers() {
+    // Record 20. An absent coupon lapses on call, a qualifying zero
+    // coupon releases prior memory, and a separate coupon can also fail.
+    for (coupon, expected) in [
+        (None, 970.),
+        (Some((1.0, 0.0)), 989.4),
+        (Some((1.125, 0.03)), 1018.5),
+        (Some((1.125, -0.03)), 960.3),
+        (Some((1.25, 0.03)), 970.),
+    ] {
+        let mut payoff = AutocallablePayoff::new(AutocallableParams {
+            trigger_convention: TriggerConvention::Binary,
+            observation_dates: vec![0.25, 0.5],
+            observations: vec![
+                AutocallObservation {
+                    call: None,
+                    coupon: Some((1.0, 0.02)),
+                },
+                AutocallObservation {
+                    call: Some(1.125),
+                    coupon,
+                },
+            ],
+            memory_coupons: true,
+            final_payoff_type: FinalPayoffType::KnockInPut {
+                final_barrier: 0.6,
+                strike_ratio: 1.0,
+            },
+            notional: Money::from((1000_i64, Currency::USD)),
+            initial_spot: 100.,
+            payment_df_ratios: vec![1.0, 0.97],
+        })
+        .unwrap();
+        for (step, time, spot) in [(1, 0.25, 90.), (2, 0.5, 112.5)] {
+            let mut state = PathState::new(step, time);
+            state.set(StateKey::Spot, spot);
+            payoff.on_event(&mut state).unwrap();
+        }
+        assert_eq!(payoff.economic_end(), Some(2));
+        assert!((payoff.value_amount(Currency::USD).unwrap() - expected).abs() < 1e-10);
+        assert!(payoff.value(Currency::EUR).is_err());
+    }
 }

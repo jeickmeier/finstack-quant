@@ -13,12 +13,19 @@ use fractions of the original pool.
   the pricer integrate the normalized band payoff directly. Separate base
   correlations at that precision return a validation error.
 
-- `CdsTranche::new` honors `ScheduleParams`, including its `stub` and
-  `roll_rule` (`cds_imm` or `none`; `imm` is rejected). `standard()` and
-  `example()` are the IMM constructors (`roll_rule = cds_imm`, 20th of
-  Mar/Jun/Sep/Dec).
-- Single-name CDS valuation still defaults to Bloomberg CDSW clean; that
-  is independent of the tranche roll rule.
+- `CdsTranche::new` requires a `TrancheSchedule` and `TrancheTerms`.
+  The quarterly twentieth profile specifies an accrual anchor and a
+  Following payment calendar. Bespoke slices specify contiguous dates,
+  actual payments and full day-count context. Final accrual includes
+  the maturity day, even when payment rolls to a later business day.
+- State the first covered day separately. Loss and recovery at a civil
+  close reduce the next day's opening premium balance. Settlement terms
+  include protection lag, same-day eligibility, quote basis, confirmed
+  claims and numerical limits.
+- Bind a numeric base correlation to a pool by series, version,
+  contractual maturity, market origin and `CopulaSpec::fingerprint()`.
+  Numeric sources have an empty quote ID list. An unbound index cannot
+  supply tranche correlation.
 
 Import path:
 `finstack_quant_valuations::instruments::credit_derivatives::cds_tranche`

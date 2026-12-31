@@ -6,9 +6,8 @@
 //! All rates (`rate`, `divYield`) are continuously compounded decimals; `vol`
 //! is annualized lognormal vol (decimal); `normalVol` is an absolute
 //! Bachelier vol in the forward's units; `expiry` is time to expiry in years.
-//! Black-Scholes vega and both rhos are per percentage point (0.01 absolute
-//! change in volatility or rate). Theta is per day under the `thetaDaysPerYear` day-count (ACT/365 by
-//! default). `bsGreeks` and the barrier, lookback and quanto prices
+//! Black-Scholes vega and both rhos are per unit of decimal volatility or rate.
+//! Theta is annual. `bsGreeks` and barrier prices
 //! take the shared `OptionMarketParams` object (`market`: `spot`, `strike`,
 //! `rate`, `dividend_yield`, `volatility`, `time_to_expiry`, `option_type`);
 //! `asianOptionPrice` takes explicitly dated forwards, observations and payment terms.
@@ -18,14 +17,13 @@
 //! `docs/REFERENCES.md#merton-1973`, `docs/REFERENCES.md#garman-kohlhagen-1983`,
 //! `docs/REFERENCES.md#black-1976`.
 
-use crate::utils::input::{from_js_json, js_bool, js_f64, js_opt_f64, js_opt_string, js_string};
+use crate::utils::input::{from_js_json, js_bool, js_f64, js_string};
 use crate::utils::to_js_err;
 use crate::utils::wire::{js_date, js_dated_values};
 use finstack_quant_models::closed_form::{
-    AsianPriceParams, DEFAULT_LOOKBACK_STRIKE_TYPE, DEFAULT_THETA_DAYS_PER_YEAR, DeltaHedgeLedger,
-    OptionCalculation, asian_option_price as asian_option_price_core,
-    bachelier_greeks as bachelier_greeks_core, bachelier_price as bachelier_price_core,
-    barrier_option_price as barrier_option_price_core,
+    AsianPriceParams, DeltaHedgeLedger, LookbackPriceParams, OptionCalculation, QuantoPriceParams,
+    asian_option_price as asian_option_price_core, bachelier_greeks as bachelier_greeks_core,
+    bachelier_price as bachelier_price_core, barrier_option_price as barrier_option_price_core,
     black_shifted_greeks as black_shifted_greeks_core,
     black_shifted_price as black_shifted_price_core, black76_greeks as black76_greeks_core,
     black76_price as black76_price_core, bs_greeks as bs_greeks_core, bs_price as bs_price_core,
@@ -81,7 +79,7 @@ pub fn option_market_params(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams")] market: JsValue,
 ) -> Result<JsValue, JsValue> {
     let market: OptionMarketParams = from_js_json(&market, "market")?;
-    market.validate_allow_zero_vol().map_err(to_js_err)?;
+    market.validate().map_err(to_js_err)?;
     crate::utils::to_js_value(&market)
 }
 
@@ -195,9 +193,8 @@ pub fn bs_price_many(
 /// @param market - Reference BSM market fields in the same units as bsGreeks.
 /// @param spots - Positive spot quotes. Scalar and singleton inputs broadcast. Omit to use market.spot.
 /// @param strikes - Positive strikes in spot quote units. Omit to use market.strike.
-/// @param thetaDaysPerYear - Positive divisor for annual theta. Omitted uses 365 calendar days.
-/// @returns One BsGreeks row per pair, in input order. Vega and both rhos are per percentage point
-/// (0.01 absolute change). Theta is per day. A zero volatility or expiry returns a null row.
+/// @returns One BsGreeks row per pair in input order. Vega and rhos are per unit of decimal
+/// volatility or rate. Theta is annual. Zero volatility or expiry returns a null row.
 /// @throws TypeError for invalid input types or FinstackError for invalid or incompatible axes.
 #[wasm_bindgen(js_name = bsGreeksMany, unchecked_return_type = "(BsGreeks | null)[]")]
 pub fn bs_greeks_many(
@@ -211,19 +208,14 @@ pub fn bs_greeks_many(
         unchecked_optional_param_type = "number | readonly number[] | Float64Array | null"
     )]
     strikes: Option<JsValue>,
-    #[wasm_bindgen(js_name = "thetaDaysPerYear", unchecked_optional_param_type = "number")]
-    theta_days_per_year: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let market = from_js_json(&market, "market")?;
     let spots = option_axis(spots.as_ref(), "spots")?;
     let strikes = option_axis(strikes.as_ref(), "strikes")?;
-    let theta = js_opt_f64(theta_days_per_year.as_ref(), "thetaDaysPerYear")?
-        .unwrap_or(DEFAULT_THETA_DAYS_PER_YEAR);
     let rows = finstack_quant_models::closed_form::bs_greeks_many(
         &market,
         spots.as_deref(),
         strikes.as_deref(),
-        theta,
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&rows)
@@ -356,14 +348,10 @@ pub fn vanilla_expiry_payoff_curve(
 /// Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
 ///
 /// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`). `volatility` and `time_to_expiry` must be nonnegative.
-/// @param thetaDaysPerYear - Day-count denominator for theta. Default `365`.
-/// Pass `252` for trading-day theta.
 /// @returns Object `{ delta, gamma, vega, theta, rho_r, rho_q }` (snake_case keys
 /// matching the Rust/Python canonical `BsGreeks` fields), or null at zero volatility or expiry. `vega` and
-/// both rho values are **per percentage point** (0.01 absolute change in
-/// volatility or rate). `theta` is **per day** under
-/// `thetaDaysPerYear`.
-/// @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, `thetaDaysPerYear` is not positive, or a computed Greek is non-finite.
+/// both rhos are per unit of decimal volatility or rate. Theta is annual.
+/// @throws `FinstackError` (kind `validation`) if `market` does not match `OptionMarketParams`, any input is non-finite, `spot` or `strike` is not positive, `volatility` or `time_to_expiry` is negative, or a computed Greek is non-finite.
 ///
 /// @example
 /// ```javascript
@@ -371,20 +359,15 @@ pub fn vanilla_expiry_payoff_curve(
 ///   spot: 100, strike: 100, rate: 0.05, dividend_yield: 0.0,
 ///   volatility: 0.20, time_to_expiry: 1.0, option_type: "call",
 /// });
-/// // g.delta ≈ 0.64, g.gamma ≈ 0.019, g.vega ≈ 0.38 (per 1% vol)
+/// // g.delta ≈ 0.64, g.gamma ≈ 0.019, g.vega ≈ 37.52 per unit of volatility
 /// ```
 #[wasm_bindgen(js_name = bsGreeks, unchecked_return_type = "BsGreeks | null")]
 pub fn bs_greeks(
     #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
     market: JsValue,
-    #[wasm_bindgen(js_name = "thetaDaysPerYear", unchecked_optional_param_type = "number")]
-    theta_days_per_year: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let market: OptionMarketParams = from_js_json(&market, "market")?;
-    let theta_days_per_year = js_opt_f64(theta_days_per_year.as_ref(), "thetaDaysPerYear")?;
-    // theta_days_per_year validation (finite, > 0) lives in canonical `bs_greeks`.
-    let theta_days_per_year = theta_days_per_year.unwrap_or(DEFAULT_THETA_DAYS_PER_YEAR);
-    let g = bs_greeks_core(&market, theta_days_per_year).map_err(to_js_err)?;
+    let g = bs_greeks_core(&market).map_err(to_js_err)?;
     // Serialize the canonical `BsGreeks` struct so the keys are exactly the
     // Rust / Python field names (`rho_r`, `rho_q`, ...).
     crate::utils::to_js_value(&g)
@@ -677,66 +660,50 @@ pub fn asian_option_price(
     asian_option_price_core(&params).map_err(to_js_err)
 }
 
-/// Conze-Viswanathan lookback option.
-///
-/// `strike_type` is `"fixed"` (default) or `"floating"`. For `"floating"`,
-/// `strike` is ignored and `extremum` is the observed min/max to date.
-/// Conze-Viswanathan (1991): see docs/REFERENCES.md#conze-viswanathan-1991.
-/// @param market - `OptionMarketParams` object or JSON text, every key required: `spot` and `strike` in the same price units, `rate` (continuously compounded risk-free rate, decimal), `dividend_yield` (continuous dividend yield or foreign rate, decimal), `volatility` (annualized, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`). `strike` is ignored (but must be finite) for `"floating"`.
-/// @param extremum - Observed maximum for fixed calls or floating puts, minimum for fixed puts or floating calls, including current spot; in spot-price units.
-/// @param strikeType - Lookback payoff convention: `"fixed"` (default) or `"floating"`.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if `market` does not match
-/// `OptionMarketParams`, `strikeType` is not `"fixed"` or `"floating"`, the
-/// supplied maximum is below spot or minimum is above spot (including at
-/// expiry or zero volatility), or the inputs produce a non-finite price.
-/// @returns Discounted lookback option price in the same units as `spot`.
+/// Price a continuously monitored fixed or floating lookback.
+/// @param params - Object or JSON text with positive spot, positive fixed strike or explicit null for floating, nonnegative time in years, annual decimal net carry and nonnegative volatility, positive payment discount and call or put. Include the maximum through spot for fixed calls and floating puts, the minimum otherwise.
+/// @returns Discounted premium per underlying unit in spot units.
+/// @throws TypeError for non-JSON inputs or FinstackError for validation or computation failures.
 #[wasm_bindgen(js_name = lookbackOptionPrice)]
 pub fn lookback_option_price(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
-    market: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] extremum: JsValue,
-    #[wasm_bindgen(
-        js_name = "strikeType",
-        unchecked_optional_param_type = "'fixed' | 'floating'"
-    )]
-    strike_type: Option<JsValue>,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.LookbackPriceParams | string")]
+    params: JsValue,
 ) -> Result<f64, JsValue> {
-    let market: OptionMarketParams = from_js_json(&market, "market")?;
-    let extremum = js_f64(&extremum, "extremum")?;
-    let strike_type = js_opt_string(strike_type.as_ref(), "strikeType")?;
-    let strike_type = strike_type
-        .as_deref()
-        .unwrap_or(DEFAULT_LOOKBACK_STRIKE_TYPE);
-    lookback_option_price_core(&market, extremum, strike_type).map_err(to_js_err)
+    let params: LookbackPriceParams = from_js_json(&params, "params")?;
+    lookback_option_price_core(&params).map_err(to_js_err)
 }
 
-/// Price a quanto option per unit of the underlying at unit fixed conversion.
-///
-/// Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983.
-/// Brigo-Mercurio (2006): see docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models.
-///
-/// @throws If `market` does not match `OptionMarketParams` or the market or FX inputs are invalid, or the drift, strike comparison or premium cannot be resolved.
-/// @param market - `OptionMarketParams` object or JSON text for the foreign asset, every key required: `spot` and `strike` in foreign currency, `rate` (the **domestic** continuously compounded risk-free rate, decimal), `dividend_yield` (the asset's continuous dividend yield, decimal), `volatility` (annualized asset-price volatility, decimal), `time_to_expiry` (years) and `option_type` (`"call"` or `"put"`).
-/// @param rateForeign - Foreign continuously compounded risk-free rate, expressed as a decimal.
-/// @param volFx - Annualized FX-rate volatility expressed as a decimal.
-/// @param correlation - Correlation of asset returns with returns on the FX quote in domestic currency per foreign unit, from -1 to 1.
-/// @returns Foreign payoff per underlying unit discounted at the domestic rate. Apply contractual fixed FX conversion and quantity once for the domestic position value.
+/// Price a fixed-conversion quanto at unit conversion and quantity.
+/// @param params - Object or JSON text with positive spot and strike in asset currency, nonnegative time in years, integrated foreign log carry (zero at zero time), positive payout discount, nonnegative annual decimal asset and FX volatilities, call or put and correlation in [-1, 1] with payout per asset currency.
+/// @returns Discounted foreign payoff. Apply contractual conversion and position size once.
+/// @throws TypeError for non-JSON inputs or FinstackError for validation or computation failures.
 #[wasm_bindgen(js_name = quantoOptionPrice)]
 pub fn quanto_option_price(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.OptionMarketParams | string")]
-    market: JsValue,
-    #[wasm_bindgen(js_name = "rateForeign", unchecked_param_type = "number")] rate_foreign: JsValue,
-    #[wasm_bindgen(js_name = "volFx", unchecked_param_type = "number")] vol_fx: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.QuantoPriceParams | string")]
+    params: JsValue,
 ) -> Result<f64, JsValue> {
-    let market: OptionMarketParams = from_js_json(&market, "market")?;
-    let rate_foreign = js_f64(&rate_foreign, "rateForeign")?;
-    let vol_fx = js_f64(&vol_fx, "volFx")?;
-    let correlation = js_f64(&correlation, "correlation")?;
-    quanto_option_price_core(&market, rate_foreign, vol_fx, correlation).map_err(to_js_err)
+    let params: QuantoPriceParams = from_js_json(&params, "params")?;
+    quanto_option_price_core(&params).map_err(to_js_err)
+}
+
+/// Check the inclusive Feller condition on the represented inputs.
+/// @param kappa - Finite positive mean reversion per model year.
+/// @param theta - Finite nonnegative long-run instantaneous variance.
+/// @param volOfVol - Finite nonnegative volatility of variance per square root year.
+/// @returns Whether twice kappa times theta is at least volOfVol squared.
+/// @throws TypeError for nonnumeric input and FinstackError for invalid dynamics.
+#[wasm_bindgen(js_name = satisfiesFeller)]
+pub fn satisfies_feller(
+    #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] theta: JsValue,
+    #[wasm_bindgen(js_name = volOfVol, unchecked_param_type = "number")] vol_of_vol: JsValue,
+) -> Result<bool, JsValue> {
+    finstack_quant_models::volatility::heston::satisfies_feller(
+        js_f64(&kappa, "kappa")?,
+        js_f64(&theta, "theta")?,
+        js_f64(&vol_of_vol, "volOfVol")?,
+    )
+    .map_err(to_js_err)
 }
 
 /// Construct checked Heston stochastic variance dynamics.

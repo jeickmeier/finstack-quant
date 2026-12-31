@@ -1,9 +1,9 @@
 //! Integration tests for implied volatility solver.
 
 use super::common::*;
+use finstack_quant_core::{currency::Currency, money::Money};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption;
-use finstack_quant_valuations::metrics::MetricId;
 use time::macros::date;
 
 #[test]
@@ -15,7 +15,7 @@ fn test_implied_vol_round_trip() {
         let option = CdsOptionBuilder::new().implied_vol(vol).build(as_of);
 
         // Price with known vol
-        let pv = option.value(&market, as_of).unwrap().amount();
+        let pv = option.value(&market, as_of).unwrap();
 
         // Solve for implied vol
         let mut option_for_solve = option;
@@ -25,7 +25,7 @@ fn test_implied_vol_round_trip() {
             .implied_volatility = None;
 
         let solved_vol = option_for_solve
-            .implied_vol(&market, as_of, pv, None)
+            .implied_vol(&market, as_of, pv, usd_cent(), None)
             .unwrap();
 
         relative_eq(
@@ -38,30 +38,45 @@ fn test_implied_vol_round_trip() {
 }
 
 #[test]
-fn test_implied_vol_metric() {
+fn test_implied_vol_requires_matching_currency_and_positive_tolerance() {
     let as_of = date!(2025 - 01 - 01);
     let market = standard_market(as_of);
-    let target_vol = 0.28;
+    let option = CdsOptionBuilder::new().build(as_of);
+    let target = Money::new(100_000.0, Currency::USD).unwrap();
+    let foreign = Money::new(0.01, Currency::EUR).unwrap();
+    let zero = Money::new(0.0, Currency::USD).unwrap();
+    assert!(
+        option
+            .implied_vol(&market, as_of, foreign, usd_cent(), None)
+            .is_err()
+    );
+    assert!(
+        option
+            .implied_vol(&market, as_of, target, foreign, None)
+            .is_err()
+    );
+    assert!(
+        option
+            .implied_vol(&market, as_of, target, zero, None)
+            .is_err()
+    );
+}
 
-    let mut option = CdsOptionBuilder::new().implied_vol(target_vol).build(as_of);
-    let premium = option.value(&market, as_of).unwrap().amount();
+#[test]
+fn test_implied_vol_without_surface_or_override() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = standard_market(as_of);
+    let mut option = CdsOptionBuilder::new().implied_vol(0.28).build(as_of);
+    let price = option.value(&market, as_of).unwrap();
     option
         .instrument_pricing_overrides
         .market_quotes
-        .quoted_premium = Some(premium);
-
-    let result = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations::instruments::PricingOptions::default(),
-        )
+        .implied_volatility = None;
+    option.vol_surface_id = "MISSING".into();
+    let iv = option
+        .implied_vol(&market, as_of, price, usd_cent(), None)
         .unwrap();
-
-    let iv_metric = *result.get_measures().get("implied_vol").unwrap();
-
-    relative_eq(iv_metric, target_vol, 1e-6, "IV from metric");
+    relative_eq(iv, 0.28, 1e-6, "standalone implied volatility");
 }
 
 #[test]
@@ -73,8 +88,8 @@ fn test_implied_vol_call_vs_put() {
     let call = CdsOptionBuilder::new().call().implied_vol(vol).build(as_of);
     let put = CdsOptionBuilder::new().put().implied_vol(vol).build(as_of);
 
-    let call_pv = call.value(&market, as_of).unwrap().amount();
-    let put_pv = put.value(&market, as_of).unwrap().amount();
+    let call_pv = call.value(&market, as_of).unwrap();
+    let put_pv = put.value(&market, as_of).unwrap();
 
     // Solve for IV
     let mut call_solve = call;
@@ -83,7 +98,7 @@ fn test_implied_vol_call_vs_put() {
         .market_quotes
         .implied_volatility = None;
     let call_iv = call_solve
-        .implied_vol(&market, as_of, call_pv, None)
+        .implied_vol(&market, as_of, call_pv, usd_cent(), None)
         .unwrap();
 
     let mut put_solve = put;
@@ -91,7 +106,9 @@ fn test_implied_vol_call_vs_put() {
         .instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-    let put_iv = put_solve.implied_vol(&market, as_of, put_pv, None).unwrap();
+    let put_iv = put_solve
+        .implied_vol(&market, as_of, put_pv, usd_cent(), None)
+        .unwrap();
 
     relative_eq(call_iv, vol, 1e-6, "Call IV");
     relative_eq(put_iv, vol, 1e-6, "Put IV");
@@ -109,14 +126,16 @@ fn test_implied_vol_moneyness_independence() {
             .implied_vol(vol)
             .build(as_of);
 
-        let pv = option.value(&market, as_of).unwrap().amount();
+        let pv = option.value(&market, as_of).unwrap();
 
         let mut option_solve = option;
         option_solve
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = None;
-        let solved_iv = option_solve.implied_vol(&market, as_of, pv, None).unwrap();
+        let solved_iv = option_solve
+            .implied_vol(&market, as_of, pv, usd_cent(), None)
+            .unwrap();
 
         // For far OTM/ITM strikes, tolerance is slightly relaxed to account for
         // small numerical differences introduced by the ISDA Standard Model.
@@ -141,7 +160,7 @@ fn test_implied_vol_with_initial_guess() {
     let true_vol = 0.40;
 
     let option = CdsOptionBuilder::new().implied_vol(true_vol).build(as_of);
-    let pv = option.value(&market, as_of).unwrap().amount();
+    let pv = option.value(&market, as_of).unwrap();
 
     let mut option_solve = option;
     option_solve
@@ -152,7 +171,7 @@ fn test_implied_vol_with_initial_guess() {
     // Try with different initial guesses
     for guess in [0.02, 0.10, 0.25, 0.50, 0.75, 4.0] {
         let iv = option_solve
-            .implied_vol(&market, as_of, pv, Some(guess))
+            .implied_vol(&market, as_of, pv, usd_cent(), Some(guess))
             .unwrap();
 
         relative_eq(iv, true_vol, 1e-6, &format!("IV with guess {}", guess));
@@ -165,7 +184,7 @@ fn test_implied_vol_distressed_credit() {
     let market = standard_market(as_of);
     let true_vol = 1.50;
     let option = CdsOptionBuilder::new().implied_vol(true_vol).build(as_of);
-    let pv = option.value(&market, as_of).unwrap().amount();
+    let pv = option.value(&market, as_of).unwrap();
     let mut option_solve = option;
     option_solve
         .instrument_pricing_overrides
@@ -173,7 +192,7 @@ fn test_implied_vol_distressed_credit() {
         .implied_volatility = None;
 
     let iv = option_solve
-        .implied_vol(&market, as_of, pv, Some(0.30))
+        .implied_vol(&market, as_of, pv, usd_cent(), Some(0.30))
         .unwrap();
 
     relative_eq(iv, true_vol, 1e-6, "distressed-credit IV");
@@ -213,14 +232,16 @@ fn test_implied_vol_convergence_atm() {
         .implied_vol(vol)
         .build(as_of);
 
-    let pv = option.value(&market, as_of).unwrap().amount();
+    let pv = option.value(&market, as_of).unwrap();
 
     let mut option_solve = option;
     option_solve
         .instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-    let iv = option_solve.implied_vol(&market, as_of, pv, None).unwrap();
+    let iv = option_solve
+        .implied_vol(&market, as_of, pv, usd_cent(), None)
+        .unwrap();
 
     relative_eq(iv, vol, 1e-6, "ATM IV convergence");
 }
@@ -238,14 +259,16 @@ fn test_implied_vol_convergence_itm() {
         .implied_vol(vol)
         .build(as_of);
 
-    let pv = option.value(&market, as_of).unwrap().amount();
+    let pv = option.value(&market, as_of).unwrap();
 
     let mut option_solve = option;
     option_solve
         .instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-    let iv = option_solve.implied_vol(&market, as_of, pv, None).unwrap();
+    let iv = option_solve
+        .implied_vol(&market, as_of, pv, usd_cent(), None)
+        .unwrap();
 
     relative_eq(iv, vol, 1e-6, "ITM IV convergence");
 }
@@ -263,14 +286,16 @@ fn test_implied_vol_convergence_otm() {
         .implied_vol(vol)
         .build(as_of);
 
-    let pv = option.value(&market, as_of).unwrap().amount();
+    let pv = option.value(&market, as_of).unwrap();
 
     let mut option_solve = option;
     option_solve
         .instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-    let iv = option_solve.implied_vol(&market, as_of, pv, None).unwrap();
+    let iv = option_solve
+        .implied_vol(&market, as_of, pv, usd_cent(), None)
+        .unwrap();
 
     relative_eq(
         iv,

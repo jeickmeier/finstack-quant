@@ -56,6 +56,13 @@ impl TryFrom<AmplitudeData> for BaseVolatility {
 }
 
 impl BaseVolatility {
+    pub(crate) fn intervals(&self) -> &[(f64, f64)] {
+        match &self.0 {
+            AmplitudeData::ConstantIntervals(nodes) => nodes,
+            AmplitudeData::Linear(_) => &[],
+        }
+    }
+
     /// Construct a constant annualized rate amplitude.
     ///
     /// # Arguments
@@ -120,7 +127,7 @@ mod tests {
     fn amplitude_sampling_preserves_units_and_switches_at_interval_ends() {
         let linear = BaseVolatility::from_points(&[(0.0, 0.01), (2.0, 0.03)]).unwrap();
         let midpoint = linear.get_value(1.0).unwrap();
-        assert!((midpoint * midpoint - 0.0004).abs() < 1e-18);
+        assert!((midpoint - 0.02).abs() < 1e-18);
         let intervals = BaseVolatility::from_intervals(&[(1.0, 0.0), (2.0, 0.005)]).unwrap();
         assert_eq!(intervals.get_value(0.5).unwrap(), 0.0);
         assert_eq!(intervals.get_value(1.0).unwrap(), 0.005);

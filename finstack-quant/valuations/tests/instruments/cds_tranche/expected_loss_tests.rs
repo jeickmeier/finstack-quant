@@ -15,12 +15,14 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::Cds
 #[test]
 fn test_expected_loss_is_non_negative() {
     // Homogeneous Gaussian copula with a common hazard curve and recovery rate.
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
 
     // Act
-    let el = pricer.calculate_expected_loss(&tranche, &market).unwrap();
+    let el = pricer
+        .calculate_expected_loss(&tranche, &market, base_date())
+        .unwrap();
 
     // Assert
     assert_finite_non_negative(el, "Expected loss");
@@ -33,7 +35,7 @@ fn test_expected_loss_is_non_negative() {
 #[test]
 fn test_expected_loss_scales_with_notional() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
 
     let mut tranche_10mm = mezzanine_tranche();
@@ -52,10 +54,10 @@ fn test_expected_loss_scales_with_notional() {
 
     // Act
     let el_10 = pricer
-        .calculate_expected_loss(&tranche_10mm, &market)
+        .calculate_expected_loss(&tranche_10mm, &market, base_date())
         .unwrap();
     let el_20 = pricer
-        .calculate_expected_loss(&tranche_20mm, &market)
+        .calculate_expected_loss(&tranche_20mm, &market, base_date())
         .unwrap();
 
     // Assert
@@ -72,14 +74,14 @@ fn test_expected_loss_scales_with_notional() {
 #[test]
 fn test_heterogeneous_exact_convolution_expected_loss() {
     // Issuer-specific hazard curves. See Hull & White (2004) for background.
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
 
     for pool_size in [10, 50] {
         let market = market_context_with_issuers(pool_size);
 
         // Act
-        let result = pricer.calculate_expected_loss(&tranche, &market);
+        let result = pricer.calculate_expected_loss(&tranche, &market, base_date());
 
         // Assert
         assert!(result.is_ok());
@@ -100,23 +102,22 @@ fn test_hetero_matches_homogeneous_when_issuers_identical() {
         issuer_curves.insert(id, std::sync::Arc::clone(index_data.index_credit_curve()));
     }
 
-    let hetero_index =
-        finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
-            .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-            .equal_weighted(
-                issuer_curves,
-                index_data.recovery_rate().expect("homogeneous"),
-            )
-            .build()
-            .unwrap();
+    let hetero_index = gaussian_index(STANDARD_MATURITY)
+        .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
+        .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+        .equal_weighted(
+            issuer_curves,
+            index_data.recovery_rate().expect("homogeneous"),
+        )
+        .build()
+        .unwrap();
 
     let hetero_market = base_market
         .clone()
         .insert_credit_index("CDX.NA.IG.42", hetero_index)
         .expect("identical issuer curves reference the existing index hazard");
     // Same ten-name pool without issuer curves: the homogeneous path.
-    let homo_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+    let homo_index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(10, index_data.recovery_rate().expect("homogeneous"))
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
@@ -126,7 +127,7 @@ fn test_hetero_matches_homogeneous_when_issuers_identical() {
         .insert_credit_index("CDX.NA.IG.42", homo_index)
         .expect("ten-name index without issuer curves");
 
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = custom_tranche(
         3.0,
         7.0,
@@ -136,10 +137,10 @@ fn test_hetero_matches_homogeneous_when_issuers_identical() {
 
     // Act
     let el_homo = pricer
-        .calculate_expected_loss(&tranche, &homo_market)
+        .calculate_expected_loss(&tranche, &homo_market, base_date())
         .unwrap();
     let el_hetero = pricer
-        .calculate_expected_loss(&tranche, &hetero_market)
+        .calculate_expected_loss(&tranche, &hetero_market, base_date())
         .unwrap();
 
     // Assert
@@ -156,7 +157,7 @@ fn test_hetero_matches_homogeneous_when_issuers_identical() {
 #[test]
 fn test_el_ordering_by_subordination() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
 
     let equity = equity_tranche();
@@ -164,9 +165,15 @@ fn test_el_ordering_by_subordination() {
     let senior = senior_tranche();
 
     // Act
-    let el_equity = pricer.calculate_expected_loss(&equity, &market).unwrap();
-    let el_mezz = pricer.calculate_expected_loss(&mezzanine, &market).unwrap();
-    let el_senior = pricer.calculate_expected_loss(&senior, &market).unwrap();
+    let el_equity = pricer
+        .calculate_expected_loss(&equity, &market, base_date())
+        .unwrap();
+    let el_mezz = pricer
+        .calculate_expected_loss(&mezzanine, &market, base_date())
+        .unwrap();
+    let el_senior = pricer
+        .calculate_expected_loss(&senior, &market, base_date())
+        .unwrap();
 
     // Independent 256-point Gauss-Legendre integration over a +/-10
     // standard deviation factor with conditional binomial loss on 125
@@ -181,7 +188,7 @@ fn test_el_ordering_by_subordination() {
 #[test]
 fn test_super_senior_low_expected_loss() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
 
     let super_senior = custom_tranche(
@@ -193,7 +200,7 @@ fn test_super_senior_low_expected_loss() {
 
     // Act
     let el = pricer
-        .calculate_expected_loss(&super_senior, &market)
+        .calculate_expected_loss(&super_senior, &market, base_date())
         .unwrap();
     // Same conditional binomial integral at 40% and 50% correlations.
     assert!((el - 298_375.107_528).abs() < 0.01);
@@ -204,7 +211,7 @@ fn test_super_senior_low_expected_loss() {
 #[test]
 fn test_full_portfolio_tranche_expected_loss() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
 
     // Full portfolio: 0-100%
@@ -217,7 +224,7 @@ fn test_full_portfolio_tranche_expected_loss() {
 
     // Act
     let el = pricer
-        .calculate_expected_loss(&full_portfolio, &market)
+        .calculate_expected_loss(&full_portfolio, &market, base_date())
         .unwrap();
 
     // Assert: Should capture all portfolio expected loss

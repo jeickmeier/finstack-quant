@@ -77,44 +77,65 @@ impl BarrierOptionHestonMcPricer {
             inst.div_yield_id.as_ref(),
         )?;
 
-        let drift_schedule =
-            std::sync::Arc::new(super::pricer::barrier_drift(inst, market, as_of, q)?);
         let grid_config = PathDependentPricerConfig {
             steps_per_year: self.steps_per_year,
             min_steps: 10,
-            ..PathDependentPricerConfig::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         };
-        let (time_grid, monitoring) =
-            inst.monitoring
-                .time_grid(as_of, inst.day_count, None, t, &grid_config)?;
+        let (time_grid, monitoring) = inst.monitoring.time_grid(
+            as_of,
+            inst.day_count,
+            inst.monitoring_start_date,
+            t,
+            &grid_config,
+        )?;
+        let factors =
+            finstack_quant_valuations_core::instruments::pricing::monte_carlo::barrier_discounts(
+                disc_curve.as_ref(),
+                &time_grid,
+                as_of,
+                inst.expiry,
+                inst.day_count,
+            )?;
+        let drift_schedule =
+            std::sync::Arc::new(super::pricer::barrier_drift(&time_grid, &factors, q)?);
 
-        price_heston_mc(
-            market,
-            HestonMcRequest {
-                instrument_id: &inst.id,
-                settlement_date: inst.expiry,
-                model_config: &inst.instrument_pricing_overrides.model_config,
-                default_num_paths: self.num_paths,
-                spot,
-                r,
-                q,
-                discount_factor,
-                currency: inst.currency,
-                time_grid,
-                drift_schedule: Some(drift_schedule),
-            },
-            |grid| {
-                Ok(super::pricer::barrier_payoff(
-                    inst,
-                    as_of,
-                    BarrierBridge::Heston,
-                    grid,
-                    monitoring,
-                    r,
+        let request = HestonMcRequest {
+            instrument_id: &inst.id,
+            settlement_date: inst.expiry,
+            model_config: &inst.instrument_pricing_overrides.model_config,
+            default_num_paths: self.num_paths,
+            spot,
+            r,
+            q,
+            discount_factor,
+            currency: inst.currency,
+            time_grid,
+            drift_schedule: Some(drift_schedule),
+        };
+        if inst.observed_barrier_breached == Some(true) || inst.monitoring.closed_before(as_of) {
+            return price_heston_mc(market, request, |grid| {
+                finstack_quant_models::monte_carlo::payoff::vanilla::European::new(
+                    inst.option_type,
+                    inst.strike,
+                    inst.quantity,
+                    grid.get_num_steps(),
                 )
-                .with_observed_barrier_breached(inst.observed_barrier_breached.unwrap_or(false)))
-            },
-        )
+            });
+        }
+        price_heston_mc(market, request, |grid| {
+            super::pricer::barrier_payoff(
+                inst,
+                as_of,
+                BarrierBridge::Heston,
+                grid,
+                monitoring,
+                factors,
+            )
+        })
     }
 }
 

@@ -40,9 +40,11 @@ class TestSwaptionTyped:
     def test_every_cash_settlement_method_literal_value_accepted(self, value: str) -> None:
         assert _payer_swaption(cash_settlement_method=value).id == "SWPT-1"
 
-    @pytest.mark.parametrize("value", ["black", "normal"])
+    @pytest.mark.parametrize("value", ["black", "shifted_black", "normal"])
     def test_every_vol_model_literal_value_accepted(self, value: str) -> None:
-        assert _payer_swaption(vol_model=value).id == "SWPT-1"
+        trade = _payer_swaption(vol_model=value)
+        assert trade.id == "SWPT-1"
+        assert Swaption.from_json(trade.to_json()).vol_model == value
 
     def test_sabr_params_dict_accepted_and_json_string_refused(self) -> None:
         fixed, float_leg = _legs()

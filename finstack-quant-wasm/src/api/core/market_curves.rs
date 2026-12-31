@@ -547,11 +547,19 @@ json_round_trip!(JsBaseCorrelationCurve, BaseCorrelationCurve, arc);
 ///
 /// @example
 /// ```typescript
-/// import init, { core } from "finstack-quant-wasm";
+/// import init, { core, models } from "finstack-quant-wasm";
 /// await init();
 /// const hazard = core.HazardCurve.flat("CDX-IG-HZD", "2025-01-02", 0.01, 0.4, "act_365f");
 /// const correlation = new core.BaseCorrelationCurve("CDX-IG", [3.0, 0.25, 7.0, 0.45]);
-/// const index = new core.CreditIndexData(125, 0.4, hazard, correlation);
+/// const index = new core.CreditIndexData(125, 0.4, hazard, correlation, [{
+///   series: 43,
+///   index_version: 1,
+///   maturity: "2029-12-20",
+///   market_origin: "2025-01-02",
+///   curve_id: "CDX-IG",
+///   quote_ids: [],
+///   copula_fingerprint: models.correlation.CopulaSpec.gaussian().fingerprint(),
+/// }]);
 /// index.numConstituents; // 125
 /// ```
 #[wasm_bindgen(js_name = CreditIndexData)]
@@ -574,8 +582,8 @@ wasm_getters!(JsCreditIndexData, CreditIndexData |s| {
     index_credit_curve as indexCreditCurve -> JsHazardCurve = JsHazardCurve {
         inner: Arc::clone(s.inner.index_credit_curve()),
     };
-    /// Read the qualified correlation curve for each calibrated tranche market.
-    /// @returns Entries identifying the curve by series, version, maturity and copula fingerprint, or an empty list for an unqualified input index.
+    /// Read the qualified numeric and calibrated tranche sources.
+    /// @returns Entries identifying the curve by series, version, maturity, market origin and copula fingerprint, or an empty list for an unqualified input index.
     /// @throws FinstackError if the stored records cannot be encoded as wire values.
     correlation_bindings as correlationBindings returns "generated.core.TrancheCorrelationBinding[]"
         -> Result<JsValue, JsValue> = crate::utils::to_js_value(&s.inner.correlation_bindings());
@@ -588,13 +596,14 @@ wasm_getters!(JsCreditIndexData, CreditIndexData |s| {
 impl JsCreditIndexData {
     /// Assemble credit-index market data (Rust `CreditIndexData::builder`).
     ///
-    /// @returns The validated `CreditIndexData`; the curves are shared, not copied.
+    /// @returns A validated `CreditIndexData` sharing the supplied curve handles.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-    /// `validation`) for a zero constituent count or a recovery outside `[0, 1]`.
+    /// `validation`) for an invalid count, recovery or source binding.
     /// @param numConstituents - Number of names in the index (for example `125` for CDX IG), an integer in `1..=65535`.
     /// @param recoveryRate - Index-level recovery on default as a decimal in `[0, 1]`.
     /// @param indexCreditCurve - Hazard curve of the index as a whole.
     /// @param baseCorrelationCurve - Base-correlation curve used for tranches.
+    /// @param correlationBindings - Explicit curve selections with series, version, market origin, maturity, copula fingerprint and quote IDs. An empty list leaves the pool unqualified for tranche pricing.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(js_name = "numConstituents", unchecked_param_type = "number")]
@@ -604,6 +613,11 @@ impl JsCreditIndexData {
         #[wasm_bindgen(js_name = "indexCreditCurve")] index_credit_curve: &JsHazardCurve,
         #[wasm_bindgen(js_name = "baseCorrelationCurve")]
         base_correlation_curve: &JsBaseCorrelationCurve,
+        #[wasm_bindgen(
+            js_name = "correlationBindings",
+            unchecked_param_type = "generated.core.TrancheCorrelationBinding[]"
+        )]
+        correlation_bindings: JsValue,
     ) -> Result<JsCreditIndexData, JsValue> {
         RustCreditIndexData::builder()
             .homogeneous(
@@ -612,6 +626,7 @@ impl JsCreditIndexData {
             )
             .index_credit_curve(Arc::clone(&index_credit_curve.inner))
             .base_correlation_curve(Arc::clone(&base_correlation_curve.inner))
+            .correlation_bindings(from_js_json(&correlation_bindings, "correlationBindings")?)
             .build()
             .map(|data| Self::from_inner(Arc::new(data)))
             .map_err(to_js_err)

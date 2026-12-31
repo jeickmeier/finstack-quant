@@ -398,20 +398,30 @@ fn aggregate_full_cashflows_includes_deferred_credit_composite_provider() {
     let full = aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &fail_closed())
         .expect("cdx cashflow aggregation");
 
-    // QuantLib-adjusted quarterly CDX roll dates. ACT/360 60 bp on
-    // USD 10m including the final day. Survival with 2% flat intensity,
-    // half-period accrual on default and 60% loss at interval midpoint.
-    let payments: Vec<(String, f64, String, f64)> =
+    // CREDIT-14. QuantLib-adjusted quarterly dates, 60 bp ACT/360 on
+    // USD 10m including final maturity. Offline 60-digit Decimal evaluation
+    // of flat 2% ACT/365F survival to the final accrual close and the
+    // first covered day of each period. Daily defaults pay 60% LGD plus
+    // a separate linear accrued coupon with the CDSW half-day bias.
+    let payments: Vec<(String, f64, String, f64, f64)> =
         serde_json::from_str(include_str!("../fixtures/cdx_payments.json")).unwrap();
-    assert_eq!(full.events.len(), 40);
-    for (day, premium, midpoint, protection) in payments {
+    // 20 coupons and two cash components on each of 1,814 covered days.
+    assert_eq!(full.events.len(), 3648);
+    for (day, premium, first_day, protection, accrued) in payments {
         check_usd_flow(&full, "POS_CDX", &day, CFKind::Fixed, premium);
         check_usd_flow(
             &full,
             "POS_CDX",
-            &midpoint,
+            &first_day,
             CFKind::ProtectionPayment,
             protection,
+        );
+        check_usd_flow(
+            &full,
+            "POS_CDX",
+            &first_day,
+            CFKind::AccruedOnDefault,
+            accrued,
         );
     }
     assert!(

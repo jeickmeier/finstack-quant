@@ -22,6 +22,7 @@ def test_typed_seeds_and_index_description_travel_as_their_wire_records() -> Non
         composition={"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
         index_credit_curve_id="CDX-HAZ",
         base_correlation_curve_id="CDX-BASE-CORR",
+        correlation_bindings=[],
     )
     envelope = CalibrationEnvelope(CalibrationPlan([], id="seeds"), [index], prior_market=[hazard, correlation])
     assert [(seed["kind"], seed["id"]) for seed in envelope.prior_market] == [
@@ -68,7 +69,9 @@ def test_strong_error_is_zero_against_itself_and_rejects_another_grid() -> None:
     def gbm(num_steps: int) -> dict:
         return {
             "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.20},
-            "scheme": "default",
+            "scheme": "exact",
+            "use_parallel": False,
+            "antithetic": False,
             "initial_state": [100.0],
             "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": num_steps},
             "num_paths": 64,

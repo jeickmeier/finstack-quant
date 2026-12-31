@@ -2,11 +2,12 @@
 
 **Decision status:** Accepted — scoped single-name CDS engine selection, 2026-11-13.
 
-**Implementation status:** Observed for single-name CDS pricing and its reuse
-by CDS indices; index composition and valuation have separate owners below.
+**Implementation status:** The single-name CDS engine supplies analytic
+legs to CDS indices. See [current evidence](#current-evidence-2026-12-30)
+for the scope of the implemented convention paths.
 
-**Validation status:** Evidence located and inspected; tests and external
-reference calculations not rerun for this documentation audit.
+**Validation status:** The single-name tests cover coupon dates and settlement.
+The QuantLib fixtures provide a separate check on the leg values.
 
 **Audit date:** 2026-11-05
 
@@ -18,8 +19,36 @@ The existing [CREDIT-12 decision](12-cds-legs.md#accepted-decision-for-checked-c
 single-name CDS schedule, coverage, settlement, integration and quote basis.
 Retain the reduced-form `HazardRate` engine, with explicit dated terms
 and one set of legs for economic PV and matching clean or dirty quotes.
-Implementation, host and external-reference reconciliation remain pending.
-The observed source sections below document historical paths and defaults.
+The observed sections below document historical paths and defaults.
+
+## Current evidence, 2026-12-30
+
+The [convention accessor](../../../../finstack-quant/valuations/core/src/market/conventions/defs.rs)
+and [pricing kernel](../../../../finstack-quant/valuations/credit/src/cds/pricing/metrics.rs)
+agree on the par denominator. Scheduled coupons and accrual on default
+enter every convention. `BloombergCdswClean` deducts the clean rebate.
+`BloombergCdswCleanFullPremium` retains a clean economic mark while
+quoting on full premium. `IsdaDirty` and `QuantLibIsdaParity` both use
+full premium. The selected par annuity must be positive and finite.
+
+The [single-name](../../../../goldens/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json)
+and [index](../../../../goldens/data/pricing/quantlib/cds_index/cds_index_quantlib_flat_hazard_single_curve.json)
+comparisons use QuantLib 1.44.1. Each uses USD 10 million notional.
+For the dirty convention, `risky_pv01` uses the magnitude of QuantLib's
+`couponLegBPS()`. The original scheduled-only controls are preserved.
+
+| Fixture | Full coupon USD/bp | Scheduled USD/bp | Absolute tolerance USD/bp |
+| --- | ---: | ---: | ---: |
+| Single name | 4750.472068110411 | 4744.408070298757 | 0.1 |
+| Single-curve index | 4578.0522702512735 | 4569.281676165757 | 0.1 |
+
+Both generator drift checks passed. This checks reproducibility of the
+external data. Rust, Python and WASM golden comparisons are separate.
+The scoped `finstack-quant-valuations-credit` suite passed 330 tests
+with two skipped, including the independent dirty-coupon integral and
+a low historical survival case. Subsequent edits added source-base and
+calendar identity to the prepared-grid key and checked conversion of
+hazard times to dates. Those edits postdate the scoped run.
 
 ## Observed choice and rationale
 
@@ -65,7 +94,7 @@ treatment, hazard calibration, and quote-risk replay are separate choices.
 | Convention bundles, units, conditional legs, grid, settlement, lifecycle and failure behavior | [CDS legs](12-cds-legs.md) |
 | Hazard representation and conditional default probability | [Hazard survival](../core-market/hazard-survival.md) |
 | Analytic index aggregation versus informational projected cashflows | [Index valuation](14-index-valuation.md) and [index inputs](../core-market/credit-index-composition.md) |
-| Quote-space credit/rate/recovery risk and margin fallback | [CDS/index risk](13-cds-and-index-risk.md) |
+| Quote-space credit/rate/recovery risk and margin eligibility | [CDS/index risk](13-cds-and-index-risk.md) |
 | Quote contracts and fixed-recovery hazard fitting | [Accepted CDS materialization](../calibration-framework/07-cds-materialization.md#accepted-decision-for-single-name-cds-calibration-and-quote-settlement) and [hazard calibration](../calibration-targets/05-hazard-calibration.md) |
 
 The owners retain numerical formulas, settings, source/test/reference evidence
@@ -84,16 +113,12 @@ model changes calibration assumptions and is not a missing-input substitute.
 
 ## Limitations and evidence
 
-The fixed grid, whole-date inversion and absent-calendar settlement remain
-observed approximations; the [date-inversion fallback](12-cds-legs.md#limitations-failure-and-fallback)
-is replaced by the accepted forward date grid. Missing curves and inconsistent recovery error;
-no hazard curve is inferred from missing inputs.
+The dated schedule and the named convention paths remain distinct.
+Named grids use whole calendar dates for discount lookups, so exact
+integration over arbitrary interpolated curves is outside this evidence.
+Positive default settlement delays require an explicit calendar.
+Inconsistent recovery, currency conflicts and missing required curves fail.
 
 The named QuantLib and Bloomberg fixtures retain provenance limitations in the
 [leg evidence](12-cds-legs.md#evidence); labels alone do not certify equivalence
 under [ADR 0014](../../project/0014-financial-reference-evidence.md).
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

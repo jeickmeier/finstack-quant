@@ -4,9 +4,9 @@
 //! each with a PD upper boundary and a central (representative) PD. Any
 //! continuous PD can be mapped to the corresponding grade.
 
+use crate::credit::CalibrationSnapshot;
 use serde::{Deserialize, Serialize};
 
-use crate::credit::scoring::ScoringResult;
 use finstack_quant_core::{Error, Result};
 
 /// A master scale mapping continuous PDs to discrete rating grades.
@@ -16,24 +16,19 @@ use finstack_quant_core::{Error, Result};
 /// A PD is mapped to the first grade whose **inclusive** `upper_pd` it does
 /// not exceed (`pd <= upper_pd`).
 ///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_models::credit::pd::MasterScale;
-///
-/// let scale = MasterScale::default_calibration().unwrap();
-/// let result = scale.map_pd(0.0015).unwrap();
-/// assert_eq!(result.grade, "BBB");
-/// ```
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "MasterScaleWire")]
 pub struct MasterScale {
+    snapshot: CalibrationSnapshot,
+    probability_basis: String,
     grades: Vec<MasterScaleGrade>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MasterScaleWire {
+    snapshot: CalibrationSnapshot,
+    probability_basis: String,
     grades: Vec<MasterScaleGrade>,
 }
 
@@ -41,7 +36,7 @@ impl TryFrom<MasterScaleWire> for MasterScale {
     type Error = Error;
 
     fn try_from(wire: MasterScaleWire) -> Result<Self> {
-        MasterScale::new(wire.grades)
+        MasterScale::new(wire.snapshot, wire.probability_basis, wire.grades)
     }
 }
 
@@ -77,8 +72,11 @@ crate::credit::input::finite_credit_input!(
 );
 
 /// Result of mapping a PD to a master scale grade.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct MasterScaleResult {
+    /// Complete dated scale, probability basis and ordered rows used for this assignment.
+    pub scale: MasterScale,
     /// The assigned rating grade label.
     pub grade: String,
     /// The central PD for the assigned grade.
@@ -89,11 +87,56 @@ pub struct MasterScaleResult {
     pub grade_index: usize,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "MasterScaleResult", deny_unknown_fields)]
+struct MappingWire {
+    scale: MasterScale,
+    grade: String,
+    central_pd: f64,
+    input_pd: f64,
+    grade_index: usize,
+}
+
+impl MasterScaleResult {
+    pub(crate) fn validate(&self) -> Result<()> {
+        if *self
+            != self
+                .scale
+                .map_pd(self.input_pd, self.scale.probability_basis())?
+        {
+            return Err(Error::Validation(
+                "master scale mapping disagrees with its source rows".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+finstack_quant_core::checked_wire!(MasterScaleResult, MappingWire, MasterScaleResult::validate);
+
 impl MasterScale {
+    /// Dated source identity and scope.
+    #[must_use]
+    pub fn snapshot(&self) -> &CalibrationSnapshot {
+        &self.snapshot
+    }
+
+    /// Identifier of the dated calibration snapshot supplied by the caller.
+    #[must_use]
+    pub fn get_snapshot_id(&self) -> &str {
+        &self.snapshot.id
+    }
+
+    /// Exact qualification key for horizon, default event, population, measure and conditioning.
+    #[must_use]
+    pub fn probability_basis(&self) -> &str {
+        &self.probability_basis
+    }
+
     /// Construct a custom master scale.
     ///
     /// Grades must be ordered by `upper_pd` (ascending). Each `upper_pd`
-    /// must be in (0, 1] and each `central_pd` must be in (0, 1).
+    /// must be in (0, 1], ending exactly at 1. Each representative must
+    /// classify in its own band. Trimmed labels must be unique ignoring ASCII case.
     ///
     /// # Errors
     ///
@@ -102,44 +145,69 @@ impl MasterScale {
     ///
     /// # Arguments
     ///
+    /// * `snapshot` - Explicit source identity, version, date and applicable population.
+    /// * `probability_basis` - Nonblank qualification key identifying horizon, event, population, measure and conditioning.
     /// * `grades` - Ordered credit grades from strongest to weakest.
-    pub fn new(grades: Vec<MasterScaleGrade>) -> Result<Self> {
+    pub fn new(
+        snapshot: CalibrationSnapshot,
+        probability_basis: String,
+        mut grades: Vec<MasterScaleGrade>,
+    ) -> Result<Self> {
+        let snapshot = snapshot.checked()?;
+        if probability_basis.trim().is_empty() {
+            return Err(Error::Validation(
+                "probability basis must be specified".into(),
+            ));
+        }
         if grades.is_empty() {
             return Err(Error::Validation(
                 "empty input: at least one value is required".into(),
             ));
         }
 
-        for g in &grades {
-            if g.upper_pd <= 0.0 || g.upper_pd > 1.0 || !g.upper_pd.is_finite() {
+        let mut seen = std::collections::HashSet::new();
+        let mut previous = 0.0;
+        for (i, grade) in grades.iter_mut().enumerate() {
+            grade.label = grade.label.trim().to_owned();
+            let key = grade.label.to_ascii_lowercase();
+            if matches!(key.as_str(), "" | "nr" | "n/r" | "unrated" | "not rated")
+                || !seen.insert(key)
+            {
                 return Err(Error::Validation(format!(
-                    "value {} is outside [0, 1]",
-                    g.upper_pd
+                    "invalid or duplicate scale label at row {i}"
                 )));
             }
-            if g.central_pd <= 0.0 || g.central_pd >= 1.0 || !g.central_pd.is_finite() {
-                return Err(Error::Validation(format!(
-                    "value {} is outside [0, 1]",
-                    g.central_pd
-                )));
-            }
-        }
-
-        for i in 1..grades.len() {
-            if grades[i].upper_pd <= grades[i - 1].upper_pd {
+            if !grade.upper_pd.is_finite() || grade.upper_pd <= previous || grade.upper_pd > 1.0 {
                 return Err(Error::Validation(
-                    "master scale grades must have ascending upper_pd values".into(),
+                    "master scale grades must have ascending upper_pd values in (0, 1]".into(),
                 ));
             }
+            if !(previous..=grade.upper_pd).contains(&grade.central_pd)
+                || (i > 0
+                    && grade.central_pd.partial_cmp(&previous) == Some(std::cmp::Ordering::Equal))
+            {
+                return Err(Error::Validation(format!(
+                    "central PD outside band at row {i}"
+                )));
+            }
+            previous = grade.upper_pd;
+        }
+        if previous.to_bits() != 1.0f64.to_bits() {
+            return Err(Error::Validation("final upper_pd must equal 1".into()));
         }
 
-        Ok(Self { grades })
+        Ok(Self {
+            snapshot,
+            probability_basis,
+            grades,
+        })
     }
 
     /// Map a batch of PDs to their grades, in input order.
     ///
     /// # Arguments
     ///
+    /// * `basis` - Exact probability qualification key shared by all rows and the selected scale.
     /// * `pds` - Default probabilities as decimals in the closed unit
     ///   interval; an empty slice returns an empty vector.
     ///
@@ -147,14 +215,14 @@ impl MasterScale {
     ///
     /// Returns the [`Self::map_pd`] error of the first PD that is non-finite
     /// or outside `[0, 1]`.
-    pub fn map_pds(&self, pds: &[f64]) -> Result<Vec<MasterScaleResult>> {
-        pds.iter().map(|pd| self.map_pd(*pd)).collect()
+    pub fn map_pds(&self, pds: &[f64], basis: &str) -> Result<Vec<MasterScaleResult>> {
+        self.check_basis(basis)?;
+        pds.iter().map(|pd| self.map_pd(*pd, basis)).collect()
     }
 
     /// Map a PD to the corresponding grade.
     ///
     /// Returns the first grade whose inclusive `upper_pd >= input_pd`.
-    /// If `input_pd` exceeds all grades, returns the worst (last) grade.
     ///
     /// # Errors
     ///
@@ -164,8 +232,10 @@ impl MasterScale {
     ///
     /// # Arguments
     ///
+    /// * `basis` - Exact qualification key of the input PD. Must match this scale.
     /// * `pd` - Default probability represented as a decimal in the closed unit interval.
-    pub fn map_pd(&self, pd: f64) -> Result<MasterScaleResult> {
+    pub fn map_pd(&self, pd: f64, basis: &str) -> Result<MasterScaleResult> {
+        self.check_basis(basis)?;
         if !pd.is_finite() {
             return Err(Error::Validation(format!(
                 "non-finite value encountered: {pd}"
@@ -177,6 +247,7 @@ impl MasterScale {
         for (i, grade) in self.grades.iter().enumerate() {
             if pd <= grade.upper_pd {
                 return Ok(MasterScaleResult {
+                    scale: self.clone(),
                     grade: grade.label.clone(),
                     central_pd: grade.central_pd,
                     input_pd: pd,
@@ -185,80 +256,18 @@ impl MasterScale {
             }
         }
 
-        // PD exceeds all grades: return worst
-        let last = self.grades.len() - 1;
-        Ok(MasterScaleResult {
-            grade: self.grades[last].label.clone(),
-            central_pd: self.grades[last].central_pd,
-            input_pd: pd,
-            grade_index: last,
-        })
+        Err(Error::Computation(
+            "validated master scale has an uncovered PD".into(),
+        ))
     }
 
-    /// Map a [`ScoringResult`] to a grade, using the result's `implied_pd`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] when the scoring model has no native or
-    /// explicitly calibrated probability, or when the probability is non-finite
-    /// or outside `[0, 1]`.
-    pub fn map_score(&self, result: &ScoringResult) -> Result<MasterScaleResult> {
-        self.map_pd(result.implied_pd.ok_or_else(|| {
-            Error::Validation(
-                "scoring result has no implied PD; request an explicit calibration first".into(),
-            )
-        })?)
-    }
-
-    /// Load the registry-selected default PD-band calibration.
-    ///
-    /// These bands are Finstack Quant library assumptions. They are not
-    /// presented as S&P empirical default rates or as an agency calibration.
-    ///
-    /// | Grade | Upper PD  | Central PD |
-    /// |-------|-----------|------------|
-    /// | AAA   | 0.0001    | 0.00004    |
-    /// | AA    | 0.0005    | 0.0002     |
-    /// | A     | 0.001     | 0.0007     |
-    /// | BBB   | 0.005     | 0.002      |
-    /// | BB    | 0.02      | 0.01       |
-    /// | B     | 0.07      | 0.04       |
-    /// | CCC   | 0.25      | 0.12       |
-    /// | CC/C  | 1.0       | 0.40       |
-    ///
-    /// The selected scale ID comes from the embedded credit-assumptions
-    /// registry's default PD master-scale setting. The labels resemble S&P
-    /// notation solely as a reporting convention; neither boundaries nor
-    /// central PDs should be presented as agency-published statistics.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded credit registry cannot be loaded, its
-    /// configured default PD master-scale ID is absent, or the registry grades
-    /// violate [`MasterScale::new`] invariants. This indicates an invalid
-    /// package/configuration, not an inability to map a particular PD.
-    pub fn default_calibration() -> finstack_quant_core::Result<Self> {
-        Self::from_registry_id(
-            crate::credit::registry::embedded_registry()?.default_pd_master_scale_id(),
-        )
-    }
-
-    /// Load a PD master scale from the credit assumptions registry.
-    ///
-    /// The returned scale retains grades in best-to-worst order and maps PD
-    /// boundaries inclusively, exactly as [`map_pd`](Self::map_pd) documents.
-    ///
-    /// # Errors
-    ///
-    /// Returns a not-found error (`InputError::NotFound`) if `id` is unknown,
-    /// and a validation error if the embedded registry cannot load or the
-    /// selected grades fail the non-empty, finite, in-range, strictly
-    /// increasing-boundary invariants of [`MasterScale::new`].
-    pub fn from_registry_id(id: &str) -> finstack_quant_core::Result<Self> {
-        let grades = crate::credit::registry::embedded_registry()?.pd_master_scale_grades(id)?;
-        Self::new(grades).map_err(|err| {
-            finstack_quant_core::Error::Validation(format!("invalid PD master scale '{id}': {err}"))
-        })
+    fn check_basis(&self, basis: &str) -> Result<()> {
+        if basis != self.probability_basis {
+            return Err(Error::Validation(
+                "PD basis does not match the selected scale".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Number of grades in the scale.

@@ -106,7 +106,7 @@
 //!     option_type: OptionType::Call,
 //! };
 //!
-//! let greeks = bs_greeks(&market, 365.0)?.expect("regular domain");
+//! let greeks = bs_greeks(&market)?.expect("regular domain");
 //!
 //! assert!((greeks.get_delta() - 0.5).abs() < 0.1);
 //! assert!(greeks.get_gamma() > 0.0);
@@ -129,8 +129,8 @@
 //! let div_yield = 0.02;
 //! let vol = 0.20;
 //!
-//! let params = BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol);
-//! let price = barrier_price(&params, BarrierType::DownAndOut, OptionType::Call);
+//! let params = BarrierParams::new(spot, barrier, time, rate, div_yield, vol).unwrap();
+//! let price = barrier_price(&params, strike, BarrierType::DownAndOut, OptionType::Call).unwrap();
 //! assert!(price > 0.0);
 //! ```
 //!
@@ -140,12 +140,12 @@
 //! - [`delta_hedge()`] for the dated ledger of a financed delta hedge
 //! - [`asian_option_price`] for discrete averages with observed and projected fixings
 //! - [`barrier_price`] for barrier option pricing
-//! - [`fixed_strike_lookback_call`] / [`floating_strike_lookback_call`] for lookback option pricing
+//! - [`lookback_option_price`] for lookback option pricing
 //! - [`quanto_option_price`] for quanto option pricing
 //! - [`heston_price`] for stochastic volatility pricing
 //! - [`black76_price`] / [`bachelier_price`] for checked Black-76 / Bachelier / shifted-Black
 //!   prices and [`ForwardGreeks`]
-//! - [`barrier_option_price`] / [`lookback_option_price`] for the string-selected exotic closed forms
+//! - [`barrier_option_price`] for string-selected barriers
 
 mod asian;
 mod bachelier;
@@ -158,22 +158,21 @@ mod forward;
 mod heston;
 mod implied_vol;
 mod lookback;
+mod prepared;
 mod quanto;
 #[cfg(test)]
 mod tests;
 mod vanilla;
 
 pub use asian::{AsianPriceParams, AsianProjection, asian_option_price};
-pub(crate) use bachelier::bachelier_unit_greeks;
 #[cfg(test)]
 pub(crate) use bachelier::bachelier_unit_price;
 pub use barrier::pricing::{
-    BarrierParams, barrier_price, barrier_rebate, barrier_touch_probability,
-    expired_barrier_payoff, validate_rebate_timing,
+    BarrierCash, BarrierParams, barrier_cash, barrier_price, barrier_touch_probability,
+    validate_rebate_timing,
 };
 pub(crate) use black::{
-    black_log_time_value, black_unit_greeks, black_unit_price, deterministic_log_moneyness,
-    mills_quotient,
+    black_log_time_value, black_unit_price, deterministic_log_moneyness, mills_quotient,
 };
 pub use black::{d1_d2, d1_d2_black76};
 pub(crate) use calculation::price_at;
@@ -182,21 +181,16 @@ pub use calculation::{
     option_calculation,
 };
 pub use delta_hedge::{DeltaHedgeLedger, DeltaHedgeRow, delta_hedge};
-pub use dispatch::{DEFAULT_LOOKBACK_STRIKE_TYPE, barrier_option_price, lookback_option_price};
-pub(crate) use forward::black_shifted_unit_vega;
+pub use dispatch::barrier_option_price;
 pub use forward::{
     ForwardGreeks, bachelier_greeks, bachelier_price, black_shifted_greeks, black_shifted_price,
     black76_greeks, black76_price,
 };
 pub use heston::fourier_prices::heston_price;
 pub use implied_vol::{IvControls, implied_vol};
-pub use lookback::{
-    fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
-    floating_strike_lookback_put,
-};
-pub use quanto::quanto_option_price;
-pub(crate) use vanilla::bs_price_unchecked;
+pub use lookback::{LookbackPriceParams, lookback_option_price};
+pub use quanto::{QuantoPriceParams, quanto_option_price};
 pub use vanilla::{
-    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, bs_greeks, bs_greeks_many, bs_price, bs_price_many,
-    checked_closed_form_value, vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
+    BsGreeks, bs_greeks, bs_greeks_many, bs_price, bs_price_many, checked_closed_form_value,
+    vanilla_expiry_payoff, vanilla_expiry_payoff_curve,
 };

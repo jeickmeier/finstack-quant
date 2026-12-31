@@ -208,7 +208,17 @@ class TrancheLossesPlots(_ObjectPlots):
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
     >>> hazard = HazardCurve.flat(trade.credit_index_id, today, 0.02, 0.4, "act_365f")
     >>> corr = BaseCorrelationCurve("BC", [(3.0, 0.20), (7.0, 0.25), (100.0, 0.50)])
-    >>> data = CreditIndexData(125, 0.4, hazard, corr)
+    >>> from finstack_quant.models.correlation import CopulaSpec
+    >>> binding = {
+    ...     "series": 42,
+    ...     "index_version": 1,
+    ...     "maturity": "2029-12-20",
+    ...     "market_origin": "2025-01-15",
+    ...     "curve_id": "BC",
+    ...     "quote_ids": [],
+    ...     "copula_fingerprint": CopulaSpec.gaussian().fingerprint(),
+    ... }
+    >>> data = CreditIndexData(125, 0.4, hazard, corr, [binding])
     >>> _ = market.insert(hazard).insert(corr).insert_credit_index(trade.credit_index_id, data)
     >>> result = price_instrument(trade, market, today, metrics=["expected_loss"])
     >>> ax = reporting.TrancheLosses([(trade, result)]).plot(ax=Figure().subplots())
@@ -255,7 +265,17 @@ class TrancheLossesPlots(_ObjectPlots):
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
         >>> hazard = HazardCurve.flat(trade.credit_index_id, today, 0.02, 0.4, "act_365f")
         >>> corr = BaseCorrelationCurve("BC", [(3.0, 0.20), (7.0, 0.25), (100.0, 0.50)])
-        >>> data = CreditIndexData(125, 0.4, hazard, corr)
+        >>> from finstack_quant.models.correlation import CopulaSpec
+        >>> binding = {
+        ...     "series": 42,
+        ...     "index_version": 1,
+        ...     "maturity": "2029-12-20",
+        ...     "market_origin": "2025-01-15",
+        ...     "curve_id": "BC",
+        ...     "quote_ids": [],
+        ...     "copula_fingerprint": CopulaSpec.gaussian().fingerprint(),
+        ... }
+        >>> data = CreditIndexData(125, 0.4, hazard, corr, [binding])
         >>> _ = market.insert(hazard).insert(corr).insert_credit_index(trade.credit_index_id, data)
         >>> result = price_instrument(trade, market, today, metrics=["expected_loss"])
         >>> ax = reporting.TrancheLosses([(trade, result)]).plot(ax=Figure().subplots())
@@ -295,20 +315,17 @@ class CdsOptionSmilePlots(_ObjectPlots):
     --------
     >>> from datetime import date
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext, VolSurface
+    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+    >>> from finstack_quant.core.money import Money
     >>> from finstack_quant import reporting
-    >>> from finstack_quant.valuations.instruments import CdsOption, price_instrument
+    >>> from finstack_quant.valuations.instruments import CdsOption
     >>> today = date(2025, 1, 15)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
     >>> _ = market.insert(HazardCurve.flat("CORP-HAZARD", today, 0.02, 0.4, "act_365f"))
-    >>> _ = market.insert(VolSurface.flat("CDSOPT-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal"))
     >>> trade = CdsOption.example()
-    >>> quote = {"market_quotes": {"quoted_premium": price_instrument(trade, market, today).price}}
-    >>> result = price_instrument(
-    ...     trade, market, today, metrics=["implied_vol"], extras={"instrument_pricing_overrides": quote}
-    ... )
-    >>> ax = reporting.CdsOptionSmile([(trade, result)]).plot(ax=Figure().subplots())
-    >>> float(ax.lines[0].get_ydata()[0]) == result["implied_vol"]
+    >>> vol = trade.implied_vol(market, today, Money(175_000, "USD"), Money(0.01, "USD"))
+    >>> ax = reporting.CdsOptionSmile([(trade, vol)], today).plot(ax=Figure().subplots())
+    >>> float(ax.lines[0].get_ydata()[0]) == vol
     True
     """
 
@@ -334,10 +351,8 @@ class CdsOptionSmilePlots(_ObjectPlots):
         Raises:
         ------
         ValueError
-            If pairs are empty, IDs mismatch, valuation dates, currencies, expiries,
-            underlying curves, maturities or strike conventions differ, or strikes repeat.
-        KeyError
-            If implied_vol is missing.
+            If expiries, underlying curves, maturities or strike conventions
+            differ, or strikes repeat.
         ImportError
             If Matplotlib is unavailable.
 
@@ -345,22 +360,17 @@ class CdsOptionSmilePlots(_ObjectPlots):
         --------
         >>> from datetime import date
         >>> from matplotlib.figure import Figure
-        >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext, VolSurface
+        >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+        >>> from finstack_quant.core.money import Money
         >>> from finstack_quant import reporting
-        >>> from finstack_quant.valuations.instruments import CdsOption, price_instrument
+        >>> from finstack_quant.valuations.instruments import CdsOption
         >>> today = date(2025, 1, 15)
         >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
         >>> _ = market.insert(HazardCurve.flat("CORP-HAZARD", today, 0.02, 0.4, "act_365f"))
-        >>> _ = market.insert(
-        ...     VolSurface.flat("CDSOPT-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal")
-        ... )
         >>> trade = CdsOption.example()
-        >>> quote = {"market_quotes": {"quoted_premium": price_instrument(trade, market, today).price}}
-        >>> result = price_instrument(
-        ...     trade, market, today, metrics=["implied_vol"], extras={"instrument_pricing_overrides": quote}
-        ... )
-        >>> ax = reporting.CdsOptionSmile([(trade, result)]).plot(ax=Figure().subplots())
-        >>> float(ax.lines[0].get_ydata()[0]) == result["implied_vol"]
+        >>> vol = trade.implied_vol(market, today, Money(175_000, "USD"), Money(0.01, "USD"))
+        >>> ax = reporting.CdsOptionSmile([(trade, vol)], today).plot(ax=Figure().subplots())
+        >>> float(ax.lines[0].get_ydata()[0]) == vol
         True
         """
         pairs = self._obj.pairs
@@ -370,7 +380,7 @@ class CdsOptionSmilePlots(_ObjectPlots):
         kind = next(iter(trade.strike))
         if any(kind not in t.strike for t, _ in pairs):
             raise ValueError("Use a single strike convention.")
-        points = sorted((float(t.strike[kind]), r["implied_vol"]) for t, r in pairs)
+        points = sorted((float(t.strike[kind]), vol) for t, vol in pairs)
         strikes, vols = zip(*points, strict=True)
         if len(set(strikes)) != len(strikes):
             raise ValueError("Provide one implied volatility per strike.")

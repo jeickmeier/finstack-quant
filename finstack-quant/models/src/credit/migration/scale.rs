@@ -2,8 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::credit::moodys_warf_factor;
-use finstack_quant_core::types::CreditRating;
 use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 
 /// An ordered set of states defining a transition matrix's row/column layout.
@@ -23,41 +21,36 @@ use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 /// assert_eq!(scale.default_state(), Some(9)); // D
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(try_from = "RatingScaleWire")]
+#[serde(try_from = "RatingScaleWire", into = "RatingScaleWire")]
 pub struct RatingScale {
     labels: Vec<String>,
     index_map: FxHashMap<String, usize>,
     default_state: Option<usize>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("required"=["labels","default_label"]))]
 struct RatingScaleWire {
     labels: Vec<String>,
-    index_map: FxHashMap<String, usize>,
-    default_state: Option<usize>,
+    #[serde(deserialize_with = "Option::<String>::deserialize")]
+    default_label: Option<String>,
+}
+
+impl From<RatingScale> for RatingScaleWire {
+    fn from(scale: RatingScale) -> Self {
+        Self {
+            default_label: scale.default_state.map(|i| scale.labels[i].clone()),
+            labels: scale.labels,
+        }
+    }
 }
 
 impl TryFrom<RatingScaleWire> for RatingScale {
     type Error = Error;
 
     fn try_from(wire: RatingScaleWire) -> Result<Self> {
-        let default_label = match wire.default_state {
-            Some(index) => Some(wire.labels.get(index).cloned().ok_or_else(|| {
-                Error::Validation(format!(
-                    "state index {index} is out of range for {} states",
-                    wire.labels.len()
-                ))
-            })?),
-            None => None,
-        };
-        let rebuilt = RatingScale::build(wire.labels, default_label)?;
-        if rebuilt.index_map != wire.index_map {
-            return Err(Error::Internal(
-                "internal migration invariant violated: serialized rating-scale index map does not match labels".to_string(),
-            ));
-        }
-        Ok(rebuilt)
+        RatingScale::build(wire.labels, wire.default_label)
     }
 }
 
@@ -95,28 +88,19 @@ impl RatingScale {
         Self::from_static_labels(&labels, Some("D"))
     }
 
-    /// Create a custom rating scale with an absorbing default state.
+    /// Create a custom rating scale with an explicit default designation.
     ///
     /// # Arguments
     ///
-    /// * `labels` - At least two distinct rating labels, ordered best to worst.
-    /// * `default_label` - Exact label of the absorbing default state. When
-    ///   omitted, the last label is used.
+    /// * `labels` - At least two distinct rating labels, in matrix order.
+    /// * `default_label` - Exact absorbing default label or `None` for no designated default.
     ///
     /// # Errors
     ///
     /// - Validation error if fewer than 2 labels are provided or any label appears more than once.
     /// - Not-found error if `default_label` is not in `labels`.
     pub fn custom(labels: Vec<String>, default_label: Option<&str>) -> Result<Self> {
-        if labels.len() < 2 {
-            return Err(Error::Validation(
-                "rating scale must have at least 2 states".to_string(),
-            ));
-        }
-        let default_label = default_label
-            .map(str::to_owned)
-            .or_else(|| labels.last().cloned());
-        Self::build(labels, default_label)
+        Self::build(labels, default_label.map(str::to_owned))
     }
 
     /// Number of states in the scale.
@@ -126,12 +110,20 @@ impl RatingScale {
     }
 
     /// Returns the index of a label, or `None` if not found.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - Exact, case-sensitive state label on this scale.
     #[must_use]
     pub fn index_of(&self, label: &str) -> Option<usize> {
         self.index_map.get(label).copied()
     }
 
     /// Returns the index of a label.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - Exact, case-sensitive state label on this scale.
     ///
     /// # Errors
     ///
@@ -147,6 +139,10 @@ impl RatingScale {
     /// Returns the label for a given state index.
     ///
     /// Returns `None` if the index is out of range.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Zero-based state position in the selected order.
     #[must_use]
     pub fn label_of(&self, index: usize) -> Option<&str> {
         self.labels.get(index).map(String::as_str)
@@ -162,97 +158,6 @@ impl RatingScale {
     #[must_use]
     pub fn labels(&self) -> &[String] {
         &self.labels
-    }
-
-    /// Returns the Moody's WARF (Weighted Average Rating Factor) for a label
-    /// in this scale.
-    ///
-    /// The label must belong to the scale and must be parseable as a credit
-    /// rating (S&P/Fitch or Moody's notation).
-    ///
-    /// # Errors
-    ///
-    /// - Not-found error if `label` is not in the scale or cannot be mapped to a WARF.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use finstack_quant_models::credit::migration::RatingScale;
-    ///
-    /// let scale = RatingScale::standard();
-    /// assert_eq!(scale.warf("AAA").unwrap(), 1.0);
-    /// assert_eq!(scale.warf("B").unwrap(), 2720.0);
-    /// ```
-    pub fn warf(&self, label: &str) -> Result<f64> {
-        if !self.index_map.contains_key(label) {
-            return Err(Error::Input(InputError::NotFound {
-                id: format!("state '{label}' in rating scale"),
-            }));
-        }
-        label
-            .parse::<CreditRating>()
-            .ok()
-            .and_then(|r| moodys_warf_factor(r).ok())
-            .ok_or_else(|| {
-                Error::Input(InputError::NotFound {
-                    id: format!("WARF factor for label '{label}'"),
-                })
-            })
-    }
-
-    /// Returns the scale label whose Moody's WARF factor is closest to the
-    /// given value.
-    ///
-    /// Only labels that can be parsed as credit ratings participate in the
-    /// lookup. When a WARF falls exactly between two ratings, the lower-quality
-    /// (higher WARF) rating is returned (conservative rounding).
-    ///
-    /// # Errors
-    ///
-    /// - Validation error if `warf` is not finite or no label in the scale maps
-    ///   to a known WARF factor.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use finstack_quant_models::credit::migration::RatingScale;
-    ///
-    /// let scale = RatingScale::standard();
-    /// assert_eq!(scale.rating_from_warf(360.0).unwrap(), "BBB");
-    /// assert_eq!(scale.rating_from_warf(400.0).unwrap(), "BBB");
-    /// ```
-    pub fn rating_from_warf(&self, warf: f64) -> Result<&str> {
-        if !warf.is_finite() {
-            return Err(Error::Validation(format!(
-                "WARF value must be finite, got {warf}"
-            )));
-        }
-        let mut best: Option<(f64, f64, usize)> = None; // (abs_distance, factor, index)
-        for (i, label) in self.labels.iter().enumerate() {
-            if let Ok(r) = label.parse::<CreditRating>()
-                && let Ok(factor) = moodys_warf_factor(r)
-            {
-                let dist = (factor - warf).abs();
-                let is_better = match best {
-                    None => true,
-                    Some((best_dist, best_factor, _)) => {
-                        dist < best_dist
-                            || ((dist - best_dist).abs() < f64::EPSILON && factor > best_factor)
-                    }
-                };
-                if is_better {
-                    best = Some((dist, factor, i));
-                }
-            }
-        }
-        match best {
-            Some((_, _, idx)) => self.labels.get(idx).map(String::as_str).ok_or_else(|| {
-                Error::Validation("scale contains no labels with known WARF factors".to_string())
-            }),
-            None => Err(Error::Validation(
-                "scale contains no labels with known WARF factors".to_string(),
-            )),
-        }
     }
 
     /// Builds a `RatingScale` from `&[&str]` labels for hardcoded presets.
@@ -281,6 +186,9 @@ impl RatingScale {
         let mut index_map: FxHashMap<String, usize> =
             FxHashMap::with_capacity_and_hasher(labels.len(), Default::default());
         for (i, label) in labels.iter().enumerate() {
+            if label.trim().is_empty() {
+                return Err(Error::Validation("rating labels must not be blank".into()));
+            }
             if index_map.insert(label.clone(), i).is_some() {
                 return Err(Error::Validation(format!(
                     "duplicate state label '{label}'"

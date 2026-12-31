@@ -35,15 +35,15 @@ use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
 use finstack_quant_models::monte_carlo::engine::MAX_NUM_PATHS;
-use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
+use finstack_quant_models::monte_carlo::pricer::polynomial::{
+    PolynomialDegree, StandardizedPolynomialPolicy,
+};
 use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_models::rates::hw1f::money_estimate_from_pairs;
-
-const EXERCISE_TIME_TOLERANCE: f64 = 1e-10;
 
 #[cfg(test)]
 #[path = "../../../tests/performance/lmm_consumer.rs"]
@@ -80,10 +80,10 @@ pub struct LmmBermudanSwap {
 ///   least two independent pricing observations (2 estimators in-sample, 4
 ///   with out-of-sample pricing). `min_steps_between_events` is the minimum number
 ///   of simulation sub-steps between consecutive exercise dates. `basis_degree`
-///   must be at most `3`, selecting `[1, S, A]` (0 or 1), `[1, S, A, S^2, S·A]`
-///   (2; omits `A^2`), or `[1, S, A, S^2, S·A, S^3]` (3; omits `S^2·A`, `S·A^2`,
-///   and `A^3`). Use [`crate::swaption::lmm_bermudan_mc_config`] for the
-///   registry defaults.
+///   selects an intercept alone (0) or a full polynomial in the standardized
+///   swap rate and annuity through degree 1, 2 or 3 (3, 6 or 10 columns).
+///   Each fit uses only eligible training rows. The registry settings are
+///   available through [`crate::swaption::lmm_bermudan_mc_config`].
 ///
 /// # Returns
 ///
@@ -92,7 +92,7 @@ pub struct LmmBermudanSwap {
 /// # Errors
 ///
 /// Returns an error if the terminal tenor is not finite and positive, if the
-/// exercise schedule is empty, unordered, duplicated within `1e-10`, or has a
+/// exercise schedule is empty, unordered, duplicated, or has a
 /// time outside `(0, maturity)`, if `basis_degree > 3`, if the path
 /// configuration cannot provide at least two independent pricing observations,
 /// if any simulated path produces a non-finite or non-positive terminal
@@ -112,11 +112,19 @@ pub fn price_bermudan_lmm(
         currency,
     } = swap;
     validate_path_config(config)?;
+    if !discount_factor_terminal.is_finite()
+        || discount_factor_terminal <= 0.
+        || !strike.is_finite()
+        || !notional.is_finite()
+        || notional <= 0.
+    {
+        return Err(finstack_quant_core::Error::Validation("LMM requires finite strike, positive finite notional and positive finite terminal discount factor".into()));
+    }
     let (time_grid, exercise_step_indices) =
         build_exercise_aligned_grid(exercise_times, params, config.min_steps_between_events)?;
 
     let n = params.num_forwards;
-    let process = LmmProcess::new(params.clone());
+    let process = LmmProcess::new(params.clone())?;
     let disc = LmmPredictorCorrector::new();
 
     // The grid includes every exercise, fixing, and volatility-change date.
@@ -170,8 +178,16 @@ pub fn price_bermudan_lmm(
     let total_floats = total_paths.checked_mul(path_stride).ok_or_else(|| {
         finstack_quant_core::Error::Validation("LMM Bermudan path storage overflow".into())
     })?;
-    let mut flat_paths = Vec::<f64>::with_capacity(total_floats);
-    let base_rng = PhiloxRng::new(config.seed);
+    if total_floats > MAX_WORKSPACE_BYTES / size_of::<f64>() {
+        return Err(finstack_quant_core::Error::Validation(
+            "LMM path storage exceeds the workspace budget".into(),
+        ));
+    }
+    let mut flat_paths = Vec::<f64>::new();
+    flat_paths.try_reserve_exact(total_floats).map_err(|_| {
+        finstack_quant_core::Error::Internal("LMM path storage allocation failed".into())
+    })?;
+    let base_rng = PhiloxRng::with_stream(config.seed, 0);
     let num_factors = params.num_factors;
     let mut x = vec![0.0; n];
     let mut work = vec![0.0; work_size];
@@ -233,31 +249,12 @@ pub fn price_bermudan_lmm(
     // Split-sample partition (see `Hw1fMcConfig::split`).
     let split = config.split();
 
-    // Polynomial basis stored on the stack (max 6 terms) to avoid per-path
-    // heap allocations inside the backward induction loop:
-    // - degree 0 or 1: [1, S, A]
-    // - degree 2:      [1, S, A, S^2, S*A]       (omits A^2)
-    // - degree 3:      [1, S, A, S^2, S*A, S^3]  (omits S^2*A, S*A^2, A^3)
-    // Degrees > 3 are rejected in `validate_path_config`.
-    let num_basis = match config.basis_degree {
-        0 | 1 => 3,
-        2 => 5,
-        3 => 6,
-        other => {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "LMM Bermudan regression basis_degree must be <= 3, got {other}"
-            )));
-        }
-    };
-    let eval_basis =
-        |sr: f64, ann: f64| -> [f64; 6] { [1.0, sr, ann, sr * sr, sr * ann, sr * sr * sr] };
-
-    let continuation_at = |(sr, ann), coefficients: &[f64]| -> f64 {
-        eval_basis(sr, ann)[..num_basis]
-            .iter()
-            .zip(coefficients)
-            .map(|(b, c)| b * c)
-            .sum()
+    let degree = PolynomialDegree::try_from(config.basis_degree)?;
+    let num_basis = [1, 3, 6, 10][config.basis_degree];
+    let active: &[usize] = if degree == PolynomialDegree::Intercept {
+        &[]
+    } else {
+        &[0, 1]
     };
     let intrinsic_at = |(swap_rate, annuity)| {
         if payer {
@@ -277,7 +274,7 @@ pub fn price_bermudan_lmm(
     let mut exercise_values = Vec::with_capacity(total_paths);
     let mut basis_inputs = Vec::with_capacity(total_paths);
     let mut itm_continuation = Vec::with_capacity(total_paths);
-    let mut a_matrix = Vec::with_capacity(total_paths * num_basis);
+    let mut features = Vec::with_capacity(total_paths);
 
     // Iterate backward through exercise dates
     for ex_idx in (0..exercise_step_indices.len()).rev() {
@@ -306,7 +303,7 @@ pub fn price_bermudan_lmm(
             // to time `t`. Hence `intrinsic = (S_t-K)·A_t·N` is a genuine
             // *time-`t`* quantity (reference date `t`).
             let (swap_rate, annuity) =
-                compute_swap_rate_and_annuity(forwards, &params.accrual_factors, first_alive, n);
+                compute_swap_rate_and_annuity(forwards, &params.accrual_factors, first_alive, n)?;
             let intrinsic = intrinsic_at((swap_rate, annuity));
             // Deflator: the pathwise terminal-measure numéraire
             // `P(t,T_N) = Π_{j>=first_alive} 1/(1+τ_j F_j)` — also a
@@ -319,13 +316,18 @@ pub fn price_bermudan_lmm(
             // (Hard-coding `start_idx = 0` would make the numerator the
             // `T_0`-referenced `P(T_0,t)·Swap_t`, leaving a spurious
             // `P(T_0,t)` factor against this `t`-referenced deflator.)
-            let numeraire = params.bond_ratio(forwards, first_alive, n);
+            let numeraire = params.bond_ratio(forwards, t_exercise, first_alive, n)?;
             if !numeraire.is_finite() || numeraire <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "LMM Bermudan terminal numeraire P(t, T_N) must be finite and positive at exercise time {t_exercise}, got {numeraire} (a simulated forward violated 1 + tau*F > 0)"
                 )));
             }
             let deflated = intrinsic / numeraire;
+            if !deflated.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LMM deflated exercise value is not finite at {t_exercise} on path {path_idx}"
+                )));
+            }
             exercise_values.push(deflated);
 
             // Regression features are the (un-deflated) state variables:
@@ -354,34 +356,39 @@ pub fn price_bermudan_lmm(
             // In split-sample mode only train paths feed the fit; the fitted
             // rule is applied to every ITM path below so price paths get it
             // out-of-sample.
-            a_matrix.clear();
+            features.clear();
+            let mut groups = 0;
+            let mut previous = None;
             itm_continuation.clear();
 
             for (i, &ev) in exercise_values.iter().enumerate() {
                 if ev > 0.0 && split.is_train(i) {
                     let (sr, ann) = basis_inputs[i];
-                    let basis = eval_basis(sr, ann);
-                    a_matrix.extend_from_slice(&basis[..num_basis]);
+                    let group = i / split.multiplicity;
+                    if previous != Some(group) {
+                        groups += 1;
+                        previous = Some(group);
+                    }
+                    features.push([sr, ann]);
                     itm_continuation.push(cashflow[i]);
                 }
             }
 
-            if itm_continuation.len() > num_basis + 10 {
-                // Solve least-squares regression. A regression failure is a
-                // hard error (matching the HW1F LSMC harness) rather than a
-                // silent skip that would leave biased continuation values.
-                let coeffs = solve_least_squares(
-                    &a_matrix,
+            if groups >= num_basis.max(2) {
+                let coeffs = StandardizedPolynomialPolicy::fit(
+                    &features,
                     &itm_continuation,
-                    itm_continuation.len(),
-                    num_basis,
+                    active,
+                    degree,
+                    1e-10,
+                    100,
                 )?;
                 // Apply the fitted rule to every ITM path (train and price).
                 for (i, &ev) in exercise_values.iter().enumerate() {
                     if ev <= 0.0 {
                         continue;
                     }
-                    let cont_value = continuation_at(basis_inputs[i], &coeffs);
+                    let cont_value = coeffs.predict(&basis_inputs[i].into())?;
                     if ev > cont_value {
                         cashflow[i] = ev;
                         if let Some(steps) = &mut stopping_steps {
@@ -413,8 +420,9 @@ pub fn price_bermudan_lmm(
             let t = time_grid.get_time(step)?;
             let forwards = path_slice(i, step);
             let alive = first_alive_forward(&params.tenors[..n], t);
-            let inputs = compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n);
-            let bond = params.bond_ratio(forwards, alive, n);
+            let inputs =
+                compute_swap_rate_and_annuity(forwards, &params.accrual_factors, alive, n)?;
+            let bond = params.bond_ratio(forwards, t, alive, n)?;
             finstack_quant_core::Result::Ok((inputs, bond))
         };
         capture.finish(
@@ -442,7 +450,8 @@ pub fn price_bermudan_lmm(
                 let immediate = intrinsic_at(inputs);
                 let continuation = coefficients
                     .filter(|_| immediate > 0.0 && bond > 0.0)
-                    .map(|coeffs| continuation_at(inputs, coeffs) * bond);
+                    .map(|coeffs| coeffs.predict(&inputs.into()).map(|x| x * bond))
+                    .transpose()?;
                 Ok((Some(immediate), continuation))
             },
         );
@@ -459,8 +468,7 @@ pub fn price_bermudan_lmm(
 ///
 /// * `exercise_times` — Strictly increasing, unique exercise times in year
 ///   fractions. Every time must be finite, lie in `(0, maturity)`, and match
-///   a tenor start within `1e-10`. Accepted times are mapped to the exact
-///   tenor node before constructing the grid.
+///   a tenor start exactly.
 /// * `params` — Valid LMM parameters; the last tenor is terminal maturity in
 ///   years. Every fixing date and volatility knot inside the horizon is
 ///   inserted exactly, so a step never crosses a model discontinuity.
@@ -476,7 +484,7 @@ pub fn price_bermudan_lmm(
 ///
 /// Returns an error if model parameters are invalid, maturity is not finite
 /// and positive, or if the
-/// exercise schedule is empty, unordered, duplicated within `1e-10`, or has a
+/// exercise schedule is empty, unordered, duplicated, or has a
 /// time outside `(0, maturity)` or without a matching tenor start.
 pub fn build_exercise_aligned_grid(
     exercise_times: &[f64],
@@ -489,23 +497,16 @@ pub fn build_exercise_aligned_grid(
         .ok_or_else(|| finstack_quant_core::Error::Validation("empty LMM tenors".to_string()))?;
     validate_exercise_schedule(exercise_times, maturity)?;
     params.validate()?;
-    let process = LmmProcess::new(params.clone());
-    let canonical_exercises = exercise_times
+    let process = LmmProcess::new(params.clone())?;
+    if exercise_times
         .iter()
-        .map(|&exercise| {
-            params.tenors[..params.num_forwards]
-                .iter()
-                .copied()
-                .filter(|&tenor| tenor > 0.0 && (exercise - tenor).abs() <= EXERCISE_TIME_TOLERANCE)
-                .min_by(|left, right| (exercise - left).abs().total_cmp(&(exercise - right).abs()))
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "LMM exercise times must coincide with tenor starts".to_string(),
-                    )
-                })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut events: Vec<_> = canonical_exercises
+        .any(|t| !params.tenors[..params.num_forwards].contains(t))
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "LMM exercise times must coincide with tenor starts".into(),
+        ));
+    }
+    let mut events: Vec<_> = exercise_times
         .iter()
         .chain(&params.tenors)
         .chain(&params.vol_times)
@@ -544,7 +545,7 @@ pub fn build_exercise_aligned_grid(
     }
     let grid = TimeGrid::from_times(times)?;
     process.validate_time_grid(&grid)?;
-    let exercise_indices = canonical_exercises
+    let exercise_indices = exercise_times
         .iter()
         .map(|time| {
             grid.get_times()
@@ -585,9 +586,9 @@ fn validate_exercise_schedule(exercise_times: &[f64], maturity: f64) -> Result<(
 
         if let Some(&previous) = index.checked_sub(1).and_then(|i| exercise_times.get(i)) {
             let separation = exercise_time - previous;
-            if separation.abs() <= EXERCISE_TIME_TOLERANCE {
+            if separation == 0. {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "LMM Bermudan exercise times at indices {} and {index} are duplicates within {EXERCISE_TIME_TOLERANCE:e}",
+                    "LMM Bermudan exercise times at indices {} and {index} are duplicates",
                     index - 1
                 )));
             }
@@ -644,36 +645,35 @@ fn compute_swap_rate_and_annuity(
     accrual_factors: &[f64],
     start_idx: usize,
     end_idx: usize,
-) -> (f64, f64) {
-    // Discount factors from T_start: P(T_start, T_j) = Π_{k=start}^{j-1} 1/(1+τ_k F_k)
+) -> Result<(f64, f64)> {
     let mut df = 1.0;
     let mut annuity = 0.0;
-    for abs_k in start_idx..end_idx {
-        let tau = accrual_factors[abs_k];
-        df /= 1.0 + tau * forwards[abs_k];
-        annuity += tau * df;
+    let mut floating_leg = 0.;
+    for i in start_idx..end_idx {
+        let tau = accrual_factors[i];
+        df /= tau.mul_add(forwards[i], 1.);
+        if !df.is_finite() || df <= 0. {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM terminal numeraire must be positive and finite".into(),
+            ));
+        }
+        annuity = tau.mul_add(df, annuity);
+        // Sum discounted floating coupons to preserve small par rates
+        // when the terminal bond rounds to one.
+        floating_leg = forwards[i].mul_add(tau * df, floating_leg);
     }
-
-    // Swap rate: S = (1 - P(T_start, T_end)) / A
-    let swap_rate = if annuity.abs() > 1e-15 {
-        (1.0 - df) / annuity
-    } else {
-        0.0
-    };
-
-    (swap_rate, annuity)
+    let swap_rate = floating_leg / annuity;
+    if annuity <= 0. || !annuity.is_finite() || !swap_rate.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "LMM swap projection requires a positive finite annuity and a finite rate".into(),
+        ));
+    }
+    Ok((swap_rate, annuity))
 }
 
-/// Index of the first forward still *alive* at time `t`.
-///
-/// A forward `j` is alive while its fixing date satisfies `T_j >= t`, up to
-/// a small tolerance: tenors that sit a floating-point rounding error below
-/// `t` (e.g. a schedule date reconstructed via repeated `+= period` that
-/// lands at `t − 1e-12`) are treated as alive rather than expired. Without
-/// the snap, such a perturbation silently drops the first swap period from
-/// the co-terminal swap.
+/// First forward included in a bond projection. Includes a rate fixing at `t`.
 pub(crate) fn first_alive_forward(tenors: &[f64], t: f64) -> usize {
-    tenors.partition_point(|&tenor| tenor + 1e-8 < t)
+    tenors.partition_point(|&tenor| tenor < t)
 }
 
 #[cfg(test)]

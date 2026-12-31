@@ -109,10 +109,27 @@ fn replication_price(inst: &CmsOption, mkt: &MarketContext, as_of: Date) -> f64 
         .amount()
 }
 
+/// Both payoff sides require the unit OTM hedge at a positive derivative jump.
+/// A regular positive hedge outside binary64 must fail the entire replication.
+fn assert_unrepresentable_jump(inst: &CmsOption, mkt: &MarketContext, as_of: Date) {
+    let error = CmsReplicationPricer
+        .price_dyn(inst, mkt, as_of)
+        .expect_err("unrepresentable Black hedge premium");
+    assert!(
+        error
+            .to_string()
+            .contains("Black-76 premium is outside the representable range"),
+        "{error}"
+    );
+}
+
 // Offline Hagan (2003), eqs. 2.7–2.9. Integrated the lognormal density
 // directly, split at the strike, over ±12 standard deviations (adaptive
 // Gauss–Legendre, 1e-13). Each row holds the strike, call and put PV in
 // USD for unit accrual and notional. The 3% OIS curve is ACT/365F.
+// At one year and K=1e-5, d2 exceeds 39.9. The mandatory OTM put
+// underflows for both calls and puts. The same density integral gives
+// the quoted values at the representable half-basis-point strike.
 #[test]
 fn replication_matches_independent_density_across_strikes_and_payment_lags() {
     let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
@@ -125,7 +142,7 @@ fn replication_matches_independent_density_across_strikes_and_payment_lags() {
             [
                 (-0.01, 0.03891909880163957, 0.0),
                 (0.0, 0.029286164990288986, 0.0),
-                (1e-5, 0.029276532056477633, 0.0),
+                (5e-5, 0.029238000321232187, 0.0),
                 (0.02, 0.010051931526317429, 3.163415872963457e-5),
                 (0.03, 0.0025223765510767123, 0.002135012994839513),
                 (0.04, 0.0002641675888235918, 0.009509737843936987),
@@ -140,7 +157,7 @@ fn replication_matches_independent_density_across_strikes_and_payment_lags() {
             [
                 (-0.01, 0.03812282596890227, 0.0),
                 (0.0, 0.028681154393006086, 0.0),
-                (1e-5, 0.028671712721430185, 0.0),
+                (5e-5, 0.028633946035126555, 0.0),
                 (0.02, 0.009829080891169245, 3.1269649955536266e-5),
                 (0.03, 0.0024580799780518953, 0.0021019403127343693),
                 (0.04, 0.00025606805908263584, 0.009341599969661298),
@@ -181,6 +198,15 @@ fn replication_matches_independent_density_across_strikes_and_payment_lags() {
         let fixing = Date::from_calendar_date(year, Month::January, 2).unwrap();
         let payment = Date::from_calendar_date(year, month, 2).unwrap();
         let market = single_curve_market(as_of, vol);
+        if year == 2026 {
+            // Direct-density call PVs at K=1e-5 are 0.029276532056477633
+            // (April) and 0.028671712721430185 (December). The jump still
+            // requires an independently representable Black unit premium.
+            for kind in [OptionType::Call, OptionType::Put] {
+                let inst = single_curve_cms(fixing, payment, 1e-5, tenor, kind);
+                assert_unrepresentable_jump(&inst, &market, as_of);
+            }
+        }
         for (strike, call, put) in rows {
             for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
                 let inst = single_curve_cms(fixing, payment, strike, tenor, kind);
@@ -212,9 +238,34 @@ fn replication_zero_volatility_preserves_intrinsic_for_itm_and_sub_bp_strikes() 
         ] {
             for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
                 let inst = single_curve_cms(fixing, payment, strike, 10, kind);
-                assert!((replication_price(&inst, &market, as_of) - expected).abs() < 1e-10);
+                if vol > 0.0 && strike > 0.0 {
+                    // Even the nearest positive strike in this panel is more
+                    // than 700,000 standard deviations from the forward.
+                    assert_unrepresentable_jump(&inst, &market, as_of);
+                } else {
+                    assert!((replication_price(&inst, &market, as_of) - expected).abs() < 1e-10);
+                }
             }
         }
+    }
+}
+
+#[test]
+fn tiny_positive_volatility_keeps_the_atm_replication_jump() {
+    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
+    let fixing = Date::from_calendar_date(2026, Month::January, 2).unwrap();
+    let payment = Date::from_calendar_date(2026, Month::April, 2).unwrap();
+    let market = single_curve_market(as_of, 1e-8);
+    // QuantLib Fed schedule from 2026-01-06 to 2036-01-07 and ACT/365F
+    // par rate. Direct normal-density integration of the weighted payoff
+    // over ±12 standard deviations, split at zero (SciPy adaptive quadrature).
+    for (kind, expected) in [
+        (OptionType::Call, 1.161_593_217_910_451_8e-10),
+        (OptionType::Put, 1.161_593_214_835_457_6e-10),
+    ] {
+        let inst = single_curve_cms(fixing, payment, 0.030_226_330_366_910_78, 10, kind);
+        let actual = replication_price(&inst, &market, as_of);
+        assert!((actual - expected).abs() < 1e-14, "{kind:?} {actual}");
     }
 }
 

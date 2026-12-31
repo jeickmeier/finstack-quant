@@ -63,7 +63,7 @@ const PINNED_PV: &[(&str, PvReference)] = &[
         // October CPI at 14/31, Jan 15 ACT/365F projection, 20% Black
         // on annualized CPI ratios to the lagged Oct 15 fixing.
         "inflation_cap_floor",
-        PvReference::WireAndUsd("3742.8532069163152", 3_742.853_206_916_297_4),
+        PvReference::Usd(3_742.853_206_916_297_4),
     ),
     // Decimal TIPS PV (`facility_reference.py`). Semiannual 1.25% real coupons plus
     // par, three-month lag, CPI 14/31 into each April or October, base
@@ -78,28 +78,40 @@ const PINNED_PV: &[(&str, PvReference)] = &[
     ),
     // JPY equity carry with 60 bp total dividend and quanto adjustment,
     // 4,000 units at contractual FX, USD discounting.
-    (
-        "quanto_option",
-        PvReference::WireAndUsd("257243.97126877715", 257_243.971_268_777_15),
-    ),
-    // Offline Hull–White integration on the contractual dates, separating the
-    // ACT/365F bond-maturity clock (as_of -> index_end minus as_of -> start)
-    // from the ACT/360 simple-forward accrual denominator (index_end - start).
-    // The same 32 Philox antithetic pairs feed an independent 512-panel
-    // Simpson integration of the joint OU rate/integral covariance and
-    // Cholesky step. Updated from the pre-M5-F18 (0.5, 0.5) approximation pins
-    // (1_007_316.101_310_712 and 886_894.811_790_615_6). The reference
-    // re-derives the model on the pricer's own seeded draws, so these USD pins
-    // check the path arithmetic at the declared seed and say nothing about
-    // sampling accuracy.
-    ("snowball", PvReference::Usd(1_006_976.485_460_157_2)),
-    ("tarn", PvReference::Usd(886_842.096_526_202_9)),
+    ("quanto_option", PvReference::Usd(257_243.971_268_777_15)),
+    // Independent 52-digit Gaussian replay of 32 antithetic Philox pairs,
+    // scenario registry-pr020, streams 0–31. Keys are 0x55820e6748e5df0c
+    // and 0x8ec4c7a2307d3be7. At each contractual fixing, apply the
+    // centered OU shock and convexity term to gross SOFR accumulation
+    // (ANALYTIC-24). Divide net growth by ACT/360 to the unadjusted
+    // six-month maturity, e.g. June 30 to December 30. Accrue the coupon
+    // to payment, e.g. December 31. Jointly sample the ACT/365F short
+    // rate integral by Gaussian Cholesky and discount each payment there.
+    // The same draws with additive basis reproduce the former USD values
+    // 1_006_976.485_460_157_2 and 886_842.096_526_202_9. These are seeded
+    // path checks and do not measure sampling accuracy.
+    ("snowball", PvReference::Usd(1_007_091.728_625_394_6)),
+    ("tarn", PvReference::Usd(886_815.428_475_843_5)),
     ("structured_credit", SENIOR_NOTE),
     (
         "yoy_inflation_swap",
         PvReference::WireAndUsd("-13354.316264726407", -13_354.316_264_726_41),
     ),
 ];
+
+// The original Black implementation emitted these exact USD amounts.
+// ANALYTIC-01/02 changed the arithmetic. Check the archived amounts through
+// the Money codec independently of the USD price controls above. price_case
+// also requires exact price equality on replay of the current instrument.
+#[test]
+fn archived_black_amounts_retain_their_decimal_encoding() {
+    for amount in ["3742.8532069163152", "257243.97126877715"] {
+        let wire = serde_json::json!({"amount": amount, "currency": "USD"});
+        let money: finstack_quant_core::money::Money =
+            serde_json::from_value(wire.clone()).expect("archived USD");
+        assert_eq!(serde_json::to_value(money).expect("encoded USD"), wire);
+    }
+}
 
 #[test]
 fn migrated_examples_reprice_to_reference() {

@@ -4,23 +4,28 @@ use super::instruments::InstrumentShockOutcome;
 use crate::error::{Error, Result};
 use crate::warning::Warning;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
-use finstack_quant_models::credit::pool::CorrelationStructure;
+use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     StructuredCredit, StructuredCreditTranche,
 };
 
-/// The correlation structure of a structured-credit deal, or of a note's deal.
-fn correlation_structure(inst: &dyn Instrument) -> Option<&CorrelationStructure> {
-    let inst = inst.as_any();
-    inst.downcast_ref::<StructuredCredit>()
-        .or_else(|| {
-            inst.downcast_ref::<StructuredCreditTranche>()
-                .map(StructuredCreditTranche::deal)
-        })?
-        .credit_model
-        .correlation_structure
-        .as_ref()
+/// Shift the selected copula coefficient. For pools without a copula, the
+/// explicit asset dependence structure owns the parallel shock.
+fn shifted_deal(deal: &StructuredCredit, delta: f64) -> Result<Option<StructuredCredit>> {
+    let mut shifted = deal.clone();
+    if let Some(StochasticDefaultSpec::Copula { correlation, .. }) =
+        &mut shifted.credit_model.stochastic_default_spec
+    {
+        *correlation = CorrelationStructure::flat(*correlation)?
+            .bump_asset(delta)?
+            .asset_correlation()?;
+    } else if let Some(corr) = &mut shifted.credit_model.correlation_structure {
+        *corr = corr.bump_asset(delta)?;
+    } else {
+        return Ok(None);
+    }
+    Ok(Some(shifted))
 }
 
 /// Shift the asset correlation of every structured-credit deal and note.
@@ -33,21 +38,31 @@ pub(crate) fn apply_asset_correlation_shock(
     let mut warnings = Vec::new();
 
     for (index, inst) in instruments.iter_mut().enumerate() {
-        let Some(corr) = correlation_structure(inst.as_ref()) else {
+        let Some(deal) = inst
+            .as_any()
+            .downcast_ref::<StructuredCredit>()
+            .or_else(|| {
+                inst.as_any()
+                    .downcast_ref::<StructuredCreditTranche>()
+                    .map(StructuredCreditTranche::deal)
+            })
+        else {
+            continue;
+        };
+        let Some(shifted) = shifted_deal(deal, delta_pts)? else {
             continue;
         };
         matched = true;
-        let new_corr = corr.bump_asset(delta_pts)?;
-        if new_corr == *corr {
+        if shifted.credit_model.correlation_structure == deal.credit_model.correlation_structure
+            && shifted.credit_model.stochastic_default_spec
+                == deal.credit_model.stochastic_default_spec
+        {
             continue;
         }
-        match inst.as_any_mut().downcast_mut::<StructuredCreditTranche>() {
-            Some(note) => note.set_correlation(new_corr),
-            None => {
-                if let Some(deal) = inst.as_any_mut().downcast_mut::<StructuredCredit>() {
-                    deal.credit_model.correlation_structure = Some(new_corr);
-                }
-            }
+        if let Some(note) = inst.as_any().downcast_ref::<StructuredCreditTranche>() {
+            *inst = Box::new(note.with_deal(shifted)?);
+        } else {
+            *inst = Box::new(shifted);
         }
         changed_indices.push(index);
     }

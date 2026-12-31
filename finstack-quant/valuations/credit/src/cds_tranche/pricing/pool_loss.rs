@@ -9,10 +9,7 @@ use finstack_quant_models::correlation::CopulaSpec;
 /// A finite pool of equally weighted names that share one default probability,
 /// one recovery rate and one correlation.
 ///
-/// The correlation is the effective one and is used exactly as given.
-/// [`CdsTranchePricer`] smooths a correlation near 0.01 and 0.99 before it
-/// reaches the same pool calculation, so results differ from a tranche priced
-/// on a correlation in those boundary bands.
+/// Both pool and tranche valuation use the literal asset correlation.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct PoolLossParams {

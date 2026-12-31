@@ -10,8 +10,8 @@
 > and 25 are amended.
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below. `BinomialTree::new` builds Leisen–Reimer and is the only construction the instrument pricers select. `BinomialTree::crr` is a library choice, removed 2026-12-10 and restored 2026-12-19. European and Bermudan pricing goes through `price_at_nodes`.
-- Validation status: Source and caller paths inspected. Independent Decimal finite-lattice sums, backward recursions and limit checks were executed. Production pricing, risk and host qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including both LR parities, CRR support and extreme wings. Source and caller paths inspected. Independent Decimal finite-lattice sums, backward recursions and limit checks were executed. Production pricing, risk and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked CRR and Leisen–Reimer lattices
@@ -354,7 +354,27 @@ The [independent reference fixtures](../../../../finstack-quant/models/tests/mod
 include QuantLib comparisons and a test for the current LR
 even-count adjustment.
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[BinomialTree](../../../../finstack-quant/models/src/trees/binomial_tree.rs)
+retains both LR parities and checks the requested work against the supplied limit.
+[CRR weights](../../../../finstack-quant/models/src/trees/tree_framework.rs)
+use the two strict support distances and both branch probabilities.
+The convertible supplies actual interval log growth on its fixed grid.
+Commodity carry uses a checked log ratio through short horizons. The
+earlier nonfinite-input fallback is superseded by explicit rejection.
+[Tests](../../../../finstack-quant/models/src/trees/tests/binomial_tree.rs)
+include grid limits, degenerate horizons and fixed prices. Clauses 18–19
+supersede the old rejection of two detached factors rounded to one.
+At S = K, one year, zero carry and one step, 100-digit Decimal gives
+the PP2 call as S times the inversion root, 135.44931362947523 at
+S = 10²⁰ and σ = 2⁻⁵⁸. The corresponding CRR expression S tanh(σ/2)
+gives 4.336808689942018e−17 at S = 100 and σ = 2⁻⁶⁰. Product and
+host qualification still requires the affected integration suites.
+
+The odd-step convergence controls passed at 101 and 401 steps. For
+S = K = 100, T = 1, r = 5%, q = 0 and σ = 20%, the independent Decimal
+calls are 10.450549336567718 and 10.45058137463141. The tests compare
+each finite price within 1e-10 in spot currency and separately compare
+to the Black–Scholes limit 10.450583572185568. This single European
+sequence does not establish American sensitivity convergence.

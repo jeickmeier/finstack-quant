@@ -3,6 +3,7 @@
 //! The [`StochasticPrepayment`] trait provides a common interface for all
 //! prepayment models that incorporate systematic risk factors.
 
+use super::super::{MonthlyControls, MonthlyEstimate};
 /// State belonging to one simulated prepayment path.
 ///
 /// Initialize through [`StochasticPrepayment::initial_state`] at the pool's
@@ -12,6 +13,7 @@
 #[derive(Debug, Clone, Default)]
 pub struct PrepaymentState {
     pub(super) high_regime: bool,
+    pub(super) completed_months: u32,
 }
 
 /// Stochastic prepayment model interface.
@@ -34,6 +36,26 @@ pub struct PrepaymentState {
 /// - market_rate is the current mortgage rate
 /// - burnout captures historical prepayment exhaustion
 pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
+    /// Whether a uniform is needed for initialization at the supplied age.
+    ///
+    /// # Arguments
+    ///
+    /// * `seasoning` - Number of completed model months before the first path step.
+    fn needs_initial_draw(&self, seasoning: u32) -> bool {
+        let _ = seasoning;
+        false
+    }
+
+    /// Whether the next transition has two possible destinations.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Known state immediately preceding the next applied month.
+    fn needs_transition_draw(&self, state: &PrepaymentState) -> bool {
+        let _ = state;
+        false
+    }
+
     /// Initialize a path's latent state before its first simulated month.
     ///
     /// # Arguments
@@ -41,11 +63,21 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     /// * `seasoning` - Completed months since origination, before the first
     ///   simulated month. Regime models start low at origination and sample
     ///   the distribution after this many monthly transitions.
-    /// * `uniform` - Independent uniform draw in `[0, 1)` used to select the
-    ///   initial latent state; models without regimes ignore this draw.
-    fn initial_state(&self, seasoning: u32, uniform: f64) -> PrepaymentState {
-        let _ = (seasoning, uniform);
-        PrepaymentState::default()
+    /// * `draw` - Independent uniform in [0, 1), requested once only for uncertain age-only initialization.
+    fn initial_state(
+        &self,
+        seasoning: u32,
+        draw: Option<f64>,
+    ) -> finstack_quant_core::Result<PrepaymentState> {
+        if draw.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "non-regime prepayment takes no uniform".into(),
+            ));
+        }
+        Ok(PrepaymentState {
+            high_regime: false,
+            completed_months: seasoning,
+        })
     }
 
     /// Advance one month and sample its SMM while retaining path state.
@@ -59,14 +91,13 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     /// * `seasoning` - Months since origination at the end of this simulated
     ///   month; advance sequentially by one month after initialization.
     /// * `factors` - Current systematic factor values, with the prepayment
-    ///   shock in the first entry; an empty slice supplies a zero shock.
+    ///   shock in the first entry; exactly one finite shock is required.
     /// * `market_rate` - Current annual mortgage refinancing rate as a decimal.
     /// * `burnout` - Remaining prepayment propensity in `[0, 1]`, where one
     ///   means no burnout.
     /// * `state` - This path's persistent state, initialized at the preceding
     ///   seasoning and updated to the current month's regime.
-    /// * `uniform` - Fresh independent uniform draw in `[0, 1)` for this
-    ///   month's latent transition, independent of systematic factors.
+    /// * `draw` - Independent uniform in [0, 1), requested once only for a stochastic regime transition.
     ///
     /// # Errors
     ///
@@ -79,10 +110,21 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
         market_rate: f64,
         burnout: f64,
         state: &mut PrepaymentState,
-        uniform: f64,
+        draw: Option<f64>,
     ) -> finstack_quant_core::Result<f64> {
-        let _ = (state, uniform);
-        self.conditional_smm(seasoning, factors, market_rate, burnout)
+        if draw.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "non-regime prepayment takes no uniform".into(),
+            ));
+        }
+        if state.completed_months.checked_add(1) != Some(seasoning) {
+            return Err(finstack_quant_core::Error::Validation(
+                "prepayment requires the next applied month".into(),
+            ));
+        }
+        let rate = self.conditional_smm(seasoning, factors, market_rate, burnout)?;
+        state.completed_months = seasoning;
+        Ok(rate)
     }
 
     /// Conditional SMM given factor realizations.
@@ -94,8 +136,8 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     ///
     /// * `seasoning` - Months since origination; regime probabilities start
     ///   in the low state at month zero.
-    /// * `factors` - Systematic factor values `[prepay_factor, ...]`; an empty
-    ///   slice supplies a zero prepayment shock.
+    /// * `factors` - Systematic factor values `[prepay_factor, ...]`; exactly one
+    ///   finite shock is required.
     /// * `market_rate` - Annual mortgage refinancing rate as a decimal.
     /// * `burnout` - Burnout factor in `[0, 1]`, where one means no burnout.
     ///
@@ -119,7 +161,54 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     ///
     /// * `seasoning` - Months since origination at which to average monthly
     ///   prepayment, including the latent regime distribution where present.
-    fn expected_smm(&self, seasoning: u32) -> finstack_quant_core::Result<f64>;
+    /// * `controls` - Checked normal quadrature limits for the monthly rate.
+    ///   Required for nonzero stochastic rates. Refinancing uses the
+    ///   at-the-money baseline with unit remaining propensity.
+    fn expected_smm(
+        &self,
+        seasoning: u32,
+        controls: Option<MonthlyControls>,
+    ) -> finstack_quant_core::Result<MonthlyEstimate>;
+
+    /// Next-month SMM averaged over transitions from a known regime.
+    ///
+    /// # Arguments
+    ///
+    /// * `prior` - Carried state at the preceding completed model month.
+    /// * `factor` - Fixed standardized common shock, or None for the independent standard-normal reference.
+    /// * `controls` - Integration limits for the normal reference only, shared across both regimes.
+    fn expected_next_smm(
+        &self,
+        prior: &PrepaymentState,
+        factor: Option<f64>,
+        controls: Option<MonthlyControls>,
+    ) -> finstack_quant_core::Result<MonthlyEstimate> {
+        let _ = (prior, factor, controls);
+        Err(finstack_quant_core::Error::Validation(
+            "a known-regime expectation requires a regime model".into(),
+        ))
+    }
+
+    /// Average monthly prepayment under a fixed refinancing state.
+    ///
+    /// # Arguments
+    ///
+    /// * `seasoning` - One-based applied month after origination.
+    /// * `market_rate` - Finite annual decimal refinancing rate.
+    /// * `burnout` - Remaining prepayment propensity in [0,1].
+    /// * `controls` - Explicit quadrature limits for a nonzero stochastic base.
+    fn expected_refinancing_smm(
+        &self,
+        seasoning: u32,
+        market_rate: f64,
+        burnout: f64,
+        controls: Option<MonthlyControls>,
+    ) -> finstack_quant_core::Result<MonthlyEstimate> {
+        let _ = (seasoning, market_rate, burnout, controls);
+        Err(finstack_quant_core::Error::Validation(
+            "refinancing state requires a refinancing model".into(),
+        ))
+    }
 
     /// Whether the model incorporates burnout.
     fn has_burnout(&self) -> bool {
@@ -137,8 +226,16 @@ pub trait StochasticPrepayment: Send + Sync + std::fmt::Debug {
     ///   by models that track burnout.
     /// * `expected_smm` - Unconditional monthly prepayment rate as a decimal,
     ///   used as the reference speed by models that track burnout.
-    fn update_burnout(&self, current_burnout: f64, realized_smm: f64, expected_smm: f64) -> f64 {
-        let _ = (realized_smm, expected_smm);
-        current_burnout.clamp(0.0, 1.0)
+    fn update_burnout(
+        &self,
+        current_burnout: f64,
+        realized_smm: f64,
+        expected_smm: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::validation::validate_f64_unit_interval;
+        validate_f64_unit_interval(current_burnout, "current_burnout")?;
+        validate_f64_unit_interval(realized_smm, "realized_smm")?;
+        validate_f64_unit_interval(expected_smm, "expected_smm")?;
+        Ok(current_burnout)
     }
 }

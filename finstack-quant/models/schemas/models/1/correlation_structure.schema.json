@@ -66,6 +66,13 @@
           },
           "type": "array"
         },
+        "psd_tolerance": {
+          "description": "Explicit PSD pivot tolerance in [0, 1) for unit-diagonal coefficients.",
+          "exclusiveMaximum": 1.0,
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
         "structure": {
           "const": "matrix",
           "type": "string"
@@ -74,7 +81,8 @@
       "required": [
         "structure",
         "correlations",
-        "labels"
+        "labels",
+        "psd_tolerance"
       ],
       "type": "object"
     }

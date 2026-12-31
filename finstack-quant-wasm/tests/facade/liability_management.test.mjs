@@ -58,25 +58,28 @@ test('exchange gains use exact currency and a strict explicit hurdle', () => {
 test('a liability-management exercise reports signed fractions and rejects zero price', () => {
   const tender = lm.analyzeLme({
     lme_type: 'tender_offer',
-    notional: 1000,
-    purchase_price_fraction: 0.6,
-    participation_fraction: 0.8,
-    ebitda: 125,
+    notional: usd('1000'),
+    purchase_price_fraction: '0.6',
+    participation_fraction: '0.8',
+    gross_debt: usd('1000'),
+    ebitda: usd('125'),
   });
   // 80% of 1,000 accepted at 60 cents: 800 retired for 480.
-  assert.equal(tender.notional_reduction, 800);
-  assert.equal(tender.cost, 480);
-  assert.equal(tender.discount_capture, 320);
-  assert.equal(tender.discount_capture_fraction, 0.4);
+  assert.deepEqual(tender.notional_reduction, usd('800'));
+  assert.deepEqual(tender.cost, usd('480'));
+  assert.deepEqual(tender.discount_capture, usd('320'));
+  assert.equal(tender.discount_capture_fraction, '0.4');
+  assert.deepEqual(tender.remaining_target_par, usd('200'));
+  assert.deepEqual(tender.participating_par, usd('800'));
   assert.equal(tender.leverage_impact.pre_leverage, 8);
   assert.equal(tender.leverage_impact.post_leverage, 1.6);
   assert.throws(
     () =>
       lm.analyzeLme({
         lme_type: 'open_market_repurchase',
-        notional: 1000,
-        purchase_price_fraction: 0,
-        participation_fraction: 0.8,
+        notional: usd('1000'),
+        purchase_price_fraction: '0',
+        participation_fraction: '0.8',
         ebitda: null,
       }),
     (e) => e.kind === 'validation'
@@ -86,21 +89,29 @@ test('a liability-management exercise reports signed fractions and rejects zero 
 test('issuer fractions belong to one transaction type and survive JSON round trips', () => {
   const extension = {
     lme_type: 'amend_and_extend',
-    notional: 500,
-    participation_fraction: 0.75,
-    fee_fraction: 0.02,
+    notional: usd('500'),
+    participation_fraction: '0.75',
+    fee_fraction: '0.02',
   };
   const result = lm.analyzeLme(lm.lmeTerms(JSON.stringify(extension)));
-  assert.equal(result.cost, 7.5);
+  assert.deepEqual(result.cost, usd('7.5'));
   assert.equal(result.discount_capture_fraction, null);
-  const dropdown = { lme_type: 'dropdown', asset_basis: 'IP rights', transfer_fraction: 0.35 };
-  assert.equal(lm.analyzeLme(dropdown).remaining_holder_impact_fraction, 0.35);
+  const dropdown = {
+    lme_type: 'dropdown',
+    currency: 'USD',
+    asset_basis: 'IP rights',
+    transfer_fraction: '0.35',
+  };
+  assert.equal(lm.analyzeLme(dropdown).transfer_fraction, '0.35');
   for (const invalid of [
+    { ...extension, gross_debt: usd('1000') },
+    { ...extension, gross_debt: usd('499'), ebitda: usd('10') },
+    { ...extension, fee_fraction: 0.02 },
     { ...extension, repurchase_price_pct: 0.6 },
-    { ...extension, purchase_price_fraction: 0.6 },
+    { ...extension, purchase_price_fraction: '0.6' },
     { ...extension, opt_acceptance_pct: 0.9 },
-    { ...extension, fee_fraction: -0.02 },
-    { ...dropdown, participation_fraction: 0.4 },
+    { ...extension, fee_fraction: '-0.02' },
+    { ...dropdown, participation_fraction: '0.4' },
   ]) {
     assert.throws(
       () => lm.lmeTerms(invalid),

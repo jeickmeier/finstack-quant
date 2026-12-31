@@ -24,6 +24,7 @@ test('Student-t rejects degrees of freedom outside its qualified range', () => {
 });
 
 const repoFile = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+const factorFixture = repoFile('finstack-quant/models/tests/data/rating_factors.json');
 const mcReferences = JSON.parse(
   repoFile('finstack-quant-py/tests/data/monte_carlo_references.json')
 );
@@ -34,24 +35,30 @@ const { dtsm, hullWhite } = models.rates;
 
 const kind = (expected) => (e) => e instanceof Error && e.kind === expected;
 const invalidType = (e) => e instanceof TypeError && e.kind === 'invalid_type';
-const scale = () => credit.migration.RatingScale.custom(['A', 'B', 'D']);
+const scale = () => credit.migration.RatingScale.custom(['A', 'B', 'D'], 'D');
 const generator = () =>
   new credit.migration.GeneratorMatrix(scale(), [-0.1, 0.08, 0.02, 0.1, -0.2, 0.1, 0, 0, 0]);
 
 test('every serde handle round-trips its canonical JSON', () => {
   const handles = [
-    [credit.MertonModel, new credit.MertonModel(100, 0.25, 80, 0.05)],
+    [
+      credit.MertonModel,
+      new credit.MertonModel(100, 0.25, 80, 0.05, 0, 'terminal', 'geometric_brownian'),
+    ],
     [credit.MertonBarrierType, credit.MertonBarrierType.firstPassage(0.02)],
-    [credit.AssetDynamics, credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1)],
+    [credit.AssetDynamics, credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1, 1e-16, 1_000_000)],
     [credit.DynamicRecoverySpec, credit.DynamicRecoverySpec.linearDecline(0.4, 100, 0.1, 0.05)],
     [credit.EndogenousHazardSpec, credit.EndogenousHazardSpec.exponential(0.1, 1.5, 2)],
     [credit.ToggleExerciseModel, credit.ToggleExerciseModel.stochastic('leverage', -2, 4)],
-    [credit.RatingFactorTable, credit.RatingFactorTable.defaultCalibration()],
+    [credit.RatingFactorTable, credit.RatingFactorTable.fromJson(factorFixture)],
     [credit.lgd.BetaRecovery, new credit.lgd.BetaRecovery(0.4, 0.2)],
     [credit.lgd.WorkoutCosts, new credit.lgd.WorkoutCosts(0.05, 0.03)],
     [credit.lgd.DownturnLgd, credit.lgd.DownturnLgd.stressed(0.15, 0.3, 0.999)],
     [credit.lgd.EadCalculator, new credit.lgd.EadCalculator(600, 400, 0.75)],
-    [credit.pd.MasterScale, credit.pd.MasterScale.defaultCalibration()],
+    [
+      credit.pd.MasterScale,
+      credit.pd.MasterScale.fromJson(repoFile('finstack-quant/models/tests/data/pd_scale.json')),
+    ],
     [credit.migration.RatingScale, scale()],
     [credit.migration.TransitionMatrix, credit.migration.project(generator(), 1)],
     [credit.migration.GeneratorMatrix, generator()],
@@ -84,27 +91,30 @@ test('every serde handle round-trips its canonical JSON', () => {
 
 test('simulation batches round-trip and expose their paths', () => {
   const simulator = new credit.migration.MigrationSimulator(generator(), 5);
-  const batch = simulator.simulate(0, 20, '7');
+  const batch = simulator.simulate(0, 20, '7', 0, 10000);
   assert.equal(batch.length, 20);
   assert.equal(batch.paths.length, 20);
   const copy = credit.migration.RatingPaths.fromJson(batch.toJson());
-  // NumPy PCG64 seed 7 with exponential holding times. Two of these
-  // twenty paths default, and the first never jumps in five years.
-  assert.equal(copy.defaultRate, 0.1);
-  assert.equal(batch.defaultRate, 0.1);
+  // NumPy PCG64 seed 7, stream 0, 52-bit open midpoint holding times. Four
+  // of twenty paths default, including the first after 2.303054923313 years.
+  assert.equal(copy.defaultFrequency, 0.2);
+  assert.equal(batch.defaultFrequency, 0.2);
   const path = credit.migration.RatingPath.fromJson(batch.paths[0].toJson());
   assert.equal(path.stateAt(0), 0);
   assert.equal(path.labelAt(0), 'A');
   assert.equal(path.horizon, 5);
   assert.equal(path.scale.nStates, 3);
-  assert.equal(path.nTransitions(), 0);
-  assert.deepEqual(path.transitions(), [[0, 0]]);
-  assert.equal(path.defaulted(), false);
-  assert.equal(path.defaultTime(), undefined);
+  assert.equal(path.nTransitions(), 1);
+  assert.deepEqual(path.transitions()[0], [0, 0]);
+  assert.equal(path.transitions()[1][1], 2);
+  assert.equal(path.defaulted(), true);
+  assert.ok(Math.abs(path.defaultTime() - 2.3030549233130095) < 1e-12);
+  assert.throws(() => path.stateAt(-1), kind('validation'));
+  assert.throws(() => path.labelAt(5.01), kind('validation'));
   assert.equal(simulator.horizon, 5);
   assert.equal(simulator.generator.nStates, 3);
   // Equal seeds give equal paths; the seed may be a number or a decimal string.
-  assert.equal(simulator.simulate(0, 20, 7).toJson(), batch.toJson());
+  assert.equal(simulator.simulate(0, 20, 7, 0, 10000).toJson(), batch.toJson());
 });
 
 test('migration lookups report the Rust error kind', () => {
@@ -118,11 +128,19 @@ test('migration lookups report the Rust error kind', () => {
   assert.equal(scale().labelOf(9), undefined);
   assert.equal(scale().labelOf(1), 'B');
   assert.equal(credit.migration.RatingScale.custom(['A', 'B', 'D'], 'B').defaultState(), 1);
-  assert.throws(() => credit.migration.RatingScale.custom(['A']), kind('validation'));
+  assert.throws(() => credit.migration.RatingScale.custom(['A'], null), kind('validation'));
   assert.throws(() => credit.migration.RatingScale.custom('A,B'), invalidType);
-  assert.throws(() => new credit.migration.MigrationSimulator(generator(), 0), kind('validation'));
+  const zero = new credit.migration.MigrationSimulator(generator(), 0);
+  assert.deepEqual(zero.simulate(0, 1, 7, 1, 1).paths[0].transitions(), [[0, 0]]);
+  assert.throws(() => new credit.migration.MigrationSimulator(generator(), -1), kind('validation'));
   assert.throws(
-    () => new credit.migration.MigrationSimulator(generator(), 5).empiricalMatrix(0, 7),
+    () =>
+      new credit.migration.MigrationSimulator(generator(), 5).simulatedTransitionMatrix(
+        0,
+        7,
+        0,
+        10000
+      ),
     kind('validation')
   );
   // A transition matrix accepts flat row-major data or an array of rows.
@@ -149,9 +167,14 @@ test('migration lookups report the Rust error kind', () => {
   assert.equal(matrix.horizon, 1);
   assert.equal(matrix.nStates, 3);
   assert.equal(matrix.scale.labels().join(), 'A,B,D');
-  const fitted = credit.migration.GeneratorMatrix.fromTransitionMatrix(matrix, 1e-6);
-  assert.ok(fitted.roundTripError < 1e-6);
-  assert.ok(fitted.regularizationL1 >= 0);
+  const fitted = credit.migration.GeneratorMatrix.fromTransitionMatrix(
+    matrix,
+    'diagonal_adjustment',
+    1e-6,
+    1e-6
+  );
+  assert.ok(fitted.residual < 1e-6);
+  assert.ok(fitted.removedMass >= 0);
   assert.equal(fitted.scale.nStates, 3);
 });
 
@@ -160,16 +183,20 @@ test('the workout builder is consumed by each call and validates collateral', ()
   const next = builder.workoutYears(2);
   assert.throws(() => builder.discountRate(0.05), /null pointer|moved|freed|destroyed/i);
   const workout = next
+    .costs(new credit.lgd.WorkoutCosts(0.05, 0.03))
     .discountRate(0.05)
-    .collateral({ collateral_type: 'cash', book_value: 10, haircut: 0 })
+    .collateral({ id: 2, collateral_type: 'cash', book_value: 10, haircut: 0 })
     .build();
   assert.equal(workout.workoutYears, 2);
   assert.equal(workout.discountRate, 0.05);
-  assert.deepEqual(workout.collateral, [{ collateral_type: 'cash', book_value: 10, haircut: 0 }]);
+  assert.deepEqual(workout.collateral, [
+    { id: 2, collateral_type: 'cash', book_value: 10, haircut: 0 },
+  ]);
   assert.ok(workout.costs.totalRate >= 0);
   assert.throws(
     () =>
       credit.lgd.WorkoutLgd.builder().collateral({
+        id: 1,
         collateral_type: 'cash',
         book_value: 10,
         haircut: 1.5,
@@ -179,6 +206,7 @@ test('the workout builder is consumed by each call and validates collateral', ()
   assert.throws(
     () =>
       credit.lgd.WorkoutLgd.builder().collateral({
+        id: 1,
         collateral_type: 'gold',
         book_value: 10,
         haircut: 0,
@@ -200,10 +228,10 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
   assert.throws(() => new credit.lgd.BetaRecovery(0.4, 2), kind('validation'));
   assert.throws(() => new credit.lgd.BetaRecovery(0.5, 1e-300), kind('validation'));
   const concentrated = new credit.lgd.BetaRecovery(0.5, 3e-155);
-  assert.deepEqual(Array.from(concentrated.sampleSeeded(4, 173)), [0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual(Array.from(concentrated.sampleSeeded(4, 173, 0)), [0.5, 0.5, 0.5, 0.5]);
   // Same cancelling Gamma augmentations as the core and Python fixtures.
   const unresolved = new credit.lgd.BetaRecovery(0.5425347572686392, 0.49818750930106787);
-  assert.throws(() => unresolved.sampleSeeded(4, 42), kind('computation'));
+  assert.throws(() => unresolved.sampleSeeded(4, 42, 0), kind('computation'));
   // Beta(2,3) inverse of the integrated polynomial density, computed offline.
   assert.equal(beta.quantile(0), 0);
   assert.equal(beta.quantile(1), 1);
@@ -211,9 +239,9 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
   assert.throws(() => beta.quantile(2), kind('validation'));
   const arcsine = new credit.lgd.BetaRecovery(0.5, 0.3535533905932738);
   assert.throws(() => arcsine.quantile(0.999999), kind('computation'));
-  assert.throws(() => beta.sampleSeeded(1.5, 7), invalidType);
+  assert.throws(() => beta.sampleSeeded(1.5, 7, 0), invalidType);
   assert.throws(
-    () => credit.lgd.seniorityRecoveryStats('nope', 'moodys_recovery_1982_2023'),
+    () => credit.lgd.seniorityRecoveryStats('nope', 'illustrative_recovery_a_v1'),
     kind('validation')
   );
   assert.throws(
@@ -228,14 +256,14 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
   assert.equal(credit.lgd.WorkoutCosts.zero().totalRate, 0);
   assert.throws(() => new credit.lgd.WorkoutCosts(-1, 0), kind('validation'));
 
-  const downturn = credit.lgd.DownturnLgd.regulatoryFloor(0.08, 0.1);
-  assert.equal(downturn.method, 'regulatory_floor');
-  assert.deepEqual(downturn.params, { regulatory_floor: { add_on: 0.08, floor: 0.1 } });
+  const downturn = credit.lgd.DownturnLgd.addOnAndFloor(0.08, 0.1);
+  assert.equal(downturn.method, 'add_on_and_floor');
+  assert.deepEqual(downturn.params, { add_on_and_floor: { add_on: 0.08, floor: 0.1 } });
   assert.equal(credit.lgd.DownturnLgd.stressed(0.15, 0.3, 0.999).method, 'stressed_approximation');
-  assert.throws(() => credit.lgd.DownturnLgd.fromRegistryId('nope'), kind('not_found'));
+  assert.throws(() => credit.lgd.DownturnLgd.stressed(0.2, 0.4, 0.49), kind('validation'));
   assert.throws(
     () =>
-      credit.lgd.DownturnLgd.fromJson({ method: { regulatory_floor: { add_on: -1, floor: 0.1 } } }),
+      credit.lgd.DownturnLgd.fromJson({ method: { add_on_and_floor: { add_on: -1, floor: 0.1 } } }),
     kind('validation')
   );
 
@@ -253,13 +281,26 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
   assert.throws(() => new credit.lgd.EadCalculator(600, 400, 1.5), kind('validation'));
   assert.throws(() => new credit.lgd.EadCalculator(-1, 0, 0.5), kind('validation'));
 
-  const scaleHandle = credit.pd.MasterScale.fromRegistryId('moodys_assumptions');
+  const scaleHandle = credit.pd.MasterScale.fromJson(
+    repoFile('finstack-quant/models/tests/data/pd_scale_b.json')
+  );
   assert.equal(scaleHandle.grades.length, scaleHandle.nGrades);
   assert.equal(typeof scaleHandle.grades[0].label, 'string');
-  assert.throws(() => scaleHandle.mapPd(5), kind('validation'));
-  assert.throws(() => scaleHandle.mapPds([0.01, -1]), kind('validation'));
-  assert.throws(() => new credit.pd.MasterScale([]), kind('validation'));
-  assert.throws(() => credit.pd.MasterScale.fromRegistryId('nope'), kind('not_found'));
+  assert.throws(() => scaleHandle.mapPd(5, 'corporate_1y_default_ttc'), kind('validation'));
+  assert.throws(
+    () => scaleHandle.mapPds([0.01, -1], 'corporate_1y_default_ttc'),
+    kind('validation')
+  );
+  assert.throws(
+    () =>
+      new credit.pd.MasterScale(
+        JSON.parse(scaleHandle.toJson()).snapshot,
+        'corporate_1y_default_ttc',
+        []
+      ),
+    kind('validation')
+  );
+  assert.throws(() => scaleHandle.mapPd(0.01, 'mismatched_basis'), kind('validation'));
   // Altman scores carry no implied PD, so they cannot be mapped to a grade.
   const altman = {
     working_capital_to_total_assets: 0.1,
@@ -268,14 +309,10 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
     market_equity_to_total_liabilities: 1.5,
     sales_to_total_assets: 1.1,
   };
-  assert.throws(
-    () => scaleHandle.mapScore(credit.scoring.altmanZScore(altman)),
-    kind('validation')
-  );
-  assert.equal(
-    credit.scoring.creditScoreReport({ model: 'altman_z_score', input: altman }).grade,
-    null
-  );
+  const screened = credit.scoring.creditScore({ model: 'altman_z_score', input: altman });
+  assert.equal(screened.model_probability, null);
+  assert.equal(screened.zone, 'grey');
+  assert.equal(Object.hasOwn(screened, 'grade'), false);
   assert.throws(() => credit.pd.pitToTtc(1.5, 0.15, 0), kind('validation'));
   assert.throws(() => credit.pd.centralTendency([]), kind('validation'));
   assert.throws(() => credit.scoring.altmanZScore({ ...altman, extra: 1 }), kind('validation'));
@@ -298,7 +335,7 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
     kind('validation')
   );
   assert.throws(
-    () => credit.scoring.creditScoreReport({ model: 'beaver', input: altman }),
+    () => credit.scoring.creditScore({ model: 'beaver', input: altman }),
     kind('validation')
   );
   assert.throws(() => credit.entityRecovery.entityRecovery({ entities: [] }), kind('validation'));
@@ -310,7 +347,7 @@ test('LGD, EAD and PD handles expose their accessors and reject bad input', () =
 // Twin of the Python property `CollateralPiece.liquidation_value`, computed by
 // the same Rust method.
 test('collateral-piece derived values are computed in Rust', () => {
-  const piece = { collateral_type: 'real_estate', book_value: 800_000, haircut: 0.25 };
+  const piece = { id: 1, collateral_type: 'real_estate', book_value: 800_000, haircut: 0.25 };
   assert.deepEqual(credit.lgd.collateralPiece(piece), piece);
   assert.deepEqual(credit.lgd.collateralPiece(JSON.stringify(piece)), piece);
   assert.throws(() => credit.lgd.collateralPiece({ ...piece, haircut: 1.1 }), kind('validation'));
@@ -370,21 +407,31 @@ test('correlation handles expose their accessors and reject bad input', () => {
   assert.throws(() => pair.sample(2), kind('validation'));
   assert.throws(() => new correlation.CorrelatedBernoulli(2, 0.2, 0.3), kind('validation'));
 
-  const spec = correlation.LatentFactorSpec.singleFactor(0.25, 0.1);
+  const spec = correlation.LatentFactorSpec.singleFactor(0.25);
   assert.equal(spec.numFactors, 1);
   assert.deepEqual(spec.build().factorNames.length, 1);
   const two = new correlation.LatentTwoFactor(0.2, 0.25, -0.3);
   assert.equal(two.numFactors, 2);
   assert.equal(two.prepayVol, 0.2);
   assert.equal(two.creditVol, 0.25);
-  const single = new correlation.LatentSingleFactor(0.25, 0.1);
-  assert.equal(single.meanReversion, 0.1);
+  const paired = correlation.LatentFactorSpec.twoFactor(3, 5, -1).build();
+  assert.deepEqual(paired.factorNames, ['Prepayment', 'Credit']);
+  assert.deepEqual(Array.from(paired.generateCorrelatedFactors([2, 4])), [-6, 10]);
+  assert.equal(paired.systematicVariance([1, 2]), 1);
+  const single = new correlation.LatentSingleFactor(0.25);
+  assert.equal(single.volatility, 0.25);
   assert.equal(single.numFactors, 1);
-  const multi = new correlation.LatentMultiFactor(2, [0.2, 0.3], [1, 0.5, 0.5, 1]);
+  const multi = new correlation.LatentMultiFactor(['A', 'B'], 1e-10, [0.2, 0.3], [1, 0.5, 0.5, 1]);
   assert.equal(multi.numFactors, 2);
+  assert.deepEqual(multi.factorNames, ['A', 'B']);
+  assert.throws(
+    () => new correlation.LatentMultiFactor(['A', 2], 1e-10, [0.2, 0.3], [1, 0.5, 0.5, 1]),
+    invalidType
+  );
+  assert.throws(() => correlation.LatentMultiFactor.uncorrelated('A', 1e-10, [0.2]), invalidType);
   assert.deepEqual(Array.from(multi.volatilities), [0.2, 0.3]);
   assert.throws(() => multi.generateCorrelatedFactors([1]), kind('validation'));
-  const scaled = correlation.LatentMultiFactor.uncorrelated(2, [0, 2]);
+  const scaled = correlation.LatentMultiFactor.uncorrelated(['A', 'B'], 1e-10, [0, 2]);
   assert.deepEqual(Array.from(scaled.generateCorrelatedFactors([1, 1])), [0, 2]);
   for (const bad of [NaN, Infinity]) {
     assert.throws(
@@ -398,7 +445,7 @@ test('correlation handles expose their accessors and reject bad input', () => {
   );
   assert.throws(() => scaled.generateCorrelatedFactors([1, Number.MAX_VALUE]), kind('computation'));
   assert.throws(
-    () => new correlation.LatentMultiFactor(2, [0.2], [1, 0.5, 0.5, 1]),
+    () => new correlation.LatentMultiFactor(['A', 'B'], 1e-10, [0.2], [1, 0.5, 0.5, 1]),
     kind('validation')
   );
   assert.equal(correlation.choleskyPsd([10000, 0, 0, 1e-8], 2, 0)[1][1], 0.0001);
@@ -448,30 +495,54 @@ test('correlation handles expose their accessors and reject bad input', () => {
     assert.deepEqual([full.var_amount, full.expected_shortfall_amount], [expectedVar, es]);
   }
   const params = { ...config, seed: '42' };
-  const a = { ...exposures[0], default_probability: 0.5, notional: 1, factor_loadings: [0] };
+  const a = { id: 'A', default_probability: 0.5, notional: 1, factor_loadings: [0] };
   const b = { ...a, id: 'B', notional: 10 };
   const zero = { ...a, id: 'zero', notional: 0 };
   for (const names of [[a, a], [{ ...a, id: ' A' }]]) {
-    assert.throws(() => correlation.simulatePortfolioLoss(names, params), kind('validation'));
+    assert.throws(
+      () =>
+        correlation.simulatePortfolioLoss(
+          names.map((name) => ({ ...name, lgd: 0.6 })),
+          params
+        ),
+      kind('validation')
+    );
   }
-  const stochastic = correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 0).toJson();
+  const stochastic = correlation.RecoverySpec.logisticNormal(0.5, 1.0, 0).toJson();
   const lossesOf = (names, spec) =>
     Array.from(correlation.simulatePortfolioLoss(names, params, spec).losses);
   const pairLosses = lossesOf([a, b], stochastic);
   assertLosses(pairLosses, replay.pair);
   assert.deepEqual(pairLosses, lossesOf([b, zero, a], stochastic));
-  const extreme = correlation.RecoverySpec.marketCorrelated(0.99, 0.5, 0).toJson();
+  const extreme = correlation.RecoverySpec.logisticNormal(0.99, 50.50505050505046, 0).toJson();
   const tail = lossesOf([{ ...a, default_probability: 1, notional: 1e30 }], extreme);
   assert.ok(Math.abs(tail[2] - 886.499318795863) < 1e-9);
   const sampled = lossesOf([zero, a], stochastic);
   assertLosses(sampled, replay.sampled);
-  assertLosses(lossesOf([zero, a], null), replay.fixed);
+  assertLosses(
+    lossesOf(
+      [
+        { ...zero, lgd: 0.6 },
+        { ...a, lgd: 0.6 },
+      ],
+      null
+    ),
+    replay.fixed
+  );
   // Independent Philox replay, seed 42, A recovery stream, path 1.
   assert.ok(Math.abs(sampled[1] - 0.459173594885269) < 1e-14);
   const result = correlation.simulatePortfolioLoss(exposures, config);
   assertLosses(result.losses, replay.base);
-  const signed = [{ ...exposures[0], default_probability: 0.5, factor_loadings: [0, -1] }];
-  const recovery = correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 1).toJson();
+  assert.deepEqual(Object.keys(JSON.parse(result.toJson())).sort(), ['confidence', 'losses']);
+  assert.throws(() =>
+    correlation.PortfolioLossResult.fromJson('{"losses":[0],"confidence":0.75,"var":0}')
+  );
+  assert.throws(
+    () => correlation.simulatePortfolioLoss(exposures, config, stochastic),
+    kind('validation')
+  );
+  const signed = [{ id: 'A', notional: 100, default_probability: 0.5, factor_loadings: [0, -1] }];
+  const recovery = correlation.RecoverySpec.logisticNormal(0.5, 1.0, 1).toJson();
   const losses = correlation.simulatePortfolioLoss(
     signed,
     { ...config, recovery_factor_index: 1 },
@@ -873,7 +944,7 @@ test('liquidity models validate their inputs', () => {
 });
 
 test('GBM retains integrated variance and Asian fixing levels', () => {
-  const european = new monteCarlo.EuropeanPricer(512, '42', false);
+  const european = new monteCarlo.EuropeanPricer(512, '42', false, false);
   const grid = { type: 'uniform', expiry: 1, num_steps: 1 };
   const base = {
     spot: 100,
@@ -884,22 +955,27 @@ test('GBM retains integrated variance and Asian fixing levels', () => {
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const { estimate: ordinary } = european.priceGbm(base, grid);
+  const { estimate: ordinary } = european.priceGbm(base, grid, 'USD');
   const { estimate: short } = european.priceGbm(
     { ...base, volatility: 1e155, time_to_expiry: 1e-310 },
-    { ...grid, expiry: 1e-310 }
+    { ...grid, expiry: 1e-310 },
+    'USD'
   );
   // Independent Philox replay, seed 42, 512 paths at unit total variance.
   assert.ok(Math.abs(Number(ordinary.mean.amount) - 45.932927434944396) < 1e-10);
   assert.ok(Math.abs(Number(short.mean.amount) - 45.932927434944396) < 1e-10);
   const asian = new monteCarlo.PathDependentPricer(2, 42, false, false);
   const flat = { ...base, volatility: 0, spot: 1e16, strike: 1e16 };
-  const { estimate: fixed } = asian.priceAsian(flat, {
-    time_grid: grid,
-    averaging: 'geometric',
-    history: [1e16],
-    fixings: [{ step: 1, multiplier: 1 }],
-  });
+  const { estimate: fixed } = asian.priceAsian(
+    flat,
+    {
+      time_grid: grid,
+      averaging: 'geometric',
+      history: [1e16],
+      fixings: [{ step: 1, multiplier: 1 }],
+    },
+    'USD'
+  );
   assert.equal(Number(fixed.mean.amount), 0);
   const { estimate: observed } = asian.priceAsian(
     { ...base, strike: 0.2 },
@@ -908,17 +984,18 @@ test('GBM retains integrated variance and Asian fixing levels', () => {
       averaging: 'arithmetic',
       history: [1e16, 1, -1e16],
       fixings: [],
-    }
+    },
+    'USD'
   );
   assert.ok(Math.abs(Number(observed.mean.amount) - 0.13333333333333333) < 1e-15);
 });
 
-test('Monte Carlo pricers take their defaults from the Rust registry', () => {
-  const european = new monteCarlo.EuropeanPricer();
-  assert.ok(european.numPaths > 0);
-  assert.match(european.seed, /^(?:0|[1-9][0-9]{0,19})$/);
-  assert.equal(typeof european.useParallel, 'boolean');
-  const explicit = new monteCarlo.EuropeanPricer(500, '7', false);
+test('Monte Carlo pricers require explicit controls and reject parallel WASM', () => {
+  assert.throws(() => new monteCarlo.EuropeanPricer(), invalidType);
+  assert.throws(() => new monteCarlo.EuropeanPricer(500, '7', true, false), kind('validation'));
+  assert.throws(() => new monteCarlo.PathDependentPricer(), kind('validation'));
+  const explicit = new monteCarlo.EuropeanPricer(500, '7', false, false);
+  assert.equal(explicit.antithetic, false);
   assert.equal(explicit.numPaths, 500);
   assert.equal(explicit.seed, '7');
   const grid = { type: 'times', times: [0, 1] };
@@ -931,16 +1008,19 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     time_to_expiry: 1,
     option_type: 'call',
   };
-  const { estimate: call } = explicit.priceGbm(market, grid);
+  const priced = explicit.priceGbm(market, grid, 'USD');
+  assert.deepEqual(priced.replay, { type: 'exact_gbm_european', market });
+  assert.deepEqual(monteCarlo.monteCarloResult(priced).replay, priced.replay);
+  const { estimate: call } = priced;
   assert.equal(typeof call.mean.currency, 'string');
   assert.equal(call.num_paths, 500);
   assert.equal(explicit.priceGbm(market, grid, 'EUR').estimate.mean.currency, 'EUR');
-  assert.throws(() => new monteCarlo.EuropeanPricer(0), kind('validation'));
-  assert.throws(() => new monteCarlo.EuropeanPricer('100'), invalidType);
+  assert.throws(() => new monteCarlo.EuropeanPricer(0, 42, false, false), kind('validation'));
+  assert.throws(() => new monteCarlo.EuropeanPricer('100', 42, false, false), invalidType);
   assert.throws(() => explicit.priceGbm(market, grid, 'ZZZZ'), kind('validation'));
   assert.throws(() => explicit.priceGbm(market), invalidType);
   assert.throws(
-    () => explicit.priceGbm(market, { type: 'times', times: [0, 2] }),
+    () => explicit.priceGbm(market, { type: 'times', times: [0, 2] }, 'USD'),
     kind('validation')
   );
 
@@ -955,7 +1035,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     kind('validation')
   );
 
-  const lrmPricer = new monteCarlo.PathDependentPricer(20000, 7, false);
+  const lrmPricer = new monteCarlo.PathDependentPricer(20000, 7, false, false);
   const gbm = {
     spot: 100,
     strike: 100,
@@ -971,12 +1051,23 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     fixings: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((step) => ({ step, multiplier: 1 })),
     history: [],
   };
-  const greeks = lrmPricer.priceWithLrmGreeks(gbm, settings);
-  assert.deepEqual(Object.keys(greeks).sort(), ['delta', 'price', 'price_distribution', 'vega']);
+  const greeks = lrmPricer.priceWithLrmGreeks(gbm, settings, 'USD');
+  assert.deepEqual(Object.keys(greeks).sort(), [
+    'delta',
+    'price',
+    'price_distribution',
+    'run',
+    'vega',
+  ]);
+  assert.equal(greeks.run.seed, '7');
+  assert.equal(greeks.run.times.at(-1), 1);
   assert.equal(greeks.price_distribution.count, greeks.price.num_paths);
   assert.ok(greeks.price_distribution.min <= greeks.price_distribution.median);
   assert.ok(greeks.price_distribution.max >= greeks.price_distribution.median);
-  assert.equal(greeks.price.mean.amount, lrmPricer.priceAsian(gbm, settings).estimate.mean.amount);
+  assert.equal(
+    greeks.price.mean.amount,
+    lrmPricer.priceAsian(gbm, settings, 'USD').estimate.mean.amount
+  );
   assert.equal(greeks.delta.num_paths, 20000);
   const expected = mcReferences.asian_lrm;
   assert.ok(Math.abs(Number(greeks.price.mean.amount) - expected.price) < 1e-11);
@@ -990,28 +1081,32 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
       .currency,
     'EUR'
   );
-  const streamed = new monteCarlo.PathDependentPricer().priceWithLrmGreeks(gbm, {
-    ...settings,
-    time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
-  });
+  const streamed = new monteCarlo.PathDependentPricer(100000, 42, false, false).priceWithLrmGreeks(
+    gbm,
+    {
+      ...settings,
+      time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
+    },
+    'USD'
+  );
   assert.equal(streamed.price.num_paths, 100000);
   assert.throws(
-    () => lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: true }, settings),
+    () => lrmPricer.priceWithLrmGreeks({ ...gbm, option_type: true }, settings, 'USD'),
     kind('validation')
   );
   const invalid = { ...gbm, strike: -1 };
-  assert.throws(() => explicit.priceGbm(invalid, grid), kind('validation'));
+  assert.throws(() => explicit.priceGbm(invalid, grid, 'USD'), kind('validation'));
   for (const method of ['priceAsian', 'priceWithLrmGreeks']) {
-    assert.throws(() => asian[method](invalid, settings), kind('validation'));
-    assert.throws(() => asian[method](gbm, { time_grid: grid }), kind('validation'));
-    assert.throws(() => asian[method](gbm, 12), invalidType);
+    assert.throws(() => asian[method](invalid, settings, 'USD'), kind('validation'));
+    assert.throws(() => asian[method](gbm, { time_grid: grid }, 'USD'), kind('validation'));
+    assert.throws(() => asian[method](gbm, 12, 'USD'), invalidType);
   }
   assert.throws(
-    () => new monteCarlo.EuropeanPricer(10_000_001).priceGbm(gbm, grid),
+    () => new monteCarlo.EuropeanPricer(10_000_001, 42, false, false).priceGbm(gbm, grid, 'USD'),
     kind('validation')
   );
   assert.throws(
-    () => explicit.priceGbm(gbm, { type: 'uniform', expiry: 1, num_steps: 1_000_000_000 }),
+    () => explicit.priceGbm(gbm, { type: 'uniform', expiry: 1, num_steps: 1_000_000_000 }, 'USD'),
     kind('validation')
   );
   const fixed = { ...gbm, rate: 0, dividend_yield: 0, volatility: 0, strike: 90 };
@@ -1024,20 +1119,23 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     ],
     history: [80],
   };
-  assert.ok(Math.abs(Number(explicit.priceGbm(fixed, grid).estimate.mean.amount) - 10) < 1e-10);
+  assert.ok(
+    Math.abs(Number(explicit.priceGbm(fixed, grid, 'USD').estimate.mean.amount) - 10) < 1e-10
+  );
   const known = 26.96070952851464; // Geometric settlement on 100, 200, 80 at strike 90.
   assert.ok(
-    Math.abs(Number(asian.priceAsian(fixed, schedule).estimate.mean.amount) - known) < 1e-10
+    Math.abs(Number(asian.priceAsian(fixed, schedule, 'USD').estimate.mean.amount) - known) < 1e-10
   );
-  assert.throws(() => asian.priceWithLrmGreeks(fixed, schedule), kind('validation'));
-  const paired = asian.priceWithLrmGreeks(gbm, schedule);
+  assert.throws(() => asian.priceWithLrmGreeks(fixed, schedule, 'USD'), kind('validation'));
+  const paired = asian.priceWithLrmGreeks(gbm, schedule, 'USD');
   assert.equal(paired.price.num_paths, 500);
   assert.equal(paired.price.num_simulated_paths, 1000);
   // Independent NumPy replay of seed 7 on the irregular fixing grid.
   assert.ok(Math.abs(Number(paired.price.mean.amount) - 19.035808709781033) < 1e-12);
   assert.ok(
-    Math.abs(Number(asian.priceAsian(gbm, schedule).estimate.mean.amount) - 19.035808709781033) <
-      1e-12
+    Math.abs(
+      Number(asian.priceAsian(gbm, schedule, 'USD').estimate.mean.amount) - 19.035808709781033
+    ) < 1e-12
   );
 
   const controls = {
@@ -1079,7 +1177,8 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   assert.equal(observedPolicy.capture.paths.paths.length, 7);
   for (const row of observedPolicy.capture.paths.paths) {
     assert.equal(row.events.at(-1).step + 1, row.times.length);
-    assert.equal(row.payoffs.at(-1), row.settlement);
+    assert.equal(row.settlement.currency, 'USD');
+    assert.equal(row.payoffs.at(-1), Number(row.settlement.amount));
     assert.equal(row.cashflows[0].step, row.events.at(-1).step);
   }
   const tied = lsmc.priceAmerican(fixed);
@@ -1108,12 +1207,56 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
   }
   const spec = {
     process: { type: 'gbm', r: 0.05, q: 0, sigma: 0.2 },
+    scheme: 'exact',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [100],
     time_grid: { type: 'uniform', expiry: 1, num_steps: 4 },
     num_paths: 3,
     seed: '42',
   };
+  assert.throws(
+    () => monteCarlo.simulatePaths({ ...spec, use_parallel: true }),
+    kind('validation')
+  );
   const paths = monteCarlo.simulatePaths(spec);
+  const pairedPaths = monteCarlo.simulatePaths({
+    ...spec,
+    antithetic: true,
+    seed: '18446744073709551615',
+  });
+  assert.equal(pairedPaths.replay.seed, '18446744073709551615');
+  assert.deepEqual(monteCarlo.simulatePaths(pairedPaths.replay), pairedPaths);
+  assert.throws(
+    () =>
+      monteCarlo.simulatePaths({
+        ...spec,
+        process: { type: 'multi_brownian', mus: [0], sigmas: [1], correlation: [1] },
+      }),
+    kind('validation')
+  );
+  // MC-07, one deterministic half-life at a signed theta level.
+  const levels = {
+    type: 'hull_white_1f',
+    kappa: 0.6931471805599453,
+    volatility: { times: [0], values: [0] },
+    theta_times: [0],
+    theta_curve: [-0.03],
+  };
+  const rateSpec = {
+    ...spec,
+    process: levels,
+    initial_state: [-0.01],
+    time_grid: { type: 'uniform', expiry: 1, num_steps: 1 },
+    num_paths: 1,
+  };
+  const rates = monteCarlo.simulatePaths(rateSpec);
+  assert.deepEqual(rates.factor_names, ['short_rate']);
+  assert.ok(Math.abs(rates.values[1] + 0.02) < 1e-16);
+  assert.throws(() =>
+    monteCarlo.simulatePaths({ ...rateSpec, process: { ...levels, theta_times: [1] } })
+  );
+  assert.throws(() => monteCarlo.simulatePaths({ ...rateSpec, scheme: 'euler' }));
   assert.equal(paths.num_simulated_paths, 3);
   assert.equal(paths.times.length, 5);
   assert.deepEqual(paths.factor_names, ['spot']);
@@ -1143,19 +1286,79 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     () =>
       monteCarlo.simulatePaths({
         ...spec,
-        scheme: 'milstein',
+        scheme: 'exact',
         process: { type: 'cir', kappa: 0.5, theta: 0.04, sigma: 0.1 },
         initial_state: [0.03],
       }),
     kind('validation')
   );
 
-  const { estimate: zero } = explicit.priceGbm({ ...market, spot: 1, volatility: 0 }, grid);
+  // MC-06 exact post-ex grid and MC-10 frozen fixings.
+  const raw = { ...spec, num_paths: 1, time_grid: { type: 'uniform', expiry: 2, num_steps: 2 } };
+  const cashPath = monteCarlo.simulatePaths({
+    ...raw,
+    process: {
+      type: 'gbm_with_dividends',
+      params: { r: 0, q: 0, sigma: 0 },
+      dividends: [
+        [1, { cash: 10 }],
+        [1.0000000000000002, { cash: 5 }],
+      ],
+    },
+  });
+  assert.deepEqual(cashPath.times, [0, 1, 1.0000000000000002, 2]);
+  assert.deepEqual(cashPath.values, [100, 90, 85, 85]);
+  const lmm = {
+    type: 'lmm',
+    num_factors: 2,
+    initial_forwards: [0.03],
+    tenors: [0, 2],
+    displacements: [0.01],
+    accrual_factors: [2],
+    vol_times: [],
+    vol_values: [[[0.2, -0.1]]],
+  };
+  const frozen = { ...raw, scheme: 'lmm_predictor_corrector', initial_state: [], process: lmm };
+  assert.deepEqual(monteCarlo.simulatePaths(frozen).values, [0.03, 0.03, 0.03]);
+  assert.throws(
+    () => monteCarlo.simulatePaths({ ...frozen, initial_state: [0.03] }),
+    kind('validation')
+  );
+  const oneYear = { ...raw, time_grid: { type: 'uniform', expiry: 1, num_steps: 1 } };
+  const commodity = {
+    type: 'schwartz_smith',
+    kappa: 0,
+    sigma_x: 0,
+    sigma_y: 0,
+    rho_xy: 1,
+    lambda_x: 0.25,
+    mu_y: -0.125,
+  };
+  const xy = monteCarlo.simulatePaths({
+    ...oneYear,
+    scheme: 'exact_schwartz_smith',
+    process: commodity,
+    initial_state: [0.5, 4],
+  });
+  assert.deepEqual(xy.values, [0.5, 4, 0.25, 3.875]);
+  const ou = monteCarlo.simulatePaths({
+    ...oneYear,
+    process: { type: 'multi_ou', kappas: [3], thetas: [0], sigmas: [0] },
+    initial_state: [1],
+  });
+  // MC-05 deterministic exact OU mean at one year.
+  assert.ok(Math.abs(ou.values[1] - 0.049787068367863944) < 1e-15);
+
+  const { estimate: zero } = explicit.priceGbm({ ...market, spot: 1, volatility: 0 }, grid, 'USD');
   assert.equal(monteCarlo.relativeStderr(zero), null);
   assert.equal(zero.sampling.type, 'independent');
   assert.equal(zero.stderr, 0);
   assert.deepEqual(zero.ci_95, [zero.mean, zero.mean]);
-  const { estimate: tiny } = explicit.priceGbm({ ...market, spot: 1e-11, strike: 1e-11 }, grid);
+  const { estimate: tiny } = explicit.priceGbm(
+    { ...market, spot: 1e-11, strike: 1e-11 },
+    grid,
+    'USD'
+  );
   // Independent NumPy Philox replay of this small-notional estimate.
   assert.ok(Math.abs(monteCarlo.relativeStderr(tiny) - 0.07022582118690987) < 1e-12);
   assert.throws(() => monteCarlo.relativeStderr({ ...tiny, std_dev: 0 }), kind('validation'));
@@ -1173,11 +1376,17 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     profile
   );
   assert.deepEqual(qmc.sobol, profile);
-  const { estimate: price } = qmc.priceAsian(gbm, settings);
+  const { estimate: price } = qmc.priceAsian(gbm, settings, 'USD');
   assert.equal(price.num_paths, 3);
   assert.equal(price.num_simulated_paths, 12);
-  const capturedQmc = qmc.priceAsian(gbm, settings, undefined, request);
+  const capturedQmc = qmc.priceAsian(gbm, settings, 'USD', request);
   assert.deepEqual(capturedQmc.estimate, price);
+  assert.equal(capturedQmc.replay.type, 'exact_gbm_asian');
+  assert.deepEqual(capturedQmc.replay.fixings, settings.fixings);
+  assert.deepEqual(capturedQmc.replay.history, settings.history);
+  const badReplay = structuredClone(capturedQmc);
+  badReplay.replay.market.time_to_expiry = 2;
+  assert.throws(() => monteCarlo.monteCarloResult(badReplay));
   assert.equal(capturedQmc.capture.paths.num_paths_total, 12);
   const expectedGroups = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2];
   const expectedPoints = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3];
@@ -1186,7 +1395,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     assert.equal(row.group, expectedGroups[row.path_id]);
     assert.equal(row.point_index, expectedPoints[row.path_id]);
   }
-  const all = () => qmc.priceAsian(gbm, settings, undefined, { mode: 'all' });
+  const all = () => qmc.priceAsian(gbm, settings, 'USD', { mode: 'all' });
   const full = all();
   const groups = (data) => data.outcomesTable().columns.find((c) => c.name === 'group').data.values;
   assert.deepEqual(groups(full.capture.paths), expectedGroups);
@@ -1216,7 +1425,7 @@ test('Monte Carlo pricers take their defaults from the Rust registry', () => {
     () => new monteCarlo.PathDependentPricer(17, undefined, false, false, profile),
     kind('validation')
   );
-  assert.throws(() => qmc.priceWithLrmGreeks(gbm, settings), kind('validation'));
+  assert.throws(() => qmc.priceWithLrmGreeks(gbm, settings, 'USD'), kind('validation'));
   for (const bad of [{ replicates: 17 }, { points_per_replicate: 3 }, { seed: 0 }]) {
     const invalid = { ...profile, ...bad };
     assert.throws(
@@ -1240,9 +1449,19 @@ test('Hull White restores scale only on the requested output', () => {
   assert.ok(Math.abs(model.stateCovariance(1, 801) / 1.5857408692258134e-48 - 1) < 2e-13);
   model.free();
   assert.equal(hullWhite.hw1fZcbOptionPrice(0.9, 0.81, 0.9, 0, true), 1.3322676295501878e-17);
-  assert.throws(() => hullWhite.hw1fCapletForwardRateNormalVol(-0.03, 0, 0, 1), kind('validation'));
-  assert.throws(() => hullWhite.hw1fCapletForwardRateNormalVol(0, -1, 1, 1), kind('validation'));
-  assert.throws(() => hullWhite.hw1fCapletForwardRateNormalVol(0, 0, 1, 0), kind('validation'));
+  const zero = new hullWhite.HullWhiteParams(0, 0);
+  for (const period of [
+    [0, 1, 2, 2, 1],
+    [1, 1, 2, 2, 0],
+    [1, 1, 2, 0, 1],
+  ]) {
+    assert.throws(
+      () => hullWhite.hw1fCapletForwardRateNormalVol(zero, period, [1, 1, 1], 1e-14, 1e-12),
+      kind('validation')
+    );
+  }
+  assert.throws(() => hullWhite.hw1fConvexityAdjustment(zero, 0, 0, 1, 1, -1), kind('validation'));
+  zero.free();
 });
 
 test('rates handles expose their accessors and reject bad input', () => {
@@ -1355,7 +1574,7 @@ test('rates handles expose their accessors and reject bad input', () => {
   assert.throws(() => new dtsm.YieldPanel([1, 5], [[0.03, 0.04]]), kind('validation'));
   assert.throws(() => new dtsm.YieldPanel([1, 5], [[0.03], [0.04]]), kind('validation'));
   assert.throws(() => new dtsm.YieldPanel([1, 5], undated, ['soon', 'later']), kind('validation'));
-  const unfitted = new dtsm.DieboldLi();
+  const unfitted = new dtsm.DieboldLi(0.7308);
   assert.equal(unfitted.factors, undefined);
   assert.equal(unfitted.phi, undefined);
   assert.equal(unfitted.intercept, undefined);
@@ -1363,10 +1582,10 @@ test('rates handles expose their accessors and reject bad input', () => {
   assert.equal(unfitted.qCov, undefined);
   assert.equal(unfitted.tenors.length, 0);
   assert.throws(() => unfitted.forecast(1), kind('validation'));
-  assert.throws(() => unfitted.fitVar(), kind('validation'));
+  assert.throws(() => unfitted.fitVar('indexed'), kind('validation'));
   assert.throws(() => new dtsm.DieboldLi(-1), kind('validation'));
   assert.throws(
-    () => dtsm.YieldPca.fitYieldChanges([[0.001, 0.002]], [1.0, 5.0]),
+    () => dtsm.YieldPca.fitYieldChanges([[0.001, 0.002]], [1.0, 5.0], 'indexed'),
     kind('validation')
   );
 });
@@ -1388,8 +1607,9 @@ test('volatility helpers take a VolSurface in its canonical wire form', () => {
     cube,
     5,
     [0.02, 0.03, 0.04],
-    'lognormal',
-    'vol'
+    'black_lognormal',
+    'vol',
+    'SABR-TENOR'
   );
   assert.ok(surface instanceof core.VolSurface);
   assert.deepEqual(Array.from(surface.expiries), [1, 2]);
@@ -1407,7 +1627,15 @@ test('volatility helpers take a VolSurface in its canonical wire form', () => {
   );
   assert.throws(() => volatility.getSurfaceVol({ id: 'x' }, 1, 0.03));
   assert.throws(
-    () => volatility.materializeCubeTenorSlice(cube, 5, [0.04, 0.03], 'lognormal', 'vol'),
+    () =>
+      volatility.materializeCubeTenorSlice(
+        cube,
+        5,
+        [0.04, 0.03],
+        'black_lognormal',
+        'vol',
+        'SABR-TENOR'
+      ),
     kind('validation')
   );
 
@@ -1530,12 +1758,17 @@ test('LGD replay and uncorrelated factors use checked Rust construction', () => 
   assert.throws(() =>
     credit.lgd.WorkoutCosts.fromJson({ direct_cost_rate: -1, indirect_cost_rate: 0 })
   );
-  const model = credit.lgd.WorkoutLgd.builder().build();
+  assert.throws(() => credit.lgd.WorkoutLgd.builder().build(), /missing workout duration/);
+  const model = credit.lgd.WorkoutLgd.builder()
+    .workoutYears(2)
+    .discountRate(0.05)
+    .costs(new credit.lgd.WorkoutCosts(0.05, 0.03))
+    .build();
   const wire = JSON.parse(model.toJson());
   wire.costs.direct_cost_rate = -1;
   assert.throws(() => credit.lgd.WorkoutLgd.fromJson(wire));
   for (const vols of [[0.2], [0.2, -0.1], [0.2, NaN]]) {
-    assert.throws(() => correlation.LatentMultiFactor.uncorrelated(2, vols));
+    assert.throws(() => correlation.LatentMultiFactor.uncorrelated(['A', 'B'], 1e-10, vols));
   }
 });
 
@@ -1557,13 +1790,21 @@ test('local volatility is a plain object with free-function twins', () => {
   const flat = volatility.localVolFromImpliedVol(
     implied(Array(4).fill(Array(5).fill(0.2))),
     forwards,
-    'flat'
+    'flat',
+    null,
+    null
   );
-  assert.deepEqual(Object.keys(flat).sort(), ['expiries', 'kind', 'local_vols', 'strikes']);
+  assert.deepEqual(Object.keys(flat).sort(), [
+    'dupire',
+    'expiries',
+    'kind',
+    'local_vols',
+    'strikes',
+  ]);
   assert.deepEqual(flat.expiries, [0.25, 0.5, 1.0, 2.0]);
   assert.equal(flat.local_vols.length, 20);
   assert.ok(flat.local_vols.every((vol) => Math.abs(vol - 0.2) < 1e-12));
-  assert.ok(Math.abs(volatility.localVolValue(flat, 0.7, 93) - 0.2) < 1e-12);
+  assert.ok(Math.abs(volatility.localVolValue(flat, 0.7, 93, 'flat') - 0.2) < 1e-12);
 
   const skew = implied(Array(4).fill(smile));
   const term = implied([0.2, 0.2, 0.2, 0.15].map((vol) => Array(5).fill(vol)));
@@ -1576,8 +1817,10 @@ test('local volatility is a plain object with free-function twins', () => {
     1e-10
   );
   assert.equal(calibrated.kind, 'calibrated');
-  assert.ok(Math.abs(volatility.localVolValue(calibrated, 0, 100) - 0.2) < 1e-12);
-  assert.ok(Math.abs(volatility.localVolValue(calibrated, 1, 100) - 0.07071067811865475) < 1e-12);
+  assert.ok(Math.abs(volatility.localVolValue(calibrated, 0, 100, 'flat') - 0.2) < 1e-12);
+  assert.ok(
+    Math.abs(volatility.localVolValue(calibrated, 1, 100, 'flat') - 0.07071067811865475) < 1e-12
+  );
   const skewCalibration = volatility.calibrateLocalVol(
     skew,
     100,
@@ -1587,7 +1830,9 @@ test('local volatility is a plain object with free-function twins', () => {
   );
   const terminal = (surface, times) => {
     const paths = monteCarlo.simulatePaths({
-      process: { type: 'local_vol', r: 0, q: 0, surface },
+      process: { type: 'local_vol', boundary: 'flat', r: 0, q: 0, surface },
+      scheme: 'log_euler',
+      use_parallel: false,
       initial_state: [100],
       time_grid: { type: 'times', times },
       num_paths: 4,
@@ -1602,20 +1847,33 @@ test('local volatility is a plain object with free-function twins', () => {
     terminal(skewCalibration, [0, 0.25, 0.5, 1, 2])
   );
   assert.throws(() => terminal(flat, [0, 2]), kind('validation'));
-  const local = volatility.localVolFromImpliedVol(skew, forwards, 'flat');
-  const value = (surface, strike) => volatility.localVolValue(surface, 1.0, strike);
+  const local = volatility.localVolFromImpliedVol(skew, forwards, 'flat', null, null);
+  const value = (surface, strike) => volatility.localVolValue(surface, 1.0, strike, 'flat');
   assert.ok(value(local, 90) > 0.22);
   assert.ok(value(local, 110) < 0.19);
   assert.equal(value(local, 100), local.local_vols[12]);
   assert.deepEqual(
-    volatility.localVolFromImpliedVol(core.VolSurface.fromJson(skew.toJson()), forwards, 'flat'),
+    volatility.localVolFromImpliedVol(
+      core.VolSurface.fromJson(skew.toJson()),
+      forwards,
+      'flat',
+      null,
+      null
+    ),
     local
   );
-  assert.equal(volatility.localVolValue(JSON.stringify(local), 1.0, 100), value(local, 100));
-  const smoothed = volatility.localVolFromImpliedVolSmoothed(skew, forwards, 10.0, 'flat');
+  assert.equal(
+    volatility.localVolValue(JSON.stringify(local), 1.0, 100, 'flat'),
+    value(local, 100)
+  );
+  const smoothed = volatility.localVolFromImpliedVol(skew, forwards, 'flat', null, 10.0);
   assert.ok(value(smoothed, 80) < value(local, 80));
   assert.ok(value(smoothed, 120) > value(local, 120));
-  assert.deepEqual(volatility.localVolFromImpliedVolSmoothed(skew, forwards, 0, 'flat'), local);
+  const message = (pattern) => (e) => kind('validation')(e) && pattern.test(e.message);
+  assert.throws(
+    () => volatility.localVolFromImpliedVol(skew, forwards, 'flat', null, 0),
+    message(/sigma_strikes/)
+  );
 
   // Bilinear inside the grid, flat outside it.
   const grid = {
@@ -1624,20 +1882,21 @@ test('local volatility is a plain object with free-function twins', () => {
     strikes: [100, 200],
     local_vols: [0.1, 0.2, 0.3, 0.4],
   };
-  assert.ok(Math.abs(volatility.localVolValue(grid, 1.5, 150) - 0.25) < 1e-15);
-  assert.equal(volatility.localVolValue(grid, 9, 50), 0.3);
+  assert.ok(Math.abs(volatility.localVolValue(grid, 1.5, 150, 'flat') - 0.25) < 1e-15);
+  assert.equal(volatility.localVolValue(grid, 9, 50, 'flat'), 0.3);
+  assert.throws(() => volatility.localVolValue(grid, 9, 50, 'strict'), kind('validation'));
+  assert.throws(() => volatility.localVolValue(grid, 1, 0, 'flat'), kind('validation'));
 
-  const message = (pattern) => (e) => kind('validation')(e) && pattern.test(e.message);
   assert.throws(
-    () => volatility.localVolFromImpliedVol(skew, [100], 'flat'),
+    () => volatility.localVolFromImpliedVol(skew, [100], 'flat', null, null),
     message(/one forward per expiry/)
   );
   assert.throws(
-    () => volatility.localVolFromImpliedVol(skew, [100, 100, -1, 100], 'flat'),
+    () => volatility.localVolFromImpliedVol(skew, [100, 100, -1, 100], 'flat', null, null),
     message(/finite and positive/)
   );
   assert.throws(
-    () => volatility.localVolFromImpliedVolSmoothed(skew, forwards, -1, 'flat'),
+    () => volatility.localVolFromImpliedVol(skew, forwards, 'flat', null, -1),
     message(/sigma_strikes/)
   );
   const calendar = core.VolSurface.fromJson({
@@ -1645,35 +1904,57 @@ test('local volatility is a plain object with free-function twins', () => {
     expiries: [0.5, 1.0, 2.0],
   });
   assert.throws(
-    () => volatility.localVolFromImpliedVol(calendar, [100, 100, 100], 'flat'),
+    () => volatility.localVolFromImpliedVol(calendar, [100, 100, 100], 'flat', null, null),
     message(/calendar arbitrage/)
   );
   const normalWire = { ...impliedWire(Array(4).fill(smile)), quote_type: 'normal' };
   assert.throws(
-    () => volatility.localVolFromImpliedVol(core.VolSurface.fromJson(normalWire), forwards, 'flat'),
+    () =>
+      volatility.localVolFromImpliedVol(
+        core.VolSurface.fromJson(normalWire),
+        forwards,
+        'flat',
+        null,
+        null
+      ),
     kind('validation')
   );
   // The surface argument is a `core.VolSurface` handle; wire objects are
   // loaded with `core.VolSurface.fromJson` first.
   assert.throws(() =>
-    volatility.localVolFromImpliedVol(impliedWire(Array(4).fill(smile)), forwards, 'flat')
+    volatility.localVolFromImpliedVol(
+      impliedWire(Array(4).fill(smile)),
+      forwards,
+      'flat',
+      null,
+      null
+    )
   );
-  assert.throws(() => volatility.localVolFromImpliedVol(42, forwards, 'flat'));
-  assert.throws(() => volatility.localVolFromImpliedVol(skew, 'forwards', 'flat'), invalidType);
+  assert.throws(() => volatility.localVolFromImpliedVol(42, forwards, 'flat', null, null));
   assert.throws(
-    () => volatility.localVolFromImpliedVolSmoothed(skew, forwards, '5', 'flat'),
+    () => volatility.localVolFromImpliedVol(skew, 'forwards', 'flat', null, null),
     invalidType
   );
-  assert.throws(() => volatility.localVolValue(grid, '1', 100), invalidType);
   assert.throws(
-    () => volatility.localVolValue({ ...grid, local_vols: [0.1] }, 1, 100),
+    () => volatility.localVolFromImpliedVol(skew, forwards, 'flat', null, '5'),
+    invalidType
+  );
+  assert.throws(() => volatility.localVolValue(grid, '1', 100, 'flat'), invalidType);
+  assert.throws(
+    () => volatility.localVolValue({ ...grid, local_vols: [0.1] }, 1, 100, 'flat'),
     kind('validation')
   );
-  assert.throws(() => volatility.localVolValue({ ...grid, extra: 1 }, 1, 100), kind('validation'));
+  assert.throws(
+    () => volatility.localVolValue({ ...grid, extra: 1 }, 1, 100, 'flat'),
+    kind('validation')
+  );
 
   // The same object drives the `local_vol` path process.
   const paths = monteCarlo.simulatePaths({
-    process: { type: 'local_vol', r: 0.03, q: 0.01, surface: grid },
+    process: { type: 'local_vol', boundary: 'flat', r: 0.03, q: 0.01, surface: grid },
+    scheme: 'log_euler',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [100],
     time_grid: { type: 'uniform', expiry: 1.0, num_steps: 4 },
     num_paths: 3,
@@ -1684,25 +1965,27 @@ test('local volatility is a plain object with free-function twins', () => {
   assert.throws(
     () =>
       monteCarlo.simulatePaths({
-        process: { type: 'local_vol', r: 0.03, q: 0.01, surface: grid },
-        scheme: 'milstein',
+        process: { type: 'local_vol', boundary: 'flat', r: 0.03, q: 0.01, surface: grid },
+        scheme: 'exact',
+        use_parallel: false,
+        antithetic: false,
         initial_state: [100],
         time_grid: { type: 'uniform', expiry: 1.0, num_steps: 4 },
         num_paths: 3,
         seed: '5',
       }),
-    message(/scheme 'milstein' is not available for process 'local_vol'/)
+    message(/scheme 'exact' is not available for process 'local_vol'/)
   );
 });
 
 test('credit registry methods require exact IDs and an explicit recovery calibration', () => {
-  assert.equal(credit.RatingFactorTable.fromRegistryId('moodys_standard').getFactor('B'), 2720);
+  assert.equal(credit.RatingFactorTable.fromJson(factorFixture).getFactor('B'), 2720);
   for (const rejected of [
     'moodys',
     'sp',
     's_p',
     'SP_RECOVERY_HISTORICAL',
-    'sp_recovery_historical ',
+    'illustrative_recovery_b_v1 ',
   ]) {
     assert.throws(
       () => credit.lgd.seniorityRecoveryStats('senior_secured', rejected),
@@ -1711,7 +1994,7 @@ test('credit registry methods require exact IDs and an explicit recovery calibra
   }
   assert.throws(() => credit.lgd.seniorityRecoveryStats('senior_secured'), invalidType);
   assert.throws(
-    () => credit.RatingFactorTable.fromRegistryId('moodys_idealized_default_rates_2024_09'),
+    () => credit.RatingFactorTable.fromJson(factorFixture).getFactor('NR'),
     kind('not_found')
   );
 });
@@ -1733,8 +2016,8 @@ test('BS batch pricing aligns spot and strike coordinates and broadcasts a scala
     strikes.map((strike, i) => models.bsPrice({ ...market, spot: spots[i], strike }))
   );
   assert.deepEqual(
-    models.bsGreeksMany(market, spots, 115, 360),
-    Array.from(spots, (spot) => models.bsGreeks({ ...market, spot, strike: 115 }, 360))
+    models.bsGreeksMany(market, spots, 115),
+    Array.from(spots, (spot) => models.bsGreeks({ ...market, spot, strike: 115 }))
   );
   assert.throws(() => models.bsPriceMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
   assert.throws(() => models.bsGreeksMany(market, spots, strikes.slice(0, 2)), /equal lengths/);
@@ -1812,11 +2095,13 @@ test('changing-forward local volatility matches the independent fitted grid and 
   for (const [i, [start, strike]] of buckets.entries()) {
     const node = expected.nodes[i];
     assert.ok(Math.abs(local.local_vols[i] - node) < 0.001);
-    assert.ok(Math.abs(volatility.localVolValue(local, start, strike) - node) < 0.001);
+    assert.ok(Math.abs(volatility.localVolValue(local, start, strike, 'flat') - node) < 0.001);
   }
   market.free();
   const paths = monteCarlo.simulatePaths({
-    process: { type: 'local_vol', r: rate, q: dividend, surface: local },
+    process: { type: 'local_vol', boundary: 'flat', r: rate, q: dividend, surface: local },
+    scheme: 'log_euler',
+    use_parallel: false,
     initial_state: [spot],
     time_grid: { type: 'uniform', expiry: 1, num_steps: 40 },
     num_paths: 20000,
@@ -1962,7 +2247,7 @@ test('SVI wide geometry keeps finite variance on both wings', () => {
 test('checked volatility factories, irregular Dupire slope and common calendar support', () => {
   const local = volatility.localVolSurfaceNew([1], [100], [0.25]);
   assert.equal(local.kind, 'explicit');
-  assert.equal(volatility.localVolValue(local, 1, 100), 0.25);
+  assert.equal(volatility.localVolValue(local, 1, 100, 'flat'), 0.25);
   assert.throws(() => volatility.localVolSurfaceNew([1], [100], []));
   const params = volatility.sviParamsNew(0.04, 0, 0, 0, 0.1);
   assert.equal(volatility.sviTotalVariance(params, 0), 0.04);
@@ -1980,8 +2265,14 @@ test('checked volatility factories, irregular Dupire slope and common calendar s
     [1, 2, 5],
     [0.1, 0.1414213562373095, 0.22360679774997896].flatMap((vol) => Array(3).fill(vol))
   );
-  const dupire = volatility.localVolFromImpliedVol(irregular, [100, 100, 100], 'strict');
-  assert.ok(Math.abs(volatility.localVolValue(dupire, 2, 100) - 0.2) < 1e-12);
+  const dupire = volatility.localVolFromImpliedVol(
+    irregular,
+    [100, 100, 100],
+    'strict',
+    null,
+    null
+  );
+  assert.ok(Math.abs(volatility.localVolValue(dupire, 2, 100, 'flat') - 0.2) < 1e-12);
   const times = [1, 2, 2.1, 5];
   const dip = grid(
     times,
@@ -1991,7 +2282,7 @@ test('checked volatility factories, irregular Dupire slope and common calendar s
   );
   const forwards = Array(4).fill(100);
   assert.throws(
-    () => volatility.localVolFromImpliedVol(dip, forwards, 'strict'),
+    () => volatility.localVolFromImpliedVol(dip, forwards, 'strict', null, null),
     /expiry 2, strike 80/
   );
   const report = volatility.checkSurface(dip, {

@@ -6,8 +6,30 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Runtime Monte Carlo configuration shared by the HW1F Monte Carlo and LSMC pricers.
+/// Effective controls for a fixed-count simulation. Each base stream
+/// contributes exactly one independent pricing observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hw1fSampling {
+    /// Independent pricing groups, at least two for a stochastic estimate.
+    pub num_paths: usize,
+    /// Literal Philox seed, including zero.
+    pub seed: u64,
+    /// Mirror both Gaussian coordinates within each group.
+    pub antithetic: bool,
+}
+
+impl Hw1fSampling {
+    pub(super) fn split(self) -> SampleSplit {
+        SampleSplit {
+            multiplicity: if self.antithetic { 2 } else { 1 },
+            oos_lsmc: false,
+        }
+    }
+}
+
+/// Product-level settings for rate notes and holder Bermudan engines.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Hw1fMcConfig {
     /// Number of independent Monte Carlo estimators (RNG streams).
     ///
@@ -22,22 +44,13 @@ pub struct Hw1fMcConfig {
     /// Minimum subdivisions between critical dates for the discretized LMM
     /// swaption engine. Exact Hull-White transitions use explicit knots only.
     pub min_steps_between_events: usize,
-    /// Polynomial basis degree for LSMC regression (only used by
-    /// [`crate::rates::hw1f::Hw1fLsmcPricer`]; see [`crate::rates::hw1f::ShortRateBasis`]).
+    /// Polynomial basis degree selected by the exercise owner.
     pub basis_degree: usize,
     /// Split-sample pricing for holder Bermudan swaption engines.
     /// The callable issuer engine always uses separate training and pricing groups.
     ///
-    /// When `true`, paths are partitioned by stream parity: even-indexed
-    /// streams are used to fit the continuation-value regression, odd-indexed
-    /// streams are used to price under that fitted policy. This removes the
-    /// well-known positive in-sample bias of plain Longstaff-Schwartz at the
-    /// cost of roughly √2× more standard error (half the paths drive the
-    /// estimate). Aggregation reports stats on the pricing half only.
-    ///
-    /// Default is `false` (in-sample / Longstaff-Schwartz baseline) to keep
-    /// existing pricing reproducible; enable for conservative bracketing of
-    /// the true callable value.
+    /// Even streams train and odd streams price a holder policy when enabled.
+    /// This is a sampling choice and does not establish a valuation bound.
     pub oos_lsmc: bool,
 }
 
@@ -56,17 +69,26 @@ impl Default for Hw1fMcConfig {
 }
 
 impl Hw1fMcConfig {
+    /// Select only the effective pricing controls after resolving product overrides.
+    #[must_use]
+    pub fn sampling(self) -> Hw1fSampling {
+        Hw1fSampling {
+            num_paths: self.num_paths,
+            seed: self.seed,
+            antithetic: self.antithetic,
+        }
+    }
+
     /// Apply instrument-level Monte Carlo overrides and derive the RNG seed.
     ///
     /// # Arguments
     ///
     /// * `instrument_id` - Instrument identifier hashed with the scenario label
-    ///   into the root seed, so two instruments never share a random stream.
+    ///   into the root seed only when a scenario is supplied.
     /// * `mc_paths` - Optional override of the number of independent
-    ///   estimators; values below `1` are raised to `1`. `None` keeps the
-    ///   configured count.
+    ///   estimators. Invalid counts are preserved for price-time validation.
     /// * `mc_seed_scenario` - Optional scenario label mixed into the seed;
-    ///   `None` uses `"base"`.
+    ///   `None` keeps the literal configured seed unchanged.
     #[must_use]
     pub fn with_instrument_overrides(
         mut self,
@@ -75,12 +97,11 @@ impl Hw1fMcConfig {
         mc_seed_scenario: Option<&str>,
     ) -> Self {
         if let Some(paths) = mc_paths {
-            self.num_paths = paths.max(1);
+            self.num_paths = paths;
         }
-        self.seed = crate::monte_carlo::seed::derive_seed(
-            instrument_id,
-            mc_seed_scenario.unwrap_or("base"),
-        );
+        if let Some(scenario) = mc_seed_scenario {
+            self.seed = crate::monte_carlo::seed::derive_seed(instrument_id, scenario);
+        }
         self
     }
 
@@ -186,6 +207,9 @@ mod tests {
         let id = finstack_quant_core::types::InstrumentId::new("X");
         let cfg = Hw1fMcConfig::default().with_instrument_overrides(&id, Some(1), None);
         assert_eq!(cfg.num_paths, 1);
+        let zero = Hw1fMcConfig { seed: 0, ..cfg }.with_instrument_overrides(&id, Some(0), None);
+        assert_eq!(zero.seed, 0);
+        assert_eq!(zero.num_paths, 0);
         assert_eq!(cfg.simulated_path_count(), 2);
     }
 }

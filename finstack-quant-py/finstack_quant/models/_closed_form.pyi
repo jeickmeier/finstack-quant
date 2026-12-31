@@ -11,7 +11,14 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant.reporting.accessors import DeltaHedgeLedgerPlots, OptionMarketParamsPlots
-from finstack_quant._wire.models import AsianPriceParams, IvControls, OptionCalculation, OptionModel
+from finstack_quant._wire.models import (
+    AsianPriceParams,
+    IvControls,
+    OptionCalculation,
+    OptionModel,
+    LookbackPriceParams,
+    QuantoPriceParams,
+)
 
 class OptionMarketParams:
     """Immutable market inputs for a vanilla option or option model.
@@ -511,9 +518,8 @@ class BsGreeks(_FactoryOnly):
     """
     Black-Scholes / Garman-Kohlhagen Greeks for one European option (per unit).
 
-    ``vega``, ``rho_r`` and ``rho_q`` are per 1% (0.01) move; ``theta`` is per
-    day under the ``theta_days_per_year`` basis passed to :func:`bs_greeks`; ``delta``
-    and ``gamma`` are per unit of spot. Immutable, compares by value, picklable.
+    Vega and both rhos are per unit of decimal volatility or rate. Theta is
+    annual. Delta and gamma use spot units. Immutable, compares by value, picklable.
 
     Examples
     --------
@@ -568,12 +574,12 @@ class BsGreeks(_FactoryOnly):
     @property
     def vega(self) -> float:
         """
-        Vega per 1% (0.01) move in volatility.
+        Vega per unit of decimal volatility.
 
         Returns
         -------
         float
-            Change in option value for a 0.01 (one percentage point) increase in the lognormal Black-Scholes volatility.
+            Derivative of option value with respect to annualized decimal volatility.
 
         Notes
         -----
@@ -584,12 +590,12 @@ class BsGreeks(_FactoryOnly):
     @property
     def theta(self) -> float:
         """
-        Theta per day under the ``theta_days_per_year`` basis (negative = decay).
+        Annual theta (negative values indicate decay).
 
         Returns
         -------
         float
-            Change in option value per calendar or business day, using the ``theta_days_per_year`` year basis supplied to :func:`bs_greeks`; negative values indicate time decay.
+            Negative derivative of value with respect to years to expiry.
 
         Notes
         -----
@@ -600,16 +606,16 @@ class BsGreeks(_FactoryOnly):
     @property
     def rho_r(self) -> float:
         """
-        Rho to the domestic / risk-free rate per 1% (0.01) move.
+        Rho to the domestic / risk-free rate per unit of decimal rate.
 
         The instrument ``rho`` metric from ``price_instrument`` is per 1 bp
-        instead: ``rho_r / 100`` per unit of quantity when the option has no
+        instead: ``rho_r / 10_000`` per unit of quantity when the option has no
         discrete dividends.
 
         Returns
         -------
         float
-            Change in option value for a 0.01 (100 bp) parallel increase in the continuously compounded domestic risk-free rate.
+            Derivative of option value with respect to the continuously compounded domestic risk-free rate.
 
         Notes
         -----
@@ -620,12 +626,12 @@ class BsGreeks(_FactoryOnly):
     @property
     def rho_q(self) -> float:
         """
-        Rho to the dividend yield / foreign rate per 1% (0.01) move.
+        Rho to the dividend yield / foreign rate per unit of decimal rate.
 
         Returns
         -------
         float
-            Change in option value for a 0.01 (100 bp) increase in the continuous dividend yield (or foreign rate for an FX option).
+            Derivative of option value with respect to the continuous dividend yield (or foreign rate for an FX option).
 
         Notes
         -----
@@ -1635,8 +1641,7 @@ def option_calculation(request: OptionCalculation) -> OptionCalculationResult:
         ``"black_scholes"`` with spot and continuously compounded decimal
         ``rate`` and ``div_yield``, or use a forward with ``"black76"``,
         ``"bachelier"`` or ``"shifted_black"`` (also supply ``shift``).
-        Supply strike, expiry in years and ``is_call``. Spot theta uses
-        ``theta_days_per_year``, default 365. Solve with
+        Supply strike, expiry in years and ``is_call``. Spot theta is annual. Solve with
         ``{"kind": "price", "vol": v}`` or
         ``{"kind": "implied_vol", "price": p, "controls": controls}``.
         See :func:`implied_vol` for premium units and solver controls.
@@ -1725,7 +1730,6 @@ def bs_greeks_many(
     market: OptionMarketParams | Mapping[str, Any],
     spots: float | Sequence[float] | npt.NDArray[np.float64] | pd.Series | None = None,
     strikes: float | Sequence[float] | npt.NDArray[np.float64] | pd.Series | None = None,
-    theta_days_per_year: float = 365.0,
 ) -> list[BsGreeks | None]:
     """Compute BSM Greeks for paired spot and strike coordinates.
 
@@ -1737,15 +1741,13 @@ def bs_greeks_many(
         Positive spot quotes. A scalar or singleton broadcasts. None uses market.spot.
     strikes : float or array-like or None
         Positive strikes in spot quote units. None uses market.strike.
-    theta_days_per_year : float
-        Positive divisor for converting annual theta to theta per calendar day.
 
     Returns
     -------
     list[BsGreeks | None]
         The bundle is unavailable (None) at zero volatility or expiry.
-        One result per pair in the supplied order. Vega and both rhos are per
-        percentage point (0.01 absolute change). Theta is per day.
+        In input order, vega and rhos are per unit of decimal volatility
+        or rate. Theta is annual.
 
     Raises
     ------
@@ -1947,14 +1949,11 @@ def vanilla_expiry_payoff_curve(strike: float, is_call: bool) -> list[tuple[floa
 
 def bs_greeks(
     market: OptionMarketParams | dict[str, Any],
-    theta_days_per_year: float = 365.0,
 ) -> BsGreeks | None:
     """
     Black-Scholes / Garman-Kohlhagen Greeks as a typed :class:`BsGreeks`.
 
-    ``vega``, ``rho_r`` and ``rho_q`` are per percentage point (0.01 absolute
-    change in volatility or rate). ``theta`` is per day
-    using the ``theta_days_per_year`` day-count denominator (ACT/365 by default).
+    Vega and both rhos are per unit of decimal volatility or rate. Theta is annual.
 
     Parameters
     ----------
@@ -1966,8 +1965,6 @@ def bs_greeks(
         decimal); ``volatility`` (annualized lognormal volatility, decimal);
         ``time_to_expiry`` (years); ``option_type`` (``"call"`` or ``"put"``).
         ``volatility`` and ``time_to_expiry`` must be non-negative.
-    theta_days_per_year : float, default 365.0
-        Day-count denominator for theta scaling.
 
     Returns
     -------
@@ -1979,9 +1976,7 @@ def bs_greeks(
     ------
     ValueError
         If ``market`` has an unknown or missing key or a wrongly typed value; any numeric input is non-finite; ``spot`` or
-        ``strike`` is non-positive; ``volatility``, ``time_to_expiry``, or
-        ``theta_days_per_year`` is outside its domain; or a computed Greek is
-        non-finite.
+        strike is non-positive, volatility or expiry is negative, or a computed Greek is non-finite.
 
     Examples
     --------
@@ -1997,7 +1992,7 @@ def bs_greeks(
     ... }
     >>> greeks = bs_greeks(market)
     >>> assert abs(greeks.delta - 0.636830651175619) < 1e-12
-    >>> assert abs(greeks.rho_r - 0.5323248154537634) < 1e-12
+    >>> assert abs(greeks.rho_r - 53.23248154537634) < 1e-12
 
     Sources
     -------
@@ -2321,6 +2316,36 @@ def black_shifted_greeks(
     >>> from finstack_quant.models import black_shifted_greeks
     >>> greeks = black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, True)
     >>> assert abs(greeks.vega - 0.009895942173618739) < 1e-12
+    """
+    ...
+
+def satisfies_feller(kappa: float, theta: float, vol_of_vol: float) -> bool:
+    """Check the inclusive Feller condition on the represented inputs.
+
+    Parameters
+    ----------
+    kappa : float
+        Positive mean reversion speed per model year.
+    theta : float
+        Nonnegative long-run instantaneous variance.
+    vol_of_vol : float
+        Nonnegative volatility of variance per square root year.
+
+    Returns
+    -------
+    bool
+        Whether twice kappa times theta is at least vol_of_vol squared.
+
+    Raises
+    ------
+    ValueError
+        If any input is non-finite or outside its stated domain.
+
+    Examples
+    --------
+    >>> from finstack_quant.models import satisfies_feller
+    >>> satisfies_feller(0.5, 0.25, 0.5)
+    True
     """
     ...
 
@@ -2657,44 +2682,30 @@ def asian_option_price(params: AsianPriceParams | str) -> float:
     """
     ...
 
-def lookback_option_price(
-    market: OptionMarketParams | dict[str, Any],
-    extremum: float,
-    strike_type: Literal["fixed", "floating"] = "fixed",
-) -> float:
-    """
-    Conze-Viswanathan lookback option price.
-
-    For ``strike_type="floating"``, ``market["strike"]`` is ignored (but must
-    be finite) and ``extremum`` is the observed min (call) / max (put) to date.
+def lookback_option_price(params: LookbackPriceParams | str) -> float:
+    """Price a continuously monitored lookback under constant net carry.
 
     Parameters
     ----------
-    market : dict
-        Typed option market or its dictionary.
-        Every key is required: ``spot`` and ``strike`` (float, the same price
-        units); ``rate`` (continuously compounded risk-free rate, decimal);
-        ``dividend_yield`` (continuous dividend, borrow or foreign yield,
-        decimal); ``volatility`` (annualized lognormal volatility, decimal);
-        ``time_to_expiry`` (years); ``option_type`` (``"call"`` or ``"put"``).
-    extremum : float
-        Observed maximum for fixed calls or floating puts, minimum for fixed puts
-        or floating calls, including current spot and in the same price units.
-    strike_type : str, default "fixed"
-        ``"fixed"`` or ``"floating"``.
+    params : LookbackPriceParams | str
+        Dictionary or JSON text with positive spot, positive strike or explicit
+        None for floating, nonnegative time in model years, annual decimal
+        net carry and nonnegative volatility, positive payment discount and
+        option type ("call" or "put"). Include the maximum through current
+        spot for fixed calls and floating puts, the minimum otherwise.
 
     Returns
     -------
     float
-        Per-unit lookback option price.
+        Discounted price per unit in spot units.
 
     Raises
     ------
     ValueError
-        If ``market`` has an unknown or missing key or a wrongly typed value, ``strike_type`` is not ``"fixed"`` or
-        ``"floating"``, the supplied maximum is below spot or minimum is above
-        spot (also at expiry or zero volatility), or the formula produces a
-        non-finite price.
+        If fields are invalid, missing, duplicated or unknown, or the supplied
+        extremum excludes current spot.
+    RuntimeError
+        If the positive price cannot be resolved.
 
     Examples
     --------
@@ -2702,60 +2713,41 @@ def lookback_option_price(
     >>> market = {
     ...     "spot": 100.0,
     ...     "strike": 100.0,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.0,
+    ...     "carry": 0.05,
+    ...     "discount": 0.951229424500714,
+    ...     "extremum": 100.0,
     ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
+    ...     "time": 1.0,
     ...     "option_type": "call",
     ... }
-    >>> assert abs(lookback_option_price(market, 100.0) - 19.167625257332315) < 1e-10
-
-    Sources
-    -------
-    - Conze-Viswanathan (1991): see docs/REFERENCES.md#conze-viswanathan-1991
-
+    >>> assert abs(lookback_option_price(market) - 19.167625257332315) < 1e-10
     """
     ...
 
-def quanto_option_price(
-    market: OptionMarketParams | dict[str, Any],
-    rate_foreign: float,
-    vol_fx: float,
-    correlation: float,
-) -> float:
-    """
-    Price a quanto option per unit of the underlying at unit fixed conversion.
+def quanto_option_price(params: QuantoPriceParams | str) -> float:
+    """Price a quanto option at unit fixed conversion and quantity.
 
     Parameters
     ----------
-    market : OptionMarketParams or dict
-        Foreign asset inputs. Supply positive ``spot`` and ``strike`` in the
-        same foreign currency units, ``rate`` (domestic continuously compounded
-        decimal rate), ``dividend_yield`` (foreign continuous decimal yield),
-        ``volatility`` (annual asset volatility as a decimal), ``time_to_expiry``
-        in years and ``option_type`` (``"call"`` or ``"put"``).
-    rate_foreign : float
-        Foreign risk-free rate as a continuously compounded decimal.
-    vol_fx : float
-        Annual FX volatility as a nonnegative decimal.
-    correlation : float
-        Correlation of asset returns with returns on the FX quote in domestic
-        currency per foreign unit, in ``[-1, 1]``.
+    params : QuantoPriceParams | str
+        Dictionary or JSON text with positive spot and strike in asset currency,
+        nonnegative time to fixing in model years, total foreign log carry
+        (zero at zero time), positive payout discount, nonnegative annual
+        decimal asset and FX volatilities and option type ("call" or "put").
+        Correlation in [-1, 1] is with payout currency per asset currency.
 
     Returns
     -------
     float
-        Foreign payoff per underlying unit, discounted at the domestic rate.
-        Multiply once by the contractual fixed FX conversion and quantity for
-        the position value in domestic currency.
+        Discounted foreign payoff. Apply contractual fixed FX conversion
+        and quantity once to obtain the position value in payout currency.
 
     Raises
     ------
     ValueError
-        If market fields are unknown, missing or invalid, FX inputs are
-        outside their domains or the resulting premium is nonfinite.
+        If fields are invalid, missing, duplicated or unknown.
     RuntimeError
-        If the drift, strike comparison or positive premium cannot be resolved.
+        If covariance, strike comparison or positive price cannot be resolved.
 
     Examples
     --------
@@ -2763,17 +2755,14 @@ def quanto_option_price(
     >>> market = {
     ...     "spot": 100.0,
     ...     "strike": 100.0,
-    ...     "rate": 0.05,
-    ...     "dividend_yield": 0.01,
+    ...     "foreign_log_carry": 0.01,
+    ...     "payment_df": 0.951229424500714,
     ...     "volatility": 0.2,
-    ...     "time_to_expiry": 1.0,
+    ...     "time": 1.0,
     ...     "option_type": "call",
+    ...     "fx_volatility": 0.1,
+    ...     "correlation": 0.3,
     ... }
-    >>> assert abs(quanto_option_price(market, 0.02, 0.1, 0.3) - 7.784406889599719) < 1e-10
-
-    Sources
-    -------
-    - Garman-Kohlhagen (1983): see docs/REFERENCES.md#garman-kohlhagen-1983
-
+    >>> assert abs(quanto_option_price(market) - 7.784406889599719) < 1e-10
     """
     ...

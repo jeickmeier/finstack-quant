@@ -30,7 +30,7 @@ mod tests {
     use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
     use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations::instruments::Instrument;
-    use finstack_quant_valuations::instruments::equity::autocallable::Autocallable;
+    use finstack_quant_valuations::instruments::equity::autocallable::{AutocallRow, Autocallable};
     use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
     use finstack_quant_valuations::instruments::exotics::barrier_option::BarrierOption;
     use finstack_quant_valuations::instruments::exotics::lookback_option::{
@@ -67,11 +67,13 @@ mod tests {
             .unwrap();
 
         let vol_surface = VolSurface::builder("SPOT_VOL")
+            .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[0.5, 1.0, 2.0])
+            .expiries(&[0.05, 0.5, 1.0, 2.0])
             .secondary_values(&[80.0, 100.0, 120.0])
+            .row(&[vol, vol, vol])
             .row(&[vol, vol, vol])
             .row(&[vol, vol, vol])
             .row(&[vol, vol, vol])
@@ -290,6 +292,8 @@ mod tests {
             option_type: OptionType::Call,
             expiry,
             expiry_fixing: None,
+            monitoring_start_date: Some(as_of),
+            at_hit_payment: None,
             observed_barrier_breached: None,
             quantity: 1.0,
             currency: Currency::USD,
@@ -325,6 +329,7 @@ mod tests {
 
         let option = LookbackOption {
             id: "LOOKBACK_TEST".into(),
+            monitoring_start: Some(as_of),
             underlying_ticker: "SPOT".to_string(),
             spot_id: "SPOT".into(),
             strike: Some(100.0),
@@ -366,28 +371,36 @@ mod tests {
         let option = Autocallable {
             id: "AUTOCALL_TEST".into(),
             underlying_ticker: "SPOT".to_string(),
-            observation_dates: observation_dates.clone(),
-            payment_dates: observation_dates.clone(),
+
             expiry: *observation_dates
                 .last()
                 .expect("non-empty observation schedule"),
-            autocall_barriers: vec![1.1, 1.15, 1.2, 1.25],
-            coupon_barriers: vec![0.7, 0.7, 0.7, 0.7],
-            coupons: vec![0.05, 0.05, 0.05, 0.05],
+            observations: observation_dates
+                .into_iter()
+                .zip([1.1, 1.15, 1.2, 1.25])
+                .map(|(date, call)| AutocallRow {
+                    date,
+                    payment_date: Some(date),
+                    call: Some(call),
+                    coupon: Some((0.7, 0.05)),
+                    coupon_status: None,
+                })
+                .collect(),
             memory_coupons: false,
-            final_barrier: 0.8,
             final_payoff_type: FinalPayoffType::CapitalProtection {
+                cap_level: 1.3,
                 floor: 0.9,
                 participation_rate: 1.0,
             },
-            cap_level: 1.3,
             notional: Money::new(1.0, Currency::USD).expect("valid money fixture"),
             day_count: DayCount::Act365F,
             discount_curve_id: "USD-OIS".into(),
             spot_id: "SPOT".into(),
             vol_surface_id: "SPOT_VOL".into(),
             div_yield_id: None,
-            initial_level: None,
+            principal_status: None,
+            strike_setting_date: None,
+            initial_level: Some(100.),
             past_fixings: vec![],
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),

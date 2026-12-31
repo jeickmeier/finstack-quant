@@ -11,17 +11,17 @@
               "additionalProperties": false,
               "properties": {
                 "asset_correlation": {
-                  "description": "Asset correlation (rho). Typical: 0.10-0.24 per Basel.",
+                  "description": "Asset correlation in [0, 1].",
                   "format": "double",
                   "type": "number"
                 },
                 "lgd_sensitivity": {
-                  "description": "LGD sensitivity to systematic factor. Typical: 0.3-0.5.",
+                  "description": "Nonnegative LGD sensitivity to the systematic factor.",
                   "format": "double",
                   "type": "number"
                 },
                 "stress_quantile": {
-                  "description": "Stress quantile for downturn scenario. Typical: 0.999 (99.9th percentile).",
+                  "description": "Stress quantile for the downturn scenario in [0.5, 1).",
                   "format": "double",
                   "type": "number"
                 }
@@ -41,18 +41,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Regulatory floor: LGD_downturn = max(LGD_base + add_on, floor).\n\nBasel III mandates that downturn LGD cannot fall below certain floors.\nThe add-on is a flat increment over the base LGD.",
+          "description": "Explicit scenario floor and additive increment, capped at unit LGD.",
           "properties": {
-            "regulatory_floor": {
+            "add_on_and_floor": {
               "additionalProperties": false,
               "properties": {
                 "add_on": {
-                  "description": "Flat add-on over base LGD. Typical: 0.05-0.10 (5-10pp).",
+                  "description": "Additive LGD increment in [0, 1].",
                   "format": "double",
                   "type": "number"
                 },
                 "floor": {
-                  "description": "Absolute LGD floor. Typical: 0.10 for secured, 0.25 for unsecured.",
+                  "description": "Absolute LGD floor in [0, 1].",
                   "format": "double",
                   "type": "number"
                 }
@@ -65,7 +65,7 @@
             }
           },
           "required": [
-            "regulatory_floor"
+            "add_on_and_floor"
           ],
           "type": "object"
         }
@@ -79,7 +79,7 @@
   "examples": [
     {
       "method": {
-        "regulatory_floor": {
+        "add_on_and_floor": {
           "add_on": 0.05,
           "floor": 0.25
         }
@@ -88,8 +88,7 @@
   ],
   "properties": {
     "method": {
-      "$ref": "#/$defs/DownturnMethod",
-      "description": "Downturn adjustment method."
+      "$ref": "#/$defs/DownturnMethod"
     }
   },
   "required": [

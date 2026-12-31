@@ -553,3 +553,21 @@ fn round_parts_rejects_parts_that_cannot_give_the_total() {
     }
     assert_eq!(usd("0").round_parts(&[]).expect("nothing to round"), []);
 }
+
+#[test]
+fn fractional_products_round_only_after_applying_the_integer_ratio() {
+    use rust_decimal::Decimal;
+    let amount = Money::from_decimal_str("40000000000000000000000000000", Currency::USD).unwrap();
+    assert_eq!(amount.checked_mul_fraction(Decimal::TWO, 1, 2), Ok(amount));
+    assert!(amount.checked_mul_fraction(Decimal::TWO, 2, 2).is_err());
+    assert!(amount.checked_mul_fraction(Decimal::ZERO, 0, 0).is_err());
+    let tiny = Money::from_decimal(Decimal::new(-1, 28), Currency::GBP);
+    assert!(tiny.checked_mul_fraction(Decimal::ONE, 1, 2).is_err());
+    // Exact half-unit ties at -1.5 and -2.5 both go to the even -2.
+    for count in [3, 5] {
+        assert_eq!(
+            tiny.checked_mul_fraction(Decimal::ONE, count, 2),
+            Ok(Money::from_decimal(Decimal::new(-2, 28), Currency::GBP))
+        );
+    }
+}

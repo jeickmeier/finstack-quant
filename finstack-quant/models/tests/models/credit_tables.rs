@@ -56,23 +56,33 @@ fn float_cell(table: &TableEnvelope, name: &str) -> f64 {
 }
 
 fn three_grade_scale() -> MasterScale {
-    MasterScale::new(vec![
-        MasterScaleGrade {
-            label: "A".into(),
-            upper_pd: 0.01,
-            central_pd: 0.005,
+    MasterScale::new(
+        finstack_quant_models::credit::CalibrationSnapshot {
+            id: "test".into(),
+            source: "Illustrative inputs".into(),
+            version: "1".into(),
+            effective_date: time::macros::date!(2026 - 11 - 11),
+            applicability: "Synthetic corporate credits".into(),
         },
-        MasterScaleGrade {
-            label: "B".into(),
-            upper_pd: 0.10,
-            central_pd: 0.04,
-        },
-        MasterScaleGrade {
-            label: "C".into(),
-            upper_pd: 1.0,
-            central_pd: 0.30,
-        },
-    ])
+        "corporate_1y_default_ttc".into(),
+        vec![
+            MasterScaleGrade {
+                label: "A".into(),
+                upper_pd: 0.01,
+                central_pd: 0.005,
+            },
+            MasterScaleGrade {
+                label: "B".into(),
+                upper_pd: 0.10,
+                central_pd: 0.04,
+            },
+            MasterScaleGrade {
+                label: "C".into(),
+                upper_pd: 1.0,
+                central_pd: 0.30,
+            },
+        ],
+    )
     .expect("valid scale")
 }
 
@@ -86,11 +96,21 @@ fn master_scale_tables_export_grades_and_mapped_pds() {
     assert_eq!(*data(&table, "upper_pd"), nf64(&[0.01, 0.10, 1.0]));
     assert_eq!(*data(&table, "central_pd"), nf64(&[0.005, 0.04, 0.30]));
 
-    let mapped = scale.map_pds(&[0.5, 0.001, 0.05]).expect("valid pds");
+    let mapped = scale
+        .map_pds(&[0.5, 0.001, 0.05], "corporate_1y_default_ttc")
+        .expect("valid pds");
     let rows = MasterScaleResult::table_from_rows(&mapped).expect("rows table");
     assert_eq!(
         names(&rows),
-        ["grade", "grade_index", "input_pd", "central_pd"]
+        [
+            "grade",
+            "grade_index",
+            "input_pd",
+            "central_pd",
+            "scale_id",
+            "scale_version",
+            "probability_basis"
+        ]
     );
     assert_eq!(*data(&rows, "grade"), nstr(&["C", "A", "B"]));
     assert_eq!(
@@ -109,7 +129,7 @@ fn master_scale_tables_export_grades_and_mapped_pds() {
 fn workout_lgd_tables_export_collateral_and_evaluated_loss() {
     let workout = WorkoutLgd::builder()
         .collateral(
-            CollateralPiece::new(WorkoutCollateralType::RealEstate, 75.0, 0.30).expect("piece"),
+            CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 75.0, 0.30).expect("piece"),
         )
         .workout_years(2.0)
         .discount_rate(0.06)
@@ -117,14 +137,20 @@ fn workout_lgd_tables_export_collateral_and_evaluated_loss() {
         .build()
         .expect("workout");
     let table = workout.to_table().expect("collateral table");
-    assert_eq!(names(&table), ["collateral_type", "book_value", "haircut"]);
+    assert_eq!(
+        names(&table),
+        ["id", "collateral_type", "book_value", "haircut"]
+    );
     assert_eq!(*data(&table, "collateral_type"), nstr(&["real_estate"]));
     assert_eq!(*data(&table, "book_value"), nf64(&[75.0]));
     assert_eq!(*data(&table, "haircut"), nf64(&[0.30]));
 
     let result = workout.evaluate(90.0).expect("evaluate");
     let table = result.to_table().expect("result table");
-    assert_eq!(names(&table), ["net_recovery", "lgd", "recovery_rate"]);
+    assert_eq!(
+        names(&table),
+        ["signed_proceeds", "net_recovery", "lgd", "recovery_rate"]
+    );
     // USD 46.20 net collateral at year two, discounted at 6% annually.
     assert!((float_cell(&table, "net_recovery") - 41.117_835_528_657_885).abs() < 1e-12);
     assert!((float_cell(&table, "lgd") - 0.543_135_160_792_690_2).abs() < 1e-12);
@@ -205,7 +231,16 @@ fn entity_recovery_table_exports_claims_in_input_order() {
 
 #[test]
 fn merton_tables_export_parameters_and_long_format_paths() {
-    let model = MertonModel::new(100.0, 0.25, 80.0, 0.03, None, None, None).expect("model");
+    let model = MertonModel::new(
+        100.0,
+        0.25,
+        80.0,
+        0.03,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .expect("model");
     let table = model.to_table().expect("model table");
     assert_eq!(
         names(&table),
@@ -226,7 +261,7 @@ fn merton_tables_export_parameters_and_long_format_paths() {
     assert_eq!(*data(&table, "dynamics"), nstr(&["geometric_brownian"]));
 
     let paths = model
-        .simulate_paths(2, 3, 1.0, 7, false)
+        .simulate_paths(2, 3, 1.0, 7, 0, false)
         .expect("simulated paths");
     let table = paths.to_table().expect("paths table");
     assert_eq!(names(&table), ["path", "time", "asset_value"]);
@@ -306,10 +341,11 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
     );
 
     let lme = analyze_lme(&LmeTerms::TenderOffer {
-        notional: 100.0,
-        purchase_price_fraction: 0.9,
-        participation_fraction: 1.0,
-        ebitda: Some(10.0),
+        notional: usd(100),
+        purchase_price_fraction: rust_decimal::Decimal::new(9, 1),
+        participation_fraction: rust_decimal::Decimal::ONE,
+        gross_debt: Some(usd(100)),
+        ebitda: Some(usd(10)),
     })
     .expect("lme");
     let table = lme.to_table().expect("lme table");
@@ -317,11 +353,14 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
         names(&table),
         [
             "lme_type",
+            "currency",
             "cost",
+            "participating_par",
+            "remaining_target_par",
             "notional_reduction",
             "discount_capture",
             "discount_capture_fraction",
-            "remaining_holder_impact_fraction",
+            "transfer_fraction",
             "pre_total_debt",
             "post_total_debt",
             "pre_leverage",
@@ -333,13 +372,19 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
         *data(&table, "lme_type"),
         TableColumnData::String(vec!["tender_offer".into()])
     );
-    assert!((float_cell(&table, "cost") - 90.0).abs() < 1e-12);
-    assert!((float_cell(&table, "notional_reduction") - 100.0).abs() < 1e-12);
-    assert!((float_cell(&table, "discount_capture") - 10.0).abs() < 1e-12);
-    assert_eq!(
-        *data(&table, "discount_capture_fraction"),
-        TableColumnData::NullableFloat64(vec![lme.discount_capture_fraction])
-    );
+    for (column, value) in [
+        ("cost", "90"),
+        ("participating_par", "100"),
+        ("remaining_target_par", "0"),
+        ("notional_reduction", "100"),
+        ("discount_capture", "10"),
+        ("discount_capture_fraction", "0.1"),
+    ] {
+        assert_eq!(
+            *data(&table, column),
+            TableColumnData::NullableString(vec![Some(value.into())])
+        );
+    }
     let impact = lme.leverage_impact.as_ref().expect("leverage impact");
     assert_eq!(
         *data(&table, "pre_leverage"),
@@ -347,13 +392,14 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
     );
     assert_eq!(
         *data(&table, "post_total_debt"),
-        TableColumnData::NullableFloat64(vec![Some(0.0)])
+        TableColumnData::NullableString(vec![Some("0".into())])
     );
 
     let leverage = impact.to_table().expect("leverage table");
     assert_eq!(
         names(&leverage),
         [
+            "currency",
             "pre_total_debt",
             "post_total_debt",
             "pre_leverage",
@@ -361,41 +407,46 @@ fn liability_management_tables_export_offer_and_exercise_economics() {
             "leverage_reduction",
         ]
     );
-    assert_eq!(*data(&leverage, "pre_total_debt"), f64s(&[100.0]));
+    assert_eq!(
+        *data(&leverage, "pre_total_debt"),
+        TableColumnData::String(vec!["100".into()])
+    );
     assert_eq!(*data(&leverage, "pre_leverage"), f64s(&[10.0]));
     assert_eq!(*data(&leverage, "leverage_reduction"), f64s(&[10.0]));
 
     let dropdown = analyze_lme(&LmeTerms::Dropdown {
         asset_basis: "IP portfolio".into(),
-        transfer_fraction: 0.35,
+        currency: finstack_quant_core::currency::Currency::USD,
+        transfer_fraction: rust_decimal::Decimal::new(35, 2),
     })
     .expect("dropdown")
     .to_table()
     .expect("dropdown table");
     assert_eq!(
         *data(&dropdown, "discount_capture_fraction"),
-        TableColumnData::NullableFloat64(vec![None])
+        TableColumnData::NullableString(vec![None])
     );
     assert_eq!(
-        *data(&dropdown, "remaining_holder_impact_fraction"),
-        f64s(&[0.35])
+        *data(&dropdown, "transfer_fraction"),
+        TableColumnData::NullableString(vec![Some("0.35".into())])
     );
 
     let unlevered = analyze_lme(&LmeTerms::TenderOffer {
-        notional: 100.0,
-        purchase_price_fraction: 0.9,
-        participation_fraction: 1.0,
+        notional: usd(100),
+        purchase_price_fraction: rust_decimal::Decimal::new(9, 1),
+        participation_fraction: rust_decimal::Decimal::ONE,
+        gross_debt: None,
         ebitda: None,
     })
     .expect("lme without ebitda");
     let table = unlevered.to_table().expect("lme table");
-    for column in [
-        "pre_total_debt",
-        "post_total_debt",
-        "pre_leverage",
-        "post_leverage",
-        "leverage_reduction",
-    ] {
+    for column in ["pre_total_debt", "post_total_debt"] {
+        assert_eq!(
+            *data(&table, column),
+            TableColumnData::NullableString(vec![None])
+        );
+    }
+    for column in ["pre_leverage", "post_leverage", "leverage_reduction"] {
         assert_eq!(
             *data(&table, column),
             TableColumnData::NullableFloat64(vec![None]),
@@ -414,22 +465,25 @@ fn scoring_and_beta_recovery_tables_export_single_rows() {
         sales_to_total_assets: 1.0,
     })
     .expect("score");
-    // 1.2*0.1 + 1.4*0.2 + 3.3*0.1 + 0.6*1.0 + 1.0*1.0 = 2.33: the grey zone.
-    assert!((score.score - 2.33).abs() < 1e-12);
-    assert_eq!(score.zone, ScoringZone::Grey);
+    // 1.2*0.1 + 1.4*0.2 + 3.3*0.1 + 0.6*1.0 + 0.999*1.0 = 2.329: the grey zone.
+    assert!((score.score - 2.329).abs() < 1e-12);
+    assert_eq!(score.zone, Some(ScoringZone::Grey));
     let table = score.to_table().expect("score table");
-    assert_eq!(names(&table), ["model", "score", "zone", "implied_pd"]);
+    assert_eq!(
+        names(&table),
+        ["model", "score", "zone", "model_probability"]
+    );
     assert_eq!(
         *data(&table, "model"),
-        TableColumnData::String(vec![score.model.clone()])
+        TableColumnData::String(vec!["altman_z_score".to_owned()])
     );
     assert_eq!(*data(&table, "score"), f64s(&[score.score]));
     assert_eq!(
         *data(&table, "zone"),
-        TableColumnData::String(vec!["grey".into()])
+        TableColumnData::NullableString(vec![Some("grey".into())])
     );
     assert_eq!(
-        *data(&table, "implied_pd"),
+        *data(&table, "model_probability"),
         TableColumnData::NullableFloat64(vec![None])
     );
 
@@ -444,7 +498,7 @@ fn scoring_and_beta_recovery_tables_export_single_rows() {
 }
 
 fn three_state_scale() -> RatingScale {
-    RatingScale::custom(vec!["A".into(), "B".into(), "D".into()], None).expect("valid scale")
+    RatingScale::custom(vec!["A".into(), "B".into(), "D".into()], Some("D")).expect("valid scale")
 }
 
 #[test]

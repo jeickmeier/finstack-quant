@@ -551,6 +551,23 @@ MARKET_DATUMS: dict[str, tuple[Any, Callable[[], Any]]] = {
             "index_version": 1,
             "upfront_basis": "clean",
             "settlement_date": "2026-05-13",
+            "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+            "terms": {
+                "first_covered_day": "2026-03-20",
+                "settlement": {
+                    "protection": {"type": "civil_day"},
+                    "include_today": True,
+                    "quote": {"type": "dirty"},
+                    "claims": {"type": "scheduled"},
+                    "limits": {
+                        "normalized_tolerance": 1e-8,
+                        "max_depth": 20,
+                        "grid_step": 0.001,
+                        "max_factor_evaluations": 100000000,
+                        "max_state_visits": 20000000000,
+                    },
+                },
+            },
             "credit_events": [],
             "fit_tolerance": 0.001,
             "attachment": 0.03,
@@ -740,7 +757,8 @@ def _index_with_constituents(constituents: Any) -> CdsIndex:
 
 def _constituents_text() -> str:
     row = json.loads(CdsIndexConstituent("ACME-CORP", 0.4, "CORP-HAZARD", 0.5).to_json())
-    return json.dumps([row, row])
+    other = json.loads(CdsIndexConstituent("BETA-CORP", 0.4, "BETA-HAZARD", 0.5).to_json())
+    return json.dumps([row, other])
 
 
 def _covenant_reports(metrics: Any) -> dict[str, str]:

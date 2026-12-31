@@ -89,6 +89,7 @@
         "id": "USD-SWAPTION-NORMAL-VOL-STEP",
         "quote_set": "swaption_vol_quotes",
         "kind": "swaption_vol",
+        "sabr_controls":{"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]},"sabr_mode":"free",
         "vol_surface_id": "USD-SWAPTION-NORMAL-VOL",
         "base_date": "2026-05-08",
         "discount_curve_id": "USD-OIS",
@@ -108,8 +109,7 @@
         ],
         "calendar_id": "weekends_only",
         "swap_index": "USD-SOFR-3M",
-        "sabr_extrapolation": "clamp",
-        "allow_sabr_missing_bucket_fallback": false
+        "sabr_extrapolation": "clamp"
       }
     ],
     "settings": {}

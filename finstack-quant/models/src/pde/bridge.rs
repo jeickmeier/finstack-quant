@@ -9,11 +9,23 @@ use super::problem::PdeProblem1D;
 
 /// Vanilla payoff at log-spot `x`.
 pub(super) fn vanilla_payoff(x: f64, strike: f64, is_call: bool) -> f64 {
-    let s = x.exp(); // x = ln(S)
-    if is_call {
-        (s - strike).max(0.0)
+    if !x.is_finite() {
+        return f64::NAN;
+    }
+    // A detached exp(x) can overflow before a representable strike
+    // subtraction. Near one, expm1 preserves small signed payoffs.
+    let difference = if x > 709. {
+        let root = (0.5 * x).exp();
+        root.mul_add(root, -strike)
+    } else if x.abs() <= 0.5 && (0.5..=2.).contains(&strike) {
+        x.exp_m1() - (strike - 1.)
     } else {
-        (strike - s).max(0.0)
+        x.exp() - strike
+    };
+    if is_call {
+        difference.max(0.)
+    } else {
+        (-difference).max(0.)
     }
 }
 
@@ -28,6 +40,18 @@ pub(super) fn vanilla_payoff_cell_average(x_lo: f64, x_hi: f64, strike: f64, is_
     let width = to - from;
     if width == 0.0 {
         return 0.0;
+    }
+    if to > 709. || width > 700. {
+        // Form the mean of exp(x) on the active portion using the upper
+        // endpoint, so the exponential ratio never involves exp(width).
+        let root = (0.5 * to).exp();
+        let average = root.mul_add(root * (-(-width).exp_m1() / width), -strike);
+        let active = width / (x_hi - x_lo);
+        return if is_call {
+            average * active
+        } else {
+            -average * active
+        };
     }
     let spot_integral = from.exp() * width.exp_m1();
     let intrinsic_integral = spot_integral - strike * width;
@@ -67,25 +91,65 @@ pub(super) fn vanilla_boundary(is_call: bool, upper: bool) -> BoundaryCondition 
 /// The affine far field imposes vanishing spot gamma, `u_xx = u_x`, rather
 /// than vanishing curvature in the log-spot coordinate.
 pub struct BlackScholesPde {
-    /// Volatility (annualized, decimal).
-    pub sigma: f64,
+    /// Log-spot diffusion coefficient in inverse model years.
+    diffusion: f64,
     /// Risk-free rate (continuous, decimal).
-    pub rate: f64,
+    rate: f64,
     /// Continuous dividend yield (decimal).
-    pub dividend: f64,
+    dividend: f64,
     /// Strike price.
-    pub strike: f64,
+    strike: f64,
     /// True for call, false for put.
-    pub is_call: bool,
+    is_call: bool,
+}
+
+impl BlackScholesPde {
+    /// Admit a constant-coefficient vanilla log-spot generator.
+    ///
+    /// # Arguments
+    ///
+    /// * `sigma` - Nonnegative annual decimal lognormal volatility.
+    /// * `rate` - Signed continuous annual decimal discount rate.
+    /// * `dividend` - Signed continuous annual decimal dividend yield.
+    /// * `strike` - Positive strike in spot currency units.
+    /// * `is_call` - True selects the call payoff, false the put.
+    pub fn new(
+        sigma: f64,
+        rate: f64,
+        dividend: f64,
+        strike: f64,
+        is_call: bool,
+    ) -> finstack_quant_core::Result<Self> {
+        let diffusion = 0.5 * sigma * sigma;
+        if !sigma.is_finite()
+            || sigma < 0.
+            || !diffusion.is_finite()
+            || (sigma > 0. && diffusion == 0.)
+            || !(rate - dividend - diffusion).is_finite()
+            || !strike.is_finite()
+            || strike <= 0.
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid Black-Scholes PDE coefficients or strike".into(),
+            ));
+        }
+        Ok(Self {
+            diffusion,
+            rate,
+            dividend,
+            strike,
+            is_call,
+        })
+    }
 }
 
 impl PdeProblem1D for BlackScholesPde {
     fn diffusion(&self, _x: f64, _t: f64) -> f64 {
-        0.5 * self.sigma * self.sigma
+        self.diffusion
     }
 
     fn convection(&self, _x: f64, _t: f64) -> f64 {
-        self.rate - self.dividend - 0.5 * self.sigma * self.sigma
+        self.rate - self.dividend - self.diffusion
     }
 
     fn reaction(&self, _x: f64, _t: f64) -> f64 {
@@ -118,6 +182,21 @@ mod tests {
     // Off-line references use QuantLib 1.43 blackFormula with continuous
     // carry and discounting. The log coordinates are fixed market inputs.
     const LOG_SPOT: f64 = 4.605_170_185_988_092;
+
+    #[test]
+    fn payoff_and_cell_mean_keep_a_representable_strike_difference() {
+        // Decimal values at 100 digits for the extreme call in record 017.
+        let option = BlackScholesPde::new(0.2, 0., 0., f64::MAX, true).expect("finite strike");
+        let payoff = option.terminal_condition(710.);
+        assert!((payoff - 4.363_016_312_993_953e307).abs() < 1e294);
+        let mean = vanilla_payoff_cell_average(709.875, 710., f64::MAX, true);
+        assert!((mean - 3.023_173_022_081_126_3e307).abs() < 1e294);
+        let near = BlackScholesPde::new(0.2, 0., 0., 1., true).expect("unit strike");
+        assert_eq!(
+            near.terminal_condition(1e-20).to_bits(),
+            1e-20_f64.to_bits()
+        );
+    }
 
     #[test]
     fn payoff_cell_average_integrates_the_kink_exactly() {
@@ -157,13 +236,7 @@ mod tests {
 
         let exact = 9.227_005_508_154_061;
 
-        let pde = BlackScholesPde {
-            sigma,
-            rate: r,
-            dividend: q,
-            strike: k,
-            is_call: true,
-        };
+        let pde = BlackScholesPde::new(sigma, r, q, k, true).expect("valid model");
 
         let x_min = 0.0; // ~4.5 standard deviations
         let x_max = 6.214_608_098_422_191;
@@ -176,8 +249,8 @@ mod tests {
 
         let solution = solver
             .solve(&pde, t)
-            .expect("Crank-Nicolson solve is unconditionally stable");
-        let computed = solution.interpolate(LOG_SPOT);
+            .expect("Crank-Nicolson solve on the admitted grid");
+        let computed = solution.interpolate(LOG_SPOT).expect("within domain");
 
         let rel_error = (computed - exact).abs() / exact;
         assert!(
@@ -196,13 +269,7 @@ mod tests {
 
         let exact = 11.509_872_716_076_657;
 
-        let pde = BlackScholesPde {
-            sigma,
-            rate: r,
-            dividend: q,
-            strike: k,
-            is_call: false,
-        };
+        let pde = BlackScholesPde::new(sigma, r, q, k, false).expect("valid model");
 
         let x_min = 0.0;
         let x_max = 6.214_608_098_422_191;
@@ -215,8 +282,8 @@ mod tests {
 
         let solution = solver
             .solve(&pde, t)
-            .expect("Crank-Nicolson solve is unconditionally stable");
-        let computed = solution.interpolate(LOG_SPOT);
+            .expect("Crank-Nicolson solve on the admitted grid");
+        let computed = solution.interpolate(LOG_SPOT).expect("within domain");
 
         let rel_error = (computed - exact).abs() / exact;
         assert!(
@@ -233,13 +300,7 @@ mod tests {
         let sigma = 0.2;
         let t = 1.0;
 
-        let pde = BlackScholesPde {
-            sigma,
-            rate: r,
-            dividend: q,
-            strike: k,
-            is_call: true,
-        };
+        let pde = BlackScholesPde::new(sigma, r, q, k, true).expect("valid model");
 
         let x_min = 0.0;
         let x_max = 6.214_608_098_422_191;
@@ -252,7 +313,7 @@ mod tests {
 
         let solution = solver
             .solve(&pde, t)
-            .expect("Crank-Nicolson solve is unconditionally stable");
+            .expect("Crank-Nicolson solve on the admitted grid");
 
         // The production PDE solution exposes prices at log-spot coordinates.
         // Check all three prices independently at the original delta stencil.
@@ -261,7 +322,9 @@ mod tests {
             (LOG_SPOT, 10.450_583_572_185_577),
             (4.615_170_185_988_092, 11.099_995_957_789_549),
         ] {
-            assert!((solution.interpolate(log_spot) - premium).abs() < 0.01);
+            assert!(
+                (solution.interpolate(log_spot).expect("within domain") - premium).abs() < 0.01
+            );
         }
     }
 
@@ -294,25 +357,20 @@ mod tests {
         ] {
             let strike = 100.;
             let sigma = 0.001;
-            let problem = BlackScholesPde {
-                sigma,
-                rate: 0.0,
-                dividend,
-                strike,
-                is_call: true,
-            };
+            let problem =
+                BlackScholesPde::new(sigma, 0.0, dividend, strike, true).expect("valid model");
             let mut errors = Vec::new();
             for (nodes, steps) in [(200, 100), (400, 200), (800, 400)] {
                 let grid = Grid1D::sinh_concentrated(lo, hi, nodes, LOG_SPOT, 0.1)
                     .expect("fixed production domain");
                 let solution = Solver1D::builder()
                     .grid(grid)
-                    .rannacher(4, steps)
+                    .damped_crank_nicolson(4, steps)
                     .build()
                     .expect("solver")
                     .solve(&problem, 1.0)
                     .expect("convection-dominated solve");
-                let price = solution.interpolate(log_spot);
+                let price = solution.interpolate(log_spot).expect("within domain");
                 assert!(
                     price >= 0.0 && price <= upper,
                     "call value {price} violates bounds for S={spot}, q={dividend}, nodes={nodes}"
@@ -334,25 +392,19 @@ mod tests {
         // linear in S. Linear extrapolation in ln(S) left a >1 unit bias even
         // with 1,001 nodes; refining the mesh could not correct it.
         let exact = 99.048_770_575_499_29;
-        let problem = BlackScholesPde {
-            sigma: 0.5,
-            rate: 0.05,
-            dividend: 0.0,
-            strike: 1.0,
-            is_call: true,
-        };
+        let problem = BlackScholesPde::new(0.5, 0.05, 0.0, 1.0, true).expect("valid model");
         let mut errors = Vec::new();
         for nodes in [101, 401] {
             let grid = Grid1D::uniform(-4.605_170_185_988_091, 5.298_317_366_548_036, nodes)
                 .expect("fixed log-spot domain");
             let solution = Solver1D::builder()
                 .grid(grid)
-                .rannacher(4, 1000)
+                .damped_crank_nicolson(4, 1000)
                 .build()
                 .expect("solver")
                 .solve(&problem, 1.0)
                 .expect("deep ITM solve");
-            errors.push((solution.interpolate(LOG_SPOT) - exact).abs());
+            errors.push((solution.interpolate(LOG_SPOT).expect("within domain") - exact).abs());
         }
         assert!(errors[1] < 0.03, "fine-grid price error {}", errors[1]);
         assert!(errors[1] < errors[0] / 4.0, "mesh errors {errors:?}");

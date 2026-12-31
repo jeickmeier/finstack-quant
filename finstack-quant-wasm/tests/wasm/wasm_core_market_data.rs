@@ -184,8 +184,15 @@ fn fx_delta_vol_surface_basic_accessors_and_implied_vol() {
     assert_eq!(surface.expiries().as_ref(), [0.25, 0.5, 1.0]);
 
     let pillar = get_fx_delta_pillar_vols(&surface, JsValue::from(0)).unwrap();
-    assert_eq!(pillar.len(), 3);
-    assert!((pillar[0] - 0.08).abs() < 1e-12);
+    assert_eq!(
+        js_sys::Object::keys(&js_sys::Object::from(pillar.clone())).length(),
+        3
+    );
+    let atm = js_sys::Reflect::get(&pillar, &JsValue::from_str("atm"))
+        .unwrap()
+        .as_f64()
+        .unwrap();
+    assert!((atm - 0.08).abs() < 1e-12);
 
     // ATM-DNS strike at expiry 1.0 should recover the 0.09 ATM vol.
     let forward: f64 = 1.20;
@@ -197,8 +204,14 @@ fn fx_delta_vol_surface_basic_accessors_and_implied_vol() {
         JsValue::from(1.0),
         JsValue::from(k_atm),
         JsValue::from(forward),
+        JsValue::from("flat"),
+        JsValue::from(1e-3),
     )
     .unwrap();
+    let vol = js_sys::Reflect::get(&vol, &JsValue::from_str("sigma"))
+        .unwrap()
+        .as_f64()
+        .unwrap();
     assert!((vol - atm_vol).abs() < 1e-9);
 }
 

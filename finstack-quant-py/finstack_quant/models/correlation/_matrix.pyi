@@ -29,7 +29,7 @@ class CreditExposure:
         id: str,
         notional: float,
         default_probability: float,
-        lgd: float,
+        lgd: float | None,
         factor_loadings: Sequence[float],
     ) -> None:
         """
@@ -43,9 +43,8 @@ class CreditExposure:
             Nonnegative exposure-at-default amount in the portfolio loss currency.
         default_probability : float
             Marginal default probability over the simulation horizon in ``[0, 1]``.
-        lgd : float
-            Constant loss-given-default fraction in ``[0, 1]`` when no recovery
-            model overrides it.
+        lgd : float | None
+            Fixed loss fraction in [0, 1], or ``None`` with a common recovery law.
         factor_loadings : Sequence[float]
             Systematic-factor sensitivities aligned with the selected copula's
             factor dimensions. The simulation requires the exact sum of the
@@ -63,7 +62,7 @@ class CreditExposure:
         id: str,
         notional: float,
         default_probability: float,
-        lgd: float,
+        lgd: float | None,
         asset_correlation: float,
     ) -> CreditExposure:
         """
@@ -82,8 +81,8 @@ class CreditExposure:
             Nonnegative exposure-at-default amount in the portfolio loss currency.
         default_probability : float
             Marginal default probability over the simulation horizon in ``[0, 1]``.
-        lgd : float
-            Constant loss-given-default fraction in ``[0, 1]``.
+        lgd : float | None
+            Fixed loss fraction in [0, 1], or ``None`` with a common recovery law.
         asset_correlation : float
             Pairwise asset correlation through the common factor, a decimal in
             ``[0, 1]``.
@@ -155,14 +154,16 @@ class CreditExposure:
         ...
 
     @property
-    def lgd(self) -> float:
+    def lgd(self) -> float | None:
         """
         Loss given default, as a fraction of notional in ``[0, 1]``.
 
+        A missing LGD selects common recovery at simulation time.
+
         Returns
         -------
-        float
-            Loss-given-default fraction of notional in ``[0, 1]``.
+        float | None
+            Loss-given-default fraction of notional, or ``None`` for common recovery.
 
         Notes
         -----
@@ -767,7 +768,7 @@ class PortfolioLossResult(_FactoryOnly):
         Returns
         -------
         str
-            Canonical JSON representation of this `PortfolioLossResult`, suitable for a matching `from_json` call.
+            Ordered losses and confidence only. Restoration recomputes all statistics.
 
         Raises
         ------
@@ -812,8 +813,8 @@ class PortfolioLossResult(_FactoryOnly):
         ------
         ValueError
             If ``json`` is malformed, does not match the serialized schema, has
-            an invalid loss or confidence, or carries aggregates that disagree
-            with its losses (deserialization reruns :meth:`from_losses`).
+            an invalid loss or confidence, or supplies any aggregate field.
+            Restoration recomputes all statistics from the ordered losses.
         """
         ...
 
@@ -1130,7 +1131,7 @@ class TrancheLossStatistics(_FactoryOnly):
         Returns
         -------
         str
-            Canonical JSON representation of this `TrancheLossStatistics`, suitable for a matching `from_json` call.
+            Derived tranche statistics for export. Recompute from a portfolio sample for replay.
 
         Raises
         ------
@@ -1139,59 +1140,16 @@ class TrancheLossStatistics(_FactoryOnly):
         """
         ...
 
-    @staticmethod
-    def from_json(json: str) -> TrancheLossStatistics:
+    def __reduce__(self) -> tuple[Any, tuple[float, float, float]]:
         """
-        Deserialize a `TrancheLossStatistics` from JSON produced by :meth:`to_json`.
-
-        Completes the wire round-trip, which is also what makes this type
-        picklable.
-
-        Parameters
-        ----------
-        json : str
-            Canonical JSON produced by :meth:`to_json`.
+        Recompute the tranche statistics from the original portfolio sample on unpickling.
 
         Returns
         -------
-        TrancheLossStatistics
-            Validated tranche statistics reconstructed from the canonical JSON payload.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.correlation import (
-        ...     CopulaSpec,
-        ...     CreditExposure,
-        ...     PortfolioLossConfig,
-        ...     TrancheLossStatistics,
-        ...     simulate_portfolio_loss,
-        ... )
-        >>> config = PortfolioLossConfig(1000, 42, 0.99, CopulaSpec.gaussian())
-        >>> result = simulate_portfolio_loss([CreditExposure("A", 1e6, 0.02, 0.6, [0.3])], config)
-        >>> stats = result.tranche_loss_statistics(0.0, 3.0, 1e6)
-        >>> TrancheLossStatistics.from_json(stats.to_json()).detachment
-        0.03
-
-        Raises
-        ------
-        ValueError
-            If ``json`` is malformed or does not match the serialized schema.
-        """
-        ...
-
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        """Reconstruct this value for ``pickle`` through its canonical JSON form.
-
-        Returns
-        -------
-        tuple[Any, tuple[str]]
-            The bound ``from_json`` reconstruction callable and its JSON payload.
-
-        Raises
-        ------
-        ValueError
-            If serialization fails or the JSON payload cannot reconstruct the
-            stored value, including non-finite floats unsupported by its schema.
+        tuple
+            Bound portfolio calculation and its attachment and detachment in
+            percentage points, followed by the original pool notional. The
+            pickle includes the portfolio loss sample and its confidence level.
         """
         ...
 
@@ -1457,7 +1415,8 @@ def simulate_portfolio_loss(
     config : PortfolioLossConfig
         Path count, RNG seed, confidence level, and dependence-model settings.
     recovery : RecoverySpec or None, default None
-        Common recovery model sampled for each name. Stochastic recovery with
+        Common recovery model sampled for each name. Supply ``lgd=None`` on every name
+        with a common model, or a fixed LGD on every name without it. Stochastic recovery with
         nonzero systematic loading uses the raw Gaussian coordinate chosen by
         ``config.recovery_factor_index``, including under a Student-t copula.
 

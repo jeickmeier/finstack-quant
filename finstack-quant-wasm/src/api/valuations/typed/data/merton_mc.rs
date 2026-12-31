@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::*;
 /// ```typescript
 /// import init, { models, valuations } from "finstack-quant-wasm";
 /// await init();
-/// const merton = new models.credit.MertonModel(100, 0.2, 80, 0.03);
+/// const merton = new models.credit.MertonModel(100, 0.2, 80, 0.03, 0, 'terminal', 'geometric_brownian');
 /// const config = new valuations.instruments.MertonMcConfig(merton.toJson(), 0.4).stepsPerYear(24);
 /// console.log(JSON.parse(config.toJson()).steps_per_year); // 24
 /// config.free();

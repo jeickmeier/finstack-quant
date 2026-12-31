@@ -1,6 +1,6 @@
 //! Discrete, equally weighted Asian options under a common lognormal fixing law.
 
-use super::black::black_log_time_value;
+use super::prepared::{log_premium, read_object};
 use crate::monte_carlo::payoff::asian::AveragingMethod;
 use crate::types::OptionType;
 use finstack_quant_core::math::stable_positive_log_ratio;
@@ -102,31 +102,6 @@ impl AsianPriceParams {
     }
 }
 
-// Serde's default struct visitor also accepts positional sequences. These
-// requests require named fields, including the rows nested in the schedule.
-macro_rules! read_object {
-    ($deserializer:ident, $name:ident, $wire:ident) => {{
-        struct Object;
-        impl<'de> serde::de::Visitor<'de> for Object {
-            type Value = $name;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(concat!(stringify!($name), " object"))
-            }
-
-            fn visit_map<M: serde::de::MapAccess<'de>>(
-                self,
-                map: M,
-            ) -> std::result::Result<$name, M::Error> {
-                let value = $wire::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
-                value.validate().map_err(serde::de::Error::custom)?;
-                Ok(value)
-            }
-        }
-        $deserializer.deserialize_map(Object)
-    }};
-}
-
 impl serde::Serialize for AsianProjection {
     fn serialize<S: serde::Serializer>(
         &self,
@@ -196,32 +171,11 @@ fn unresolved() -> Error {
 // Keep the common leg in log space until the discounted payoff is known.
 // The undiscounted option, or even the strike times D, may be out of range.
 fn lognormal_price(params: &AsianPriceParams, log_strike: f64, m: f64, log_sd: f64) -> Result<f64> {
-    let in_money = match params.option_type {
-        OptionType::Call => m > 0.0,
-        OptionType::Put => m < 0.0,
-    };
-    let deterministic = log_sd == f64::NEG_INFINITY;
-    if deterministic && !in_money {
+    let premium = log_premium(params.option_type, log_strike, m, log_sd.exp(), log_sd)?;
+    if premium == f64::NEG_INFINITY && log_sd == f64::NEG_INFINITY {
         return Ok(0.0);
     }
-    let distance = m.abs();
-    let intrinsic = if in_money { -(-distance).exp_m1() } else { 0.0 };
-    let sd = log_sd.exp();
-    let time_value = if deterministic || distance.is_infinite() {
-        f64::NEG_INFINITY
-    } else if distance == 0.0 && sd < 1e-8 {
-        // The deviation itself may round to zero before scaling by D*K.
-        log_sd - 0.5 * std::f64::consts::TAU.ln()
-    } else if (sd * sd).is_infinite() {
-        // Both Gaussian tails are beyond binary64 even after discounting.
-        -distance
-    } else if sd == 0.0 {
-        return Err(unresolved());
-    } else {
-        black_log_time_value(distance, sd)?
-    };
-    let log_amount =
-        params.payment_df.ln() + log_strike + m.max(0.0) + log_add_exp(intrinsic.ln(), time_value);
+    let log_amount = params.payment_df.ln() + premium;
     let price = log_amount.exp();
     if price.is_finite() && price > 0.0 {
         Ok(price)

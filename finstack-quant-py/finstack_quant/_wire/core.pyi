@@ -101,6 +101,7 @@ from finstack_quant._wire._common import (
     TenorUnit as TenorUnit,
     TermBasisQuotes as TermBasisQuotes,
     TrancheCorrelationBinding as TrancheCorrelationBinding,
+    VolConstruction as VolConstruction,
     VolCube as VolCube,
     VolInterpolationMode as VolInterpolationMode,
     VolQuoteType as VolQuoteType,
@@ -219,11 +220,16 @@ class ScheduleSpec(TypedDict):
     start: DateWire
     stub: StubKind
 
+class SliceConstruction(TypedDict):
+    cube: VolCube
+    interpolation_mode: VolInterpolationMode
+
 class VolCubeExpirySliceDict(TypedDict):
     """
     Tenor-by-strike volatility quotes at a fixed option expiry, preserving quote convention and displacement.
     """
 
+    construction: NotRequired[SliceConstruction | None]
     displacements: NotRequired[list[float] | None]
     expiry: float
     expiry_clock: NotRequired[VolatilityClock | None]
@@ -344,6 +350,7 @@ __all__ = [
     "SeriesInterpolation",
     "ShortRatePeriod",
     "ShortRateQuotes",
+    "SliceConstruction",
     "StubKind",
     "StudentTFit",
     "TableColumn",
@@ -354,6 +361,7 @@ __all__ = [
     "TenorUnit",
     "TermBasisQuotes",
     "TrancheCorrelationBinding",
+    "VolConstruction",
     "VolCube",
     "VolCubeExpirySlice",
     "VolInterpolationMode",

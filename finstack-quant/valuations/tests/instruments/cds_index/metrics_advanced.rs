@@ -8,6 +8,7 @@
 
 use super::test_utils::*;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndexSettlement;
 use finstack_quant_valuations::metrics::MetricId;
 use time::macros::date;
 
@@ -375,8 +376,13 @@ fn test_default_of_one_name_is_independent_of_index_factor() {
     let as_of = start;
 
     let measures_at_factor = |factor: f64| -> [f64; 2] {
-        let idx = standard_single_curve_index("CDX-JTD-FACTOR", start, end, 10_000_000.0)
+        let mut idx = standard_single_curve_index("CDX-JTD-FACTOR", start, end, 10_000_000.0)
             .with_index_factor(factor);
+        idx.settlement = Some(CdsIndexSettlement {
+            as_of,
+            events: vec![],
+            earned: vec![],
+        });
         let ctx = standard_market_context(as_of);
         let result = idx
             .price_with_metrics(

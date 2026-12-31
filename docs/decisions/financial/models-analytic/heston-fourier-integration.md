@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked Heston Fourier price and bounded numerical acceptance package, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation covers the scalar pricer and its actual dated and host callers below.
+**Implementation status:** Bounded scalar inversion, exact expiry payoff and deterministic variance implemented.
 
-**Validation status:** Source, primary references and existing price fixtures inspected. Independent bounded calculations cover the law, selected prices and failure cases. Production and complete product qualification remain open.
+**Validation status:** Tests include independent prices, the selected cutoff and panel counts, cumulative work and unresolved-wing refusal. Complete dated price and risk qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -248,48 +248,19 @@ Accepted on **2026-11-10** after review of all 25 decisions.
   wider-grid calculation of the same inversion, a separate
   evidence class from external prices.
 
-## Observed scope and input domain
-
-European calls/puts, positive S and K, finite time (nonpositive time returns intrinsic after validation), constant Heston/rate inputs.
-
-## Observed choice and rationale
-
-Composite Gauss–Legendre integrates P1/P2 and caches CF values across strikes. Tail and raw-bound diagnostics precede price acceptance; repeated-grid stability is mandatory even for explicit settings.
-
-## Observed algorithm
-
-Compute Pj=1/2+π⁻¹∫Re[exp(−iφ ln K)ψj/(iφ)]dφ. Cache both ψj/(iφ); call=S exp(−qT)P1−K exp(−rT)P2; put via parity. Record absolute integrand mass and max CF magnitude in the last 10% of the integration interval. Reject any overflow node or all-underflow grid, tail CF>1e−8, price-scaled tail mass>1e−9 discounted S, or probability-clamp excursion beyond that tolerance. Check intrinsic/upper price bounds before clamping accepted roundoff. Repeat up to six grids, doubling upper limit and quadrupling panels until prices differ by≤1e−9 discounted S.
-
-## Observed selection and controls
-
-Explicit settings support GL orders 2,4,8,16, positive panels/upper limit and ≤1,048,576 nodes. Plain settings default 100/100/16. Omitted settings instead choose upper=max(80,√[2×27.631/(min(v0,θ)T)],27.631/c∞), c∞=√(1−ρ²)(v0+κθT)/σv, panels=ceil(upper), order16. Work-budget/overflow failure errors; no BS substitution.
-
-## Observed conventions
-
-CF integrates log spot, price uses continuous domestic discount and dividend carry. Settings are initial grids, not a promise that exactly those nodes will be used. Strip comparison requires all requested strikes to converge.
-
-## Observed limitations, failure and fallback
-
-Tail tests are finite diagnostics, not a mathematical tail bound. A difficult strike can make an entire strip fail; explicit coarse settings can be expanded. Probabilities and final prices are clamped only within tested tolerances, whereas parity puts additionally floor at zero.
-
-## Alternatives and tradeoffs
-
-Adaptive integrators/COS are possible alternative numerical inversions; no alternate Heston kernel is automatically selected. Cached strips trade memory for fewer CF evaluations.
-
 ## Implementation and validation evidence
 
-[fourier_prices.rs](../../../../finstack-quant/models/src/closed_form/heston/fourier_prices.rs), [strip_pricer.rs](../../../../finstack-quant/models/src/closed_form/heston/strip_pricer.rs) and [params.rs](../../../../finstack-quant/models/src/closed_form/heston/params.rs). [tests.rs](../../../../finstack-quant/models/src/closed_form/heston/tests.rs) contains short-expiry reference numbers, unsupported-order/corruption/unresolved-grid rejection and scalar/strip consistency. [vol_models_quantlib_tests.rs](../../../../goldens/rust/tests/models/volatility.rs) uses separately generated QuantLib Heston values. Reference: [Heston](../../../REFERENCES.md#heston-1993).
+**Reconciled 2026-12-30.** [The scalar driver](../../../../finstack-quant/models/src/closed_form/heston/fourier_prices.rs)
+uses the signed log distance from the original spot, strike and carry.
+It computes the dyadic cutoff exponents with rational arithmetic, holds
+that cutoff fixed across order-16 grids, and checks both raw probabilities
+and the paired OTM time value. Expiry uses the requested side directly.
 
-The [equity Heston adapter](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/heston_fourier.rs)
-currently calls the scalar model with omitted grid settings. Its
-[input collector](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs)
-shares an unused Black volatility lookup. The Python and WASM
-price adapters also omit grid settings and currently default to call.
-The direct-node diagnostic is test-only. For primary inversion
-and conditional variance provenance, see the
-[Fourier price references](../../../REFERENCES.md#heston-fourier-price-and-tail).
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[Model tests](../../../../finstack-quant/models/src/closed_form/heston/tests.rs)
+cover both share-drift signs, zero initial variance, short expiries,
+deep-wing refusal and the full-grid work cap.
+[QuantLib fixtures](../../../../goldens/rust/tests/models/volatility.rs)
+provide separate price evidence. The [equity adapter](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/heston_fourier.rs)
+uses the [stochastic-volatility inputs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs)
+without consulting a Black volatility surface. Python and WASM require
+the contract’s payoff side. See the [tail derivation](../../../REFERENCES.md#heston-fourier-price-and-tail).

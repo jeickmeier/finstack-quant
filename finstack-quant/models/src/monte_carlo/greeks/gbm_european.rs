@@ -86,7 +86,7 @@ fn run_gbm_fd(spec: GbmEuropeanFdSpec, unit: FiniteDiffUnit) -> Result<FiniteDif
         time_to_expiry: spec.time_to_expiry,
         option_type: spec.option_type,
     }
-    .validate_allow_zero_vol()?;
+    .validate()?;
     if spec.time_to_expiry <= 0.0 || !(spec.rate - spec.dividend_yield).is_finite() {
         return Err(invalid_input(
             "GBM requires positive expiry and finite net carry",
@@ -99,17 +99,18 @@ fn run_gbm_fd(spec: GbmEuropeanFdSpec, unit: FiniteDiffUnit) -> Result<FiniteDif
         spec.dividend_yield,
         spec.volatility,
     )?);
-    let engine = McEngine::new(
-        McEngineConfig::new(spec.num_paths, TimeGrid::uniform(spec.time_to_expiry, 1)?)
-            .parallel(spec.use_parallel)
-            .antithetic(spec.antithetic),
-    );
+    let engine = McEngine::new(McEngineConfig::new(
+        spec.num_paths,
+        TimeGrid::uniform(spec.time_to_expiry, 1)?,
+        spec.use_parallel,
+        spec.antithetic,
+    ));
     let inputs = FiniteDiffInputs {
         engine: &engine,
         seed: spec.seed,
         process: &gbm,
         disc: &ExactGbm::new(),
-        payoff: &European::new(spec.option_type, spec.strike, 1.0, 1),
+        payoff: &European::new(spec.option_type, spec.strike, 1.0, 1)?,
         currency: spec.currency,
         discount_factor,
     };

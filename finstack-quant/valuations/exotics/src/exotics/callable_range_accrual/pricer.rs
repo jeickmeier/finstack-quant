@@ -21,31 +21,12 @@ use finstack_quant_valuations_core::pricer::InstrumentType;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 struct CallableRangeAccrualEvent {
     is_observation: bool,
     payment_date: Option<Date>,
-    /// HW1F bond-reconstruction coefficients for the reference rate tested
-    /// against the accrual range.
-    ///
-    /// A range accrual checks a *term* reference rate (its tenor tracks the
-    /// observation frequency), not the instantaneous short rate. These
-    /// coefficients turn the simulated `r(t)` at the observation date into
-    /// that term rate via the HW1F affine bond formula. Call-only events
-    /// (`is_observation == false`) carry an unused passthrough.
-    forward_coeffs: PeriodForwardCoeffs,
-}
-
-impl Default for CallableRangeAccrualEvent {
-    fn default() -> Self {
-        Self {
-            is_observation: false,
-            payment_date: None,
-            // Replaced with real reconstructions in `build_schedule`; harmless
-            // passthroughs for events that do not need them.
-            forward_coeffs: PeriodForwardCoeffs::from_flat_rate(0.0, 0.0),
-        }
-    }
+    /// Present only for observation events, never for call-only dates.
+    forward_coeffs: Option<PeriodForwardCoeffs>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,9 +55,8 @@ struct CallableRangeAccrualPayoff {
     days_in_range: usize,
     observations_seen: usize,
     next_event: usize,
-    /// Pathwise bank-account numeraire observed at the final payment event;
-    /// 0.0 until recorded.
-    bank_at_final_payment: Option<f64>,
+    /// Integrated short rate at final settlement, absent until the payment event.
+    log_bank_at_final_payment: Option<f64>,
     /// LSMC regression basis degree from `Hw1fMcConfig::basis_degree`
     /// (a separate polynomial in the centered rate at each decision).
     basis: ShortRateBasis,
@@ -112,14 +92,23 @@ impl CallableRangeAccrualPayoff {
     /// Principal is included so this continuation value is on the same basis
     /// as the call amount returned by [`Self::intrinsic_at`].
     fn note_value(&self) -> Result<f64> {
-        let bank = self.bank_at_final_payment.ok_or_else(|| {
+        let log_bank = self.log_bank_at_final_payment.ok_or_else(|| {
             finstack_quant_core::Error::Validation("missing final-payment bank account".into())
         })?;
-        Ok((self.accrued_coupon(self.days_in_range) + self.final_redemption()) / bank)
+        finstack_quant_models::rates::hw1f::discount_cash(
+            self.accrued_coupon(self.days_in_range) + self.final_redemption(),
+            log_bank,
+        )
     }
 }
 
 impl Payoff for CallableRangeAccrualPayoff {
+    fn observes_short_rate(&self) -> bool {
+        self.events
+            .get(self.next_event)
+            .is_some_and(|event| event.is_observation || event.payment_date.is_none())
+    }
+
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if self.next_event >= self.events.len() {
             return Ok(());
@@ -127,10 +116,10 @@ impl Payoff for CallableRangeAccrualPayoff {
 
         let event = self.events[self.next_event];
         if event.payment_date.is_some() {
-            self.bank_at_final_payment = Some(
+            self.log_bank_at_final_payment = Some(
                 state
-                    .get(StateKey::BankAccount)
-                    .filter(|b| b.is_finite() && *b > 0.0)
+                    .get(StateKey::LogBankAccount)
+                    .filter(|b| b.is_finite())
                     .ok_or_else(|| {
                         finstack_quant_core::Error::Validation(
                             "invalid final-payment bank account".into(),
@@ -139,14 +128,14 @@ impl Payoff for CallableRangeAccrualPayoff {
             );
         }
 
-        if event.is_observation {
+        if let Some(coeffs) = event.forward_coeffs {
             // The accrual range is tested against the *term* reference rate
             // reconstructed from the simulated short rate via the HW1F affine
             // bond formula, not the instantaneous short rate r(t) directly.
             let short_rate = state.get(StateKey::ShortRate).ok_or_else(|| {
                 finstack_quant_core::Error::Validation("missing observation short rate".into())
             })?;
-            let reference_rate = event.forward_coeffs.simple_forward(short_rate);
+            let reference_rate = coeffs.simple_forward(short_rate)?;
             if self.is_in_range(reference_rate) {
                 self.days_in_range += 1;
             }
@@ -168,10 +157,10 @@ impl Payoff for CallableRangeAccrualPayoff {
         };
         let event = self.events[index];
         if path.request().events
-            && event.is_observation
+            && let Some(coeffs) = event.forward_coeffs
             && let Some(rate) = state.get(StateKey::ShortRate)
         {
-            let reference = event.forward_coeffs.simple_forward(rate);
+            let reference = coeffs.simple_forward(rate)?;
             let kind = if self.is_in_range(reference) {
                 "in_range"
             } else {
@@ -190,7 +179,7 @@ impl Payoff for CallableRangeAccrualPayoff {
         if let Some(date) = event.payment_date {
             let coupon = self.accrued_coupon(self.days_in_range);
             let redemption = self.final_redemption();
-            path.set_settlement(coupon + redemption);
+            path.set_settlement(Money::from_model_value(coupon + redemption, currency)?);
             if let Some(fraction) = self.final_call_fraction {
                 let called = fraction < 1.0;
                 if called {
@@ -238,7 +227,7 @@ impl Payoff for CallableRangeAccrualPayoff {
         self.days_in_range = 0;
         self.observations_seen = 0;
         self.next_event = 0;
-        self.bank_at_final_payment = None;
+        self.log_bank_at_final_payment = None;
     }
 }
 
@@ -263,6 +252,19 @@ impl ExerciseBoundaryPayoff for CallableRangeAccrualPayoff {
     }
 
     // All continuation cash (redemption and coupon) is paid at final settlement.
+    fn scheduled_cash(
+        &self,
+        event_idx: usize,
+        _log_bank: f64,
+        currency: finstack_quant_core::currency::Currency,
+    ) -> Result<Option<Money>> {
+        if self.events[event_idx].payment_date.is_none() {
+            return Ok(None);
+        }
+        let amount = self.accrued_coupon(self.days_in_range) + self.final_redemption();
+        Money::from_model_value(amount, currency).map(Some)
+    }
+
     fn continuation_basis(&self, _exercise_idx: usize, _t_years: f64, short_rate: f64) -> Vec<f64> {
         let mut row = self.basis.row(short_rate - self.rate_center);
         // The current fixing is a function of the current rate. Add the count
@@ -335,17 +337,17 @@ impl Hw1fNote for CallableRangeAccrual {
 
         let discount_curve =
             market.get_discounting(inst.range_accrual.discount_curve_id.as_ref())?;
-        let hw_params = pricer.effective_hw_params(inst, market)?;
+        let hw_params = pricer.effective_hw_params(inst, market, as_of)?;
         // HW1F bond-reconstruction built from the discount curve; turns the
         // simulated short rate at each observation into the term reference rate.
-        let term_forward = Hw1fTermForward::new(hw_params, discount_curve.as_ref(), as_of)?;
+        let term_forward = Hw1fTermForward::new(hw_params.clone(), discount_curve.as_ref(), as_of)?;
         let schedule = build_schedule(inst, as_of, &term_forward)?;
         if schedule.event_times.is_empty() {
             return Ok(zero_estimate(inst.range_accrual.notional.currency()));
         }
 
         let (lower_bound, upper_bound) = inst.range_accrual.effective_bounds()?;
-        let model = FittedHullWhite::new(hw_params.try_into()?, discount_curve, as_of)?;
+        let model = FittedHullWhite::new(hw_params, discount_curve, as_of)?;
         let rate_center = model.get_initial_rate()?;
         let config = pricer.effective_config(inst);
         let payoff = CallableRangeAccrualPayoff {
@@ -363,7 +365,7 @@ impl Hw1fNote for CallableRangeAccrual {
             days_in_range: 0,
             observations_seen: 0,
             next_event: 0,
-            bank_at_final_payment: None,
+            log_bank_at_final_payment: None,
             basis: ShortRateBasis::new(config.basis_degree)?,
             rate_center,
         };
@@ -373,7 +375,7 @@ impl Hw1fNote for CallableRangeAccrual {
                 terminal_time: schedule.terminal_time,
                 sampling_times: Vec::new(),
                 event_times: schedule.event_times,
-                config,
+                config: config.sampling(),
                 currency: inst.range_accrual.notional.currency(),
             };
             return mc.price(|| payoff.clone(), None).map(|r| r.estimate);
@@ -391,7 +393,7 @@ impl Hw1fNote for CallableRangeAccrual {
             svd_iterations: 1000,
             event_times: schedule.event_times,
             exercise_times: schedule.exercise_times,
-            config,
+            config: config.sampling(),
             currency: inst.range_accrual.notional.currency(),
         };
         lsmc.price(|| payoff.clone(), None).map(|r| r.estimate)
@@ -487,7 +489,11 @@ fn build_schedule(
                         inst.id
                     )));
                 }
-                event.forward_coeffs = term_forward.period_coeffs(t, model_tau, accrual_tau)?;
+                event.forward_coeffs = Some(term_forward.period_coeffs(
+                    t,
+                    model_time(as_of, index_end),
+                    accrual_tau,
+                )?);
             }
             events.push(event);
             event_times.push(t);

@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-05: Euler, log-Euler, proportional Milstein and Gaussian processes
 
 - Decision status: **Accepted — complete coordinatewise Euler and exact Gaussian steps package, 2026-11-11**.
-- Implementation status: Existing generic steppers and additive processes observed. The accepted checked Euler and exact multi-OU contracts require implementation and caller reconciliation.
-- Validation status: Source, selected tests and primary references inspected. Independent Euler, Brownian and multi-OU arithmetic checked. Runtime, host and financial qualification are pending.
+- Implementation status: Typed Brownian and exact multi-OU steps replace the raw Euler routes. Generic Euler checks explicit coordinatewise eligibility. The Milstein route is removed.
+- Validation status: Fixed independent examples and rejection cases are in the focused Rust tests. Full runtime and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -129,15 +129,15 @@
    [Heston](09-heston-qe.md), [LMM](10-lmm.md),
    [Schwartz–Smith](12-schwartz-smith.md), [simulation owner](28-capture-and-simulation-contracts.md).
 
-## Observed choice and domain
+## Audit baseline — choice and domain
 
 The generic diagonal steppers are alternatives selected explicitly, with `simulate_paths` restricting valid process/scheme combinations. Additive Brownian motion uses constant drift mu and diffusion sigma; multi-OU uses independent-coordinate drifts `kappa_i(theta_i-x_i)` with optional driver correlation. Brownian sigmas are finite/nonnegative; multi-OU kappas/thetas must be finite but kappas may be negative or zero.
 
-## Observed algorithm and controls
+## Audit baseline — algorithm and controls
 
 Euler evaluates coefficients at the left endpoint and applies `x_i += mu_i dt + b_i sqrt(dt) z_i`. For constant additive coefficients this is the exact increment; multi-OU default is Euler, not an exact OU transition. Log-Euler uses `x_safe=max(x,MIN_POSITIVE)`, divides drift/diffusion by it, and multiplies by `exp((mu/x_safe-(b/x_safe)²/2)dt+(b/x_safe)sqrt(dt)z)`. Milstein is restricted by `ProportionalDiffusion`, adds `0.5 b b' (z²-1)dt`, and estimates `b'=b/x` only when |x|>1e-10, else zero. The engine supplies correlated normals; these loops assume coordinatewise diffusion, not arbitrary matrix diffusion. LMM therefore requires a dedicated scheme.
 
-## Observed conventions and failure behavior
+## Audit baseline — conventions and failure behavior
 
 Mu has state units per year, additive sigma has state units per square
 root year, and kappa has inverse-year units. The Euler implementation
@@ -167,21 +167,25 @@ Gaussian moments against the continuous law. Qualify existing host
 state and caller behavior, and keep any pricing or grid-convergence
 claims within the responsible model's evidence.
 
+## Implementation evidence, 2026-12-30
+
+The [exact OU transition](../../../../finstack-quant/models/src/monte_carlo/discretization/exact_ou.rs)
+uses the driver covariance and actual stored widths. A perfectly
+correlated driver with speeds zero and one yields two nonzero
+innovation directions at the endpoint. A fixed test checks this
+rank change and the common loading against `1-exp(-1)`. The additive
+kernel tests include cancellation of an overflowing drift product,
+subnormal contributions that round together, and atomic failure on
+the final coordinate. Precision under positive pivot tolerances must
+be assessed against the effective covariance.
+
 ## Evidence
 
-Existing simulation tests compare Brownian moments and correlation to
-direct formulas and compare the multi-OU mean to the discrete Euler
-recursion. The accepted exact multi-OU transition is pending.
+Simulation tests include Brownian moments, correlation and multi-OU evolution.
 [Euler and log-Euler](../../../../finstack-quant/models/src/monte_carlo/discretization/euler.rs),
-[Milstein](../../../../finstack-quant/models/src/monte_carlo/discretization/milstein.rs),
 [Brownian](../../../../finstack-quant/models/src/monte_carlo/process/brownian.rs),
 [multi-OU](../../../../finstack-quant/models/src/monte_carlo/process/multi_ou.rs),
-[simulation dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
-[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
+[simulation dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
+[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs),
 [Python simulation](../../../../finstack-quant-py/src/bindings/models/monte_carlo/engine.rs),
 [WASM simulation](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

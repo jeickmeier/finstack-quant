@@ -23,7 +23,7 @@
 //!
 //! - O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit
 //!   Derivatives*. Wiley Finance. CDS premium and protection leg
-//!   discretization used by [`MertonModel::cds_par_spread`]. `docs/REFERENCES.md#o-kane-2008`
+//!   discretization used by [`MertonModel::cds_proxy_spread`]. `docs/REFERENCES.md#o-kane-2008`
 //!
 //! # Spread conventions
 //!
@@ -34,8 +34,8 @@
 //!   bond spread with an *exogenous* recovery paid at maturity.
 //! - [`MertonModel::debt_spread`] — Merton (1974) *endogenous* debt spread,
 //!   where recovery is the firm's own terminal asset value.
-//! - [`MertonModel::cds_par_spread`] — time-only CDS par spread proxy based on
-//!   unconditional continuous survival, with a premium leg, accrual on default,
+//! - [`MertonModel::cds_proxy_spread`] — time-only CDS par spread proxy based on
+//!   explicitly selected survival, with a premium leg, accrual on default,
 //!   and discounting.
 //!
 //! # Examples
@@ -43,16 +43,17 @@
 //! ```
 //! use finstack_quant_models::credit::MertonModel;
 //!
-//! let model = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).unwrap();
+//! let model = MertonModel::new(100.0, 0.20, 80.0, 0.05, 0.0, finstack_quant_models::credit::MertonBarrierType::Terminal, finstack_quant_models::credit::AssetDynamics::GeometricBrownian).unwrap();
 //! let dd = model.distance_to_default(1.0).unwrap();
 //! let pd = model.default_probability(1.0).expect("valid model horizon");
 //! let spread = model.implied_spread(5.0, 0.40).unwrap();
 //! ```
 
-mod calibration;
+pub(crate) mod calibration;
 mod default_probability;
 pub(crate) mod dynamics;
-mod hazard_curve;
+pub(crate) mod equity;
+pub(crate) mod hazard_curve;
 pub(crate) mod model;
 pub(crate) mod report;
 pub(crate) mod simulation;

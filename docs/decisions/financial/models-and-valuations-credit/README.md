@@ -1,59 +1,68 @@
 # Credit models and credit valuation methodologies
 
-- Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- Scope: **131 Rust source files** in models credit, correlation and liquidity plus the credit valuation family. The [coverage ledger](coverage.json) assigns every file once: 108 algorithm, 18 support, 5 test.
-- Decision status: **All 20 detailed records accepted.** Implementation is observed in the defined source paths and discrepancies are recorded explicitly.
-- Validation status: existing source/test evidence inspected or located, **not executed**. A formula test, roundtrip or production-kernel comparison does not establish independent accuracy or empirical validity.
-- Registry tables and shared numerical/calendar/recalibration dependencies are linked in the records; their owning algorithms are covered by the corresponding neighboring methodology slices. This slice covers the credit callers, selection and financial consequences.
+The 21 detailed decisions are accepted. The [source inventory](coverage.json)
+covers the credit, correlation and liquidity modules of the models crate
+and the credit valuation crate. It separates the original audit of
+2026-11-05 at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` from the
+2026-12-30 working-tree inventory. The recorded hashes identify the files
+reviewed, including uncommitted changes against the inventory base revision.
+
+| Rust source root | Files |
+| --- | ---: |
+| [Credit models](../../../../finstack-quant/models/src/credit) | 67 |
+| [Correlation](../../../../finstack-quant/models/src/correlation) | 13 |
+| [Liquidity](../../../../finstack-quant/models/src/liquidity) | 9 |
+| [Credit valuations](../../../../finstack-quant/valuations/credit/src) | 83 |
+| **Total** | **172** |
+
+The inventory assigns each path once. The 132 algorithm files include
+financial validation, dispatch and reporting that affect results. The
+remaining files comprise 27 support modules and 13 dedicated test files.
+A file can support several decisions. Inline tests stay with the production
+owner. Product consumers, host adapters and shared numerical, calendar and
+calibration code appear in the linked records outside these counts.
 
 ## Governing and overview ADRs
 
-These ADRs retain their stated scope and decision status. They are separate
-from the detailed algorithm records and source counts below.
-
-| ADR | Decision status | Scope |
-| --- | --- | --- |
-| [0030](0030-cds-survival-and-integration.md) | Accepted | Single-name CDS engine selection; detailed contract in CREDIT-12 |
-| [0031](0031-tranche-loss-model-selection.md) | Accepted | Explicit finite-pool and copula selection, source identity, and shared loss state |
+| Accepted ADR | Scope |
+| --- | --- |
+| [0030](0030-cds-survival-and-integration.md) | Single-name CDS engine selection and survival integration under CREDIT-12 |
+| [0031](0031-tranche-loss-model-selection.md) | Finite-pool and copula selection, source identity and shared tranche loss state |
 
 ## Inventory
 
-Each row links a detailed record with formulas, domains, controls, conventions, fallbacks, alternatives and evidence.
+Each record separates the financial decision from its implementation and
+evidence. The table describes the current scope. Observations tied to the
+November audit in individual records describe that revision.
 
-| Calculation / supported instruments | Implemented method and material variants | Actual selection | Decision record | Implementation / validation | Scope and evidence limits |
-|---|---|---|---|---|---|
-| Distress scores for issuer ratios | Altman variants, logistic Ohlson, probit Zmijewski and fixed zones | Explicit score function or request variant, with a default report grade | [MODELS-AND-VALUATIONS-CREDIT-01](01-financial-distress-scores.md) — Accepted | Source and [independent formula, boundary and scale examples](01-financial-distress-scores.md#independent-review-evidence) | Accepted historical profiles, Altman screens and native model probabilities |
-| PD cycle conversion and rating scales | Gaussian TTC/PIT, annual mean, fixed floor, bins and nearest WARF | Explicit cycle parameters, with embedded default scales and factor tables | [MODELS-AND-VALUATIONS-CREDIT-02](02-pd-scales-and-rating-data.md) — Accepted | Source and [independent conditional probability, cohort and mapping examples](02-pd-scales-and-rating-data.md#independent-review-evidence) | Accepted complete bands, frozen data and explicit applicability |
-| Rating migration and default paths | Restricted Schur/log-series recovery, diagonal adjustment, Padé exponential and Gillespie | Direct generator or matrix recovery; current fit budget defaults, simulation uses an explicit seed | [MODELS-AND-VALUATIONS-CREDIT-03](03-rating-migration.md) — Accepted | Source and [independent generator, fit and path-boundary examples](03-rating-migration.md#independent-review-evidence) | Accepted explicit default role, two fit budgets and checked projection and replay |
-| Structural PD, calibration and spreads | Terminal and first-passage GBM, terminal jumps, CreditGrades, equity and CDS proxy fits, hazard export and asset paths | Dynamics and barrier selection with current calibration, report and grid defaults | [MODELS-AND-VALUATIONS-CREDIT-04](04-structural-default.md) — Accepted | Source and [independent probability, calibration and path-boundary examples](04-structural-default.md#independent-review-evidence) | Accepted checked model laws and tails, explicit fit and survival basis, bounded asset replay and report rules |
-| PIK-linked hazard and issuer exercise | Leverage maps, market hazard and CIR conversion, threshold/logistic, nested equity comparison | Explicit map and variant, with current inferred inputs and monthly steps | [MODELS-AND-VALUATIONS-CREDIT-05](05-hazard-and-toggle.md) — Accepted | Source and [independent hazard, origin-touch and monitoring examples](05-hazard-and-toggle.md#independent-review-evidence) | Accepted checked intensity and local anchoring, explicit action amounts and bounded paired replay |
-| LGD, EAD and recovery allocations | Dilution curves, CCF, discounted workout, downturn, beta and recovery by legal entity | Model selection with current registry defaults and a revolver CCF preset | [MODELS-AND-VALUATIONS-CREDIT-06](06-recovery-and-lgd.md) — Accepted | Source and [independent amount, tail and allocation examples](06-recovery-and-lgd.md#independent-review-evidence) | Accepted explicit data, bounded workout and downturn, checked beta, and recovery solved by entity |
-| Pool and per-name defaults | Monthly deterministic rates, single-systematic copulas, capped factor rates and static lognormal intensity | Spec and product dispatch with current granularity defaults and implicit caps | [MODELS-AND-VALUATIONS-CREDIT-07](07-pool-defaults.md) — Accepted | Source and [independent probability, expectation and granularity examples](07-pool-defaults.md#independent-review-evidence) | Accepted explicit period state and replay, stateless transform and expected MDR, product-owned factor dynamics |
-| Prepayment and pool dependence | CPR/SMM integration, refinance and burnout, Markov regimes, correlation structures and shocks | Spec and product dispatch with current PSA and correlation defaults | [MODELS-AND-VALUATIONS-CREDIT-08](08-prepayment-and-pool-correlation.md) — Accepted | Source and [independent expectation, regime and matrix examples](08-prepayment-and-pool-correlation.md#independent-review-evidence) | Accepted explicit inputs, bounded SMM integration, checked state, factor coupling and PSD admission |
-| Default copulas and latent factors | Gaussian, Student-t, RFL, shared two-factor Gaussian, Hermite and Laguerre expectations, and correlated draws | Current Gaussian default, fixed orders and latent factor presets | [MODELS-AND-VALUATIONS-CREDIT-09](09-copula-kernels.md) — Accepted | Source and [independent tail, quadrature and factor-coordinate examples](09-copula-kernels.md#independent-review-evidence) | Accepted typed conditioning, calibrated loading, explicit integration and full factor application |
-| Portfolio loss and stochastic recovery | Indexed simulation; logistic-normal recovery; empirical VaR/fractional ES | Explicit loadings/copula/seed; optional recovery model | [MODELS-AND-VALUATIONS-CREDIT-10](10-portfolio-loss-and-correlated-recovery.md) — Accepted | Source and [independent simulation, recovery and tail geometry examples](10-portfolio-loss-and-correlated-recovery.md#independent-review-evidence) | Accepted explicit severity and recovery factors, role replay, empirical tail and tranche geometry |
-| Liquidity and execution estimates | Roll/Amihud; Kyle; Almgren–Chriss; spread LVaR; liquidation tiers | Explicit calculator; helper synthetic 20bp spread | [MODELS-AND-VALUATIONS-CREDIT-11](11-liquidity.md) — Accepted | Source and [independent estimator, trajectory and capacity cases](11-liquidity.md#independent-review-evidence) | Accepted explicit units, coefficients and spread stress, checked schedules and distinct capacity outcomes |
-| Single-name CDS valuation and schedules | Conditional survival; piecewise default/AoD integrals; clean conventions | HazardRate; instrument conventions | [MODELS-AND-VALUATIONS-CREDIT-12](12-cds-legs.md) — Accepted | Source and [independent schedule, integral and quote checks](12-cds-legs.md#independent-review-evidence) | Accepted valuation-close coverage, local hazard, explicit settlement and matching quote/PV equations |
-| CDS/index credit, rate and margin risk | Quote rebootstrap; recovery replay; JTD/EL; proxy margin | Metric registry and sensitivity controls | [MODELS-AND-VALUATIONS-CREDIT-13](13-cds-and-index-risk.md) — Accepted | Source and [independent bump, exposure and margin examples](13-cds-and-index-risk.md#independent-review-evidence) | Accepted explicit risk bases, covered EL, named economic JTD and qualified margin factors |
-| CDS index valuation and projected rows | Single curve/active constituents, analytic legs and midpoint informational flows | Stored pricing mode with preset defaults | [MODELS-AND-VALUATIONS-CREDIT-14](14-index-valuation.md) — Accepted | Source and [independent allocation, quote and cashflow checks](14-index-valuation.md#independent-review-evidence) | Accepted live allocation, earned and confirmed cash, aggregate quotes and pricing-based expected cash |
-| CDS option premium | Lognormal spread quadrature with dated CDS or discounted continuous state values | CdsSpreadQuadrature defaults to `cdx_market` for non-knockout indices and `dated` otherwise | [MODELS-AND-VALUATIONS-CREDIT-15](15-cds-option-quadrature.md) — Accepted | Source and [independent forward, fit and exercise checks](15-cds-option-quadrature.md#independent-review-evidence) | Dated forward and strike cash, model-derived annuities and bounded integration |
-| CDS option risk and implied vol | Matched hedge ratios or CDX cash delta, model-specific theta and volatility inversion | Same strike cash for all shocks and a currency premium target | [MODELS-AND-VALUATIONS-CREDIT-16](16-cds-option-risk-and-inversion.md#accepted-decision-for-checked-cds-option-risk-and-implied-volatility) — Accepted | Source and [independent stencil, clock and inversion checks](16-cds-option-risk-and-inversion.md#independent-review-evidence) | Quote replay, loss treatment, volatility units, diffusion clock and rate/recovery basis |
-| Tranche expected losses | Base-correlation differences, finite conditional laws, and factor integration | Accepted explicit law, original-pool seasoning and checked loss paths | [MODELS-AND-VALUATIONS-CREDIT-17](17-tranche-loss-distribution.md#accepted-decision-for-checked-finite-pool-tranche-losses) — Accepted | Source and [independent payoff, grid, factor and consistency checks](17-tranche-loss-distribution.md#independent-review-evidence) | Literal strikes, bounded approximation, interim loss and recovery consistency |
-| Tranche premium/protection projection | Daily loss increments, opening-balance premium and dated entitlement cash | Accepted explicit schedules, payment rules and quote basis | [MODELS-AND-VALUATIONS-CREDIT-18](18-tranche-projection.md#accepted-decision-for-checked-tranche-cashflows-and-settlement) — Accepted | Source and [independent timing, lifecycle and quote checks](18-tranche-projection.md#independent-review-evidence) | Common native projection, accrued and earned cash, protection payment dates |
-| Tranche quote and payoff risk | Coupon coefficient, exact quote and rate replay, direct correlation, recovery and named JTD | Accepted selected-model repricing and explicit shock bases | [MODELS-AND-VALUATIONS-CREDIT-19](19-tranche-risk.md#accepted-decision-for-checked-tranche-risk-and-default-scenarios) — Accepted | Source and [independent stencil, replay-basis and default checks](19-tranche-risk.md#independent-review-evidence) | Active bindings, domain-aware stencils, economic default P&L |
-| Exchange and liability management | Holdout and tender PV, issuer purchase and fee arithmetic, transfer fraction and leverage | Accepted explicit hurdle, typed transactions and exact monetary inputs | [MODELS-AND-VALUATIONS-CREDIT-20](20-liability-management.md#accepted-decision-for-checked-exchange-and-liability-management-arithmetic) — Accepted | Source, filings and [independent arithmetic examples](20-liability-management.md#independent-review-evidence) | Break-even PV and face-value basis, issuer perimeter and unsupported deal effects |
-| Recoveries after a liability management exercise | Drop-down, uptier, new-debt and double-dip steps applied to a group of legal entities | New claims share the best exchanged rank; cash kept is stated, never assumed | [MODELS-AND-VALUATIONS-CREDIT-21](21-lme-recovery.md) — Accepted | [Hand-worked example](21-lme-recovery.md#worked-example) | Document capacity, default probability and litigation stay outside |
+| Decision | Implemented behavior | Evidence and remaining limits |
+| --- | --- | --- |
+| [01 · Financial distress](01-financial-distress-scores.md) | Six historical specifications. Altman returns a zone. Ohlson and Zmijewski return native probabilities. | Formula, indicator and statement-basis controls. No automatic grade or current empirical default calibration. |
+| [02 · PD and ratings](02-pd-scales-and-rating-data.md) | Gaussian cycle transformations, equal-year cohort means, complete probability bands and explicit rating snapshots. | Boundary and lookup cases. Applicability depends on the chosen snapshot and population coverage. |
+| [03 · Rating migration](03-rating-migration.md) | Ordered states, explicit default role, generator recovery with separate correction and projection limits, seeded jump simulation. | Matrix and path controls. An admitted fit does not establish a unique generator or empirical accuracy. |
+| [04 · Structural default](04-structural-default.md) | Explicit asset dynamics, payout and barrier. Terminal equity and PD fits report residuals. Survival export and the bracketed CDS proxy use a declared basis. | Probability, equity and spread references. A proxy spread has no contractual CDS schedule. Jump truncation and asset replay need dedicated numerical and host checks. |
+| [05 · Hazard and PIK](05-hazard-and-toggle.md) | Leverage maps, local market hazard, CIR conversion, threshold and logistic rules, paired equity comparison on explicit actions. | Origin, tie and monitoring cases. The election concerns one coupon. |
+| [06 · LGD, EAD and recovery](06-recovery-and-lgd.md) | Dilution, exposure conversion, discounted workout, downturn and beta assumptions, and recovery by legal entity. | Named illustrative scenarios and allocation controls. No regulatory or empirical calibration claim. |
+| [07 · Pool defaults](07-pool-defaults.md) | Explicit model-month offsets, original asset and draw identities, local hazard dates, signed shocks and controlled lognormal intensity integration. | Dated intensity and original draw-address checks cover the specified model months and assets. |
+| [08 · Prepayment](08-prepayment-and-pool-correlation.md) | Signed CPR shocks, refinancing, burnout, known-state expectations and original-month draws. Pool default and prepayment share a factor. Matrix tolerances are explicit. | Regime transitions, original-balance targets, signed shocks and PSD tolerance checks cover the stated pool models. |
+| [09 · Copulas](09-copula-kernels.md) | Prepared conditional laws, fixed quadrature with a callback budget and labelled draws using the complete latent vector. | Latent ordering, conditional probabilities, random loading and quadrature controls. Agreement depends on the selected law. |
+| [10 · Portfolio loss](10-portfolio-loss-and-correlated-recovery.md) | Indexed simulation, explicit severity selection, checked recovery parameters and stored samples with empirical loss tails. | Independent tail and recovery cases include scaled default comparisons and signed systemic recovery. Empirical severity calibration is separate. |
+| [11 · Liquidity](11-liquidity.md) | Aligned price and volume histories, Roll, Amihud and Kyle estimates, execution costs, spread stress and liquidation capacity. | Unit, rounding and capacity cases. Market impact and spread inputs require separate calibration. |
+| [12 · CDS legs](12-cds-legs.md) | Local survival, accrued premium, default cells and explicit clean and dirty quote conventions. | Dated schedules and named contract regimes remain distinct. External ISDA reconciliation is separate. |
+| [13 · CDS and index risk](13-cds-and-index-risk.md) | Quote replay, recovery shocks, economic default jumps, coupon PV01 and covered expected loss. | Live SIMM requests lack qualified issuer, seniority, currency and vertex bindings and are rejected. |
+| [14 · Index valuation](14-index-valuation.md) | Original weights and notionals, surviving factor, dated payments and an explicit settlement record after exits. | Confirmed event amounts and remaining contractual cash depend on the supplied ledger. |
+| [15 · CDS options](15-cds-option-quadrature.md) | Dated or CDX spread conversion, fixed strike cash, confirmed outcomes and depleted-index exercise. | Forward and lifecycle examples. External quote and vendor reconciliation remain separate. |
+| [16 · Option risk and inversion](16-cds-option-risk-and-inversion.md) | Matched hedge ratios or CDX cash delta, parallel spread curvature, rate and recovery replay, and implied volatility repriced against a currency premium. | The cash tolerance controls inversion. Native finite differences carry numerical allowances, flag unresolved signs and reject an unresolved hedge span. Upstream calibration errors are outside these allowances. |
+| [17 · Tranche losses](17-tranche-loss-distribution.md) | Finite conditional loss laws, literal correlation inputs and interim loss, recovery and outstanding-balance checks. | Checks include finite pools, extreme probabilities, factor and state limits, and nonnegative erosion at each close. |
+| [18 · Tranche projection](18-tranche-projection.md) | Daily opening balances, contractual premium slices, independent settlement terms and confirmed claims. Eligible accrued cash survives exhaustion or maturity. | Independent daily cash examples cover clean and dirty quotes, delayed protection and confirmed settlements. A valid final loss alone cannot qualify an interim path. |
+| [19 · Tranche risk](19-tranche-risk.md) | Residual par spread excludes booked upfront. Native risk stencils propagate signed allowances. Live dependencies, direct correlation buckets, recovery replay and named jumps follow the selected law. | The native stencils distinguish numerical allowances from quoted risk. Custom pricers cannot claim the native certificate. |
+| [20 · Liability management](20-liability-management.md) | Holder comparisons with an explicit hurdle, typed issuer transactions, signed discount and leverage arithmetic. | Worked arithmetic and filing examples. A transfer fraction alone cannot measure holder impairment. |
+| [21 · Post-exercise recovery](21-lme-recovery.md) | Drop-down, uptier, new-debt and double-dip steps applied to legal entities. | Hand-worked amounts. No public transaction replay or opinion on legal capacity and litigation. |
 
 ## Source and evidence boundary
 
-The ledger includes financially material configuration, validation, dispatch, reporting fallbacks and trait defaults as algorithm-bearing where they affect results. Reexports/error formatting are support; five dedicated test files are test-only. Runtime implementations interleaved with test helpers are included, notably Student-t copula kernels and tranche schedule/risk calculations.
-
-Decision adoption is recorded in each owning file. Source and test inspection
-does not establish economic model suitability, empirical calibration or
-numerical accuracy.
-
-Related family decisions: [CDS survival and integration](0030-cds-survival-and-integration.md) and [tranche loss-model selection](0031-tranche-loss-model-selection.md). Canonical reference entries are in [REFERENCES](../../../REFERENCES.md).
-
-## Follow-up tracking
-
-The [credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations) own adoption questions, implementation discrepancies and missing validation. The [central follow-ups](../../FOLLOW_UPS.md#financial-methodology-audit) coordinate cross-domain work.
+The records identify independent examples, regression cases and their
+limits. Source coverage and host agreement alone cannot establish model
+accuracy, empirical suitability or contractual equivalence. The
+[reference catalogue](../../../REFERENCES.md) identifies the cited editions
+and data sources.

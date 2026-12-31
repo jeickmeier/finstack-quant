@@ -122,23 +122,37 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_
     // USD from the same discounted payment stream. Extreme forwards
     // have delta equal to the signed annuity or zero at 3% volatility
     // to much better than 1e-4. ATM is the zero-vol cusp.
+    // Analytic-02 §§12–13. At 1e-10 volatility each OTM tail is
+    // beyond 1e9 standard deviations. The requested positive unit
+    // premium cannot fit in binary64 even before applying the annuity.
+    let unrepresentable = "Black-76 premium is outside the representable range";
     for (kind, f, intrinsic, regular) in [
-        (OptionType::Call, 2.0, 0.0, Some(0.0)),
+        (
+            OptionType::Call,
+            2.0,
+            0.0,
+            Some((0.0, Some(unrepresentable))),
+        ),
         (OptionType::Call, 3.5, 0.0, None),
         (
             OptionType::Call,
             5.0,
             174480.96909098348,
-            Some(116320.64606065565),
+            Some((116320.64606065565, None)),
         ),
         (
             OptionType::Put,
             2.0,
             174480.96909098348,
-            Some(-116320.64606065565),
+            Some((-116320.64606065565, None)),
         ),
         (OptionType::Put, 3.5, 0.0, None),
-        (OptionType::Put, 5.0, 0.0, Some(0.0)),
+        (
+            OptionType::Put,
+            5.0,
+            0.0,
+            Some((0.0, Some(unrepresentable))),
+        ),
     ] {
         for quote_vol in [false, true] {
             let (mut option, base_market, as_of) = ng_swaption();
@@ -166,14 +180,21 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_
             assert!((pv - intrinsic).abs() < 1e-6, "{kind:?} at {f}: {pv}");
             let greeks = option.option_greeks(&market, as_of, &request)?;
             assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
-            if let Some(delta) = regular {
+            if let Some((delta, tiny_vol_error)) = regular {
                 // At this extreme the price slope still has its economic limit,
                 // but the nonzero gamma and vega cannot fit in a complete bundle.
                 option
                     .instrument_pricing_overrides
                     .market_quotes
                     .implied_volatility = Some(1e-10);
-                assert!((option.value(&market, as_of)?.amount() - intrinsic).abs() < 1e-6);
+                let price = option.value(&market, as_of);
+                if let Some(expected) = tiny_vol_error {
+                    assert!(
+                        matches!(price, Err(finstack_quant_core::Error::Internal(message)) if message == expected)
+                    );
+                } else {
+                    assert!((price?.amount() - intrinsic).abs() < 1e-6);
+                }
                 assert!(option.option_greeks(&market, as_of, &request).is_err());
 
                 // At 3% vol both forwards are still over 17 standard deviations

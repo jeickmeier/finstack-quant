@@ -1,471 +1,430 @@
-//! Adaptive conditioning-factor integration for bounded pool expectations.
+//! Open-node factor integration for bounded finite-pool expectations.
 
-use super::pricer::{
-    CdsTranchePricer, INTEGRATION_MAX_DEPTH, INTEGRATION_MAX_EVALS, INTEGRATION_TOLERANCE,
+use super::pricer::CdsTranchePricer;
+use finstack_quant_core::math::{
+    integration::gauss_legendre_adaptive_components,
+    special_functions::{norm_cdf, norm_pdf},
+    summation::NeumaierAccumulator,
 };
-use finstack_quant_core::math::integration::{adaptive_simpson, adaptive_simpson_pair};
-use finstack_quant_core::math::special_functions::norm_pdf;
-use finstack_quant_core::{Error, InputError, Result};
+use finstack_quant_core::{Error, Result};
 use finstack_quant_models::correlation::{CopulaSpec, FactorPairIntegrand, PreparedMarginal};
 
-/// The omitted two-sided normal mass is below 1.524e-23. Every capped pool
-/// integrand is bounded by one portfolio notional, so this is also a loss bound.
-const NORMAL_LIMIT: f64 = 10.0;
+const LIMIT: f64 = 10.0;
+// The two-sided omitted mass is <1.524e−23 for each normal axis. A
+// portfolio-bounded integral loses at most 20*MIN_POSITIVE when a weighted
+// subnormal sample cannot be carried into a checked quadrature panel.
+type Pair = (f64, f64);
 
-// Adaptive 9-point Gauss-Lobatto quadrature (exact through degree 15) includes
-// both panel endpoints and the midpoint, so a step transition where `f(left)`
-// and `f(right)` differ cannot be silently accepted by matching whole and half
-// panels. Cap evaluations per panel and fall back to adaptive Simpson when
-// discontinuities or extreme tails exhaust the Lobatto budget.
-const GAUSSIAN_QUADRATURE_BUDGET: f64 = INTEGRATION_TOLERANCE * 0.25;
-const GAUSSIAN_GL_MAX_EVALS: usize = 512;
-
-const LOBATTO9_X: [f64; 9] = [
-    -1.0,
-    -8.997_579_954_114_602e-1,
-    -6.771_862_795_107_377e-1,
-    -3.631_174_638_261_781_6e-1,
-    0.0,
-    3.631_174_638_261_781_6e-1,
-    6.771_862_795_107_377e-1,
-    8.997_579_954_114_602e-1,
-    1.0,
-];
-
-const LOBATTO9_W: [f64; 9] = [
-    2.777_777_777_777_777_6e-2,
-    1.654_953_615_608_055_5e-1,
-    2.745_387_125_001_616_5e-1,
-    3.464_285_109_730_463_3e-1,
-    3.715_192_743_764_172_4e-1,
-    3.464_285_109_730_463_3e-1,
-    2.745_387_125_001_616_5e-1,
-    1.654_953_615_608_055_5e-1,
-    2.777_777_777_777_777_6e-2,
-];
-
-fn lobatto9_rule<const N: usize, F>(
-    f: &mut F,
-    a: f64,
-    b: f64,
-    fa: [f64; N],
-    fb: [f64; N],
-    evals: &mut usize,
-) -> Result<([f64; N], [f64; N])>
-where
-    F: FnMut(f64) -> Result<[f64; N]>,
-{
-    let mid = 0.5 * (a + b);
-    let half = 0.5 * (b - a);
-    let mut sum = [0.0; N];
-    for j in 0..N {
-        sum[j] = LOBATTO9_W[0] * (fa[j] + fb[j]);
-    }
-    let mut fm = [0.0; N];
-    for idx in 1..8 {
-        let val = f(mid + half * LOBATTO9_X[idx])?;
-        *evals += 1;
-        if idx == 4 {
-            fm = val;
-        }
-        let w = LOBATTO9_W[idx];
-        for j in 0..N {
-            sum[j] += w * val[j];
-        }
-    }
-    for slot in &mut sum {
-        *slot *= half;
-    }
-    Ok((sum, fm))
+fn charge(remaining: &mut usize) -> Result<()> {
+    *remaining = remaining
+        .checked_sub(1)
+        .ok_or_else(|| Error::Validation("tranche factor evaluation budget exhausted".into()))?;
+    Ok(())
 }
 
-struct Lobatto9Panel<const N: usize> {
-    a: f64,
-    b: f64,
-    fa: [f64; N],
-    fm: [f64; N],
-    fb: [f64; N],
-    whole: [f64; N],
-    tol: f64,
-    depth: usize,
+fn checked(value: Pair, z: f64) -> Result<Pair> {
+    if !(value.0.is_finite() && value.1.is_finite()) {
+        return Err(Error::Validation(format!(
+            "non-finite tranche integrand at conditioning value {z}"
+        )));
+    }
+    Ok(value)
 }
 
-fn lobatto9_adaptive_with_endpoints<const N: usize, F>(
-    f: &mut F,
-    panel: Lobatto9Panel<N>,
-    evals: &mut usize,
-) -> Result<[f64; N]>
-where
-    F: FnMut(f64) -> Result<[f64; N]>,
-{
-    let Lobatto9Panel {
-        a,
-        b,
-        fa,
-        fm,
-        fb,
-        whole,
-        tol,
-        depth,
-    } = panel;
-    if *evals > GAUSSIAN_GL_MAX_EVALS {
-        return Err(Error::Input(InputError::SolverConvergenceFailed {
-            iterations: *evals,
-            residual: tol,
-            last_x: 0.5 * (a + b),
-            reason: "gauss_lobatto_9 evaluation limit exceeded".into(),
-        }));
-    }
-    let mid = 0.5 * (a + b);
-    let (left_est, left_mid) = lobatto9_rule(f, a, mid, fa, fm, evals)?;
-    let (right_est, right_mid) = lobatto9_rule(f, mid, b, fm, fb, evals)?;
-    let mut max_err = 0.0_f64;
-    let mut combined = [0.0; N];
-    for j in 0..N {
-        let s = left_est[j] + right_est[j];
-        combined[j] = s;
-        max_err = max_err.max((s - whole[j]).abs());
-    }
-    if max_err <= tol {
-        return Ok(combined);
-    }
-    if depth == 0 {
-        return Err(Error::Input(InputError::SolverConvergenceFailed {
-            iterations: *evals,
-            residual: max_err,
-            last_x: mid,
-            reason: "gauss_lobatto_9 maximum recursion depth exceeded".into(),
-        }));
-    }
-    let half_tol = 0.5 * tol;
-    let left_val = lobatto9_adaptive_with_endpoints(
-        f,
-        Lobatto9Panel {
-            a,
-            b: mid,
-            fa,
-            fm: left_mid,
-            fb: fm,
-            whole: left_est,
-            tol: half_tol,
-            depth: depth - 1,
-        },
-        evals,
-    )?;
-    let right_val = lobatto9_adaptive_with_endpoints(
-        f,
-        Lobatto9Panel {
-            a: mid,
-            b,
-            fa: fm,
-            fm: right_mid,
-            fb,
-            whole: right_est,
-            tol: half_tol,
-            depth: depth - 1,
-        },
-        evals,
-    )?;
-    let mut out = [0.0; N];
-    for j in 0..N {
-        out[j] = left_val[j] + right_val[j];
-    }
-    Ok(out)
+fn knots(lower: f64, upper: f64) -> Vec<f64> {
+    let mut nodes = vec![lower];
+    nodes.extend((-9..=9).map(f64::from).filter(|&z| z > lower && z < upper));
+    nodes.push(upper);
+    nodes
 }
 
-fn gaussian_breakpoints(
-    lower: f64,
-    upper: f64,
-    marginals: &[PreparedMarginal],
-    correlation: f64,
-) -> Vec<(f64, bool)> {
-    let intervals = (upper - lower).ceil().max(1.0) as usize;
-    let step = (upper - lower) / intervals as f64;
-    let mut points = Vec::with_capacity(intervals + 1);
-    for i in 0..=intervals {
-        points.push((lower + i as f64 * step, false));
-    }
-    if correlation >= 1.0 {
-        for m in marginals {
-            let t = m.get_threshold();
-            if t.is_finite() && t > lower && t < upper {
-                points.push((t, true));
-            }
-        }
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        points.dedup_by(|later, earlier| {
-            if (later.0 - earlier.0).abs() <= 1e-15 {
-                earlier.1 |= later.1;
-                true
-            } else {
-                false
-            }
-        });
-    }
-    points
-}
-
-/// Reject a non-finite tranche integrand with its conditioning value.
-fn finite_integrand(value: f64, x: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Validation(format!(
-            "non-finite tranche integrand at conditioning value {x}"
-        )))
-    }
-}
-
-/// Partition the conditioning axis before refinement so an initially broad
-/// interval cannot skip a localized transition. Each leaf receives a share
-/// of the global budget and its own evaluation limit; the core integrator
-/// fails if it cannot meet either.
-fn integrate_interval(
-    f: &dyn Fn(f64) -> Result<f64>,
-    lower: f64,
-    upper: f64,
-    tolerance: f64,
-) -> Result<f64> {
-    integrate_interval_with_breakpoints(f, lower, upper, tolerance, &[], 0.0)
-}
-
-fn integrate_lobatto9_panels<const N: usize, F, S>(
-    lower: f64,
-    upper: f64,
-    tolerance: f64,
-    marginals: &[PreparedMarginal],
-    correlation: f64,
-    eval_fn: &mut F,
-    mut simpson_fallback: S,
-) -> Result<[f64; N]>
-where
-    F: FnMut(f64) -> Result<[f64; N]>,
-    S: FnMut(f64, f64, f64) -> Result<[f64; N]>,
-{
-    let pts = gaussian_breakpoints(lower, upper, marginals, correlation);
-    let span = upper - lower;
-    let mut prev_val = eval_fn(pts[0].0)?;
-    let mut result = [0.0; N];
-    for window in pts.windows(2) {
-        let (left, left_is_barrier) = window[0];
-        let (right, _) = window[1];
-        let share = tolerance * (right - left) / span;
-        let left_val = if left_is_barrier {
-            eval_fn(left.next_up().min(right))?
-        } else {
-            prev_val
-        };
-        let next_val = eval_fn(right)?;
-        let mut evals = 2_usize;
-        let attempt = lobatto9_rule(eval_fn, left, right, left_val, next_val, &mut evals).and_then(
-            |(whole, fm)| {
-                lobatto9_adaptive_with_endpoints(
-                    eval_fn,
-                    Lobatto9Panel {
-                        a: left,
-                        b: right,
-                        fa: left_val,
-                        fm,
-                        fb: next_val,
-                        whole,
-                        tol: share,
-                        depth: INTEGRATION_MAX_DEPTH,
-                    },
-                    &mut evals,
-                )
-            },
-        );
-        let est = match attempt {
-            Ok(est) => est,
-            Err(Error::Input(InputError::SolverConvergenceFailed { .. })) => {
-                simpson_fallback(left, right, share)?
-            }
-            Err(err) => return Err(err),
-        };
-        for j in 0..N {
-            result[j] += est[j];
-        }
-        prev_val = next_val;
-    }
-    Ok(result)
-}
-
-fn integrate_interval_with_breakpoints(
-    f: &dyn Fn(f64) -> Result<f64>,
-    lower: f64,
-    upper: f64,
-    tolerance: f64,
-    marginals: &[PreparedMarginal],
-    correlation: f64,
-) -> Result<f64> {
-    // The core rule rejects a panel lost to underflow. Subnormal samples add
-    // less than 20 * f64::MIN_POSITIVE over the whole axis, so drop them.
-    let eval_scalar = |x: f64| {
-        finite_integrand(f(x)?, x).map(|value| if value.is_subnormal() { 0.0 } else { value })
+// A bounded discontinuous payoff can have a jump just inside a panel and
+// agree at every open quadrature node. Where the factor law supplies no
+// thresholds, bracket two distinct constant levels using interior points.
+// A third level means this is not an isolated step.
+fn step_split(
+    mut left: f64,
+    mut right: f64,
+    f: &mut impl FnMut(f64, &mut usize) -> Result<Pair>,
+    remaining: &mut usize,
+) -> Result<Option<f64>> {
+    let mut sample = |z| {
+        charge(remaining)?;
+        checked(f(z, remaining)?, z)
     };
-    let [result] = integrate_lobatto9_panels::<1, _, _>(
-        lower,
-        upper,
-        tolerance,
-        marginals,
-        correlation,
-        &mut |x| Ok([eval_scalar(x)?]),
-        |left, right, share| {
-            adaptive_simpson(
-                eval_scalar,
-                left,
-                right,
-                share,
-                INTEGRATION_MAX_DEPTH,
-                INTEGRATION_MAX_EVALS,
-            )
-            .map(|est| [est])
-        },
-    )?;
-    Ok(result)
+    left = left.next_up();
+    right = right.next_down();
+    let low = sample(left)?;
+    let high = sample(right)?;
+    if low == high {
+        return Ok(None);
+    }
+    while right - left > 1e-14 {
+        let mid = left.midpoint(right);
+        let value = sample(mid)?;
+        if value == low {
+            left = mid;
+        } else if value == high {
+            right = mid;
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok(Some(left.midpoint(right)))
 }
 
-fn integrate_normal(f: &dyn Fn(f64) -> Result<f64>, tolerance: f64) -> Result<f64> {
-    integrate_interval(
-        &|z| Ok(f(z)? * norm_pdf(z)?),
-        -NORMAL_LIMIT,
-        NORMAL_LIMIT,
+fn normal_axis(
+    pricer: &CdsTranchePricer,
+    mut nodes: Vec<f64>,
+    tolerance: f64,
+    remaining: &mut usize,
+    unspecified_barriers: bool,
+    smooth_upper: bool,
+    mut f: impl FnMut(f64, &mut usize) -> Result<Pair>,
+) -> Result<Pair> {
+    if unspecified_barriers {
+        let mut breaks = Vec::new();
+        for pair in nodes.windows(2) {
+            if let Some(split) = step_split(pair[0], pair[1], &mut f, remaining)? {
+                breaks.push(split);
+            }
+        }
+        nodes.extend(breaks);
+    }
+    nodes.sort_unstable_by(f64::total_cmp);
+    nodes.dedup();
+    let mut sums = [NeumaierAccumulator::new(); 2];
+    let mut errors = [NeumaierAccumulator::new(); 2];
+    for pair in nodes.windows(2) {
+        let share = tolerance * (pair[1] - pair[0]) / (2.0 * LIMIT);
+        let budget = *remaining;
+        let estimate = gauss_legendre_adaptive_components(
+            |z| {
+                charge(remaining)?;
+                // The conditional residual at unit loading vanishes as
+                // sqrt(upper−η). On the final clipping interval substitute
+                // η=upper−width*t² and include its Jacobian.
+                let (factor, jacobian) =
+                    if smooth_upper && pair[1].to_bits() == nodes[nodes.len() - 1].to_bits() {
+                        let t = (pair[1] - z) / (pair[1] - pair[0]);
+                        (pair[1] - (pair[1] - z) * t, 2.0 * t)
+                    } else {
+                        (z, 1.0)
+                    };
+                let (a, b) = checked(f(factor, remaining)?, factor)?;
+                let density = norm_pdf(factor)? * jacobian;
+                Ok([a * density, b * density].map(|v| if v.is_subnormal() { 0.0 } else { v }))
+            },
+            pair[0],
+            pair[1],
+            8,
+            share,
+            pricer.integration_depth(),
+            budget,
+        )?;
+        for i in 0..2 {
+            sums[i].add(estimate.values[i])?;
+            errors[i].add(estimate.errors[i])?;
+        }
+    }
+    for error in errors {
+        let value = error.get_total()?;
+        pricer.record_estimate(value);
+        if value > tolerance {
+            return Err(Error::Validation(
+                "tranche normal integration exceeded the estimator budget".into(),
+            ));
+        }
+    }
+    Ok((sums[0].get_total()?, sums[1].get_total()?))
+}
+
+// At unit loading, on the probability interval (p[i−1],p[i]] the same
+// obligors default as at p[i] because the event comparison is inclusive.
+// Using the already inverted threshold avoids another inverse-CDF call.
+fn common_uniform(
+    marginals: &[PreparedMarginal],
+    remaining: &mut usize,
+    mut payoff: impl FnMut(f64) -> Result<Pair>,
+) -> Result<Pair> {
+    let mut levels: Vec<_> = marginals
+        .iter()
+        .copied()
+        .filter(|m| m.get_probability() > 0.0 && m.get_probability() < 1.0)
+        .collect();
+    levels.sort_unstable_by(|a, b| a.get_probability().total_cmp(&b.get_probability()));
+    levels.dedup_by_key(|m| m.get_probability().to_bits());
+    let mut sums = [NeumaierAccumulator::new(); 2];
+    let mut previous = 0.0;
+    let mut last = None;
+    let mut add = |z, p| -> Result<()> {
+        charge(remaining)?;
+        let (a, b) = checked(payoff(z)?, z)?;
+        sums[0].add((p - previous) * a)?;
+        sums[1].add((p - previous) * b)?;
+        previous = p;
+        Ok(())
+    };
+    for m in levels {
+        let threshold = m.get_threshold();
+        if last.is_some_and(|t| t >= threshold) {
+            return Err(Error::Validation(
+                "unresolved common default thresholds".into(),
+            ));
+        }
+        add(threshold, m.get_probability())?;
+        last = Some(threshold);
+    }
+    add(last.map_or(0.0, f64::next_up), 1.0)?;
+    Ok((sums[0].get_total()?, sums[1].get_total()?))
+}
+
+fn gaussian(
+    pricer: &CdsTranchePricer,
+    marginals: &[PreparedMarginal],
+    loading: f64,
+    residual: f64,
+    tolerance: f64,
+    remaining: &mut usize,
+    payoff: impl Fn(f64) -> Result<Pair>,
+) -> Result<Pair> {
+    if !marginals.is_empty() {
+        if loading == 0.0 {
+            charge(remaining)?;
+            return checked(payoff(0.0)?, 0.0);
+        }
+        if residual == 0.0 {
+            return common_uniform(marginals, remaining, payoff);
+        }
+    }
+    let mut nodes = knots(-LIMIT, LIMIT);
+    for m in marginals {
+        let threshold = m.get_threshold();
+        if m.get_probability() == 0.0 || m.get_probability() >= 1.0 {
+            continue;
+        }
+        let mut previous = f64::NEG_INFINITY;
+        for offset in [-8.0 * residual, 0.0, 8.0 * residual] {
+            let x = (threshold + offset) / loading;
+            if x.abs() < LIMIT {
+                if x <= previous {
+                    return Err(Error::Validation(
+                        "unresolved conditional normal transition".into(),
+                    ));
+                }
+                nodes.push(x);
+                previous = x;
+            }
+        }
+    }
+    normal_axis(
+        pricer,
+        nodes,
         tolerance,
+        remaining,
+        marginals.is_empty(),
+        false,
+        |z, _| payoff(z),
     )
 }
 
-/// Integrate two Gaussian expectations on shared nodes while preserving each
-/// component's scalar error budget and the first callback error. Both
-/// components are portfolio fractions, so they share one budget value.
-fn integrate_normal_pair(
-    f: &dyn Fn(f64) -> Result<(f64, f64)>,
-    tolerance: f64,
-    marginals: &[PreparedMarginal],
-    correlation: f64,
-) -> Result<(f64, f64)> {
-    let eval_pair = |z: f64| -> Result<(f64, f64)> {
-        let (first, second) = f(z)?;
-        let density = norm_pdf(z)?;
-        Ok((
-            finite_integrand(first, z)? * density,
-            finite_integrand(second, z)? * density,
-        ))
-    };
-    let [first, second] = integrate_lobatto9_panels::<2, _, _>(
-        -NORMAL_LIMIT,
-        NORMAL_LIMIT,
-        tolerance,
-        marginals,
-        correlation,
-        &mut |z| eval_pair(z).map(|(a, b)| [a, b]),
-        |left, right, share| {
-            adaptive_simpson_pair(
-                eval_pair,
-                left,
-                right,
-                [share, share],
-                INTEGRATION_MAX_DEPTH,
-                INTEGRATION_MAX_EVALS,
-            )
-            .map(|(a, b)| [a, b])
-        },
-    )?;
-    Ok((first, second))
-}
-
 impl CdsTranchePricer {
-    /// Integrate a bounded expectation over every copula conditioning factor.
-    /// Nested quadrature and omitted factor tails consume separate shares of
-    /// `INTEGRATION_TOLERANCE`. Conditional convolution discretization error
-    /// is separate from this quadrature budget.
     pub(super) fn integrate_factors(
         &self,
         marginals: &[PreparedMarginal],
         correlation: f64,
         f: &dyn Fn(&[f64]) -> Result<f64>,
     ) -> Result<f64> {
-        let tolerance = INTEGRATION_TOLERANCE;
-        match self.copula_spec {
-            CopulaSpec::Gaussian => integrate_interval_with_breakpoints(
-                &|z| Ok(f(&[z])? * norm_pdf(z)?),
-                -NORMAL_LIMIT,
-                NORMAL_LIMIT,
-                GAUSSIAN_QUADRATURE_BUDGET,
-                marginals,
-                correlation,
-            ),
-            CopulaSpec::StudentT { .. } => self
-                .integrate_student_t(marginals, correlation, &|state| Ok((f(state)?, 0.0)))
-                .map(|pair| pair.0),
-            CopulaSpec::RandomFactorLoading { .. } => {
-                let law = self.copula_spec.prepare(correlation)?;
-                integrate_normal(
-                    &|shock| {
-                        // A loading clipped at one makes default a step at its
-                        // threshold, exactly as correlation one does.
-                        let realized = if law.condition(&[0.0, shock])?.needs_residual() {
-                            correlation
-                        } else {
-                            1.0
-                        };
-                        integrate_interval_with_breakpoints(
-                            &|z| Ok(f(&[z, shock])? * norm_pdf(z)?),
-                            -NORMAL_LIMIT,
-                            NORMAL_LIMIT,
-                            tolerance / 8.0,
-                            marginals,
-                            realized,
-                        )
-                    },
-                    tolerance / 8.0,
-                )
-            }
-            CopulaSpec::TwoFactorGaussian { .. } => integrate_normal(
-                &|second| integrate_normal(&|z| f(&[z, second]), tolerance / 8.0),
-                tolerance / 8.0,
-            ),
-        }
+        self.integrate_factors_pair(marginals, correlation, &|state| Ok((f(state)?, 0.0)))
+            .map(|pair| pair.0)
     }
 
-    /// Integrate a two-valued bounded expectation over the copula factors.
-    ///
-    /// Gaussian adaptive integration and Student-t product-Gauss pricing each
-    /// accumulate both components on shared nodes. RFL and multifactor paths
-    /// retain their established separate nested integrals.
     pub(super) fn integrate_factors_pair(
         &self,
         marginals: &[PreparedMarginal],
         correlation: f64,
         f: &FactorPairIntegrand<'_>,
-    ) -> Result<(f64, f64)> {
-        match self.copula_spec {
-            CopulaSpec::Gaussian => integrate_normal_pair(
-                &|z| f(&[z]),
-                GAUSSIAN_QUADRATURE_BUDGET,
+    ) -> Result<Pair> {
+        let prepared = self.copula_spec.prepare(correlation)?;
+        let loading = correlation.sqrt();
+        let residual = (1.0 - correlation).sqrt();
+        let initial = self.remaining_factors();
+        let mut remaining = initial;
+        let normal_budget = self.integration_tolerance() * 0.25;
+        let nested_budget = normal_budget * 0.5;
+        let result = match self.copula_spec {
+            CopulaSpec::Gaussian => gaussian(
+                self,
                 marginals,
-                correlation,
+                loading,
+                residual,
+                normal_budget,
+                &mut remaining,
+                |z| f(&[z]),
             ),
+            CopulaSpec::StudentT { .. } if correlation >= 1.0 && !marginals.is_empty() => {
+                common_uniform(marginals, &mut remaining, |z| f(&[z, 1.0]))
+            }
             CopulaSpec::StudentT { .. } => self.integrate_student_t(marginals, correlation, f),
-            CopulaSpec::RandomFactorLoading { .. } | CopulaSpec::TwoFactorGaussian { .. } => Ok((
-                self.integrate_factors(marginals, correlation, &|factors| {
-                    f(factors).map(|pair| pair.0)
-                })?,
-                self.integrate_factors(marginals, correlation, &|factors| {
-                    f(factors).map(|pair| pair.1)
-                })?,
-            )),
-        }
+            CopulaSpec::TwoFactorGaussian { .. } | CopulaSpec::RandomFactorLoading { .. }
+                if marginals.is_empty() =>
+            {
+                // An opaque callback on two coordinates need not be a
+                // function of the portfolio loading alone. Keep both axes.
+                normal_axis(
+                    self,
+                    knots(-LIMIT, LIMIT),
+                    nested_budget,
+                    &mut remaining,
+                    false,
+                    false,
+                    |eta, remaining| {
+                        normal_axis(
+                            self,
+                            knots(-LIMIT, LIMIT),
+                            nested_budget,
+                            remaining,
+                            false,
+                            false,
+                            |z, _| f(&[z, eta]),
+                        )
+                    },
+                )
+            }
+            CopulaSpec::TwoFactorGaussian { sector_share } => {
+                // Both coordinates are common to the whole pool. Rotate to
+                // the sole direction along which its conditional PD varies.
+                let global = (1.0 - sector_share).sqrt();
+                let sector = sector_share.sqrt();
+                gaussian(
+                    self,
+                    marginals,
+                    loading,
+                    residual,
+                    normal_budget,
+                    &mut remaining,
+                    |z| f(&[global * z, sector * z]),
+                )
+            }
+            CopulaSpec::RandomFactorLoading {
+                loading_volatility: sigma,
+            } => {
+                let Some(mu) = prepared.get_loading_location() else {
+                    let result = gaussian(
+                        self,
+                        marginals,
+                        loading,
+                        residual,
+                        normal_budget,
+                        &mut remaining,
+                        |z| f(&[z, 0.0]),
+                    )?;
+                    self.charge_work(initial - remaining, 0)?;
+                    return Ok(result);
+                };
+                // The tails outside the clipping boundaries are atoms of
+                // the loading, including the part outside the normal cutoff.
+                let lower = -mu / sigma;
+                let upper = (1.0 - mu) / sigma;
+                if lower >= upper {
+                    return Err(Error::Validation(
+                        "unresolved random loading support".into(),
+                    ));
+                }
+                let mut sums = [NeumaierAccumulator::new(); 2];
+                let low_mass = norm_cdf(lower)?;
+                if low_mass > 0.0 {
+                    charge(&mut remaining)?;
+                    let (a, b) = checked(f(&[0.0, lower - 1.0])?, lower)?;
+                    sums[0].add(low_mass * a)?;
+                    sums[1].add(low_mass * b)?;
+                }
+                let high_mass = norm_cdf(-upper)?;
+                if high_mass > 0.0 {
+                    let (a, b) =
+                        common_uniform(marginals, &mut remaining, |z| f(&[z, upper + 1.0]))?;
+                    sums[0].add(high_mass * a)?;
+                    sums[1].add(high_mass * b)?;
+                }
+                let left = lower.max(-LIMIT);
+                let right = upper.min(LIMIT);
+                if left < right {
+                    let (a, b) = normal_axis(
+                        self,
+                        knots(left, right),
+                        nested_budget,
+                        &mut remaining,
+                        false,
+                        upper <= LIMIT,
+                        |eta, remaining| {
+                            let beta = sigma.mul_add(eta, mu);
+                            let complement = (-sigma).mul_add(eta, 1.0 - mu);
+                            if beta <= 0.0 || complement <= 0.0 {
+                                return Err(Error::Validation(
+                                    "unresolved random loading interior".into(),
+                                ));
+                            }
+                            gaussian(
+                                self,
+                                marginals,
+                                beta,
+                                (complement * (1.0 + beta)).sqrt(),
+                                nested_budget,
+                                remaining,
+                                |z| f(&[z, eta]),
+                            )
+                        },
+                    )?;
+                    sums[0].add(a)?;
+                    sums[1].add(b)?;
+                }
+                Ok((sums[0].get_total()?, sums[1].get_total()?))
+            }
+        }?;
+        self.charge_work(initial - remaining, 0)?;
+        Ok(result)
     }
 }
-
 #[cfg(test)]
 mod tests {
+    use super::super::pricer::{INTEGRATION_MAX_DEPTH, INTEGRATION_MAX_EVALS};
     use super::*;
+    use finstack_quant_core::InputError;
     use std::cell::Cell;
 
     #[test]
+    fn two_name_cap_matches_independent_normal_sign_laws() {
+        use super::super::pricer::PoolExposure;
+        // Two names at median PD, zero recovery and a one-name cap.
+        // Independent bivariate normal quadrant formula at rho=.3.
+        // For clipped random loading, separately integrate that formula
+        // under beta=1−u² by composite Simpson (4096 subintervals, 2048
+        // cross-check). Both atoms enter with exact normal tail mass.
+        // Bisection of the second moment gave location .510926352096454.
+        for (law, expected) in [
+            (CopulaSpec::Gaussian, 0.3507533289948304),
+            (
+                CopulaSpec::TwoFactorGaussian { sector_share: 0.4 },
+                0.3507533289948304,
+            ),
+            (
+                CopulaSpec::RandomFactorLoading {
+                    loading_volatility: 0.2,
+                },
+                0.34960798150796557,
+            ),
+        ] {
+            let pricer = CdsTranchePricer::with_copula(law).unwrap();
+            let result = pricer
+                .homogeneous_capped_expectation(0.5, 2, 0.5, 0.0, 0.3, PoolExposure::Loss)
+                .unwrap();
+            assert!((result - expected).abs() < 1e-10, "{result}");
+        }
+    }
+
+    #[test]
     fn gaussian_pair_matches_normal_mass_and_second_moment() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         for swapped in [false, true] {
             let (first, second) = pricer
                 .integrate_factors_pair(&[], 0.3, &|factors| {
@@ -484,7 +443,7 @@ mod tests {
 
     #[test]
     fn gaussian_pair_preserves_small_localized_component() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         let boundary = 0.123_456_7;
         let amplitude = 1e-4;
         // E[1e-4 1{Z >= 0.1234567}] from the complementary error function.
@@ -512,7 +471,7 @@ mod tests {
 
     #[test]
     fn gaussian_pair_shares_conditional_evaluations() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         let paired_calls = Cell::new(0);
         let paired = pricer
             .integrate_factors_pair(&[], 0.3, &|factors| {
@@ -537,7 +496,7 @@ mod tests {
     #[test]
     fn gaussian_pair_preserves_first_callback_error() {
         let calls = Cell::new(0);
-        let result = CdsTranchePricer::new().integrate_factors_pair(&[], 0.3, &|_| {
+        let result = CdsTranchePricer::gaussian().integrate_factors_pair(&[], 0.3, &|_| {
             let call = calls.get();
             calls.set(call + 1);
             Err(Error::Validation(if call == 0 {
@@ -557,7 +516,7 @@ mod tests {
         for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             for pair in [(value, 1.0), (1.0, value)] {
                 let result =
-                    CdsTranchePricer::new().integrate_factors_pair(&[], 0.3, &|_| Ok(pair));
+                    CdsTranchePricer::gaussian().integrate_factors_pair(&[], 0.3, &|_| Ok(pair));
                 assert!(
                     matches!(result, Err(Error::Validation(message)) if message.starts_with("non-finite tranche integrand"))
                 );
@@ -585,6 +544,9 @@ mod tests {
             let second = pricer
                 .integrate_factors(&[], 0.3, &|factors| Ok(factors[1].cos()))
                 .expect("second scalar");
+            // Symmetry and the real characteristic function at frequency 1.
+            assert!(pair.0.abs() < 1e-10);
+            assert!((pair.1 - 0.606_530_659_712_633_4).abs() < 1e-10);
             assert_eq!(pair.0.to_bits(), first.to_bits());
             assert_eq!(pair.1.to_bits(), second.to_bits());
         }
@@ -593,7 +555,7 @@ mod tests {
     #[test]
     fn production_credit_audit_non_finite_integrands_fail() {
         assert!(
-            CdsTranchePricer::new()
+            CdsTranchePricer::gaussian()
                 .integrate_factors(&[], 0.3, &|_| Ok(f64::NAN))
                 .is_err()
         );
@@ -659,7 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn lobatto9_integrates_polynomials_up_to_degree_14() {
+    fn open_legendre_integrates_polynomials_up_to_degree_14() {
         // Exact integrals of x^deg over [-1, 1] for deg = 0..=14.
         const EXACT_MONOMIAL_INTEGRALS: [f64; 15] = [
             2.0,
@@ -680,17 +642,17 @@ mod tests {
         ];
         for (deg, &exact) in EXACT_MONOMIAL_INTEGRALS.iter().enumerate() {
             let deg_i32 = deg as i32;
-            let mut f = |x: f64| -> Result<[f64; 1]> { Ok([x.powi(deg_i32)]) };
-            let mut evals = 2_usize;
-            let (est, _) = lobatto9_rule(
-                &mut f,
+            let est = gauss_legendre_adaptive_components(
+                |x| Ok([x.powi(deg_i32)]),
                 -1.0,
                 1.0,
-                [(-1.0_f64).powi(deg_i32)],
-                [1.0],
-                &mut evals,
+                8,
+                1e-14,
+                INTEGRATION_MAX_DEPTH,
+                INTEGRATION_MAX_EVALS,
             )
-            .expect("lobatto9");
+            .expect("open Gauss–Legendre")
+            .values;
             assert!(
                 (est[0] - exact).abs() < 1e-14,
                 "deg {deg}: got {}, expected {exact}",
@@ -701,7 +663,7 @@ mod tests {
 
     #[test]
     fn gaussian_quadrature_detects_step_near_panel_boundary() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
 
         // Resolvable localized step near panel boundary:
         // 1e-4 * P(Z <= -2.999) from the complementary error function.

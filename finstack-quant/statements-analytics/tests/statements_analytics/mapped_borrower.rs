@@ -239,8 +239,8 @@ fn a_mapped_borrower_runs_every_consumer_with_no_node_argument() {
 
     let score =
         score_statement(&results, &year(2025), &CreditScoringModel::Zmijewski).expect("score");
-    // Net income 95, liabilities 565 and current ratio 385 / 85, on assets of 905.
-    let expected = -1.2461696457588562;
+    // Decimal reference using net income 95, borrowings 480 and current ratio 385 / 85, on assets of 905.
+    let expected = -1.7795563860903477;
     assert!((score.score - expected).abs() < 1e-12);
 
     // The FY25 accounts were published on 31 March 2026; the deal closes two

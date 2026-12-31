@@ -2,6 +2,7 @@
 
 use super::forward::{Schedule, delivered, front_end, prepare};
 use crate::cds::CreditDefaultSwap;
+use crate::cds_option::estimate::Estimate;
 use crate::cds_option::{CdsOption, CdsOptionStrike};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -12,7 +13,6 @@ use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::special_functions::norm_pdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
-use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::types::OptionType;
 use rust_decimal::Decimal;
@@ -30,29 +30,26 @@ fn context(
     ForwardCdsContext::build(option, &disc, &surv, cds, as_of, sigma)
 }
 
-pub(crate) fn npv(
-    option: &CdsOption,
-    cds: &CreditDefaultSwap,
-    market: &MarketContext,
-    sigma: f64,
-    as_of: Date,
-) -> Result<Money> {
-    let ctx = context(option, cds, market, as_of, sigma)?;
-    Money::from_model_value(
-        ctx.price_per_n()? * option.notional.amount(),
-        option.notional.currency(),
-    )
-}
-
-pub(crate) fn theta(
+pub(crate) fn npv_raw(
     option: &CdsOption,
     cds: &CreditDefaultSwap,
     market: &MarketContext,
     sigma: f64,
     as_of: Date,
 ) -> Result<f64> {
+    let ctx = context(option, cds, market, as_of, sigma)?;
+    Ok(ctx.price_per_n()? * option.notional.amount())
+}
+
+pub(in crate::cds_option) fn theta(
+    option: &CdsOption,
+    cds: &CreditDefaultSwap,
+    market: &MarketContext,
+    sigma: f64,
+    as_of: Date,
+) -> Result<Estimate> {
     let mut ctx = context(option, cds, market, as_of, sigma)?;
-    let base = ctx.price_per_n()?;
+    let base = ctx.estimate()?;
     // The dated cash target stays fixed. The spread location must be
     // recalibrated after changing total variance, including on the last day.
     let carry = if option.is_cdx_market() && ctx.t_expiry > 0.0 {
@@ -69,7 +66,10 @@ pub(crate) fn theta(
         ctx.t_expiry = (remaining_days - 1).max(0) as f64 / 365.0;
         1.0
     };
-    Ok((carry * ctx.price_per_n()? - base) * option.notional.amount())
+    ctx.estimate()?
+        .scale(carry)?
+        .difference(base, 1.0)?
+        .scale(option.notional.amount())
 }
 
 pub(crate) fn forward_par_at_expiry_bp(
@@ -152,7 +152,7 @@ impl Exercise {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<Self> {
-        let sigma = if as_of == option.expiry {
+        let sigma = if as_of == option.expiry || option.depleted() {
             0.0
         } else {
             crate::cds_option::pricer::resolve_sigma(option, market, as_of)?
@@ -163,17 +163,33 @@ impl Exercise {
 
     /// Keep the original strike payment and annual volatility while rebuilding
     /// the scenario's forward, expected losses and settlement discount factor.
-    pub(crate) fn reprice(
+    pub(in crate::cds_option) fn reprice(
         self,
         option: &CdsOption,
         cds: &CreditDefaultSwap,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<f64> {
+    ) -> Result<Estimate> {
         let discount = market.get_discount(&option.discount_curve_id)?;
+        if option.depleted() {
+            let pay = if option.is_cdx_market() {
+                option.expiry
+            } else {
+                option.exercise_settlement_date.unwrap_or(option.expiry)
+            };
+            let sign = if option.option_type == OptionType::Call {
+                1.0
+            } else {
+                -1.0
+            };
+            let payoff = (sign * (option.realized_loss - self.strike_cash)).max(0.0);
+            let value =
+                option.notional.amount() * payoff * discount.df_between_dates(as_of, pay)?;
+            return Estimate::new(value, 8.0 * f64::EPSILON * value.abs());
+        }
         let hazard = market.get_hazard(&option.credit_curve_id)?;
         let ctx = ForwardCdsContext::with_exercise(option, &discount, &hazard, cds, as_of, self)?;
-        Ok(ctx.price_per_n()? * option.notional.amount())
+        ctx.estimate()?.scale(option.notional.amount())
     }
 }
 
@@ -456,6 +472,10 @@ impl ForwardCdsContext {
 
     /// Discounted option value per original notional before currency rounding.
     pub fn price_per_n(&self) -> Result<f64> {
+        Ok(self.estimate()?.value)
+    }
+
+    pub(in crate::cds_option) fn estimate(&self) -> Result<Estimate> {
         // Deterministic front-end loss can exceed the discounted maximum
         // protection on the residual trade. No spread law is needed here.
         if self.sigma == 0.0 || self.t_expiry == 0.0 {
@@ -465,12 +485,17 @@ impl ForwardCdsContext {
                     "Non-finite CDS option cash target".into(),
                 ));
             }
-            return Ok(self.discounted_payoff(self.intrinsic(target).max(0.0)));
+            return self
+                .with_allowance(self.discounted_payoff(self.intrinsic(target).max(0.0)), 0.0);
         }
         if let Some(pv) = try_dated_price_in_log_hazard(self)? {
             return Ok(pv);
         }
-        price_with_calibrated_mean(self, calibrate_lognormal_mean(self)?, self.t_expiry)
+        let (mean, fit_error) = fit_mean(self)?;
+        self.with_allowance(
+            price_with_calibrated_mean(self, mean, self.t_expiry)?,
+            fit_error,
+        )
     }
 
     fn zero_mark(&self) -> f64 {
@@ -481,6 +506,62 @@ impl ForwardCdsContext {
         let lo = self.intrinsic(self.zero_mark());
         let hi = self.intrinsic(self.max_protection);
         (lo, hi, lo.max(hi))
+    }
+
+    /// Test the exercise hurdle in original-notional cash. Dividing by a
+    /// small live factor would make support admission ill-conditioned.
+    pub(crate) fn volatility_sensitive(&self) -> Result<bool> {
+        let target = self.checked_target()?;
+        let (lo, hi, _) = self.payoff_bounds();
+        if !lo.is_finite() || !hi.is_finite() {
+            return Err(Error::Validation(
+                "Non-finite CDS option exercise bounds".into(),
+            ));
+        }
+        Ok(self.t_expiry > 0.0
+            && self.exercise_survival_multiplier() > 0.0
+            && self.scale > 0.0
+            && target > self.zero_mark()
+            && lo.min(hi) < 0.0
+            && lo.max(hi) > 0.0)
+    }
+
+    /// The normalized mean error bounds a positive-part payoff change
+    /// under the same monotone spread coupling as the calibration.
+    fn with_allowance(&self, value: f64, fit_error: f64) -> Result<Estimate> {
+        let support = self.max_protection.max(self.zero_mark().abs());
+        let (_, _, bound) = self.payoff_bounds();
+        let exposure = self.df_to_settlement * self.exercise_survival_multiplier();
+        let rounding = 32.0
+            * f64::EPSILON
+            * self.df_to_settlement
+            * (self.scale * support
+                + self.strike_cash.abs()
+                + self.realized_loss.abs()
+                + self.front_end_protection.abs());
+        let integration = if self.sigma == 0.0 || self.t_expiry == 0.0 {
+            0.0
+        } else {
+            bound.max(0.0) * (INTEGRATION_BUDGET + TAIL)
+        };
+        Estimate::new(
+            value,
+            rounding + exposure * (self.scale * support * fit_error + integration),
+        )
+    }
+
+    /// Protect the clean hedge span against subtraction of nearly equal
+    /// discounted protection and running-premium legs.
+    pub(in crate::cds_option) fn clean_hedge(&self) -> Result<Estimate> {
+        let gross = self.df_to_settlement
+            * self.scale
+            * self.survival_to_expiry
+            * self.bootstrapped_l_at_expiry
+            * (self.forward_par_spread.abs() + self.coupon.abs());
+        Estimate::new(
+            self.clean_forward_pv_per_n(),
+            32.0 * f64::EPSILON * gross.abs(),
+        )
     }
 
     fn intrinsic_payoff(&self, target: f64) -> f64 {
@@ -495,10 +576,13 @@ impl ForwardCdsContext {
 
     /// Shift today's forward PV per original notional, holding fixed the
     /// exercise payment, volatility and shape of the spread-to-cash map.
-    pub(crate) fn price_with_forward_shift(&self, shift_pv: f64) -> Result<f64> {
+    pub(in crate::cds_option) fn price_with_forward_shift(
+        &self,
+        shift_pv: f64,
+    ) -> Result<Estimate> {
         let mut shifted = self.clone();
         shifted.front_end_protection += shift_pv / (self.df_to_settlement * self.scale);
-        shifted.price_per_n()
+        shifted.estimate()
     }
 
     fn checked_target(&self) -> Result<f64> {
@@ -545,9 +629,13 @@ fn expectation(bound: f64, splits: &[f64], value: impl Fn(f64) -> Result<f64>) -
 ///
 /// - `ctx` - Resolved option cash flows, diffusion clock and volatility.
 pub fn calibrate_lognormal_mean(ctx: &ForwardCdsContext) -> Result<f64> {
+    Ok(fit_mean(ctx)?.0)
+}
+
+fn fit_mean(ctx: &ForwardCdsContext) -> Result<(f64, f64)> {
     let target = ctx.checked_target()?;
     if target <= ctx.zero_mark() {
-        return Ok(0.0);
+        return Ok((0.0, 0.0));
     }
     let scale = (-ctx.zero_mark()).max(ctx.max_protection);
     let width = ctx.sigma * ctx.t_expiry.sqrt();
@@ -568,7 +656,7 @@ pub fn calibrate_lognormal_mean(ctx: &ForwardCdsContext) -> Result<f64> {
             "CDS option calibration failed normalized cash fit: {error}"
         )));
     }
-    Ok(m)
+    Ok((m, error))
 }
 
 // Under negative rates a distressed mark can turn down as default moves
@@ -667,7 +755,7 @@ fn build_dated_log_hazard_nodes(
     Some(nodes)
 }
 
-pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<Option<f64>> {
+pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<Option<Estimate>> {
     let SpreadStates::Dated(schedule) = &ctx.states else {
         return Ok(None);
     };
@@ -676,14 +764,20 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
     }
     let target = ctx.checked_target()?;
     if target <= ctx.zero_mark() {
-        return Ok(Some(ctx.intrinsic_payoff(target)));
+        return ctx
+            .with_allowance(ctx.intrinsic_payoff(target), 0.0)
+            .map(Some);
     }
     let (lo, hi, bound) = ctx.payoff_bounds();
     if bound <= 0.0 {
-        return Ok(Some(ctx.discounted_payoff(0.0)));
+        return ctx
+            .with_allowance(ctx.discounted_payoff(0.0), 0.0)
+            .map(Some);
     }
     if lo.min(hi) >= 0.0 {
-        return Ok(Some(ctx.intrinsic_payoff(target)));
+        return ctx
+            .with_allowance(ctx.intrinsic_payoff(target), 0.0)
+            .map(Some);
     }
     let scale = (-ctx.zero_mark()).max(ctx.max_protection);
     let width = ctx.sigma * ctx.t_expiry.sqrt();
@@ -748,9 +842,8 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
         return Ok(None);
     }
     let (norm, val, _) = eval_moments(log_m)?;
-    if (norm - 1.0).abs() > 1e-12
-        || ((val - target) / scale).abs() + INTEGRATION_BUDGET + TAIL > FIT_BUDGET
-    {
+    let fit_error = ((val - target) / scale).abs() + INTEGRATION_BUDGET + TAIL;
+    if (norm - 1.0).abs() > 1e-12 || !fit_error.is_finite() || fit_error > FIT_BUDGET {
         return Ok(None);
     }
     let location = m.ln() - 0.5 * width * width;
@@ -788,7 +881,9 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
             let Ok(expected) = expectation(bound, &detected, |z| Ok(exercise(z)?.max(0.0))) else {
                 return Ok(None);
             };
-            return Ok(Some(ctx.discounted_payoff(expected)));
+            return ctx
+                .with_allowance(ctx.discounted_payoff(expected), fit_error)
+                .map(Some);
         }
     };
     if splits.is_empty() {
@@ -796,11 +891,16 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
             return Ok(None);
         };
         let mid_val = ctx.intrinsic(mid_swap);
-        return Ok(Some(if mid_val > 0.0 {
-            ctx.intrinsic_payoff(target)
-        } else {
-            ctx.discounted_payoff(0.0)
-        }));
+        return ctx
+            .with_allowance(
+                if mid_val > 0.0 {
+                    ctx.intrinsic_payoff(target)
+                } else {
+                    ctx.discounted_payoff(0.0)
+                },
+                fit_error,
+            )
+            .map(Some);
     }
     let z_star = splits[0];
     let log_s_star = location + width * z_star;
@@ -858,7 +958,8 @@ pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<O
         };
         sum.add(val)?;
     }
-    Ok(Some(ctx.discounted_payoff(sum.get_total()? * bound)))
+    ctx.with_allowance(ctx.discounted_payoff(sum.get_total()? * bound), fit_error)
+        .map(Some)
 }
 
 /// Integrate the holder payoff, splitting at detected exercise crossings.

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-016: Modified Craig–Sneyd ADI and split startup damping
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Independent affine stage, split startup, stability counterexample and Heston reference checks executed. Production PDE stability, price, risk and host qualification remain open.
+- Implementation status: Checked MCS parent intervals, split startup and shared line solves. Updated 2026-12-30.
+- Validation status: Scoped Rust checks on an isolated checkout. See the dated reconciliation for coverage and limits.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked Modified Craig–Sneyd ADI
@@ -106,13 +106,18 @@
    parent also uses four sweeps across its two substeps.
 
 8. **Use the correct full field at each stage.** Initialize the
-   terminal interior from the owner's finite payoff and build its
+   terminal interior, including any solved degenerate lower edge,
+   from the owner's finite payoff and build its
    edges at \(T\). The old mixed action uses the old field and
    the receiving mixed action uses the reconstructed first y-sweep
    field. For startup, reconstruct the intermediate full field
    at the actual midpoint. Use the accepted edge samples and
    corner ownership from 013. Reconstruct the final full field
-   at zero from the accepted final interior.
+   at zero from the accepted final interior. **Amended 2026-12-30.**
+   For Heston the terminal ordinates are exact log-spot cell averages
+   and the zero-variance row evolves with the interior throughout
+   startup and both ordinary sweeps under [017 item
+   8](black-scholes-and-heston-pde-bridges.md).
 
 9. **Keep work buffers and reusable rows bound to the solve.**
    Check full, interior and line dimensions, index arithmetic,
@@ -183,6 +188,9 @@
 
 ## Observed choice and formulation
 
+The following observations describe the audit baseline. See the
+[dated reconciliation](#reconciliation-on-2026-12-30) for the current solver.
+
 [adi.rs](../../../../finstack-quant/models/src/pde/adi.rs) splits F=F0+F1+F2 into explicit mixed derivative and implicit x/y line operators. For ordinary steps θ=1/3. Compute Y0=u+hF_old(u). For j=1,2 solve Yj=Yj−1+θh(Fj_new(Yj)−Fj_old(u)). Form Z0=Y0+θh(F0_new(Y2)−F0_old(u))+(1/2−θ)h(F_new(Y2)−F_old(u)). Repeat the two directional solves from Z0 using the same old directional terms; the final result is the new interior solution. Each line solve uses Thomas and affine boundary/source corrections.
 
 ## Startup, selection and controls
@@ -243,9 +251,24 @@ The implementation checks positive step width and Thomas pivots but not elliptic
 inspect analytic diffusion and damping behavior. Heston bridge tests
 compare MCS with the repository Fourier engine, with some full-resolution
 tests marked slow. The independent fixtures above check the accepted
-algebra and references. Production test execution remains open.
+algebra and references. Production checks are reported below.
 
-## Follow-up tracking
+## Reconciliation on 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+The [MCS implementation](../../../../finstack-quant/models/src/pde/adi.rs)
+checks startup counts and representable midpoints. It reports N+K
+executed intervals for K split parents and keeps the parent input
+unchanged until both halves succeed. Directional solves share the
+checked Thomas kernel, matching the current boundary forms and actual
+stage times. The lower Heston row follows the 2026-12-30 amendment.
+
+The [2D tests](../../../../finstack-quant/models/tests/models/pde_solver2d.rs)
+check source integration, degenerate-edge admission, heat diffusion
+and updated edge data. A power-of-two change of time units keeps
+both fractional weights representable for subnormal widths. The
+one- and two-tick linear source integrals of 2⁻⁵⁵ and 2⁻⁵⁴ passed
+without modifying the sample times. The slow bridge tests cover both correlation
+signs and refinement with a violated Feller condition. The slow equity
+test checks the 200×80×100, doubled and quadrupled grids against
+QuantLib and requires at least a 3.2-fold reduction per doubling.
+The numerical evidence is specific to those cases.

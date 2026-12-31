@@ -24,6 +24,7 @@ pub(crate) fn register_cds_index_metrics(
             (Dv01, super::dv01::CdsIndexDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsIndexDv01Calculator(true)),
             (RiskyPv01, super::simple::RiskyPv01Calculator),
+            (ScheduledPv01, super::simple::ScheduledPv01Calculator),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),
         ]

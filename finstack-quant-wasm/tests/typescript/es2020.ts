@@ -522,11 +522,32 @@ models.asianOptionPrice({ ...asian, averaging: 'Geometric' });
 // @ts-expect-error A projected time needs its own forward.
 models.asianOptionPrice({ ...asian, projected_fixings: [{ time: 1 }] });
 
-const pillarVols: Float64Array = models.volatility.getFxDeltaPillarVols(fxVolFromArrays, 0);
-const fxStrike: number = models.volatility.deltaToStrike(true, 0.25, 1.1, 0.12, 1);
+const pillarVols: {
+  atm: number;
+  put_25d: number;
+  call_25d: number;
+  put_10d?: number;
+  call_10d?: number;
+} = models.volatility.getFxDeltaPillarVols(fxVolFromArrays, 0);
+const fxStrike: number = models.volatility.deltaToStrike(true, 0.25, 1.1, 0.12, 1, 1e-3);
+const directFxSigma: number = models.volatility.getFxDeltaVol(
+  fxVolFromArrays,
+  1,
+  1.1,
+  1.1,
+  'strict',
+  1e-3
+).sigma;
+void directFxSigma;
 const fxDelta: number = models.volatility.strikeToDelta(true, 1.12, 1.1, 0.12, 1);
 const fxStrikeSurface: InstanceType<typeof core.VolSurface> =
-  models.volatility.materializeFxDeltaSurface(fxVolFromArrays, [1.105, 1.11], 'vol');
+  models.volatility.materializeFxDeltaSurface(
+    fxVolFromArrays,
+    [1.105, 1.11],
+    'vol',
+    'FX-STRIKES',
+    1e-3
+  );
 const factorReturns = analytics.constrainedLeastSquares([1], 1, [0.01], [1]);
 const factorAttribution: FactorBrinsonResult = portfolio.factorBrinsonAttribution(
   '{}',

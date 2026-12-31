@@ -300,77 +300,65 @@
     },
     {
       "additionalProperties": false,
-      "description": "Intensity process (Cox model) for default.\n\nMean-reverting intensity with factor loading.",
+      "description": "Compensated lognormal annual intensity driven by a product factor.",
       "properties": {
         "base_hazard": {
-          "description": "Finite nonnegative intensity per year, with no probability upper bound.",
+          "description": "Nonnegative base intensity in inverse years.",
           "format": "double",
           "minimum": 0.0,
           "type": "number"
         },
-        "correlation": {
-          "default": 0.2,
-          "description": "Asset correlation",
-          "format": "double",
-          "type": "number"
-        },
-        "factor_loading": {
-          "description": "Loading (β) on the systematic factor, clamped to [-1, 1]",
+        "log_loading": {
+          "description": "Signed log-intensity response to a one-sigma adverse factor move.",
           "format": "double",
           "type": "number"
         },
         "mean_reversion": {
-          "description": "Mean reversion speed",
+          "description": "Stationary product factor reversion in inverse years. Zero selects persistence.",
           "format": "double",
+          "minimum": 0.0,
           "type": "number"
         },
         "model": {
-          "const": "intensity_process",
+          "const": "lognormal_intensity",
           "type": "string"
-        },
-        "volatility": {
-          "description": "Intensity volatility",
-          "format": "double",
-          "type": "number"
         }
       },
       "required": [
         "model",
         "base_hazard",
-        "factor_loading",
-        "mean_reversion",
-        "volatility"
+        "log_loading",
+        "mean_reversion"
       ],
       "type": "object"
     },
     {
       "additionalProperties": false,
-      "description": "Factor-correlated CDR model.\n\nSimple model that shocks base CDR by systematic factor.",
+      "description": "Multiplicative shock to a conditional monthly default curve.",
       "properties": {
         "base_spec": {
           "$ref": "#/$defs/DefaultModelSpec",
-          "description": "Base deterministic default specification"
+          "description": "Conditional CDR assumption, excluding original-balance targets."
         },
-        "cdr_volatility": {
-          "description": "CDR volatility",
-          "format": "double",
-          "type": "number"
-        },
-        "factor_loading": {
-          "description": "Factor loading",
+        "log_loading": {
+          "description": "Signed log-rate loading. Positive values increase default at low factors.",
           "format": "double",
           "type": "number"
         },
         "model": {
           "const": "factor_correlated",
           "type": "string"
+        },
+        "monthly_cap": {
+          "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+          "description": "Explicit maximum monthly conditional default probability."
         }
       },
       "required": [
         "model",
         "base_spec",
-        "factor_loading",
-        "cdr_volatility"
+        "log_loading",
+        "monthly_cap"
       ],
       "type": "object"
     }

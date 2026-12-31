@@ -51,7 +51,7 @@ getters!(JsBarrierOption, "BarrierOption", |i| {
     /// @returns Total contractual trade rebate in the payoff currency, independent of notional. Knock-outs pay on a hit according to rebate_timing; knock-ins pay at expiry only if no hit occurred.
     rebate as rebate: "NonNullable<generated.valuations.BarrierOption['rebate']> | null" => json(i.rebate),
     /// Read the contract's rebate timing.
-    /// @returns Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
+    /// @returns Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in rebate is determined only at expiry and must use at_expiry. The analytical pricer discounts first-passage cash. Monte Carlo samples the payment curve at simulation knots for the hit-time discount.
     rebate_timing as rebateTiming: "NonNullable<generated.valuations.BarrierOption['rebate_timing']> | null" => json(i.rebate_timing),
     /// Read the contract's option type.
     /// @returns Option type (call or put)
@@ -65,9 +65,15 @@ getters!(JsBarrierOption, "BarrierOption", |i| {
     /// Read the contract's expiry fixing.
     /// @returns Terminal underlying fixing observed at expiry, in the same quote units as strike. Required when valuing after expiry so the realized intrinsic value is invariant to later market spot updates. At expiry, the current market spot is used when this field is absent.
     expiry_fixing as expiryFixing: "number | null" => json(i.expiry_fixing),
-    /// Read the contract's observed barrier breached.
-    /// @returns Observed barrier state for expired options. Historical barrier monitoring must be supplied explicitly for expired options because terminal spot alone does not reveal whether the barrier was breached intralife and then reversed.
+    /// Read the processed hit state independently of payment.
+    /// @returns Prior breach history, or null before monitoring begins.
     observed_barrier_breached as observedBarrierBreached: "boolean | null" => json(i.observed_barrier_breached),
+    /// Read the first eligible continuous barrier observation.
+    /// @returns ISO date, or null for an explicit history or discrete schedule.
+    monitoring_start_date as monitoringStartDate: "string | null" => opt_date(i.monitoring_start_date),
+    /// Read the dated disposition of earned at-hit cash.
+    /// @returns Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
+    at_hit_payment as atHitPayment: "NonNullable<generated.valuations.BarrierOption['at_hit_payment']> | null" => json(i.at_hit_payment),
     /// Read the contract's quantity.
     /// @returns Number of underlying units the option is written on; PV and Greeks scale linearly with it.
     quantity as quantity: "number" => json(i.quantity),
@@ -151,7 +157,7 @@ setters!(JsBarrierOptionBuilder, "BarrierOptionBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     rebate as rebate: "NonNullable<generated.valuations.BarrierOption['rebate']> | null" => opt_wire via rebate_opt,
     /// Set the contract's rebate timing.
-    /// @param value - Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
+    /// @param value - Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in rebate is determined only at expiry and must use at_expiry. The analytical pricer discounts first-passage cash. Monte Carlo samples the payment curve at simulation knots for the hit-time discount.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     rebate_timing as rebateTiming: "NonNullable<generated.valuations.BarrierOption['rebate_timing']> | null" => opt_wire via rebate_timing_opt,
@@ -175,11 +181,21 @@ setters!(JsBarrierOptionBuilder, "BarrierOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     expiry_fixing as expiryFixing: "number | null" => opt_f64 via expiry_fixing_opt,
-    /// Set the contract's observed barrier breached.
-    /// @param value - Observed barrier state for expired options. Historical barrier monitoring must be supplied explicitly for expired options because terminal spot alone does not reveal whether the barrier was breached intralife and then reversed.
+    /// Set the processed hit state independently of payment.
+    /// @param value - Prior breach history, or null before monitoring begins.
     /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    /// @throws FinstackError for invalid input or a consumed builder.
     observed_barrier_breached as observedBarrierBreached: "boolean | null" => opt_bool via observed_barrier_breached_opt,
+    /// Set the first eligible continuous barrier observation.
+    /// @param value - ISO date, or null for an explicit history or discrete schedule.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid input or a consumed builder.
+    monitoring_start_date as monitoringStartDate: "string | null" => opt_date via monitoring_start_date_opt,
+    /// Set the dated disposition of earned at-hit cash.
+    /// @param value - Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid payment evidence or a consumed builder.
+    at_hit_payment as atHitPayment: "NonNullable<generated.valuations.BarrierOption['at_hit_payment']> | null" => opt_wire via at_hit_payment_opt,
     /// Set the contract's quantity.
     /// @param value - Number of underlying units the option is written on; PV and Greeks scale linearly with it.
     /// @returns The active builder.

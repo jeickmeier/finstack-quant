@@ -7,7 +7,8 @@ from typing import Any, Literal
 import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.valuations import PoolLossParams, TrancheCreditEvent, TrancheCopula
-from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
+from finstack_quant._wire.valuations import TrancheSchedule, TrancheSettlement
+from finstack_quant._wire.calibration import TrancheTerms
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -21,8 +22,8 @@ class CdsTranche(_FactoryOnly):
     surviving tranche notional. The selected copula and dated pool events
     determine the loss distribution for ``credit_index_id``.
 
-    Construct via :meth:`CdsTranche.standard` (standard quarterly ACT/360
-    schedule), :meth:`CdsTranche.builder`, :meth:`CdsTranche.example` or
+    Construct via :meth:`CdsTranche.new` (explicit coupon and settlement
+    terms), :meth:`CdsTranche.builder`, :meth:`CdsTranche.example` or
     :meth:`CdsTranche.from_json`. Every public Rust field is readable as a
     property. Price it and compute metrics such as ``expected_loss`` and
     ``jump_to_default`` with :func:`price_instrument`.
@@ -272,17 +273,17 @@ class CdsTranche(_FactoryOnly):
         """
         ...
     @staticmethod
-    def standard(
+    def new(
         id: str,
         params: CdsTrancheParams,
+        schedule: TrancheSchedule,
+        terms: TrancheTerms,
         discount_curve_id: str,
         credit_index_id: str,
         side: Literal["pay", "receive"],
     ) -> CdsTranche:
         """
-        Build a tranche on the standard schedule (mirrors Rust
-        ``CdsTranche::standard``): quarterly, ACT/360, Following, weekends-only
-        calendar, short-front stub.
+        Build a tranche with explicit accrual, coverage and settlement terms.
 
         Parameters
         ----------
@@ -290,6 +291,11 @@ class CdsTranche(_FactoryOnly):
             Unique instrument identifier.
         params : CdsTrancheParams
             Economic terms (attach/detach, notional, maturity, coupon).
+        schedule : TrancheSchedule
+            Quarterly ACT/360 with original anchor and Following calendar, or authored slices.
+        terms : TrancheTerms
+            Required ISO date ``first_covered_day`` and ``settlement`` with protection,
+            same-day cash, quote, claims and numerical controls.
         discount_curve_id : str
             Discount curve identifier.
         credit_index_id : str
@@ -316,9 +322,11 @@ class CdsTranche(_FactoryOnly):
         >>> params = CdsTrancheParams.gaussian_mezzanine_tranche(
         ...     "CDX.NA.IG", 42, Money(1e7, Currency("USD")), "2029-12-20", 100.0
         ... )
-        >>> tranche = CdsTranche.standard("CDX-42-3X7", params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
-        >>> (tranche.day_count, tranche.business_day_convention)
-        (DayCount.ACT_360, 'following')
+        >>> sample = CdsTranche.example()
+        >>> terms = {"first_covered_day": "2024-03-20", "settlement": sample.settlement}
+        >>> tranche = CdsTranche.new("CDX-42-3X7", params, sample.schedule, terms, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
+        >>> tranche.schedule["type"]
+        'quarterly'
         """
         ...
 
@@ -430,66 +438,6 @@ class CdsTranche(_FactoryOnly):
         """
         ...
     @property
-    def frequency(self) -> Tenor:
-        """
-        Payment frequency.
-
-        Returns
-        -------
-        Tenor
-            The coupon tenor (typically quarterly).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def day_count(self) -> DayCount:
-        """
-        Day count convention.
-
-        Returns
-        -------
-        DayCount
-            ``DayCount.ACT_360`` for standard tranches.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def business_day_convention(self) -> str:
-        """
-        Business day convention (serde name).
-
-        Returns
-        -------
-        str
-            ``"modified_following"`` unless set otherwise.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def calendar_id(self) -> str | None:
-        """
-        Holiday calendar identifier.
-
-        Returns
-        -------
-        str | None
-            The calendar id, or ``None``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
     def discount_curve_id(self) -> str:
         """
         Discount curve identifier.
@@ -538,18 +486,48 @@ class CdsTranche(_FactoryOnly):
         """
         ...
     @property
-    def start_date(self) -> datetime.date | None:
+    def first_covered_day(self) -> datetime.date:
         """
-        Explicit contract start (effective) date for schedule anchoring.
+        First civil day of protection.
 
         Returns
         -------
-        datetime.date | None
-            The date, or ``None``.
+        datetime.date
+            ISO calendar date at which protection begins, inclusive.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor does not raise. It returns the stored terms without repricing.
+        """
+        ...
+    @property
+    def schedule(self) -> TrancheSchedule:
+        """
+        Contractual coupon schedule.
+
+        Returns
+        -------
+        TrancheSchedule
+            Quarterly ACT/360 with explicit anchor and calendar, or authored coupon slices.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored terms without repricing.
+        """
+        ...
+    @property
+    def settlement(self) -> TrancheSettlement:
+        """
+        Tranche settlement and claims.
+
+        Returns
+        -------
+        TrancheSettlement
+            Protection settlement, same-day cash, quote basis, claims and numerical limits.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored terms without repricing.
         """
         ...
     @property
@@ -586,37 +564,6 @@ class CdsTranche(_FactoryOnly):
             Explicit copula specification or a fitted Student-t parameter reference.
 
         This property does not raise.
-        """
-        ...
-    @property
-    def date_regime(self) -> str:
-        """
-        Contractual date regime of the coupon schedule.
-
-        Returns
-        -------
-        str
-            ``"standard"`` for the CDS roll dates (20th of Mar/Jun/Sep/Dec);
-            ``"bespoke"`` for a ``frequency``/``stub`` schedule.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-    @property
-    def stub(self) -> StubKind:
-        """
-        Stub convention for a bespoke coupon schedule.
-
-        Returns
-        -------
-        StubKind
-            The stub rule (``short_front`` by default).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
         """
         ...
     @property
@@ -679,19 +626,12 @@ class CdsTrancheBuilder(_FactoryOnly):
     Fluent builder for :class:`CdsTranche`; wraps the Rust
     ``FinancialBuilder`` output one setter for one setter.
 
-    The builder requires the credit event history and copula. ``date_regime`` is
-    required, ``stub`` defaults to ``"short_front"`` and
-    ``business_day_convention`` to
-    ``"modified_following"``. Builders are consumed by ``build()``; create a
-    new builder per instrument. Required fields: ``id``, ``index_name``,
-    ``series``, ``attach_pct``, ``detach_pct``, ``notional``, ``maturity``,
-    ``coupon_bp``, ``frequency``, ``day_count``,
-    ``discount_curve_id``, ``credit_index_id``, ``side``, ``date_regime``.
+    Supply the credit event history, copula, coupon schedule, coverage start
+    and settlement terms explicitly. Each call to ``build()`` consumes the builder.
 
     Examples
     --------
     >>> from finstack_quant.core.currency import Currency
-    >>> from finstack_quant.core.dates import DayCount, Tenor
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.valuations.instruments import CdsTranche
     >>> tranche = (
@@ -708,12 +648,12 @@ class CdsTrancheBuilder(_FactoryOnly):
     ...     .notional(Money(10_000_000.0, Currency("USD")))
     ...     .maturity("2029-06-20")
     ...     .coupon_bp(100.0)
-    ...     .frequency(Tenor.quarterly())
-    ...     .day_count(DayCount.ACT_360)
+    ...     .schedule(CdsTranche.example().schedule)
+    ...     .first_covered_day("2024-03-20")
+    ...     .settlement(CdsTranche.example().settlement)
     ...     .discount_curve_id("USD-OIS")
     ...     .credit_index_id("CDX-IG-42-CURVE")
     ...     .side("pay")
-    ...     .date_regime("standard")
     ...     .build()
     ... )
     >>> tranche.coupon_bp
@@ -882,86 +822,6 @@ class CdsTrancheBuilder(_FactoryOnly):
             If ``value`` is neither a number nor ``Bps``.
         """
         ...
-    def frequency(self, value: Tenor | str) -> CdsTrancheBuilder:
-        """
-        Set the payment frequency.
-
-        Parameters
-        ----------
-        value : Tenor | str
-            Payment frequency (typically quarterly, ``"3M"``).
-
-        Returns
-        -------
-        CdsTrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or a tenor string cannot be parsed.
-        """
-        ...
-    def day_count(self, value: DayCount | str) -> CdsTrancheBuilder:
-        """
-        Set the day count convention.
-
-        Parameters
-        ----------
-        value : DayCount | str
-            Day count convention (typically ``DayCount.ACT_360`` / ``"act_360"``).
-
-        Returns
-        -------
-        CdsTrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or a string name is not a recognized day count.
-        """
-        ...
-    def business_day_convention(self, value: BusinessDayConvention | str) -> CdsTrancheBuilder:
-        """
-        Set the business day convention for coupon dates.
-
-        Parameters
-        ----------
-        value : BusinessDayConvention | str
-            Roll rule (``"modified_following"`` when never set).
-
-        Returns
-        -------
-        CdsTrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or a string name is not a recognized convention.
-        """
-        ...
-    def calendar_id(self, value: str) -> CdsTrancheBuilder:
-        """
-        Set the holiday calendar identifier.
-
-        Parameters
-        ----------
-        value : str
-            Holiday calendar identifier.
-
-        Returns
-        -------
-        CdsTrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()``.
-        """
-        ...
     def discount_curve_id(self, value: str) -> CdsTrancheBuilder:
         """
         Set the discount curve identifier (by quote currency).
@@ -1022,24 +882,64 @@ class CdsTrancheBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized side.
         """
         ...
-    def start_date(self, value: datetime.date | datetime.datetime | pd.Timestamp | str) -> CdsTrancheBuilder:
+    def first_covered_day(self, value: datetime.date | datetime.datetime | pd.Timestamp | str) -> CdsTrancheBuilder:
         """
-        Set the contract start (effective) date for schedule anchoring.
+        Set first civil day of protection.
 
         Parameters
         ----------
         value : datetime.date | datetime.datetime | pd.Timestamp | str
-            Effective date. Required for the bespoke regime; under the standard regime it defaults to the CDS roll date on or before the valuation date and must be a roll date.
+            ISO calendar date at which protection begins, inclusive.
 
         Returns
         -------
         CdsTrancheBuilder
-            ``self``, for chaining.
+            This builder for chaining.
 
         Raises
         ------
         ValueError
-            If the builder was already consumed by ``build()`` or the date cannot be interpreted.
+            If the builder was consumed or the terms are malformed.
+        """
+        ...
+    def schedule(self, value: TrancheSchedule) -> CdsTrancheBuilder:
+        """
+        Set contractual coupon schedule.
+
+        Parameters
+        ----------
+        value : TrancheSchedule
+            Quarterly ACT/360 with explicit anchor and calendar, or authored coupon slices.
+
+        Returns
+        -------
+        CdsTrancheBuilder
+            This builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was consumed or the terms are malformed.
+        """
+        ...
+    def settlement(self, value: TrancheSettlement) -> CdsTrancheBuilder:
+        """
+        Set tranche settlement and claims.
+
+        Parameters
+        ----------
+        value : TrancheSettlement
+            Protection settlement, same-day cash, quote basis, claims and numerical limits.
+
+        Returns
+        -------
+        CdsTrancheBuilder
+            This builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was consumed or the terms are malformed.
         """
         ...
     def index_version(self, value: int) -> CdsTrancheBuilder:
@@ -1097,50 +997,6 @@ class CdsTrancheBuilder(_FactoryOnly):
         ------
         ValueError
             If the value is invalid or the builder was consumed.
-        """
-        ...
-    def date_regime(self, value: Literal["standard", "bespoke"]) -> CdsTrancheBuilder:
-        """
-        Set the contractual date regime of the coupon schedule.
-
-        Parameters
-        ----------
-        value : str
-            ``"standard"`` for the CDS roll dates (20th of Mar, Jun, Sep, Dec),
-            which pay quarterly, or ``"bespoke"`` for a schedule from
-            ``frequency`` and ``stub``. Required.
-
-        Returns
-        -------
-        CdsTrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or the regime is unknown.
-        """
-        ...
-    def stub(
-        self, value: StubKind | Literal["none", "short_front", "long_front", "short_back", "long_back"]
-    ) -> CdsTrancheBuilder:
-        """
-        Set the stub convention for a bespoke coupon schedule.
-
-        Parameters
-        ----------
-        value : StubKind | str
-            Stub rule of a bespoke schedule; ``"short_front"`` when never set.
-
-        Returns
-        -------
-        CdsTrancheBuilder
-            ``self``, for chaining.
-
-        Raises
-        ------
-        ValueError
-            If the builder was already consumed by ``build()`` or the stub is unknown.
         """
         ...
     def upfront(self, value: tuple[datetime.date | datetime.datetime | pd.Timestamp | str, Money]) -> CdsTrancheBuilder:
@@ -1291,8 +1147,7 @@ class CdsTrancheParams:
     Economic terms of an index tranche (typed wrapper for the Rust
     ``CdsTrancheParams``). Attachment and detachment are quoted in percent
     points (``3.0`` = 3%), the running coupon in basis points. Pass to
-    :meth:`CdsTranche.standard` for a tranche on the standard quarterly
-    ACT/360 schedule.
+    :meth:`CdsTranche.new` with explicit coupon, coverage and settlement terms.
 
     Examples
     --------
@@ -1805,8 +1660,7 @@ def expected_pool_loss(params: PoolLossParams, cap: float) -> float:
     capped losses. To get the expected capped recovered amount instead, pass
     ``1 - recovery_rate`` as the recovery.
 
-    The correlation is used exactly as given. Tranche pricing smooths a
-    correlation near ``0.01`` and ``0.99`` first, so its results differ there.
+    Pool and tranche valuation both use the literal asset correlation.
 
     Parameters
     ----------

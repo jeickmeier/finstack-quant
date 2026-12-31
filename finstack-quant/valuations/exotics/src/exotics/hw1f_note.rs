@@ -21,14 +21,12 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, PayoffCapture, StateKey};
 use finstack_quant_models::rates::clock::model_time;
-use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
+use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, HullWhiteParams};
 use finstack_quant_models::rates::hw1f::{
     CouponEvent, FittedHullWhite, Hw1fMcConfig, Hw1fMcPricer, Hw1fTermForward, PeriodForwardCoeffs,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_cap_floor_hw1f;
 use finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
@@ -85,7 +83,7 @@ pub trait Hw1fNote: Instrument + Sized + 'static {
 #[derive(Debug, Clone)]
 pub struct Hw1fNotePricer<N> {
     hw_params: Option<HullWhiteCalibrationParams>,
-    config: Hw1fMcConfig,
+    config: Option<Hw1fMcConfig>,
     _note: PhantomData<fn() -> N>,
 }
 
@@ -93,7 +91,7 @@ impl<N> Default for Hw1fNotePricer<N> {
     fn default() -> Self {
         Self {
             hw_params: None,
-            config: Hw1fMcConfig::default(),
+            config: None,
             _note: PhantomData,
         }
     }
@@ -118,9 +116,10 @@ impl<N: Hw1fNote> Hw1fNotePricer<N> {
     ///
     /// # Arguments
     ///
-    /// * `config` - Base Hull-White Monte Carlo configuration.
+    /// * `config` - Base Hull-White Monte Carlo configuration. Its literal seed is
+    ///   retained unless the instrument selects a seed scenario.
     pub fn with_config(mut self, config: Hw1fMcConfig) -> Self {
-        self.config = config;
+        self.config = Some(config);
         self
     }
 
@@ -130,23 +129,30 @@ impl<N: Hw1fNote> Hw1fNotePricer<N> {
         &self,
         inst: &N,
         market: &MarketContext,
-    ) -> Result<HullWhiteCalibrationParams> {
-        resolve_hw1f_params(
-            Hw1fParamFamily::CapFloor(inst.hw1f_model_key()),
+        as_of: Date,
+    ) -> Result<HullWhiteParams> {
+        resolve_cap_floor_hw1f(
+            &inst.hw1f_model_key(),
             inst.model_config(),
             self.hw_params,
             &format!("{} {}", N::LABEL, inst.note_id()),
             market,
+            as_of,
         )
     }
 
-    /// Base MC configuration with the instrument's path and seed overrides.
+    /// The note family uses per-instrument common random numbers. Its
+    /// explicit default scenario is "base" for reproducible risk reruns.
     pub(crate) fn effective_config(&self, inst: &N) -> Hw1fMcConfig {
         let model_config = inst.model_config();
-        self.config.with_instrument_overrides(
+        let scenario = model_config
+            .mc_seed_scenario
+            .as_deref()
+            .or_else(|| self.config.is_none().then_some("base"));
+        self.config.unwrap_or_default().with_instrument_overrides(
             inst.note_id(),
             model_config.mc_paths,
-            model_config.mc_seed_scenario.as_deref(),
+            scenario,
         )
     }
 
@@ -299,7 +305,7 @@ pub(crate) struct InAdvanceNoteSpec<'a> {
 pub(crate) struct PreparedInAdvanceSchedule {
     pub(crate) events: Arc<[CouponEvent]>,
     pub(crate) event_times: Vec<f64>,
-    pub(crate) hw_params: HullWhiteCalibrationParams,
+    pub(crate) hw_params: HullWhiteParams,
     pub(crate) final_coupon_date: Date,
     pub(crate) config: Hw1fMcConfig,
 }
@@ -337,8 +343,8 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         spec.id.as_str(),
     )?;
 
-    let hw_params = pricer.effective_hw_params(note, market)?;
-    let term_forward = Hw1fTermForward::new(hw_params, discount_curve.as_ref(), as_of)?;
+    let hw_params = pricer.effective_hw_params(note, market, as_of)?;
+    let term_forward = Hw1fTermForward::new(hw_params.clone(), discount_curve.as_ref(), as_of)?;
     let boundaries = period_boundaries(spec.start_date, spec.payment_dates);
     let mut events = Vec::new();
     let mut event_times = Vec::new();
@@ -380,17 +386,22 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
                     spec.id.as_str()
                 )));
             }
-            let model_tau = model_time(as_of, index_end) - fixing_time;
             event_times.push(fixing_time);
-            let coeffs = term_forward.period_coeffs(fixing_time, model_tau, accrual_tau)?;
-            let discount_forward =
-                term_forward.curve_forward(fixing_time, model_tau, accrual_tau)?;
-            let basis = projected_index_rate - discount_forward;
+            let coeffs = term_forward.projected_period(
+                fixing_time,
+                fixing_time,
+                model_time(as_of, index_end),
+                accrual_tau,
+                (
+                    forward_curve.df_on_date(proj_start)?,
+                    forward_curve.df_on_date(index_end)?,
+                ),
+            )?;
             events.push(CouponEvent {
                 payment_date: end,
                 accrual_fraction,
                 discount_factor,
-                forward_coeffs: coeffs.with_additive_spread(basis),
+                forward_coeffs: coeffs,
                 needs_path_sample: true,
             });
         } else {
@@ -398,10 +409,7 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
                 payment_date: end,
                 accrual_fraction,
                 discount_factor,
-                forward_coeffs: PeriodForwardCoeffs::from_flat_rate(
-                    projected_index_rate,
-                    accrual_fraction,
-                ),
+                forward_coeffs: PeriodForwardCoeffs::known(projected_index_rate)?,
                 needs_path_sample: false,
             });
         }
@@ -431,12 +439,12 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
     as_of: Date,
     prepared: PreparedInAdvanceSchedule,
     make_payoff: impl FnOnce(Arc<[CouponEvent]>, bool) -> P,
-    settle_deterministic: impl FnOnce(&mut P),
+    settle_deterministic: impl FnOnce(&mut P) -> Result<()>,
 ) -> Result<MoneyEstimate> {
     let config = prepared.config;
     if prepared.event_times.is_empty() {
         let mut payoff = make_payoff(Arc::clone(&prepared.events), false);
-        settle_deterministic(&mut payoff);
+        settle_deterministic(&mut payoff)?;
         let pv = payoff.value(spec.currency)?;
         return Ok(MoneyEstimate::deterministic(pv));
     }
@@ -449,9 +457,9 @@ pub(crate) fn run_hw1f_coupon_mc<P: Payoff + Clone + Send + Sync + 'static>(
     let mc = Hw1fMcPricer {
         terminal_time,
         sampling_times: Vec::new(),
-        model: FittedHullWhite::new(prepared.hw_params.try_into()?, discount_curve, as_of)?,
+        model: FittedHullWhite::new(prepared.hw_params, discount_curve, as_of)?,
         event_times,
-        config,
+        config: config.sampling(),
         currency: spec.currency,
     };
 
@@ -473,7 +481,6 @@ pub(crate) struct PathwiseCouponLedger {
     paid: [Option<f64>; 2],
     paid_event: Option<usize>,
     pub(crate) redemption_step: Option<usize>,
-    last_bank: f64,
     redeemed: bool,
 }
 
@@ -491,7 +498,6 @@ impl PathwiseCouponLedger {
             paid: [None; 2],
             paid_event: None,
             redemption_step: None,
-            last_bank: 1.0,
             redeemed: false,
         }
     }
@@ -550,7 +556,7 @@ impl PathwiseCouponLedger {
             )?;
         }
         if let [Some(coupon), Some(principal)] = self.paid {
-            path.set_settlement(coupon + principal);
+            path.set_settlement(Money::from_model_value(coupon + principal, currency)?);
         }
         for (amount, component) in self.paid.iter().zip(["coupon", "redemption"]) {
             if let Some(value) = *amount {
@@ -612,53 +618,79 @@ impl PathwiseCouponLedger {
         Ok(())
     }
 
-    pub(crate) fn drain_seasoned(&mut self, mut settle: impl FnMut(&mut Self, CouponEvent, f64)) {
+    pub(crate) fn drain_seasoned(
+        &mut self,
+        mut settle: impl FnMut(&mut Self, CouponEvent, f64) -> Result<()>,
+    ) -> Result<()> {
         while !self.redeemed
             && let Some(event) = self.next_event()
             && !event.needs_path_sample
         {
-            settle(self, event, 0.0);
+            settle(self, event, 0.0)?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn observes_short_rate(&self) -> bool {
+        !self.redeemed
+            && self.events[self.next_event..]
+                .iter()
+                .any(|event| event.needs_path_sample)
     }
 
     pub(crate) fn step_event(
         &mut self,
         state: &mut PathState,
-        mut settle: impl FnMut(&mut Self, CouponEvent, f64),
-    ) {
-        self.drain_seasoned(&mut settle);
-        let bank = state.get(StateKey::BankAccount).unwrap_or(1.0);
-        self.last_bank = bank;
+        mut settle: impl FnMut(&mut Self, CouponEvent, f64) -> Result<()>,
+    ) -> Result<()> {
+        self.drain_seasoned(&mut settle)?;
+        let log_bank = state
+            .get(StateKey::LogBankAccount)
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "missing or invalid payment bank account".into(),
+                )
+            })?;
         self.paid_event = self.next_event.checked_sub(1);
         self.paid = [self.pending_coupon.take(), self.pending_principal.take()];
         if self.paid[1].is_some() {
             self.redemption_step = Some(state.step);
         }
         if self.pending != 0.0 {
-            self.discounted_pv += self.pending / bank;
+            self.discounted_pv +=
+                finstack_quant_models::rates::hw1f::discount_cash(self.pending, log_bank)?;
             self.pending = 0.0;
         }
         if !self.redeemed
             && let Some(event) = self.next_event()
         {
-            let short_rate = state.get(StateKey::ShortRate).unwrap_or(0.0);
-            settle(self, event, short_rate);
+            let short_rate = state
+                .get(StateKey::ShortRate)
+                .filter(|r| r.is_finite())
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "missing or invalid fixing short rate".into(),
+                    )
+                })?;
+            settle(self, event, short_rate)?;
         }
+        Ok(())
     }
 
     pub(crate) fn value(&self, currency: Currency) -> Result<Money> {
-        let mut pv = self.discounted_pv;
-        if self.pathwise {
-            pv += self.pending / self.last_bank;
+        if !self.redeemed || self.pending_coupon.is_some() || self.pending_principal.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "incomplete coupon or redemption settlement".into(),
+            ));
         }
-        Money::from_model_value(pv, currency)
+        Money::from_model_value(self.discounted_pv, currency)
     }
 
     pub(crate) fn reset(&mut self) {
         self.discounted_pv = 0.0;
         self.next_event = 0;
         self.pending = 0.0;
-        self.last_bank = 1.0;
         self.pending_coupon = None;
         self.pending_principal = None;
         self.paid = [None; 2];

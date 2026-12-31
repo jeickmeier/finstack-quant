@@ -17,5 +17,8 @@ mod cs01;
 mod dv01;
 mod recovery01;
 mod register;
+pub(super) mod risk;
 
 pub(crate) use register::register_cds_tranche_metrics;
+
+use risk::residual_ended;

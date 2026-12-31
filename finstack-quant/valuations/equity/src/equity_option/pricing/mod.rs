@@ -14,6 +14,7 @@ mod rough_bergomi_mc;
 mod rough_heston_fourier;
 mod rough_heston_market;
 mod rough_heston_mc;
+mod rough_mc;
 
 #[cfg(test)]
 mod tests;

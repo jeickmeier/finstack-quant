@@ -4,8 +4,7 @@
 //! Mirrors `finstack-quant-py/src/bindings/models/credit/migration.rs`.
 
 use crate::utils::input::{
-    js_f64, js_opt_f64, js_opt_string, js_square_matrix, js_string, js_string_seq, js_u64, js_uint,
-    opt_from_js_json,
+    from_js_json, js_f64, js_square_matrix, js_string, js_string_seq, js_u64, js_uint,
 };
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_models::credit::migration::{
@@ -20,7 +19,7 @@ use wasm_bindgen::prelude::*;
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
 /// console.log(scale.nStates, scale.labels(), scale.defaultState());
 /// scale.free();
 /// ```
@@ -61,7 +60,7 @@ impl JsRatingScale {
 
     /// Custom scale from explicit labels, best credit first.
     /// @param labels - At least two distinct state labels, ordered best to worst.
-    /// @param defaultLabel - Absorbing default state label, which must be among the labels. Omit to use the last label.
+    /// @param defaultLabel - Absorbing default state label, which must be among the labels. Use null for no designated default.
     /// @returns The custom rating scale.
     ///
     /// # Errors
@@ -70,14 +69,15 @@ impl JsRatingScale {
     /// a `not_found` error when the default label is absent from the scale.
     pub fn custom(
         #[wasm_bindgen(unchecked_param_type = "string[]")] labels: JsValue,
-        #[wasm_bindgen(
-            js_name = "defaultLabel",
-            unchecked_optional_param_type = "string | null"
-        )]
-        default_label: Option<JsValue>,
+        #[wasm_bindgen(js_name = "defaultLabel", unchecked_param_type = "string | null")]
+        default_label: JsValue,
     ) -> Result<JsRatingScale, JsValue> {
         let labels = js_string_seq(&labels, "labels")?;
-        let default_label = js_opt_string(default_label.as_ref(), "defaultLabel")?;
+        let default_label = if default_label.is_null() {
+            None
+        } else {
+            Some(js_string(&default_label, "defaultLabel")?)
+        };
         RatingScale::custom(labels, default_label.as_deref())
             .map(|inner| Self { inner })
             .map_err(to_js_err)
@@ -149,41 +149,6 @@ impl JsRatingScale {
     pub fn labels(&self) -> Vec<String> {
         self.inner.labels().to_vec()
     }
-
-    /// Moody's WARF factor of a rating label.
-    /// @param label - Rating label in this scale, such as `"BBB"`.
-    /// @returns The weighted-average rating factor of that rating.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `not_found` error if the label is unknown or has no WARF factor.
-    pub fn warf(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "string")] label: JsValue,
-    ) -> Result<f64, JsValue> {
-        self.inner
-            .warf(&js_string(&label, "label")?)
-            .map_err(to_js_err)
-    }
-
-    /// Rating whose WARF band contains a portfolio WARF.
-    /// @param warf - Weighted-average rating factor; finite and non-negative.
-    /// @returns The label of the rating equivalent to that WARF.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if `warf` is invalid or the scale has no
-    /// WARF mapping.
-    #[wasm_bindgen(js_name = ratingFromWarf)]
-    pub fn rating_from_warf(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] warf: JsValue,
-    ) -> Result<String, JsValue> {
-        self.inner
-            .rating_from_warf(js_f64(&warf, "warf")?)
-            .map(str::to_owned)
-            .map_err(to_js_err)
-    }
 }
 
 /// Rating transition matrix over a fixed horizon; rows sum to one.
@@ -192,7 +157,7 @@ impl JsRatingScale {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
 /// const matrix = new models.credit.migration.TransitionMatrix(
 ///   scale,
 ///   [[0.9, 0.08, 0.02], [0.1, 0.8, 0.1], [0, 0, 1]],
@@ -209,16 +174,27 @@ json_round_trip!(JsTransitionMatrix, TransitionMatrix);
 
 #[wasm_bindgen(js_class = TransitionMatrix)]
 impl JsTransitionMatrix {
+    /// Terminal counts in ordered scale rows.
+    /// @returns Integer counts by origin and destination or undefined outside a sampled result.
+    /// @throws FinstackError if counts cannot be serialized.
+    #[wasm_bindgen(getter,js_name=terminalCounts,unchecked_return_type="number[][] | undefined")]
+    pub fn terminal_counts(&self) -> Result<JsValue, JsValue> {
+        match self.inner.get_terminal_counts() {
+            Some(counts) => to_js_value(&counts),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
     /// Transition matrix from probabilities.
     /// @param scale - `RatingScale` handle defining the state order.
     /// @param data - Transition probabilities, either flat row-major (`nStates * nStates` numbers) or as an array of rows; each row sums to one.
-    /// @param horizon - Horizon the probabilities apply to, in years; positive.
+    /// @param horizon - Finite nonnegative elapsed years. Zero requires the identity matrix.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the dimensions do not match the scale, an
     /// entry is outside `[0, 1]`, a row does not sum to one, the default state
-    /// is not absorbing, or `horizon` is not positive.
+    /// is not absorbing, or the horizon is invalid for this matrix.
     #[wasm_bindgen(constructor)]
     pub fn new(
         scale: &JsRatingScale,
@@ -235,8 +211,8 @@ impl JsTransitionMatrix {
     /// @param rowLabels - Ordered origin labels, one per row.
     /// @param columnLabels - Ordered destination labels; must equal `rowLabels` exactly.
     /// @param data - Flat row-major probabilities or square nested rows; each row sums to one.
-    /// @param horizon - Positive finite horizon in years covered by the probabilities.
-    /// @param scale - Optional `RatingScale` JSON text or plain object, such as `scale.toJson()`; its labels must match both vectors in order. Omit to infer a custom scale with the last label absorbing.
+    /// @param horizon - Finite nonnegative elapsed years. Zero requires the identity matrix.
+    /// @param scale - Required `RatingScale` JSON text or plain object, such as `scale.toJson()`; its labels must match both vectors in order.
     /// @returns The validated transition-matrix handle; no entries are reordered.
     ///
     /// # Errors
@@ -253,12 +229,12 @@ impl JsTransitionMatrix {
         #[wasm_bindgen(unchecked_param_type = "NumericArray | readonly NumericArray[]")]
         data: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] horizon: JsValue,
-        #[wasm_bindgen(unchecked_optional_param_type = "JsonInput")] scale: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "JsonInput")] scale: JsValue,
     ) -> Result<JsTransitionMatrix, JsValue> {
         let row_labels = js_string_seq(&row_labels, "rowLabels")?;
         let column_labels = js_string_seq(&column_labels, "columnLabels")?;
         let data = js_square_matrix(&data, row_labels.len(), "data")?;
-        let scale: Option<RatingScale> = opt_from_js_json(scale.as_ref(), "scale")?;
+        let scale: RatingScale = from_js_json(&scale, "scale")?;
         TransitionMatrix::from_labeled(
             &row_labels,
             &column_labels,
@@ -362,6 +338,16 @@ impl JsTransitionMatrix {
 wasm_getters!(JsTransitionMatrix, TransitionMatrix |s| {
     /// Horizon the probabilities apply to, in years.
     horizon -> f64 = s.inner.horizon();
+    /// Largest L1 adjustment made during computation, absent for supplied rows.
+    row_correction as rowCorrection -> Option<f64> = s.inner.row_correction();
+    /// Sample size per starting state, absent for nonsampled or restored rows.
+    paths_per_state as pathsPerState -> Option<usize> = s.inner.get_paths_per_state();
+    /// PCG64 seed as a decimal string, absent for nonsampled or restored rows.
+    seed -> Option<String> = s.inner.get_seed().map(|value| value.to_string());
+    /// PCG64 sequence as a decimal string, absent for nonsampled or restored rows.
+    stream -> Option<String> = s.inner.get_stream().map(|value| value.to_string());
+    /// Path-start and holding draw budget as a decimal string, absent for nonsampled or restored rows.
+    work_budget as workBudget -> Option<String> = s.inner.get_work_budget().map(|value| value.to_string());
     /// Number of states in the scale.
     n_states as nStates -> usize = s.inner.n_states();
     /// Rating scale that orders the rows and columns.
@@ -376,7 +362,7 @@ wasm_getters!(JsTransitionMatrix, TransitionMatrix |s| {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
 /// const generator = new models.credit.migration.GeneratorMatrix(scale, [
 ///   [-0.1, 0.08, 0.02],
 ///   [0.1, -0.2, 0.1],
@@ -412,29 +398,31 @@ impl JsGeneratorMatrix {
             .map_err(to_js_err)
     }
 
-    /// Estimate the generator of a transition matrix by matrix logarithm with
-    /// regularization (Israel-Rosenthal-Wei).
-    /// @param p - `TransitionMatrix` whose generator to extract.
-    /// @param roundTripTol - Optional largest accepted absolute difference between `exp(Q * horizon)` and `p`; omitted or `null` uses the default `1e-2`.
-    /// @returns The regularized generator; `roundTripError` reports the fit.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `computation` error if no valid generator exists or the round
-    /// trip exceeds the tolerance, and a `TypeError` if `roundTripTol` is not a number.
+    /// Fit an annual generator to a positive-duration transition matrix.
+    /// @param p - Source probabilities on the supplied ordered state space.
+    /// @param mode - Select strict_principal to reject negative intensities or diagonal_adjustment to permit clipping and default-row repair.
+    /// @param maxCorrection - Finite nonnegative limit on the full dimensionless infinity norm of TQ minus log(P).
+    /// @param maxResidual - Inclusive probability discrepancy limit in [0,2] for the source-horizon projection in infinity norm.
+    /// @returns The annual generator with in-sample diagnostics. Only the generator is serialized.
+    /// @throws FinstackError for invalid policy, budgets, unsupported spectra or a failed fit.
     #[wasm_bindgen(js_name = fromTransitionMatrix)]
     pub fn from_transition_matrix(
         p: &JsTransitionMatrix,
-        #[wasm_bindgen(
-            js_name = "roundTripTol",
-            unchecked_optional_param_type = "number | null"
-        )]
-        round_trip_tol: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
+        #[wasm_bindgen(js_name="maxCorrection",unchecked_param_type="number")] max_correction:JsValue,
+        #[wasm_bindgen(js_name = "maxResidual", unchecked_param_type = "number")]
+        max_residual: JsValue,
     ) -> Result<JsGeneratorMatrix, JsValue> {
-        let round_trip_tol = js_opt_f64(round_trip_tol.as_ref(), "roundTripTol")?;
-        GeneratorMatrix::from_transition_matrix(&p.inner, round_trip_tol)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
+        let mode = finstack_quant_core::wire::serde_parse(&js_string(&mode, "mode")?)
+            .map_err(to_js_err)?;
+        GeneratorMatrix::from_transition_matrix(
+            &p.inner,
+            mode,
+            js_f64(&max_correction, "maxCorrection")?,
+            js_f64(&max_residual, "maxResidual")?,
+        )
+        .map(|inner| Self { inner })
+        .map_err(to_js_err)
     }
 
     /// Transition intensity between two labelled states.
@@ -491,10 +479,22 @@ wasm_getters!(JsGeneratorMatrix, GeneratorMatrix |s| {
     scale -> JsRatingScale = JsRatingScale {
         inner: s.inner.scale().clone(),
     };
-    /// L1 size of the regularization applied when the generator was estimated (0 when built directly).
-    regularization_l1 as regularizationL1 -> f64 = s.inner.regularization_l1();
-    /// Largest absolute round-trip error of the estimated generator (0 when built directly).
-    round_trip_error as roundTripError -> f64 = s.inner.round_trip_error();
+    /// Selected fit policy, absent on direct construction or bare wire restore.
+    mode -> Option<String> = s.inner.get_mode().map(|mode| mode.as_str().to_owned());
+    /// Source transition duration in years, absent on direct construction or bare wire restore.
+    source_horizon as sourceHorizon -> Option<f64> = s.inner.get_source_horizon();
+    /// Declared upper limit for the full dimensionless change from log(P) to TQ, absent on direct construction or bare wire restore.
+    max_correction as maxCorrection -> Option<f64> = s.inner.get_max_correction();
+    /// Declared upper limit for the source-horizon projection residual, absent on direct construction or bare wire restore.
+    max_residual as maxResidual -> Option<f64> = s.inner.get_max_residual();
+    /// Measured maximum absolute row sum of the change from log(P) to TQ, absent on direct construction or bare wire restore.
+    correction -> Option<f64> = s.inner.get_correction();
+    /// Measured maximum absolute row sum of the source-horizon probability discrepancy, absent on direct construction or bare wire restore.
+    residual -> Option<f64> = s.inner.get_residual();
+    /// Negative off-diagonal mass removed from the principal logarithm, absent on direct construction or bare wire restore.
+    removed_mass as removedMass -> Option<f64> = s.inner.get_removed_mass();
+    /// Largest L1 change in any projected row during fitting, absent on direct construction or bare wire restore.
+    projection_correction as projectionCorrection -> Option<f64> = s.inner.get_projection_correction();
 });
 
 /// One simulated rating trajectory: piecewise-constant, right-continuous.
@@ -503,9 +503,9 @@ wasm_getters!(JsGeneratorMatrix, GeneratorMatrix |s| {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
 /// const generator = new models.credit.migration.GeneratorMatrix(scale, [-0.1, 0.08, 0.02, 0.1, -0.2, 0.1, 0, 0, 0]);
-/// const path = new models.credit.migration.MigrationSimulator(generator, 5).simulate(0, 1, 7).paths[0];
+/// const path = new models.credit.migration.MigrationSimulator(generator, 5).simulate(0, 1, 7, 0, 10000).paths[0];
 /// const copy = models.credit.migration.RatingPath.fromJson(path.toJson());
 /// console.log(copy.labelAt(5), copy.defaulted());
 /// ```
@@ -519,19 +519,19 @@ json_round_trip!(JsRatingPath, RatingPath);
 
 #[wasm_bindgen(js_class = RatingPath)]
 impl JsRatingPath {
-    /// State index at a time; the initial state before 0 and the terminal state after the horizon.
+    /// Right-continuous state index on the closed simulation interval.
     /// @param t - Time in years from the start of the path.
     /// @returns The zero-based state index occupied at `t`.
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `t` is not a number.
+    /// Throws a `TypeError` for nonnumeric input and a validation error outside the path interval.
     #[wasm_bindgen(js_name = stateAt)]
     pub fn state_at(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
     ) -> Result<usize, JsValue> {
-        Ok(self.inner.state_at(js_f64(&t, "t")?))
+        self.inner.state_at(js_f64(&t, "t")?).map_err(to_js_err)
     }
 
     /// State label at a time.
@@ -540,13 +540,16 @@ impl JsRatingPath {
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `t` is not a number.
+    /// Throws a `TypeError` for nonnumeric input and a validation error outside the path interval.
     #[wasm_bindgen(js_name = labelAt)]
     pub fn label_at(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
     ) -> Result<String, JsValue> {
-        Ok(self.inner.label_at(js_f64(&t, "t")?).to_owned())
+        self.inner
+            .label_at(js_f64(&t, "t")?)
+            .map(str::to_owned)
+            .map_err(to_js_err)
     }
 
     /// Whether the path reached the default state.
@@ -596,11 +599,11 @@ wasm_getters!(JsRatingPath, RatingPath |s| {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
 /// const generator = new models.credit.migration.GeneratorMatrix(scale, [-0.1, 0.08, 0.02, 0.1, -0.2, 0.1, 0, 0, 0]);
-/// const batch = new models.credit.migration.MigrationSimulator(generator, 5).simulate(0, 100, 7);
+/// const batch = new models.credit.migration.MigrationSimulator(generator, 5).simulate(0, 100, 7, 0, 10000);
 /// const copy = models.credit.migration.RatingPaths.fromJson(batch.toJson());
-/// console.log(copy.length, copy.defaultRate);
+/// console.log(copy.length, copy.defaultFrequency);
 /// ```
 #[wasm_bindgen(js_name = RatingPaths)]
 pub struct JsRatingPaths {
@@ -619,7 +622,7 @@ wasm_getters!(JsRatingPaths, RatingPaths |s| {
         .map(|inner| JsRatingPath { inner })
         .collect();
     /// Fraction of paths that ended in default (0 for an empty batch).
-    default_rate as defaultRate -> f64 = s.inner.default_rate();
+    default_frequency as defaultFrequency -> Option<f64> = s.inner.default_frequency();
     /// Number of paths in the batch (twin of Python `len(paths)`).
     length -> usize = s.inner.len();
 });
@@ -630,11 +633,11 @@ wasm_getters!(JsRatingPaths, RatingPaths |s| {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+/// const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
 /// const generator = new models.credit.migration.GeneratorMatrix(scale, [-0.1, 0.08, 0.02, 0.1, -0.2, 0.1, 0, 0, 0]);
 /// const simulator = new models.credit.migration.MigrationSimulator(generator, 5);
-/// console.log(simulator.simulate(0, 100, 7).defaultRate);
-/// console.log(simulator.empiricalMatrix(200, 7).probability("A", "D"));
+/// console.log(simulator.simulate(0, 100, 7, 0, 10000).defaultFrequency);
+/// console.log(simulator.simulatedTransitionMatrix(200, 7, 0, 10000).probability("A", "D"));
 /// ```
 #[wasm_bindgen(js_name = MigrationSimulator)]
 pub struct JsMigrationSimulator {
@@ -656,11 +659,11 @@ wasm_getters!(JsMigrationSimulator, MigrationSimulator |s| {
 impl JsMigrationSimulator {
     /// Simulator over a fixed horizon.
     /// @param generator - `GeneratorMatrix` handle driving the migration.
-    /// @param horizon - Simulation horizon in years; positive and finite.
+    /// @param horizon - Simulation horizon in years; nonnegative and finite.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `horizon` is not positive and finite.
+    /// Throws a `validation` error if `horizon` is not nonnegative and finite.
     #[wasm_bindgen(constructor)]
     pub fn new(
         generator: &JsGeneratorMatrix,
@@ -673,8 +676,10 @@ impl JsMigrationSimulator {
 
     /// Simulate independent rating paths from one starting state.
     /// @param initialState - Zero-based starting state index.
-    /// @param nPaths - Number of paths; a safe non-negative integer.
-    /// @param seed - Seed of the Rust PCG64 generator, as a safe integer or a decimal string; equal seeds give equal paths in every host.
+    /// @param nPaths - Number of paths as a safe positive integer.
+    /// @param seed - Seed of the Rust PCG64 generator, as a safe integer or a decimal string.
+    /// @param stream - PCG64 stream selector as an unsigned decimal string or safe integer.
+    /// @param workBudget - Positive limit on path starts plus holding draws, including censored draws, as an unsigned decimal string or safe integer.
     /// @returns The simulated `RatingPaths` batch.
     ///
     /// # Errors
@@ -686,12 +691,17 @@ impl JsMigrationSimulator {
         initial_state: JsValue,
         #[wasm_bindgen(js_name = "nPaths", unchecked_param_type = "number")] n_paths: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] stream: JsValue,
+        #[wasm_bindgen(js_name = "workBudget", unchecked_param_type = "number | string")]
+        work_budget: JsValue,
     ) -> Result<JsRatingPaths, JsValue> {
         self.inner
             .simulate(
                 js_uint(&initial_state, "initialState")?,
                 js_uint(&n_paths, "nPaths")?,
                 js_u64(&seed, "seed")?,
+                js_u64(&stream, "stream")?,
+                js_u64(&work_budget, "workBudget")?,
             )
             .map(|inner| JsRatingPaths { inner })
             .map_err(to_js_err)
@@ -700,22 +710,29 @@ impl JsMigrationSimulator {
     /// Estimate the transition matrix over the horizon by simulation.
     /// @param nPathsPerState - Paths simulated from every starting state; positive.
     /// @param seed - Seed of the Rust PCG64 generator, as a safe integer or a decimal string.
+    /// @param stream - PCG64 stream selector as an unsigned decimal string or safe integer.
+    /// @param workBudget - Positive limit on path starts plus holding draws, including censored draws, as an unsigned decimal string or safe integer.
     /// @returns The empirical `TransitionMatrix`.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if `nPathsPerState` is zero.
-    #[wasm_bindgen(js_name = empiricalMatrix)]
-    pub fn empirical_matrix(
+    #[wasm_bindgen(js_name = simulatedTransitionMatrix)]
+    pub fn simulated_transition_matrix(
         &self,
         #[wasm_bindgen(js_name = "nPathsPerState", unchecked_param_type = "number")]
         n_paths_per_state: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] stream: JsValue,
+        #[wasm_bindgen(js_name = "workBudget", unchecked_param_type = "number | string")]
+        work_budget: JsValue,
     ) -> Result<JsTransitionMatrix, JsValue> {
         self.inner
-            .empirical_matrix(
+            .simulated_transition_matrix(
                 js_uint(&n_paths_per_state, "nPathsPerState")?,
                 js_u64(&seed, "seed")?,
+                js_u64(&stream, "stream")?,
+                js_u64(&work_budget, "workBudget")?,
             )
             .map(|inner| JsTransitionMatrix { inner })
             .map_err(to_js_err)
@@ -724,7 +741,7 @@ impl JsMigrationSimulator {
 
 /// Transition matrix implied by a generator over a horizon, `exp(Q * t)`.
 /// @param generator - `GeneratorMatrix` handle to exponentiate.
-/// @param t - Horizon in years; positive and finite.
+/// @param t - Horizon in years; nonnegative and finite.
 /// @returns The projected `TransitionMatrix` with horizon `t`.
 ///
 /// # Errors

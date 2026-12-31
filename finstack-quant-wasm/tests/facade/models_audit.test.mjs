@@ -53,7 +53,17 @@ test('small analytical premiums and deterministic boundaries retain their scale'
         projected_fixings: [{ time: 1, forward: 100 }],
       })
     ),
-    models.quantoOptionPrice(market, 0, 0.1, 0),
+    models.quantoOptionPrice({
+      spot: 100,
+      strike: 100,
+      volatility: 1e-18,
+      time: 1,
+      option_type: 'call',
+      foreign_log_carry: 0,
+      payment_df: 1,
+      fx_volatility: 0.1,
+      correlation: 0,
+    }),
   ]) {
     assert.ok(Math.abs(price / expected - 1) < 2e-14);
   }
@@ -61,7 +71,17 @@ test('small analytical premiums and deterministic boundaries retain their scale'
   for (const price of [
     models.bsPrice(tail),
     models.black76Price(1e200, 1.0298198277160991e266, 4, 1, true),
-    models.quantoOptionPrice(tail, -152, 0.1, 0),
+    models.quantoOptionPrice({
+      spot: 1e200,
+      strike: 1e200,
+      volatility: 4,
+      time: 1,
+      option_type: 'call',
+      foreign_log_carry: -152,
+      payment_df: 1.0298198277160991e66,
+      fx_volatility: 0.1,
+      correlation: 0,
+    }),
   ]) {
     assert.ok(Math.abs(price / 4.177124093437676e-85 - 1) < 1e-12);
   }
@@ -71,8 +91,16 @@ test('small analytical premiums and deterministic boundaries retain their scale'
   const forward = 0.010000000000000002;
   assert.equal(models.blackShiftedPrice(forward, 0.01, 0, 1, 0.03, true), 1.734723475976807e-18);
   const sigma = 5.960464477539063e-8;
-  const put = { ...market, volatility: sigma, dividend_yield: -sigma, option_type: 'put' };
-  const lookback = models.lookbackOptionPrice(put, 100, 'floating');
+  const lookback = models.lookbackOptionPrice({
+    spot: 100,
+    strike: null,
+    volatility: sigma,
+    time: 1,
+    carry: sigma,
+    discount: 1,
+    extremum: 100,
+    option_type: 'put',
+  });
   assert.ok(Math.abs(lookback / 2.5311723006561654e-6 - 1) < 1e-8);
   const cos = {
     ...market,
@@ -201,7 +229,7 @@ test('COS reports invalid market inputs as exceptions without a panic', () => {
 
 test('SABR diagnostics accept a flat smile on uneven strikes', () => {
   const params = new facade.models.volatility.SabrParameters(0.2, 1, 0, 0);
-  const smile = new facade.models.volatility.SabrSmile(params, 100, 1, 'black_lognormal');
+  const smile = new facade.models.volatility.SabrSmile(params, 100, 1, 'lognormal');
   try {
     const result = smile.validateNoArbitrage([99, 100, 120], 0);
     assert.equal(result.status, 'passed');
@@ -225,20 +253,55 @@ test('seasoned lookbacks match independent continuous-maximum payoff values', ()
     ['fixed', true, 24.326644378668],
     ['floating', false, 21.429719498063],
   ]) {
-    const price = facade.models.lookbackOptionPrice(
-      {
-        spot: 100,
-        strike: 100,
-        rate: 0.05,
-        dividend_yield: 0.02,
-        volatility: 0.2,
-        time_to_expiry: 1,
-        option_type: isCall ? 'call' : 'put',
-      },
-      120,
-      strikeType
-    );
+    const price = facade.models.lookbackOptionPrice({
+      spot: 100,
+      strike: strikeType === 'fixed' ? 100 : null,
+      extremum: 120,
+      discount: 0.951229424500714,
+      carry: 0.03,
+      volatility: 0.2,
+      time: 1,
+      option_type: isCall ? 'call' : 'put',
+    });
     assert.ok(Math.abs(price - expected) < 1e-8, `${strikeType}: ${price} vs ${expected}`);
+  }
+});
+
+test('prepared exotic inputs require named fields and explicit strike', () => {
+  const common = { spot: 100, time: 0, volatility: 0.2, option_type: 'call' };
+  for (const [price, request] of [
+    [
+      facade.models.lookbackOptionPrice,
+      { ...common, strike: null, carry: 0.03, discount: 0.5, extremum: 90 },
+    ],
+    [
+      facade.models.quantoOptionPrice,
+      {
+        ...common,
+        strike: 90,
+        foreign_log_carry: 0,
+        payment_df: 0.5,
+        fx_volatility: 0.2,
+        correlation: -1,
+      },
+    ],
+  ]) {
+    assert.ok(Math.abs(price(request) - 5) < 1e-13);
+    const wire = JSON.stringify(request);
+    assert.ok(Math.abs(price(wire) - 5) < 1e-13);
+    const missing = { ...request };
+    delete missing.strike;
+    for (const invalid of [
+      missing,
+      { ...request, rate: 0 },
+      Object.values(request),
+      wire.replace('"strike":', '"strike":20,"strike":'),
+    ]) {
+      assert.throws(
+        () => price(invalid),
+        (error) => error.kind === 'validation'
+      );
+    }
   }
 });
 
@@ -246,14 +309,15 @@ test('lookback rejects inconsistent inclusive history before the expiry payoff',
   const market = {
     spot: 100,
     strike: 100,
-    rate: 0.05,
-    dividend_yield: 0.02,
+    extremum: 99,
+    discount: 0.951229424500714,
+    carry: 0.03,
     volatility: 0.2,
-    time_to_expiry: 0,
+    time: 0,
     option_type: 'call',
   };
   assert.throws(
-    () => facade.models.lookbackOptionPrice(market, 99, 'fixed'),
+    () => facade.models.lookbackOptionPrice(market),
     (error) =>
       error.kind === 'validation' && /maximum .* must be at least current spot/.test(error.message)
   );
@@ -320,5 +384,55 @@ test('PortfolioLossResult mirrors the Rust handle and validates its JSON', () =>
   assert.throws(
     () => PortfolioLossResult.fromLosses('[1,2]', 0.75),
     (e) => e instanceof TypeError && e.kind === 'invalid_type'
+  );
+});
+
+test('inclusive Feller comparison survives overflow and underflow', () => {
+  const { models } = facade;
+  assert.equal(models.satisfiesFeller(0.5, 0.25, 0.5), true);
+  assert.equal(models.satisfiesFeller(1, 0, 0), true);
+  assert.equal(models.satisfiesFeller(1e200, 2.5e199, 1e200), false);
+  assert.equal(models.satisfiesFeller(1e-200, 2.5e-201, 1e-200), false);
+  assert.throws(() => models.satisfiesFeller(0, 0.25, 0.5), /kappa/);
+});
+
+test('VG checks the exact forward moment before expiry', () => {
+  const contract = {
+    spot: 100,
+    strike: 99,
+    rate: 0,
+    dividend_yield: 0,
+    time_to_expiry: 0,
+    option_type: 'call',
+  };
+  const config = { initial_terms: 32, initial_l: 10, price_abs_tol: 1e-8 };
+  // MODELS-ANALYTIC-11, D(1) is exactly 2^-54 or zero.
+  assert.equal(facade.models.vgCosPrice(contract, 1, 0.49999999999999994, 1, config), 1);
+  assert.throws(() => facade.models.vgCosPrice(contract, 1, 0.5, 1, config), /forward moment/);
+});
+
+test('CIR++ projects the unshifted fixed point through a signed shift', () => {
+  // Fixed point and signed shift example from MC-08.
+  const request = {
+    process: {
+      type: 'cir_plus_plus',
+      params: { kappa: 1, theta: 0.03125, sigma: 0 },
+      shift_curve: [-0.0625, 0.125],
+      shift_times: [0, 1],
+    },
+    scheme: 'qe',
+    initial_state: [0.03125],
+    time_grid: { type: 'times', times: [0, 0.5, 1] },
+    num_paths: 1,
+    seed: '42',
+    antithetic: false,
+    use_parallel: false,
+  };
+  assert.deepEqual(
+    facade.models.monteCarlo.simulatePaths(request).values,
+    [-0.03125, -0.03125, 0.15625]
+  );
+  assert.throws(() =>
+    facade.models.monteCarlo.simulatePaths({ ...request, initial_state: [-0.03125] })
   );
 });

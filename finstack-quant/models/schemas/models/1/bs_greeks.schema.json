@@ -7,10 +7,10 @@
     {
       "delta": 0.5927490982069539,
       "gamma": 0.019141035237838243,
-      "rho_q": -0.5927490982069539,
-      "rho_r": 0.4995517136549785,
-      "theta": -0.014338807682138653,
-      "vega": 0.3828207047567648
+      "rho_q": -59.274909820695385,
+      "rho_r": 49.955171365497854,
+      "theta": -5.233664803980608,
+      "vega": 38.28207047567648
     }
   ],
   "properties": {
@@ -26,22 +26,22 @@
       "type": "number"
     },
     "rho_q": {
-      "description": "Rho per percentage point (0.01) of foreign rate or dividend yield.",
+      "description": "Rho per unit change of foreign rate or dividend yield.",
       "format": "double",
       "type": "number"
     },
     "rho_r": {
-      "description": "Rho per percentage point (0.01) of domestic risk-free rate.",
+      "description": "Rho per unit change of domestic risk-free rate.",
       "format": "double",
       "type": "number"
     },
     "theta": {
-      "description": "Theta per day (scaled by provided day-count basis).",
+      "description": "Theta per model year (negative expiry derivative).",
       "format": "double",
       "type": "number"
     },
     "vega": {
-      "description": "Vega per percentage point (0.01) of volatility.",
+      "description": "Vega per unit change of volatility.",
       "exclusiveMinimum": 0,
       "format": "double",
       "type": "number"

@@ -54,6 +54,14 @@ fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("money")
 }
 
+fn rating_factors() -> finstack_quant_models::credit::RatingFactorTable {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../models/tests/data/rating_factors.json"
+    )))
+    .expect("synthetic rating-factor snapshot")
+}
+
 fn empty_metric_context(instrument: StructuredCredit, as_of: Date) -> MetricContext {
     MetricContext::new(
         Arc::new(instrument),
@@ -654,7 +662,8 @@ fn pool_tranche_structure() -> TrancheStructure {
 
 #[test]
 fn test_clo_warf_calculator_matches_weighted_average_factors() {
-    let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
+    let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD)
+        .with_rating_factor_table(rating_factors());
     pool.assets.push(
         PoolAsset::fixed_rate_bond(
             "B1",
@@ -703,7 +712,8 @@ fn test_clo_warf_calculator_matches_weighted_average_factors() {
 
 #[test]
 fn test_pool_report_warf_equals_the_clo_warf_metric() {
-    let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
+    let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD)
+        .with_rating_factor_table(rating_factors());
     let bond = |id: &str, balance: f64| {
         PoolAsset::fixed_rate_bond(
             id,
@@ -715,7 +725,8 @@ fn test_pool_report_warf_equals_the_clo_warf_metric() {
     };
     pool.assets
         .push(bond("BB", 500.0).with_rating(CreditRating::BB));
-    pool.assets.push(bond("UNRATED", 300.0));
+    pool.assets
+        .push(bond("B", 300.0).with_rating(CreditRating::B));
     let mut defaulted = bond("DEFAULTED", 200.0).with_rating(CreditRating::CCC);
     defaulted.defaulted = true;
     defaulted.default_date = Some(pool_as_of());
@@ -740,13 +751,13 @@ fn test_pool_report_warf_equals_the_clo_warf_metric() {
         .calculate(&mut empty_metric_context(instrument, pool_as_of()))
         .unwrap();
 
-    // Weights 500 BB and 300 unrated on the performing balance.
-    assert_eq!(report.warf, Some(2_212.5));
-    assert_eq!(metric, 2_212.5);
+    // Weights 500 BB and 300 B on the performing balance.
+    assert_eq!(report.warf, Some(1_863.75));
+    assert_eq!(metric, 1_863.75);
 }
 
 #[test]
-fn test_clo_warf_calculator_uses_default_factor_for_missing_ratings() {
+fn test_clo_warf_calculator_requires_a_snapshot_and_covered_ratings() {
     let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
     pool.assets.push(PoolAsset::fixed_rate_bond(
         "UNRATED",
@@ -769,13 +780,15 @@ fn test_clo_warf_calculator_uses_default_factor_for_missing_ratings() {
         },
     )
     .expect("valid structured-credit dates");
-    let mut context = empty_metric_context(instrument, pool_as_of());
+    let mut context = empty_metric_context(instrument.clone(), pool_as_of());
+    let missing = CloWarfCalculator.calculate(&mut context).unwrap_err();
+    assert!(missing.to_string().contains("rating_factor_table"));
 
-    let warf = CloWarfCalculator.calculate(&mut context).unwrap();
-    assert!(
-        (warf - 3650.0).abs() < 1e-10,
-        "Missing ratings should fall back to 3650, got {warf}"
-    );
+    let mut selected = instrument;
+    selected.pool.rating_factor_table = Some(rating_factors());
+    let mut context = empty_metric_context(selected, pool_as_of());
+    let incomplete = CloWarfCalculator.calculate(&mut context).unwrap_err();
+    assert!(incomplete.to_string().contains("coverage"));
 }
 
 #[test]

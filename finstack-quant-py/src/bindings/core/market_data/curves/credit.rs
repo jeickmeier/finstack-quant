@@ -119,11 +119,17 @@ impl PyCreditIndexData {
         #[pyo3(from_py_with = real)] recovery_rate: f64,
         index_credit_curve: &PyHazardCurve,
         base_correlation_curve: &PyBaseCorrelationCurve,
+        correlation_bindings: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let data = CreditIndexData::builder()
             .homogeneous(num_constituents, recovery_rate)
             .index_credit_curve(Arc::clone(&index_credit_curve.inner))
             .base_correlation_curve(Arc::clone(&base_correlation_curve.inner))
+            .correlation_bindings(crate::bindings::json_bridge::py_to_serde(
+                correlation_bindings.py(),
+                correlation_bindings,
+                "correlation_bindings",
+            )?)
             .build()
             .map_err(core_to_py)?;
         Ok(Self {
@@ -208,12 +214,15 @@ pub struct PyCreditIndexState {
 impl PyCreditIndexState {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexState.__init__")]
     #[new]
-    #[pyo3(text_signature = "(id, composition, index_credit_curve_id, base_correlation_curve_id)")]
+    #[pyo3(
+        text_signature = "(id, composition, index_credit_curve_id, base_correlation_curve_id, correlation_bindings)"
+    )]
     fn new(
         id: String,
         composition: &Bound<'_, PyAny>,
         index_credit_curve_id: String,
         base_correlation_curve_id: String,
+        correlation_bindings: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: finstack_quant_core::market_data::context::CreditIndexState {
@@ -225,7 +234,11 @@ impl PyCreditIndexState {
                 )?,
                 index_credit_curve_id,
                 base_correlation_curve_id,
-                correlation_bindings: Vec::new(),
+                correlation_bindings: crate::bindings::json_bridge::py_to_serde(
+                    correlation_bindings.py(),
+                    correlation_bindings,
+                    "correlation_bindings",
+                )?,
             },
         })
     }
@@ -238,6 +251,7 @@ serde_getters!(
     ) | s
         | {
             composition = &s.inner.composition;
+            correlation_bindings = &s.inner.correlation_bindings;
         }
 );
 

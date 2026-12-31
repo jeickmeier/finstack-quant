@@ -33,7 +33,7 @@ fn test_down_and_out_call_same_day_count_basis() {
     let div_yield = 0.0;
 
     // Create barrier option with ACT/365F day count
-    let option = create_down_and_out_call(expiry, strike, barrier, DayCount::Act365F);
+    let option = create_down_and_out_call(as_of, expiry, strike, barrier, DayCount::Act365F);
 
     // Create market with ACT/365F discount curve (same basis)
     let market_365 =
@@ -134,7 +134,7 @@ fn test_vol_lookup_uses_correct_time_basis() {
         );
 
     // Create option with ACT/365F day count (should pick 20% vol at t=0.499)
-    let option_365 = create_down_and_out_call(expiry, strike, barrier, DayCount::Act365F);
+    let option_365 = create_down_and_out_call(as_of, expiry, strike, barrier, DayCount::Act365F);
     let pv_365 = option_365.value(&market, as_of).unwrap();
 
     // Now create market with ACT/365F discount curve for comparison

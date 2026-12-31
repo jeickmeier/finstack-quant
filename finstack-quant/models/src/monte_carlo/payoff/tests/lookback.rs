@@ -23,8 +23,25 @@ fn create_state(step: usize, spot: f64) -> PathState {
 }
 
 #[test]
+fn empty_history_differs_from_invalid_lookback_terms() {
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 1).unwrap();
+    let fresh = Lookback::new(OptionType::Call, 100., 1., 1);
+    fresh.validate_events(&grid).unwrap();
+    let invalid = Lookback::with_initial_extremum(OptionType::Call, 100., 1., 1, f64::NEG_INFINITY);
+    assert!(invalid.validate_events(&grid).is_err());
+    let invalid = FloatingStrikeLookback::with_initial_extremum(OptionType::Call, 1., 1, 0.)
+        .with_continuous_monitoring(0.2)
+        .unwrap();
+    assert!(invalid.validate_events(&grid).is_err());
+}
+
+#[test]
 fn test_lookback_errors_without_spot() {
-    let mut lookback = Lookback::new(OptionType::Call, 100.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Call, 100.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
     let mut state = PathState::new(0, 0.0);
     let error = lookback
         .on_event(&mut state)
@@ -34,7 +51,11 @@ fn test_lookback_errors_without_spot() {
 
 #[test]
 fn test_lookback_call_unified() {
-    let mut lookback = Lookback::new(OptionType::Call, 100.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Call, 100.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Simulate path: max = 120
     lookback
@@ -50,12 +71,16 @@ fn test_lookback_call_unified() {
     let value = lookback.value(Currency::USD).expect("valid payoff");
     // max(120 - 100, 0) = 20
     assert_eq!(value.amount(), 20.0);
-    assert_eq!(lookback.extreme_spot, 120.0);
+    assert_eq!(lookback.extreme_spot, Some(120.0));
 }
 
 #[test]
 fn test_lookback_put_unified() {
-    let mut lookback = Lookback::new(OptionType::Put, 100.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Put, 100.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Simulate path: min = 80
     lookback
@@ -71,12 +96,16 @@ fn test_lookback_put_unified() {
     let value = lookback.value(Currency::USD).expect("valid payoff");
     // max(100 - 80, 0) = 20
     assert_eq!(value.amount(), 20.0);
-    assert_eq!(lookback.extreme_spot, 80.0);
+    assert_eq!(lookback.extreme_spot, Some(80.0));
 }
 
 #[test]
 fn test_lookback_call_out_of_money() {
-    let mut lookback = Lookback::new(OptionType::Call, 150.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Call, 150.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Path never exceeds strike
     lookback
@@ -96,7 +125,11 @@ fn test_lookback_call_out_of_money() {
 
 #[test]
 fn test_lookback_put_out_of_money() {
-    let mut lookback = Lookback::new(OptionType::Put, 50.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Put, 50.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Path never goes below strike
     lookback
@@ -116,7 +149,11 @@ fn test_lookback_put_out_of_money() {
 
 #[test]
 fn test_lookback_call_reset() {
-    let mut lookback = Lookback::new(OptionType::Call, 100.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Call, 100.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     lookback
         .on_event(&mut create_state(0, 100.0))
@@ -124,15 +161,19 @@ fn test_lookback_call_reset() {
     lookback
         .on_event(&mut create_state(5, 120.0))
         .expect("valid payoff event");
-    assert_eq!(lookback.extreme_spot, 120.0);
+    assert_eq!(lookback.extreme_spot, Some(120.0));
 
     lookback.reset();
-    assert_eq!(lookback.extreme_spot, f64::NEG_INFINITY);
+    assert_eq!(lookback.extreme_spot, None);
 }
 
 #[test]
 fn test_lookback_put_reset() {
-    let mut lookback = Lookback::new(OptionType::Put, 100.0, 1.0, 10);
+    let mut lookback = Lookback::new(OptionType::Put, 100.0, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     lookback
         .on_event(&mut create_state(0, 100.0))
@@ -140,16 +181,24 @@ fn test_lookback_put_reset() {
     lookback
         .on_event(&mut create_state(5, 80.0))
         .expect("valid payoff event");
-    assert_eq!(lookback.extreme_spot, 80.0);
+    assert_eq!(lookback.extreme_spot, Some(80.0));
 
     lookback.reset();
-    assert_eq!(lookback.extreme_spot, f64::INFINITY);
+    assert_eq!(lookback.extreme_spot, None);
 }
 
 #[test]
 fn test_lookback_with_notional() {
-    let mut call = Lookback::new(OptionType::Call, 100.0, 2.5, 10);
-    let mut put = Lookback::new(OptionType::Put, 100.0, 2.5, 10);
+    let mut call = Lookback::new(OptionType::Call, 100.0, 2.5, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5],
+        },
+    );
+    let mut put = Lookback::new(OptionType::Put, 100.0, 2.5, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5],
+        },
+    );
 
     // Call path: max = 120
     call.on_event(&mut create_state(0, 100.0))
@@ -178,7 +227,11 @@ fn test_lookback_with_notional() {
 
 #[test]
 fn test_floating_strike_lookback() {
-    let mut lookback = FloatingStrikeLookback::new(OptionType::Call, 1.0, 10);
+    let mut lookback = FloatingStrikeLookback::new(OptionType::Call, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Path: starts 100, min 90, ends 110
     lookback
@@ -198,7 +251,11 @@ fn test_floating_strike_lookback() {
 
 #[test]
 fn test_floating_strike_lookback_put() {
-    let mut lookback = FloatingStrikeLookback::new(OptionType::Put, 1.0, 10);
+    let mut lookback = FloatingStrikeLookback::new(OptionType::Put, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Path: starts 100, max 120, ends 105
     lookback
@@ -218,7 +275,11 @@ fn test_floating_strike_lookback_put() {
 
 #[test]
 fn test_floating_strike_lookback_put_with_notional() {
-    let mut lookback = FloatingStrikeLookback::new(OptionType::Put, 2.5, 10);
+    let mut lookback = FloatingStrikeLookback::new(OptionType::Put, 2.5, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     // Path: starts 100, max 130, ends 110
     lookback
@@ -238,7 +299,11 @@ fn test_floating_strike_lookback_put_with_notional() {
 
 #[test]
 fn test_floating_strike_lookback_put_reset() {
-    let mut lookback = FloatingStrikeLookback::new(OptionType::Put, 1.0, 10);
+    let mut lookback = FloatingStrikeLookback::new(OptionType::Put, 1.0, 10).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 5, 10],
+        },
+    );
 
     lookback
         .on_event(&mut create_state(0, 100.0))
@@ -246,18 +311,21 @@ fn test_floating_strike_lookback_put_reset() {
     lookback
         .on_event(&mut create_state(5, 120.0))
         .expect("valid payoff event");
-    assert_eq!(lookback.extreme_spot, 120.0);
+    assert_eq!(lookback.extreme_spot, Some(120.0));
 
     lookback.reset();
-    assert_eq!(lookback.extreme_spot, f64::NEG_INFINITY);
-    assert_eq!(lookback.terminal_spot, 0.0);
+    assert_eq!(lookback.extreme_spot, None);
+    assert_eq!(lookback.terminal_spot, None);
 }
 
 #[test]
 fn test_floating_strike_lookback_call_with_initial_min() {
     // Seasoned: historical min = 80, current spot starts at 100
     let mut lookback =
-        FloatingStrikeLookback::with_initial_extremum(OptionType::Call, 1.0, 10, 80.0);
+        FloatingStrikeLookback::with_initial_extremum(OptionType::Call, 1.0, 10, 80.0)
+            .with_monitoring(BarrierMonitoring::Discrete {
+                observation_steps: vec![0, 5, 10],
+            });
 
     // Path never goes below 90, but historical min was 80
     lookback
@@ -276,14 +344,17 @@ fn test_floating_strike_lookback_call_with_initial_min() {
 
     // Reset preserves historical min
     lookback.reset();
-    assert_eq!(lookback.extreme_spot, 80.0);
+    assert_eq!(lookback.extreme_spot, Some(80.0));
 }
 
 #[test]
 fn test_floating_strike_lookback_put_with_initial_max() {
     // Seasoned: historical max = 150, current spot starts at 100
     let mut lookback =
-        FloatingStrikeLookback::with_initial_extremum(OptionType::Put, 1.0, 10, 150.0);
+        FloatingStrikeLookback::with_initial_extremum(OptionType::Put, 1.0, 10, 150.0)
+            .with_monitoring(BarrierMonitoring::Discrete {
+                observation_steps: vec![0, 5, 10],
+            });
 
     // Path max is 110, but historical max was 150
     lookback
@@ -302,13 +373,16 @@ fn test_floating_strike_lookback_put_with_initial_max() {
 
     // Reset preserves historical max
     lookback.reset();
-    assert_eq!(lookback.extreme_spot, 150.0);
+    assert_eq!(lookback.extreme_spot, Some(150.0));
 }
 
 #[test]
 fn test_fixed_strike_with_initial_extremum() {
     // Seasoned call: historical max = 130
-    let mut call = Lookback::with_initial_extremum(OptionType::Call, 100.0, 1.0, 10, 130.0);
+    let mut call = Lookback::with_initial_extremum(OptionType::Call, 100.0, 1.0, 10, 130.0)
+        .with_monitoring(BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 10],
+        });
     call.on_event(&mut create_state(0, 100.0))
         .expect("valid payoff event");
     call.on_event(&mut create_state(10, 110.0))
@@ -320,10 +394,13 @@ fn test_fixed_strike_with_initial_extremum() {
 
     // Reset preserves initial extremum
     call.reset();
-    assert_eq!(call.extreme_spot, 130.0);
+    assert_eq!(call.extreme_spot, Some(130.0));
 
     // Seasoned put: historical min = 70
-    let mut put = Lookback::with_initial_extremum(OptionType::Put, 100.0, 1.0, 10, 70.0);
+    let mut put = Lookback::with_initial_extremum(OptionType::Put, 100.0, 1.0, 10, 70.0)
+        .with_monitoring(BarrierMonitoring::Discrete {
+            observation_steps: vec![0, 10],
+        });
     put.on_event(&mut create_state(0, 100.0))
         .expect("valid payoff event");
     put.on_event(&mut create_state(10, 90.0))
@@ -334,7 +411,7 @@ fn test_fixed_strike_with_initial_extremum() {
     assert_eq!(value.amount(), 30.0);
 
     put.reset();
-    assert_eq!(put.extreme_spot, 70.0);
+    assert_eq!(put.extreme_spot, Some(70.0));
 }
 
 #[test]
@@ -445,7 +522,7 @@ fn lookback_payoffs_on_fixed_paths_are_bit_stable() {
     let discrete = BarrierMonitoring::Discrete {
         observation_steps: vec![1, 2, 5],
     };
-    type TrackedPayoff = Box<dyn FnMut(&mut PathState) -> f64>;
+    type TrackedPayoff = Box<dyn FnMut(&mut PathState) -> Option<f64>>;
     let mut payoffs: Vec<TrackedPayoff> = Vec::new();
     macro_rules! track {
         ($payoff:expr_2021) => {{
@@ -455,7 +532,7 @@ fn lookback_payoffs_on_fixed_paths_are_bit_stable() {
                     payoff.reset();
                 }
                 payoff.on_event(state).expect("finite spot");
-                payoff.value(Currency::USD).expect("payoff").amount()
+                (state.step == 5).then(|| payoff.value(Currency::USD).expect("payoff").amount())
             }));
         }};
     }
@@ -497,14 +574,14 @@ fn lookback_payoffs_on_fixed_paths_are_bit_stable() {
         62.0, 25.5, 80.0, 60.0, 25.0, 35.0, 52.5, 49.5, 90.5, 35.0, 15.5,
     ];
     for _ in 0..2 {
-        let mut finals = vec![0.0; payoffs.len()];
+        let mut finals = vec![None; payoffs.len()];
         for (step, &spot) in path.iter().enumerate() {
             let mut state = create_state(step, spot);
             for (value, payoff) in finals.iter_mut().zip(payoffs.iter_mut()) {
                 *value = payoff(&mut state);
             }
         }
-        assert_eq!(finals, expected);
+        assert_eq!(finals, expected.map(Some));
     }
 }
 #[test]
@@ -532,4 +609,46 @@ fn continuous_bridge_resets_and_samples_both_sides() {
         call.reset();
         put.reset();
     }
+}
+
+#[test]
+fn anchored_excursion_survives_rounding_and_rejects_invalid_draws() {
+    // Decision 19. V=2^-120, Q=2^120. Rounded standalone maximum equals strike.
+    let mut call = Lookback::new(OptionType::Call, 2.0, 1.329227995784916e36, 1)
+        .with_continuous_monitoring(8.673617379884035e-19)
+        .unwrap();
+    assert!(!call.needs_uniform_at(0));
+    assert!(call.needs_uniform_at(1));
+    let mut start = PathState::new(0, 0.0);
+    start.set(StateKey::Spot, 1.0);
+    call.on_event(&mut start).unwrap();
+    let mut end = PathState::new(1, 1.0);
+    end.set(StateKey::Spot, 2.0);
+    for u in [0.0, 1.0, f64::NAN] {
+        end.set_uniform_random(u);
+        assert!(call.on_event(&mut end).is_err());
+        assert!(call.value(Currency::USD).is_err());
+    }
+    end.set_uniform_random(0.5);
+    call.on_event(&mut end).unwrap();
+    assert!((call.value(Currency::USD).unwrap().amount() - 1.0).abs() < 1e-14);
+}
+
+#[test]
+fn floating_terminal_is_separate_from_discrete_observations() {
+    let mut call = FloatingStrikeLookback::new(OptionType::Call, 1.0, 4).with_monitoring(
+        BarrierMonitoring::Discrete {
+            observation_steps: vec![1, 2],
+        },
+    );
+    assert!(call.supports_lrm_greeks());
+    call.on_event(&mut PathState::new(0, 0.0)).unwrap();
+    assert!(call.on_event(&mut create_state(2, 110.0)).is_err());
+    call.on_event(&mut create_state(1, 90.0)).unwrap();
+    call.on_event(&mut create_state(2, 110.0)).unwrap();
+    call.on_event(&mut PathState::new(3, 0.3)).unwrap();
+    assert!(call.value(Currency::USD).is_err());
+    call.on_event(&mut create_state(4, 120.0)).unwrap();
+    assert_eq!(call.value_amount(Currency::USD).unwrap(), 30.0);
+    assert!(call.on_event(&mut create_state(4, 110.0)).is_err());
 }

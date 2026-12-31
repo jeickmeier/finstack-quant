@@ -2,8 +2,8 @@
 
 - Decision status: **Accepted — full package on 2026-11-11**.
 - Capture amendment, 2026-12-12. [Record 28](28-capture-and-simulation-contracts.md) permits observation of the existing target and control on the pricing paths.
-- Implementation status: Existing aggregate helper and dated arithmetic Asian production use observed. Checked paired pricing, independent coefficient fitting and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent bias, variance and seasoned Asian examples reviewed. Runtime, product and host qualification are pending.
+- Implementation status: The dated arithmetic Asian owner selects plain pricing or a separate pilot and held-out run. The Rust estimator also accepts an externally fixed coefficient.
+- Validation status: Five Rust controlled-pricing tests passed, including four independent pilots, tiny signed claims and constant-control rejection. Dated product and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -177,6 +177,8 @@
 
 ## Observed behavior and limitations
 
+These observations describe earlier implementations. See [the reconciliation](#implementation-reconciliation) for current behavior.
+
 The [aggregate helper](../../../../finstack-quant/models/src/monte_carlo/control_variate.rs)
 uses precomputed means, sample variances and covariance. It
 uses a fitted coefficient only above a control variance of
@@ -207,10 +209,38 @@ the requested averaging rule directly.
 
 The examples check the selected conditional target and
 the ideal GBM control identity. Existing algebraic and
-paired-path tests were inspected. Runtime, product and host
-qualification remain pending.
+paired-path tests were inspected.
 
-## Follow-up tracking
+## Implementation reconciliation
 
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+The [engine](../../../../finstack-quant/models/src/monte_carlo/engine/control.rs)
+fits a single signed slope on the pilot only. Both samples use the first
+group as a shift and preserve discounted decimal differences before the
+binary64 moment update. Pricing uses the complete signed correction on
+each group. Only pricing legs feed path observation. The
+[fixed replay tests](../../../../finstack-quant/models/src/monte_carlo/control_variate.rs)
+use an independent Philox and lognormal calculation for groups 0 through
+31 and held-out groups 32 through 95, with and without pairing.
+A second panel fixes four seeds, 128 pilot groups and 512 pricing groups.
+For the two-fixing call, integrating conditional lognormal moments at
+48 and 96 Gauss–Hermite nodes gives a target of 6.399134313434002
+and plain standard error of 0.4031471570571787. The independent
+held-out standard errors span 0.0181 to 0.0219 for this contract.
+Those examples do not establish a variance reduction for every pilot.
+
+The seasoned example above uses an independent Philox replay at seed 782.
+The 2,048-group pilot fits 1.2046035608 and 4,096 held-out groups give
+mean 4.94314406 with SE 0.01170498. With no pilot, fixed slopes zero and
+−1 give SE 0.11149115 and 0.20357335 respectively. All three cases use
+the same analytic centering value 3.8840480108 with payment at 1.3 years.
+
+The [dated pricer](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mc.rs)
+uses the geometric analytic kernel on the target's dated inputs and applies
+the signed quantity. Setting `asian_control_pilot_groups` requires an explicit
+`mc_paths` budget. Omission selects plain pricing. The reported measures
+include the control expectation, frozen slope and pilot counts. The
+[dated regressions](../../../../finstack-quant/valuations/exotics/tests/exotic_harness/test_asian_cv_notional.rs)
+check held-out call and put values under nonunit quantity. Standalone
+pricing remains plain. The Rust operation derives the geometric expectation
+from the simulated law, retaining tied rows and fixed origin levels.
+Sampling intervals exclude any error in that expectation.

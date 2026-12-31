@@ -7,6 +7,7 @@ use finstack_quant_models::credit::liability_management::{
     ExchangeOffer, ExchangeOfferAnalysis, ExchangeType, LmeAnalysis, LmeTerms, LmeType,
     analyze_exchange_offer, analyze_lme,
 };
+use rust_decimal::Decimal;
 
 fn usd(value: &str) -> Money {
     Money::from_decimal_str(value, Currency::USD).unwrap()
@@ -35,7 +36,8 @@ fn direct_serde_calls_validate_exchange_inputs_results_and_lme_terms() {
     let mut analysis = analyze_exchange_offer(&offer).unwrap();
     let terms = LmeTerms::Dropdown {
         asset_basis: "IP".into(),
-        transfer_fraction: 0.25,
+        currency: Currency::USD,
+        transfer_fraction: Decimal::new(25, 2),
     };
     let mut offer_wire = ExchangeOffer::serialize(&offer, Serializer).unwrap();
     let mut result_wire = ExchangeOfferAnalysis::serialize(&analysis, Serializer).unwrap();
@@ -61,7 +63,8 @@ fn direct_serde_calls_validate_exchange_inputs_results_and_lme_terms() {
     analysis.clears_hurdle = true;
     let invalid = LmeTerms::Dropdown {
         asset_basis: "IP".into(),
-        transfer_fraction: 2.0,
+        currency: Currency::USD,
+        transfer_fraction: Decimal::TWO,
     };
     assert!(ExchangeOffer::serialize(&offer, Serializer).is_err());
     assert!(ExchangeOfferAnalysis::serialize(&analysis, Serializer).is_err());
@@ -89,8 +92,8 @@ fn wire_terms_are_strict() {
     output["clears_hurdle"] = true.into();
     assert!(serde_json::from_value::<ExchangeOfferAnalysis>(output).is_err());
     let tender = serde_json::json!({
-        "lme_type": "tender_offer", "notional": 100.0,
-        "purchase_price_fraction": 0.9, "participation_fraction": 1.0,
+        "lme_type": "tender_offer", "notional": {"amount":"100","currency":"USD"},
+        "purchase_price_fraction": "0.9", "participation_fraction": "1",
     });
     let terms: LmeTerms = serde_json::from_value(tender.clone()).expect("terms without EBITDA");
     assert!(matches!(terms, LmeTerms::TenderOffer { ebitda: None, .. }));
@@ -114,7 +117,10 @@ fn wire_terms_are_strict() {
         assert!(serde_json::from_value::<LmeTerms>(bad).is_err(), "{field}");
     }
     let result = serde_json::to_value(analyze_lme(&terms).expect("purchase")).expect("result");
-    assert!(result["discount_capture_fraction"].is_number());
+    assert_eq!(result["discount_capture_fraction"], "0.1");
+    let mut tampered = result.clone();
+    tampered["cost"]["amount"] = "1".into();
+    assert!(serde_json::from_value::<LmeAnalysis>(tampered).is_err());
     for key in ["discount_capture_pct", "remaining_holder_impact_pct"] {
         let mut bad = result.clone();
         bad[key] = serde_json::json!(0.1);
@@ -124,13 +130,13 @@ fn wire_terms_are_strict() {
 
 #[test]
 fn lme_inputs_are_exclusive_to_the_transaction() {
-    let mut retired = serde_json::json!({"lme_type":"open_market_repurchase","notional":100});
+    let mut retired = serde_json::json!({"lme_type":"open_market_repurchase","notional":{"amount":"100","currency":"USD"}});
     retired["repurchase_price_pct"] = 0.8.into();
     retired["opt_acceptance_pct"] = 1.0.into();
     for bad in [
-        serde_json::json!({"lme_type":"dropdown","asset_basis":"IP","transfer_fraction":0.2,"participation_fraction":0.5}),
-        serde_json::json!({"lme_type":"amend_and_extend","notional":100,"purchase_price_fraction":0.2,"participation_fraction":0.5}),
-        serde_json::json!({"lme_type":"tender_offer","notional":100,"purchase_price_fraction":0.9}),
+        serde_json::json!({"lme_type":"dropdown","asset_basis":"IP","currency":"USD","transfer_fraction":"0.2","participation_fraction":"0.5"}),
+        serde_json::json!({"lme_type":"amend_and_extend","notional":{"amount":"100","currency":"USD"},"purchase_price_fraction":"0.2","participation_fraction":"0.5"}),
+        serde_json::json!({"lme_type":"tender_offer","notional":{"amount":"100","currency":"USD"},"purchase_price_fraction":"0.9"}),
         retired,
     ] {
         assert!(
@@ -260,23 +266,24 @@ fn exchange_type_parsing_is_exact() {
 #[test]
 fn open_market_repurchase_matches_reference_economics() {
     let lme = analyze_lme(&LmeTerms::OpenMarketRepurchase {
-        notional: 200_000_000.0,
-        purchase_price_fraction: 0.60,
-        participation_fraction: 0.40,
-        ebitda: Some(25_000_000.0),
+        notional: usd("200000000"),
+        gross_debt: Some(usd("200000000")),
+        purchase_price_fraction: Decimal::new(6, 1),
+        participation_fraction: Decimal::new(4, 1),
+        ebitda: Some(usd("25000000")),
     })
     .expect("valid LME");
 
     assert_eq!(lme.lme_type, LmeType::OpenMarketRepurchase);
-    assert_eq!(lme.cost, 48_000_000.0);
-    assert_eq!(lme.notional_reduction, 80_000_000.0);
-    assert_eq!(lme.discount_capture, 32_000_000.0);
-    assert_eq!(lme.discount_capture_fraction, Some(0.40));
-    assert_eq!(lme.remaining_holder_impact_fraction, 0.0);
+    assert_eq!(lme.cost, usd("48000000"));
+    assert_eq!(lme.notional_reduction, usd("80000000"));
+    assert_eq!(lme.discount_capture, Some(usd("32000000")));
+    assert_eq!(lme.discount_capture_fraction, Some(Decimal::new(4, 1)));
+    assert_eq!(lme.transfer_fraction, None);
 
     let leverage = lme.leverage_impact.expect("EBITDA supplied");
-    assert_eq!(leverage.pre_total_debt, 200_000_000.0);
-    assert_eq!(leverage.post_total_debt, 120_000_000.0);
+    assert_eq!(leverage.pre_total_debt, usd("200000000"));
+    assert_eq!(leverage.post_total_debt, usd("120000000"));
     assert!((leverage.pre_leverage - 8.0).abs() < 1e-12);
     assert!((leverage.post_leverage - 4.8).abs() < 1e-12);
     assert!((leverage.leverage_reduction - 3.2).abs() < 1e-12);
@@ -285,18 +292,21 @@ fn open_market_repurchase_matches_reference_economics() {
 #[test]
 fn amend_and_extend_pays_a_fee_without_retiring_par() {
     let lme = analyze_lme(&LmeTerms::AmendAndExtend {
-        notional: 500.0,
-        fee_fraction: 0.02,
-        participation_fraction: 0.75,
-        ebitda: Some(100.0),
+        notional: usd("500"),
+        gross_debt: Some(usd("500")),
+        fee_fraction: Decimal::new(2, 2),
+        participation_fraction: Decimal::new(75, 2),
+        ebitda: Some(usd("100")),
     })
     .expect("valid amend-and-extend");
 
-    assert!((lme.cost - 7.5).abs() < 1e-12);
-    assert_eq!(lme.notional_reduction, 0.0);
-    assert!((lme.discount_capture + 7.5).abs() < 1e-12);
+    assert_eq!(lme.cost, usd("7.5"));
+    assert_eq!(lme.participating_par, usd("375"));
+    assert_eq!(lme.remaining_target_par, Some(usd("500")));
+    assert_eq!(lme.notional_reduction, usd("0"));
+    assert_eq!(lme.discount_capture, None);
     assert_eq!(lme.discount_capture_fraction, None);
-    assert_eq!(lme.remaining_holder_impact_fraction, 0.0);
+    assert_eq!(lme.transfer_fraction, None);
 
     let leverage = lme.leverage_impact.expect("EBITDA supplied");
     assert!((leverage.pre_leverage - 5.0).abs() < 1e-12);
@@ -308,15 +318,16 @@ fn amend_and_extend_pays_a_fee_without_retiring_par() {
 fn dropdown_transfers_fraction_of_named_assets_without_cash_or_par_change() {
     let lme = analyze_lme(&LmeTerms::Dropdown {
         asset_basis: "IP rights".into(),
-        transfer_fraction: 0.35,
+        currency: Currency::USD,
+        transfer_fraction: Decimal::new(35, 2),
     })
     .expect("valid dropdown");
 
-    assert_eq!(lme.cost, 0.0);
-    assert_eq!(lme.notional_reduction, 0.0);
-    assert_eq!(lme.discount_capture, 0.0);
+    assert_eq!(lme.cost, usd("0"));
+    assert_eq!(lme.notional_reduction, usd("0"));
+    assert_eq!(lme.discount_capture, None);
     assert_eq!(lme.discount_capture_fraction, None);
-    assert!((lme.remaining_holder_impact_fraction - 0.35).abs() < 1e-12);
+    assert_eq!(lme.transfer_fraction, Some(Decimal::new(35, 2)));
     assert!(lme.leverage_impact.is_none());
 }
 
@@ -324,80 +335,117 @@ fn dropdown_transfers_fraction_of_named_assets_without_cash_or_par_change() {
 fn premium_and_fee_fractions_are_literal_and_zero_retirement_has_no_discount() {
     let tender = |participation_fraction| {
         analyze_lme(&LmeTerms::TenderOffer {
-            notional: 200.0,
+            notional: usd("200"),
+            gross_debt: None,
             participation_fraction,
-            purchase_price_fraction: 1.6,
+            purchase_price_fraction: Decimal::new(16, 1),
             ebitda: None,
         })
         .expect("premium tender")
     };
-    let result = tender(0.4);
-    assert_eq!(result.cost, 128.0);
-    assert_eq!(result.discount_capture, -48.0);
-    assert!((result.discount_capture_fraction.expect("retired par") + 0.6).abs() < 1e-14);
-    let zero = tender(0.0);
-    assert_eq!(zero.cost, 0.0);
+    let result = tender(Decimal::new(4, 1));
+    assert_eq!(result.cost, usd("128"));
+    assert_eq!(result.discount_capture, Some(usd("-48")));
+    assert_eq!(result.discount_capture_fraction, Some(Decimal::new(-6, 1)));
+    let zero = tender(Decimal::ZERO);
+    assert_eq!(zero.cost, usd("0"));
     assert_eq!(zero.discount_capture_fraction, None);
     assert!(serde_json::to_value(zero).expect("result")["discount_capture_fraction"].is_null());
 
     let extension = analyze_lme(&LmeTerms::AmendAndExtend {
-        notional: 200.0,
-        participation_fraction: 0.4,
-        fee_fraction: 0.2,
+        notional: usd("200"),
+        gross_debt: None,
+        participation_fraction: Decimal::new(4, 1),
+        fee_fraction: Decimal::new(2, 1),
         ebitda: None,
     })
     .expect("fee above ten percent");
-    assert_eq!(extension.cost, 16.0);
+    assert_eq!(extension.cost, usd("16"));
 }
 
 #[test]
 fn lme_rejects_out_of_range_inputs_per_structure() {
-    let tender = |notional, participation_fraction, purchase_price_fraction, ebitda| {
+    let tender = |notional, participation_fraction, purchase_price_fraction, gross_debt, ebitda| {
         analyze_lme(&LmeTerms::TenderOffer {
             notional,
             participation_fraction,
             purchase_price_fraction,
+            gross_debt,
             ebitda,
         })
     };
-    for bad in [0.0, f64::NAN, -0.5, f64::INFINITY] {
-        assert!(tender(bad, 0.5, 0.9, None).is_err());
-        assert!(tender(100.0, 0.0, bad, None).is_err());
-        assert!(tender(100.0, 0.0, 0.9, Some(bad)).is_err());
+    for bad in [usd("0"), usd("-0.5")] {
+        assert!(tender(bad, Decimal::ONE, Decimal::ONE, None, None).is_err());
+        assert!(
+            tender(
+                usd("100"),
+                Decimal::ZERO,
+                Decimal::ONE,
+                Some(usd("100")),
+                Some(bad)
+            )
+            .is_err()
+        );
     }
-    for bad in [1.5, -0.1, f64::NAN] {
-        assert!(tender(100.0, bad, 0.9, None).is_err());
+    for bad in [Decimal::ZERO, Decimal::NEGATIVE_ONE] {
+        assert!(tender(usd("100"), Decimal::ZERO, bad, None, None).is_err());
+    }
+    for bad in [Decimal::new(15, 1), Decimal::NEGATIVE_ONE] {
+        assert!(tender(usd("100"), bad, Decimal::ONE, None, None).is_err());
         assert!(
             analyze_lme(&LmeTerms::Dropdown {
+                currency: Currency::USD,
                 asset_basis: "IP".into(),
-                transfer_fraction: bad
+                transfer_fraction: bad,
             })
             .is_err()
         );
     }
     assert!(
         analyze_lme(&LmeTerms::AmendAndExtend {
-            notional: 100.0,
-            participation_fraction: 0.5,
-            fee_fraction: -0.01,
+            notional: usd("100"),
+            participation_fraction: Decimal::ONE,
+            fee_fraction: Decimal::NEGATIVE_ONE,
+            gross_debt: None,
             ebitda: None,
         })
         .is_err()
     );
     assert!(
         analyze_lme(&LmeTerms::Dropdown {
+            currency: Currency::USD,
             asset_basis: " ".into(),
-            transfer_fraction: 0.5
+            transfer_fraction: Decimal::ONE,
         })
         .is_err()
     );
-    assert!(tender(f64::MAX, 1.0, 2.0, None).is_err());
-    // Distinguish representable discounts and premiums from lost rounding boundaries.
-    for price in [1.0_f64.next_down(), 1.0_f64.next_up()] {
-        assert!(tender(1.0, 1.0, price, None).is_ok());
-        assert!(tender(f64::from_bits(1), 1.0, price, None).is_err());
+    let eur = Money::from((100_i64, Currency::EUR));
+    for (debt, earnings) in [
+        (Some(usd("99")), Some(usd("10"))),
+        (Some(usd("100")), None),
+        (None, Some(usd("10"))),
+        (Some(eur), Some(usd("10"))),
+        (Some(usd("100")), Some(eur)),
+    ] {
+        assert!(tender(usd("100"), Decimal::ZERO, Decimal::ONE, debt, earnings).is_err());
     }
-    assert!(tender(f64::from_bits(1), 0.75, 1.0, None).is_err());
+    assert!(
+        tender(
+            usd("79228162514264337593543950335"),
+            Decimal::ONE,
+            Decimal::TWO,
+            None,
+            None
+        )
+        .is_err()
+    );
+    let tiny = usd("0.0000000000000000000000000001");
+    for price in [Decimal::new(999999999, 9), Decimal::new(1000000001, 9)] {
+        assert!(tender(usd("1"), Decimal::ONE, price, None, None).is_ok());
+        assert!(tender(tiny, Decimal::ONE, price, None, None).is_err());
+    }
+    assert!(tender(tiny, Decimal::new(75, 2), Decimal::ONE, None, None).is_err());
+    assert!(tender(tiny, Decimal::new(1, 28), Decimal::ONE, None, None).is_err());
 }
 
 #[test]
@@ -444,20 +492,20 @@ fn enums_round_trip_through_serde_snake_case() {
 }
 
 #[test]
-fn a_nonzero_lme_leverage_reduction_must_remain_representable() {
-    let tender = |fraction| LmeTerms::TenderOffer {
-        notional: 1.0,
-        participation_fraction: fraction,
-        purchase_price_fraction: 1.0,
-        ebitda: Some(1e300),
-    };
-    assert!(analyze_lme(&tender(1e-30)).is_err());
-    assert_eq!(
-        analyze_lme(&tender(0.0))
-            .unwrap()
-            .leverage_impact
-            .unwrap()
-            .leverage_reduction,
-        0.0
-    );
+fn issuer_leverage_includes_debt_outside_target() {
+    let result = analyze_lme(&LmeTerms::TenderOffer {
+        notional: usd("100"),
+        participation_fraction: Decimal::new(25, 2),
+        purchase_price_fraction: Decimal::new(8, 1),
+        gross_debt: Some(usd("400")),
+        ebitda: Some(usd("50")),
+    })
+    .unwrap();
+    assert_eq!(result.remaining_target_par, Some(usd("75")));
+    assert_eq!(result.participating_par, usd("25"));
+    let impact = result.leverage_impact.unwrap();
+    assert_eq!(impact.post_total_debt, usd("375"));
+    assert_eq!(impact.pre_leverage, 8.0);
+    assert_eq!(impact.post_leverage, 7.5);
+    assert_eq!(impact.leverage_reduction, 0.5);
 }

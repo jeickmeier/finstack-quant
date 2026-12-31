@@ -55,11 +55,14 @@ fn test_heston_params_serialization() {
     // Compare fields
     assert_eq!(params.r, restored.r);
     assert_eq!(params.q, restored.q);
-    assert_eq!(params.model.kappa, restored.model.kappa);
-    assert_eq!(params.model.theta, restored.model.theta);
-    assert_eq!(params.model.vol_of_vol, restored.model.vol_of_vol);
-    assert_eq!(params.model.rho, restored.model.rho);
-    assert_eq!(params.model.v0, restored.model.v0);
+    assert_eq!(params.model.get_kappa(), restored.model.get_kappa());
+    assert_eq!(params.model.get_theta(), restored.model.get_theta());
+    assert_eq!(
+        params.model.get_vol_of_vol(),
+        restored.model.get_vol_of_vol()
+    );
+    assert_eq!(params.model.get_rho(), restored.model.get_rho());
+    assert_eq!(params.model.get_v0(), restored.model.get_v0());
 
     // Verify Feller condition is preserved
     assert_eq!(
@@ -81,9 +84,9 @@ fn test_cir_params_serialization() {
     let restored = roundtrip_json(&params);
 
     // Compare fields
-    assert_eq!(params.kappa, restored.kappa);
-    assert_eq!(params.theta, restored.theta);
-    assert_eq!(params.sigma, restored.sigma);
+    assert_eq!(params.get_kappa(), restored.get_kappa());
+    assert_eq!(params.get_theta(), restored.get_theta());
+    assert_eq!(params.get_sigma(), restored.get_sigma());
 
     // Verify Feller condition is preserved
     assert_eq!(
@@ -112,8 +115,14 @@ fn test_hull_white_1f_params_serialization() {
     );
 
     // Verify theta function behavior is preserved
-    assert_eq!(params.theta_at_time(0.0), restored.theta_at_time(0.0));
-    assert_eq!(params.theta_at_time(1.0), restored.theta_at_time(1.0));
+    assert_eq!(
+        params.theta_at_time(0.0).unwrap(),
+        restored.theta_at_time(0.0).unwrap()
+    );
+    assert_eq!(
+        params.theta_at_time(1.0).unwrap(),
+        restored.theta_at_time(1.0).unwrap()
+    );
 }
 
 #[test]
@@ -141,8 +150,8 @@ fn test_hull_white_1f_params_time_dependent_serialization() {
     // Verify theta at various times
     for t in [0.0, 0.5, 1.0, 1.5, 2.0, 10.0] {
         assert_eq!(
-            params.theta_at_time(t),
-            restored.theta_at_time(t),
+            params.theta_at_time(t).unwrap(),
+            restored.theta_at_time(t).unwrap(),
             "theta at time {} should match",
             t
         );
@@ -151,13 +160,8 @@ fn test_hull_white_1f_params_time_dependent_serialization() {
 
 #[test]
 fn test_multi_ou_params_serialization() {
-    let params = MultiOuParams::new(
-        vec![2.0, 1.0],  // kappas
-        vec![1.0, -1.0], // thetas
-        vec![0.3, 0.4],  // sigmas
-        None,            // no correlation
-    )
-    .expect("valid params");
+    let params = MultiOuParams::new(vec![2.0, 1.0], vec![1.0, -1.0], vec![0.3, 0.4], None, None)
+        .expect("valid params");
 
     let restored = roundtrip_json(&params);
 
@@ -172,10 +176,11 @@ fn test_multi_ou_params_serialization() {
 fn test_multi_ou_params_with_correlation_serialization() {
     let corr = vec![1.0, 0.5, 0.5, 1.0];
     let params = MultiOuParams::new(
-        vec![2.0, 1.0],  // kappas
-        vec![1.0, -1.0], // thetas
-        vec![0.3, 0.4],  // sigmas
+        vec![2.0, 1.0],
+        vec![1.0, -1.0],
+        vec![0.3, 0.4],
         Some(corr),
+        Some(0.0),
     )
     .expect("valid params");
 
@@ -212,6 +217,7 @@ fn test_schwartz_smith_params_serialization() {
         0.02, // μ_Y = long-term drift
         0.15, // σ_Y = long-term volatility
         -0.5, // ρ = correlation
+        0.0,  // explicit short drift shift
     )
     .expect("valid params");
 
@@ -237,13 +243,13 @@ fn test_edge_case_zero_volatilities() {
 #[test]
 fn test_edge_case_extreme_correlations() {
     // Test perfect positive correlation
-    let params_pos = SchwartzSmithParams::new(2.0, 0.3, 0.02, 0.15, 1.0).expect("valid");
+    let params_pos = SchwartzSmithParams::new(2.0, 0.3, 0.02, 0.15, 1.0, 0.0).expect("valid");
     let restored_pos = roundtrip_json(&params_pos);
     assert_eq!(params_pos.rho_xy, restored_pos.rho_xy);
     assert_eq!(restored_pos.rho_xy, 1.0);
 
     // Test perfect negative correlation
-    let params_neg = SchwartzSmithParams::new(2.0, 0.3, 0.02, 0.15, -1.0).expect("valid");
+    let params_neg = SchwartzSmithParams::new(2.0, 0.3, 0.02, 0.15, -1.0, 0.0).expect("valid");
     let restored_neg = roundtrip_json(&params_neg);
     assert_eq!(params_neg.rho_xy, restored_neg.rho_xy);
     assert_eq!(restored_neg.rho_xy, -1.0);

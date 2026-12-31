@@ -390,12 +390,15 @@
           "description": "Full contractual schedule including principal, fixings and day count."
         },
         "settlement": {
-          "description": "Final undiscounted settlement, when applicable.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact pre-discount settlement in dataset currency, when applicable."
         },
         "simulation_states": {
           "description": "Supplemental grid coordinates in step-major order using the simulation factors.",
@@ -2952,7 +2955,7 @@
     },
     "RunMetadata": {
       "additionalProperties": false,
-      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: the same `(seed, num_paths, num_steps,\nchunk_size)` reproduces the run bit-for-bit regardless of thread count on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).\n\nA run record must include `use_parallel`, `antithetic`, `chunk_size` and\n`num_steps`. Only the seed may be unknown.",
+      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: given the same model, payoff, scheme, stream profile,\ninputs and execution settings, ordered reductions replay bit-for-bit on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).\n\nA run record must include `use_parallel`, `antithetic`, `chunk_size` and\n`num_steps` and exact `times`. This describes execution only. Generic\ncallback implementations cannot be reconstructed from these fields.",
       "properties": {
         "antithetic": {
           "description": "Whether antithetic variates were enabled.",
@@ -2982,6 +2985,14 @@
           "default": null,
           "description": "Root RNG seed, when the calling pricer derived the stream from one.\n\n`None` when the engine was driven by an externally constructed\n[`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe."
         },
+        "times": {
+          "description": "Ordered simulation knots in years, including the origin and final horizon.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
         "use_parallel": {
           "description": "Whether the run used the parallel execution path.",
           "type": "boolean"
@@ -2991,7 +3002,8 @@
         "use_parallel",
         "antithetic",
         "chunk_size",
-        "num_steps"
+        "num_steps",
+        "times"
       ],
       "type": "object"
     },

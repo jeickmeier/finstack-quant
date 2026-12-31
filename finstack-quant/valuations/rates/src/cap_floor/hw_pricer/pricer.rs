@@ -6,7 +6,7 @@ use crate::cap_floor::pricing::projection::{
 };
 use crate::cap_floor::types::CapFloor;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::market_data::context::{CapFloorHullWhiteVolatility, MarketContext};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hull_white::{
     HullWhiteParams, TermCapletPeriod, hw_b, hw1f_term_caplet_price_from_dfs_with_model,
@@ -63,7 +63,7 @@ pub(super) fn hw1f_observation_loadings(
             )?;
             let loading = ScaledFloat::new(exposure.coupon_forward_derivative)
                 .mul_scaled(ScaledFloat::new(growth))
-                .mul_scaled(ScaledFloat::new(hw_b(params.kappa, 0.0, interval)))
+                .mul_scaled(ScaledFloat::new(hw_b(params.kappa(), 0.0, interval)?))
                 .div_scaled(ScaledFloat::new(alpha))
                 .checked_value()?;
             Ok((fixing_time, loading))
@@ -312,66 +312,12 @@ pub(crate) fn resolve_capfloor_hw1f_model_params(
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<HullWhiteParams> {
-    let config = &cap_floor.instrument_pricing_overrides.model_config;
-    match (
-        config.hw1f_mean_reversion,
-        config.hw1f_sigma,
-        &config.hw1f_sigma_schedule,
-    ) {
-        (Some(kappa), Some(sigma), None) => {
-            if let Ok(model) = market.get_cap_floor_hw1f(&cap_floor.hw1f_key())
-                && matches!(model.volatility, CapFloorHullWhiteVolatility::Piecewise(_))
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CapFloor '{}' scalar hw1f_sigma conflicts with the fitted volatility schedule",
-                    cap_floor.id
-                )));
-            }
-            return HullWhiteParams::constant(kappa, sigma);
-        }
-        (Some(kappa), None, Some(schedule)) => {
-            return HullWhiteParams::new(kappa, schedule.clone());
-        }
-        (_, Some(_), Some(_)) => {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CapFloor '{}' supplies both hw1f_sigma and hw1f_sigma_schedule",
-                cap_floor.id
-            )));
-        }
-        (None, None, None) => {}
-        _ => {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CapFloor '{}' requires hw1f_mean_reversion with either hw1f_sigma or hw1f_sigma_schedule",
-                cap_floor.id
-            )));
-        }
-    }
-    let model = market.get_cap_floor_hw1f(&cap_floor.hw1f_key())?;
-    if model.base_date > as_of {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CapFloor '{}' HW1F calibration date {} follows valuation {}",
-            cap_floor.id, model.base_date, as_of
-        )));
-    }
-    match &model.volatility {
-        CapFloorHullWhiteVolatility::Scalar(sigma) => {
-            HullWhiteParams::constant(model.kappa, *sigma)
-        }
-        CapFloorHullWhiteVolatility::Piecewise(schedule) => {
-            let elapsed = DayCount::Act365F.signed_year_fraction(
-                model.base_date,
-                as_of,
-                DayCountContext::default(),
-            )?;
-            let mut times = vec![0.0];
-            let mut values = vec![schedule.get_value(elapsed)?];
-            for (&knot, &sigma) in schedule.get_times().iter().zip(schedule.get_values()) {
-                if knot > elapsed {
-                    times.push(knot - elapsed);
-                    values.push(sigma);
-                }
-            }
-            HullWhiteParams::piecewise(model.kappa, times, values)
-        }
-    }
+    finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_cap_floor_hw1f(
+        &cap_floor.hw1f_key(),
+        &cap_floor.instrument_pricing_overrides.model_config,
+        None,
+        &format!("CapFloor '{}'", cap_floor.id),
+        market,
+        as_of,
+    )
 }

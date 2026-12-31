@@ -62,7 +62,7 @@ def test_construction_and_accessors() -> None:
     assert len(surface.expiries) == 3
     pillars = get_fx_delta_pillar_vols(surface, 0)
     assert len(pillars) == 3
-    atm, put_25, call_25 = pillars
+    atm, put_25, call_25 = pillars["atm"], pillars["put_25d"], pillars["call_25d"]
     assert math.isclose(atm, 0.08, abs_tol=1e-12)
     # 25D wings recovered from ATM + RR + BF — values should bracket ATM
     assert put_25 != call_25
@@ -123,7 +123,7 @@ def test_implied_vol_lookup_recovers_atm_at_atm_strike() -> None:
     atm_vol = 0.09  # pillar at expiry 1.0
     # QuantLib BlackDeltaCalculator, delta-neutral straddle at 9%.
     k_atm = 1.204869854799488
-    vol = get_fx_delta_vol(surface, 1.0, k_atm, forward)
+    vol = get_fx_delta_vol(surface, 1.0, k_atm, forward, "flat", 1e-3)["sigma"]
     assert math.isclose(vol, atm_vol, abs_tol=1e-9)
 
 
@@ -131,9 +131,13 @@ def test_to_vol_surface_conversion_roundtrip() -> None:
     surface = _example_surface()
     # 5% domestic and 3% foreign continuous rates at 3, 6 and 12 months.
     delivery_forwards = [1.206015025031281, 1.2120602005010015, 1.2242416080321068]
-    strike_surface = materialize_fx_delta_surface(surface, delivery_forwards, "total_variance")
+    strike_surface = materialize_fx_delta_surface(surface, delivery_forwards, "total_variance", "FX-STRIKES", 1e-3)
     assert isinstance(strike_surface, VolSurface)
     assert strike_surface.interpolation_mode == "total_variance"
+    assert strike_surface.id == "FX-STRIKES"
+    state = json.loads(strike_surface.to_json())
+    assert state["construction"]["delivery_forwards"] == delivery_forwards
+    assert state["construction"]["surface"]["id"] == "EURUSD-DELTA-VOL"
     # The strike-axis surface must expose at least the same expiry count.
     assert len(strike_surface.expiries) >= len(surface.expiries)
 
@@ -143,12 +147,12 @@ def test_static_delta_strike_roundtrip() -> None:
     vol = 0.08
     expiry = 1.0
     # NormalDist inverse CDF, forward delta and unsigned puts at the host boundary.
-    strike = delta_to_strike(True, 0.50, forward, vol, expiry)
+    strike = delta_to_strike(True, 0.50, forward, vol, expiry, 1e-3)
     assert strike == pytest.approx(1.2038461505588463, abs=1e-12)
     delta = strike_to_delta(True, 1.2038461505588463, forward, vol, expiry)
     assert math.isclose(delta, 0.50, abs_tol=1e-9)
 
-    put_strike = delta_to_strike(False, 0.25, forward, vol, expiry)
+    put_strike = delta_to_strike(False, 0.25, forward, vol, expiry, 1e-3)
     assert put_strike == pytest.approx(1.140609053021432, abs=1e-12)
     put_delta = strike_to_delta(False, 1.140609053021432, forward, vol, expiry)
     assert put_strike < forward
@@ -169,7 +173,7 @@ def test_with_10d_wings_smoke() -> None:
     pillars = get_fx_delta_pillar_vols(surface, 0)
     assert len(pillars) == 5
     # 10D wings produce a 5-point smile in implied_vol; a sanity probe.
-    vol = get_fx_delta_vol(surface, 0.5, 1.30, forward=1.20)
+    vol = get_fx_delta_vol(surface, 0.5, 1.30, forward=1.20, boundary="flat", delta_rel_tol=1e-3)["sigma"]
     assert vol > 0.0
 
 
@@ -179,3 +183,23 @@ def test_json_rejects_unpaired_wings(field: str) -> None:
     del payload[field]
     with pytest.raises(ValueError, match="must both be provided"):
         FxDeltaVolSurface.from_json(json.dumps(payload))
+
+
+def test_direct_quote_retains_input_and_effective_strikes() -> None:
+    # Independent Decimal/NormalDist 25-delta put for the delivery forward.
+    surface = FxDeltaVolSurface("EURUSD", "EUR/USD", [1.0], [0.12], [0.02], [0.005])
+    quote = get_fx_delta_vol(surface, 1.0, 0.50, 1.2185567010309278, "flat", 1e-3)
+    assert quote["source_id"] == "EURUSD"
+    assert quote["expiry_clock"] is None
+    assert quote["pair"] == {"base": "EUR", "quote": "USD"}
+    assert quote["quote_type"] == "black_lognormal"
+    assert quote["forward"] == 1.2185567010309278
+    assert quote["requested_strike"] == 0.50
+    assert abs(quote["effective_strike"] - 1.1350915462799133) < 1e-12
+    assert abs(quote["sigma"] - 0.115) < 1e-14
+    with pytest.raises(ValueError, match="out of bounds"):
+        get_fx_delta_vol(surface, 1.0, 0.5, 1.2185567010309278, "strict", 1e-3)
+    with pytest.raises(ValueError, match="relative tolerance"):
+        delta_to_strike(True, 0.25, 1.1, 0.12, 1.0, 0.0)
+    with pytest.raises(RuntimeError, match="delta relative error"):
+        delta_to_strike(True, 0.25, 1.0, 1e-17, 1.0, 1e-3)

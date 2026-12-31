@@ -28,6 +28,7 @@
 #[macro_use]
 pub(super) mod observations;
 
+mod accumulator;
 pub mod asian;
 pub mod autocallable;
 pub mod barrier;
@@ -38,9 +39,11 @@ mod state_check;
 pub mod vanilla;
 
 use state_check::event_due;
-pub(crate) use state_check::{model_value_amount, require_finite_state, strict_money_amount};
+pub(crate) use state_check::{model_value_amount, require_finite_state};
 
 use observations::{record_event, record_settlement};
+
+use state_check::check_currency;
 
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 //! Time-stepping schemes for backward PDE evolution.
 //!
 //! Provides theta-scheme time stepping from Crank-Nicolson through backward Euler
-//! and Rannacher smoothing (implicit start + CN continuation) to eliminate
+//! and Damped Crank-Nicolson smoothing (implicit start + CN continuation) to eliminate
 //! spurious oscillations near payoff discontinuities.
 
 use super::grid::Grid1D;
@@ -39,7 +39,7 @@ fn with_step_scratch<R>(len: usize, f: impl FnOnce(&mut [f64]) -> R) -> R {
 }
 
 /// Theta-scheme time stepper for advancing a 1D PDE solution backward from
-/// maturity, with optional Rannacher start-up.
+/// maturity, with optional Damped Crank-Nicolson start-up.
 ///
 /// Every step solves the theta scheme; the stepper only decides which theta
 /// applies to which step:
@@ -52,10 +52,10 @@ fn with_step_scratch<R>(len: usize, f: impl FnOnce(&mut [f64]) -> R) -> R {
 /// |-------------|------------------|---------|--------|
 /// | [`ThetaStepper::crank_nicolson`] | 0 | 0.5 | Crank-Nicolson — second-order in time, the production workhorse |
 /// | [`ThetaStepper::implicit`] | 0 | 1.0 | Backward Euler — first-order in time |
-/// | [`ThetaStepper::rannacher`] | caller's | 0.5 | Implicit start, then Crank-Nicolson |
+/// | [`ThetaStepper::damped_crank_nicolson`] | caller's | 0.5 | Implicit start, then Crank-Nicolson |
 /// | [`ThetaStepper::custom`] | 0 | caller's | Finite theta in `[0.5, 1]` |
 ///
-/// Rannacher start-up eliminates the spurious oscillations that
+/// Damped Crank-Nicolson start-up eliminates the spurious oscillations that
 /// Crank-Nicolson produces near payoff discontinuities (e.g., at the strike of
 /// a digital option or at barrier knock-out levels). Typically 2–4 implicit
 /// steps suffice.
@@ -76,7 +76,7 @@ impl ThetaStepper {
     ///
     /// * `n_steps` - Number of uniform time steps between maturity and `t = 0`.
     pub fn crank_nicolson(n_steps: usize) -> Self {
-        Self::rannacher(0, n_steps)
+        Self::damped_crank_nicolson(0, n_steps)
     }
 
     /// Create a fully implicit stepper (theta = 1.0).
@@ -116,7 +116,7 @@ impl ThetaStepper {
         })
     }
 
-    /// Create a Rannacher stepper: `implicit_steps` fully implicit steps at
+    /// Create a Damped Crank-Nicolson stepper: `implicit_steps` fully implicit steps at
     /// the start (near the terminal condition), then Crank-Nicolson for the
     /// remainder.
     ///
@@ -126,7 +126,7 @@ impl ThetaStepper {
     ///   the `step_index` passed to [`Self::step`] (typically 2–4).
     /// * `n_steps` - Total number of uniform time steps between maturity and
     ///   `t = 0`, including the implicit ones.
-    pub fn rannacher(implicit_steps: usize, n_steps: usize) -> Self {
+    pub fn damped_crank_nicolson(implicit_steps: usize, n_steps: usize) -> Self {
         Self {
             implicit_steps,
             theta: 0.5,
@@ -147,7 +147,7 @@ impl ThetaStepper {
     /// * `t_to` - Target time in years (closer to `t = 0`); must be strictly
     ///   below `t_from`.
     /// * `step_index` - Zero-based step counter; steps with an index below the
-    ///   Rannacher `implicit_steps` are taken fully implicitly. A caller that
+    ///   Damped Crank-Nicolson `implicit_steps` are taken fully implicitly. A caller that
     ///   re-introduces a discontinuity mid-solve restarts the damping by
     ///   resetting this counter to zero.
     ///
@@ -166,11 +166,12 @@ impl ThetaStepper {
         t_to: f64,
         step_index: usize,
     ) -> Result<()> {
+        self.validate_count()?;
         let theta = self.theta_at(step_index);
         theta_step(problem, grid, u, (t_from, t_to), theta)
     }
 
-    /// Theta used for step `step_index`: fully implicit during the Rannacher
+    /// Theta used for step `step_index`: fully implicit during the Damped Crank-Nicolson
     /// start-up, the configured theta afterwards.
     pub(crate) fn theta_at(&self, step_index: usize) -> f64 {
         if step_index < self.implicit_steps {
@@ -201,13 +202,27 @@ impl ThetaStepper {
     /// Rejects invalid maturity, zero steps, indistinguishable levels or a
     /// grid exceeding 512,000,000 bytes. Allocation failure returns an error.
     pub fn time_levels(&self, maturity: f64) -> Result<Vec<f64>> {
-        backward_time_levels(maturity, self.n_steps, false)
+        self.validate_count()?;
+        backward_time_levels(maturity, self.n_steps)
+    }
+
+    pub(super) fn validate_count(&self) -> Result<()> {
+        if self.n_steps == 0 {
+            return Err(Error::Validation(
+                "PDE solve requires at least one time step, got n_steps = 0".into(),
+            ));
+        }
+        if self.implicit_steps > self.n_steps {
+            return Err(Error::Validation(
+                "PDE needs at least one time step and damping within the step count".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
-/// Uniform backward levels, or square-root spacing in time to expiry
-/// to resolve the fast-moving American exercise boundary.
-pub(super) fn backward_time_levels(maturity: f64, n: usize, graded: bool) -> Result<Vec<f64>> {
+/// Uniform backward levels including exact endpoints.
+pub(super) fn backward_time_levels(maturity: f64, n: usize) -> Result<Vec<f64>> {
     const MAX_LEVELS: usize = MAX_WORKSPACE_BYTES / size_of::<f64>();
     if !maturity.is_finite() || maturity <= 0.0 {
         return Err(Error::Validation(format!(
@@ -228,28 +243,8 @@ pub(super) fn backward_time_levels(maturity: f64, n: usize, graded: bool) -> Res
     if maturity.to_bits() < n as u64 {
         return Err(Error::Validation("too few distinct PDE time levels".into()));
     }
-    let mut levels = Vec::new();
-    levels
-        .try_reserve_exact(n + 1)
-        .map_err(|e| Error::Internal(format!("cannot reserve PDE time levels: {e}")))?;
-    levels.push(maturity);
-    let dt = maturity / n as f64;
-    for i in 1..n {
-        let t = if graded {
-            let s = i as f64 / n as f64;
-            maturity * (1.0 - s * s)
-        } else {
-            maturity - i as f64 * dt
-        };
-        if !(t > 0.0 && t < levels[i - 1]) {
-            return Err(Error::Validation(format!(
-                "invalid PDE time level at step {i}"
-            )));
-        }
-        levels.push(t);
-    }
-    levels.push(0.0);
-    Ok(levels)
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(maturity, n)?;
+    Ok(grid.get_times().iter().rev().copied().collect())
 }
 
 fn commit_step(state: &mut [f64], solved: &[f64]) -> Result<()> {
@@ -286,6 +281,7 @@ pub(super) fn validate_step_inputs<P: PdeProblem1D + ?Sized>(
             ("lower", problem.lower_boundary(t)),
             ("upper", problem.upper_boundary(t)),
         ] {
+            bc.validate(grid.n_interior())?;
             match bc {
                 BoundaryCondition::Degenerate => {
                     return Err(Error::Validation(format!(
@@ -325,36 +321,38 @@ fn theta_step<P: PdeProblem1D + ?Sized>(
     theta: f64,
 ) -> Result<()> {
     let dt = t_from - t_to;
-    if !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
+    if t_to < 0. || !dt.is_finite() || dt <= 0.0 || !theta.is_finite() {
         return Err(Error::Validation(format!(
             "invalid time step: dt = {dt:e} must be strictly positive (t_from={t_from:e}, t_to={t_to:e})"
         )));
     }
 
-    validate_step_inputs(problem, grid, u, &[t_from, t_to])?;
-    let beta = (1.0 - theta) * dt;
-    let alpha = theta * dt;
+    let times = [t_from, t_to];
+    validate_step_inputs(
+        problem,
+        grid,
+        u,
+        if theta >= 1. { &times[1..] } else { &times },
+    )?;
     let n = grid.n_interior();
 
-    let is_homogeneous = problem.is_time_homogeneous();
     // A fully implicit step never reads the operator at `t_from`.
-    let explicit = beta != 0.0;
-    let mut op = TridiagOperator::assemble(problem, grid, if explicit { t_from } else { t_to });
+    let explicit = theta < 1.0;
+    let mut op = TridiagOperator::assemble(problem, grid, if explicit { t_from } else { t_to })?;
 
-    with_step_scratch(3 * n, |buf| {
-        let (rhs, rest) = buf.split_at_mut(n);
-        let (out, scratch) = rest.split_at_mut(n);
+    with_step_scratch(2 * n, |buf| {
+        let (rhs, out) = buf.split_at_mut(n);
 
+        let beta = op.stage_weight(dt, 1. - theta);
         op.apply_explicit_into(beta, u, rhs);
 
-        if is_homogeneous {
-            op.set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
-        } else if explicit {
-            op.assemble_into(problem, grid, t_to);
+        if explicit {
+            op.assemble_into(problem, grid, t_to)?;
         }
 
+        let alpha = op.stage_weight(dt, theta);
         op.add_implicit_corrections(alpha, rhs);
-        op.solve_thomas_into(alpha, rhs, out, scratch)?;
+        op.solve_thomas_into(alpha, rhs, out)?;
         commit_step(u, out)
     })
 }
@@ -383,8 +381,11 @@ mod tests {
     fn time_levels_preserve_exact_exercise_knots_and_endpoints() {
         let uniform = ThetaStepper::implicit(4).time_levels(1.0).expect("uniform");
         assert_eq!(uniform, [1.0, 0.75, 0.5, 0.25, 0.0]);
-        let graded = backward_time_levels(1.0, 4, true).expect("graded");
-        assert_eq!(graded, [1.0, 0.9375, 0.75, 0.4375, 0.0]);
+        let doubled = backward_time_levels(1.0, 8).expect("refined uniform");
+        assert_eq!(
+            doubled,
+            [1., 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125, 0.]
+        );
     }
 
     /// Heat equation: u_t = u_xx on [0, pi] with u(0,t) = u(pi,t) = 0
@@ -610,6 +611,27 @@ mod tests {
             matches!(neg, Err(Error::Validation(ref msg)) if msg.contains("invalid time step")),
             "dt < 0 must be rejected as Validation, got {neg:?}"
         );
+    }
+
+    #[test]
+    fn subnormal_width_retains_both_theta_contributions() {
+        // MODELS-NUMERICAL-014 scalar reaction. At equal rates drift is
+        // zero. Both half-interval contributions are 2^-52, although the
+        // subnormal width cannot be halved as an independent f64.
+        let model = super::super::BlackScholesPde::new(
+            0.,
+            -8.988_465_674_311_58e307,
+            -8.988_465_674_311_58e307,
+            1.,
+            true,
+        )
+        .expect("pure reaction");
+        let grid = Grid1D::uniform(-1., 2., 4).expect("unit spacing");
+        let mut state = [1., 1.];
+        ThetaStepper::crank_nicolson(1)
+            .step(&model, &grid, &mut state, f64::from_bits(1), 0., 0)
+            .expect("resolved adjustment");
+        assert_eq!(state, [1.000_000_000_000_000_4; 2]);
     }
 
     #[test]

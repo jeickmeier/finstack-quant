@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-12: CDS conditional survival, premium accrual and protection integration
 
 - Decision status: **Accepted — complete checked CDS legs and quote-basis package, 2026-11-13**; named CDS contractual date regimes (O7) accepted 2026-11-12, [below](#accepted-decision-named-cds-contractual-date-regimes).
-- Implementation status: Current behavior observed below. The accepted contract requires Rust, host, calibration and product reconciliation.
-- Validation status: Source, selected tests and primary references inspected. Independent date, integral and quote examples evaluated. Production, host and external-reference qualification remain pending.
+- Implementation status: See the [2026-12-30 implementation update](#implementation-update-2026-12-30).
+- Validation status: The Rust cases check leg values, dated settlement, principal validation and raw price dispatch. External comparisons apply only to their stated terms.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -225,7 +225,35 @@
    The existing [ADR 0030](0030-cds-survival-and-integration.md)
    points to this detailed selection.
 
+## Implementation update, 2026-12-30
+
+The [par kernel](../../../../finstack-quant/valuations/credit/src/cds/pricing/metrics.rs)
+uses the scheduled annuity plus accrual on default. Only the clean
+accrued-subtraction convention deducts accrued premium. The convention
+accessor and documentation now agree, including for dirty quotes. A par
+quote needs a positive finite denominator and live coverage. The CDS and
+hazard curve must carry the same recovery. Explicit hazard currency
+metadata must match the trade. Both ordinary and prepared
+grid integration now compute survival from the local hazard interval.
+The [millennium case](../../../../finstack-quant/valuations/credit/src/cds/pricing/tests.rs)
+retains one year of 5% hazard on an issuer observed alive after extremely
+low historical survival. No survival floor acts as a default event.
+
+The [trade validator](../../../../finstack-quant/valuations/credit/src/cds/types.rs)
+requires positive finite principal. Side determines the direction of
+protection. Construction, wire decoding and pricing after a direct
+field edit check this condition. On non-actual day counts, the
+[grid inverse](../../../../finstack-quant/valuations/credit/src/cds/pricing/conventions.rs)
+uses the later date when dates tie. On 30/360 from January 1, 2025,
+March 31 and April 1 both represent 0.25 years.
+
+The dated schedule and the named convention paths remain distinct. The
+original audit below describes the source revision above. No external
+vendor equivalence is implied.
+
 ## Observed behavior
+
+The following observations refer to the audit revision above.
 
 ### Choice and rationale
 
@@ -252,12 +280,12 @@ HazardRate family dispatch; convention is instrument state. AoD always enters pr
 | --- | --- | --- |
 | `BloombergCdswClean` (default) | Adjusted intermediate accrual dates, final maturity day included, clean principal | From valuation date subject to contractual start; full premium annuity including AoD, less accrued fraction |
 | `BloombergCdswCleanFullPremium` | Same Bloomberg accrual and clean presentation | Same step-in; full premium annuity including AoD, without accrued subtraction |
-| `IsdaDirty` | Unadjusted accrual dates, final maturity day excluded, dirty PV | One calendar day after valuation subject to contractual start; scheduled risky annuity |
+| `IsdaDirty` | Unadjusted accrual dates, final maturity day excluded, dirty PV | One calendar day after valuation subject to contractual start; full premium annuity including AoD |
 | `QuantLibIsdaParity` | Adjusted dates, dirty PV, every Act/360 period includes its end date, half-day AoD adjustment | From valuation date subject to contractual start; full premium denominator |
 
 Regional `CdsConvention` schedule presets do not automatically select `IsdaDirty`. These bundles specify intended reference comparisons, not independently certified system equivalence.
 
-The [denominator kernel](../../../../finstack-quant/valuations/credit/src/cds/pricing/metrics.rs) includes AoD in both Bloomberg variants. Its clean branch subtracts accrued; the full-premium branch does not. Source prose describing the default as excluding AoD, or the full-premium variant as only adding AoD, does not match that calculation.
+The [denominator kernel](../../../../finstack-quant/valuations/credit/src/cds/pricing/metrics.rs) includes AoD in both Bloomberg variants. Its clean branch subtracts accrued; the full-premium branch does not. The revised source prose describes this same denominator.
 
 ### Conventions
 
@@ -376,20 +404,27 @@ Daily/exact calendar integration or independent standard-engine replication are 
 
 Owners: [CDS kernels](../../../../finstack-quant/valuations/credit/src/cds/pricing), [types.rs](../../../../finstack-quant/valuations/credit/src/cds/types.rs). engine.rs tests `cds_unpaid_final_coupon_survives_protection_expiry_and_cache` and `cds_aod_cashflows_match_independent_integral_for_both_clean_denominators` provide lifecycle and independent integral evidence; cache tests compare production paths. See [selection](0030-cds-survival-and-integration.md).
 
-- [Convention definitions](../../../../finstack-quant/valuations/core/src/market/conventions/defs.rs), [integration helpers](../../../../finstack-quant/valuations/credit/src/cds/pricing/helpers.rs), [leg engine](../../../../finstack-quant/valuations/credit/src/cds/pricing/engine.rs), [registry adapter](../../../../finstack-quant/valuations/credit/src/family.rs) and [index delegation](../../../../finstack-quant/valuations/credit/src/cds_index/pricer.rs) own bundles, clocks and dispatch.
+- [Convention definitions](../../../../finstack-quant/valuations/core/src/market/conventions/defs.rs), [integration helpers](../../../../finstack-quant/valuations/credit/src/cds/pricing/conventions.rs), [leg engine](../../../../finstack-quant/valuations/credit/src/cds/pricing/engine.rs), [registry adapter](../../../../finstack-quant/valuations/credit/src/family.rs) and [index delegation](../../../../finstack-quant/valuations/credit/src/cds_index/pricer.rs) own bundles, clocks and dispatch.
 - [Pricing tests](../../../../finstack-quant/valuations/credit/src/cds/pricing/tests.rs) locate denominator, forward-start, settlement and premium-linearity regression/property cases. [Convention regressions](../../../../finstack-quant/valuations/tests/instruments/cds/test_cds_metrics.rs) exercise clean pricing, adjusted dates and full-premium par spread.
-- [QuantLib decomposition](../../../../goldens/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json) and [Bloomberg CDSW](../../../../goldens/data/pricing/bloomberg/cds/cds_5y_par_spread.json) are named comparison fixtures. Their provenance, tolerances and broader domain are not qualified under [ADR 0014](../../project/0014-financial-reference-evidence.md); they were not rerun.
-- Current post-audit [prepared-grid cache](../../../../finstack-quant/valuations/credit/src/cds/pricing/grid_cache.rs)
-  is later than the pinned coverage revision. Its current key does
-  not capture the complete source clock context. Reconcile cache
-  qualification with frozen dates, calendars and topology.
+- The [QuantLib decomposition](../../../../goldens/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json)
+  and [index comparison](../../../../goldens/data/pricing/quantlib/cds_index/cds_index_quantlib_flat_hazard_single_curve.json)
+  were regenerated and checked with QuantLib 1.44.1 on 2026-12-30.
+  The [comparison details](0030-cds-survival-and-integration.md#current-evidence-2026-12-30)
+  distinguish full and scheduled premium risk. The [Bloomberg CDSW](../../../../goldens/data/pricing/bloomberg/cds/cds_5y_par_spread.json)
+  fixture remains separate. No broader qualification under
+  [ADR 0014](../../project/0014-financial-reference-evidence.md) is implied.
+- The [prepared-grid cache](../../../../finstack-quant/valuations/credit/src/cds/pricing/grid_cache.rs)
+  keys the hazard clock by valuation base, original source base, registered
+  calendar, day count and knot times within the frozen trade and discount
+  schedule. Named-grid [date conversion](../../../../finstack-quant/valuations/credit/src/cds/pricing/conventions.rs)
+  brackets the requested clock time for non-actual day counts and propagates
+  day-count and date-range errors. Positive payment lags require a calendar.
 - Existing callers include the [CDS calibration materializer](../../../../finstack-quant/calibration/src/build/cds.rs),
-  [Python builder](../../../../finstack-quant-py/src/bindings/valuations/typed_credit/cds.rs),
-  [WASM builder](../../../../finstack-quant-wasm/src/api/valuations/typed/credit.rs)
+  [Python builder](../../../../finstack-quant-py/src/bindings/valuations/instruments/credit/cds.rs),
+  [WASM builder](../../../../finstack-quant-wasm/src/api/valuations/typed/credit/cds.rs)
   and [CDS option adapter](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs).
-  Current quote materialization derives both upfront spot and default
-  payment lag from the convention settlement-days field. Reconcile
-  those independent roles and the clean quote/actual cash distinction.
+  Quote materialization uses the date resolver's default payment delay
+  separately from upfront spot settlement.
 - References: [ISDA](../../../REFERENCES.md#isda-cds-standard-model), [Bloomberg CDS model](../../../REFERENCES.md#bloomberg-cds-model) and [Hull–White CDS](../../../REFERENCES.md#hull-white-2000-cds). Quote construction and fitting have separate [materialization](../calibration-framework/07-cds-materialization.md#accepted-decision-for-single-name-cds-calibration-and-quote-settlement) and [hazard-target](../calibration-targets/05-hazard-calibration.md) owners.
 
 ### Independent review evidence
@@ -432,8 +467,3 @@ Owners: [CDS kernels](../../../../finstack-quant/valuations/credit/src/cds/prici
 - These checks used independent date, rational and high-precision
   exponential arithmetic. They do not qualify production integration,
   cache or host parity, curve interpolation error, or vendor equivalence.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

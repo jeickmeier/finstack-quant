@@ -8,7 +8,7 @@
 //! # Models
 //!
 //! - **FactorCorrelatedPrepay**: Base CPR shocked by systematic factor
-//! - **RichardRollPrepay**: Full RMBS prepayment model with refi incentive
+//! - **RefinancingBurnout**: Full RMBS prepayment model with refi incentive
 //! - **RegimeSwitchingPrepay**: Two-state prepayment model
 //!
 //! # References
@@ -17,12 +17,14 @@
 //! - Schwartz, E.S., & Torous, W.N. (1989). "Prepayment and the Valuation of Mortgage-Backed Securities." `docs/REFERENCES.md#schwartz-torous-1989`
 
 mod factor_correlated;
+mod refinancing;
 mod regime_switching;
-mod richard_roll;
 pub(crate) mod spec;
 pub(crate) mod traits;
 
 pub(crate) use factor_correlated::FactorCorrelatedPrepay;
+pub(crate) use refinancing::RefinancingBurnout;
 pub(crate) use regime_switching::RegimeSwitchingPrepay;
-pub(crate) use richard_roll::RichardRollPrepay;
 pub(crate) use traits::StochasticPrepayment;
+
+use super::smm::shocked_smm;

@@ -70,7 +70,10 @@ impl EquityOptionHestonMcPricer {
         let time_grid = PathDependentPricerConfig {
             steps_per_year: self.steps_per_year,
             min_steps: 10,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         }
         .build_time_grid(t, &[])?;
 
@@ -95,7 +98,7 @@ impl EquityOptionHestonMcPricer {
                     inst.strike,
                     inst.quantity,
                     grid.get_num_steps(),
-                ).with_observation_dates(
+                )?.with_observation_dates(
                     finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
                         grid, as_of, inst.expiry, [],
                     ),

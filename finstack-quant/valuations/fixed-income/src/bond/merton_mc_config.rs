@@ -355,11 +355,8 @@ pub struct MertonMcConfig {
     /// Optional dynamic (notional-dependent) recovery rate model.
     ///
     /// Recovery on default is evaluated pathwise as
-    /// `DynamicRecoverySpec::recovery_at_notional(N(τ))`, which hard-clamps
-    /// the result to `[0, base_recovery]`. The clamp introduces a small kink
-    /// in recovery as a function of the accreted notional; paths far into
-    /// the clamped region all contribute the same (floored/capped) recovery.
-    /// No smoothed (e.g. logistic) recovery rule is applied.
+    /// `DynamicRecoverySpec::recovery_at_notional(N(τ))` with the selected
+    /// base plateau and contractual floor. A failed evaluation rejects pricing.
     pub dynamic_recovery: Option<DynamicRecoverySpec>,
     /// Required whenever [`PikSchedule`] includes [`PikMode::Toggle`].
     /// Each equity comparison advances the configured PCG stream by

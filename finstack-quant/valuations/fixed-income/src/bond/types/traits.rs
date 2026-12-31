@@ -732,9 +732,9 @@ mod metrics_equivalent_tests {
             0.25,
             100.0,
             0.04,
-            Some(0.0),
-            Some(MertonBarrierType::Terminal),
-            Some(AssetDynamics::GeometricBrownian),
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
         )
         .expect("Merton model");
         bond = bond.with_merton_mc_config(MertonMcConfig::new(merton, 0.4).expect("Merton config"));

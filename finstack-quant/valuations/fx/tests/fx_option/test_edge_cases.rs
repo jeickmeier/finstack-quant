@@ -289,8 +289,7 @@ fn test_negative_time_to_expiry_is_zero() {
 }
 
 #[test]
-fn test_spot_zero_edge_case() {
-    // Arrange: Spot = 0 (theoretical edge case)
+fn tiny_positive_spot_propagates_the_premium_range_error() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let call = build_call_option(as_of, expiry, 1.20, 1_000_000.0);
@@ -302,14 +301,13 @@ fn test_spot_zero_edge_case() {
         },
     );
 
-    // Act
-    let pv = call.value(&market, as_of).unwrap();
-
-    // Assert: Call should be worthless if spot ~ 0
-    assert!(
-        pv.amount() < 1.0,
-        "Call at spot=0 should be nearly worthless"
-    );
+    // MODELS-ANALYTIC-01 §8. At a positive spot and nonzero volatility
+    // the call has a strictly positive premium below binary64 range.
+    assert!(matches!(
+        call.value(&market, as_of),
+        Err(finstack_quant_core::Error::Internal(message))
+            if message.contains("premium is outside the representable range")
+    ));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-012: Nonuniform diffusion, monotone convection and mixed derivatives
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Independent exact-arithmetic, manufactured-field and binary64 range checks executed. Production PDE, pricing, risk and host qualification remain open.
+- Implementation status: Checked diffusion cone, convection switch and tensor mixed action. Updated 2026-12-30.
+- Validation status: Scoped Rust checks on an isolated checkout. See the dated reconciliation for coverage and limits.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked directional and mixed PDE stencils
@@ -60,6 +60,13 @@
    [Directional difference references](../../../REFERENCES.md#checked-directional-and-mixed-pde-stencils)
 
 5. **Switch convection locally at the exact off-diagonal limit.**
+   **Amended 2026-12-30.** On the solved lower variance edge of
+   [017 item 8](black-scholes-and-heston-pde-bridges.md), use
+   centered log-spot convection and the one-sided derivative of
+   the quadratic through the first three variance nodes. This
+   special edge has no normal or mixed diffusion. Apply the
+   following switch on ordinary interior rows.
+
    For \(b\ge0\), use central convection when \(bh_+\le2a\).
    For \(b<0\), use it when \((-b)h_-\le2a\).
    Equality stays central and gives the affected coefficient exactly
@@ -165,13 +172,16 @@
 
 ## Observed choice and formulation
 
+The following observations describe the audit baseline. See the
+[dated reconciliation](#reconciliation-on-2026-12-30) for the current solver.
+
 [operator.rs](../../../../finstack-quant/models/src/pde/operator.rs) discretizes L u=a u_xx+b u_x+c u+f over interior unknowns. For neighboring widths h−,h+, diffusion coefficients are (2a/(h−H),−2a/(h−h+),2a/(h+H)), H=h−+h+. Central first-derivative weights are (−h+/(h−H),(h+−h−)/(h−h+),h−/(h+H)).
 
 Add the central drift stencil only when b≥0 and b h+≤2a, or b<0 and −b h−≤2a. Otherwise use a forward difference for b≥0 or backward difference for b<0, preserving the off-diagonal sign of this backward pricing operator. The local order drops in convection-dominated cells; there is no global Peclet rejection. Add c to the diagonal and f to the affine source.
 
 ## Two-dimensional selection and conventions
 
-[operator2d.rs](../../../../finstack-quant/models/src/pde/operator2d.rs) constructs one x-line operator per solved y level and one y-line operator per interior x. The solved y levels are the interior ones, preceded by the lower edge when it is `Degenerate`; the x-line on that edge uses central convection whatever the cell Péclet number, since a one-sided difference adds numerical diffusion to a line that may have none (tracked in the [scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences)). Each receives half the reaction and half the source, preventing double counting. Mixed coefficient a_xy is stored divided by (h_x−+h_x+)(h_y−+h_y+). Application multiplies the four corner combination u++−u+−−u−++u−−, with boundary-inclusive values. ADI treats this term explicitly, independently of the directional upwind switch.
+[operator2d.rs](../../../../finstack-quant/models/src/pde/operator2d.rs) constructs one x-line operator per solved y level and one y-line operator per interior x. The solved y levels are the interior ones, preceded by the lower edge when it is `Degenerate`; the x-line on that edge uses central convection whatever the cell Péclet number, since a one-sided difference adds numerical diffusion to a line that may have none. Each receives half the reaction and half the source, preventing double counting. Mixed coefficient a_xy is stored divided by (h_x−+h_x+)(h_y−+h_y+). Application multiplies the four corner combination u++−u+−−u−++u−−, with boundary-inclusive values. ADI treats this term explicitly, independently of the directional upwind switch.
 
 ## Limitations and alternatives
 
@@ -215,7 +225,18 @@ On arbitrary asymmetric nonuniform grids, the secant cross stencil is exact for 
 
 `cross_derivative_of_product_on_non_uniform_grid` in [operator2d.rs](../../../../finstack-quant/models/src/pde/operator2d.rs) checks u=xy to 1e−10; it does not test nonlinear mixed derivatives. `mcs_step_handles_convection_dominated_grid_via_upwinding` in [adi.rs](../../../../finstack-quant/models/src/pde/adi.rs) and Heston high-κ tests are bounded examples. [MCS reference](../../../REFERENCES.md#in-t-hout-welfert-2009) supports the method family, not arbitrary-grid order or every coefficient regime.
 
-## Follow-up tracking
+## Reconciliation on 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+The [directional row](../../../../finstack-quant/models/src/pde/operator.rs)
+compares normalized integer significand products for the diffusion cone
+and convection switch, retaining equality. The
+[2D assembly](../../../../finstack-quant/models/src/pde/operator2d.rs)
+uses tensor products of the nonuniform first derivatives. The old
+four-corner approximation has been removed. The lower Heston row
+follows the amendment to item 5.
+
+Tests include the PSD boundary and next representable outside value,
+the exact convection tie, the overflowing-product row above,
+an asymmetric nonlinear mixed field, a drift-dominated grid and the
+large mean-reversion Heston example. These checks give no general
+positivity or second-order guarantee on arbitrary custom meshes.

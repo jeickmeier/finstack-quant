@@ -1,12 +1,13 @@
 //! Vega-weighted residual preparation and quote-fit diagnostics for SABR calibration.
 
 use super::super::expansion::PreparedSabrStrike;
+use super::super::expansion::scaled_ln_1p;
 use super::super::parameters::SabrParameters;
-use super::calibrator::SabrCalibrationOutcome;
-use crate::closed_form::{bachelier_unit_greeks, black_shifted_unit_vega, black_unit_greeks};
-use crate::types::OptionType;
+use super::calibrator::{SabrCalibrationRequest, SabrFitControls, SabrFitMode};
+use crate::volatility::{VolatilityConvention, same_number};
+use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
-use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
+use finstack_quant_core::{Error, Result};
 
 /// Return the residual multipliers, each the square root of a normalized
 /// market vega weight divided by the corresponding volatility quote.
@@ -16,8 +17,8 @@ pub(super) fn normalized_quote_weights(
     market_vols: &[f64],
     time_to_expiry: f64,
     template: &SabrParameters,
-    quote_type: VolQuoteType,
-) -> Result<Vec<f64>> {
+    quote_type: VolatilityConvention,
+) -> Result<Vec<Scale>> {
     if strikes.len() != market_vols.len()
         || strikes.is_empty()
         || market_vols.iter().any(|v| !v.is_finite() || *v <= 0.0)
@@ -26,124 +27,250 @@ pub(super) fn normalized_quote_weights(
             "SABR requires aligned, finite positive volatility quotes".to_owned(),
         ));
     }
-    let mut weights = Vec::with_capacity(strikes.len());
+    template.check_convention(quote_type)?;
+    let normal = quote_type == VolatilityConvention::Normal;
+    let mut distances = Vec::with_capacity(strikes.len());
     for (&strike, &vol) in strikes.iter().zip(market_vols) {
-        let weight = match quote_type {
-            VolQuoteType::Normal => {
-                bachelier_unit_greeks(forward, strike, vol, time_to_expiry, OptionType::Call).2
-            }
-            VolQuoteType::BlackLognormal => {
-                black_unit_greeks(forward, strike, vol, time_to_expiry, OptionType::Call).2
-            }
-            VolQuoteType::ShiftedBlackLognormal => {
-                let shift = template.shift.ok_or_else(|| {
-                    Error::Validation("shifted Black SABR weights require displacement".into())
-                })?;
-                black_shifted_unit_vega(forward, strike, vol, time_to_expiry, shift)
-            }
+        let levels = template.checked_levels(forward, strike, time_to_expiry, normal)?;
+        let delta = Scale::new(forward).add_scaled(Scale::new(-strike));
+        let width = Scale::new(vol).mul_scaled(Scale::new(time_to_expiry.sqrt()));
+        let d = if normal {
+            delta.div_scaled(width)
+        } else {
+            let (x, y) =
+                levels.ok_or_else(|| Error::Internal("missing Black coordinates".into()))?;
+            let ell = scaled_ln_1p(delta.abs().div_scaled(Scale::new(x.min(y))))?;
+            let log = if forward < strike {
+                ell.neg_scaled()
+            } else {
+                ell
+            };
+            scaled_float_sum([log.div_scaled(width), width.mul_scaled(Scale::new(0.5))])?
         };
-        if !weight.is_finite() || weight < 0.0 {
-            return Err(Error::Validation(
-                "SABR quote produced invalid vega weight".to_owned(),
-            ));
-        }
-        weights.push(weight);
+        distances.push(d.abs());
     }
-    let max_weight = weights.iter().copied().fold(0.0_f64, f64::max);
-    if max_weight <= 0.0 {
-        return Err(Error::Validation(
-            "SABR quotes have no measurable vega".to_owned(),
-        ));
-    }
-    // A relative floor gives every observed quote a nonzero objective weight
-    // without introducing a dependence on the forward/volatility unit scale.
-    for weight in &mut weights {
-        *weight = (*weight / max_weight).max(1e-8);
-    }
-    let total: f64 = weights.iter().sum();
+    let nearest = distances
+        .iter()
+        .copied()
+        .min_by(|a, b| a.add_scaled(b.neg_scaled()).significand().total_cmp(&0.0))
+        .ok_or_else(|| Error::Validation("empty SABR quote set".into()))?;
+    let weights: Vec<_> = distances
+        .into_iter()
+        .map(|d| {
+            let gap = d
+                .add_scaled(nearest.neg_scaled())
+                .mul_scaled(d.add_scaled(nearest))
+                .mul_scaled(Scale::new(0.5));
+            if gap.exponent() > 5 {
+                Ok(1e-8)
+            } else {
+                Ok((-gap.to_f64()?).exp().max(1e-8))
+            }
+        })
+        .collect::<Result<_>>()?;
+    let total = scaled_float_sum(weights.iter().copied().map(Scale::new))?.checked_value()?;
     let factors = weights
         .iter()
         .zip(market_vols)
-        .map(|(&weight, &vol)| (weight / total).sqrt() / vol)
+        .map(|(&weight, &vol)| Scale::new((weight / total).sqrt()).div_scaled(Scale::new(vol)))
         .collect();
     Ok(factors)
 }
 
+use finstack_quant_core::math::solver::BrentSolver;
+use std::cell::Cell;
+
 pub(super) struct PreparedSabrFit<'a> {
-    pub(super) forward: f64,
-    pub(super) strikes: &'a [f64],
-    pub(super) market_vols: &'a [f64],
-    pub(super) time_to_expiry: f64,
-    pub(super) quote_type: VolQuoteType,
-    pub(super) tolerance: f64,
-    pub(super) weights: Vec<f64>,
-    pub(super) atm_vol: f64,
-    pub(super) atm: PreparedSabrStrike,
-    pub(super) template: SabrParameters,
-    pub(super) starts: Vec<[f64; 3]>,
-    pub(super) prepared: Vec<PreparedSabrStrike>,
-    pub(super) solver: LevenbergMarquardtSolver,
+    pub request: &'a SabrCalibrationRequest,
+    pub controls: SabrFitControls,
+    pub order: Vec<usize>,
+    pub prepared: Vec<PreparedSabrStrike>,
+    pub weights: Vec<Scale>,
+    pub atm: PreparedSabrStrike,
+    pub reference: f64,
+    pub template: SabrParameters,
+    pub solver: LevenbergMarquardtSolver,
+    pub pin_solves: Cell<usize>,
+    pub atm_evaluations: Cell<usize>,
+    pub candidate_reprices: Cell<usize>,
+    pin_cache: Cell<Option<(f64, f64, f64)>>,
 }
 
-impl PreparedSabrFit<'_> {
-    pub(super) fn evaluate_residuals(
-        &self,
-        parameters: &SabrParameters,
-        output: &mut [f64],
-    ) -> finstack_quant_core::Result<()> {
-        for (index, (strike, &market_vol)) in self.prepared.iter().zip(self.market_vols).enumerate()
+impl<'a> PreparedSabrFit<'a> {
+    pub(super) fn new(r: &'a SabrCalibrationRequest, c: SabrFitControls) -> Result<Self> {
+        if r.strikes.len() < 3
+            || r.strikes.len() != r.market_vols.len()
+            || !r.strikes.iter().all(|x| x.is_finite())
         {
-            let model_vol = strike.evaluate(parameters)?;
-            output[index] = self.weights[index] * (model_vol - market_vol);
+            return Err(Error::Validation(
+                "SABR requires at least three aligned finite strike/vol quotes".into(),
+            ));
         }
-        Ok(())
+        let template = SabrParameters::new(1., r.beta, 0., 0., r.shift)?;
+        let mut order: Vec<_> = (0..r.strikes.len()).collect();
+        order.sort_by(|&i, &j| r.strikes[i].total_cmp(&r.strikes[j]));
+        let strikes: Vec<_> = order.iter().map(|&i| r.strikes[i]).collect();
+        let vols: Vec<_> = order.iter().map(|&i| r.market_vols[i]).collect();
+        if strikes.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(Error::Validation(
+                "SABR optimizer strikes must be distinct".into(),
+            ));
+        }
+        for &(k, q) in &r.companion_quotes {
+            if !(q > 0. && q.is_finite() && strikes.contains(&k)) {
+                return Err(Error::Validation(
+                    "SABR companions require an optimizer strike and positive finite quote".into(),
+                ));
+            }
+        }
+        let weights = normalized_quote_weights(
+            r.forward,
+            &strikes,
+            &vols,
+            r.time_to_expiry,
+            &template,
+            r.convention,
+        )?;
+        let prepared = strikes
+            .iter()
+            .map(|&k| {
+                PreparedSabrStrike::new(&template, r.forward, k, r.time_to_expiry, r.convention)
+            })
+            .collect::<Result<_>>()?;
+        let atm = PreparedSabrStrike::new(
+            &template,
+            r.forward,
+            r.forward,
+            r.time_to_expiry,
+            r.convention,
+        )?;
+        let distance = |k: f64| Scale::new(k).add_scaled(Scale::new(-r.forward)).abs();
+        let nearest = (0..strikes.len())
+            .min_by(|&i, &j| {
+                distance(strikes[i])
+                    .add_scaled(distance(strikes[j]).neg_scaled())
+                    .significand()
+                    .total_cmp(&0.)
+            })
+            .ok_or_else(|| Error::Validation("empty SABR smile".into()))?;
+        let reference = match r.mode {
+            SabrFitMode::Free => atm.leading_alpha(vols[nearest])?,
+            SabrFitMode::Pinned { .. } if same_number(strikes[nearest], r.forward) => vols[nearest],
+            SabrFitMode::Pinned { .. } => {
+                return Err(Error::Validation(
+                    "SABR pin requires an exact observed ATM strike".into(),
+                ));
+            }
+        };
+        Ok(Self {
+            request: r,
+            controls: c,
+            order,
+            prepared,
+            weights,
+            atm,
+            reference,
+            template,
+            solver: LevenbergMarquardtSolver::new(
+                c.residual_tolerance,
+                c.step_tolerance,
+                c.max_iterations,
+            )?,
+            pin_solves: Cell::new(0),
+            atm_evaluations: Cell::new(0),
+            candidate_reprices: Cell::new(0),
+            pin_cache: Cell::new(None),
+        })
     }
 
-    // Check every individual quote error against the budget since weighted L2
-    // norm alone can conceal a bad quote at a low-vega strike.
-    pub(super) fn candidate_fits(&self, parameters: &SabrParameters) -> bool {
-        self.strikes
-            .iter()
-            .zip(self.market_vols)
-            .all(|(&strike, &quote)| {
-                parameters
-                    .implied_vol(self.forward, strike, self.time_to_expiry, self.quote_type)
-                    .is_ok_and(|vol| {
-                        vol.is_finite() && (vol - quote).abs() <= self.tolerance * quote
-                    })
-            })
-    }
-
-    pub(super) fn validate_quote_fit(
-        &self,
-        mut outcome: SabrCalibrationOutcome,
-    ) -> Result<SabrCalibrationOutcome> {
-        outcome.parameters.shift = self.template.shift;
-        outcome.quote_errors = self
-            .strikes
-            .iter()
-            .zip(self.market_vols)
-            .map(|(&strike, &market_vol)| {
-                outcome
-                    .parameters
-                    .implied_vol(self.forward, strike, self.time_to_expiry, self.quote_type)
-                    .map(|v| v - market_vol)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        outcome.max_relative_quote_error = outcome
-            .quote_errors
-            .iter()
-            .zip(self.market_vols)
-            .map(|(&error, &quote)| error.abs() / quote)
-            .fold(0.0_f64, f64::max);
-        if !outcome.max_relative_quote_error.is_finite()
-            || outcome.max_relative_quote_error > self.tolerance
+    pub(super) fn pin(&self, nu: f64, rho: f64) -> Result<f64> {
+        let SabrFitMode::Pinned {
+            alpha_bracket: [lo, hi],
+            alpha_tolerance,
+            max_updates,
+            quote_tolerance,
+        } = self.request.mode
+        else {
+            return Err(Error::Internal("unexpected free alpha pin".into()));
+        };
+        if let Some((n, r, a)) = self.pin_cache.get()
+            && same_number(n, nu)
+            && same_number(r, rho)
         {
+            return Ok(a);
+        }
+        self.pin_solves.set(self.pin_solves.get() + 1);
+        let error = |a: f64| {
+            self.atm_evaluations.set(self.atm_evaluations.get() + 1);
+            let p = self.template.with_fit_coordinates(a, nu, rho)?;
+            self.atm.evaluate(&p).map(|v| v - self.reference)
+        };
+        let left = error(lo)?;
+        let right = error(hi)?;
+        if left > 0. || right < 0. {
+            return Err(Error::Validation(
+                "SABR ATM target outside pin bracket".into(),
+            ));
+        }
+        self.atm.check_pin_branch(lo, hi, nu, rho)?;
+        let a = BrentSolver::new(alpha_tolerance, max_updates)?.solve_in_bracket(
+            |a| {
+                if same_number(a, lo) {
+                    Ok(left)
+                } else if same_number(a, hi) {
+                    Ok(right)
+                } else {
+                    error(a)
+                }
+            },
+            lo,
+            hi,
+        )?;
+        if error(a)?.abs() > quote_tolerance {
+            return Err(Error::Validation(
+                "SABR alpha solve exceeds native ATM tolerance".into(),
+            ));
+        }
+        self.pin_cache.set(Some((nu, rho, a)));
+        Ok(a)
+    }
+
+    pub(super) fn candidate(&self, p: &SabrParameters) -> Result<(Vec<f64>, f64, f64)> {
+        let r = self.request;
+        let mut errors = vec![0.; self.order.len()];
+        let mut max = 0.0_f64;
+        let mut norm = 0.0_f64;
+        for (j, &i) in self.order.iter().enumerate() {
+            self.candidate_reprices
+                .set(self.candidate_reprices.get() + 1);
+            let e = p.implied_vol(r.forward, r.strikes[i], r.time_to_expiry, r.convention)?
+                - r.market_vols[i];
+            errors[i] = e;
+            max = max.max(e.abs());
+            if let SabrFitMode::Pinned {
+                quote_tolerance, ..
+            } = r.mode
+                && same_number(r.strikes[i], r.forward)
+                && e.abs() > quote_tolerance
+            {
+                return Err(Error::Validation(
+                    "SABR candidate violates observed ATM pin".into(),
+                ));
+            }
+            norm = norm.hypot(self.weights[j].mul_scaled(Scale::new(e)).checked_value()?);
+        }
+        for &(k, v) in &r.companion_quotes {
+            self.candidate_reprices
+                .set(self.candidate_reprices.get() + 1);
+            let e = p.implied_vol(r.forward, k, r.time_to_expiry, r.convention)? - v;
+            max = max.max(e.abs());
+        }
+        if max > r.max_abs_quote_error || !norm.is_finite() {
             return Err(Error::Validation(format!(
-                "SABR final maximum relative quote error {} exceeds tolerance {}; quote errors {:?}",
-                outcome.max_relative_quote_error, self.tolerance, outcome.quote_errors
+                "SABR maximum native error {max}, cap {}, weighted norm {norm}",
+                r.max_abs_quote_error
             )));
         }
-        Ok(outcome)
+        Ok((errors, max, norm))
     }
 }

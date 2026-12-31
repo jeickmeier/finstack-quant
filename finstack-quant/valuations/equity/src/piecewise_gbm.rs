@@ -11,6 +11,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::time_grid::TimeGrid;
@@ -23,7 +24,7 @@ use finstack_quant_models::monte_carlo::process::piecewise_gbm::{
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::Payoff;
-use finstack_quant_valuations_core::instruments::pricing::volatility::resolve_sigma_at;
+use finstack_quant_models::volatility::get_surface_vol;
 use finstack_quant_valuations_core::instruments::pricing_overrides::{
     InstrumentPricingOverrides, MarketQuoteOverrides,
 };
@@ -70,25 +71,52 @@ pub(crate) fn bootstrap_forward_gbm(
     check_points: &[(f64, Date)],
     context_label: &str,
 ) -> Result<PiecewiseGbmProcess> {
+    let scalar = vol_source.market_quotes.implied_volatility;
+    let surface = if scalar.is_some() {
+        None
+    } else {
+        let s = vol_source.curves.get_surface(vol_source.vol_surface_id)?;
+        s.require_quote_type(VolQuoteType::BlackLognormal)?;
+        s.require_secondary_axis(VolSurfaceAxis::Strike)?;
+        Some(s)
+    };
+    let mut previous = as_of;
     let mut points = Vec::with_capacity(check_points.len());
     for &(t, date) in check_points {
+        if date <= previous {
+            return Err(finstack_quant_core::Error::Validation(
+                "piecewise GBM needs strictly ordered future dates".into(),
+            ));
+        }
+        let source_time = match &surface {
+            Some(s) => s
+                .expiry_clock()
+                .filter(|clock| clock.get_reference_date() == as_of)
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "piecewise GBM requires a surface clock anchored at valuation".into(),
+                    )
+                })?
+                .expiry_time(date)?,
+            None => t,
+        };
         points.push(GbmCheckpoint {
             t,
+            source_time,
             df: disc_curve.df_between_dates(as_of, date)?,
         });
+        previous = date;
     }
     finstack_quant_models::monte_carlo::process::piecewise_gbm::bootstrap_forward_gbm(
         &points,
         initial_spot,
         div_yield,
-        |t, forward| {
-            resolve_sigma_at(
-                vol_source.market_quotes,
-                vol_source.curves,
-                vol_source.vol_surface_id,
-                t,
-                forward,
-            )
+        |time, forward| match (scalar, &surface) {
+            (Some(sigma), _) => Ok(sigma),
+            (None, Some(s)) => get_surface_vol(s, time, forward),
+            _ => Err(finstack_quant_core::Error::Validation(
+                "missing GBM volatility source".into(),
+            )),
         },
         context_label,
     )
@@ -135,7 +163,7 @@ impl PiecewiseGbmMc<'_> {
         let mut engine_config = self.config.engine_config(self.time_grid);
         engine_config.settlement_date = Some(self.settlement_date);
         let engine = McEngine::new(engine_config.with_process(self.process));
-        let rng = PhiloxRng::new(self.config.seed);
+        let rng = PhiloxRng::with_stream(self.config.seed, 0);
         let estimate = engine
             .price(McPricingInputs {
                 rng: &rng,

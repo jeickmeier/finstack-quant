@@ -58,7 +58,7 @@ fn unit_redemption_converges_to_the_flat_discount() {
         terminal_time: 1.0,
         event_times: vec![1.0],
         sampling_times: Vec::new(),
-        config: Hw1fMcConfig::default(),
+        config: Hw1fMcConfig::default().sampling(),
         currency: Currency::USD,
     };
     // The deterministic discount and the small but measurable stochastic
@@ -90,7 +90,7 @@ fn direct_capture_records_the_payment_bank_and_discount() {
         terminal_time: 1.0,
         event_times: vec![1.0],
         sampling_times: vec![0.25, 0.5],
-        config: Hw1fMcConfig::default(),
+        config: Hw1fMcConfig::default().sampling(),
         currency: Currency::USD,
     };
     let plain = pricer.price(unit_note, None).unwrap();
@@ -140,7 +140,8 @@ fn equal_simulation_budgets_count_antithetic_pairs_once() {
                 num_paths,
                 antithetic,
                 ..Default::default()
-            },
+            }
+            .sampling(),
             currency: Currency::USD,
         };
         let value = pricer.price(unit_note, None).unwrap().estimate;
@@ -190,7 +191,7 @@ fn par_note_statistics_exclude_training_groups() {
             sampling_times: Vec::new(),
             event_times: vec![1.0, 2.0],
             exercise_times: vec![1.0, 2.0],
-            config,
+            config: config.sampling(),
             currency: Currency::USD,
         };
         let value = pricer.price(|| note.clone(), None).unwrap().estimate;
@@ -212,7 +213,7 @@ fn heldout_single_call_agrees_with_bond_less_issuer_option() {
         sampling_times: Vec::new(),
         event_times: vec![2.0, 5.0],
         exercise_times: vec![2.0],
-        config: Hw1fMcConfig::default(),
+        config: Hw1fMcConfig::default().sampling(),
         currency: Currency::USD,
     };
     let note = principal_note(
@@ -325,7 +326,7 @@ fn issuer_capture_separates_call_and_maturity_cashflows() {
             sampling_times: Vec::new(),
             event_times: vec![1.0, 1.5013698630136987, 2.0],
             exercise_times: vec![1.5013698630136987],
-            config: Hw1fMcConfig::default(),
+            config: Hw1fMcConfig::default().sampling(),
             currency: Currency::USD,
         };
         let price = || {
@@ -353,7 +354,7 @@ fn issuer_capture_separates_call_and_maturity_cashflows() {
             assert_eq!(path.times.last(), Some(&end));
             assert_eq!(path.termination_step, termination);
             assert_eq!(path.payoffs.last().copied().flatten(), Some(1050000.0));
-            assert_eq!(path.settlement, Some(1050000.0));
+            assert_eq!(path.settlement.map(|v| v.amount()), Some(1050000.0));
             assert!((path.states.last().unwrap() - bank).abs() < 1e-12);
             let event = path.events.last().unwrap();
             assert_eq!(event.kind, decision);

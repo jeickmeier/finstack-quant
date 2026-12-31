@@ -19,8 +19,8 @@ from finstack_quant.core.market_data import (
     MarketContext,
     VolSurface,
 )
+from finstack_quant.core.money import Money
 from finstack_quant.reporting import plots
-from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import CdsIndex, CdsOption, CdsTranche, CreditDefaultSwap, price_instrument
 
 _TODAY = date(2025, 1, 15)
@@ -35,7 +35,16 @@ def market() -> MarketContext:
     corr = BaseCorrelationCurve("CDX-BC", [(3.0, 0.20), (7.0, 0.25), (100.0, 0.50)])
     vol = VolSurface.flat("CDSOPT-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal")
     market.insert(hazard).insert(index).insert(corr).insert(vol)
-    return market.insert_credit_index(index.id, CreditIndexData(125, 0.4, index, corr))
+    binding = {
+        "series": 42,
+        "index_version": 1,
+        "maturity": "2029-12-20",
+        "market_origin": "2025-01-15",
+        "curve_id": "CDX-BC",
+        "quote_ids": [],
+        "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+    }
+    return market.insert_credit_index(index.id, CreditIndexData(125, 0.4, index, corr, [binding]))
 
 
 def test_cds_legs_keep_gross_amounts_and_signed_values(market: MarketContext) -> None:
@@ -116,15 +125,8 @@ def test_tranche_losses_show_amounts_by_attachment(market: MarketContext) -> Non
         reporting.TrancheLosses([pairs[0], pairs[0]]).plot(ax=ax)
 
 
-def _quoted_option(option: CdsOption, market: MarketContext) -> tuple[CdsOption, ValuationResult]:
-    premium = price_instrument(option, market, _TODAY).price
-    return option, price_instrument(
-        option,
-        market,
-        _TODAY,
-        metrics=["implied_vol"],
-        extras={"instrument_pricing_overrides": {"market_quotes": {"quoted_premium": premium}}},
-    )
+def _quoted_option(option: CdsOption, market: MarketContext, premium: int) -> tuple[CdsOption, float]:
+    return option, option.implied_vol(market, _TODAY, Money(premium, "USD"), Money(0.01, "USD"))
 
 
 def test_option_smile_displays_spread_strikes_in_bp_and_prices_in_points(market: MarketContext) -> None:
@@ -133,29 +135,29 @@ def test_option_smile_displays_spread_strikes_in_bp_and_prices_in_points(market:
     )
     higher = option.to_builder().id("Higher").strike({"spread": "0.014"}).build()
     price = option.to_builder().id("Price").strike({"clean_price_pct": "99.5"}).build()
-    lower_pair, higher_pair, price_pair = [_quoted_option(t, market) for t in (option, higher, price)]
+    lower_pair = _quoted_option(option, market, 175_000)
+    higher_pair = _quoted_option(higher, market, 65_000)
+    price_pair = _quoted_option(price, market, 130_000)
     fig = Figure()
     left, right = fig.subplots(1, 2)
-    smile = reporting.CdsOptionSmile([higher_pair, lower_pair])
+    smile = reporting.CdsOptionSmile([higher_pair, lower_pair], _TODAY)
     table = smile.to_pandas()
     assert table["strike_kind"].tolist() == ["spread", "spread"]
     assert table["strike"].tolist() == [0.014, 0.01]
-    assert table["metric::implied_vol"].tolist() == [higher_pair[1]["implied_vol"], lower_pair[1]["implied_vol"]]
+    assert table["implied_vol"].tolist() == [higher_pair[1], lower_pair[1]]
     assert smile.plot(ax=left) is left
-    reporting.CdsOptionSmile([price_pair]).plot(ax=right)
+    reporting.CdsOptionSmile([price_pair], _TODAY).plot(ax=right)
     FigureCanvasAgg(fig).draw()
     np.testing.assert_allclose(np.asarray(left.lines[0].get_xdata()), [0.01, 0.014])
-    np.testing.assert_allclose(
-        np.asarray(left.lines[0].get_ydata()), [lower_pair[1]["implied_vol"], higher_pair[1]["implied_vol"]]
-    )
+    np.testing.assert_allclose(np.asarray(left.lines[0].get_ydata()), [lower_pair[1], higher_pair[1]])
     assert left.xaxis.get_major_formatter()(0.01) == "100"
     assert left.yaxis.get_major_formatter()(0.4).endswith("%")
     assert np.asarray(right.lines[0].get_xdata())[0] == 99.5
     assert "points" in right.get_xlabel()
     with pytest.raises(ValueError, match="strike convention"):
-        reporting.CdsOptionSmile([price_pair, higher_pair]).plot(ax=right)
+        reporting.CdsOptionSmile([price_pair, higher_pair], _TODAY).plot(ax=right)
     with pytest.raises(ValueError, match="per strike"):
-        reporting.CdsOptionSmile([lower_pair, lower_pair]).plot(ax=left)
+        reporting.CdsOptionSmile([lower_pair, lower_pair], _TODAY).plot(ax=left)
 
 
 def test_empty_inputs_and_mixed_dates_fail_before_drawing(market: MarketContext) -> None:

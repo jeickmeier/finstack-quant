@@ -85,6 +85,7 @@ fn lookback_option(mc_paths: usize) -> LookbackOption {
     let expiry = Date::from_calendar_date(2026, Month::January, 1).unwrap();
     LookbackOption::builder()
         .id("LOOKBACK-BENCH".into())
+        .monitoring_start_opt(Some(as_of()))
         .underlying_ticker("SPOT".to_string())
         .strike_opt(Some(100.0))
         .option_type(OptionType::Call)
@@ -305,6 +306,8 @@ fn create_barrier_fd_option() -> BarrierOption {
         option_type: OptionType::Call,
         barrier_type: BarrierType::DownAndOut,
         expiry: as_of + time::Duration::days(365),
+        monitoring_start_date: Some(as_of),
+        at_hit_payment: None,
         observed_barrier_breached: None,
         quantity: 100.0,
         currency: Currency::USD,

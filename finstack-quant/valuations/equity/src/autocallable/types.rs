@@ -16,7 +16,7 @@
 //!
 //! However, for autocallables, barriers are typically **contractually discrete** - they
 //! are only checked on specific observation dates as defined in the term sheet. Therefore:
-//! - The `observation_dates` field specifies the exact barrier monitoring dates
+//! - The `observations` field specifies the exact barrier monitoring dates
 //! - Monte Carlo paths are evaluated exactly at these dates (time grid includes them)
 //! - No adjustment is needed because there is no approximation of continuous monitoring
 //!
@@ -37,11 +37,47 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
+use finstack_quant_models::monte_carlo::payoff::autocallable::TriggerConvention::ContractDecimal;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use time::macros::date;
 
 pub(crate) use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
+
+/// One contractual fixing, with a common payment date for earned coupon
+/// and called principal. Observation-only rows omit the date.
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct AutocallRow {
+    /// Discrete fixing date. Also used for downside monitoring.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub date: Date,
+    /// Contractual payment date, from fixing through maturity, inclusive.
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
+    /// Inclusive decimal call threshold as a ratio of the strike-set level.
+    /// Use 0.7 for 70%. None disables calling.
+    pub call: Option<f64>,
+    /// Inclusive decimal coupon threshold ratio and signed fraction of principal.
+    /// None leaves the memory balance untouched until call or maturity.
+    pub coupon: Option<(f64, f64)>,
+    /// Evidence for the earned coupon when payment is due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coupon_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
+}
+
+impl AutocallRow {
+    pub(super) fn terms(
+        self,
+    ) -> finstack_quant_models::monte_carlo::payoff::autocallable::AutocallObservation {
+        finstack_quant_models::monte_carlo::payoff::autocallable::AutocallObservation {
+            call: self.call,
+            coupon: self.coupon,
+        }
+    }
+}
 
 /// Autocallable structured product instrument.
 #[derive(
@@ -59,48 +95,25 @@ pub struct Autocallable {
     pub id: InstrumentId,
     /// Underlying asset ticker symbol
     pub underlying_ticker: String,
-    /// Observation dates for autocall and coupon checks.
-    ///
-    /// Barriers are monitored **discretely** at these exact dates only.
-    /// The Monte Carlo time grid is constructed to include these dates precisely.
-    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
-    pub observation_dates: Vec<Date>,
-    /// Contractual payment dates for coupons and early redemption.
-    ///
-    /// Each entry corresponds to `observation_dates` at the same index.
-    #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
-    pub payment_dates: Vec<Date>,
+    /// Strictly increasing discrete observation rows, including the final fixing.
+    pub observations: Vec<AutocallRow>,
+    /// Disposition of the called or maturity principal once payment is due.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub principal_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Explicit terminal expiry date for the structure.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
-    /// Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%).
-    ///
-    /// Each barrier corresponds to the observation date at the same index.
-    /// If spot ≥ barrier × initial_spot on the observation date, the product autocalls.
-    pub autocall_barriers: Vec<f64>,
-    /// Coupon barriers as ratios of initial spot.
-    ///
-    /// Coupon eligibility is independent of the autocall barrier. Each entry
-    /// corresponds to the observation date at the same index.
-    pub coupon_barriers: Vec<f64>,
-    /// Coupon return amounts for each observation date.
-    pub coupons: Vec<f64>,
     /// Memory ("Phoenix") coupon feature.
     ///
     /// When enabled, a coupon whose coupon barrier is missed accrues until a
     /// later observation meets its coupon barrier. The current and all accrued
     /// coupons are then paid on that observation's payment date. Coupon
     /// eligibility remains independent of autocall eligibility.
-    #[serde(default)]
-    #[builder(default)]
     pub memory_coupons: bool,
-    /// Final barrier level for final payoff determination
-    pub final_barrier: f64,
-    /// Type of final payoff (capital protection, participation, knock-in put)
+    /// Redemption rule if the note is never called. Trigger ratios use
+    /// the exact shortest decimal spelling of the supplied numeric term.
     pub final_payoff_type: FinalPayoffType,
-    /// Positive cap on the final spot divided by the initial spot, applied before
-    /// participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
-    pub cap_level: f64,
     /// Notional amount
     pub notional: Money,
     /// Day count convention for interest calculations
@@ -120,13 +133,16 @@ pub struct Autocallable {
     /// Initial (strike-set) underlying level S_0 used as the reference for
     /// barrier and payoff ratios.
     ///
-    /// `None` (the default) uses the spot at the valuation date, which is only
-    /// correct for a new trade priced on its strike-set date. **Required for
-    /// seasoned trades** (any observation date on or before `as_of`): pricing
-    /// errors if past observation dates exist without it.
+    /// Required after inception, including before the first observation.
     #[builder(default)]
     #[serde(default)]
     pub initial_level: Option<f64>,
+    /// Inception date, strictly before every observation. On this date
+    /// only, an omitted initial level selects the current spot.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub strike_setting_date: Option<Date>,
     /// Observed underlying fixings for seasoned trades (date, level pairs).
     ///
     /// For a mid-life autocallable, every observation date on or before the
@@ -169,159 +185,66 @@ pub struct Autocallable {
 finstack_quant_valuations_core::validate_on_deserialize!(Autocallable);
 
 impl Autocallable {
-    /// Validate structural invariants required by the pricing engine.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if:
-    /// - `observation_dates` is empty
-    /// - `observation_dates` are not strictly increasing
-    /// - any observation date is strictly after `expiry`
-    /// - payment/coupon/autocall vector lengths differ from `observation_dates`
-    /// - a payment date precedes its observation date or follows `expiry`
-    /// - any barrier is negative or non-finite
-    /// - any coupon is non-finite
-    /// - `final_barrier`, a final-payoff `participation_rate`, or `cap_level` are non-finite
-    /// - `cap_level <= 0`
-    /// - `notional.amount()` is not finite
+    /// Validate the fixing schedule, selected payment rules and contractual reference.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        let n = self.observation_dates.len();
-        if n == 0 {
-            return Err(finstack_quant_core::Error::Validation(
+        use finstack_quant_core::Error;
+        let Some(first) = self.observations.first() else {
+            return Err(Error::Validation(
                 "Autocallable requires at least one observation date".into(),
             ));
-        }
-        for window in self.observation_dates.windows(2) {
-            if window[0] >= window[1] {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Autocallable observation_dates must be strictly increasing; got {} >= {}",
-                    window[0], window[1]
-                )));
-            }
-        }
-        // Safe: observation_dates is non-empty (checked above).
-        if let Some(&last_obs) = self.observation_dates.last()
-            && last_obs > self.expiry
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable last observation date {} is after expiry {}",
-                last_obs, self.expiry
-            )));
-        }
-        if self.payment_dates.len() != n {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable payment_dates.len() ({}) must match observation_dates.len() ({n})",
-                self.payment_dates.len()
-            )));
-        }
-        for (index, (&observation, &payment)) in self
-            .observation_dates
-            .iter()
-            .zip(&self.payment_dates)
-            .enumerate()
-        {
-            if payment < observation || payment > self.expiry {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Autocallable payment_dates[{index}]={payment} must be on/after \
-                     observation date {observation} and on/before expiry {}",
-                    self.expiry
-                )));
-            }
-        }
-        if self
-            .payment_dates
-            .windows(2)
-            .any(|window| window[0] > window[1])
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "Autocallable payment_dates must be nondecreasing".into(),
+        };
+        if self.initial_level.is_none() && self.strike_setting_date.is_none() {
+            return Err(Error::Validation(
+                "Autocallable requires initial_level or an explicit strike_setting_date".into(),
             ));
         }
-        if self.autocall_barriers.len() != n {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable autocall_barriers.len() ({}) must match observation_dates.len() ({})",
-                self.autocall_barriers.len(),
-                n
-            )));
+        if self
+            .strike_setting_date
+            .is_some_and(|date| date >= first.date)
+        {
+            return Err(Error::Validation(
+                "Autocallable strike setting must precede every observation".into(),
+            ));
         }
-        if self.coupon_barriers.len() != n {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable coupon_barriers.len() ({}) must match observation_dates.len() ({n})",
-                self.coupon_barriers.len()
-            )));
-        }
-        if self.coupons.len() != n {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable coupons.len() ({}) must match observation_dates.len() ({})",
-                self.coupons.len(),
-                n
-            )));
-        }
-        for (i, b) in self.autocall_barriers.iter().enumerate() {
-            if !b.is_finite() || *b < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Autocallable autocall_barriers[{}] = {} must be finite and non-negative",
-                    i, b
-                )));
+        let mut previous = None;
+        let mut prior_due = None;
+        for row in &self.observations {
+            row.terms().validate(ContractDecimal)?;
+            if previous.is_some_and(|d| d >= row.date) || row.date > self.expiry {
+                return Err(Error::Validation(
+                    "Autocallable observations must increase strictly through expiry".into(),
+                ));
             }
-        }
-        for (i, barrier) in self.coupon_barriers.iter().enumerate() {
-            if !barrier.is_finite() || *barrier < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Autocallable coupon_barriers[{i}]={barrier} must be finite and non-negative"
-                )));
+            previous = Some(row.date);
+            if row.payment_date.is_some() != (row.coupon.is_some() || row.call.is_some())
+                || (row.coupon_status.is_some() && row.coupon.is_none())
+            {
+                return Err(Error::Validation(
+                    "Autocallable payment terms must match the selected coupon and call".into(),
+                ));
             }
-        }
-        for (i, c) in self.coupons.iter().enumerate() {
-            if !c.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Autocallable coupons[{}] = {} must be finite",
-                    i, c
-                )));
-            }
-        }
-        if !self.final_barrier.is_finite() || self.final_barrier < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable final_barrier = {} must be finite and non-negative",
-                self.final_barrier
-            )));
-        }
-        if !self.cap_level.is_finite() || self.cap_level <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Autocallable cap_level = {} must be finite and positive",
-                self.cap_level
-            )));
-        }
-        match self.final_payoff_type {
-            FinalPayoffType::CapitalProtection {
-                floor,
-                participation_rate,
-            } => {
-                if !floor.is_finite() || floor < 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "final_payoff_type.capital_protection.floor = {floor} must be finite and non-negative"
-                    )));
+            if let Some(payment) = row.payment_date {
+                if payment < row.date
+                    || payment > self.expiry
+                    || prior_due.is_some_and(|d| d > payment)
+                {
+                    return Err(Error::Validation(
+                        "Autocallable payments must be nondecreasing, from fixing through expiry"
+                            .into(),
+                    ));
                 }
-                if !participation_rate.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "final_payoff_type.capital_protection.participation_rate = {participation_rate} must be finite"
-                    )));
-                }
+                prior_due = Some(payment);
             }
-            FinalPayoffType::Participation { participation_rate } => {
-                if !participation_rate.is_finite() || participation_rate < 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "final_payoff_type.participation.participation_rate = {participation_rate} must be finite and non-negative"
-                    )));
-                }
-            }
-            FinalPayoffType::KnockInPut { strike_ratio } => {
-                if !strike_ratio.is_finite() || strike_ratio <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "final_payoff_type.knock_in_put.strike_ratio = {strike_ratio} must be finite and positive"
-                    )));
-                }
-            }
+        }
+        self.final_payoff_type.validate(ContractDecimal)?;
+        if self.past_fixings.iter().any(|(date, _)| {
+            self.observations
+                .binary_search_by_key(date, |row| row.date)
+                .is_err()
+        }) {
+            return Err(Error::Validation(
+                "Autocallable past_fixings must identify contractual observations".into(),
+            ));
         }
         if !self.notional.amount().is_finite() {
             return Err(finstack_quant_core::Error::Validation(
@@ -349,24 +272,27 @@ impl Autocallable {
             date!(2024 - 09 - 30),
             date!(2024 - 12 - 31),
         ];
-        let payment_dates = observation_dates.clone();
-        let autocall_barriers = vec![1.0, 1.0, 1.0, 1.0];
-        let coupon_barriers = vec![0.7, 0.7, 0.7, 0.7];
-        let coupons = vec![0.02, 0.02, 0.02, 0.02];
+        let observations = observation_dates
+            .into_iter()
+            .map(|date| AutocallRow {
+                date,
+                payment_date: Some(date),
+                call: Some(1.),
+                coupon: Some((0.7, 0.02)),
+                coupon_status: None,
+            })
+            .collect();
         Autocallable::builder()
             .id(InstrumentId::new("AUTO-SPX-QTR"))
             .underlying_ticker("SPX".to_string())
-            .observation_dates(observation_dates)
-            .payment_dates(payment_dates)
+            .observations(observations)
             .expiry(date!(2024 - 12 - 31))
-            .autocall_barriers(autocall_barriers)
-            .coupon_barriers(coupon_barriers)
-            .coupons(coupons)
-            .final_barrier(0.6) // 60% final KI barrier
+            .initial_level_opt(Some(4500.))
+            .memory_coupons(false)
             .final_payoff_type(FinalPayoffType::Participation {
-                participation_rate: 1.0,
+                participation_rate: 1.,
+                cap_level: 1.5,
             })
-            .cap_level(1.5) // 150% cap
             .notional(Money::from((100_000_i64, Currency::USD)))
             .day_count(DayCount::Act365F)
             .discount_curve_id(CurveId::new("USD-OIS"))
@@ -385,9 +311,9 @@ impl Autocallable {
         rolled_date: Date,
     ) -> finstack_quant_core::Result<Option<Self>> {
         let crossed = self
-            .observation_dates
+            .observations
             .iter()
-            .copied()
+            .map(|row| row.date)
             .filter(|date| *date > as_of && *date <= rolled_date);
         let spot = || {
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
@@ -398,22 +324,23 @@ impl Autocallable {
         let mut observed = self.clone();
         let mut changed =
             hold_observations(&mut observed.past_fixings, crossed, as_of, |_| spot())?;
-        if self.initial_level.is_none()
-            && self
-                .observation_dates
-                .iter()
-                .any(|date| *date <= rolled_date)
-        {
+        if self.initial_level.is_none() && self.strike_setting_date == Some(as_of) {
             observed.initial_level = Some(spot()?);
             changed = true;
         }
+        changed |= super::pricer::settle_roll(&mut observed, as_of, rolled_date)?;
         Ok(changed.then_some(observed))
     }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        false
+        use finstack_quant_valuations_core::instruments::PaymentDisposition::Pending;
+        self.principal_status == Some(Pending)
+            || self
+                .observations
+                .iter()
+                .any(|row| row.coupon_status == Some(Pending))
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::Autocallable,
@@ -505,21 +432,28 @@ mod validation_tests {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::types::Attributes;
 
+    fn row(date: Date) -> AutocallRow {
+        AutocallRow {
+            date,
+            payment_date: Some(date),
+            call: Some(1.),
+            coupon: Some((0.7, 0.02)),
+            coupon_status: None,
+        }
+    }
+
     fn base_builder() -> crate::autocallable::types::AutocallableBuilder {
         Autocallable::builder()
             .id(InstrumentId::new("AUTO-TEST"))
             .underlying_ticker("SPX".to_string())
-            .observation_dates(vec![date!(2024 - 06 - 28), date!(2024 - 12 - 31)])
-            .payment_dates(vec![date!(2024 - 06 - 28), date!(2024 - 12 - 31)])
+            .observations(vec![row(date!(2024 - 06 - 28)), row(date!(2024 - 12 - 31))])
             .expiry(date!(2024 - 12 - 31))
-            .autocall_barriers(vec![1.0, 1.0])
-            .coupon_barriers(vec![0.7, 0.7])
-            .coupons(vec![0.02, 0.02])
-            .final_barrier(0.6)
+            .initial_level_opt(Some(100.))
+            .memory_coupons(false)
             .final_payoff_type(FinalPayoffType::Participation {
-                participation_rate: 1.0,
+                participation_rate: 1.,
+                cap_level: 1.5,
             })
-            .cap_level(1.5)
             .notional(Money::from((100_000_i64, Currency::USD)))
             .day_count(DayCount::Act365F)
             .discount_curve_id(CurveId::new("USD-OIS"))
@@ -531,41 +465,34 @@ mod validation_tests {
 
     #[test]
     fn builder_rejects_empty_observation_dates() {
-        let result = base_builder().observation_dates(vec![]).build();
+        let result = base_builder().observations(vec![]).build();
         assert!(result.is_err(), "empty observation_dates must be rejected");
     }
 
     #[test]
-    fn builder_rejects_mismatched_barriers_length() {
-        let result = base_builder().autocall_barriers(vec![1.0]).build();
-        assert!(
-            result.is_err(),
-            "autocall_barriers length mismatch must be rejected"
-        );
-    }
-
-    #[test]
-    fn builder_rejects_mismatched_coupons_length() {
-        let result = base_builder().coupons(vec![0.02]).build();
-        assert!(result.is_err(), "coupons length mismatch must be rejected");
+    fn builder_rejects_missing_or_inapplicable_payment_terms() {
+        let mut fixing = row(date!(2024 - 06 - 28));
+        fixing.payment_date = None;
+        assert!(base_builder().observations(vec![fixing]).build().is_err());
+        fixing.coupon = None;
+        fixing.call = None;
+        assert!(base_builder().observations(vec![fixing]).build().is_ok());
+        fixing.payment_date = Some(fixing.date);
+        assert!(base_builder().observations(vec![fixing]).build().is_err());
     }
 
     #[test]
     fn builder_rejects_payment_before_observation() {
-        let result = base_builder()
-            .payment_dates(vec![date!(2024 - 06 - 27), date!(2024 - 12 - 31)])
-            .build();
-        assert!(
-            result.is_err(),
-            "payment before observation must be rejected"
-        );
+        let mut fixing = row(date!(2024 - 06 - 28));
+        fixing.payment_date = Some(date!(2024 - 06 - 27));
+        assert!(base_builder().observations(vec![fixing]).build().is_err());
     }
 
     #[test]
     // schema-rejection-test
     fn retired_knock_in_put_strike_key_is_rejected() {
         let err = serde_json::from_value::<FinalPayoffType>(serde_json::json!({
-            "knock_in_put": {"strike": 100.0, "strike_ratio": 1.0}
+            "knock_in_put": {"strike": 100.0, "strike_ratio": 1.0, "final_barrier":0.6}
         }))
         .expect_err("strike is retired");
         assert!(err.to_string().contains("strike"), "{err}");
@@ -576,6 +503,7 @@ mod validation_tests {
         assert!(
             base_builder()
                 .final_payoff_type(FinalPayoffType::CapitalProtection {
+                    cap_level: 1.5,
                     floor: -0.1,
                     participation_rate: 1.0,
                 })
@@ -585,6 +513,7 @@ mod validation_tests {
         assert!(
             base_builder()
                 .final_payoff_type(FinalPayoffType::CapitalProtection {
+                    cap_level: 1.5,
                     floor: 1.0,
                     participation_rate: f64::NAN,
                 })
@@ -594,6 +523,7 @@ mod validation_tests {
         assert!(
             base_builder()
                 .final_payoff_type(FinalPayoffType::Participation {
+                    cap_level: 1.5,
                     participation_rate: -1.0,
                 })
                 .build()
@@ -601,7 +531,10 @@ mod validation_tests {
         );
         assert!(
             base_builder()
-                .final_payoff_type(FinalPayoffType::KnockInPut { strike_ratio: 0.0 })
+                .final_payoff_type(FinalPayoffType::KnockInPut {
+                    strike_ratio: 0.0,
+                    final_barrier: 0.6
+                })
                 .build()
                 .is_err()
         );
@@ -610,7 +543,7 @@ mod validation_tests {
     #[test]
     fn builder_rejects_unsorted_observation_dates() {
         let result = base_builder()
-            .observation_dates(vec![date!(2024 - 12 - 31), date!(2024 - 06 - 28)])
+            .observations(vec![row(date!(2024 - 12 - 31)), row(date!(2024 - 06 - 28))])
             .build();
         assert!(
             result.is_err(),
@@ -621,7 +554,7 @@ mod validation_tests {
     #[test]
     fn builder_rejects_observation_after_expiry() {
         let result = base_builder()
-            .observation_dates(vec![date!(2024 - 12 - 31), date!(2025 - 01 - 31)])
+            .observations(vec![row(date!(2024 - 12 - 31)), row(date!(2025 - 01 - 31))])
             .expiry(date!(2024 - 12 - 31))
             .build();
         assert!(result.is_err(), "observation after expiry must be rejected");
@@ -629,27 +562,79 @@ mod validation_tests {
 
     #[test]
     fn builder_rejects_negative_barrier() {
-        let result = base_builder().autocall_barriers(vec![1.0, -0.1]).build();
+        let mut fixing = row(date!(2024 - 12 - 31));
+        fixing.call = Some(-0.1);
+        let result = base_builder()
+            .observations(vec![row(date!(2024 - 06 - 28)), fixing])
+            .build();
         assert!(result.is_err(), "negative barrier must be rejected");
     }
 
     #[test]
     fn builder_rejects_non_positive_cap_level() {
-        let result = base_builder().cap_level(0.0).build();
+        let result = base_builder()
+            .final_payoff_type(FinalPayoffType::Participation {
+                participation_rate: 1.,
+                cap_level: 0.,
+            })
+            .build();
         assert!(result.is_err(), "non-positive cap_level must be rejected");
     }
 
     #[test]
-    fn autocallable_returns_zero_on_expiry_date() {
-        use finstack_quant_valuations_core::instruments::Instrument;
+    fn recorded_decimal_barrier_is_inclusive_only_through_the_published_level() {
+        use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
+        let due = date!(2024 - 12 - 31);
+        let mut note = base_builder()
+            .observations(vec![AutocallRow {
+                date: due,
+                payment_date: None,
+                call: None,
+                coupon: None,
+                coupon_status: None,
+            }])
+            .notional(Money::from((1000_i64, Currency::USD)))
+            .final_payoff_type(FinalPayoffType::KnockInPut {
+                final_barrier: 0.7,
+                strike_ratio: 1.,
+            })
+            .principal_status_opt(Some(PaymentDisposition::Pending))
+            .build()
+            .unwrap();
+        let empty = finstack_quant_core::market_data::context::MarketContext::new();
+        // Contractual USD 100 reference, exact 70% downside trigger, 100% strike.
+        for (level, expected) in [
+            (69.999_999_999_999_99, 699.999_999_999_999_9),
+            (70., 700.),
+            (70.000_000_000_000_01, 1000.),
+        ] {
+            note.past_fixings = vec![(due, level)];
+            let observed = note.value(&empty, due).unwrap();
+            assert!((observed.amount() - expected).abs() < 1e-12);
+        }
+    }
 
-        let opt = base_builder().build().expect("valid autocallable");
-        let pv = opt
-            .value(
-                &finstack_quant_core::market_data::context::MarketContext::new(),
-                opt.expiry,
-            )
-            .expect("value on expiry");
-        assert_eq!(pv.amount(), 0.0);
+    #[test]
+    fn autocallable_prices_only_undischarged_legs_on_expiry() {
+        use finstack_quant_valuations_core::instruments::{
+            Instrument,
+            PaymentDisposition::{Discharged, Pending},
+        };
+
+        let mut opt = base_builder().build().expect("valid autocallable");
+        opt.notional = Money::from((1000_i64, Currency::USD));
+        opt.initial_level = Some(100.);
+        opt.past_fixings = vec![(date!(2024 - 06 - 28), 90.), (date!(2024 - 12 - 31), 100.)];
+        let market = finstack_quant_core::market_data::context::MarketContext::new();
+        assert!(opt.value(&market, opt.expiry).is_err());
+        opt.principal_status = Some(Pending);
+        opt.observations[0].coupon_status = Some(Discharged);
+        opt.observations[1].coupon_status = Some(Pending);
+        // The last fixing calls at par, plus the final 2% coupon.
+        assert_eq!(opt.value(&market, opt.expiry).unwrap().amount(), 1020.);
+        opt.principal_status = Some(Discharged);
+        assert_eq!(opt.value(&market, opt.expiry).unwrap().amount(), 20.);
+        opt.observations[1].coupon_status = Some(Discharged);
+        assert_eq!(opt.value(&market, opt.expiry).unwrap().amount(), 0.);
     }
 }

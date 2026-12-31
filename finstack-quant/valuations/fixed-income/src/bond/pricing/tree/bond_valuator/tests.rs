@@ -1,6 +1,6 @@
 use super::*;
 use crate::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec, MakeWholeSpec};
-use crate::rates_credit::continuous_frp_weight;
+use crate::rates_credit::recovery_pv;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -72,6 +72,7 @@ fn risky_hold_is_survival_weighted_before_exercise_and_current_payment_is_not() 
         step: 0,
         interest_rate: Some(rate),
         hazard_rate: Some(hazard),
+        shift: Some(0.0),
         df: Some(interval_df),
         ..NodeState::default()
     };
@@ -104,6 +105,7 @@ fn immediate_put_is_not_survival_discounted_and_ends_recovery_exposure() {
         step: 0,
         interest_rate: Some(0.0),
         hazard_rate: Some(1.0),
+        shift: Some(0.0),
         df: Some(1.0),
         ..NodeState::default()
     };
@@ -117,8 +119,7 @@ fn immediate_put_is_not_survival_discounted_and_ends_recovery_exposure() {
 
 #[test]
 fn within_step_recovery_has_stable_zero_denominator_limit() {
-    let weight =
-        continuous_frp_weight(1.1051709180756477, 0.9048374180359595).expect("recovery weight");
+    let weight = recovery_pv(0.1, 0.1, 1.0, 1.0).expect("recovery weight");
     assert!((weight - 0.10).abs() < 1e-12, "weight={weight}");
 }
 
@@ -192,6 +193,7 @@ fn terminal_put_replaces_redemption_and_preserves_coupon() {
         0.0,
     );
     let state = NodeState {
+        oas_basis: Some(Compounding::Continuous),
         step: 1,
         ..NodeState::default()
     };
@@ -257,8 +259,8 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
         bond.cashflow_vec.insert(1, 0.0);
         bond.redemption_vec.insert(1, 0.0);
         bond.cashflow_components
-            .push(vec![(100.0, 0.0), (5.0, 0.0)]);
-        bond.redemption_components.push(vec![(100.0, 0.0)]);
+            .push(vec![(100.0, 0.0, 1.0), (5.0, 0.0, 1.0)]);
+        bond.redemption_components.push(vec![(100.0, 0.0, 1.0)]);
         bond.call_vec.insert(1, None);
         bond.put_vec.insert(1, None);
 
@@ -1009,4 +1011,74 @@ fn exercise_date_cashflows_are_adjusted_to_snapped_step_time() {
         (actual - 61.04223561024716).abs() < 1e-10,
         "step three: {actual}"
     );
+}
+
+#[test]
+fn two_year_callable_zeros_reproduce_independent_midpoint_prices() -> finstack_quant_core::Result<()>
+{
+    use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
+    use std::f64::consts::LN_2;
+    // Financial decisions 004–006. Independent rational controls for the
+    // two-step Simple trees, USD 100 face, midpoint call after one year.
+    // The two bracketing states each receive +1/48 of their hold gap under
+    // the prescribed kink correction. The resulting prices are 19000/297,
+    // 425/22 and 13656875/182952. Allow 1e-9 USD for the fitted shifts.
+    let issue = date!(2025 - 01 - 07);
+    let call = date!(2026 - 01 - 07);
+    let maturity = date!(2027 - 01 - 07);
+    for (config, two_year_discount, call_price, expected) in [
+        (
+            ShortRateTreeConfig::ho_lee(2, 2.),
+            1.0101010101010102,
+            111.11111111111111,
+            63.97306397306397,
+        ),
+        (
+            ShortRateTreeConfig::bdt(2, LN_2),
+            0.24675324675324675,
+            27.142857142857142,
+            19.318181818181817,
+        ),
+        (
+            ShortRateTreeConfig::black_karasinski(2, 0.544078958313082, LN_2),
+            0.7510166601075692,
+            87.12121212121212,
+            74.64731186322095,
+        ),
+    ] {
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(issue)
+            .day_count(DayCount::Act365F)
+            .knots([(0., 1.), (1., 0.9090909090909091), (2., two_year_discount)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+            .build()?;
+        let mut bond = Bond::zero_coupon(
+            "MIDPOINT-CALL",
+            Money::from((100_i64, Currency::USD)),
+            issue,
+            maturity,
+            Compounding::Continuous,
+            "USD-OIS",
+        )?;
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: call,
+                end: call,
+                price_pct_of_par: call_price,
+                make_whole: None,
+            }],
+            puts: vec![],
+        });
+        let mut tree = ShortRateTree::new(config.with_compounding(Compounding::Simple));
+        tree.calibrate(&curve, 2.)?;
+        let market = MarketContext::new().insert(curve)?;
+        let owner = BondValuator::new(bond, &market, issue, 2., 2)?;
+        let actual = tree.price(LatticeSpread::continuous(0.), &owner)?;
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "{call_price}: {actual} versus {expected}"
+        );
+    }
+    Ok(())
 }

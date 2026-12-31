@@ -190,6 +190,17 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
             params: StepParams::SviSurface(SviSurfaceParams {
                 expiry_extrapolation: FittedExpiryExtrapolation::Error,
                 slice_vol_tolerance: 0.005,
+                fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                    seed: finstack_quant_models::volatility::svi::SviParams::new(
+                        0.04, 0.1, 0., 0., 0.1,
+                    )
+                    .expect("interior seed"),
+                    residual_tolerance: 1e-12,
+                    step_tolerance: 1e-12,
+                    max_iterations: 300,
+                    density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                    density_tolerance: 1e-10,
+                },
                 vol_surface_id: "SPX-SVI".to_string(),
                 base_date,
                 underlying_ticker: UNDERLYING.to_string(),
@@ -256,11 +267,12 @@ fn svi_surface_grid_is_calendar_monotone_under_nonflat_curve() {
         (3.0, 0.19, 0.17, 0.3, 0.0, 0.25, 0.2783882181415011),
     ]) {
         assert!((slice.expiry - expiry).abs() < 1e-12);
-        assert!(slice.max_relative_quote_error.is_none());
+        assert!(slice.max_abs_quote_error.is_finite());
         let finstack_quant_calibration::FittedSliceParameters::Svi(fitted) = &slice.parameters
         else {
             panic!("expected SVI")
         };
+        let fitted = &fitted.parameters;
         for (value, expected) in [
             (fitted.a(), a),
             (fitted.b(), b),
@@ -342,6 +354,14 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
     cal_utils::extend_market_data(&mut market_data, &quotes);
     let steps = [
         StepParams::VolSurface(VolSurfaceParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "FLAT-VOL".into(),
             base_date,
             underlying_ticker: UNDERLYING.into(),
@@ -356,6 +376,17 @@ fn calibrated_surfaces_preserve_total_variance_between_published_expiries() {
         StepParams::SviSurface(SviSurfaceParams {
             expiry_extrapolation: FittedExpiryExtrapolation::Error,
             slice_vol_tolerance: 0.005,
+            fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                seed: finstack_quant_models::volatility::svi::SviParams::new(
+                    0.04, 0.1, 0., 0., 0.1,
+                )
+                .expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                density_tolerance: 1e-10,
+            },
             vol_surface_id: "FLAT-VOL".into(),
             base_date,
             underlying_ticker: UNDERLYING.into(),
@@ -466,6 +497,14 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
     cal_utils::extend_market_data(&mut market_data, &quotes);
     let steps = [
         StepParams::VolSurface(VolSurfaceParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "MATRIX".into(),
             base_date,
             underlying_ticker: UNDERLYING.into(),
@@ -480,6 +519,17 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
         StepParams::SviSurface(SviSurfaceParams {
             expiry_extrapolation: FittedExpiryExtrapolation::Error,
             slice_vol_tolerance: 0.005,
+            fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                seed: finstack_quant_models::volatility::svi::SviParams::new(
+                    0.04, 0.1, 0., 0., 0.1,
+                )
+                .expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                density_tolerance: 1e-10,
+            },
             vol_surface_id: "MATRIX".into(),
             base_date,
             underlying_ticker: UNDERLYING.into(),
@@ -661,6 +711,19 @@ fn negative_fitted_svi_density_cannot_be_waived_by_surface_policy() {
                     params: StepParams::SviSurface(SviSurfaceParams {
                         expiry_extrapolation: FittedExpiryExtrapolation::Error,
                         slice_vol_tolerance: 0.005,
+                        fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                            seed: finstack_quant_models::volatility::svi::SviParams::new(
+                                0.04, 0.1, 0., 0., 0.1,
+                            )
+                            .expect("interior seed"),
+                            residual_tolerance: 1e-12,
+                            step_tolerance: 1e-12,
+                            max_iterations: 300,
+                            density_points: vec![
+                                -2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.,
+                            ],
+                            density_tolerance: 1e-10,
+                        },
                         vol_surface_id: "DENSITY".into(),
                         base_date,
                         underlying_ticker: UNDERLYING.into(),

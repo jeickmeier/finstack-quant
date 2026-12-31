@@ -53,6 +53,9 @@ getters!(JsLookbackOption, "LookbackOption", |i| {
     /// Read the contract's expiry.
     /// @returns Option expiry date
     expiry as expiry: "string" => date(i.expiry),
+    /// Read the first continuous observation date.
+    /// @returns ISO start date or null when elapsed extrema or a discrete schedule determine eligibility.
+    monitoring_start as monitoringStart: "string | null" => opt_date(i.monitoring_start),
     /// Read the contract's expiry fixing.
     /// @returns Terminal underlying fixing observed at expiry, in the same quote units as strike. Required when valuing after expiry so the realized payoff cannot move with a later market spot snapshot. At expiry itself, the current market spot is treated as the terminal fixing when this field is absent.
     expiry_fixing as expiryFixing: "number | null" => json(i.expiry_fixing),
@@ -149,6 +152,11 @@ setters!(JsLookbackOptionBuilder, "LookbackOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     expiry as expiry: "string" => js_date,
+    /// Set the first eligible continuous observation date.
+    /// @param value - ISO date equal to valuation for a fresh window, or null for elapsed history or discrete schedules.
+    /// @returns The active builder.
+    /// @throws FinstackError when the date cannot be converted or the builder was consumed.
+    monitoring_start as monitoringStart: "string | null" => opt_date via monitoring_start_opt,
     /// Set the contract's expiry fixing.
     /// @param value - Terminal underlying fixing observed at expiry, in the same quote units as strike. Required when valuing after expiry so the realized payoff cannot move with a later market spot snapshot. At expiry itself, the current market spot is treated as the terminal fixing when this field is absent.
     /// @returns The active builder.

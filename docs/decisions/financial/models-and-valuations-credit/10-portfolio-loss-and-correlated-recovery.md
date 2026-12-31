@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-10: Portfolio loss simulation, tail statistics and correlated recovery
 
 - Decision status: **Accepted — complete checked portfolio loss and correlated recovery package, 2026-11-12**.
-- Implementation status: Current behavior observed below. The accepted contract requires Rust, host and product reconciliation.
-- Validation status: Source and selected tests inspected. Independent algebra and integration examples evaluated. Production, host, calibration and sampling qualification remain pending.
+- Implementation status: Reconciled [portfolio loss](../../../../finstack-quant/models/src/correlation/portfolio_loss.rs) and [recovery](../../../../finstack-quant/models/src/correlation/recovery) in Rust, including severity selection, snapshot restoration, the Python and WASM input shapes and structured-credit consumers.
+- Validation status: The 2026-12-30 workspace run passed all 49 portfolio-loss and recovery Rust cases, including exact boundaries, addressed replay, independent recovery quadrature and a 100,000-path signed loading comparison. The scoped Python run passed all 11 portfolio-loss tests and the snapshot wire test. WASM passed the recovery, simulation and specification fixtures and result restoration. The broader workspace and host runs reported other failures. Empirical calibration and tail accuracy outside the tested cases remain unqualified.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -234,45 +234,78 @@
 
 ### Choice and rationale
 
-Independent path streams simulate correlated obligor defaults and optional logistic-normal recoveries; empirical loss VaR/ES and tranche clipping summarize simulated distributions.
+The simulator uses a single path sample for positive portfolio losses, tail
+measures and static tranche summaries. Default and recovery use separate
+random draws. The signed recovery loading controls how losses on default
+respond to the same Gaussian state.
 
 ### Scope and input domain
 
-Nonnegative finite exposure notional, probability/LGD in [0,1], unique already-trimmed literal UTF-8 IDs, equal nonempty factor-loading dimensions and squared norm≤1 (with epsilon tolerance). Positive bounded path count and confidence strictly between zero and one. Only the Gaussian and Student-t portfolio laws are supported.
+Callers align the horizon, probability measure, unit and factor coordinates.
+Admission checks the represented loading norm exactly, validates the
+Gaussian or Student-t law, unique IDs, stream addresses and each name,
+including zero PD and notional. Fixed severity requires `lgd` on every
+name. A common recovery model requires it absent on every name.
 
 ### Algorithm
 
-1. Philox uses the literal seed as key and path index as block. Mixing, each systematic coordinate and each exposure’s default and recovery shocks have distinct FNV-1a stream addresses. Admission reserves every role and rejects collisions.
-2. Defaults use the signed Gaussian loading projection and an independent residual, with one shared Student-t mixing draw when selected. The selected raw Gaussian coordinate drives systematic recovery. For each default, compute a checked fixed or complementary logistic-normal loss amount and accumulate it with compensation in ascending UTF-8 ID order.
-3. Correlated recovery is sigmoid(logit(m)+[vol/(m(1−m))]×[corr×Z+√(1−corr²)ε]). Endpoints/zero volatility are deterministic. The supplied mean parameter is the zero-shock center; actual expectation is numerically integrated and cached. Conditional expectation integrates residual normal risk. Adaptive Simpson uses tolerance 1e−12/depth24 with a normal correction on [0,10] for small scaled variance and a logistic-density transformation on [0,36] for large variance.
-4. Mean and weighted tails use exact sums of the represented losses. Compute `r=N×confidence` exactly from binary64 confidence. VaR takes order statistic `ceil(r)−1` and ES gives that observation weight `ceil(r)−r` in total mass `N−r`. Static tranche allocation compares losses against exact percentage-derived amounts. It aggregates partial losses and full writedowns before rounding the reported amounts and fractions.
-5. Native parallel paths preserve deterministic indexed streams and report the lowest-index failure; WASM fills serially. Recovery draws are interleaved with name default draws. Deserialization rebuilds and exactly compares carried aggregate statistics, while Rust result fields are public.
+1. The literal seed, path index and role-specific streams address Philox
+   draws. A checked scaled dot product compares the signed projection and
+   residual to the threshold, with a single scale for each Student-t path.
+2. Systematic recovery uses the selected unscaled Gaussian coordinate.
+   Scaled arithmetic carries the notional into the complementary sigmoid
+   for very small losses. The simulator sums contributions with compensation
+   in ascending UTF-8 ID order and preserves path order on publication.
+3. Recovery expectations integrate the smaller tail. The normal integral
+   factors out the exponential scale. For deviation above one the logistic
+   density integral uses a Gaussian change of measure when the absolute
+   location is at least the variance. This keeps the dominant mass inside
+   the integration window for extreme tails. Both use adaptive Simpson
+   with absolute estimator tolerance `1e−12`, depth 24 and 100,000 evaluations.
+4. Exact rational rank and boundary mass give inverse-CDF VaR and fractional
+   ES. Tranche events compare loss amounts against the exact attachment and
+   detachment products before converting to reported fractions.
 
 ### Selection and controls
 
-Caller supplies copula, path count, seed, confidence, factor loadings and optional RecoverySpec. RecoverySpec default is constant .40; named stochastic preset centers .40, vol .25, correlation .40. No confidence-interval calculation or automatic simulation convergence control is selected.
+Use `RecoverySpec::constant(rate)` or
+`RecoverySpec::logistic_normal(center, logit_scale, systematic_loading)`.
+Python uses the same constructor names and WASM uses `logisticNormal`.
+Only a nonzero systematic recovery loading takes a recovery coordinate.
+The center is the recovery at zero shock and the scale is in log odds.
+The unconditional mean generally differs from recovery on default.
 
 ### Conventions
 
-Exposure losses are money amounts in a common external unit. Portfolio tranche inputs use percentage points of the original pool and the returned boundaries use fractions. Positive recovery correlation lowers recovery in adverse negative systematic states. Logistic-normal volatility is a local scale.
+Tranche inputs are percentage points and reported boundaries are fractions.
+A result snapshot contains the ordered sample and confidence. Rust recomputes
+all summaries, rejects unknown fields and exposes read-only results.
+Tranche summaries are derived outputs. Replaying a simulation requires
+the full inputs, including the seed and ordered factors.
 
 ### Limitations, failure and fallback
 
-No temporal default schedule, discounting, contagion or obligor-state migration is modeled. Unconditional expected recovery differs from recovery conditional on default. Zero-loading exposures can still have common recovery-factor dependence.
+Invalid inputs, nonrepresentable positive losses and failed quadrature
+propagate errors. A failed path prevents publication of the sample.
+Finite random resolution and a fixed path count limit tail inference.
+The model has no default schedule, discounting or automatic confidence
+intervals.
 
 ### Alternatives and tradeoffs
 
-Semi-analytic finite-pool convolution is supported elsewhere for tranches; importance sampling, QMC and rare-event estimators are unimplemented here. Mean-centered calibrated beta recovery is a separate LGD model, not the same stochastic law.
+The static simulation retains name-level dependence and sampling uncertainty.
+Dated tranche valuation and the calibrated beta recovery model have separate
+decisions and inputs.
 
 ## Evidence
 
 Owners: [portfolio_loss.rs](../../../../finstack-quant/models/src/correlation/portfolio_loss.rs) and [Recovery implementations](../../../../finstack-quant/models/src/correlation/recovery). [portfolio_loss.rs tests](../../../../finstack-quant/models/tests/models/portfolio_loss.rs) and inline tests locate deterministic streams, formulas/moments and fractional tail-mass checks; they are not a portfolio loss model validation. References: [QRM](../../../REFERENCES.md#mcneil-frey-embrechts-qrm), [recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery), [Student-t mixtures](../../../REFERENCES.md#demarta-mcneil-2005-t-copula) and [empirical expected shortfall](../../../REFERENCES.md#rockafellarUryasevGeneralLoss).
 
 Current routes: [Python](../../../../finstack-quant-py/src/bindings/models/correlation/mod.rs),
-[WASM](../../../../finstack-quant-wasm/src/api/models/correlation.rs),
+[WASM](../../../../finstack-quant-wasm/src/api/models/correlation/mod.rs),
 [models wire schemas](../../../../finstack-quant/models/src/schema/registry.rs),
 [structured-credit selection](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs),
-[conditional recovery in the scenario pricer](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs)
+[conditional recovery in the scenario pricer](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/path.rs)
 and [sampled recovery in pool paths](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs).
 
 ### Independent review evidence
@@ -309,12 +342,9 @@ and [sampled recovery in pool paths](../../../../finstack-quant/valuations/struc
   and path `1` gives stream `0x7fa8cd3f945ece29` and first word
   `0x5319075c` for the default residual, and stream
   `0x2f0521a180c42bab` and first word `0xc64b37c7` for recovery.
-- These checks exercised formulas and boundary decisions independently
-  of the production kernels. Seed/profile replay, numerical tail and
-  quadrature convergence, host parity, structured-credit integration,
-  and calibration or empirical qualification remain open.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).
+- The Rust cases include independent stream words, rank and tail mass,
+  recovery expectation and large-notional tail references. The signed
+  loading simulation uses the two conditional-on-default means above
+  with a fixed 100,000-path sample. These checks do not establish
+  cross-target numerical equivalence, empirical calibration or tail
+  accuracy for an arbitrary portfolio.

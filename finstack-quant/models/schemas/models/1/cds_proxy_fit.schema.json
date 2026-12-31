@@ -1,0 +1,110 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/models/1/cds_proxy_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Quote, terms, local bracket and numerical limits for terminal GBM CDS proxy inversion.",
+  "examples": [
+    {
+      "asset_value": 100.0,
+      "bracket": [
+        0.1,
+        0.3
+      ],
+      "debt_barrier": 80.0,
+      "intervals": 20,
+      "maturity": 5.0,
+      "max_iterations": 100,
+      "payout_rate": 0.0,
+      "quote_bp": 150.0,
+      "quote_tolerance_bp": 1e-8,
+      "recovery": 0.4,
+      "risk_free_rate": 0.04,
+      "vol_tolerance": 1e-13
+    }
+  ],
+  "properties": {
+    "asset_value": {
+      "description": "Positive asset value in the same units as debt.",
+      "format": "double",
+      "type": "number"
+    },
+    "bracket": {
+      "description": "Caller-selected increasing positive annual decimal volatility bracket.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "debt_barrier": {
+      "description": "Positive terminal debt face in the asset value's monetary unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "intervals": {
+      "description": "Positive interval count for the uniform premium and protection grid.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "maturity": {
+      "description": "Positive maturity in ACT/365F years.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_iterations": {
+      "description": "Positive maximum iteration count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "payout_rate": {
+      "description": "Continuous annual decimal asset payout yield.",
+      "format": "double",
+      "type": "number"
+    },
+    "quote_bp": {
+      "description": "Positive annual proxy quote in basis points.",
+      "format": "double",
+      "type": "number"
+    },
+    "quote_tolerance_bp": {
+      "description": "Positive absolute repricing tolerance in basis points.",
+      "format": "double",
+      "type": "number"
+    },
+    "recovery": {
+      "description": "Obligation recovery in [0,1).",
+      "format": "double",
+      "type": "number"
+    },
+    "risk_free_rate": {
+      "description": "Flat continuously compounded risk-free rate as an annual decimal.",
+      "format": "double",
+      "type": "number"
+    },
+    "vol_tolerance": {
+      "description": "Positive absolute volatility tolerance for Brent.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "quote_bp",
+    "recovery",
+    "debt_barrier",
+    "risk_free_rate",
+    "payout_rate",
+    "maturity",
+    "intervals",
+    "asset_value",
+    "bracket",
+    "vol_tolerance",
+    "max_iterations",
+    "quote_tolerance_bp"
+  ],
+  "title": "CdsProxyFit",
+  "type": "object"
+}

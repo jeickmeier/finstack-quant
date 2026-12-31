@@ -739,8 +739,8 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .price_black(&market, 0.3, as_of)
         .expect("black")
         .amount();
-    option.sabr_params =
-        Some(SabrParameters::new_with_shift(0.03, 0.5, 0.5, -0.2, 0.03).expect("sabr"));
+    option.vol_model = VolatilityModel::ShiftedBlack;
+    option.sabr_params = Some(SabrParameters::new(0.03, 0.5, 0.5, -0.2, Some(0.03)).expect("sabr"));
     let shifted = option
         .price_black(&market, 0.3, as_of)
         .expect("shifted")

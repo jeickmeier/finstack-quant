@@ -54,7 +54,7 @@ impl std::str::FromStr for CdsDateRegime {
 }
 
 /// Specification for CDS premium legs.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PremiumLegSpec {
     /// Contractual date regime of the premium schedule: `standard` CDS roll
@@ -89,7 +89,7 @@ pub struct PremiumLegSpec {
 }
 
 /// Specification for CDS protection legs.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProtectionLegSpec {
     /// Hazard curve identifier for default probabilities.

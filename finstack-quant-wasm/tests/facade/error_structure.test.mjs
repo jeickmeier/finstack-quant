@@ -35,10 +35,10 @@ test('typed instrument fromJson rejects a different instrument type', () => {
 
 test('volatility argument errors are structured', () => {
   const volatility = models.volatility;
-  assert.throws(() => new volatility.SabrCalibrator().withShift('bad'), {
-    name: 'TypeError',
-    kind: 'invalid_type',
-  });
+  assert.throws(
+    () => new volatility.SabrCalibrator({ max_iterations: 'bad' }),
+    structured('validation')
+  );
   assert.throws(() => volatility.sviImpliedVol({}, 0, 1), structured('validation'));
   assert.throws(
     () => volatility.convertAtmVolatility(0.2, 'bogus', 'normal', 0.03, 1, 1e-12, 1e-9),

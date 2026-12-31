@@ -60,6 +60,12 @@ impl PyPathSummary {
 
 #[pymethods]
 impl PyPathSummary {
+    #[getter]
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.replay")]
+    fn replay<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.replay)
+    }
+
     #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.to_numpy")]
     fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f64>>> {
         let shape = self.inner.validate().map_err(crate::errors::core_to_py)?;
@@ -198,6 +204,7 @@ crate::bindings::macros::serde_getters!(
     ) | s
         | {
             run = &s.inner.run;
+            replay = &s.inner.replay;
         }
 );
 wire_methods!(
@@ -317,6 +324,7 @@ crate::bindings::macros::serde_getters!(
     ) | s
         | {
             price_distribution = &s.inner.price_distribution;
+            run = &s.inner.run;
         }
 );
 

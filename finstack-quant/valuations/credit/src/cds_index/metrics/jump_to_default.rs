@@ -57,7 +57,7 @@ impl MetricCalculator for DefaultPayoutCalculator {
 mod tests {
     use super::*;
     use crate::CreditParams;
-    use crate::cds_index::CdsIndexConstituent;
+    use crate::cds_index::{CdsIndexConstituent, CdsIndexSettlement, IndexEvent, IndexEventCash};
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
@@ -77,6 +77,11 @@ mod tests {
 
     fn index() -> CdsIndex {
         let mut index = CdsIndex::example().expect("example");
+        index.settlement = Some(CdsIndexSettlement {
+            as_of: AS_OF,
+            events: vec![],
+            earned: vec![],
+        });
         index.premium_leg.start = date!(2025 - 03 - 20);
         index.premium_leg.end = date!(2026 - 03 - 20);
         index.premium_leg.coupon_bp = Decimal::from(100);
@@ -142,12 +147,22 @@ mod tests {
             weight,
             defaulted,
         };
-        let index = index().with_index_factor(0.75).with_constituents(vec![
+        let mut index = index().with_index_factor(0.75).with_constituents(vec![
             name("ACME", 0.4, "SHARED-HZ", 0.2, false),
             name("BETA", 0.4, "SHARED-HZ", 0.25, false),
             name("GAMMA", 0.7, "OTHER-HZ", 0.3, false),
             name("GONE", 0.4, "MISSING-HZ", 0.25, true),
         ]);
+        index.settlement = Some(CdsIndexSettlement {
+            as_of: AS_OF,
+            events: vec![IndexEvent {
+                id: "GONE-1".into(),
+                reference_entity: Some("GONE".into()),
+                effective: AS_OF,
+                cash: IndexEventCash::Settled,
+            }],
+            earned: vec![],
+        });
         let result = metrics(&index, AS_OF).expect("constituent metrics");
         // Slices of 2m, 2.5m and 3m: losses 1.2m, 1.5m and 0.9m, premium
         // 12,055.56, 15,069.44 and 18,083.33.
@@ -186,10 +201,15 @@ mod tests {
 
     #[test]
     fn exhausted_and_matured_indices_have_nothing_to_default() {
-        for (index, as_of) in [
+        for (mut index, as_of) in [
             (index().with_index_factor(0.0), AS_OF),
             (index(), index().premium_leg.end),
         ] {
+            index.settlement = Some(CdsIndexSettlement {
+                as_of,
+                events: vec![],
+                earned: vec![],
+            });
             let result = metrics(&index, as_of).expect("metrics");
             assert_eq!(result.get_measures()["jump_to_default"], 0.0);
             assert_eq!(result.get_measures()["default_payout"], 0.0);

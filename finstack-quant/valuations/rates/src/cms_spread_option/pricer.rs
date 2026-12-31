@@ -19,9 +19,8 @@ use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
-use finstack_quant_models::volatility::VolSource;
+use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolSource, VolatilityConvention};
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::market::resolve_vol_source;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
@@ -29,8 +28,6 @@ use finstack_quant_valuations_core::pricer::{
 use finstack_quant_valuations_core::results::ValuationResult;
 
 const DEFAULT_QUADRATURE_ORDER: usize = 20;
-const MIN_POSITIVE_RATE: f64 = 1.0e-8;
-const MIN_VOL: f64 = 1.0e-8;
 const FLAT_VOL_TOLERANCE: f64 = 1.0e-12;
 
 #[derive(Debug, Clone, Copy)]
@@ -100,8 +97,6 @@ impl CmsSpreadOptionPricer {
                 .max(0.0)
         };
 
-        let long_vol = resolve_vol_source(market, inst.long_vol_surface_id.as_ref())?;
-        let short_vol = resolve_vol_source(market, inst.short_vol_surface_id.as_ref())?;
         let long_leg = self.resolve_leg(
             inst,
             market,
@@ -110,7 +105,7 @@ impl CmsSpreadOptionPricer {
                 tenor: inst.long_cms_tenor,
                 fixing_index_id: inst.long_cms_fixing_index_id.as_ref(),
                 time_to_expiry,
-                vol_provider: &long_vol,
+                surface_id: inst.long_vol_surface_id.as_str(),
             },
         )?;
         let short_leg = self.resolve_leg(
@@ -121,7 +116,7 @@ impl CmsSpreadOptionPricer {
                 tenor: inst.short_cms_tenor,
                 fixing_index_id: inst.short_cms_fixing_index_id.as_ref(),
                 time_to_expiry,
-                vol_provider: &short_vol,
+                surface_id: inst.short_vol_surface_id.as_str(),
             },
         )?;
 
@@ -153,7 +148,6 @@ impl CmsSpreadOptionPricer {
     ) -> Result<CmsSpreadLeg> {
         let tenor = leg.tenor;
         let time_to_expiry = leg.time_to_expiry;
-        let vol_provider = leg.vol_provider;
         let tenor_years = tenor.to_years_approx();
 
         // Seasoned option: both CMS rates fixed at the (past) expiry. Resolve
@@ -192,11 +186,16 @@ impl CmsSpreadOptionPricer {
             )));
         }
 
-        let atm_volatility =
-            clean_volatility(vol_provider, time_to_expiry, tenor_years, forward_rate)?;
-        if time_to_expiry > 0.0 {
-            validate_flat_marginal(vol_provider, time_to_expiry, tenor_years, atm_volatility)?;
-        }
+        // Only a live, unfixed marginal needs volatility. CMS supports a
+        // sigma grid in the surface namespace, never a cube or a delta smile.
+        let atm_volatility = if time_to_expiry > 0.0 {
+            let source = VolSource::Surface(market.get_surface(leg.surface_id)?);
+            let sigma = clean_volatility(&source, time_to_expiry, tenor_years, forward_rate)?;
+            validate_flat_marginal(&source, time_to_expiry, tenor_years, sigma)?;
+            sigma
+        } else {
+            0.0
+        };
         let payment_delay = (inst.payment_date - swap_start).whole_days() as f64 / 365.0;
         let convexity = if time_to_expiry > 0.0 {
             crate::cms_option::pricer::convexity_adjustment(
@@ -288,7 +287,7 @@ struct CmsSpreadLegRequest<'a> {
     tenor: Tenor,
     fixing_index_id: Option<&'a finstack_quant_core::types::IndexId>,
     time_to_expiry: f64,
-    vol_provider: &'a VolSource,
+    surface_id: &'a str,
 }
 
 impl Default for CmsSpreadOptionPricer {
@@ -467,15 +466,22 @@ fn validate_flat_marginal(
 }
 
 fn clean_volatility(vol_provider: &VolSource, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
-    if vol_provider.get_convention(expiry, tenor)?
-        != finstack_quant_models::volatility::VolatilityConvention::Lognormal
-    {
+    let VolSource::Surface(surface) = vol_provider else {
+        return Err(finstack_quant_core::Error::Validation(
+            "CmsSpreadOption requires a flat-strike Black volatility surface".into(),
+        ));
+    };
+    let point = match surface.secondary_axis() {
+        VolSurfaceAxis::Strike => VolPoint::Strike { expiry, strike },
+        VolSurfaceAxis::Tenor => VolPoint::Tenor { expiry, tenor },
+    };
+    let quote = vol_provider.quote(point, VolBoundary::Flat)?;
+    if quote.convention != VolatilityConvention::Lognormal {
         return Err(finstack_quant_core::Error::Validation(
             "CmsSpreadOption requires unshifted Black volatility quotes".into(),
         ));
     }
-    let vol =
-        vol_provider.get_vol_clamped(expiry.max(0.0), tenor, strike.max(MIN_POSITIVE_RATE))?;
+    let vol = quote.sigma;
     if vol <= 0.0 || !vol.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "CmsSpreadOption volatility source {} returned invalid vol {}",
@@ -483,7 +489,7 @@ fn clean_volatility(vol_provider: &VolSource, expiry: f64, tenor: f64, strike: f
             vol
         )));
     }
-    Ok(vol.max(MIN_VOL))
+    Ok(vol)
 }
 
 #[cfg(test)]
@@ -536,9 +542,7 @@ mod tests {
 
         let market = MarketContext::new()
             .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
-            .expect("insert market curve")
-            .insert_surface(flat_vol_surface("USD-SWAPTION-VOL-10Y", 0.25))
-            .insert_surface(flat_vol_surface("USD-SWAPTION-VOL-2Y", 0.25));
+            .expect("insert market curve");
 
         // Without the fixing series the seasoned option must hard-error.
         let err = CmsSpreadOptionPricer::new()

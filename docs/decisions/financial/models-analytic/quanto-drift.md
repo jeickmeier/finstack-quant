@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked fixed-conversion quanto pricing package with explicit FX orientation, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation covers the scalar functions, existing host price call and dated quanto consumers below.
+**Implementation status:** Checked terminal law, hosts and dated input preparation implemented.
 
-**Validation status:** Source, primary references and existing golden evidence inspected. Independent bounded calculations cover selected formulas and failure cases. Production and complete product qualification remain open.
+**Validation status:** Independent bounded references and regression cases are recorded below. Full product and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -211,52 +211,29 @@ Accepted on **2026-11-10** after review of all 20 decisions.
   per decimal unit. Independent centered differences agree with the
   derivative including the covariance term.
 
-## Observed scope and input domain
-
-Fixed-conversion European quanto calls/puts with asset/FX volatility, correlation and domestic/foreign continuous rates. Checked dispatch requires asset/FX vols≥0 and correlation in [−1,1].
-
-## Observed choice and rationale
-
-Apply the domestic-measure quanto drift correction −ρ σasset σFX to foreign asset carry and discount domestically. Source documents the drift sign; approval of FX quotation orientation and contractual mapping is not established here.
-
-## Observed algorithm
-
-Build adjusted forward Fq=S exp[(rf−q−ρσassetσFX)T]. Use Black call/put on Fq,K with asset σ and multiply exp(−rdT). At zero asset vol calculate discounted adjusted-forward intrinsic; at expiry spot intrinsic. Nonfinite results return NaN; finite prices floor at zero.
-
-## Observed selection and controls
-
-`quanto_option_price` validates and calls the raw `quanto_price`; the latter verifies only finiteness before branches. FX conversion multiplier is absent: the caller must apply any fixed contract conversion/notional.
-
-## Observed conventions
-
-Spot and strike are asset-price units; rd is payout-currency discount, rf is underlying-currency rate, σFX is relative annual FX volatility and ρ correlates asset return with the FX return orientation assumed by the correction.
-
-## Observed limitations, failure and fallback
-
-Constant rates, vols and correlation; no quanto smile, stochastic FX/asset covariance or stochastic discounting. Raw API accepts out-of-range correlation or negative volatility if finite. Contract orientation cannot be deduced from scalar arguments.
-
-## Alternatives and tradeoffs
-
-Joint asset/FX simulation can represent richer covariance and path features but is not this method. Zero correlation removes only the drift adjustment and retains the two-currency discount/carry split.
-
 ## Implementation and validation evidence
 
-[quanto.rs](../../../../finstack-quant/models/src/closed_form/quanto.rs) and
-[dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs)
-show the raw and checked routes. The dated pricer currently calls the raw
-route, derives annual rates from the two dated factors and applies the
-contract multiplier afterward. It uses live FX for the FX-volatility lookup.
-[Dated pricer](../../../../finstack-quant/valuations/fx/src/quanto_option/pricer.rs)
+[Quanto pricing](../../../../finstack-quant/models/src/closed_form/quanto.rs)
+takes integrated foreign log carry and a positive payment factor.
+Exponent-separated multiplication retains signed covariance through the
+four factors. Tests include independent Gaussian payoff prices with both
+correlation signs, zero covariance and extreme annual volatility products.
+The [tail regressions](../../../../finstack-quant/models/tests/models/option_contract.rs)
+exercise both directions at the final discounted scale.
 
-The existing [QuantLib golden fixture](../../../../goldens/data/pricing/quantlib/quanto_option/nky_usd_quanto_call_1y_quantlib.json)
+The [dated pricer](../../../../finstack-quant/valuations/fx/src/quanto_option/pricer.rs)
+uses conditioned foreign and payout factors and an oriented ATM-forward FX
+volatility lookup. It rejects a collapsed live clock and applies conversion
+and position size after the scalar premium. The
+[QuantLib fixture](../../../../goldens/data/pricing/quantlib/quanto_option/nky_usd_quanto_call_1y_quantlib.json)
 and [generator](../../../../goldens/generators/quantlib/fx_exotics.py)
-use native QuantoEuropeanEngine with matched flat rates and constant
-volatilities. The flat FX surface provides no independent strike-orientation
-or smile evidence. Existing vanilla-limit, parity and correlation checks
-are additional implementation evidence. See the
-[quanto formula references](../../../REFERENCES.md#fixed-conversion-quanto-pricing).
+cover a flat case. They do not establish smile orientation, market-source
+authority, settlement evidence or risk behavior. The dated product still
+uses date-based expiry handling and supports notional-based sizing.
+See the [quanto formula references](../../../REFERENCES.md#fixed-conversion-quanto-pricing).
 
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+The [Python](../../../../finstack-quant-py/src/bindings/models/closed_form.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/models/closed_form.rs)
+adapters delegate pricing to Rust. The [Python tests](../../../../finstack-quant-py/tests/models/test_analytical_bindings.py)
+and [WASM cases](../../../../finstack-quant-wasm/tests/facade/models_audit.test.mjs)
+document the request shape and selected boundary checks.

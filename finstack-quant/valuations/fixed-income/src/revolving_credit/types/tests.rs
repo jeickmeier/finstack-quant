@@ -19,8 +19,6 @@ fn hull_white_process_uses_canonical_acronym_spelling() {
     let process = InterestRateProcessSpec::HullWhite1F {
         hw1f_mean_reversion: 0.1,
         hw1f_sigma: 0.01,
-        initial: 0.03,
-        theta: 0.03,
     };
     let value = serde_json::to_value(process).expect("serialize Hull-White process");
     assert!(value.get("hull_white_1f").is_some());
@@ -197,8 +195,6 @@ fn h1_and_h24_serde_rejects_invalid_facility_fees_and_non_finite_mc_config() {
             interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
                 hw1f_mean_reversion: 0.1,
                 hw1f_sigma: f64::INFINITY,
-                initial: 0.03,
-                theta: 0.03,
             }),
             correlation_matrix: None,
             util_credit_corr: None,

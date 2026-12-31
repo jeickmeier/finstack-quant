@@ -83,6 +83,9 @@ getters!(JsCdsIndex, "CdsIndex", |i| {
         /// Valuation presentation convention (serde name).
         /// @returns `"bloomberg_cdsw_clean"` (default), `"bloomberg_cdsw_clean_full_premium"`, `"isda_dirty"` or `"quant_lib_isda_parity"`.
         valuation_convention as valuationConvention: "NonNullable<generated.valuations.CdsIndex['valuation_convention']>" => json(i.valuation_convention),
+        /// Dated exposure and confirmed cash for this series and version.
+        /// @returns The settlement record in wire form or `null` when absent.
+        settlement as settlement: "NonNullable<generated.valuations.CdsIndex['settlement']> | null" => json(i.settlement),
         /// Contractual upfront payment as `(payment_date, amount)`; positive means the protection buyer pays.
         /// @returns The upfront pair, or `null` when the trade has no upfront.
         upfront as upfront: "[string, Money] | null" => dated_money(i.upfront),
@@ -195,6 +198,11 @@ setters!(JsCdsIndexBuilder, "CdsIndexBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         valuation_convention as valuationConvention: "NonNullable<generated.valuations.CdsIndex['valuation_convention']>" => js_wire,
+        /// Attach the settlement state required to value reduced exposure.
+        /// @param value - Valuation close, confirmed exit events and earned coupons in signed buyer cash, in the trade currency. Empty lists confirm no outstanding claims.
+        /// @returns This builder for chaining.
+        /// @throws Error - If the state cannot be decoded or the builder was consumed.
+        settlement as settlement: "NonNullable<generated.valuations.CdsIndex['settlement']>" => from_js_json,
         /// Set the OTC margin (CSA / initial-margin) specification.
         /// @param value - Rust `OtcMarginSpec` in serde form (plain object or JSON string).
         /// @returns The builder, for chaining.

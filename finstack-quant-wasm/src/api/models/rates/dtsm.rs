@@ -6,7 +6,7 @@
 //! boundary as plain objects in their canonical serde form.
 
 use crate::utils::input::{
-    js_f64, js_f64_matrix, js_f64_seq, js_opt_f64, js_opt_string_seq, js_uint,
+    js_f64, js_f64_matrix, js_f64_seq, js_opt_string_seq, js_string, js_uint,
 };
 use crate::utils::{parse_iso_date, to_js_err, to_js_value};
 use finstack_quant_core::Error;
@@ -86,15 +86,14 @@ json_round_trip!(JsYieldPanel, YieldPanel);
 
 wasm_getters!(JsYieldPanel, YieldPanel |s| {
     /// Maturities in years, one per column.
-    tenors -> Box<[f64]> = s.inner.tenors.clone().into_boxed_slice();
+    tenors -> Box<[f64]> = s.inner.tenors().into();
     /// Observation dates as ISO-8601 strings, or `undefined` when the panel has none.
     dates -> Option<Vec<String>> = s
         .inner
-        .dates
-        .as_ref()
+        .dates()
         .map(|dates| dates.iter().map(ToString::to_string).collect());
     /// Yields as nested rows: one `number[]` per date.
-    yields returns "number[][]" -> Result<JsValue, JsValue> = to_js_value(&rows_of(&s.inner.yields));
+    yields returns "number[][]" -> Result<JsValue, JsValue> = to_js_value(&rows_of(s.inner.yields()));
     /// Number of observation dates (rows).
     num_dates as numDates -> usize = s.inner.num_dates();
     /// Number of tenors (columns).
@@ -138,10 +137,10 @@ impl JsYieldPanel {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the rows cannot be converted.
+    /// Throws a computation error if a difference overflows or a validation error if rows cannot be converted.
     #[wasm_bindgen(js_name = yieldChanges, unchecked_return_type = "number[][]")]
     pub fn yield_changes(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&rows_of(&self.inner.yield_changes()))
+        to_js_value(&rows_of(&self.inner.yield_changes().map_err(to_js_err)?))
     }
 }
 
@@ -151,7 +150,7 @@ impl JsYieldPanel {
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const model = new models.rates.dtsm.DieboldLi();
+/// const model = new models.rates.dtsm.DieboldLi(0.7308);
 /// console.log(model.lambda, model.factors === undefined);
 /// model.free();
 /// ```
@@ -195,16 +194,16 @@ wasm_getters!(JsDieboldLi, DieboldLi |s| {
 #[wasm_bindgen(js_class = DieboldLi)]
 impl JsDieboldLi {
     /// Unfitted model with a decay parameter.
-    /// @param lambda - Optional exponential decay parameter for tenors in years; positive. Omitted uses the Rust default (0.7308).
+    /// @param lambda - Finite positive exponential decay in inverse maturity years.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if `lambda` is not positive and finite.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        #[wasm_bindgen(unchecked_optional_param_type = "number")] lambda: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "number")] lambda: JsValue,
     ) -> Result<JsDieboldLi, JsValue> {
-        DieboldLi::new(js_opt_f64(lambda.as_ref(), "lambda")?)
+        DieboldLi::new(js_f64(&lambda, "lambda")?)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
     }
@@ -214,7 +213,7 @@ impl JsDieboldLi {
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if the rows cannot be converted.
+    /// Throws a computation error if a difference overflows or a validation error if rows cannot be converted.
     #[wasm_bindgen(js_name = loadingMatrix, unchecked_return_type = "number[][]")]
     pub fn loading_matrix(&self) -> Result<JsValue, JsValue> {
         to_js_value(&rows_of(&self.inner.loading_matrix()))
@@ -238,6 +237,7 @@ impl JsDieboldLi {
     }
 
     /// Fit the VAR(1) dynamics of the extracted factors.
+    /// @param cadence - Use indexed for equal undated steps, daily, weekly, monthly, quarterly, semi_annual or annual for Gregorian slots, or business:calendar-id for trading dates.
     /// @returns A new stable model with `phi`, `intercept` and an innovation root.
     ///
     /// # Errors
@@ -246,26 +246,34 @@ impl JsDieboldLi {
     /// deficient rank or an unstable transition, and a `computation` error for
     /// decomposition or numerical range failures.
     #[wasm_bindgen(js_name = fitVar)]
-    pub fn fit_var(&self) -> Result<JsDieboldLi, JsValue> {
+    pub fn fit_var(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] cadence: JsValue,
+    ) -> Result<JsDieboldLi, JsValue> {
         self.inner
             .clone()
-            .fit_var()
+            .fit_var(&js_string(&cadence, "cadence")?)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
     }
 
     /// Extract the factors and fit their VAR(1) dynamics in one call.
     /// @param panel - At least six successive observations at three or more tenors.
+    /// @param cadence - Use indexed for equal undated steps, daily, weekly, monthly, quarterly, semi_annual or annual for Gregorian slots, or business:calendar-id for trading dates.
     /// @returns A new fully fitted model with a strictly stable transition.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error for insufficient data, rank deficiency or instability
     /// and a `computation` error for decomposition or numerical range failures.
-    pub fn fit(&self, panel: &JsYieldPanel) -> Result<JsDieboldLi, JsValue> {
+    pub fn fit(
+        &self,
+        panel: &JsYieldPanel,
+        #[wasm_bindgen(unchecked_param_type = "string")] cadence: JsValue,
+    ) -> Result<JsDieboldLi, JsValue> {
         self.inner
             .clone()
-            .fit(&panel.inner)
+            .fit(&panel.inner, &js_string(&cadence, "cadence")?)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
     }
@@ -307,7 +315,7 @@ impl JsDieboldLi {
 ///   [0.001, 0.0012, 0.0011], [-0.0005, -0.0004, -0.0006], [0.0008, 0.0005, 0.0002],
 ///   [-0.001, -0.0007, -0.0003], [0.0002, 0.0004, 0.0007],
 /// ];
-/// const pca = models.rates.dtsm.YieldPca.fitYieldChanges(changes, [1.0, 2.0, 5.0]);
+/// const pca = models.rates.dtsm.YieldPca.fitYieldChanges(changes, [1.0, 2.0, 5.0], "indexed");
 /// console.log(pca.varianceExplained, pca.scenario([1]));
 /// pca.free();
 /// ```
@@ -319,14 +327,16 @@ pub struct JsYieldPca {
 json_round_trip!(JsYieldPca, YieldPca);
 
 wasm_getters!(JsYieldPca, YieldPca |s| {
-    /// One loading axis per tenor, including the null space. At most `m - 1` axes carry variance for `m` yield-change rows.
+    /// Number of numerically resolved loading axes. At most `m - 1` axes carry variance for `m` yield-change rows.
     num_components as numComponents -> usize = s.inner.num_components();
     /// Eigenvalues of the covariance of yield changes, largest first.
-    eigenvalues -> Box<[f64]> = s.inner.eigenvalues().into();
+    /// @throws When an absolute variance lies outside binary64 range.
+    eigenvalues -> Result<Box<[f64]>, JsValue> = s.inner.eigenvalues().map(Vec::into_boxed_slice).map_err(to_js_err);
     /// Loadings as nested rows: one row per tenor, one column per component.
     loadings returns "number[][]" -> Result<JsValue, JsValue> = to_js_value(&rows_of(s.inner.loadings()));
     /// Scores as nested rows: one row per date, one column per component.
-    scores returns "number[][]" -> Result<JsValue, JsValue> = to_js_value(&rows_of(s.inner.scores()));
+    /// @throws When an absolute score lies outside binary64 range.
+    scores returns "number[][]" -> Result<JsValue, JsValue> = to_js_value(&rows_of(&s.inner.scores().map_err(to_js_err)?));
     /// Tenors in years, one per loading row.
     tenors -> Box<[f64]> = s.inner.tenors().into();
     /// Fraction of total variance explained by each component.
@@ -363,14 +373,18 @@ wasm_getters!(JsYieldPca, YieldPca |s| {
 impl JsYieldPca {
     /// Fit the PCA to the yield changes of a panel.
     /// @param panel - `YieldPanel` handle of observed yields.
+    /// @param cadence - Use indexed for equal undated steps, daily, weekly, monthly, quarterly, semi_annual or annual for Gregorian slots, or business:calendar-id for trading dates.
     /// @returns The fitted PCA.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error if the panel has too few dates or tenors,
     /// and a `computation` error if the SVD fails.
-    pub fn fit(panel: &JsYieldPanel) -> Result<JsYieldPca, JsValue> {
-        YieldPca::fit(&panel.inner)
+    pub fn fit(
+        panel: &JsYieldPanel,
+        #[wasm_bindgen(unchecked_param_type = "string")] cadence: JsValue,
+    ) -> Result<JsYieldPca, JsValue> {
+        YieldPca::fit(&panel.inner, &js_string(&cadence, "cadence")?)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
     }
@@ -378,6 +392,8 @@ impl JsYieldPca {
     /// Fit the PCA directly to a matrix of yield changes on a declared tenor grid.
     /// @param yieldChanges - Yield changes as nested rows: one `number[]` per date, one decimal change per tenor.
     /// @param tenors - Strictly ascending positive maturities in years aligned with each column of `yieldChanges`.
+    /// @param cadence - Use indexed for equal undated steps, daily, weekly, monthly, quarterly, semi_annual or annual for Gregorian slots, or business:calendar-id for trading dates.
+    /// @param dates - ISO date boundaries of the change intervals, one more than rows for dated cadence. Omit for indexed changes.
     /// @returns The fitted PCA.
     ///
     /// # Errors
@@ -389,10 +405,21 @@ impl JsYieldPca {
         #[wasm_bindgen(js_name = "yieldChanges", unchecked_param_type = "NumericArray[]")]
         yield_changes: JsValue,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] tenors: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] cadence: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "string[]")] dates: Option<JsValue>,
     ) -> Result<JsYieldPca, JsValue> {
+        let dates = js_opt_string_seq(dates.as_ref(), "dates")?
+            .map(|d| {
+                d.iter()
+                    .map(|x| parse_iso_date(x))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
         YieldPca::fit_yield_changes(
             js_f64_matrix(&yield_changes, "yieldChanges")?,
             js_f64_seq(&tenors, "tenors")?,
+            &js_string(&cadence, "cadence")?,
+            dates,
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
@@ -450,6 +477,7 @@ impl JsYieldPca {
     }
 
     /// Apply a component-shock scenario to a base yield curve.
+    /// @param tenors - Base maturities in years, exactly matching the fitted tenor grid in order.
     /// @param baseYields - Base yields per tenor, as decimals; one per tenor.
     /// @param shocks - One shock per leading component, in standard deviations of that component's score.
     /// @returns The shocked yields per tenor.
@@ -460,11 +488,13 @@ impl JsYieldPca {
     #[wasm_bindgen(js_name = applyScenario)]
     pub fn apply_scenario(
         &self,
+        #[wasm_bindgen(unchecked_param_type = "NumericArray")] tenors: JsValue,
         #[wasm_bindgen(js_name = "baseYields", unchecked_param_type = "NumericArray")] base_yields: JsValue,
         #[wasm_bindgen(unchecked_param_type = "NumericArray")] shocks: JsValue,
     ) -> Result<Box<[f64]>, JsValue> {
         self.inner
             .apply_scenario(
+                &js_f64_seq(&tenors, "tenors")?,
                 &js_f64_seq(&base_yields, "baseYields")?,
                 &js_f64_seq(&shocks, "shocks")?,
             )
@@ -473,12 +503,12 @@ impl JsYieldPca {
     }
 
     /// Reconstruct the yield changes from the leading components.
-    /// @param numComponents - Number of leading components to keep.
+    /// @param numComponents - Number of leading components to keep. Zero retains only the mean.
     /// @returns Nested rows: one row per date, one reconstructed change per tenor.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `numComponents` is zero or exceeds the model.
+    /// Throws a `validation` error if `numComponents` is negative or exceeds the model.
     #[wasm_bindgen(unchecked_return_type = "number[][]")]
     pub fn reconstruct(
         &self,
@@ -492,12 +522,12 @@ impl JsYieldPca {
     }
 
     /// Reporting view restricted to the leading components.
-    /// @param nComponents - Number of leading components to keep.
+    /// @param nComponents - Number of leading components to keep. Zero retains only the mean.
     /// @returns A `YieldPcaView` with leading loadings and scores. Shares use `total_variance` of the full fit in squared decimal yield units.
     ///
     /// # Errors
     ///
-    /// Throws a `validation` error if `nComponents` is zero or exceeds the model.
+    /// Throws a `validation` error if `nComponents` is negative or exceeds the model.
     #[wasm_bindgen(unchecked_return_type = "generated.models.YieldPcaView")]
     pub fn truncated(
         &self,

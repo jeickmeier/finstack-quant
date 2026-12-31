@@ -9,13 +9,14 @@
 //! following a calendar-arbitrage-free total-variance bootstrap.
 //!
 //! Captured process parameters retain every interval under zero-based
-//! `interval_end_{i}` (model years), `r_{i}` and `q_{i}` (annual decimal
-//! rates), and `sigma_{i}` (annualized decimal volatility) keys.
+//! `interval_end_{i}` (model years), `carry_{i}` (integrated net log carry)
+//! and `variance_{i}` (integrated log variance) keys.
 
-use crate::monte_carlo::discretization::exact::{GbmStep, GbmSteps, flat_drift};
+use crate::monte_carlo::discretization::exact::{GbmStep, GbmSteps};
 use crate::monte_carlo::paths::ProcessParams;
 use crate::monte_carlo::traits::ProcessMetadata;
 use crate::monte_carlo::traits::{Discretization, StepInterval, StochasticProcess};
+use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
 use finstack_quant_core::{Error, Result};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -32,44 +33,51 @@ pub struct PiecewiseGbmProcess {
     id: u64,
     /// Interval end times (years from valuation), sorted ascending.
     times: Vec<f64>,
-    /// Risk-free (forward) rate per interval.
-    rs: Vec<f64>,
-    /// Dividend yield per interval.
-    qs: Vec<f64>,
-    /// Volatility per interval.
-    sigmas: Vec<f64>,
+    carry: Vec<f64>,
+    variance: Vec<f64>,
 }
 
 impl PiecewiseGbmProcess {
-    /// Index of the interval whose parameters apply at time `t`.
-    ///
-    /// Intervals are half-open `[times[i-1], times[i])`, so an exact boundary
-    /// hit `t == times[k]` belongs to the interval *starting* at `times[k]`
-    /// (index `k+1`), not the one ending there. `partition_point(time <= t)`
-    /// returns the first index with `times[idx] > t`, which is exactly that
-    /// interval; the clamp keeps `t` at/after the final boundary in the last
-    /// interval (flat extrapolation).
-    #[inline]
+    /// The interval departing an interior boundary uses the next coefficients.
     fn interval(&self, t: f64) -> usize {
-        let idx = self.times.partition_point(|&time| time <= t);
-        idx.min(self.times.len() - 1)
+        self.times.partition_point(|&time| time <= t)
     }
 
-    /// Exact step constants from the coefficients that apply at `t`.
-    #[inline]
-    fn step(&self, t: f64, dt: f64) -> GbmStep {
-        let idx = self.interval(t);
-        let sigma = self.sigmas[idx];
-        GbmStep {
+    fn width(&self, i: usize) -> f64 {
+        self.times[i] - if i == 0 { 0. } else { self.times[i - 1] }
+    }
+
+    fn step(&self, t: f64, dt: f64) -> Result<GbmStep> {
+        let i = self.interval(t);
+        if i == self.times.len() || dt > self.times[i] - t {
+            return Err(Error::Validation(
+                "piecewise GBM step crosses a coefficient change or exceeds coverage".into(),
+            ));
+        }
+        let fraction = Scale::new(dt).div_scaled(Scale::new(self.width(i)));
+        let variance = Scale::new(self.variance[i]).mul_scaled(fraction);
+        let drift = Scale::new(self.carry[i])
+            .mul_scaled(fraction)
+            .add_scaled(variance.mul_scaled(Scale::new(-0.5)));
+        Ok(GbmStep {
             t,
             dt,
-            drift: flat_drift(self.rs[idx], self.qs[idx], sigma, dt),
-            vol_sqrt_dt: sigma * dt.sqrt(),
-        }
+            drift: drift.to_f64()?,
+            vol_sqrt_dt: variance.sqrt()?.checked_value()?,
+        })
     }
 }
 
 impl StochasticProcess for PiecewiseGbmProcess {
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut crate::monte_carlo::traits::PathState,
+    ) -> finstack_quant_core::Result<()> {
+        use crate::monte_carlo::traits::StateKey;
+        state.set(StateKey::Spot, x[0]);
+        Ok(())
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
         super::validate_initial_spots(initial_state)
     }
@@ -78,6 +86,11 @@ impl StochasticProcess for PiecewiseGbmProcess {
         &self,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> Result<()> {
+        if grid.get_t_max() > self.times[self.times.len() - 1] {
+            return Err(Error::Validation(
+                "piecewise GBM horizon exceeds coefficient coverage".into(),
+            ));
+        }
         for &knot in &self.times[..self.times.len() - 1] {
             if knot < grid.get_t_max()
                 && grid
@@ -101,16 +114,40 @@ impl StochasticProcess for PiecewiseGbmProcess {
         1
     }
 
-    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) {
-        let idx = self.interval(t);
-        // μ(S) = (r - q) S
-        out[0] = (self.rs[idx] - self.qs[idx]) * x[0];
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("piecewise_exact_gbm")
     }
 
-    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        let idx = self.interval(t);
-        // σ(S) = σ S
-        out[0] = self.sigmas[idx] * x[0];
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
+        super::validate_initial_spots(x)?;
+        let i = self.interval(t);
+        if i == self.times.len() {
+            return Err(Error::Validation(
+                "piecewise GBM has no outgoing interval".into(),
+            ));
+        }
+        out[0] = Scale::new(self.carry[i])
+            .mul_scaled(Scale::new(x[0]))
+            .div_scaled(Scale::new(self.width(i)))
+            .checked_value()?;
+        Ok(())
+    }
+
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> Result<()> {
+        let i = self.interval(t);
+        super::validate_query(self.dim(), t, x, out)?;
+        if i == self.times.len() {
+            return Err(Error::Validation(
+                "piecewise GBM has no outgoing interval".into(),
+            ));
+        }
+        self.validate_initial_domain(x)?;
+        out[0] = Scale::new(self.variance[i])
+            .div_scaled(Scale::new(self.width(i)))
+            .sqrt()?
+            .mul_scaled(Scale::new(x[0]))
+            .checked_value()?;
         Ok(())
     }
 }
@@ -120,9 +157,8 @@ impl ProcessMetadata for PiecewiseGbmProcess {
         let mut params = ProcessParams::new("PiecewiseGBM");
         for (i, &end) in self.times.iter().enumerate() {
             params.add_param(format!("interval_end_{i}"), end);
-            params.add_param(format!("r_{i}"), self.rs[i]);
-            params.add_param(format!("q_{i}"), self.qs[i]);
-            params.add_param(format!("sigma_{i}"), self.sigmas[i]);
+            params.add_param(format!("carry_{i}"), self.carry[i]);
+            params.add_param(format!("variance_{i}"), self.variance[i]);
         }
         params.with_factors(vec!["spot".to_string()])
     }
@@ -146,6 +182,14 @@ impl PiecewiseExactGbm {
 }
 
 impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
+    fn scheme_id(&self) -> &'static str {
+        "piecewise_exact_gbm"
+    }
+
+    fn preparation_bytes(&self, _process: &PiecewiseGbmProcess, steps: usize) -> usize {
+        steps.saturating_mul(std::mem::size_of::<GbmStep>())
+    }
+
     fn prepare(
         &mut self,
         process: &PiecewiseGbmProcess,
@@ -166,6 +210,8 @@ impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
+        crate::monte_carlo::discretization::euler::validate_step(1, interval.t, interval.dt, x, z)?;
+        process.validate_initial_domain(x)?;
         if let Some(steps) = &self.prepared
             && let Some(step) = steps.get(process.id, interval)
         {
@@ -184,13 +230,9 @@ impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
         z: &[f64],
         _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let idx = process.interval(t);
-        if idx + 1 < process.times.len() && dt > process.times[idx] - t {
-            return Err(Error::Validation(
-                "piecewise GBM step crosses a coefficient change".into(),
-            ));
-        }
-        x[0] = process.step(t, dt).next(x[0], z[0])?;
+        crate::monte_carlo::discretization::euler::validate_step(1, t, dt, x, z)?;
+        process.validate_initial_domain(x)?;
+        x[0] = process.step(t, dt)?.next(x[0], z[0])?;
         Ok(())
     }
 
@@ -205,6 +247,9 @@ impl Discretization<PiecewiseGbmProcess> for PiecewiseExactGbm {
 pub struct GbmCheckpoint {
     /// Model time in years from the valuation date; strictly increasing across checkpoints.
     pub t: f64,
+    /// Source-clock years from valuation for the annual volatility quote.
+    /// A model-unit scalar uses the model time.
+    pub source_time: f64,
     /// Discount factor from the valuation date to `t`, positive and finite.
     pub df: f64,
 }
@@ -225,7 +270,7 @@ pub struct GbmCheckpoint {
 ///   factors. Supply at least one positive finite time.
 /// * `initial_spot` - Spot at the valuation date.
 /// * `div_yield` - Continuous dividend yield as a decimal, applied on every interval.
-/// * `sigma_at` - Total implied volatility (decimal, annualised) at a model
+/// * `sigma_at` - Total implied volatility (decimal, annualised) at a source
 ///   time and ATM forward price; typically a surface lookup.
 /// * `context_label` - Caller name used in error messages.
 ///
@@ -251,20 +296,23 @@ pub fn bootstrap_forward_gbm(
         )));
     }
     let mut times = Vec::new();
-    let mut rs = Vec::new();
-    let mut qs = Vec::new();
-    let mut sigmas = Vec::new();
-
-    let mut prev_t = 0.0;
-    let mut prev_var = 0.0;
-    let mut df_prev = 1.0;
-
+    let mut carry = Vec::new();
+    let mut variance = Vec::new();
+    let mut prev_t = 0.;
+    let mut prev_source = 0.;
+    let mut prev_var = [Scale::new(0.); 4];
+    let mut df_prev: f64 = 1.;
     for &GbmCheckpoint {
         t: curr_t,
+        source_time,
         df: df_curr,
     } in check_points
     {
-        if !curr_t.is_finite() || curr_t <= prev_t {
+        if !curr_t.is_finite()
+            || curr_t <= prev_t
+            || !source_time.is_finite()
+            || source_time <= prev_source
+        {
             return Err(Error::Validation(format!(
                 "{context_label}: checkpoint times must be finite, positive and strictly increasing"
             )));
@@ -278,63 +326,55 @@ pub fn bootstrap_forward_gbm(
             )));
         }
         // Forward rate over [prev_t, curr_t] on the model clock.
-        let fwd_r = (df_prev / df_curr).ln() / dt;
+        let relative = (df_prev - df_curr) / df_curr;
+        let change = if relative.abs() < 0.5 {
+            relative.ln_1p()
+        } else {
+            df_prev.ln() - df_curr.ln()
+        };
+        let net_carry = (-div_yield).mul_add(dt, change);
 
         // ATM forward for the surface lookup: F(0, t) = S_0 · exp(-q·t) / DF(t).
-        let forward_price = initial_spot * (-div_yield * curr_t).exp() / df_curr;
-        if !fwd_r.is_finite() || !forward_price.is_finite() || forward_price <= 0.0 {
+        let forward_price = (initial_spot.ln() - div_yield * curr_t - df_curr.ln()).exp();
+        if !net_carry.is_finite() || !forward_price.is_finite() || forward_price <= 0.0 {
             return Err(Error::Validation(format!(
                 "{context_label}: invalid forward at {curr_t}"
             )));
         }
-        let vol_curr = sigma_at(curr_t, forward_price)?;
+        let vol_curr = sigma_at(source_time, forward_price)?;
         if !vol_curr.is_finite() || vol_curr < 0.0 {
             return Err(Error::Validation(format!(
                 "{context_label}: invalid volatility at {curr_t}"
             )));
         }
-        let annual_variance = vol_curr * vol_curr;
-        let var_curr = if annual_variance.is_normal() || vol_curr == 0.0 {
-            annual_variance * curr_t
-        } else {
-            (vol_curr * curr_t.sqrt()).powi(2)
-        };
-
-        let fwd_var = var_curr - prev_var;
-        if fwd_var < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{context_label}: total variance is non-monotone over \
-                 [{prev_t}, {curr_t}]: previous={prev_var}, current={var_curr}, increment={fwd_var}"
-            )));
-        }
-        let annual = fwd_var / dt;
-        let fwd_sigma = if annual.is_normal() || fwd_var == 0.0 {
-            annual.sqrt()
-        } else {
-            fwd_var.sqrt() / dt.sqrt()
-        };
-        if !fwd_sigma.is_finite() {
+        // Keep each exact product expansion through the subtraction. A
+        // decrease smaller than either rounded total remains detectable.
+        let sigma = Scale::new(vol_curr);
+        let [hi, lo] = sigma.mul_exact(sigma);
+        let time = Scale::new(source_time);
+        let [a, b] = hi.mul_exact(time);
+        let [c, d] = lo.mul_exact(time);
+        let current = [a, b, c, d];
+        let forward = scaled_float_sum(current.into_iter().chain(prev_var.map(Scale::neg_scaled)))?;
+        if forward.significand() < 0. {
             return Err(Error::Validation(format!(
-                "{context_label}: invalid forward volatility at {curr_t}"
+                "{context_label}: total variance is non-monotone over [{prev_t}, {curr_t}]"
             )));
         }
-
         times.push(curr_t);
-        rs.push(fwd_r);
-        qs.push(div_yield);
-        sigmas.push(fwd_sigma);
-
+        carry.push(net_carry);
+        variance.push(forward.checked_value()?);
         prev_t = curr_t;
-        prev_var = var_curr;
+        prev_source = source_time;
+        prev_var = current;
         df_prev = df_curr;
     }
 
     Ok(PiecewiseGbmProcess {
         id: NEXT_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
         times,
-        rs,
-        qs,
-        sigmas,
+        carry,
+        variance,
     })
 }
 
@@ -346,7 +386,11 @@ mod tests {
     fn piecewise_exact_preserves_finite_variance_at_a_short_checkpoint() {
         let dt = 1e-310;
         let p = bootstrap_forward_gbm(
-            &[GbmCheckpoint { t: dt, df: 1.0 }],
+            &[GbmCheckpoint {
+                t: dt,
+                source_time: dt,
+                df: 1.0,
+            }],
             100.0,
             0.0,
             |_, _| Ok(1e155),
@@ -379,27 +423,89 @@ mod tests {
     }
 
     fn three_interval_process() -> PiecewiseGbmProcess {
-        PiecewiseGbmProcess {
-            id: NEXT_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
-            times: vec![1.0, 2.0, 3.0],
-            rs: vec![0.01, 0.02, 0.03],
-            qs: vec![0.0, 0.0, 0.0],
-            sigmas: vec![0.10, 0.20, 0.30],
-        }
+        bootstrap_forward_gbm(
+            &[
+                GbmCheckpoint {
+                    t: 1.,
+                    source_time: 1.,
+                    df: 0.9900498337491681,
+                },
+                GbmCheckpoint {
+                    t: 2.,
+                    source_time: 2.,
+                    df: 0.9704455335485082,
+                },
+                GbmCheckpoint {
+                    t: 3.,
+                    source_time: 3.,
+                    df: 0.9417645335842487,
+                },
+            ],
+            100.,
+            0.,
+            |time, _| match time {
+                1. => Ok(0.10),
+                2. => Ok(0.15811388300841897),
+                3. => Ok(0.21602468994692867),
+                _ => Err(Error::Validation("unexpected maturity".into())),
+            },
+            "three checkpoints",
+        )
+        .unwrap()
     }
 
     #[test]
     fn capture_metadata_describes_every_forward_interval() {
-        let mut process = three_interval_process();
-        process.qs = vec![-0.01, 0.015, 0.0];
-        let params = process.metadata();
-        assert_eq!(params.parameters.len(), 4 * process.times.len());
-        for (i, end) in process.times.iter().enumerate() {
-            assert_eq!(params.parameters[&format!("interval_end_{i}")], *end);
-            assert_eq!(params.parameters[&format!("r_{i}")], process.rs[i]);
-            assert_eq!(params.parameters[&format!("q_{i}")], process.qs[i]);
-            assert_eq!(params.parameters[&format!("sigma_{i}")], process.sigmas[i]);
+        // Independently integrated forwards 1%,2%,3% and sigmas 10%,20%,30%.
+        let params = three_interval_process().metadata();
+        assert_eq!(params.parameters.len(), 9);
+        for (i, end, carry, variance) in [
+            (0, 1., 0.01, 0.01),
+            (1, 2., 0.02, 0.04),
+            (2, 3., 0.03, 0.09),
+        ] {
+            assert_eq!(params.parameters[&format!("interval_end_{i}")], end);
+            assert!((params.parameters[&format!("carry_{i}")] - carry).abs() < 1e-15);
+            assert!((params.parameters[&format!("variance_{i}")] - variance).abs() < 1e-15);
         }
+    }
+
+    #[test]
+    fn bootstrap_uses_the_source_clock_and_preserves_zero_forward_variance() {
+        // MC-04, 30 days on ACT/360 versus a 20% ACT/365F quote.
+        let process = bootstrap_forward_gbm(
+            &[GbmCheckpoint {
+                t: 0.08333333333333333,
+                source_time: 0.0821917808219178,
+                df: 1.,
+            }],
+            100.,
+            0.,
+            |_, _| Ok(0.20),
+            "clock",
+        )
+        .unwrap();
+        assert!((process.metadata().parameters["variance_0"] - 0.003287671232876712).abs() < 1e-17);
+        let process = bootstrap_forward_gbm(
+            &[
+                GbmCheckpoint {
+                    t: 1.,
+                    source_time: 1.,
+                    df: 1.,
+                },
+                GbmCheckpoint {
+                    t: 4.,
+                    source_time: 4.,
+                    df: 1.,
+                },
+            ],
+            100.,
+            0.,
+            |t, _| if t == 1. { Ok(0.25) } else { Ok(0.125) },
+            "flat variance",
+        )
+        .unwrap();
+        assert_eq!(process.metadata().parameters["variance_1"], 0.);
     }
 
     /// Interval convention is half-open `[times[i-1], times[i])`: an exact
@@ -418,9 +524,13 @@ mod tests {
         assert_eq!(p.interval(1.0), 1, "t=1.0 is the start of [1,2)");
         assert_eq!(p.interval(2.0), 2, "t=2.0 is the start of [2,3)");
 
-        // Final boundary and beyond clamp to the last interval.
-        assert_eq!(p.interval(3.0), 2);
-        assert_eq!(p.interval(10.0), 2);
+        for t in [3., 10.] {
+            assert!(
+                PiecewiseExactGbm::new()
+                    .step(&p, t, 0.25, &mut [100.], &[0.], &mut [])
+                    .is_err()
+            );
+        }
     }
 
     /// The discretization step at an exact boundary must use the parameters of
@@ -454,7 +564,11 @@ mod tests {
             bootstrap_forward_gbm(
                 &times
                     .iter()
-                    .map(|&t| GbmCheckpoint { t, df: 1.0 })
+                    .map(|&t| GbmCheckpoint {
+                        t,
+                        source_time: t,
+                        df: 1.0,
+                    })
                     .collect::<Vec<_>>(),
                 100.0,
                 0.0,

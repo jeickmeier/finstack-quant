@@ -31,6 +31,10 @@ pub struct CliquetOption {
     /// Explicit terminal expiry date for the structure.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Evidence for the option payment. Required on and after its due date.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Local cap on individual period returns
     pub local_cap: f64,
     /// Local floor on individual period returns (default 0.0)
@@ -57,18 +61,21 @@ pub struct CliquetOption {
     pub div_yield_id: Option<PriceId>,
     /// Strike-set underlying level anchoring the first period's return.
     ///
-    /// `None` (the default) uses the spot at the valuation date, which is only
-    /// correct for a new trade priced on its strike-set date. **Required for
-    /// seasoned trades** (any reset date strictly before `as_of`): pricing
-    /// errors otherwise. Do not duplicate the strike-set date inside
-    /// `reset_dates` when providing this — reset dates are period-end
-    /// observations.
+    /// Required after inception, including before the first period end.
+    /// Only an explicit strike-setting event today can establish this level
+    /// from the live spot.
     #[builder(default)]
     #[serde(default)]
     pub initial_level: Option<f64>,
+    /// Inception fixing date. This event precedes every period end and
+    /// contributes no return. Required when the initial level is absent.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub strike_setting_date: Option<Date>,
     /// Observed underlying fixings for seasoned trades (date, level pairs).
     ///
-    /// Every reset date strictly before the valuation date must have a
+    /// Every period end on or before the valuation date must have a
     /// matching fixing here; pricing errors otherwise. Locked-in period
     /// returns are computed deterministically from these fixings (with local
     /// cap/floor applied) and only the remaining future periods are simulated.
@@ -102,9 +109,7 @@ pub struct CliquetOption {
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
     pub attributes: Attributes,
-    /// Payoff aggregation type (default: Additive)
-    #[builder(default)]
-    #[serde(default)]
+    /// Contractual aggregation of locked period returns.
     pub payoff_type: CliquetPayoffType,
 }
 
@@ -156,9 +161,9 @@ impl CliquetOption {
                 )));
             }
         }
-        if self.payoff_type == CliquetPayoffType::Multiplicative && self.local_floor < -1.0 {
+        if self.local_floor < -1.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CliquetOption multiplicative payoff requires local_floor >= -1.0, got {}",
+                "CliquetOption payoff requires local_floor >= -1.0, got {}",
                 self.local_floor
             )));
         }
@@ -201,6 +206,28 @@ impl CliquetOption {
                 level
             )));
         }
+        if self.initial_level.is_none() && self.strike_setting_date.is_none() {
+            return Err(finstack_quant_core::Error::Validation(
+                "CliquetOption requires initial_level or an explicit strike_setting_date".into(),
+            ));
+        }
+        if self
+            .strike_setting_date
+            .is_some_and(|d| d >= self.reset_dates[0])
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "CliquetOption strike_setting_date must precede all period ends".into(),
+            ));
+        }
+        if self
+            .past_fixings
+            .iter()
+            .any(|(d, _)| self.reset_dates.binary_search(d).is_err())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "CliquetOption past_fixings must identify contractual period ends".into(),
+            ));
+        }
         crate::past_fixings::validate_positive_fixings(&"CliquetOption", &self.past_fixings)
     }
 
@@ -216,6 +243,8 @@ impl CliquetOption {
         ];
         CliquetOption::builder()
             .id(InstrumentId::new("CLIQ-SPX-QTR"))
+            .initial_level_opt(Some(4500.0))
+            .payoff_type(CliquetPayoffType::Additive)
             .underlying_ticker("SPX".to_string())
             .reset_dates(reset_dates)
             .expiry(date!(2024 - 12 - 31))
@@ -236,7 +265,8 @@ impl CliquetOption {
 
 impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status
+            == Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CliquetOption,
@@ -286,11 +316,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
 
     /// Record the held `as_of` spot for observations the roll passes.
     ///
-    /// Reset dates in `[as_of, rolled_date)` with no recorded fixing are added at
-    /// the `as_of` level of `spot_id`, since theta holds spot fixed (a reset on
-    /// `rolled_date` already uses the live spot). A trade without
-    /// `initial_level` (strike set at `as_of`) gets that level as its
-    /// strike-set level once a reset falls before `rolled_date`.
+    /// Record period ends in `(as_of, rolled_date]` at the held opening
+    /// spot. An inception fixing at the opening date sets the anchor once.
+    /// Discharge a payment included in the period cash ledger.
     ///
     /// # Arguments
     /// * `market` - Market at `as_of` supplying the `spot_id` level held over the roll.
@@ -306,11 +334,58 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
+        let Some(mut observed) = self.held_over(market, as_of, rolled_date)? else {
+            return Ok(None);
+        };
+        if self.expiry > as_of && self.expiry <= rolled_date {
+            observed.payment_status =
+                Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged);
+        }
+        Ok(Some(Box::new(observed)))
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        if self.expiry <= start_date || self.expiry > end_date {
+            return Ok(Some(PeriodCash::zero(base_currency)));
+        }
+        let mut at_payment = if curves
+            .get_fixings_known_through()
+            .is_some_and(|d| d >= self.expiry)
+        {
+            self.clone()
+        } else {
+            self.held_over(curves, start_date, self.expiry)?
+                .unwrap_or_else(|| self.clone())
+        };
+        at_payment.payment_status =
+            Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
+        let amount = at_payment.base_value(curves, self.expiry)?;
+        PeriodCash::paid_on(amount, false, curves, self.expiry, base_currency).map(Some)
+    }
+
+    finstack_quant_valuations_core::impl_focused_pricing_overrides!();
+}
+
+impl CliquetOption {
+    fn held_over(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+    ) -> finstack_quant_core::Result<Option<Self>> {
         let crossed = self
             .reset_dates
             .iter()
             .copied()
-            .filter(|date| *date >= as_of && *date < rolled_date);
+            .filter(|date| *date > as_of && *date <= rolled_date);
         let spot = || {
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
                 market.get_price(&self.spot_id)?,
@@ -320,16 +395,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
         let mut observed = self.clone();
         let mut changed =
             hold_observations(&mut observed.past_fixings, crossed, as_of, |_| spot())?;
-        if self.initial_level.is_none() && self.reset_dates.iter().any(|date| *date < rolled_date) {
+        if self.initial_level.is_none() && self.strike_setting_date == Some(as_of) {
             observed.initial_level = Some(spot()?);
             changed = true;
         }
-        Ok(changed.then(|| {
-            Box::new(observed) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
-        }))
+        Ok((changed || (self.expiry > as_of && self.expiry <= rolled_date)).then_some(observed))
     }
-
-    finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for CliquetOption {}
@@ -345,6 +416,8 @@ mod validation_tests {
     #[test]
     fn builder_rejects_empty_reset_dates() {
         let result = CliquetOption::builder()
+            .payoff_type(CliquetPayoffType::Additive)
+            .initial_level_opt(Some(100.0))
             .id(InstrumentId::new("CLIQ-EMPTY"))
             .underlying_ticker("SPX".to_string())
             .reset_dates(vec![])
@@ -373,6 +446,8 @@ mod validation_tests {
     #[test]
     fn builder_rejects_reset_dates_after_expiry() {
         let result = CliquetOption::builder()
+            .payoff_type(CliquetPayoffType::Additive)
+            .initial_level_opt(Some(100.0))
             .id(InstrumentId::new("CLIQ-PAST-EXPIRY"))
             .underlying_ticker("SPX".to_string())
             .reset_dates(vec![date!(2025 - 01 - 01)])
@@ -395,6 +470,8 @@ mod validation_tests {
     #[test]
     fn builder_rejects_unsorted_reset_dates() {
         let result = CliquetOption::builder()
+            .payoff_type(CliquetPayoffType::Additive)
+            .initial_level_opt(Some(100.0))
             .id(InstrumentId::new("CLIQ-UNSORTED"))
             .underlying_ticker("SPX".to_string())
             .reset_dates(vec![date!(2024 - 06 - 30), date!(2024 - 03 - 30)])

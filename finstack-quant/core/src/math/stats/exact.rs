@@ -662,7 +662,12 @@ pub fn rational_to_f64(value: &BigRational) -> crate::Result<f64> {
 }
 
 /// Round the significand of an exact fraction without materializing its scale.
-pub(crate) fn rational_to_scaled_float(value: &BigRational) -> crate::Result<ScaledFloat> {
+///
+/// # Arguments
+///
+/// * `value` - Exact signed fraction in the caller's units. Its binary exponent
+///   must fit in an `i32`. Zero is preserved, including for exact cancellation.
+pub fn rational_to_scaled_float(value: &BigRational) -> crate::Result<ScaledFloat> {
     if value.is_zero() {
         return Ok(ScaledFloat::new(0.0));
     }

@@ -62,12 +62,17 @@ fn short_rate_european_call_matches_analytical() {
             num_paths: 100_000,
             seed: 1,
             ..Default::default()
-        },
+        }
+        .sampling(),
         currency: Currency::USD,
     };
     let est = pricer
         .price(
-            || ShortRateCall(European::new(OptionType::Call, strike, notional, 1)),
+            || {
+                ShortRateCall(
+                    European::new(OptionType::Call, strike, notional, 1).expect("valid payoff"),
+                )
+            },
             None,
         )
         .expect("MC pricing should succeed")

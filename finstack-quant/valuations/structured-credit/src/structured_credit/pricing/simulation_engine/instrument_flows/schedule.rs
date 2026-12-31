@@ -496,22 +496,29 @@ fn utilization_terms(
             &synthesized
         }
     };
-    let spread = match &mc_config.credit_spread_process {
-        CreditSpreadProcessSpec::Constant(spread) => SpreadTerms::Constant(spread.max(0.0)),
-        CreditSpreadProcessSpec::Cir { .. } | CreditSpreadProcessSpec::MarketAnchored { .. } => {
-            let params = build_credit_spread_params(mc_config, facility, context, anchor)?;
-            SpreadTerms::Cir {
-                process: CirProcess::new(params.cir),
-                initial: params.initial,
-            }
-        }
+    let params = build_credit_spread_params(mc_config, facility, context, anchor)?;
+    let spread = match params.cir {
+        Some(cir) => SpreadTerms::Cir {
+            process: CirProcess::new(cir),
+            initial: params.initial,
+        },
+        None => SpreadTerms::Constant(params.initial),
     };
+    if *spread_sensitivity != 0.0 && params.initial <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "spread-linked utilization requires a positive opening spread".into(),
+        ));
+    }
     let util_credit_corr = mc_config
         .correlation_matrix
         .map(|m| m[0][2])
         .or(mc_config.util_credit_corr)
-        .unwrap_or(0.0)
-        .clamp(-1.0, 1.0);
+        .unwrap_or(0.0);
+    if !(-1.0..=1.0).contains(&util_credit_corr) {
+        return Err(finstack_quant_core::Error::Validation(
+            "invalid utilization-credit correlation".into(),
+        ));
+    }
     Ok(UtilizationTerms {
         kappa: *kappa,
         theta: *theta,

@@ -241,7 +241,7 @@ class YieldForecastPlots(_ObjectPlots):
     ...         [0.019, 0.026, 0.029, 0.036],
     ...     ],
     ... )
-    >>> forecast = dtsm.DieboldLi().fit(panel).forecast(3)
+    >>> forecast = dtsm.DieboldLi(0.7308).fit(panel, "indexed").forecast(3)
     >>> ax = forecast.plot(panel=panel, ax=Figure().subplots())
     >>> ax.get_legend_handles_labels()[1]
     ['Forecast in 3 periods', '95% band', 'Last observed']
@@ -303,7 +303,7 @@ class YieldPcaPlots(_ObjectPlots):
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.rates import dtsm
     >>> changes = [[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0], [0.0, -0.002]]
-    >>> pca = dtsm.YieldPca.fit_yield_changes(changes, [1.0, 5.0])
+    >>> pca = dtsm.YieldPca.fit_yield_changes(changes, [1.0, 5.0], "indexed")
     >>> ax = pca.plot(count=1, ax=Figure().subplots())
     >>> ax.get_ylabel()
     'Yield change (bp)'

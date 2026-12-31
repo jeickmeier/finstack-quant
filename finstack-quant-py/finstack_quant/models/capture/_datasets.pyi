@@ -54,7 +54,7 @@ def with_path_chunks(on_chunk: Callable[[PathDataset], object], price: Callable[
     >>> sizes = []
     >>> result = with_path_chunks(
     ...     lambda block: sizes.append(block.outcomes_table().num_rows),
-    ...     lambda: EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"}),
+    ...     lambda: EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD"),
     ... )
     >>> sizes, result.capture.streamed_paths
     ([8], 8)
@@ -71,7 +71,7 @@ class PricingCapture(_FactoryOnly):
     ...     spot=100, strike=100, rate=0.03, dividend_yield=0, volatility=0.2, time_to_expiry=1.0, option_type="call"
     ... )
     >>> grid = {"type": "times", "times": [0.0, 1.0]}
-    >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+    >>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
     >>> from finstack_quant.models.capture import PricingCapture
     >>> PricingCapture.from_json(result.capture.to_json()).error is None
     True
@@ -109,7 +109,7 @@ class PricingCapture(_FactoryOnly):
         ...     option_type="call",
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+        >>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
         >>> from finstack_quant.models.capture import PricingCapture
         >>> PricingCapture.from_json(result.capture.to_json()).error is None
         True
@@ -249,7 +249,7 @@ class PathDataset(_FactoryOnly):
     ...     spot=100, strike=100, rate=0.03, dividend_yield=0, volatility=0.2, time_to_expiry=1.0, option_type="call"
     ... )
     >>> grid = {"type": "times", "times": [0.0, 1.0]}
-    >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+    >>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
     >>> from finstack_quant.models.capture import PathDataset
     >>> PathDataset.from_json(result.capture.paths.to_json()).is_complete()
     True
@@ -287,7 +287,7 @@ class PathDataset(_FactoryOnly):
         ...     option_type="call",
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+        >>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
         >>> from finstack_quant.models.capture import PathDataset
         >>> PathDataset.from_json(result.capture.paths.to_json()).is_complete()
         True
@@ -582,6 +582,8 @@ class PathDataset(_FactoryOnly):
         -------
         dict[str, Any] | None
             Outcome, times, states, decisions, discounts and full schedule when present.
+            A recorded settlement has an exact decimal string ``amount`` and
+            ISO ``currency``. The outcomes table projects the amount to a float.
             Calendar dates in the wire record are ISO strings. A missing step date
             is None. An empty date list means the engine supplied no calendar.
             Returns None when this ID was not retained.

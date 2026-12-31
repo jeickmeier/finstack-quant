@@ -288,9 +288,23 @@ def test_sabr_fit_rejects_large_quote_error() -> None:
     from finstack_quant.models.volatility import SabrCalibrator
 
     with pytest.raises(RuntimeError, match="no deterministic SABR start fits every quote"):
-        SabrCalibrator().calibrate(
-            100.0, [90.0, 95.0, 100.0, 105.0, 110.0], [0.22, 0.20, 0.19, 0.195, 0.21], 1.0, 0.5, "black_lognormal"
-        )
+        SabrCalibrator({
+            "residual_tolerance": 1e-12,
+            "step_tolerance": 1e-12,
+            "max_iterations": 2000,
+            "nu_bounds": [0.001, 2.0],
+            "rho_bounds": [-0.99, 0.99],
+        }).calibrate({
+            "forward": 100.0,
+            "strikes": [90.0, 95.0, 100.0, 105.0, 110.0],
+            "market_vols": [0.22, 0.20, 0.19, 0.195, 0.21],
+            "time_to_expiry": 1.0,
+            "beta": 0.5,
+            "convention": "lognormal",
+            "mode": "free",
+            "shift": None,
+            "max_abs_quote_error": 1e-4,
+        })
 
 
 def test_clamped_cube_preserves_quote_and_invalid_domain() -> None:
@@ -299,12 +313,12 @@ def test_clamped_cube_preserves_quote_and_invalid_domain() -> None:
     from finstack_quant.models.volatility import get_cube_vol, get_cube_vol_clamped
 
     low = VolCube("LOW", [1.0], [5.0], [SabrParameterData(0.0001, 1.0, 0.3, 0.0)], [0.02])
-    assert get_cube_vol_clamped(low, 1.0, 5.0, 0.02, "lognormal") == pytest.approx(
-        get_cube_vol(low, 1.0, 5.0, 0.02, "lognormal"), abs=1e-14
-    )
+    # Independent beta-one ATM reference from sabr_smile_reference.sabr_float.
+    for lookup in (get_cube_vol, get_cube_vol_clamped):
+        assert lookup(low, 1.0, 5.0, 0.02, "black_lognormal") == pytest.approx(0.00010075000000000001, abs=1e-14)
     invalid = VolCube("INVALID", [1.0], [5.0], [SabrParameterData(0.008, 0.5, 0.3, 0.0)], [-0.01])
     with pytest.raises(ValueError, match=r"(?i)positive"):
-        get_cube_vol_clamped(invalid, 1.0, 5.0, -0.01, "lognormal")
+        get_cube_vol_clamped(invalid, 1.0, 5.0, -0.01, "black_lognormal")
 
 
 def test_hull_white_requires_a_quote_fit_budget() -> None:
@@ -502,3 +516,21 @@ def test_structured_credit_enhancement_includes_current_collateral_and_reserve()
         ["abs_ce_level"],
     )
     assert result.get_metric("abs_ce_level") == pytest.approx(33.333333333333336, abs=1e-12)
+
+
+def test_cds_option_implied_vol_uses_cash_premium_controls_without_a_surface() -> None:
+    from finstack_quant.core.currency import Currency
+    from finstack_quant.core.money import Money
+    from finstack_quant.valuations.instruments import CdsOption
+
+    path = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/fixtures/production_cds_option.json"
+    fixture = json.loads(path.read_text())
+    del fixture["instrument"]["instrument"]["spec"]["instrument_pricing_overrides"]
+    option = CdsOption.from_json(json.dumps(fixture["instrument"]))
+    market = MarketContext.from_json(json.dumps(fixture["market"]))
+    premium = Money(100_000.0, Currency("USD"))
+    tolerance = Money(0.01, Currency("USD"))
+    iv = option.implied_vol(market, fixture["as_of"], premium, tolerance)
+    assert 0.0 < iv < 5.0
+    with pytest.raises(ValueError, match="notional currency"):
+        option.implied_vol(market, fixture["as_of"], premium, Money(0.01, Currency("EUR")), 0.3)

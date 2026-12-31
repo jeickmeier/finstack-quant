@@ -169,7 +169,7 @@ pub(super) fn fit_make_whole_policies(
                         0.0
                     };
                     let factor = path_state(sampled, step)?;
-                    value = factor.discount_to_next
+                    value = factor.departing()?.discount_to_next
                         * basis.interval_adjustments[step]
                         * (next_state.reference_cash + redemption + value);
                     if let Some(local) = local_at_step[step - low_step] {
@@ -178,8 +178,7 @@ pub(super) fn fit_make_whole_policies(
                             if claim.basis_index != basis_index {
                                 continue;
                             }
-                            let mut reference_features = record.snapshots[local].features;
-                            reference_features[1] = 0.0;
+                            let reference_features = record.snapshots[local].features;
                             samples.push((buffer_index, reference_features, value));
                         }
                     }
@@ -198,7 +197,11 @@ pub(super) fn fit_make_whole_policies(
             }
         }
         for (buffer_index, &claim_index) in claim_indices.iter().enumerate() {
+            let decision = template.make_whole_claims[claim_index].decision_index;
+            let active = active_factors(run, template.decision_steps[decision], true);
             policies[claim_index] = Some(fit_policy(
+                active,
+                config.paths,
                 &features[buffer_index],
                 &responses[buffer_index],
             )?);
@@ -292,7 +295,8 @@ pub(super) fn fit_policies(
                 let features = (0..simulated_paths)
                     .map(|physical| block_snapshots[physical * owned + local].features)
                     .collect::<Vec<_>>();
-                let policy = fit_policy(&features, &realized)?;
+                let active = active_factors(run, template.decision_steps[decision], false);
+                let policy = fit_policy(active, config.paths, &features, &realized)?;
                 for physical in 0..simulated_paths {
                     let snapshot = &block_snapshots[physical * owned + local];
                     values[physical] = snapshot.current_cash
@@ -378,9 +382,39 @@ pub(super) fn value_with_policy(
     Ok(value)
 }
 
+// The reduced continuation schema conditions on stochastic lattice
+// coordinates only. Make-whole is rate-marginal and never uses credit.
+// Origin and deterministic axes are common by construction.
+fn active_factors(run: TrainingRun<'_>, step: usize, benchmark: bool) -> &'static [usize] {
+    let model = run.tree.get_config();
+    match (
+        step > 0 && model.rate_vol > 0.,
+        step > 0 && !benchmark && model.hazard_vol > 0.,
+    ) {
+        (true, true) => &[0, 1],
+        (true, false) => &[0],
+        (false, true) => &[1],
+        (false, false) => &[],
+    }
+}
+
 pub(super) fn fit_policy(
+    active: &[usize],
+    groups: usize,
     features: &[[f64; FEATURE_COUNT]],
     responses: &[f64],
 ) -> Result<RegressionPolicy> {
-    RegressionPolicy::fit(features, responses, PolynomialDegree::Quadratic)
+    let degree = if active.is_empty() {
+        PolynomialDegree::Intercept
+    } else {
+        PolynomialDegree::Quadratic
+    };
+    let columns = (active.len() + 1) * (active.len() + 2) / 2;
+    if groups < columns.max(2) {
+        return Err(Error::Validation(format!(
+            "bond regression requires at least {} independent groups",
+            columns.max(2)
+        )));
+    }
+    RegressionPolicy::fit(features, responses, active, degree, 1e-10, 100)
 }

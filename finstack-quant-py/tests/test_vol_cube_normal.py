@@ -30,24 +30,35 @@ def _example_cube() -> VolCube:
 
 def test_normal_and_lognormal_sabr_atm_quotes() -> None:
     cube = _example_cube()
-    vol_ln = get_cube_vol(cube, 1.0, 2.0, FORWARD, "lognormal")
+    vol_ln = get_cube_vol(cube, 1.0, 2.0, FORWARD, "black_lognormal")
     vol_n = get_cube_vol(cube, 1.0, 2.0, FORWARD, "normal")
     # QuantLib 1.43 sabrVolatility with normal and shifted-lognormal quotes.
     assert vol_ln == pytest.approx(0.20170666666666667, abs=1e-12)
     assert vol_n == pytest.approx(0.0060412, abs=1e-12)
 
 
-def test_cube_queries_reject_shifted_lognormal_output() -> None:
+def test_unshifted_cube_rejects_displaced_output() -> None:
     cube = _example_cube()
-    shifted = {"shifted_lognormal": {"shift": 0.01}}
+    shifted = "shifted_black_lognormal"
     with pytest.raises(ValueError, match="shifted"):
         get_cube_vol(cube, 1.0, 2.0, FORWARD, shifted)
     with pytest.raises(ValueError, match=r"shifted"):
         get_cube_vol_clamped(cube, 1.0, 2.0, FORWARD, shifted)
     with pytest.raises(ValueError, match="shifted"):
-        materialize_cube_tenor_slice(cube, 2.0, [FORWARD], shifted, "vol")
+        materialize_cube_tenor_slice(cube, 2.0, [FORWARD], shifted, "vol", "SABR-TENOR")
     with pytest.raises(ValueError, match="shifted"):
-        materialize_cube_expiry_slice(cube, 1.0, [FORWARD], shifted)
+        materialize_cube_expiry_slice(cube, 1.0, [FORWARD], shifted, "vol", "SABR-EXPIRY")
+
+
+def test_displaced_black_cube_requires_an_explicit_shifted_family() -> None:
+    # Beta one with zero vol-of-vol reduces to constant Black on the displaced rates.
+    node = {"alpha": 0.2, "beta": 1.0, "rho": 0.0, "nu": 0.0, "shift": 0.02}
+    cube = VolCube("SHIFT", [1.0], [5.0], [node], [-0.01])
+    assert get_cube_vol(cube, 1.0, 5.0, -0.01, "shifted_black_lognormal") == pytest.approx(0.2, abs=1e-14)
+    with pytest.raises(ValueError, match="displacement"):
+        get_cube_vol(cube, 1.0, 5.0, -0.01, "black_lognormal")
+    with pytest.raises(ValueError, match="displacement"):
+        materialize_cube_expiry_slice(cube, 1.0, [-0.01], "black_lognormal", "vol", "BLACK")
 
 
 def test_vol_normal_raises_outside_grid() -> None:
@@ -72,11 +83,11 @@ def test_materialize_normal_slices_preserve_their_axes() -> None:
     cube = _example_cube()
     strikes = [0.02, FORWARD, 0.04]
 
-    tenor_slice = materialize_cube_tenor_slice(cube, 2.0, strikes, "normal", "vol")
+    tenor_slice = materialize_cube_tenor_slice(cube, 2.0, strikes, "normal", "vol", "SABR-TENOR")
     assert isinstance(tenor_slice, VolSurface)
     assert tenor_slice.quote_type == "normal"
 
-    expiry_slice = materialize_cube_expiry_slice(cube, 1.0, strikes, "normal")
+    expiry_slice = materialize_cube_expiry_slice(cube, 1.0, strikes, "normal", "vol", "SABR-EXPIRY")
     assert isinstance(expiry_slice, VolCubeExpirySlice)
     assert expiry_slice.quote_type == "normal"
     assert expiry_slice.expiry == 1.0
@@ -103,8 +114,10 @@ def test_interpolation_mode_is_exposed_and_changes_expiry_interpolation() -> Non
     assert vol_cube.interpolation_mode == "vol"
     assert variance_cube.interpolation_mode == "total_variance"
     # QuantLib at midpoint alpha for vol mode, midpoint 1Y/5Y total variance otherwise.
-    assert get_cube_vol(vol_cube, 3.0, 2.0, FORWARD, "lognormal") == pytest.approx(0.25565, abs=1e-12)
-    assert get_cube_vol(variance_cube, 3.0, 2.0, FORWARD, "lognormal") == pytest.approx(0.334113639921332, abs=1e-12)
+    assert get_cube_vol(vol_cube, 3.0, 2.0, FORWARD, "black_lognormal") == pytest.approx(0.25565, abs=1e-12)
+    assert get_cube_vol(variance_cube, 3.0, 2.0, FORWARD, "black_lognormal") == pytest.approx(
+        0.334113639921332, abs=1e-12
+    )
 
 
 def test_materialized_expiry_slice_uses_direct_vol_tenor_interpolation() -> None:
@@ -117,9 +130,9 @@ def test_materialized_expiry_slice_uses_direct_vol_tenor_interpolation() -> None
         [0.02, 0.05],
         "total_variance",
     )
-    expiry_slice = materialize_cube_expiry_slice(cube, 1.0, [FORWARD], "lognormal")
-    low = get_cube_vol(cube, 1.0, 1.0, FORWARD, "lognormal")
-    high = get_cube_vol(cube, 1.0, 4.0, FORWARD, "lognormal")
+    expiry_slice = materialize_cube_expiry_slice(cube, 1.0, [FORWARD], "black_lognormal", "vol", "SABR-EXPIRY")
+    low = get_cube_vol(cube, 1.0, 1.0, FORWARD, "black_lognormal")
+    high = get_cube_vol(cube, 1.0, 4.0, FORWARD, "black_lognormal")
 
     assert low == pytest.approx(0.1619247407777998, abs=1e-12)
     assert high == pytest.approx(0.19771947158215947, abs=1e-12)
@@ -151,9 +164,9 @@ def test_mixed_beta_endpoints_and_interpolation() -> None:
     params = [{"alpha": a, "beta": b, "rho": 0.0, "nu": 0.0} for a, b in [(0.04, 0.5), (0.2, 1.0)]]
     cube = VolCube("MIXED", [1.0], [5.0, 10.0], params, [0.04, 0.04])
     for tenor, expected in [(5.0, 0.20008333333333), (10.0, 0.2)]:
-        assert get_cube_vol(cube, 1.0, tenor, 0.04, "lognormal") == pytest.approx(expected, abs=1e-12)
+        assert get_cube_vol(cube, 1.0, tenor, 0.04, "black_lognormal") == pytest.approx(expected, abs=1e-12)
     for tenor in [7.5, 7.50000001]:
         with pytest.raises(ValueError, match="different beta"):
-            get_cube_vol(cube, 1.0, tenor, 0.04, "lognormal")
+            get_cube_vol(cube, 1.0, tenor, 0.04, "black_lognormal")
         with pytest.raises(ValueError, match=r"different beta"):
-            get_cube_vol_clamped(cube, 1.0, tenor, 0.04, "lognormal")
+            get_cube_vol_clamped(cube, 1.0, tenor, 0.04, "black_lognormal")

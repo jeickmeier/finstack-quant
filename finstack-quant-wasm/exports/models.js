@@ -81,6 +81,7 @@ export const models = {
   lookbackOptionPrice: wasm.lookbackOptionPrice,
   quantoOptionPrice: wasm.quantoOptionPrice,
   hestonPrice: wasm.hestonPrice,
+  satisfiesFeller: wasm.satisfiesFeller,
   bsCosPrice: wasm.bsCosPrice,
   vgCosPrice: wasm.vgCosPrice,
   mertonJumpCosPrice: wasm.mertonJumpCosPrice,

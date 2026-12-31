@@ -65,12 +65,10 @@
 //! use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
 //! use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
 //!
-//! let pricer = EuropeanPricer::new(25_000)
-//!     .expect("positive path count")
-//!     .with_seed(19)
-//!     .with_parallel(false);
+//! let pricer = EuropeanPricer::new(25_000, 19, false, false)
+//!     .expect("positive path count");
 //! let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).unwrap();
-//! let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
+//! let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
 //! let grid = TimeGrid::uniform(1.0, 252).expect("valid time grid");
 //! let result = pricer
 //!     .price(&process, 100.0, grid, &payoff, Currency::USD, 0.9704455335485082)
@@ -100,6 +98,7 @@ pub mod greeks;
 pub mod payoff;
 pub mod pricer;
 pub(crate) mod registry;
+mod replay;
 pub mod results;
 pub mod seed;
 pub mod simulate;

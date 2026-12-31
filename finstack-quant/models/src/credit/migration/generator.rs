@@ -9,7 +9,7 @@
 //! T is upper-triangular (all eigenvalues real). The logarithm is then:
 //! log(P) = Q · log(T) · Q^T, where log(T) is computed by inverse scaling and
 //! squaring with a convergent full matrix series. This also handles repeated
-//! and clustered eigenvalues. Kreinin-Sidenius post-processing clamps
+//! and clustered eigenvalues. Optional diagonal adjustment clamps
 //! any negative off-diagonal entries to zero and re-normalizes the diagonal.
 //!
 //! # References
@@ -21,11 +21,11 @@
 //! - Higham, N. J. (2008). *Functions of Matrices: Theory and Computation*. SIAM.
 //!   Chapter 11 (Matrix Logarithm). `docs/REFERENCES.md#higham-accuracy-and-stability`
 
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use nalgebra::{DMatrix, linalg::Schur};
 use serde::{Deserialize, Serialize};
 
-use super::{matrix::TransitionMatrix, projection::pade_expm, scale::RatingScale};
+use super::{matrix::TransitionMatrix, projection::project, scale::RatingScale};
 
 /// Continuous-time generator (intensity) matrix for a CTMC.
 ///
@@ -37,7 +37,7 @@ use super::{matrix::TransitionMatrix, projection::pade_expm, scale::RatingScale}
 ///
 /// - Off-diagonal entries ≥ 0
 /// - Diagonal entries ≤ 0
-/// - Each row sums to 0 (tolerance: 1e-8)
+/// - Each diagonal equals the negative compensated off-diagonal sum
 /// - If a default state is set, its row must be zero (absorbing)
 ///
 /// # References
@@ -46,69 +46,78 @@ use super::{matrix::TransitionMatrix, projection::pade_expm, scale::RatingScale}
 ///   Rating Drift with Continuous Observations." *Journal of Banking & Finance*,
 ///   26(2-3), 423-444. `docs/REFERENCES.md#lando-skodeberg-2002`
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(try_from = "GeneratorMatrixWire")]
+#[serde(try_from = "GeneratorMatrixWire", into = "GeneratorMatrixWire")]
 pub struct GeneratorMatrix {
-    #[schemars(with = "(Vec<f64>, usize, usize)")]
     pub(crate) data: DMatrix<f64>,
     pub(crate) scale: RatingScale,
-    /// Total negative off-diagonal mass clamped to zero by Kreinin-Sidenius
-    /// regularization, summed over the whole matrix (L1 norm of the clamped
-    /// entries). Zero for directly constructed generators.
-    ///
-    /// Stamped per the policy-visibility invariant (2026-06-09 core quant
-    /// review): K-S regularization changes the economics of the generator,
-    /// so the magnitude of the adjustment must be observable.
-    #[serde(default)]
-    pub(crate) regularization_l1: f64,
-    /// Round-trip reconstruction error ‖exp(Q) − P‖∞ measured during
-    /// extraction from a transition matrix. Zero for directly constructed
-    /// generators.
-    #[serde(default)]
-    pub(crate) round_trip_error: f64,
+    fit: Option<GeneratorFit>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+/// Policy for handling off-diagonal defects of the principal logarithm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FitMode {
+    /// Refuse negative intensities and designated default exits.
+    StrictPrincipal,
+    /// Remove negative intensities and force the designated default row to zero.
+    DiagonalAdjustment,
+}
+
+impl FitMode {
+    /// Canonical policy label used in fit reports.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::StrictPrincipal => "strict_principal",
+            Self::DiagonalAdjustment => "diagonal_adjustment",
+        }
+    }
+}
+
+/// In-sample diagnostics for the fit operation. A bare generator has no fit claims.
+#[derive(Debug, Clone)]
+pub struct GeneratorFit {
+    /// Selected policy on off-diagonal defects.
+    pub mode: FitMode,
+    /// Source horizon in elapsed years.
+    pub source_horizon: f64,
+    /// Permitted dimensionless infinity norm of the logarithm correction.
+    pub max_correction: f64,
+    /// Permitted infinity norm of the source-horizon probability residual.
+    pub max_residual: f64,
+    /// Maximum absolute row sum of the full change from the logarithm to TQ.
+    pub correction: f64,
+    /// Maximum absolute row sum of the checked projection discrepancy.
+    pub residual: f64,
+    /// Sum of magnitudes of negative off-diagonals removed from the logarithm.
+    pub removed_mass: f64,
+    /// Largest row L1 adjustment in the delivered projection.
+    pub projection_correction: f64,
+}
+
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct GeneratorMatrixWire {
-    #[schemars(with = "(Vec<f64>, usize, usize)")]
-    data: DMatrix<f64>,
+    rows: Vec<Vec<f64>>,
     scale: RatingScale,
-    #[serde(default)]
-    regularization_l1: f64,
-    #[serde(default)]
-    round_trip_error: f64,
+}
+
+impl From<GeneratorMatrix> for GeneratorMatrixWire {
+    fn from(value: GeneratorMatrix) -> Self {
+        Self {
+            rows: value.to_rows(),
+            scale: value.scale,
+        }
+    }
 }
 
 impl TryFrom<GeneratorMatrixWire> for GeneratorMatrix {
     type Error = Error;
-
     fn try_from(wire: GeneratorMatrixWire) -> Result<Self> {
-        for (name, value) in [
-            ("regularization_l1", wire.regularization_l1),
-            ("round_trip_error", wire.round_trip_error),
-        ] {
-            if !value.is_finite() || value < 0.0 {
-                return Err(Error::Validation(format!(
-                    "diagnostic '{name}' must be finite and non-negative, got {value}"
-                )));
-            }
-        }
-        let mut data = Vec::with_capacity(wire.data.len());
-        for row in 0..wire.data.nrows() {
-            for col in 0..wire.data.ncols() {
-                data.push(wire.data[(row, col)]);
-            }
-        }
-        let mut generator = GeneratorMatrix::new(wire.scale, &data)?;
-        generator.regularization_l1 = wire.regularization_l1;
-        generator.round_trip_error = wire.round_trip_error;
-        Ok(generator)
+        let data = super::matrix::checked_rows(&wire.scale, wire.rows)?;
+        GeneratorMatrix::new(wire.scale, &data)
     }
 }
-
-/// Default round-trip tolerance of [`GeneratorMatrix::from_transition_matrix`]:
-/// the largest accepted ‖exp(Q·h) − P(h)‖∞ for a 4-digit published table.
-const DEFAULT_ROUND_TRIP_TOL: f64 = 1e-2;
 
 impl GeneratorMatrix {
     /// Construct a generator matrix directly from row-major data.
@@ -125,100 +134,137 @@ impl GeneratorMatrix {
     /// absorbing.
     pub fn new(scale: RatingScale, data: &[f64]) -> Result<Self> {
         let n = scale.n_states();
-        if data.len() != n * n {
+        let size = n
+            .checked_mul(n)
+            .ok_or_else(|| Error::Validation("migration dimension overflow".into()))?;
+        if data.len() != size {
             return Err(Error::Validation(format!(
                 "matrix dimension {} does not match rating scale size {}",
                 data.len(),
-                n * n
+                size
             )));
         }
         let mut matrix = DMatrix::from_row_slice(n, n, data);
         validate_generator(&matrix, &scale)?;
-        for i in 0..n {
-            for j in 0..n {
-                if i == j {
-                    matrix[(i, j)] = matrix[(i, j)].min(0.0);
-                } else {
-                    matrix[(i, j)] = matrix[(i, j)].max(0.0);
-                }
+        for value in matrix.iter_mut() {
+            if *value == 0.0 {
+                *value = 0.0;
             }
         }
         Ok(Self {
             data: matrix,
             scale,
-            regularization_l1: 0.0,
-            round_trip_error: 0.0,
+            fit: None,
         })
     }
 
-    /// Extract a generator from an annual transition matrix via matrix logarithm.
-    ///
-    /// Applies the real Schur decomposition to compute log(P), followed by
-    /// Kreinin-Sidenius post-processing to ensure a valid Q-matrix.
-    ///
-    /// The default round-trip tolerance is `1e-2`. For a matrix with 4-digit
-    /// precision such as a published annual transition table, K-S regularization
-    /// introduces errors on the order of 1e-3 to 1e-2 (the matrix itself only
-    /// has 4-digit accuracy). Pass `round_trip_tol` to tighten or loosen this
-    /// threshold.
-    ///
-    /// # Errors
-    ///
-    /// - Validation error if `round_trip_tol` is negative or non-finite.
-    /// - Computation error if `p` has complex or non-positive eigenvalues, the
-    ///   matrix logarithm fails to converge, or `‖exp(Q·h) − P(h)‖∞` exceeds
-    ///   `round_trip_tol`.
+    /// Fit a continuous-time generator to a positive-duration transition matrix.
     ///
     /// # Arguments
     ///
-    /// * `p` - Row-stochastic transition probabilities over `p.horizon()` years;
-    ///   the extracted generator is annualized by that horizon.
-    /// * `round_trip_tol` - Finite, non-negative upper bound on the maximum
-    ///   absolute row-sum difference between `exp(Q * p.horizon())` and `p`.
-    ///   `None` uses the default `1e-2`.
+    /// * `p` - Admitted source probabilities over a positive horizon in years.
+    /// * `mode` - Reject defects in the principal logarithm or explicitly permit diagonal adjustment.
+    /// * `max_correction` - Inclusive finite nonnegative limit for the full dimensionless change from log(P) to TQ in infinity norm.
+    /// * `max_residual` - Inclusive limit in [0,2] for the infinity norm of the source-horizon probability discrepancy.
+    ///
+    /// # Errors
+    ///
+    /// Fails for unsupported spectra, out-of-range inputs, lost intensities or either budget exceeded.
     pub fn from_transition_matrix(
         p: &TransitionMatrix,
-        round_trip_tol: Option<f64>,
+        mode: FitMode,
+        max_correction: f64,
+        max_residual: f64,
     ) -> Result<Self> {
-        let round_trip_tol = round_trip_tol.unwrap_or(DEFAULT_ROUND_TRIP_TOL);
-        if !round_trip_tol.is_finite() || round_trip_tol < 0.0 {
-            return Err(Error::Validation(format!(
-                "round-trip tolerance must be finite and non-negative, got {round_trip_tol}"
+        if !max_correction.is_finite()
+            || max_correction < 0.0
+            || !(0.0..=2.0).contains(&max_residual)
+        {
+            return Err(Error::Validation(
+                "fit tolerance requires a finite nonnegative correction and a residual in [0,2]"
+                    .into(),
+            ));
+        }
+        let source_horizon = p.horizon();
+        if source_horizon == 0.0 {
+            return Err(Error::Validation(
+                "generator recovery requires a positive horizon".into(),
+            ));
+        }
+        let log = matrix_log(&p.data)?;
+        let mut data = DMatrix::zeros(p.n_states(), p.n_states());
+        let mut removed = Vec::new();
+        for i in 0..p.n_states() {
+            for j in 0..p.n_states() {
+                if i == j {
+                    continue;
+                }
+                let value = log[(i, j)];
+                if value < 0.0 || (p.scale.default_state() == Some(i) && value != 0.0) {
+                    if mode == FitMode::StrictPrincipal {
+                        return Err(Error::Computation(format!(
+                            "strict principal logarithm rejects entry ({i},{j}) = {value}"
+                        )));
+                    }
+                    if value < 0.0 {
+                        removed.push(-value);
+                    }
+                } else if value > 0.0 {
+                    let annual = value / source_horizon;
+                    if !annual.is_finite() || annual == 0.0 {
+                        return Err(Error::Computation(
+                            "unrepresentable annual migration intensity".into(),
+                        ));
+                    }
+                    data[(i, j)] = annual;
+                }
+            }
+            let exit = exit_sum(&data, i)?;
+            if exit > 0.0 {
+                data[(i, i)] = -exit;
+            }
+        }
+        let removed_mass = neumaier_sum(removed)?;
+        validate_generator(&data, &p.scale)?;
+        let correction = inf_norm_diff(&data.scale(source_horizon), &log)?;
+        if correction > max_correction {
+            return Err(Error::Computation(format!(
+                "generator correction {correction} exceeds tolerance {max_correction}"
             )));
         }
-        // `matrix_log(P)` is the generator over the transition matrix's own
-        // horizon. GeneratorMatrix is annualized, so recover Q from
-        // P(h) = exp(Q * h) by dividing by h.
-        let q_data = matrix_log(&p.data)?.scale(1.0 / p.horizon());
-
-        // Kreinin-Sidenius post-processing: clamp negative off-diagonals.
-        // The total clamped mass is stamped on the result for policy
-        // visibility (regularization changes the generator's economics).
-        let (q_corrected, regularization_l1) = kreinin_sidenius(q_data, &p.scale);
-        validate_generator(&q_corrected, &p.scale)?;
-
-        let mut r#gen = GeneratorMatrix {
-            data: q_corrected,
+        let mut generator = Self {
+            data,
             scale: p.scale.clone(),
-            regularization_l1,
-            round_trip_error: 0.0,
+            fit: None,
         };
-
-        // Round-trip validation at the source matrix horizon:
-        // ||exp(Q * h) - P(h)||_inf < tol.
-        let p_reconstructed = pade_expm(&r#gen.data.scale(p.horizon()))?;
-        let inf_err = inf_norm_diff(&p_reconstructed, &p.data);
-        if inf_err > round_trip_tol {
-            return Err(Error::Internal(format!(
-                "round-trip error ||exp(Q)-P||_inf = {inf_err} exceeds tolerance {round_trip_tol}"
+        let projected = project(&generator, source_horizon)?;
+        let residual = inf_norm_diff(&projected.data, &p.data)?;
+        if residual > max_residual {
+            return Err(Error::Computation(format!(
+                "projection residual {residual} exceeds tolerance {max_residual}"
             )));
         }
-        r#gen.round_trip_error = inf_err;
-
-        Ok(r#gen)
+        generator.fit = Some(GeneratorFit {
+            mode,
+            source_horizon,
+            max_correction,
+            max_residual,
+            correction,
+            residual,
+            removed_mass,
+            projection_correction: projected.row_correction().ok_or_else(|| {
+                Error::Computation("projection omitted its measured correction".into())
+            })?,
+        });
+        Ok(generator)
     }
 
     /// Transition intensity q_ij looked up by state labels.
+    ///
+    /// # Arguments
+    ///
+    /// * `from` - Exact origin label on this scale.
+    /// * `to` - Exact destination label. Equal labels return the negative annual exit rate.
     ///
     /// # Errors
     ///
@@ -230,6 +276,10 @@ impl GeneratorMatrix {
     }
 
     /// Total exit rate from a state: `-q_ii`.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Exact state label for the requested annual rate.
     ///
     /// # Errors
     ///
@@ -263,27 +313,66 @@ impl GeneratorMatrix {
         self.scale.n_states()
     }
 
-    /// Total negative off-diagonal mass clamped to zero by Kreinin-Sidenius
-    /// regularization during extraction (L1 norm of the clamped entries,
-    /// summed over the whole matrix).
-    ///
-    /// Returns `0.0` for generators constructed directly via
-    /// [`GeneratorMatrix::new`]. A non-zero value means the extracted
-    /// generator does not exactly reproduce the input transition matrix;
-    /// see also [`round_trip_error`](Self::round_trip_error).
+    /// In-sample diagnostics for this fit, absent on direct construction and bare wire restore.
     #[must_use]
-    pub fn regularization_l1(&self) -> f64 {
-        self.regularization_l1
+    pub fn fit(&self) -> Option<&GeneratorFit> {
+        self.fit.as_ref()
     }
 
-    /// Round-trip reconstruction error `‖exp(Q) − P‖∞` measured against the
-    /// source transition matrix during extraction.
-    ///
-    /// Returns `0.0` for generators constructed directly via
-    /// [`GeneratorMatrix::new`].
+    /// Policy applied to off-diagonal defects during fitting.
+    /// Returns `None` without a fit report.
     #[must_use]
-    pub fn round_trip_error(&self) -> f64 {
-        self.round_trip_error
+    pub fn get_mode(&self) -> Option<FitMode> {
+        self.fit().map(|fit| fit.mode)
+    }
+
+    /// Elapsed years of the transition matrix used to fit the generator.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_source_horizon(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.source_horizon)
+    }
+
+    /// Allowed infinity norm of the dimensionless logarithm correction.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_max_correction(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.max_correction)
+    }
+
+    /// Allowed infinity norm of the source-horizon probability residual.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_max_residual(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.max_residual)
+    }
+
+    /// Measured maximum absolute row sum of the logarithm correction.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_correction(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.correction)
+    }
+
+    /// Measured maximum absolute row sum of the projection discrepancy.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_residual(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.residual)
+    }
+
+    /// Magnitude of the negative off-diagonal mass removed from the logarithm.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_removed_mass(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.removed_mass)
+    }
+
+    /// Largest row L1 adjustment in the delivered projection.
+    /// Returns `None` without a fit report.
+    #[must_use]
+    pub fn get_projection_correction(&self) -> Option<f64> {
+        self.fit().map(|fit| fit.projection_correction)
     }
 }
 
@@ -298,7 +387,15 @@ impl GeneratorMatrix {
 /// - The Schur form has complex eigenvalues (2×2 blocks remain after decomposition).
 /// - Any eigenvalue is ≤ 0 (logarithm undefined).
 pub(crate) fn matrix_log(m: &DMatrix<f64>) -> Result<DMatrix<f64>> {
-    let schur = Schur::new(m.clone());
+    if m.is_identity(0.0) {
+        return Ok(DMatrix::zeros(m.nrows(), m.ncols()));
+    }
+    let limit = m
+        .len()
+        .checked_mul(64)
+        .ok_or_else(|| Error::Computation("Schur work bound overflow".into()))?;
+    let schur = Schur::try_new(m.clone(), f64::EPSILON, limit)
+        .ok_or_else(|| Error::Computation("Schur iteration limit exhausted".into()))?;
 
     // `eigenvalues()` returns Some only when all eigenvalues are real.
     let eigenvalues = schur.eigenvalues().ok_or_else(|| {
@@ -309,7 +406,7 @@ pub(crate) fn matrix_log(m: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     })?;
 
     for (idx, &ev) in eigenvalues.iter().enumerate() {
-        if ev <= 0.0 {
+        if !ev.is_finite() || ev <= 0.0 {
             return Err(Error::Internal(format!(
                 "generator extraction failed: eigenvalue {idx} = {ev} is non-positive"
             )));
@@ -321,7 +418,11 @@ pub(crate) fn matrix_log(m: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let log_t = upper_triangular_log(&t)?;
 
     // log(M) = Q * log(T) * Q^T
-    Ok(q.clone() * log_t * q.transpose())
+    let result = q.clone() * log_t * q.transpose();
+    if !result.iter().all(|v| v.is_finite()) {
+        return Err(Error::Computation("nonfinite matrix logarithm".into()));
+    }
+    Ok(result)
 }
 
 /// Inverse scaling and squaring for an upper-triangular matrix with a positive diagonal.
@@ -363,7 +464,13 @@ fn upper_triangular_log(t: &DMatrix<f64>) -> Result<DMatrix<f64>> {
         // Bound the entire uncomputed tail using submultiplicativity:
         // sum_{j=k+1}∞ ||X^j||/j <= ||X^(k+1)|| / ((k+1)(1-||X||)).
         let tail_bound = infinity_norm(&power) / (f64::from(order + 1) * (1.0 - delta_norm));
-        if tail_bound <= f64::EPSILON * infinity_norm(&logarithm) {
+        let norm = infinity_norm(&logarithm);
+        if !norm.is_finite() || !tail_bound.is_finite() {
+            return Err(Error::Computation(
+                "nonfinite matrix logarithm series".into(),
+            ));
+        }
+        if tail_bound <= f64::EPSILON * norm {
             logarithm *= multiplier;
             // Avoid accumulated diagonal rounding from repeated square roots.
             for i in 0..n {
@@ -409,40 +516,8 @@ fn infinity_norm(m: &DMatrix<f64>) -> f64 {
         })
 }
 
-/// Apply Kreinin-Sidenius post-processing to produce a valid Q-matrix:
-/// 1. Set any negative off-diagonal entry to zero.
-/// 2. Recompute diagonal as -Σ_{j≠i} q_ij.
-/// 3. If a default state exists and is absorbing, zero its entire row.
-///
-/// Returns the corrected matrix together with the total clamped mass
-/// (L1 norm of the negative off-diagonal entries set to zero), which is
-/// stamped on the resulting [`GeneratorMatrix`] for policy visibility.
-fn kreinin_sidenius(mut q: DMatrix<f64>, scale: &RatingScale) -> (DMatrix<f64>, f64) {
-    let n = q.nrows();
-
-    // If default state row should be all-zero, enforce it first.
-    if let Some(d) = scale.default_state() {
-        for j in 0..n {
-            q[(d, j)] = 0.0;
-        }
-    }
-
-    let mut clamped_l1 = 0.0;
-    for i in 0..n {
-        let mut row_sum = 0.0;
-        for j in 0..n {
-            if j != i {
-                if q[(i, j)] < 0.0 {
-                    clamped_l1 += -q[(i, j)];
-                    q[(i, j)] = 0.0;
-                }
-                row_sum += q[(i, j)];
-            }
-        }
-        q[(i, i)] = -row_sum;
-    }
-
-    (q, clamped_l1)
+fn exit_sum(q: &DMatrix<f64>, i: usize) -> Result<f64> {
+    neumaier_sum((0..q.ncols()).filter(|&j| j != i).map(|j| q[(i, j)]))
 }
 
 pub(crate) fn validate_generator(m: &DMatrix<f64>, scale: &RatingScale) -> Result<()> {
@@ -454,10 +529,7 @@ pub(crate) fn validate_generator(m: &DMatrix<f64>, scale: &RatingScale) -> Resul
         )));
     }
 
-    const ROW_SUM_TOL: f64 = 1e-8;
-
     for i in 0..n {
-        let mut row_sum = 0.0;
         for j in 0..n {
             let v = m[(i, j)];
             if !v.is_finite() {
@@ -470,21 +542,21 @@ pub(crate) fn validate_generator(m: &DMatrix<f64>, scale: &RatingScale) -> Resul
                     "entry ({i},{j}) = {v} is outside [{min},{max}]"
                 )));
             }
-            if j != i && v < -1e-12 {
+            if j != i && v < 0.0 {
                 return Err(Error::Validation(format!(
                     "entry ({i},{j}) = {v} is outside [0,inf]"
                 )));
             }
-            if j == i && v > 1e-12 {
+            if j == i && v > 0.0 {
                 return Err(Error::Validation(format!(
                     "entry ({i},{j}) = {v} is outside [-inf,0]"
                 )));
             }
-            row_sum += v;
         }
-        if row_sum.abs() > ROW_SUM_TOL {
+        let exit = exit_sum(m, i)?;
+        if m[(i, i)].partial_cmp(&-exit) != Some(std::cmp::Ordering::Equal) {
             return Err(Error::Validation(format!(
-                "row {i} sums to {row_sum}, expected 0 (tolerance {ROW_SUM_TOL})"
+                "row {i} off-diagonal intensity sums to {exit}, expected negative diagonal"
             )));
         }
     }
@@ -492,7 +564,7 @@ pub(crate) fn validate_generator(m: &DMatrix<f64>, scale: &RatingScale) -> Resul
     // Default state row must be all zero.
     if let Some(d) = scale.default_state() {
         for j in 0..n {
-            if j != d && m[(d, j)] > 1e-8 {
+            if m[(d, j)] != 0.0 {
                 return Err(Error::Validation(format!(
                     "absorbing state {d} has non-zero off-diagonal entries"
                 )));
@@ -504,9 +576,11 @@ pub(crate) fn validate_generator(m: &DMatrix<f64>, scale: &RatingScale) -> Resul
 }
 
 /// Infinity norm of (A - B), i.e., max row-sum of absolute differences.
-pub(crate) fn inf_norm_diff(a: &DMatrix<f64>, b: &DMatrix<f64>) -> f64 {
-    let diff = a - b;
-    diff.row_iter()
-        .map(|row| row.iter().map(|x| x.abs()).sum::<f64>())
-        .fold(0.0_f64, f64::max)
+fn inf_norm_diff(a: &DMatrix<f64>, b: &DMatrix<f64>) -> Result<f64> {
+    let mut norm = 0.0_f64;
+    for i in 0..a.nrows() {
+        let row = neumaier_sum((0..a.ncols()).map(|j| (a[(i, j)] - b[(i, j)]).abs()))?;
+        norm = norm.max(row);
+    }
+    Ok(norm)
 }

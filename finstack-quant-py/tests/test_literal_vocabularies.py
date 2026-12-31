@@ -34,7 +34,6 @@ from typing import Any
 import pytest
 
 from finstack_quant.covenants import Covenant, CovenantType
-from finstack_quant.models.volatility import SabrCalibrator
 from finstack_quant.statements import Evaluator, ModelBuilder, StatementResult
 from tests.stub_helpers import PACKAGE_DIR as STUBS, iter_stub_files, parse_stub, read_stub_text
 
@@ -59,9 +58,6 @@ CALLS: dict[tuple[str, str, str], Callable[[Any], object]] = {
     ("covenants/_spec.pyi", "Covenant.with_indeterminate_policy", "policy"): lambda label: Covenant(
         CovenantType.max_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, None
     ).with_indeterminate_policy(label),
-    ("models/volatility/__init__.pyi", "SabrCalibrator.calibrate", "quote_type"): lambda label: (
-        SabrCalibrator().calibrate(0.03, [0.02, 0.03, 0.04], [0.22, 0.20, 0.21], 1.0, 0.5, label)
-    ),
 }
 
 _EXAMPLES = doctest.DocTestParser()

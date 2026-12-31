@@ -797,7 +797,7 @@ test('statement credit scores use annual monetary sources and a string period', 
     builder.currency('USD');
     for (const [node, amount] of Object.entries({
       total_assets: '1000',
-      total_liabilities: '500',
+      total_debt: '500',
       net_income: '75',
       current_assets: '200',
       current_liabilities: '125',
@@ -817,7 +817,7 @@ test('statement credit scores use annual monetary sources and a string period', 
     const columns = Object.fromEntries(table.columns.map(({ name, data }) => [name, data.values]));
     assert.deepEqual(columns.period, ['2025']);
     assert.deepEqual(columns.score, [score.score]);
-    assert.deepEqual(columns.implied_pd, [score.implied_pd]);
+    assert.deepEqual(columns.model_probability, [score.model_probability]);
     assert.throws(() => sa.scoreSeries(['2025', '2025'], [score, score]), /twice/);
     assert.throws(() => sa.scoreSeriesTable({ ...series, periods: [] }), /distinct fiscal period/);
     assert.throws(() => sa.scoreStatement(results, 2025, model), /period/);
@@ -1036,7 +1036,7 @@ test('computeEcl applies the EclConfig LGD methodology', () => {
   const downturn = {
     bucket_width_years: 0.25,
     lgd_type: 'downturn',
-    downturn_lgd: { method: { regulatory_floor: { add_on: 0.1, floor: 0.0 } } },
+    downturn_lgd: { method: { add_on_and_floor: { add_on: 0.1, floor: 0.0 } } },
   };
   near(sa.computeEcl(HOST_EXPOSURE, HOST_SCHEDULE, 'stage2', downturn).ecl, 10.0);
   assert.throws(

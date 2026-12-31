@@ -2502,6 +2502,8 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
     factors: [{ kind: 'equity', state: 0, price_id: 'AAPL-SPOT' }],
     simulation: {
       process: { type: 'gbm', r: 0.04, q: 0, sigma: 0 },
+      scheme: 'exact',
+      use_parallel: false,
       initial_state: [100],
       num_paths: 4,
       antithetic: true,

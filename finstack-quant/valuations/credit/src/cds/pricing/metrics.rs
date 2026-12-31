@@ -9,13 +9,54 @@ use super::engine::{
 use crate::CdsDateRegime;
 use crate::cds::isda_schedule::SpotLegs;
 use crate::cds::{CreditDefaultSwap, IsdaCdsSchedule};
-use crate::constants::numerical;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Schedule, StubKind, Tenor};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::{Error, Result};
+
+/// Undiscounted protection cash, conditional on survival at valuation close.
+/// Use the pricing convention’s effective close, including its forward-start rule.
+pub(crate) fn covered_loss(
+    cds: &CreditDefaultSwap,
+    hazard: &HazardCurve,
+    as_of: Date,
+) -> Result<f64> {
+    let maturity = cds.premium_leg.end;
+    if as_of >= maturity {
+        return Ok(0.0);
+    }
+    super::validate_hazard_terms(
+        cds.notional.currency(),
+        cds.protection_leg.recovery_rate,
+        hazard,
+    )?;
+    let left = cds
+        .valuation_convention
+        .protection_leg_start(as_of, cds.protection_start());
+    if left >= maturity {
+        return Ok(0.0);
+    }
+    let prior = hazard.integrated_hazard_between_dates(as_of, left)?;
+    let probability = hazard.conditional_default_prob_on_dates(left, maturity)?;
+    if probability == 0.0 {
+        return Ok(0.0);
+    }
+    let exposure = cds.notional.amount() * (1.0 - cds.protection_leg.recovery_rate);
+    // Scale in log space if survival alone would be subnormal.
+    let loss = if prior > -f64::MIN_POSITIVE.ln() {
+        (exposure.ln() + probability.ln() - prior).exp()
+    } else {
+        exposure * (-prior).exp() * probability
+    };
+    if !loss.is_finite() || loss <= 0.0 {
+        return Err(Error::Validation(
+            "CDS expected loss outside the representable positive range".into(),
+        ));
+    }
+    Ok(loss)
+}
 
 /// Generate contractual accrual and payment dates from the premium terms.
 fn premium_schedule(cds: &CreditDefaultSwap) -> Result<Schedule> {
@@ -216,7 +257,7 @@ pub(crate) fn par_spread_denominator(
     surv: &HazardCurve,
     as_of: Date,
 ) -> Result<f64> {
-    if !cds.uses_full_premium_par_spread_denominator() && cds.uses_clean_price() {
+    if !cds.uses_full_premium_par_spread_denominator() {
         clean_par_spread_denominator(cds, disc, surv, as_of)
     } else {
         premium_leg_annuity(cds, disc, surv, as_of, 1.0, true)
@@ -280,19 +321,16 @@ pub(crate) fn zero_upfront_spread(
 }
 
 fn spread_from_annuity(protection_pv: f64, notional: f64, denom: f64) -> Result<f64> {
-    // Guard `denom < tolerance` (not `denom.abs() < tolerance`): a seasoned
-    // clean denominator can go negative near a coupon date.
-    if denom < numerical::RATE_COMPARISON_TOLERANCE {
+    if !denom.is_finite() || denom <= 0.0 || !notional.is_finite() || notional <= 0.0 {
         return Err(Error::Validation(
-            "Par spread denominator is non-positive or too small (risky \
-             annuity ≈ 0, or clean denominator went negative for a seasoned \
-             CDS). This may indicate zero survival probability, an expired \
-             CDS, or accrued exceeding the remaining risky annuity."
-                .to_string(),
+            "Par spread denominator is non-positive or too small to represent, or exposure is invalid".into(),
         ));
     }
-
-    Ok(protection_pv / (denom * notional) * BASIS_POINTS_PER_UNIT)
+    let bp = (protection_pv / notional) / denom * BASIS_POINTS_PER_UNIT;
+    if !bp.is_finite() {
+        return Err(Error::Validation("Non-finite CDS par spread".into()));
+    }
+    Ok(bp)
 }
 
 /// Risky annuity: survival-weighted duration of premium payments (without AoD).
@@ -386,6 +424,17 @@ fn grid_annuity(
     annuity.get_total()
 }
 
+/// Scheduled premium PV per running basis point, before default accrual
+/// and any clean-price rebate.
+pub(crate) fn scheduled_pv01(
+    cds: &CreditDefaultSwap,
+    disc: &dyn Discounting,
+    surv: &HazardCurve,
+    as_of: Date,
+) -> Result<f64> {
+    Ok(risky_annuity(cds, disc, surv, as_of)? * cds.notional.amount() / BASIS_POINTS_PER_UNIT)
+}
+
 /// Risky PV01: PV of 1bp of running premium on the notional, on the
 /// instrument's valuation convention (`annuity × Notional / 10000`).
 #[must_use = "risky PV01 calculation is pure computation"]
@@ -398,7 +447,7 @@ pub(crate) fn risky_pv01(
     let annuity = if cds.uses_clean_price() {
         clean_par_spread_denominator(cds, disc, surv, as_of)?
     } else {
-        risky_annuity(cds, disc, surv, as_of)?
+        premium_leg_annuity(cds, disc, surv, as_of, 1.0, true)?
     };
     Ok(annuity * cds.notional.amount() / BASIS_POINTS_PER_UNIT)
 }

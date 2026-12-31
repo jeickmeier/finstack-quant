@@ -39,11 +39,11 @@
 //!
 
 use finstack_quant_core::math::distributions::chi_squared_quantile;
+use finstack_quant_core::math::linalg::symmetric_eigen;
 use finstack_quant_core::math::special_functions::student_t_cdf;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::student_t_inv_cdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use nalgebra::{DMatrix, SymmetricEigen};
 
 /// Floor on the Student-t copula's Gauss-Laguerre outer-integration order.
 ///
@@ -98,31 +98,22 @@ pub fn student_t_mixing_quadrature(
     // diagonal near one before diagonalization then contaminates the
     // eigenvectors and hence the weights. A scalar shift preserves
     // the eigenvectors exactly and is restored only for the nodes.
-    let mut jacobi = DMatrix::<f64>::zeros(effective_n, effective_n);
+    let mut jacobi = vec![0.; effective_n * effective_n];
     for k in 0..effective_n {
         let k_float = k as f64;
-        jacobi[(k, k)] = 2.0 * k_float / shape;
+        jacobi[k * effective_n + k] = 2.0 * k_float / shape;
         if k > 0 {
             let off_diagonal = ((k_float / shape) * (1.0 + (k_float - 1.0) / shape)).sqrt();
-            jacobi[(k, k - 1)] = off_diagonal;
-            jacobi[(k - 1, k)] = off_diagonal;
+            jacobi[k * effective_n + k - 1] = off_diagonal;
+            jacobi[(k - 1) * effective_n + k] = off_diagonal;
         }
     }
-    let eigen = SymmetricEigen::try_new(jacobi, f64::EPSILON, 8192).ok_or_else(|| {
-        finstack_quant_core::Error::Internal(
-            "Student-t mixing quadrature eigensolver did not converge".into(),
-        )
-    })?;
-    let mut nodes_weights: Vec<_> = (0..effective_n)
-        .map(|index| {
-            let first_component = eigen.eigenvectors[(0, index)];
-            (
-                1.0 + eigen.eigenvalues[index],
-                first_component * first_component,
-            )
-        })
+    let (values, vectors) = symmetric_eigen(&jacobi, effective_n, f64::EPSILON, 8192)?;
+    let nodes_weights: Vec<_> = values
+        .into_iter()
+        .zip(&vectors[..effective_n])
+        .map(|(v, &x)| (1. + v, x * x))
         .collect();
-    nodes_weights.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let mut mass = NeumaierAccumulator::new();
     let mut mean = NeumaierAccumulator::new();
     let mut variance = NeumaierAccumulator::new();
@@ -636,7 +627,7 @@ mod tests {
             id: id.into(),
             notional: 0.5,
             default_probability: 0.05,
-            lgd: 1.0,
+            lgd: Some(1.0),
             factor_loadings: vec![0.5477225575051661],
         });
         let oversized = PortfolioLossConfig {
@@ -748,11 +739,11 @@ mod tests {
                 recovery_factor_index: None,
             };
             let portfolio = simulate_portfolio_loss(&pair, &cfg, None).unwrap();
-            assert_eq!(portfolio.losses.len(), num_paths);
+            assert_eq!(portfolio.get_losses().len(), num_paths);
             assert!(
-                (portfolio.expected_loss - mean).abs() < 1e-14,
+                (portfolio.get_expected_loss() - mean).abs() < 1e-14,
                 "df={df} mean {}",
-                portfolio.expected_loss
+                portfolio.get_expected_loss()
             );
             let tranche = portfolio.tranche_loss_statistics(50.0, 100.0, 1.0).unwrap();
             assert!((tranche.prob_full_writedown - joint).abs() < 1e-14);
@@ -768,7 +759,7 @@ mod tests {
                 id: i.to_string(),
                 notional: 0.015625,
                 default_probability: 0.05,
-                lgd: 1.0,
+                lgd: Some(1.0),
                 factor_loadings: vec![0.5477225575051661],
             })
             .collect();
@@ -780,7 +771,7 @@ mod tests {
             recovery_factor_index: None,
         };
         let result = simulate_portfolio_loss(&names, &cfg, None).unwrap();
-        assert_eq!(result.losses.len(), 8000);
-        assert!((result.expected_loss - 0.05).abs() < 0.004);
+        assert_eq!(result.get_losses().len(), 8000);
+        assert!((result.get_expected_loss() - 0.05).abs() < 0.004);
     }
 }

@@ -1,23 +1,16 @@
 //! CDS tranche Python wrappers: `CdsTranche`, its fluent builder and the
-//! `CdsTrancheParams` descriptor used by `CdsTranche.standard`.
+//! `CdsTrancheParams` descriptor used by `CdsTranche.new`.
 
 use super::super::macros::py_py_getters;
 use super::super::macros::{py_builder_setters, py_getters, py_typed_instrument};
-use crate::bindings::core::dates::calendar::extract_business_day_convention;
-use crate::bindings::core::dates::daycount::extract_day_count;
-use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::extract::label;
 use crate::bindings::extract::parse_label;
 use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::repr_support::date_repr;
 use crate::bindings::repr_support::float_repr;
 use crate::bindings::repr_support::money_repr;
-use finstack_quant_core::dates::StubKind;
 use pyo3::prelude::*;
 
-use crate::bindings::core::dates::daycount::PyDayCount;
-use crate::bindings::core::dates::schedule::PyStubKind;
-use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::errors::core_to_py;
@@ -156,20 +149,26 @@ py_typed_instrument!(
 
 #[pymethods]
 impl PyCdsTranche {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTranche.standard")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "CdsTranche.new")]
     #[staticmethod]
-    #[pyo3(text_signature = "(id, params, discount_curve_id, credit_index_id, side)")]
-    fn standard(
+    #[pyo3(
+        text_signature = "(id, params, schedule, terms, discount_curve_id, credit_index_id, side)"
+    )]
+    fn new(
         id: &str,
         params: PyRef<'_, PyCdsTrancheParams>,
+        schedule: &Bound<'_, PyAny>,
+        terms: &Bound<'_, PyAny>,
         discount_curve_id: &str,
         credit_index_id: &str,
         side: &str,
     ) -> PyResult<Self> {
         let side: PayReceive = parse_label(side, "side")?;
-        let inner = finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche::standard(
+        let inner = finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche::new(
             InstrumentId::new(id.to_string()),
             &params.inner,
+            py_to_serde(schedule.py(), schedule, "TrancheSchedule")?,
+            py_to_serde(terms.py(), terms, "TrancheTerms")?,
             CurveId::new(discount_curve_id.to_string()),
             CurveId::new(credit_index_id.to_string()),
             side,
@@ -192,15 +191,6 @@ py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instr
 
     coupon_bp -> f64 = s.inner.coupon_bp;
 
-    frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
-
-    day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
-
-    business_day_convention -> PyResult<String> =
-        label(&s.inner.business_day_convention);
-
-    calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
-
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     credit_index_id -> String = s.inner.credit_index_id.to_string();
@@ -209,9 +199,6 @@ py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.instr
 
     index_version -> u16 = s.inner.index_version;
 
-    date_regime -> String = s.inner.date_regime.to_string();
-
-    stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_tranche", "expected_pool_loss")]
@@ -285,24 +272,20 @@ py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_
     coupon_bp(value: &Bound<'_, PyAny>) {
         let bp = extract_basis_points(value, "coupon_bp")?;
     } => |b| b.coupon_bp(bp);
-    frequency(value: &Bound<'_, PyAny>) {
-        let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
-    } => |b| b.frequency(tenor);
-    day_count(value: &Bound<'_, PyAny>) {
-        let day_count = extract_day_count(value)?;
-    } => |b| b.day_count(day_count);
-    business_day_convention(value: &Bound<'_, PyAny>) {
-        let convention = extract_business_day_convention(value)?;
-    } => |b| b.business_day_convention(convention);
-    calendar_id(value: &str) => |b| b.calendar_id(value.into());
+    schedule(value: &Bound<'_, PyAny>) {
+        let schedule = py_to_serde(value.py(), value, "TrancheSchedule")?;
+    } => |b| b.schedule(schedule);
+    settlement(value: &Bound<'_, PyAny>) {
+        let settlement = py_to_serde(value.py(), value, "TrancheSettlement")?;
+    } => |b| b.settlement(settlement);
     discount_curve_id(value: &str) => |b| b.discount_curve_id(CurveId::new(value.to_string()));
     credit_index_id(value: &str) => |b| b.credit_index_id(CurveId::new(value.to_string()));
     side(value: &str) {
         let side: PayReceive = parse_label(value, "side")?;
     } => |b| b.side(side);
-    start_date(value: &Bound<'_, PyAny>) {
-        let start_date = py_to_date(value)?;
-    } => |b| b.start_date(start_date);
+    first_covered_day(value: &Bound<'_, PyAny>) {
+        let first_covered_day = py_to_date(value)?;
+    } => |b| b.first_covered_day(first_covered_day);
     index_version(value: u16) => |b| b.index_version(value);
     credit_events(value: &Bound<'_, PyAny>) {
         let events = py_to_serde(value.py(), value, "credit_events")?;
@@ -310,13 +293,6 @@ py_builder_setters!(PyCdsTrancheBuilder("CdsTrancheBuilder", module = "finstack_
     copula(value: &Bound<'_, PyAny>) {
         let copula = py_to_serde(value.py(), value, "copula")?;
     } => |b| b.copula(copula);
-    date_regime(value: &str) {
-        let regime: finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime =
-            value.parse().map_err(crate::errors::core_to_py)?;
-    } => |b| b.date_regime(regime);
-    stub(value: &Bound<'_, PyAny>) {
-        let stub = extract_stub_kind_or(value, StubKind::ShortFront)?;
-    } => |b| b.stub(stub);
     upfront(value: &Bound<'_, PyAny>) {
         let (date, money) = dated_money_from_py(value, "upfront")?;
     } => |b| b.upfront((date, money));
@@ -334,7 +310,9 @@ py_py_getters!(PyCdsTranche("CdsTranche", module = "finstack_quant.valuations.in
     credit_events -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.credit_events);
     copula -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.copula);
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
-    start_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.start_date);
+    first_covered_day -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.first_covered_day);
+    schedule -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.schedule);
+    settlement -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.settlement);
     upfront -> PyResult<Option<(Bound<'py, PyAny>, PyMoney)>> = {
         s.inner
             .upfront

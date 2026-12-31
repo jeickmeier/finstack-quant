@@ -9,7 +9,7 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
-use finstack_quant_models::volatility::VolSource;
+use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolSource, VolatilityConvention};
 use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
 use finstack_quant_valuations_core::pricer::{ModelKey, PricingError, PricingErrorContext};
@@ -279,7 +279,7 @@ pub(crate) fn future_dividends(
 ///
 /// # Discrete Dividend Handling
 ///
-/// When `discrete_dividends` is non-empty and contains future dividends (ex-date > as_of
+/// For European expiry, when `discrete_dividends` contains future dividends (ex-date > as_of
 /// and ex-date <= expiry), the escrowed dividend model is applied:
 /// - Spot is adjusted: `S* = S - Σ D_i × e^{-r × t_i}`
 /// - Dividend yield `q` is set to 0.0 (dividends are already priced into S*)
@@ -327,7 +327,25 @@ fn collect_base_inputs_detailed(
             inst.currency,
         )?;
 
-    // Check for discrete dividends — if present, adjust spot and zero out q
+    // The tree owns the escrow. It needs the unadjusted ex-phase spot and
+    // an independently supplied yield net of the listed cash distributions.
+    if inst.exercise_style != ExerciseStyle::European {
+        let q=finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(curves,inst.div_yield_id.as_ref())?;
+        return Ok((
+            EquityOptionInputs {
+                spot: raw_spot,
+                r,
+                q,
+                sigma: 0.0,
+                quote_to_model_scale: 1.0,
+                t_vol,
+            },
+            raw_spot,
+            0.0,
+            has_future_discrete_dividends(inst, as_of),
+            disc_curve,
+        ));
+    }
     let future_divs = if inst.discrete_dividends.is_empty() {
         Vec::new()
     } else {
@@ -458,11 +476,16 @@ pub(crate) fn collect_detailed_inputs(
         )));
     }
     let source_sigma = validate_sigma(
-        VolSource::Surface(std::sync::Arc::clone(&surface)).get_vol_clamped(
-            source_time,
-            0.0,
-            inst.strike,
-        )?,
+        VolSource::Surface(std::sync::Arc::clone(&surface))
+            .quote(
+                VolPoint::Strike {
+                    expiry: source_time,
+                    strike: inst.strike,
+                },
+                VolBoundary::Flat,
+            )?
+            .require_convention(VolatilityConvention::Lognormal)?
+            .sigma,
     )?;
     // Preserve the terminal variance and report vega in source quote units.
     inputs.quote_to_model_scale = source_time.sqrt() / inputs.t_vol.sqrt();
@@ -496,27 +519,16 @@ pub(crate) fn early_exercise_market_params(
     as_of: Date,
 ) -> Result<OptionMarketParams> {
     let inputs = collect_inputs(inst, curves, as_of)?;
-    // Tree nodes apply cash transfers directly. Only the dated grid needs
-    // the dividend schedule, so avoid building a second year-fraction vector.
-    let has_dividends = has_future_discrete_dividends(inst, as_of);
-    let spot = if has_dividends {
-        finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-            curves.get_price(&inst.spot_id)?,
-            inst.currency,
-        )?
-    } else {
-        inputs.spot
-    };
     let params = OptionMarketParams {
-        spot,
+        spot: inputs.spot,
         strike: inst.strike,
         rate: inputs.r,
-        dividend_yield: if has_dividends { 0.0 } else { inputs.q },
+        dividend_yield: inputs.q,
         volatility: inputs.sigma,
         time_to_expiry: inputs.t_vol,
         option_type: inst.option_type,
     };
-    params.validate_allow_zero_vol()?;
+    params.validate()?;
     Ok(params)
 }
 

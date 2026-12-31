@@ -139,12 +139,12 @@ pub struct PyCreditExposure {
 impl PyCreditExposure {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.__init__")]
     #[new]
-    #[pyo3(text_signature = "(id, notional, default_probability, lgd, factor_loadings)")]
+    #[pyo3(signature = (id, notional, default_probability, lgd, factor_loadings))]
     fn new(
         id: String,
         notional: f64,
         default_probability: f64,
-        lgd: f64,
+        lgd: Option<f64>,
         factor_loadings: Vec<f64>,
     ) -> PyResult<Self> {
         let inner = CreditExposure {
@@ -160,12 +160,12 @@ impl PyCreditExposure {
 
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.one_factor")]
     #[staticmethod]
-    #[pyo3(text_signature = "(id, notional, default_probability, lgd, asset_correlation)")]
+    #[pyo3(signature = (id, notional, default_probability, lgd, asset_correlation))]
     fn one_factor(
         id: String,
         notional: f64,
         default_probability: f64,
-        lgd: f64,
+        lgd: Option<f64>,
         asset_correlation: f64,
     ) -> PyResult<Self> {
         let inner =
@@ -182,7 +182,7 @@ py_getters!(PyCreditExposure("CreditExposure", module = "finstack_quant.models.c
     id -> String = s.inner.id.clone();
     notional -> f64 = s.inner.notional;
     default_probability -> f64 = s.inner.default_probability;
-    lgd -> f64 = s.inner.lgd;
+    lgd -> Option<f64> = s.inner.lgd;
     factor_loadings -> Vec<f64> = s.inner.factor_loadings.clone();
 });
 
@@ -272,18 +272,21 @@ impl PyPortfolioLossResult {
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.tranche_loss_statistics")]
     #[pyo3(text_signature = "(attach_pct, detach_pct, pool_notional)")]
     fn tranche_loss_statistics(
-        &self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         attach_pct: f64,
         detach_pct: f64,
         pool_notional: f64,
     ) -> PyResult<PyTrancheLossStatistics> {
-        py.detach(|| {
-            self.inner
-                .tranche_loss_statistics(attach_pct, detach_pct, pool_notional)
+        let result = &slf.get().inner;
+        let inner = slf
+            .py()
+            .detach(|| result.tranche_loss_statistics(attach_pct, detach_pct, pool_notional))
+            .map_err(core_to_py)?;
+        Ok(PyTrancheLossStatistics {
+            inner,
+            source: slf.clone().unbind(),
+            terms: (attach_pct, detach_pct, pool_notional),
         })
-        .map(|inner| PyTrancheLossStatistics { inner })
-        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.correlation._matrix", "PortfolioLossResult.to_summary_table")]
@@ -295,11 +298,11 @@ impl PyPortfolioLossResult {
 crate::bindings::macros::serde_repr!(PyPortfolioLossResult, "PortfolioLossResult");
 
 py_getters!(PyPortfolioLossResult("PortfolioLossResult", module = "finstack_quant.models.correlation._matrix") |s| {
-    losses -> Vec<f64> = s.inner.losses.clone();
-    expected_loss -> f64 = s.inner.expected_loss;
-    var -> f64 = s.inner.var;
-    expected_shortfall -> f64 = s.inner.expected_shortfall;
-    confidence -> f64 = s.inner.confidence;
+    losses -> Vec<f64> = s.inner.get_losses().to_vec();
+    expected_loss -> f64 = s.inner.get_expected_loss();
+    var -> f64 = s.inner.get_var();
+    expected_shortfall -> f64 = s.inner.get_expected_shortfall();
+    confidence -> f64 = s.inner.get_confidence();
 });
 
 tabular_methods!(
@@ -327,9 +330,13 @@ wire_methods!(
     module = "finstack_quant.models.correlation",
     frozen
 )]
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PyTrancheLossStatistics {
     inner: TrancheLossStatistics,
+    // Replay the checked calculation from the shared sample. Rounded output
+    // fractions cannot recover the original percentage-point boundaries.
+    source: Py<PyPortfolioLossResult>,
+    terms: (f64, f64, f64),
 }
 
 crate::bindings::macros::serde_repr!(PyTrancheLossStatistics, "TrancheLossStatistics");
@@ -354,12 +361,20 @@ tabular_methods!(
     module = "finstack_quant.models.correlation._matrix",
     table = to_table
 );
-wire_methods!(
-    PyTrancheLossStatistics,
-    TrancheLossStatistics,
-    "TrancheLossStatistics",
-    module = "finstack_quant.models.correlation._matrix"
-);
+#[pymethods]
+impl PyTrancheLossStatistics {
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.__reduce__")]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (f64, f64, f64))> {
+        let compute = self.source.bind(py).getattr("tranche_loss_statistics")?;
+        Ok((compute, self.terms))
+    }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "TrancheLossStatistics.to_json")]
+    fn to_json(&self, py: Python<'_>) -> PyResult<String> {
+        py.detach(|| serde_json::to_string(&self.inner))
+            .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))
+    }
+}
 
 /// Read exposures from a ``list[CreditExposure]`` or a ``pandas.DataFrame``.
 ///

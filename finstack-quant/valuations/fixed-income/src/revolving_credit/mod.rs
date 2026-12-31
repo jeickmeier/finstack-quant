@@ -76,9 +76,7 @@ mod earned;
 pub(crate) mod schedule_projection;
 mod validation;
 
-pub use constants::{
-    INTERPOLATION_TOLERANCE, MAX_RECOVERY_RATE, MC_CLOCK_DAY_COUNT, MIN_CIR_SPREAD,
-};
+pub use constants::{INTERPOLATION_TOLERANCE, MAX_RECOVERY_RATE, MC_CLOCK_DAY_COUNT};
 
 pub use types::borrowing_base::{
     AblBalanceUpdate, AblCollateralCategory, AblReserve, CorporateBorrowingBaseSpec,

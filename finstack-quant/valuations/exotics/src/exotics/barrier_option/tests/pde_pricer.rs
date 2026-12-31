@@ -70,6 +70,8 @@ fn barrier_option(
         option_type,
         barrier_type,
         expiry,
+        monitoring_start_date: Some(date(2024, 1, 1)),
+        at_hit_payment: None,
         observed_barrier_breached: None,
         quantity: 1.0,
         currency: Currency::USD,
@@ -86,38 +88,24 @@ fn barrier_option(
     }
 }
 
-/// Exact bit patterns of the continuously monitored barrier PDE prices,
-/// captured before the `TimeStepper` trait was replaced by the concrete
-/// `ThetaStepper`. macOS and the Linux libm on GitHub Actions each have one
-/// pattern.
-#[rustfmt::skip]
-const BARRIER_PDE_PIN: &[u64] = &[
-    0x40223cefad505edc, 0x3fb5b3baf9065e23, 0x4009e4687b5f3ea4, 0x401d85c591709606,
-    0x3fe60bef814818ea, 0x401b391122781541, 0x40275548b49fed1f, 0x3fe51c02da16ced0,
+/// QuantLib 1.44.1 AnalyticBarrierEngine, spot and strike 100, annual
+/// volatility 25%, continuous rate 5%, zero dividend yield, Act/365F,
+/// 2024-01-01 to 2025-01-01. Call and put on each barrier in order.
+const BARRIER_REFERENCE: [[f64; 2]; 4] = [
+    [9.119283751872079, 0.08478903745664379],
+    [3.2365695413853492, 7.380977058272525],
+    [0.6889847091569257, 6.806126625523322],
+    [11.666868584100504, 0.6596394702058473],
 ];
 
-/// Linux libm (GitHub Actions) twin of `BARRIER_PDE_PIN`.
-#[rustfmt::skip]
-const LINUX_BARRIER_PDE_PIN: &[u64] = &[
-    0x40223cefad505ebe, 0x3fb5b3baf9065e4e, 0x4009e4687b5f3e38, 0x401d85c5917095fd,
-    0x3fe60bef814818ea, 0x401b39112278152a, 0x40275548b49fed20, 0x3fe51c02da16cfe8,
-];
-
-// Ubuntu 24.04.5, runner image 20261111.127.1, Rust 1.97.1.
-#[rustfmt::skip]
-const UBUNTU_24_04_5_BARRIER_PDE_PIN: &[u64] = &[
-    0x40223cefad505ebe, 0x3fb5b3baf9065e4e, 0x4009e4687b5f3e38, 0x401d85c5917095fd,
-    0x3fe60bef814818ea, 0x401b39112278152a, 0x40275548b49fed20, 0x3fe51c02da16cfe8,
-];
-
-const PIN_BARRIERS: [(BarrierType, f64); 4] = [
+const REFERENCE_BARRIERS: [(BarrierType, f64); 4] = [
     (BarrierType::DownAndOut, 90.0),
     (BarrierType::DownAndIn, 90.0),
     (BarrierType::UpAndOut, 120.0),
     (BarrierType::UpAndIn, 120.0),
 ];
 
-fn barrier_pde_pin_values() -> Vec<u64> {
+fn barrier_pde_prices() -> Vec<u64> {
     let as_of = date(2024, 1, 1);
     let expiry = date(2025, 1, 1);
     let mkt = market(as_of, 100.0, 0.25, 0.05);
@@ -126,13 +114,18 @@ fn barrier_pde_pin_values() -> Vec<u64> {
         time_steps: 100,
     };
     let mut out = Vec::new();
-    for (barrier_type, level) in PIN_BARRIERS {
-        for option_type in [OptionType::Call, OptionType::Put] {
+    for ((barrier_type, level), prices) in REFERENCE_BARRIERS.into_iter().zip(BARRIER_REFERENCE) {
+        for (option_type, target) in [OptionType::Call, OptionType::Put].into_iter().zip(prices) {
             let option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
             let pv = pricer
                 .price_internal(&option, &mkt, as_of)
                 .expect("PDE price")
                 .amount();
+            // One basis point of spot for the production spatial and time meshes.
+            assert!(
+                (pv - target).abs() < 0.01,
+                "{barrier_type:?} {option_type:?} premium {pv}, QuantLib {target}"
+            );
             out.push(pv.to_bits());
         }
     }
@@ -140,17 +133,8 @@ fn barrier_pde_pin_values() -> Vec<u64> {
 }
 
 #[test]
-fn barrier_pde_stepper_bit_pin() {
-    let values = barrier_pde_pin_values();
-    assert!(
-        [
-            BARRIER_PDE_PIN,
-            LINUX_BARRIER_PDE_PIN,
-            UBUNTU_24_04_5_BARRIER_PDE_PIN
-        ]
-        .contains(&values.as_slice()),
-        "barrier PDE prices moved off the macOS and Linux libm pins:\n{values:#x?}"
-    );
+fn barrier_pde_prices_replay_and_match_quantlib() {
+    assert_eq!(barrier_pde_prices(), barrier_pde_prices());
 }
 
 /// W-01: Rannacher startup must remove the Crank-Nicolson oscillation near
@@ -436,7 +420,7 @@ fn production_barrier_pde_discrete_monitoring_matches_quadrature() {
         0.16896804775465402,
     ];
     let mut cases = Vec::new();
-    for (barrier_type, level) in PIN_BARRIERS {
+    for (barrier_type, level) in REFERENCE_BARRIERS {
         for option_type in [OptionType::Call, OptionType::Put] {
             cases.push((barrier_type, level, option_type));
         }

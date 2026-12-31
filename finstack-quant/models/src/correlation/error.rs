@@ -22,12 +22,6 @@ pub enum Error {
     /// Canonical core failure, preserving its validation or computation kind.
     #[error(transparent)]
     Core(#[from] finstack_quant_core::Error),
-    /// Mean-reversion speed is negative or non-finite.
-    #[error("Invalid mean reversion {value}: must be finite and non-negative")]
-    InvalidMeanReversion {
-        /// Offending speed per year.
-        value: f64,
-    },
     /// A factor model requires at least one factor.
     #[error("Invalid factor count {value}: must be positive")]
     InvalidFactorCount {
@@ -118,8 +112,7 @@ impl From<Error> for finstack_quant_core::Error {
             Error::Matrix(matrix) => matrix.into(),
             Error::Cholesky(cholesky) => cholesky.into(),
             Error::Core(core) => core,
-            Error::InvalidMeanReversion { .. }
-            | Error::InvalidFactorCount { .. }
+            Error::InvalidFactorCount { .. }
             | Error::VolatilityLengthMismatch { .. }
             | Error::InvalidVolatility { .. }
             | Error::InvalidRecoveryInput { .. }

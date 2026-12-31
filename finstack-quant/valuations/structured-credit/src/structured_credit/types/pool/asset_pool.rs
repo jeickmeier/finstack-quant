@@ -29,6 +29,11 @@ pub struct AssetPool {
     /// Underlying assets
     pub assets: Vec<PoolAsset>,
 
+    /// Selected dimensionless rating-factor snapshot for performing collateral.
+    /// A missing selection leaves optional WARF unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating_factor_table: Option<finstack_quant_models::credit::RatingFactorTable>,
+
     /// Performance tracking
     /// Cumulative defaults to date
     pub cumulative_defaults: Money,
@@ -155,6 +160,7 @@ impl AssetPool {
             deal_type,
             currency,
             assets: Vec::new(),
+            rating_factor_table: None,
             cumulative_defaults: zero_money,
             cumulative_recoveries: zero_money,
             cumulative_prepayments: zero_money,
@@ -170,6 +176,21 @@ impl AssetPool {
             reserve_target: None,
             reserve_interest_destination: ReserveInterestDestination::Waterfall,
         }
+    }
+
+    /// Select the rating-factor snapshot used throughout reporting and simulation.
+    ///
+    /// # Arguments
+    ///
+    /// * `table` - Validated dimensionless factors applicable to this collateral.
+    ///   Replaces the prior selection and retains the full snapshot for replay.
+    #[must_use]
+    pub fn with_rating_factor_table(
+        mut self,
+        table: finstack_quant_models::credit::RatingFactorTable,
+    ) -> Self {
+        self.rating_factor_table = Some(table);
+        self
     }
 
     /// Set the individual collateral rows used by the pool.

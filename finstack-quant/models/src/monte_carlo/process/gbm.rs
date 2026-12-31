@@ -77,7 +77,7 @@
 //!
 //! let mut drift = [0.0];
 //! let mut diffusion = [0.0];
-//! gbm.drift(0.0, &[100.0], &mut drift);
+//! gbm.drift(0.0, &[100.0], &mut drift).expect("valid drift");
 //! gbm.diffusion(0.0, &[100.0], &mut diffusion).expect("valid diffusion");
 //!
 //! assert_eq!(gbm.dim(), 1);
@@ -97,11 +97,10 @@
 //! use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 //!
 //! let engine = McEngine::new(
-//!     McEngineConfig::uniform(10_000, 1.0, 252)
-//!         .expect("valid engine")
-//!         .parallel(false),
+//!     McEngineConfig::uniform(10_000, 1.0, 252, false, false)
+//!         .expect("valid engine"),
 //! );
-//! let rng = PhiloxRng::new(42);
+//! let rng = PhiloxRng::with_stream(42, 0);
 //!
 //! let gbm = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(
 //!     0.05,  // r = 5% risk-free rate
@@ -109,7 +108,7 @@
 //!     0.20,  // sigma = 20% volatility
 //! ).map(GbmProcess::new).unwrap();
 //! let disc = ExactGbm::new();
-//! let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
+//! let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
 //! let result = engine
 //!     .price(McPricingInputs {
 //!         rng: &rng,
@@ -127,9 +126,8 @@
 //! ```
 
 use super::super::paths::ProcessParams;
-use super::super::traits::{PathState, ProportionalDiffusion, StateKey, StochasticProcess};
+use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
-use finstack_quant_core::math::linalg::validate_correlation_matrix;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -138,19 +136,29 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// cross-type ID collisions.
 static NEXT_GBM_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
+finstack_quant_core::wire_fields! {
 /// Geometric Brownian Motion parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct GbmParams {
     /// Risk-free rate (annual)
-    pub r: f64,
+    pub(crate) r: f64,
     /// Dividend/foreign rate (annual)
-    pub q: f64,
+    pub(crate) q: f64,
     /// Volatility (annual)
-    pub sigma: f64,
+    #[schemars(range(min=0.0))]
+    pub(crate) sigma: f64,
 }
 
+#[serde(remote="GbmParams",deny_unknown_fields)]
+struct GbmParamsWire;
+}
+finstack_quant_core::checked_wire!(GbmParams, GbmParamsWire, GbmParams::validate);
 impl GbmParams {
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        Self::new(self.r, self.q, self.sigma).map(|_| ())
+    }
+
     /// Create new GBM parameters with validation.
     ///
     /// # Errors
@@ -224,9 +232,9 @@ impl DriftSchedule {
                 cumulative_drift.len()
             )));
         }
-        if times.len() < 2 {
+        if times.len() < 2 || times[0] != 0.0 {
             return Err(finstack_quant_core::Error::Validation(
-                "DriftSchedule requires at least two knots".to_string(),
+                "DriftSchedule requires at least two knots starting at zero".to_string(),
             ));
         }
         for w in times.windows(2) {
@@ -261,37 +269,61 @@ impl DriftSchedule {
         }
     }
 
-    /// Cumulative log-drift `M(t)`, linearly interpolated between knots and
-    /// flat-slope-extrapolated outside the knot range.
-    pub fn cumulative(&self, t: f64) -> f64 {
-        let times = &self.times;
-        let m = &self.cumulative_drift;
-        // Knot times are validated finite at construction and `t` comes from the
-        // (finite) engine time grid. Use `total_cmp` for a total order so a
-        // stray NaN query cannot silently collapse to `Ordering::Less` and
-        // mis-locate the segment (the INVARIANTS §2.4 float-comparison rule).
-        debug_assert!(t.is_finite(), "DriftSchedule::cumulative requires finite t");
-        match times.binary_search_by(|x| x.total_cmp(&t)) {
-            Ok(i) => m[i],
-            Err(0) => {
-                let slope = (m[1] - m[0]) / (times[1] - times[0]);
-                m[0] + slope * (t - times[0])
-            }
-            Err(i) if i >= times.len() => {
-                let n = times.len();
-                let slope = (m[n - 1] - m[n - 2]) / (times[n - 1] - times[n - 2]);
-                m[n - 1] + slope * (t - times[n - 1])
-            }
-            Err(i) => {
-                let slope = (m[i] - m[i - 1]) / (times[i] - times[i - 1]);
-                m[i - 1] + slope * (t - times[i - 1])
-            }
+    /// Interpolated cumulative log carry, including the authored offset.
+    ///
+    /// # Arguments
+    ///
+    /// * `t` - Finite nonnegative model time within the supplied knots.
+    pub fn cumulative(&self, t: f64) -> finstack_quant_core::Result<f64> {
+        self.check_horizon(t)?;
+        let i = self.times.partition_point(|&k| k < t);
+        if self.times[i].eq(&t) {
+            return Ok(self.cumulative_drift[i]);
         }
+        let a = self.times[i - 1];
+        let b = self.times[i];
+        let w = (t - a) / (b - a);
+        Ok(self.cumulative_drift[i - 1] * (1. - w) + self.cumulative_drift[i] * w)
     }
 
-    /// Risk-neutral log-drift increment `∫_{t0}^{t1} (r − q) du` over a step.
-    pub fn log_drift_increment(&self, t0: f64, t1: f64) -> f64 {
-        self.cumulative(t1) - self.cumulative(t0)
+    pub(crate) fn check_horizon(&self, t: f64) -> finstack_quant_core::Result<()> {
+        if !t.is_finite() || t < 0. || t > self.times[self.times.len() - 1] {
+            return Err(finstack_quant_core::Error::Validation(
+                "carry query outside drift schedule".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Integrated carry over the covered interval, independent of the offset.
+    ///
+    /// # Arguments
+    ///
+    /// * `t0` - Covered left endpoint in model years.
+    /// * `t1` - Covered right endpoint in model years at or after `t0`.
+    pub fn log_drift_increment(&self, t0: f64, t1: f64) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+        self.check_horizon(t0)?;
+        self.check_horizon(t1)?;
+        if t0 > t1 {
+            return Err(finstack_quant_core::Error::Validation(
+                "reversed carry interval".into(),
+            ));
+        }
+        if t0.eq(&t1) {
+            return Ok(0.);
+        }
+        let first = self.times.partition_point(|&k| k <= t0);
+        let last = self.times.partition_point(|&k| k < t1);
+        scaled_float_sum((first..=last).map(|i| {
+            let a = self.times[i - 1];
+            let b = self.times[i];
+            let width = Scale::new(t1.min(b) - t0.max(a));
+            let change = Scale::new(self.cumulative_drift[i])
+                .add_scaled(Scale::new(-self.cumulative_drift[i - 1]));
+            change.mul_scaled(width).div_scaled(Scale::new(b - a))
+        }))?
+        .to_f64()
     }
 }
 
@@ -310,6 +342,10 @@ pub struct GbmProcess {
 
 impl GbmProcess {
     /// Create a new GBM process.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Validated annual risk-free rate, proportional yield and volatility.
     pub fn new(params: GbmParams) -> Self {
         Self {
             id: NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
@@ -323,9 +359,11 @@ impl GbmProcess {
     /// When present, [`ExactGbm`](crate::monte_carlo::discretization::exact::ExactGbm) uses
     /// the schedule's per-step log-drift increment instead of the constant
     /// `(r − q)·Δt`, removing the per-fixing forward bias on a non-flat rate
-    /// curve. The instantaneous [`StochasticProcess::drift`] (used by generic
-    /// Euler / Milstein schemes) keeps the constant `(r − q)` rate, so a
-    /// schedule requires `ExactGbm`.
+    /// curve. This process requires exact GBM stepping.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - Cumulative net carry in model years, covering the run horizon.
     pub fn with_drift_schedule(mut self, schedule: Arc<DriftSchedule>) -> Self {
         self.id = NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed);
         self.drift_schedule = Some(schedule);
@@ -359,12 +397,31 @@ impl GbmProcess {
 }
 
 impl StochasticProcess for GbmProcess {
+    fn validate_time_grid(
+        &self,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(s) = self.drift_schedule() {
+            s.check_horizon(grid.get_t_max())?;
+        }
+        Ok(())
+    }
+
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut crate::monte_carlo::traits::PathState,
+    ) -> finstack_quant_core::Result<()> {
+        use crate::monte_carlo::traits::StateKey;
+        state.set(StateKey::Spot, x[0]);
+        Ok(())
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
         super::validate_initial_spots(initial_state)
     }
 
     fn dedicated_scheme(&self) -> Option<&'static str> {
-        self.drift_schedule.as_ref().map(|_| "exact_gbm")
+        Some("exact_gbm")
     }
 
     fn dim(&self) -> usize {
@@ -375,14 +432,34 @@ impl StochasticProcess for GbmProcess {
         1
     }
 
-    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
+        super::validate_initial_spots(x)?;
         // μ(S) = (r - q) S
-        out[0] = self.drift_rate() * x[0];
+        out[0] = if let Some(schedule) = self.drift_schedule() {
+            use finstack_quant_core::math::scaled::ScaledFloat as Scale;
+            let i = schedule.times.partition_point(|&k| k <= t);
+            if i == schedule.times.len() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "drift schedule has no outgoing cell".into(),
+                ));
+            }
+            Scale::new(schedule.cumulative_drift[i])
+                .add_scaled(Scale::new(-schedule.cumulative_drift[i - 1]))
+                .div_scaled(Scale::new(schedule.times[i] - schedule.times[i - 1]))
+                .mul_scaled(Scale::new(x[0]))
+                .checked_value()?
+        } else {
+            super::scaled_difference(self.params.r, self.params.q, x[0])?
+        };
+        Ok(())
     }
 
-    fn diffusion(&self, _t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
+        super::validate_initial_spots(x)?;
         // σ(S) = σ S
-        out[0] = self.params.sigma * x[0];
+        out[0] = super::scaled_difference(self.params.sigma, 0.0, x[0])?;
         Ok(())
     }
 }
@@ -397,15 +474,6 @@ impl ProcessMetadata for GbmProcess {
             schedule.append_metadata(&mut params);
         }
         params.with_factors(vec!["spot".to_string()])
-    }
-}
-
-// Contract: `GbmProcess::diffusion` returns `sigma * x[0]`, satisfying the
-// proportional-diffusion contract `σ(X) = σ_const · X` exactly.
-impl ProportionalDiffusion for GbmProcess {
-    #[inline]
-    fn cache_instance_id(&self) -> Option<u64> {
-        Some(self.id)
     }
 }
 
@@ -427,6 +495,9 @@ pub struct MultiGbmProcess {
     params: Vec<GbmParams>,
     /// Correlation matrix (n x n, row-major)
     correlation: Option<Vec<f64>>,
+    /// Conditional-variance tolerance in [0, 1), supplied only with a correlation matrix.
+    pivot_tolerance: Option<f64>,
+    spot_alias: Option<usize>,
 }
 
 impl MultiGbmProcess {
@@ -436,6 +507,7 @@ impl MultiGbmProcess {
     ///
     /// * `params` - Parameters for each asset
     /// * `correlation` - Optional correlation matrix (if None, assumes independence)
+    /// * `pivot_tolerance` - Finite conditional-variance threshold in [0, 1), required with a driver matrix and omitted otherwise.
     ///
     /// # Errors
     ///
@@ -444,20 +516,47 @@ impl MultiGbmProcess {
     pub fn new(
         params: Vec<GbmParams>,
         correlation: Option<Vec<f64>>,
+        pivot_tolerance: Option<f64>,
     ) -> finstack_quant_core::Result<Self> {
         let n = params.len();
-        if let Some(ref corr) = correlation {
-            validate_correlation_matrix(corr, n, 1e-10)?;
+        if n == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "multi-GBM requires at least one asset".into(),
+            ));
         }
+        for p in &params {
+            GbmParams::new(p.r, p.q, p.sigma)?;
+        }
+        super::validate_driver(correlation.as_deref(), n, pivot_tolerance)?;
         Ok(Self {
             id: NEXT_GBM_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
             params,
             correlation,
+            pivot_tolerance,
+            spot_alias: None,
         })
     }
 
-    /// Get asset parameters.
-    pub fn asset_params(&self, i: usize) -> &GbmParams {
+    pub(crate) fn instance_id(&self) -> u64 {
+        self.id
+    }
+
+    /// Expose one selected asset as the scalar spot for a single-asset payoff.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Zero-based asset position in the validated parameter order.
+    pub fn with_spot_alias(mut self, index: usize) -> finstack_quant_core::Result<Self> {
+        if index >= self.params.len() {
+            return Err(finstack_quant_core::Error::Validation(
+                "GBM spot alias exceeds the asset count".into(),
+            ));
+        }
+        self.spot_alias = Some(index);
+        Ok(self)
+    }
+
+    pub(crate) fn asset_params(&self, i: usize) -> &GbmParams {
         &self.params[i]
     }
 
@@ -468,6 +567,9 @@ impl MultiGbmProcess {
 }
 
 impl StochasticProcess for MultiGbmProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("exact_multi_gbm")
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
         super::validate_initial_spots(initial_state)
     }
@@ -480,17 +582,26 @@ impl StochasticProcess for MultiGbmProcess {
         self.params.len()
     }
 
-    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
+        super::validate_initial_spots(x)?;
         for (i, params) in self.params.iter().enumerate() {
-            out[i] = (params.r - params.q) * x[i];
-        }
-    }
-
-    fn diffusion(&self, _t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        for (i, params) in self.params.iter().enumerate() {
-            out[i] = params.sigma * x[i];
+            out[i] = super::scaled_difference(params.r, params.q, x[i])?;
         }
         Ok(())
+    }
+
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
+        super::validate_initial_spots(x)?;
+        for (i, params) in self.params.iter().enumerate() {
+            out[i] = super::scaled_difference(params.sigma, 0.0, x[i])?;
+        }
+        Ok(())
+    }
+
+    fn correlation_tolerance(&self) -> Option<f64> {
+        self.pivot_tolerance
     }
 
     fn factor_correlation(&self) -> Option<Vec<f64>> {
@@ -498,11 +609,17 @@ impl StochasticProcess for MultiGbmProcess {
     }
 
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        if let Some(&spot) = x.first() {
-            state.set(StateKey::Spot, spot);
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        self.validate_initial_state(x)?;
+        if let Some(index) = self.spot_alias {
+            state.set(StateKey::Spot, x[index]);
         }
         state.set_indexed_spots(x);
+        Ok(())
     }
 }
 
@@ -510,6 +627,9 @@ impl ProcessMetadata for MultiGbmProcess {
     fn metadata(&self) -> ProcessParams {
         let mut params = ProcessParams::new("MultiGBM");
 
+        if let Some(index) = self.spot_alias {
+            params.add_param("spot_alias", index as f64);
+        }
         // Add per-asset parameters
         for (i, asset_params) in self.params.iter().enumerate() {
             params.add_param(format!("r_{}", i), asset_params.r);
@@ -518,6 +638,9 @@ impl ProcessMetadata for MultiGbmProcess {
         }
 
         // Add correlation matrix if present
+        if let Some(tol) = self.pivot_tolerance {
+            params.add_param("pivot_tolerance", tol);
+        }
         let params = if let Some(ref corr) = self.correlation {
             params.with_correlation(corr.clone())
         } else {
@@ -529,15 +652,6 @@ impl ProcessMetadata for MultiGbmProcess {
             .map(|i| format!("spot_{}", i))
             .collect();
         params.with_factors(factor_names)
-    }
-}
-
-// Contract: each component diffusion is `σ_i * x[i]`, so the proportional
-// contract holds independently in every dimension.
-impl ProportionalDiffusion for MultiGbmProcess {
-    #[inline]
-    fn cache_instance_id(&self) -> Option<u64> {
-        Some(self.id)
     }
 }
 
@@ -565,6 +679,22 @@ mod tests {
     }
 
     #[test]
+    fn schedule_has_a_checked_right_hand_drift() {
+        let p = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.1).unwrap()).with_drift_schedule(
+            std::sync::Arc::new(
+                DriftSchedule::new(vec![0.0, 1.0, 2.0], vec![1.0, 1.25, 1.125]).unwrap(),
+            ),
+        );
+        let mut out = [0.0];
+        p.drift(1.0, &[80.0], &mut out).unwrap();
+        // Next unit cell has log carry -1/8, on 80 units.
+        assert_eq!(out, [-10.0]);
+        assert!(p.drift(2.0, &[80.0], &mut out).is_err());
+        assert!(p.drift(0.0, &[], &mut out).is_err());
+        assert!(p.diffusion(0.0, &[80.0], &mut []).is_err());
+    }
+
+    #[test]
     fn test_gbm_drift_diffusion() {
         let gbm = crate::monte_carlo::process::gbm::GbmParams::new(0.05, 0.02, 0.2)
             .map(GbmProcess::new)
@@ -573,7 +703,7 @@ mod tests {
         let mut drift = [0.0];
         let mut diffusion = [0.0];
 
-        gbm.drift(0.0, &x, &mut drift);
+        gbm.drift(0.0, &x, &mut drift).expect("valid drift");
         gbm.diffusion(0.0, &x, &mut diffusion)
             .expect("valid diffusion");
 
@@ -587,7 +717,7 @@ mod tests {
             GbmParams::new(0.05, 0.02, 0.2).unwrap(),
             GbmParams::new(0.05, 0.03, 0.3).unwrap(),
         ];
-        let multi_gbm = MultiGbmProcess::new(params, None).unwrap();
+        let multi_gbm = MultiGbmProcess::new(params, None, None).unwrap();
 
         assert_eq!(multi_gbm.dim(), 2);
         assert!(multi_gbm.factor_correlation().is_none());
@@ -601,7 +731,7 @@ mod tests {
         ];
         // Correlation matrix: [[1.0, 0.5], [0.5, 1.0]]
         let corr = vec![1.0, 0.5, 0.5, 1.0];
-        let multi_gbm = MultiGbmProcess::new(params, Some(corr)).unwrap();
+        let multi_gbm = MultiGbmProcess::new(params, Some(corr), Some(0.0)).unwrap();
 
         assert!(multi_gbm.factor_correlation().is_some());
         assert!(multi_gbm.correlation().is_some());
@@ -613,12 +743,19 @@ mod tests {
             GbmParams::new(0.05, 0.02, 0.2).unwrap(),
             GbmParams::new(0.05, 0.03, 0.3).unwrap(),
         ];
-        let process = MultiGbmProcess::new(params, None).unwrap();
+        let process = MultiGbmProcess::new(params, None, None).unwrap();
         let mut state = PathState::new(0, 0.0);
 
-        process.populate_path_state(&[100.0, 120.0], &mut state);
+        process
+            .populate_path_state(&[100.0, 120.0], &mut state)
+            .unwrap();
 
-        assert_eq!(state.get(StateKey::Spot), Some(100.0));
+        assert_eq!(state.get(StateKey::Spot), None);
+        let mapped = process.with_spot_alias(1).unwrap();
+        mapped
+            .populate_path_state(&[100., 120.], &mut state)
+            .unwrap();
+        assert_eq!(state.get(StateKey::Spot), Some(120.));
         assert_eq!(state.indexed_spot(0), Some(100.0));
         assert_eq!(state.indexed_spot(1), Some(120.0));
     }
@@ -631,7 +768,7 @@ mod tests {
         ];
         let corr = vec![1.0, 0.2, 0.4, 1.0];
 
-        assert!(MultiGbmProcess::new(params, Some(corr)).is_err());
+        assert!(MultiGbmProcess::new(params, Some(corr), Some(0.0)).is_err());
     }
 
     #[test]
@@ -648,7 +785,7 @@ mod tests {
             (0.5, 1.0, 0.015),
             (0.3, 0.3, 0.0),
         ] {
-            let inc = sched.log_drift_increment(t0, t1);
+            let inc = sched.log_drift_increment(t0, t1).unwrap();
             assert!(
                 (inc - expected).abs() < 1e-12,
                 "increment {inc} over [{t0},{t1}] should be {expected}"
@@ -657,17 +794,23 @@ mod tests {
     }
 
     #[test]
-    fn drift_schedule_interpolates_and_extrapolates() {
+    fn drift_schedule_interpolates_within_coverage() {
         // Front-loaded cumulative drift: steeper over the first year.
         let sched =
             DriftSchedule::new(vec![0.0, 1.0, 2.0], vec![0.0, 0.06, 0.08]).expect("valid schedule");
 
-        assert!((sched.cumulative(0.5) - 0.03).abs() < 1e-12); // linear in [0,1]
-        assert!((sched.cumulative(1.5) - 0.07).abs() < 1e-12); // linear in [1,2]
-        assert!((sched.cumulative(3.0) - 0.10).abs() < 1e-12); // last-slope extrapolation
+        assert!((sched.cumulative(0.5).unwrap() - 0.03).abs() < 1e-12); // linear in [0,1]
+        assert!((sched.cumulative(1.5).unwrap() - 0.07).abs() < 1e-12); // linear in [1,2]
+        assert!(sched.cumulative(3.0).is_err());
+        // A quarter increment above a 2^52 offset is lost by subtracting
+        // separately rounded cumulative levels.
+        let offset =
+            DriftSchedule::new(vec![0., 1.], vec![4503599627370496., 4503599627370497.]).unwrap();
+        assert_eq!(offset.log_drift_increment(0., 0.25).unwrap(), 0.25);
 
         assert!(
-            sched.log_drift_increment(0.0, 1.0) > sched.log_drift_increment(1.0, 2.0),
+            sched.log_drift_increment(0.0, 1.0).unwrap()
+                > sched.log_drift_increment(1.0, 2.0).unwrap(),
             "front-loaded schedule must carry more drift in its first half"
         );
     }

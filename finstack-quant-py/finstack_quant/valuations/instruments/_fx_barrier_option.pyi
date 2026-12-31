@@ -11,6 +11,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    AtHitPayment,
     BarrierType,
     InstrumentPricingOverrides,
     Monitoring,
@@ -339,7 +340,7 @@ class FxBarrierOption(_FactoryOnly):
         Returns
         -------
         object | None
-            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
+            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in rebate is determined only at expiry and must use at_expiry. The analytical pricer discounts first-passage cash. Monte Carlo samples the payment curve at simulation knots for the hit-time discount.
 
         Notes
         -----
@@ -408,13 +409,28 @@ class FxBarrierOption(_FactoryOnly):
         ...
 
     @property
+    def at_hit_payment(self) -> AtHitPayment | None:
+        """Read the dated disposition of earned at-hit cash.
+
+        Returns
+        -------
+        AtHitPayment | None
+            Supply status unpaid with hit_date and due_date, or discharged with hit_date and discharge_date. Dates use ISO format. Use None when no at-hit cash was earned.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def observed_barrier_breached(self) -> bool | None:
         """Read the contract's observed barrier breached.
 
         Returns
         -------
         bool | None
-            Processed barrier-monitoring state through the valuation date. Some(true) records a breach whose at-hit rebate has already settled, including a hit processed on the valuation date. That rebate is not a remaining claim at expiry. An at-expiry rebate remains due on expiry. Some(false) records no breach in the processed monitoring history. Historical monitoring must be supplied explicitly for seasoned and expired contracts. Same-day unpaid at-hit claims require a separate cash receivable; this boolean does not represent pending settlement.
+            Processed breach history, independent of the settlement of earned cash.
 
         Notes
         -----
@@ -672,7 +688,7 @@ class FxBarrierOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : PayoutTiming | None
-            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
+            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in rebate is determined only at expiry and must use at_expiry. The analytical pricer discounts first-passage cash. Monte Carlo samples the payment curve at simulation knots for the hit-time discount.
 
         Returns
         -------
@@ -766,13 +782,33 @@ class FxBarrierOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def at_hit_payment(self, value: AtHitPayment | None) -> FxBarrierOptionBuilder:
+        """Set the dated disposition of earned at-hit cash.
+
+        Parameters
+        ----------
+        value : AtHitPayment | None
+            Supply status unpaid with hit_date and due_date, or discharged with hit_date and discharge_date. Dates use ISO format. Use None when no at-hit cash was earned.
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            Active builder carrying the supplied evidence.
+
+        Raises
+        ------
+        ValueError
+            If conversion fails or the builder was consumed.
+        """
+        ...
+
     def observed_barrier_breached(self, value: bool | None) -> FxBarrierOptionBuilder:
         """Set the contract's observed barrier breached.
 
         Parameters
         ----------
         value : bool | None
-            Processed barrier-monitoring state through the valuation date. Some(true) records a breach whose at-hit rebate has already settled, including a hit processed on the valuation date. That rebate is not a remaining claim at expiry. An at-expiry rebate remains due on expiry. Some(false) records no breach in the processed monitoring history. Historical monitoring must be supplied explicitly for seasoned and expired contracts. Same-day unpaid at-hit claims require a separate cash receivable; this boolean does not represent pending settlement.
+            Processed breach history, independent of the settlement of earned cash.
 
         Returns
         -------

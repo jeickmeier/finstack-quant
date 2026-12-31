@@ -9,7 +9,7 @@ fn exposure(
     id: &str,
     notional: f64,
     default_probability: f64,
-    lgd: f64,
+    lgd: Option<f64>,
     factor_loadings: Vec<f64>,
 ) -> CreditExposure {
     CreditExposure {
@@ -38,35 +38,35 @@ fn one_name_probability_limits_are_exact_for_gaussian_and_student_t() {
         CopulaSpec::student_t(5.0).expect("valid t copula"),
     ] {
         let never = simulate_portfolio_loss(
-            &[exposure("never", 100.0, 0.0, 0.6, vec![0.4])],
+            &[exposure("never", 100.0, 0.0, Some(0.6), vec![0.4])],
             &config(copula.clone()),
             None,
         )
         .expect("valid simulation");
-        assert!(never.losses.iter().all(|loss| *loss == 0.0));
-        assert_eq!(never.expected_loss, 0.0);
-        assert_eq!(never.var, 0.0);
-        assert_eq!(never.expected_shortfall, 0.0);
+        assert!(never.get_losses().iter().all(|loss| *loss == 0.0));
+        assert_eq!(never.get_expected_loss(), 0.0);
+        assert_eq!(never.get_var(), 0.0);
+        assert_eq!(never.get_expected_shortfall(), 0.0);
 
         let certain = simulate_portfolio_loss(
-            &[exposure("certain", 100.0, 1.0, 0.6, vec![0.4])],
+            &[exposure("certain", 100.0, 1.0, Some(0.6), vec![0.4])],
             &config(copula),
             None,
         )
         .expect("valid simulation");
-        assert!(certain.losses.iter().all(|loss| *loss == 60.0));
-        assert_eq!(certain.expected_loss, 60.0);
-        assert_eq!(certain.var, 60.0);
-        assert_eq!(certain.expected_shortfall, 60.0);
+        assert!(certain.get_losses().iter().all(|loss| *loss == 60.0));
+        assert_eq!(certain.get_expected_loss(), 60.0);
+        assert_eq!(certain.get_var(), 60.0);
+        assert_eq!(certain.get_expected_shortfall(), 60.0);
     }
 }
 
 #[test]
 fn path_indexed_streams_make_repeated_results_identical() {
     let exposures = vec![
-        exposure("a", 100.0, 0.02, 0.6, vec![0.35, 0.10]),
-        exposure("b", 80.0, 0.08, 0.5, vec![0.20, 0.25]),
-        exposure("c", 120.0, 0.04, 0.7, vec![0.30, -0.15]),
+        exposure("a", 100.0, 0.02, Some(0.6), vec![0.35, 0.10]),
+        exposure("b", 80.0, 0.08, Some(0.5), vec![0.20, 0.25]),
+        exposure("c", 120.0, 0.04, Some(0.7), vec![0.30, -0.15]),
     ];
     let cfg = config(CopulaSpec::student_t(6.0).expect("valid t copula"));
 
@@ -79,14 +79,20 @@ fn path_indexed_streams_make_repeated_results_identical() {
 #[test]
 fn constant_recovery_model_matches_equivalent_exposure_lgd_bit_for_bit() {
     let exposures = vec![
-        exposure("a", 100.0, 0.10, 0.6, vec![0.3]),
-        exposure("b", 100.0, 0.10, 0.6, vec![0.3]),
+        exposure("a", 100.0, 0.10, Some(0.6), vec![0.3]),
+        exposure("b", 100.0, 0.10, Some(0.6), vec![0.3]),
     ];
     let cfg = config(CopulaSpec::gaussian());
     let direct = simulate_portfolio_loss(&exposures, &cfg, None).expect("direct LGD simulation");
     let recovery = RecoverySpec::constant(0.4).expect("valid recovery");
-    let modeled = simulate_portfolio_loss(&exposures, &cfg, Some(&recovery))
-        .expect("recovery-model simulation");
+    assert!(simulate_portfolio_loss(&exposures, &cfg, Some(&recovery)).is_err());
+    let common = [
+        exposure("a", 100.0, 0.10, None, vec![0.3]),
+        exposure("b", 100.0, 0.10, None, vec![0.3]),
+    ];
+    assert!(simulate_portfolio_loss(&common, &cfg, None).is_err());
+    let modeled =
+        simulate_portfolio_loss(&common, &cfg, Some(&recovery)).expect("recovery-model simulation");
 
     assert_eq!(direct, modeled);
 }
@@ -233,8 +239,8 @@ fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
 
     // With R = sigmoid(Z_j), a negatively loaded default at PD 50% occurs
     // exactly when Z_1 is positive. The recovery factor retains its own sign.
-    let portfolio = [exposure("short-factor", 100.0, 0.5, 0.6, vec![0.0, -1.0])];
-    let recovery = RecoverySpec::market_correlated(0.5, 0.25, 1.0).expect("valid recovery");
+    let portfolio = [exposure("short-factor", 100.0, 0.5, None, vec![0.0, -1.0])];
+    let recovery = RecoverySpec::logistic_normal(0.5, 1.0, 1.0).expect("valid recovery");
     for copula in [
         CopulaSpec::Gaussian,
         CopulaSpec::student_t(5.0).expect("valid t"),
@@ -245,13 +251,13 @@ fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
             cfg.recovery_factor_index = Some(coordinate);
             let result =
                 simulate_portfolio_loss(&portfolio, &cfg, Some(&recovery)).expect("valid run");
-            assert_eq!(result.losses.len(), reference.len());
-            for (observed, expected) in result.losses.iter().zip(reference) {
+            assert_eq!(result.get_losses().len(), reference.len());
+            for (observed, expected) in result.get_losses().iter().zip(reference) {
                 assert!((observed - expected).abs() < 1e-12);
             }
-            assert!(result.losses.iter().any(|loss| *loss > 0.0));
+            assert!(result.get_losses().iter().any(|loss| *loss > 0.0));
             assert_eq!(
-                result.losses.iter().any(|loss| *loss > 50.0),
+                result.get_losses().iter().any(|loss| *loss > 50.0),
                 coordinate == 0
             );
         }
@@ -259,27 +265,52 @@ fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
 }
 
 #[test]
+fn recovery_loading_changes_loss_conditional_on_default() {
+    // CREDIT-10 independent Gaussian quadrature, 100 units at 20% PD:
+    // conditional recoveries 0.34905192 and 0.48857309 at opposite loadings.
+    // At 100,000 paths even the conservative second moment bound 2,000
+    // gives a standard error below 0.142 units. Allow seven such errors.
+    let portfolio = [exposure("A", 100.0, 0.2, None, vec![0.6])];
+    let cfg = PortfolioLossConfig {
+        num_paths: 100_000,
+        seed: 42,
+        confidence: 0.99,
+        copula: CopulaSpec::Gaussian,
+        recovery_factor_index: Some(0),
+    };
+    for (loading, expected) in [(0.4, 13.0189616), (-0.4, 10.2285382)] {
+        let spec = RecoverySpec::logistic_normal(0.4, 1.0416666666666667, loading).unwrap();
+        let result = simulate_portfolio_loss(&portfolio, &cfg, Some(&spec)).unwrap();
+        assert!((result.get_expected_loss() - expected).abs() < 1.0);
+    }
+}
+
+#[test]
 fn recovery_coordinate_is_required_exactly_for_systematic_recovery() {
-    let portfolio = [exposure("zero-default-loading", 1.0, 1.0, 0.5, vec![0.0])];
+    let portfolio = [exposure("zero-default-loading", 1.0, 1.0, None, vec![0.0])];
     let mut cfg = config(CopulaSpec::Gaussian);
     cfg.num_paths = 8;
-    let systematic = RecoverySpec::market_correlated(0.5, 0.25, -1.0).expect("valid recovery");
+    let systematic = RecoverySpec::logistic_normal(0.5, 1.0, -1.0).expect("valid recovery");
     assert!(simulate_portfolio_loss(&portfolio, &cfg, Some(&systematic)).is_err());
     cfg.recovery_factor_index = Some(1);
     assert!(simulate_portfolio_loss(&portfolio, &cfg, Some(&systematic)).is_err());
     let empty = simulate_portfolio_loss(&[], &cfg, Some(&systematic)).expect("empty roster");
-    assert_eq!(empty.losses, vec![0.0; cfg.num_paths]);
+    assert_eq!(empty.get_losses(), vec![0.0; cfg.num_paths]);
 
     cfg.recovery_factor_index = Some(0);
     let modeled =
         simulate_portfolio_loss(&portfolio, &cfg, Some(&systematic)).expect("valid coordinate");
-    assert!(modeled.losses.windows(2).any(|pair| pair[0] != pair[1]));
+    assert!(
+        modeled
+            .get_losses()
+            .windows(2)
+            .any(|pair| pair[0] != pair[1])
+    );
     for spec in [
-        None,
         Some(RecoverySpec::constant(0.4).expect("constant")),
-        Some(RecoverySpec::market_correlated(0.5, 0.25, 0.0).expect("independent")),
-        Some(RecoverySpec::market_correlated(0.0, 0.25, 1.0).expect("constant endpoint")),
-        Some(RecoverySpec::market_correlated(0.5, 0.0, 1.0).expect("constant zero volatility")),
+        Some(RecoverySpec::logistic_normal(0.5, 1.0, 0.0).expect("independent")),
+        Some(RecoverySpec::constant(0.0).expect("zero recovery")),
+        Some(RecoverySpec::constant(0.5).expect("constant recovery")),
     ] {
         cfg.recovery_factor_index = Some(0);
         assert!(simulate_portfolio_loss(&portfolio, &cfg, spec.as_ref()).is_err());
@@ -293,10 +324,10 @@ fn loss_positive_var_uses_nearest_rank_and_es_uses_exact_tail_mass() {
     let result = PortfolioLossResult::from_losses(vec![20.0, 0.0, 10.0, 0.0], 0.75)
         .expect("valid loss distribution");
 
-    assert_eq!(result.expected_loss, 7.5);
-    assert_eq!(result.var, 10.0);
-    assert_eq!(result.expected_shortfall, 20.0);
-    assert!(result.expected_shortfall >= result.var);
+    assert_eq!(result.get_expected_loss(), 7.5);
+    assert_eq!(result.get_var(), 10.0);
+    assert_eq!(result.get_expected_shortfall(), 20.0);
+    assert!(result.get_expected_shortfall() >= result.get_var());
 }
 
 #[test]
@@ -304,18 +335,18 @@ fn finite_extreme_losses_produce_finite_mean_and_expected_shortfall() {
     let result = PortfolioLossResult::from_losses(vec![1.0e308, 1.0e308], 0.5)
         .expect("scaled aggregation should not overflow");
 
-    assert_eq!(result.expected_loss, 1.0e308);
-    assert_eq!(result.var, 1.0e308);
-    assert_eq!(result.expected_shortfall, 1.0e308);
-    assert!(result.expected_loss.is_finite());
-    assert!(result.expected_shortfall.is_finite());
+    assert_eq!(result.get_expected_loss(), 1.0e308);
+    assert_eq!(result.get_var(), 1.0e308);
+    assert_eq!(result.get_expected_shortfall(), 1.0e308);
+    assert!(result.get_expected_loss().is_finite());
+    assert!(result.get_expected_shortfall().is_finite());
 }
 
 #[test]
 fn simulation_rejects_path_loss_overflow() {
     let exposures = vec![
-        exposure("huge_a", 1.0e308, 1.0, 1.0, vec![0.0]),
-        exposure("huge_b", 1.0e308, 1.0, 1.0, vec![0.0]),
+        exposure("huge_a", 1.0e308, 1.0, Some(1.0), vec![0.0]),
+        exposure("huge_b", 1.0e308, 1.0, Some(1.0), vec![0.0]),
     ];
     let mut cfg = config(CopulaSpec::gaussian());
     cfg.num_paths = 1;
@@ -331,7 +362,7 @@ fn portfolio_admission_compares_represented_loading_squares_exactly() {
     cfg.num_paths = 8;
 
     for first in [0.5_f64.next_down(), 0.5] {
-        let valid = exposure("unit", 100.0, 0.05, 0.6, vec![first, -0.5, 0.5, 0.5]);
+        let valid = exposure("unit", 100.0, 0.05, Some(0.6), vec![first, -0.5, 0.5, 0.5]);
         simulate_portfolio_loss(&[valid], &cfg, None).expect("norm at or below one");
     }
     for loadings in [
@@ -340,7 +371,7 @@ fn portfolio_admission_compares_represented_loading_squares_exactly() {
         vec![1.0, f64::from_bits(1)],
         vec![0.8, 0.8],
     ] {
-        let invalid = exposure("over", 100.0, 0.05, 0.6, loadings);
+        let invalid = exposure("over", 100.0, 0.05, Some(0.6), loadings);
         let err = simulate_portfolio_loss(&[invalid], &cfg, None).unwrap_err();
         assert!(err.to_string().contains("factor-loading norm"));
     }
@@ -349,10 +380,10 @@ fn portfolio_admission_compares_represented_loading_squares_exactly() {
 #[test]
 fn simulation_rejects_padding_and_duplicate_literal_ids() {
     let cfg = config(CopulaSpec::gaussian());
-    let a = exposure("a", 1.0, 0.0, 0.0, vec![0.0]);
+    let a = exposure("a", 1.0, 0.0, Some(0.0), vec![0.0]);
     assert!(simulate_portfolio_loss(&[a.clone(), a], &cfg, None).is_err());
     for id in [" a", "a ", " ", ""] {
-        let padded = exposure(id, 0.0, 0.0, 0.0, vec![0.0]);
+        let padded = exposure(id, 0.0, 0.0, Some(0.0), vec![0.0]);
         assert!(simulate_portfolio_loss(&[padded], &cfg, None).is_err());
     }
 }
@@ -362,25 +393,30 @@ fn draws_are_independent_of_roster_order_and_recovery_stride() {
     for copula in [CopulaSpec::Gaussian, CopulaSpec::student_t(7.0).unwrap()] {
         let mut cfg = config(copula);
         cfg.num_paths = 256;
-        let a = exposure("a", 0.0, 0.25, 1.0, vec![0.2]);
-        let b = exposure("B", 1.0, 0.5, 1.0, vec![0.2]);
-        let c = exposure("c", 10.0, 0.3, 1.0, vec![0.2]);
-        let names = [b.clone(), c.clone()];
-        let reordered = [c, a, b];
-        let recovery = RecoverySpec::market_correlated(0.5, 0.25, 0.0).unwrap();
+        let a = exposure("a", 0.0, 0.25, Some(1.0), vec![0.2]);
+        let b = exposure("B", 1.0, 0.5, Some(1.0), vec![0.2]);
+        let c = exposure("c", 10.0, 0.3, Some(1.0), vec![0.2]);
+        let mut names = [b.clone(), c.clone()];
+        let mut reordered = [c, a, b];
+        let recovery = RecoverySpec::logistic_normal(0.5, 1.0, 0.0).unwrap();
+        let fixed = simulate_portfolio_loss(&reordered[1..], &cfg, None).unwrap();
         for spec in [None, Some(&recovery)] {
+            if spec.is_some() {
+                for exposure in names.iter_mut().chain(&mut reordered) {
+                    exposure.lgd = None;
+                }
+            }
             let first = simulate_portfolio_loss(&names, &cfg, spec).unwrap();
             let second = simulate_portfolio_loss(&reordered, &cfg, spec).unwrap();
             assert_eq!(first, second);
         }
         let single = &reordered[1..];
-        let fixed = simulate_portfolio_loss(single, &cfg, None).unwrap();
         let sampled = simulate_portfolio_loss(single, &cfg, Some(&recovery)).unwrap();
         assert!(
             fixed
-                .losses
+                .get_losses()
                 .iter()
-                .zip(sampled.losses)
+                .zip(sampled.get_losses().iter().copied())
                 .all(|(a, b)| (*a == 0.0) == (b == 0.0))
         );
     }
@@ -391,15 +427,15 @@ fn certain_defaults_keep_small_contributions_and_reject_underflow() {
     let mut cfg = config(CopulaSpec::Gaussian);
     cfg.num_paths = 1;
     let mut names = [
-        exposure("a", 1e16, 1.0, 1.0, vec![0.0]),
-        exposure("b", 1.0, 1.0, 1.0, vec![0.0]),
-        exposure("c", 1.0, 1.0, 1.0, vec![0.0]),
+        exposure("a", 1e16, 1.0, Some(1.0), vec![0.0]),
+        exposure("b", 1.0, 1.0, Some(1.0), vec![0.0]),
+        exposure("c", 1.0, 1.0, Some(1.0), vec![0.0]),
     ];
     let first = simulate_portfolio_loss(&names, &cfg, None).unwrap();
-    assert_eq!(first.losses, [1e16 + 2.0]);
+    assert_eq!(first.get_losses(), [1e16 + 2.0]);
     names.reverse();
     assert_eq!(simulate_portfolio_loss(&names, &cfg, None).unwrap(), first);
-    let tiny = exposure("small", f64::from_bits(1), 1.0, 0.1, vec![0.0]);
+    let tiny = exposure("small", f64::from_bits(1), 1.0, Some(0.1), vec![0.0]);
     assert!(simulate_portfolio_loss(&[tiny], &cfg, None).is_err());
 }
 
@@ -414,7 +450,10 @@ fn rank_and_tail_use_the_same_exact_confidence_before_and_after_restoration() {
         (0.5, 0.0, 20.0),
     ] {
         let result = PortfolioLossResult::from_losses(xs.clone(), c).unwrap();
-        assert_eq!((result.var, result.expected_shortfall), (var, es));
+        assert_eq!(
+            (result.get_var(), result.get_expected_shortfall()),
+            (var, es)
+        );
         let full = result.tranche_loss_statistics(0.0, 100.0, 100.0).unwrap();
         assert_eq!((full.var_amount, full.expected_shortfall_amount), (var, es));
         let wire = serde_json::to_string(&result).unwrap();
@@ -429,12 +468,12 @@ fn rank_and_tail_use_the_same_exact_confidence_before_and_after_restoration() {
         PortfolioLossResult::from_losses(vec![0.0; MAX_PORTFOLIO_LOSS_PATHS + 1], 0.5).is_err()
     );
     let zero = PortfolioLossResult::from_losses(vec![-0.0], 0.9).unwrap();
-    assert_eq!(zero.losses[0].to_bits(), 0);
+    assert_eq!(zero.get_losses()[0].to_bits(), 0);
 }
 
 #[test]
 fn simulation_rejects_invalid_paths_confidence_exposures_and_loadings() {
-    let valid = exposure("ok", 100.0, 0.05, 0.6, vec![0.3]);
+    let valid = exposure("ok", 100.0, 0.05, Some(0.6), vec![0.3]);
     let mut cfg = config(CopulaSpec::gaussian());
 
     cfg.num_paths = 0;
@@ -454,14 +493,14 @@ fn simulation_rejects_invalid_paths_confidence_exposures_and_loadings() {
     }
 
     let invalid_exposures = [
-        exposure("", 100.0, 0.05, 0.6, vec![0.3]),
-        exposure("notional", -1.0, 0.05, 0.6, vec![0.3]),
-        exposure("notional_nan", f64::NAN, 0.05, 0.6, vec![0.3]),
-        exposure("pd", 100.0, 1.01, 0.6, vec![0.3]),
-        exposure("lgd", 100.0, 0.05, -0.1, vec![0.3]),
-        exposure("empty_loadings", 100.0, 0.05, 0.6, vec![]),
-        exposure("loading_nan", 100.0, 0.05, 0.6, vec![f64::NAN]),
-        exposure("loading_norm", 100.0, 0.05, 0.6, vec![0.9, 0.9]),
+        exposure("", 100.0, 0.05, Some(0.6), vec![0.3]),
+        exposure("notional", -1.0, 0.05, Some(0.6), vec![0.3]),
+        exposure("notional_nan", f64::NAN, 0.05, Some(0.6), vec![0.3]),
+        exposure("pd", 100.0, 1.01, Some(0.6), vec![0.3]),
+        exposure("lgd", 100.0, 0.05, Some(-0.1), vec![0.3]),
+        exposure("empty_loadings", 100.0, 0.05, Some(0.6), vec![]),
+        exposure("loading_nan", 100.0, 0.05, Some(0.6), vec![f64::NAN]),
+        exposure("loading_norm", 100.0, 0.05, Some(0.6), vec![0.9, 0.9]),
     ];
     cfg.confidence = 0.99;
     for invalid in invalid_exposures {
@@ -469,8 +508,8 @@ fn simulation_rejects_invalid_paths_confidence_exposures_and_loadings() {
     }
 
     let mismatched = vec![
-        exposure("one", 100.0, 0.05, 0.6, vec![0.3]),
-        exposure("two", 100.0, 0.05, 0.6, vec![0.2, 0.1]),
+        exposure("one", 100.0, 0.05, Some(0.6), vec![0.3]),
+        exposure("two", 100.0, 0.05, Some(0.6), vec![0.2, 0.1]),
     ];
     assert!(simulate_portfolio_loss(&mismatched, &cfg, None).is_err());
 
@@ -497,7 +536,7 @@ const TOL: f64 = 1e-12;
 
 #[test]
 fn from_losses_records_the_confidence_used_for_tail_statistics() {
-    assert_eq!(tranche_pool().confidence, 0.75);
+    assert_eq!(tranche_pool().get_confidence(), 0.75);
 }
 
 #[test]
@@ -658,16 +697,36 @@ fn tranche_statistics_reject_invalid_boundaries_and_pool_notional() {
 #[test]
 fn one_factor_exposure_loads_root_asset_correlation() {
     // Asset correlation 0.25 is a single loading of exactly 0.5.
-    let built = CreditExposure::one_factor("NAME-1", 1_000_000.0, 0.02, 0.6, 0.25)
+    let built = CreditExposure::one_factor("NAME-1", 1_000_000.0, 0.02, Some(0.6), 0.25)
         .expect("valid correlation");
-    assert_eq!(built, exposure("NAME-1", 1_000_000.0, 0.02, 0.6, vec![0.5]));
     assert_eq!(
-        CreditExposure::one_factor("NAME-2", 1.0, 0.02, 0.6, 1.0)
+        built,
+        exposure("NAME-1", 1_000_000.0, 0.02, Some(0.6), vec![0.5])
+    );
+    assert_eq!(
+        CreditExposure::one_factor("NAME-2", 1.0, 0.02, Some(0.6), 1.0)
             .expect("unit correlation")
             .factor_loadings,
         vec![1.0]
     );
     for invalid in [-0.1, 1.1, f64::INFINITY] {
-        assert!(CreditExposure::one_factor("NAME-3", 1.0, 0.02, 0.6, invalid).is_err());
+        assert!(CreditExposure::one_factor("NAME-3", 1.0, 0.02, Some(0.6), invalid).is_err());
     }
+}
+
+#[test]
+fn snapshots_only_accept_the_ordered_sample_and_confidence() {
+    let result = PortfolioLossResult::from_losses(vec![3.0, -0.0, 1.0, 4.0], 0.75).unwrap();
+    let sample = serde_json::json!({"losses":[3.0,0.0,1.0,4.0],"confidence":0.75});
+    assert_eq!(serde_json::to_value(&result).unwrap(), sample);
+    let restored: PortfolioLossResult = serde_json::from_value(sample).unwrap();
+    assert_eq!(restored.get_expected_loss(), 2.0);
+    assert_eq!(restored.get_var(), 3.0);
+    assert_eq!(restored.get_expected_shortfall(), 4.0);
+    assert!(
+        serde_json::from_str::<PortfolioLossResult>(
+            r#"{"losses":[0.0],"confidence":0.75,"expected_loss":0.0}"#
+        )
+        .is_err()
+    );
 }

@@ -1,23 +1,23 @@
 //! The credit family: single-name CDS, CDS indices, index tranches and CDS
 //! options.
 
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{DuplicateMetricRegistration, MetricRegistry};
 use finstack_quant_valuations_core::pricer::{
-    Family, InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingError,
-    PricingErrorContext, expect_inst,
+    Family, InstrumentType, ModelKey, PricerRegistry, PricingError,
 };
 use finstack_quant_valuations_core::register_generic;
-use finstack_quant_valuations_core::results::{
-    CreditDerivativeValuationDetails, ValuationDetails, ValuationResult,
-};
+use finstack_quant_valuations_core::results::{CreditDerivativeValuationDetails, ValuationDetails};
 
 /// Registration unit for the credit-derivative instruments.
 pub static CREDIT: Family = Family::new("credit", register_pricers, register_metrics);
 
 fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
-    registry.register(CdsHazardPricer)?;
+    register_generic!(
+        registry,
+        InstrumentType::Cds,
+        crate::cds::CreditDefaultSwap,
+        ModelKey::HazardRate
+    );
     register_generic!(
         registry,
         InstrumentType::CdsIndex,
@@ -45,13 +45,13 @@ fn register_metrics(registry: &mut MetricRegistry) -> Result<(), DuplicateMetric
 /// Valuation details stamped on every credit-derivative result.
 ///
 /// Each credit instrument has exactly one registered pricer, so its
-/// [`Instrument::valuation_details`] hook can name that pricer's model.
+/// [`Instrument::valuation_details`](finstack_quant_valuations_core::instruments::Instrument::valuation_details) hook can name that pricer's model.
 ///
 /// # Arguments
 ///
 /// * `model_key` - Registered model key of the instrument's pricer.
-/// * `integration_method` - CDS leg integration method the pricer uses
-///   (`"isda_standard_model"`), or `None` when the model has no such choice.
+/// * `integration_method` - CDS leg integration or daily finite-pool projection
+///   used for the active claim. Absent on the option quadrature route.
 pub(crate) fn credit_derivative_details(
     model_key: ModelKey,
     integration_method: Option<&str>,
@@ -64,44 +64,13 @@ pub(crate) fn credit_derivative_details(
     ))
 }
 
-/// Registry adapter pricing a single-name CDS off its hazard curve.
-///
-/// Not a `register_generic!` pricer: the generic pricer's raw-PV path calls
-/// `CreditDefaultSwap::base_value_raw` (unrounded f64), while this adapter's
-/// raw path goes through the `Money` amount. The two differ in the last bits,
-/// so switching would move every finite-difference CDS risk number.
-struct CdsHazardPricer;
-
-impl Pricer for CdsHazardPricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::Cds, ModelKey::HazardRate)
-    }
-
-    fn price_dyn(
-        &self,
-        instrument: &dyn Instrument,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        let cds = expect_inst::<crate::cds::CreditDefaultSwap>(instrument, InstrumentType::Cds)?;
-        let value = cds.base_value(market, as_of).map_err(|e| {
-            PricingError::from_core(
-                e,
-                PricingErrorContext::from_instrument(cds).model(ModelKey::HazardRate),
-            )
-        })?;
-
-        let mut result = ValuationResult::stamped(cds.id(), as_of, value);
-        if let Some(details) = cds.valuation_details(market, as_of) {
-            result = result.with_details(details);
-        }
-        Ok(result)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::pricer::PricerKey;
+    use finstack_quant_valuations_core::results::ValuationResult;
     use finstack_quant_valuations_test_support::date::date;
     use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 
@@ -140,6 +109,35 @@ mod tests {
                 assert_eq!(context.model, Some(model));
             }
             other => panic!("expected MissingMarketData for {instrument_id}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_name_and_option_raw_dispatch_do_not_finalize_money() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        let as_of = date(2024, 1, 2);
+        let cds = crate::cds::CreditDefaultSwap::example().expect("CDS");
+        let mut option = crate::cds_option::CdsOption::example().expect("CDS option");
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.35);
+        let market = MarketContext::new()
+            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 10.0))
+            .expect("discount")
+            .insert(
+                HazardCurve::flat("CORP-HAZARD", as_of, 0.02, 0.4, DayCount::Act365F)
+                    .expect("hazard"),
+            )
+            .expect("hazard market");
+        for instrument in [&cds as &dyn Instrument, &option as &dyn Instrument] {
+            let raw = instrument.value_raw(&market, as_of).expect("native raw PV");
+            let registered = CREDIT
+                .pricers()
+                .price_raw(instrument, instrument.default_model(), &market, as_of)
+                .expect("registered raw PV");
+            assert_eq!(registered.to_bits(), raw.to_bits());
         }
     }
 

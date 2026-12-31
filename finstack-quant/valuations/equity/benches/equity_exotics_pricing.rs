@@ -11,7 +11,7 @@ use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::pricer::ModelKey;
-use finstack_quant_valuations_equity::autocallable::Autocallable;
+use finstack_quant_valuations_equity::autocallable::{AutocallRow, Autocallable};
 use finstack_quant_valuations_equity::cliquet_option::CliquetOption;
 use std::hint::black_box;
 use time::Month;
@@ -31,29 +31,35 @@ fn autocallable_note(mc_paths: usize) -> Autocallable {
         Date::from_calendar_date(2025, Month::October, 1).unwrap(),
         Date::from_calendar_date(2026, Month::January, 1).unwrap(),
     ];
-    let n = observation_dates.len();
     Autocallable {
         id: "AUTO-BENCH".into(),
         underlying_ticker: "SPOT".into(),
-        payment_dates: observation_dates.clone(),
+
         expiry: *observation_dates.last().unwrap(),
-        observation_dates,
-        autocall_barriers: vec![1.0; n],
-        coupons: vec![0.02; n],
-        coupon_barriers: vec![0.70; n],
+        observations: observation_dates
+            .into_iter()
+            .map(|date| AutocallRow {
+                date,
+                payment_date: Some(date),
+                call: Some(1.),
+                coupon: Some((0.7, 0.02)),
+                coupon_status: None,
+            })
+            .collect(),
         memory_coupons: false,
-        final_barrier: 0.6,
         final_payoff_type: FinalPayoffType::Participation {
+            cap_level: 1.5,
             participation_rate: 1.0,
         },
-        cap_level: 1.5,
         notional: Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
         day_count: DayCount::Act365F,
         discount_curve_id: CurveId::new("USD-OIS"),
         spot_id: "SPOT".into(),
         vol_surface_id: CurveId::new("SPOT_VOL"),
         div_yield_id: Some(PriceId::new("SPOT_DIV")),
-        initial_level: None,
+        principal_status: None,
+        strike_setting_date: None,
+        initial_level: Some(100.),
         past_fixings: vec![],
         instrument_pricing_overrides: InstrumentPricingOverrides::default().with_mc_paths(mc_paths),
         metric_pricing_overrides: Default::default(),
@@ -105,6 +111,10 @@ fn make_cliquet(as_of: Date, n_resets: usize) -> CliquetOption {
     let expiry = *reset_dates.last().unwrap();
 
     CliquetOption::builder()
+        .payoff_type(
+            finstack_quant_models::monte_carlo::payoff::cliquet::CliquetPayoffType::Additive,
+        )
+        .strike_setting_date_opt(Some(as_of))
         .id(InstrumentId::new("CLIQ-BENCH"))
         .underlying_ticker("SPOT".to_string())
         .reset_dates(reset_dates)

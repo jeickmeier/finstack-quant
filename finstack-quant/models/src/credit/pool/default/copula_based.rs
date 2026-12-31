@@ -20,6 +20,7 @@
 //!
 //! - Li, D. X. (2000). "On Default Correlation: A Copula Function Approach." `docs/REFERENCES.md#li-2000-gaussian-copula`
 
+use super::super::{MonthlyControls, MonthlyEstimate};
 use super::traits::StochasticDefault;
 use crate::correlation::{CopulaSpec, PreparedCopula, PreparedMarginal};
 use finstack_quant_cashflows::builder::annual_to_monthly;
@@ -33,7 +34,6 @@ use finstack_quant_cashflows::builder::annual_to_monthly;
 /// - Student-t: t_ν⁻¹(PD)
 #[derive(Debug)]
 pub(crate) struct CopulaBasedDefault {
-    correlation: f64,
     marginal: PreparedMarginal,
     copula: PreparedCopula,
 }
@@ -60,7 +60,6 @@ impl CopulaBasedDefault {
             ));
         }
         Ok(Self {
-            correlation,
             copula: copula_spec.prepare(correlation)?,
             marginal: copula_spec.prepare_marginal(annual_to_monthly(base_cdr)?)?,
         })
@@ -76,12 +75,12 @@ impl StochasticDefault for CopulaBasedDefault {
         self.copula.condition(factors)?.probability(self.marginal)
     }
 
-    fn correlation(&self) -> f64 {
-        self.correlation
-    }
-
-    fn expected_mdr(&self, _seasoning: u32) -> finstack_quant_core::Result<f64> {
-        Ok(self.marginal.get_probability())
+    fn expected_mdr(
+        &self,
+        _seasoning: u32,
+        _controls: Option<MonthlyControls>,
+    ) -> finstack_quant_core::Result<MonthlyEstimate> {
+        Ok(MonthlyEstimate::exact(self.marginal.get_probability()))
     }
 }
 
@@ -127,8 +126,10 @@ mod tests {
             .expect("valid Gaussian copula");
 
         // 2% annual constant default on monthly compounding.
-        assert!((model.expected_mdr(12).unwrap() - 0.001_682_142_552_739_534_5).abs() < 1e-15);
-        assert!((model.correlation() - 0.20).abs() < 1e-10);
+        assert!(
+            (model.expected_mdr(12, None).unwrap().rate - 0.001_682_142_552_739_534_5).abs()
+                < 1e-15
+        );
     }
 
     #[test]
@@ -136,7 +137,7 @@ mod tests {
         let model = CopulaBasedDefault::new(0.02, CopulaSpec::Gaussian, 0.20)
             .expect("valid Gaussian copula");
         let mdr = model.conditional_mdr(12, &[0.0]).unwrap();
-        let expected = model.expected_mdr(12).unwrap();
+        let expected = model.expected_mdr(12, None).unwrap().rate;
 
         // Independent normal quantile and CDF at zero factor, rho = 20%.
         assert!((mdr - 0.000_521_903_205_869_112_9).abs() < 1e-12);

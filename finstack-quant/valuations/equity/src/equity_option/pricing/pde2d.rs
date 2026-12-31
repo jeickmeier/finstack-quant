@@ -160,23 +160,18 @@ struct SolvedHeston {
 
 impl SolvedHeston {
     fn unit_price(&self) -> f64 {
-        let ny = self.solution.grid.ny();
-        self.solution.values[self.spot_node * ny + self.variance_node] * self.carry
+        let ny = self.solution.get_grid().ny();
+        self.solution.get_values()[self.spot_node * ny + self.variance_node] * self.carry
     }
 
     /// First and second log-spot derivative of the unit price at the query
     /// state, with the variance held at its initial value.
     fn log_spot_derivatives(&self) -> finstack_quant_core::Result<(f64, f64)> {
-        let axis = self.solution.grid.x();
-        let line: Vec<f64> = self
-            .solution
-            .values
-            .iter()
-            .skip(self.variance_node)
-            .step_by(self.solution.grid.ny())
-            .copied()
-            .collect();
-        let (first, second) = axis.derivatives(&line, axis.points()[self.spot_node])?;
+        let grid = self.solution.get_grid();
+        let (first, second) = self.solution.derivatives(
+            grid.x().points()[self.spot_node],
+            grid.y().points()[self.variance_node],
+        )?;
         Ok((first * self.carry, second * self.carry))
     }
 }
@@ -273,7 +268,7 @@ impl EquityOptionHestonPdePricer {
                 "live Heston PDE requires positive fixing time".into(),
             ));
         }
-        if params.vol_of_vol == 0.0 {
+        if params.get_vol_of_vol() == 0.0 {
             // The common Heston entry point evaluates the deterministic
             // integrated-variance Black expectation without Fourier inversion.
             return Ok(UnitSolution::Known(
@@ -281,24 +276,17 @@ impl EquityOptionHestonPdePricer {
             ));
         }
 
-        let HestonParams {
-            v0,
-            theta,
-            kappa,
-            vol_of_vol,
-            rho,
-        } = *params;
+        let (v0, theta, kappa, vol_of_vol) = (
+            params.get_v0(),
+            params.get_theta(),
+            params.get_kappa(),
+            params.get_vol_of_vol(),
+        );
         let r = contract.rate;
         let q = contract.dividend_yield;
         let x = kappa * t;
         let d = -(-x).exp_m1();
-        // Stable complement of (1 - exp(-x)) / x when reversion is slow.
-        let theta_weight = if x < 1e-4 {
-            x * (0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x / 120.0)))
-        } else {
-            1.0 - d / x
-        };
-        let integrated = v0 * (d / kappa) + theta * (t * theta_weight);
+        let integrated = HestonPde::integrated_variance(params, t)?;
         let drift = (r - q) * t;
         let margin = drift.abs() + 0.5 * integrated;
         let log_tail = 6.0 * integrated.sqrt();
@@ -361,18 +349,15 @@ impl EquityOptionHestonPdePricer {
         // Retain the zero-variance equation qualified on 2026-11-25 in
         // goldens/generators/quantlib/pde.py. Linear extrapolation there lost
         // second-order convergence for the Feller-violating reference case.
-        let pde = HestonPde {
-            r: 0.0,
-            q: 0.0,
-            kappa,
-            theta_v: theta,
-            vol_of_vol,
-            rho,
+        let pde = HestonPde::new(
+            *params,
+            0.0,
+            0.0,
             strike,
-            is_call: contract.option_type == OptionType::Call,
-        };
+            contract.option_type == OptionType::Call,
+        )?;
         let solver = Solver2D::new(
-            Grid2D::new(gx, gv),
+            Grid2D::new(gx, gv)?,
             McsStepper::with_damping(2, self.time_steps),
         );
         Ok(UnitSolution::Solved(Box::new(SolvedHeston {
@@ -603,6 +588,27 @@ mod tests {
     }
 
     #[test]
+    fn heston_pde_zero_start_matches_independent_fourier_prices() {
+        // MODELS-NUMERICAL-017 Fourier references for the two correlation
+        // signs with attainable zero. One basis point of spot in unit USD.
+        let contract = OptionContractParams {
+            spot: 100.,
+            strike: 100.,
+            time_to_expiry: 1.,
+            rate: 0.03,
+            dividend_yield: 0.01,
+            option_type: OptionType::Call,
+        };
+        for (rho, target) in [(-0.7, 5.946_991_261_045), (0.7, 5.693_517_412_518)] {
+            let params = HestonParams::new(0., 1.5, 0.04, 0.5, rho).expect("zero-start Heston");
+            let price = EquityOptionHestonPdePricer::default()
+                .price_unit(&contract, &params)
+                .expect("zero variance query");
+            assert!((price - target).abs() < 0.01, "rho={rho} price={price}");
+        }
+    }
+
+    #[test]
     fn heston_pde_includes_low_and_high_initial_variance() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2026, 1, 1));
@@ -736,8 +742,14 @@ mod tests {
         inst.quantity = 1.0;
         // Include attainable-zero-variance dynamics (sigma=.6 violates the
         // Feller condition) as well as a high-initial-variance stress.
-        // Same independent QuantLib engine as the initial variance panel.
+        // Positive v0 uses the same QuantLib engine as the initial variance panel.
+        // QuantLib 1.44.1 rejects v0=0. At that exact edge the references
+        // are independent Lewis half-shift Fourier integrals evaluated offline
+        // in NumPy over [0, 1024] with 192 Gauss-Legendre nodes per 16-wide
+        // panel. The 128-node [0, 512] estimates agree within 1e-12.
         for (v0, sigma, expected) in [
+            (0.0, 0.3, 7.411703362814521),
+            (0.0, 0.6, 7.03181927109388),
             (0.0001, 0.3, 7.4169071828355415),
             (0.0001, 0.6, 7.036563021522993),
             (2.0, 0.3, 36.59056835416767),
@@ -788,13 +800,7 @@ mod tests {
             strike: 100.0,
             option_type: OptionType::Call,
         };
-        let params = HestonParams {
-            v0: 0.16,
-            kappa: 0.05,
-            theta: 0.09,
-            vol_of_vol: 0.4,
-            rho: -0.4,
-        };
+        let params = HestonParams::new(0.16, 0.05, 0.09, 0.4, -0.4).expect("valid parameters");
         let errors = |pricer: EquityOptionHestonPdePricer| {
             let UnitSolution::Solved(solved) = pricer.solve_unit(&contract, &params).unwrap()
             else {

@@ -37,7 +37,9 @@ fn market(as_of: Date) -> MarketContext {
         .build()
         .expect("curve");
     let surface = VolSurface::builder("SPX-VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
+        .row(&[0.20, 0.20, 0.20, 0.20])
         .secondary_values(&[80.0, 100.0, 120.0, 140.0])
         .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
         .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
@@ -65,7 +67,9 @@ fn market(as_of: Date) -> MarketContext {
 
 fn live_option() -> CliquetOption {
     CliquetOption::builder()
+        .payoff_type(CliquetPayoffType::Additive)
         .id(InstrumentId::new("CLIQ-TEST"))
+        .strike_setting_date_opt(Some(date(2024, 1, 1)))
         .underlying_ticker("SPX".to_string())
         .reset_dates(vec![date(2024, 6, 30), date(2024, 12, 31)])
         .expiry(date(2024, 12, 31))
@@ -166,9 +170,46 @@ fn live_zero_cap_preserves_absolute_uncertainty_on_json_round_trip() {
 }
 
 #[test]
+fn fixed_cliquet_uses_the_payment_clock_and_requires_same_day_evidence() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_valuations_core::instruments::PaymentDisposition::{Discharged, Pending};
+    let as_of = date(2024, 1, 30);
+    let mut option = live_option();
+    option.day_count = DayCount::ThirtyE360;
+    option.notional = Money::from((1000_i64, Currency::USD));
+    option.initial_level = Some(100.);
+    option.reset_dates = vec![as_of];
+    option.past_fixings = vec![(as_of, 110.)];
+    option.expiry = date(2024, 1, 31);
+    // MC21 reference: capped USD 50, one ACT/365F day at 5%, zero
+    // remaining 30E/360 model time. No current spot or volatility quote.
+    let curve = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).unwrap();
+    let market = MarketContext::new().insert(curve).unwrap();
+    let pv = option.base_value(&market, as_of).unwrap();
+    assert!((pv.amount() - 49.993151154).abs() < 1e-9);
+    let empty = MarketContext::new();
+    assert!(option.base_value(&empty, option.expiry).is_err());
+    option.payment_status = Some(Pending);
+    assert_eq!(
+        option.base_value(&empty, option.expiry).unwrap().amount(),
+        50.
+    );
+    assert!(option.base_value(&empty, date(2024, 2, 1)).is_err());
+    option.payment_status = Some(Discharged);
+    assert!(option.base_value(&empty, as_of).is_err());
+    assert_eq!(
+        option.base_value(&empty, option.expiry).unwrap().amount(),
+        0.
+    );
+}
+
+#[test]
 fn expired_cliquet_returns_zero_for_price_and_unitless_spot() {
     let as_of = date(2025, 1, 1);
-    let option = CliquetOption::example().expect("example");
+    let mut option = CliquetOption::example().expect("example");
+    assert!(option.base_value(&MarketContext::new(), as_of).is_err());
+    option.payment_status =
+        Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged);
 
     let unitless_market = market(as_of);
     let price_market = unitless_market.clone().insert_price(
@@ -208,7 +249,11 @@ fn cliquet_rejects_missing_dividend_yield_when_id_is_configured() {
         .expect("insert market curve")
         .insert_surface(
             VolSurface::builder("SPX-VOL")
-                .expiries(&[0.25, 0.5, 1.0, 2.0])
+                .expiry_clock(
+                    finstack_quant_valuations_test_support::volatility::act365f_clock(as_of),
+                )
+                .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
+                .row(&[0.20, 0.20, 0.20, 0.20])
                 .secondary_values(&[80.0, 100.0, 120.0, 140.0])
                 .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
                 .quote_type(
@@ -267,7 +312,9 @@ fn cliquet_rejects_non_monotone_total_variance_surface() {
     //   t = 0.5: σ = 0.60 => total var = 0.36 * 0.5 = 0.18
     //   t = 1.0: σ = 0.20 => total var = 0.04 * 1.0 = 0.04  (< 0.18!)
     let inverted_surface = VolSurface::builder("SPX-VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
+        .row(&[0.20, 0.20, 0.20, 0.20])
         .secondary_values(&[80.0, 100.0, 120.0, 140.0])
         .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
         .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
@@ -301,7 +348,9 @@ fn cliquet_rejects_non_monotone_total_variance_surface() {
 
     // Reset dates at ~0.5y and ~1.0y exercise the non-monotone period.
     let option = CliquetOption::builder()
+        .payoff_type(CliquetPayoffType::Additive)
         .id(InstrumentId::new("CLIQ-NONMONO"))
+        .strike_setting_date_opt(Some(as_of))
         .underlying_ticker("SPX".to_string())
         .reset_dates(vec![date(2024, 7, 1), date(2024, 12, 31)])
         .expiry(date(2024, 12, 31))
@@ -461,10 +510,8 @@ fn live_cliquet_discounts_terminal_payoff_at_expiry_not_last_reset() {
     }
 }
 
-/// W-36: a reset date at the contract start (`t == 0`) is a strike-set
-/// event, not a period observation. The payoff already anchors period 1 to
-/// `initial_spot`, so a t=0 reset must be economically a no-op: the cliquet
-/// must price identically to the same contract without that redundant reset.
+/// W-36: an explicitly scheduled inception fixing establishes the same
+/// anchor as the recorded initial level without creating a return.
 ///
 /// Before the fix, `reset_times` was built from ALL `reset_dates` with no
 /// `t > 0` filter, so the t=0 reset recorded `initial_spot` as
@@ -472,19 +519,20 @@ fn live_cliquet_discounts_terminal_payoff_at_expiry_not_last_reset() {
 /// contributes a guaranteed `local_floor` of fake return (`0.max(floor)`),
 /// inflating every path's payoff and making the two prices diverge.
 #[test]
-fn cliquet_t0_reset_is_a_strike_set_not_a_period() {
-    // as_of coincides with the first reset date.
+fn cliquet_t0_strike_setting_contributes_no_period() {
     let as_of = date(2024, 1, 1);
 
     // Positive local floor: a guaranteed-zero phantom period would pay
     // `local_floor`, so the bug is observable as a price difference.
     let local_floor = 0.01;
 
-    // Contract WITH a redundant strike-set reset at the contract start.
+    // Spot observed on the contractual strike-setting date.
     let with_t0 = CliquetOption::builder()
+        .payoff_type(CliquetPayoffType::Additive)
         .id(InstrumentId::new("CLIQ-T0"))
         .underlying_ticker("SPX".to_string())
-        .reset_dates(vec![as_of, date(2024, 6, 30), date(2024, 12, 31)])
+        .strike_setting_date_opt(Some(as_of))
+        .reset_dates(vec![date(2024, 6, 30), date(2024, 12, 31)])
         .expiry(date(2024, 12, 31))
         .local_cap(0.05)
         .local_floor(local_floor)
@@ -500,8 +548,10 @@ fn cliquet_t0_reset_is_a_strike_set_not_a_period() {
         .build()
         .expect("with-t0 cliquet");
 
-    // Same contract WITHOUT the redundant t=0 reset.
+    // Same contract with its initial level already fixed.
     let without_t0 = CliquetOption::builder()
+        .initial_level_opt(Some(100.0))
+        .payoff_type(CliquetPayoffType::Additive)
         .id(InstrumentId::new("CLIQ-T0"))
         .underlying_ticker("SPX".to_string())
         .reset_dates(vec![date(2024, 6, 30), date(2024, 12, 31)])
@@ -521,6 +571,11 @@ fn cliquet_t0_reset_is_a_strike_set_not_a_period() {
         .expect("without-t0 cliquet");
 
     let mkt = market(as_of);
+    let mut ambiguous = with_t0.clone();
+    ambiguous.reset_dates.insert(0, as_of);
+    assert!(ambiguous.base_value(&mkt, as_of).is_err());
+    ambiguous.strike_setting_date = None;
+    assert!(ambiguous.base_value(&mkt, as_of).is_err());
     let pv_with = with_t0.base_value(&mkt, as_of).expect("pv with t0 reset");
     let pv_without = without_t0
         .base_value(&mkt, as_of)
@@ -540,6 +595,7 @@ fn future_resets_must_bind_to_distinct_positive_model_times() {
     let as_of = date(2024, 1, 30);
     let market = market(as_of);
     let mut option = live_option();
+    option.initial_level = Some(100.0);
     option.day_count = finstack_quant_core::dates::DayCount::ThirtyE360;
     for dates in [
         vec![date(2024, 1, 31), option.expiry],

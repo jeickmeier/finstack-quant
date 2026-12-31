@@ -8,6 +8,7 @@
 use super::super::process::heston::HestonProcess;
 use super::super::traits::{Discretization, PathState, StateKey, StepInterval};
 use super::qe_common::{QeStepConstants, qe_regime_from_constants};
+use finstack_quant_core::math::scaled::ScaledFloat as Scale;
 
 /// QE discretization for Heston model.
 ///
@@ -32,8 +33,6 @@ use super::qe_common::{QeStepConstants, qe_regime_from_constants};
 /// before the leverage split into correlated and independent shocks.
 #[derive(Debug, Clone)]
 pub struct QeHeston {
-    /// Critical value for ψ (default 1.5)
-    psi_c: f64,
     /// Process identity for which `prepared_steps` were computed.
     prepared_process_id: Option<u64>,
     /// Interval constants shared by paths on the prepared grid.
@@ -44,10 +43,11 @@ pub struct QeHeston {
 #[derive(Debug, Clone, Copy)]
 struct QeHestonStepConstants {
     t: f64,
+    end: f64,
     dt: f64,
     qe: QeStepConstants,
-    log_drift_increment: f64,
-    a_times_sigma: f64,
+    log_drift_increment: Option<f64>,
+    a_times_sigma: Scale,
     one_minus_rho_sq: f64,
 }
 
@@ -57,34 +57,9 @@ impl QeHeston {
     /// Create a new QE Heston discretization with default settings.
     pub fn new() -> Self {
         Self {
-            psi_c: 1.5,
             prepared_process_id: None,
             prepared_steps: Vec::new(),
         }
-    }
-
-    /// Create with custom ψ_c threshold.
-    ///
-    /// Andersen (2008, §3.2.4) requires ψ_c ∈ \[1, 2\]: Case A's
-    /// `sqrt(2/ψ·(2/ψ − 1))` is real only for ψ ≤ 2, and ψ < 1 would route
-    /// draws Case B cannot represent into the exponential branch.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when `psi_c` is not in
-    /// \[1, 2\] (a ψ_c above 2 lets ψ ∈ (2, ψ_c\] reach Case A and produce
-    /// NaN variance draws).
-    ///
-    /// # Arguments
-    ///
-    /// * `psi_c` - Positive Andersen-QE branch threshold for the variance update.
-    pub fn with_psi_c(psi_c: f64) -> finstack_quant_core::Result<Self> {
-        super::qe_common::validate_psi_c(psi_c)?;
-        Ok(Self {
-            psi_c,
-            prepared_process_id: None,
-            prepared_steps: Vec::new(),
-        })
     }
 
     /// Keep the ordinary QE-M arithmetic, but avoid losing either half
@@ -94,7 +69,11 @@ impl QeHeston {
         let half = 0.5 * dt;
         let value = half * v_t + half * v_next;
         if half < f64::MIN_POSITIVE || value < f64::MIN_POSITIVE {
-            v_t.midpoint(v_next) * dt
+            Scale::new(v_t)
+                .add_scaled(Scale::new(v_next))
+                .mul_scaled(Scale::new(dt))
+                .mul_scaled(Scale::new(0.5))
+                .at_exponent(0)
         } else {
             value
         }
@@ -109,16 +88,29 @@ impl QeHeston {
         dt: f64,
     ) -> QeHestonStepConstants {
         let model = process.params().model;
-        let qe = QeStepConstants::new(model.kappa, model.theta, model.vol_of_vol, dt);
-        let c2 = 0.5 * dt;
-        let rho = model.rho;
-        let a_times_sigma =
-            rho * (1.0 + model.kappa * c2) - 0.5 * rho * rho * c2 * model.vol_of_vol;
+        let qe = QeStepConstants::new(
+            model.get_kappa(),
+            model.get_theta(),
+            model.get_vol_of_vol(),
+            dt,
+        );
+        let rho = model.get_rho();
+        // Factor rho before the width and retain kappa-rho*sigma/2
+        // as a signed scaled value through the entire coefficient.
+        let rate = Scale::new(model.get_kappa()).add_scaled(
+            Scale::new(-0.5)
+                .mul_scaled(Scale::new(rho))
+                .mul_scaled(Scale::new(model.get_vol_of_vol())),
+        );
+        let a_times_sigma = Scale::new(rho).mul_scaled(
+            Scale::new(1.0).add_scaled(rate.mul_scaled(Scale::new(dt)).mul_scaled(Scale::new(0.5))),
+        );
         QeHestonStepConstants {
             t,
+            end,
             dt,
             qe,
-            log_drift_increment: process.log_drift_increment(t, end),
+            log_drift_increment: process.log_drift_increment(t, end).ok(),
             a_times_sigma,
             one_minus_rho_sq: (1.0 - rho) * (1.0 + rho),
         }
@@ -149,7 +141,13 @@ impl QeHeston {
         z: &[f64],
     ) -> finstack_quant_core::Result<f64> {
         use finstack_quant_core::Error;
-        if !c.t.is_finite() || !c.dt.is_finite() || c.dt <= 0.0 {
+        if !c.t.is_finite()
+            || c.t < 0.0
+            || !c.end.is_finite()
+            || c.end <= c.t
+            || !c.dt.is_finite()
+            || c.dt <= 0.0
+        {
             return Err(Error::Validation("invalid Heston QE-M interval".into()));
         }
         if x.len() != 2 || z.len() != 2 {
@@ -168,49 +166,54 @@ impl QeHeston {
                 "invalid Heston state or innovations".into(),
             ));
         }
-        let rho = m.rho;
+        let rho = m.get_rho();
         if !(rho > -1.0 && rho < 1.0) {
             return Err(Error::Validation("invalid Heston correlation".into()));
         }
-        let (v_next, leverage, integrated) = if m.vol_of_vol == 0.0 {
-            let v_next = v * c.qe.exp_kappa_dt + c.qe.immigration;
-            let avg = crate::volatility::heston::HestonParams { v0: v, ..m }
-                .deterministic_avg_variance(c.dt);
-            (v_next, 0.0, avg * c.dt)
+        let regime = qe_regime_from_constants(v, m.get_vol_of_vol(), c.dt, 1.5, c.qe)?;
+        let (v_next, leverage, integrated) = if m.get_vol_of_vol() == 0.0 {
+            let v_next = regime.sample(z[1])?;
+            let integral = crate::volatility::heston::HestonParams::new(
+                v,
+                m.get_kappa(),
+                m.get_theta(),
+                m.get_vol_of_vol(),
+                m.get_rho(),
+            )?
+            .mean_integral(c.dt)?
+            .checked_value()?;
+            (v_next, 0.0, integral)
         } else {
-            let regime = qe_regime_from_constants(v, m.vol_of_vol, c.dt, self.psi_c, c.qe);
             let (v_next, leverage) =
-                regime.sample_and_leverage(z[1], c.a_times_sigma, m.vol_of_vol)?;
+                regime.sample_and_leverage(z[1], c.a_times_sigma, m.get_vol_of_vol())?;
             (v_next, leverage, Self::integrated_variance(v, v_next, c.dt))
         };
         if !v_next.is_finite()
             || v_next < 0.0
             || !integrated.is_finite()
             || integrated < 0.0
-            || (integrated == 0.0 && (v > 0.0 || v_next > 0.0 || m.vol_of_vol == 0.0))
+            || (integrated == 0.0 && (v > 0.0 || v_next > 0.0 || m.get_vol_of_vol() == 0.0))
         {
             return Err(Error::Internal(
                 "Heston QE-M cell variance is not representable".into(),
             ));
         }
-        let residual_variance = if m.vol_of_vol == 0.0 {
+        let residual_variance = if m.get_vol_of_vol() == 0.0 {
             integrated
         } else {
             c.one_minus_rho_sq * integrated
         };
-        let log_growth = c.log_drift_increment + leverage - 0.5 * residual_variance
-            + residual_variance.sqrt() * z[0];
-        let spot = x[0] * log_growth.exp();
-        let spot = if spot.is_finite() && spot > 0.0 {
-            spot
-        } else {
-            (x[0].ln() + log_growth).exp()
-        };
-        if !spot.is_finite() || spot <= 0.0 {
-            return Err(Error::Internal(
-                "Heston QE-M state is not representable".into(),
-            ));
-        }
+        let log_growth = c
+            .log_drift_increment
+            .ok_or_else(|| Error::Validation("Heston carry unavailable on interval".into()))?
+            + leverage
+            - 0.5 * residual_variance
+            + if residual_variance < f64::MIN_POSITIVE && m.get_vol_of_vol() > 0.0 {
+                c.one_minus_rho_sq.sqrt() * integrated.sqrt() * z[0]
+            } else {
+                residual_variance.sqrt() * z[0]
+            };
+        let spot = super::exact::gbm_spot(x[0], log_growth)?;
         x[0] = spot;
         x[1] = v_next;
         Ok(integrated)
@@ -224,6 +227,9 @@ impl Default for QeHeston {
 }
 
 impl Discretization<HestonProcess> for QeHeston {
+    fn preparation_bytes(&self, _process: &HestonProcess, steps: usize) -> usize {
+        steps.saturating_mul(Self::STEP_BYTES)
+    }
     fn scheme_id(&self) -> &'static str {
         "qe_heston"
     }
@@ -264,8 +270,33 @@ impl Discretization<HestonProcess> for QeHeston {
         _work: &mut [f64],
         node: &mut PathState,
     ) -> finstack_quant_core::Result<()> {
-        let integrated = self.advance(process, self.indexed_interval(process, interval), x, z)?;
+        if (node.time - interval.t).to_bits() != interval.dt.to_bits() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Heston node does not match its interval".into(),
+            ));
+        }
+        let c = if self.prepared_process_id == Some(process.instance_id())
+            && let Some(c) = self.prepared_steps.get(interval.index)
+            && c.t.to_bits() == interval.t.to_bits()
+            && c.end.to_bits() == node.time.to_bits()
+        {
+            *c
+        } else {
+            self.interval(process, interval.t, node.time, interval.dt)
+        };
+        let integrated = self.advance(process, c, x, z)?;
         node.set(StateKey::HestonIntegratedVariance, integrated);
+        Ok(())
+    }
+
+    fn validate_grid(
+        &self,
+        process: &HestonProcess,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        for pair in grid.get_times().windows(2) {
+            process.log_drift_increment(pair[0], pair[1])?;
+        }
         Ok(())
     }
 

@@ -6,7 +6,7 @@ use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
 instrument_class!(
-    /// Typed wrapper for the Rust `CdsOption` instrument: a European option on a single-name or index CDS, struck on a forward spread or a clean index price. A call is the right to buy protection (payer), a put the right to sell it (receiver); `delta`, `gamma`, `vega`, `theta` and `implied_vol` are metric ids of `price`.
+    /// Typed wrapper for the Rust `CdsOption` instrument: a European option on a single-name or index CDS, struck on a forward spread or a clean index price. A call is the right to buy protection (payer), a put the right to sell it (receiver). Use `impliedVol` to invert a holder premium.
     ///
     /// @example
     /// ```typescript
@@ -36,6 +36,45 @@ to_builder_method!(
     JsCdsOptionBuilder
 );
 
+#[wasm_bindgen(js_class = CdsOption)]
+impl JsCdsOption {
+    /// Recover annual lognormal spread volatility from a total holder premium.
+    /// @param marketJson - Serialized MarketContext with discount and hazard curves. No volatility surface is required.
+    /// @param asOf - ISO valuation date strictly before exercise.
+    /// @param targetPrice - Nonnegative total long-option PV in the notional currency, including settlement and front-end protection.
+    /// @param premiumTolerance - Positive maximum absolute repricing error including numerical allowances, in the notional currency.
+    /// @param initialGuess - Optional annual decimal volatility in [0, 5] to shorten the first bracket step. Omit for the total-deviation step.
+    /// @returns Annual decimal spread volatility in [0, 5].
+    /// @throws Error - If inputs are invalid, currencies differ, curves are missing, the target is unreachable, volatility is unidentified or the solve or repricing check fails.
+    #[wasm_bindgen(js_name = impliedVol)]
+    pub fn implied_vol(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "targetPrice")] target_price: &JsMoney,
+        #[wasm_bindgen(js_name = "premiumTolerance")] premium_tolerance: &JsMoney,
+        #[wasm_bindgen(
+            js_name = "initialGuess",
+            unchecked_optional_param_type = "number | null"
+        )]
+        initial_guess: Option<JsValue>,
+    ) -> Result<f64, JsValue> {
+        let market = crate::api::core::market_context::load_market(&market_json, "marketJson")?;
+        let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
+        let guess = crate::utils::input::js_opt_f64(initial_guess.as_ref(), "initialGuess")?;
+        self.inner
+            .implied_vol(
+                &market,
+                as_of,
+                target_price.inner,
+                premium_tolerance.inner,
+                guess,
+            )
+            .map_err(crate::utils::to_js_err)
+    }
+}
+
 getters!(JsCdsOption, "CdsOption", |i| {
         /// Canonical model key used when `model="default"` is passed to `price`.
         /// @returns The spread quadrature model key `cds_spread_quadrature`.
@@ -58,6 +97,9 @@ getters!(JsCdsOption, "CdsOption", |i| {
         /// Settlement type of the exercise proceeds.
         /// @returns `"cash"` or `"physical"`.
         settlement as settlement: "generated.valuations.CdsOption['settlement']" => json(i.settlement),
+        /// Confirmed default, exercise or transfer status.
+        /// @returns The outcome in wire form or `null` for an unresolved option.
+        outcome as outcome: "NonNullable<generated.valuations.CdsOption['outcome']> | null" => json(i.outcome),
         /// Explicit exercise proceeds payment date.
         /// @returns The date, or `null` for legal expiry.
         exercise_settlement_date as exerciseSettlementDate: "string | null" => opt_date(i.exercise_settlement_date),
@@ -92,7 +134,7 @@ getters!(JsCdsOption, "CdsOption", |i| {
         /// @returns `true` for an index option, `false` for a single name.
         underlying_is_index as underlyingIsIndex: "boolean" => json(i.underlying_is_index),
         /// Current index factor `f`.
-        /// @returns Surviving fraction of original index notional, in `(0, 1]`.
+        /// @returns Surviving fraction of original index notional, in `[0, 1]` for a non-knockout index.
         index_factor as indexFactor: "number" => json(i.index_factor),
         /// Original index factor `f0` used to scale contractual exercise cash.
         /// @returns Surviving fraction at inception, or `null` for a single name.
@@ -185,6 +227,11 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         settlement as settlement: "generated.valuations.CdsOption['settlement']" => js_wire,
+        /// Replace live option pricing with a confirmed exercise or earlier default.
+        /// @param value - Confirmed status, effective date for earlier default, signed holder cash in the trade currency when owed and the delivered trade for physical exercise.
+        /// @returns This builder for chaining.
+        /// @throws Error - If the outcome cannot be decoded or the builder was consumed.
+        outcome as outcome: "NonNullable<generated.valuations.CdsOption['outcome']>" => from_js_json,
         /// Set the exercise proceeds payment date.
         /// @param value - On or after expiry and before CDS maturity, as an ISO-8601 string; when never set legal expiry is used.
         /// @returns The builder, for chaining.
@@ -241,12 +288,12 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         underlying_is_index as underlyingIsIndex: "boolean" => js_bool,
         /// Set the current index factor.
-        /// @param value - Surviving fraction of the original index notional, in `(0, 1]`; default `1.0`.
+        /// @param value - Surviving fraction of the original index notional, in `[0, 1]` for a non-knockout index; default `1.0`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         index_factor as indexFactor: "number" => js_f64,
         /// Bind the original index factor for either type of index strike.
-        /// @param value - Surviving fraction at inception, between the current factor and one inclusive. Omit for a single name.
+        /// @param value - Positive surviving fraction at inception, between the current factor and one inclusive. Omit for a single name.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         strike_index_factor as strikeIndexFactor: "number" => js_f64,

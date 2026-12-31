@@ -289,6 +289,7 @@
   "ArbitrageCheckConfig": [
     "check_butterfly",
     "check_local_vol_density",
+    "dupire_region",
     "forward_prices",
     "max_volatility",
     "price_abs_tol",
@@ -494,6 +495,7 @@
     "id",
     "instruments",
     "original_balance",
+    "rating_factor_table",
     "reinvestment_period",
     "rep_lines",
     "reserve_account",
@@ -503,6 +505,7 @@
   ],
   "AssetSpecificContribution": ["active_weight", "asset", "contribution", "specific_return"],
   "AssetType": ["type"],
+  "AtHitPayment": ["hit_date", "status"],
   "AttentionEnvironment": ["choices", "counts", "prior", "x"],
   "AttentionFit": ["changed", "max_log_odds_change", "policy"],
   "AttentionLogitFit": [
@@ -608,17 +611,13 @@
     "tolerance_abs",
     "tolerance_pct"
   ],
+  "AutocallRow": ["call", "coupon", "coupon_status", "date", "payment_date"],
   "Autocallable": [
     "attributes",
-    "autocall_barriers",
-    "cap_level",
-    "coupon_barriers",
-    "coupons",
     "day_count",
     "discount_curve_id",
     "div_yield_id",
     "expiry",
-    "final_barrier",
     "final_payoff_type",
     "id",
     "initial_level",
@@ -626,11 +625,12 @@
     "memory_coupons",
     "metric_pricing_overrides",
     "notional",
-    "observation_dates",
+    "observations",
     "past_fixings",
-    "payment_dates",
+    "principal_status",
     "scenario_pricing_overrides",
     "spot_id",
+    "strike_setting_date",
     "underlying_ticker",
     "vol_surface_id"
   ],
@@ -694,6 +694,7 @@
   "BarrierCrossing": [],
   "BarrierDirection": [],
   "BarrierOption": [
+    "at_hit_payment",
     "attributes",
     "barrier",
     "barrier_type",
@@ -707,6 +708,7 @@
     "instrument_pricing_overrides",
     "metric_pricing_overrides",
     "monitoring",
+    "monitoring_start_date",
     "observed_barrier_breached",
     "option_type",
     "quantity",
@@ -724,7 +726,6 @@
     "copula",
     "currency",
     "curve_id",
-    "date_regime",
     "discount_curve_id",
     "index_id",
     "index_version",
@@ -933,7 +934,7 @@
     "underlying_start_date",
     "vol_surface_id"
   ],
-  "BetaRecovery": ["alpha", "beta_param", "mean", "std_dev"],
+  "BetaRecovery": ["mean", "std_dev"],
   "BetaResult": ["beta", "ci_lower", "ci_upper", "confidence_level", "n_obs", "std_err"],
   "BetaShrinkage": [],
   "BetaSource": [],
@@ -1365,6 +1366,7 @@
   "CalibrationResult": ["final_market", "report", "results_meta", "step_reports"],
   "CalibrationResultEnvelope": ["result", "schema"],
   "CalibrationSchema": [],
+  "CalibrationSnapshot": ["applicability", "effective_date", "id", "source", "version"],
   "CalibrationStep": ["base_date", "id", "kind", "quote_set"],
   "CalibrationStepInput": ["base_date", "kind"],
   "CalibrationStepOutputDefaultKind": [],
@@ -1795,6 +1797,7 @@
     "protection_leg",
     "scenario_pricing_overrides",
     "series",
+    "settlement",
     "side",
     "upfront",
     "valuation_convention",
@@ -1809,6 +1812,7 @@
     "series",
     "version"
   ],
+  "CdsIndexSettlement": ["as_of", "earned", "events"],
   "CdsOption": [
     "attributes",
     "coupon_bp",
@@ -1824,6 +1828,7 @@
     "notional",
     "num_constituents",
     "option_type",
+    "outcome",
     "protection_start_convention",
     "realized_loss",
     "recovery_rate",
@@ -1838,8 +1843,23 @@
     "underlying_start_date",
     "vol_surface_id"
   ],
+  "CdsOptionOutcome": ["status"],
   "CdsOptionSpreadModel": [],
   "CdsOptionStrike": [],
+  "CdsProxyFit": [
+    "asset_value",
+    "bracket",
+    "debt_barrier",
+    "intervals",
+    "maturity",
+    "max_iterations",
+    "payout_rate",
+    "quote_bp",
+    "quote_tolerance_bp",
+    "recovery",
+    "risk_free_rate",
+    "vol_tolerance"
+  ],
   "CdsQuote": ["convention", "entity", "id", "pillar", "recovery_rate", "type"],
   "CdsTradeParams": [
     "credit_curve_id",
@@ -1855,17 +1875,13 @@
   "CdsTranche": [
     "attach_pct",
     "attributes",
-    "business_day_convention",
-    "calendar_id",
     "copula",
     "coupon_bp",
     "credit_events",
     "credit_index_id",
-    "date_regime",
-    "day_count",
     "detach_pct",
     "discount_curve_id",
-    "frequency",
+    "first_covered_day",
     "id",
     "index_name",
     "index_version",
@@ -1874,10 +1890,10 @@
     "metric_pricing_overrides",
     "notional",
     "scenario_pricing_overrides",
+    "schedule",
     "series",
+    "settlement",
     "side",
-    "start_date",
-    "stub",
     "upfront"
   ],
   "CdsTrancheParams": [
@@ -1903,8 +1919,10 @@
     "index",
     "index_version",
     "maturity",
+    "schedule",
     "series",
     "settlement_date",
+    "terms",
     "upfront_basis",
     "upfront_fraction"
   ],
@@ -2084,10 +2102,12 @@
     "metric_pricing_overrides",
     "notional",
     "past_fixings",
+    "payment_status",
     "payoff_type",
     "reset_dates",
     "scenario_pricing_overrides",
     "spot_id",
+    "strike_setting_date",
     "underlying_ticker",
     "vol_surface_id"
   ],
@@ -2267,7 +2287,7 @@
     "min_rating"
   ],
   "CollateralEntry": [],
-  "CollateralPiece": ["book_value", "collateral_type", "haircut"],
+  "CollateralPiece": ["book_value", "collateral_type", "haircut", "id"],
   "CollateralPool": ["entity", "haircut", "id", "value"],
   "CollateralSpec": ["collateral_type", "instrument_id", "market_value_id", "quantity"],
   "CollateralType": [],
@@ -3452,7 +3472,6 @@
   "CreditPolicyResult": ["book", "breaches", "feasible", "policy", "realized_return"],
   "CreditRating": [],
   "CreditReferenceValue": ["amount", "date", "measure", "source_id"],
-  "CreditScoreReport": ["grade", "result"],
   "CreditScoreRequest": ["input", "model"],
   "CreditScoringModel": ["model"],
   "CreditSpreadProcessSpec": [],
@@ -3954,7 +3973,7 @@
     "units"
   ],
   "DidSpec": ["entities", "level", "periods"],
-  "DieboldLi": ["dynamics", "factors", "lambda", "tenors"],
+  "DieboldLi": ["cadence", "dynamics", "factors", "lambda", "tenors"],
   "DietzFlow": ["amount", "date"],
   "DigitalPayoutType": [],
   "DilutionEvent": ["date", "new_issue_price", "new_shares_issued", "shares_outstanding_before"],
@@ -4191,6 +4210,7 @@
     "spectral_radius"
   ],
   "DsgeVarSpec": ["data", "horizons", "intercept", "lags", "model", "prior", "variables"],
+  "DupireInputs": ["forwards", "region", "sigma_strikes", "surface", "wing_policy"],
   "DurationCellTable": ["base_label", "cells"],
   "DynamicFactorFit": [
     "filtered",
@@ -4863,12 +4883,12 @@
   "ExposureFactor": ["kind", "state"],
   "ExposurePathSpec": [
     "antithetic",
-    "fbm",
     "initial_state",
     "num_paths",
     "process",
     "scheme",
-    "seed"
+    "seed",
+    "use_parallel"
   ],
   "ExposureProfile": [
     "as_of",
@@ -5066,7 +5086,6 @@
   "FamaMacBethDelay": ["coefficients", "covariance", "dates", "delay"],
   "FamaMacBethFit": ["delays", "horizon", "names", "spec"],
   "FamaMacBethSpec": ["bandwidth", "level"],
-  "FbmSpec": ["type"],
   "FeFit": ["entities", "fit", "panel", "periods", "residual_tolerances"],
   "FeSpec": ["covariance", "level", "names", "panel"],
   "FeatureParams": [],
@@ -5286,7 +5305,7 @@
   "FiscalPeriod": ["period", "period_end"],
   "FitQuality": ["n_obs", "r_squared", "residual_std"],
   "FittedExpiryExtrapolation": [],
-  "FittedSlice": ["expiry", "iterations", "max_relative_quote_error", "parameters"],
+  "FittedSlice": ["expiry", "iterations", "max_abs_quote_error", "parameters"],
   "FittedSliceParameters": [],
   "FixedCouponSpec": ["coupon_type", "rate", "schedule"],
   "FixedLegSpec": [
@@ -5785,6 +5804,7 @@
     "underlying_price_change_per_bp"
   ],
   "FxBarrierOption": [
+    "at_hit_payment",
     "attributes",
     "barrier",
     "barrier_type",
@@ -5997,6 +6017,7 @@
     "trade_date"
   ],
   "FxTouchOption": [
+    "at_hit_payment",
     "attributes",
     "barrier",
     "barrier_direction",
@@ -6171,7 +6192,7 @@
   "GeneratorBatchSpec": ["chunk_size", "replications", "sample"],
   "GeneratorDesign": ["family", "parameters"],
   "GeneratorFit": ["burn_in", "innovations", "names", "replicate", "seed", "truth", "values"],
-  "GeneratorMatrix": ["data", "regularization_l1", "round_trip_error", "scale"],
+  "GeneratorMatrix": ["rows", "scale"],
   "GeneratorOutcome": ["error", "replicate", "sample"],
   "GeneratorSource": ["kind"],
   "GeneratorSpec": ["burn_in", "design", "mask", "observations", "source"],
@@ -6428,7 +6449,15 @@
   "HeckmanMethod": [],
   "HeckmanSpec": ["method", "names", "selection", "selection_names", "x", "y"],
   "HedgeSwap": ["notional", "priority", "swap"],
-  "HestonMcSettings": ["capture", "currency", "num_paths", "seed", "time_grid"],
+  "HestonMcSettings": [
+    "antithetic",
+    "capture",
+    "currency",
+    "num_paths",
+    "seed",
+    "time_grid",
+    "use_parallel"
+  ],
   "HestonParams": ["kappa", "rho", "theta", "v0", "vol_of_vol"],
   "HierarchicalConfig": ["dependency_filter", "root"],
   "HierarchyDimension": [],
@@ -6675,6 +6704,7 @@
     "recovery_day_count",
     "reporting_date"
   ],
+  "ImpliedWingPolicy": [],
   "IncentiveFeeSpec": ["hurdle_irr", "share"],
   "IncidenceCurve": ["exact", "linear", "quadratic", "scale"],
   "IncidenceFit": [
@@ -6715,6 +6745,8 @@
   "IncidenceSpec": ["full", "network", "scales", "step"],
   "IndeterminatePolicy": [],
   "IndeterminateReason": [],
+  "IndexEvent": ["cash", "effective", "id", "reference_entity"],
+  "IndexEventCash": ["status"],
   "IndexPricing": [],
   "IndexUnderlyingParams": [
     "currency",
@@ -7532,7 +7564,10 @@
     "leverage_impact",
     "lme_type",
     "notional_reduction",
-    "remaining_holder_impact_fraction"
+    "participating_par",
+    "remaining_target_par",
+    "terms",
+    "transfer_fraction"
   ],
   "LmeClaimChange": [
     "amount_after",
@@ -7552,7 +7587,6 @@
     "displacements",
     "initial_forwards",
     "num_factors",
-    "num_forwards",
     "tenors",
     "vol_times",
     "vol_values"
@@ -7576,8 +7610,15 @@
   "LocalSmoothFit": ["bandwidth", "cv_scores", "fitted", "grid", "support"],
   "LocalSmoothSpec": ["grid", "method", "x", "y"],
   "LocalVolGridKind": [],
-  "LocalVolParams": ["q", "r", "surface"],
-  "LocalVolSurface": ["calibration_forwards", "expiries", "kind", "local_vols", "strikes"],
+  "LocalVolParams": ["boundary", "q", "r", "surface"],
+  "LocalVolSurface": [
+    "calibration_forwards",
+    "dupire",
+    "expiries",
+    "kind",
+    "local_vols",
+    "strikes"
+  ],
   "LogitFit": [
     "coefficients",
     "intercept",
@@ -7627,6 +7668,7 @@
     "lookback_type",
     "metric_pricing_overrides",
     "monitoring",
+    "monitoring_start",
     "observed_max",
     "observed_min",
     "option_type",
@@ -7636,6 +7678,16 @@
     "strike",
     "underlying_ticker",
     "vol_surface_id"
+  ],
+  "LookbackPriceParams": [
+    "carry",
+    "discount",
+    "extremum",
+    "option_type",
+    "spot",
+    "strike",
+    "time",
+    "volatility"
   ],
   "LookbackReturns": [
     "fiscal_config",
@@ -7655,7 +7707,7 @@
   "Loss": ["kind"],
   "LossAllocationPolicy": [],
   "LossRecognition": [],
-  "LrmGreeks": ["delta", "price", "price_distribution", "vega"],
+  "LrmGreeks": ["delta", "price", "price_distribution", "run", "vega"],
   "LsmcResult": [
     "basis_degree",
     "capture",
@@ -7801,9 +7853,9 @@
   "MarketRateShock": ["curve_id", "curve_kind", "shift_bp"],
   "MarketScalar": [],
   "MarketScenario": ["date", "shifts", "unshifted_hazard_policies"],
-  "MasterScale": ["grades"],
+  "MasterScale": ["grades", "probability_basis", "snapshot"],
   "MasterScaleGrade": ["central_pd", "label", "upper_pd"],
-  "MasterScaleResult": ["central_pd", "grade", "grade_index", "input_pd"],
+  "MasterScaleResult": ["central_pd", "grade", "grade_index", "input_pd", "scale"],
   "MatchFit": [
     "estimates",
     "fitted",
@@ -7910,6 +7962,9 @@
   ],
   "MemoryTestSpec": ["bandwidth", "method", "null", "periods", "trim", "y"],
   "MertonBarrierType": [],
+  "MertonEquityControls": ["max_iterations", "value_rel_tol", "vol_rel_tol"],
+  "MertonEquityDiagnostics": ["iterations", "value_relative_error", "vol_relative_error"],
+  "MertonHazardTerms": ["calendar_id", "survival_basis"],
   "MertonImpliedEquity": ["value", "vol"],
   "MertonMcCalibrationSpec": [
     "bracket",
@@ -7956,22 +8011,39 @@
     "payout_rate",
     "risk_free_rate"
   ],
+  "MertonPdControls": ["log_tail_tolerance", "measure"],
+  "MertonPdDiagnostics": ["log_tail_error", "measure"],
+  "MertonPdMeasure": [],
   "MertonReport": [
-    "cds_par_spread",
+    "cds_intervals",
+    "cds_proxy_spread",
     "debt_spread",
     "default_point",
     "default_probabilities",
     "distance_to_default",
+    "equity_diagnostics",
     "errors",
-    "grades",
     "horizons",
     "implied_equity",
     "implied_spread",
+    "jump_truncation",
     "maturity",
     "model",
-    "recovery"
+    "origin_pd",
+    "probability_basis",
+    "recovery",
+    "survival_basis"
   ],
-  "MertonReportRequest": ["horizons", "maturity", "recovery", "source"],
+  "MertonReportBasis": [],
+  "MertonReportIssue": ["horizon", "message"],
+  "MertonReportRequest": [
+    "cds_intervals",
+    "horizons",
+    "maturity",
+    "recovery",
+    "source",
+    "survival_basis"
+  ],
   "MertonReportSource": ["kind"],
   "Metadata": [
     "manager_id",
@@ -8222,6 +8294,7 @@
   "ModelConfidenceSetFit": ["groups"],
   "ModelConfidenceSetSpec": ["evaluation", "level"],
   "ModelConfig": [
+    "asian_control_pilot_groups",
     "asw_forward_curve_id",
     "asw_index_id",
     "bdt_sigma",
@@ -8244,6 +8317,9 @@
     "oas_quote_compounding",
     "rate_credit_correlation",
     "rough_heston_fourier",
+    "rough_history_budget",
+    "rough_steps",
+    "rough_use_parallel",
     "structured_credit_pool_granularity",
     "tree_discount_curve_id",
     "tree_model",
@@ -8376,7 +8452,7 @@
     "undefined_base_as_tail"
   ],
   "MonteCarloIncomplete": ["metric", "missing_samples", "path", "period", "reason"],
-  "MonteCarloResult": ["capture", "estimate", "run"],
+  "MonteCarloResult": ["capture", "estimate", "replay", "run"],
   "MonteCarloResults": [
     "forecast_periods",
     "incomplete",
@@ -8404,6 +8480,14 @@
     "training_paths",
     "training_simulated_paths"
   ],
+  "MonthlyControls": [
+    "cutoff",
+    "max_depth",
+    "max_evaluations",
+    "order",
+    "tail_budget",
+    "tolerance"
+  ],
   "MonthlyRelease": ["available", "id", "month", "name", "period", "value"],
   "MoveUnit": [],
   "MultiFactorResult": [
@@ -8414,7 +8498,7 @@
     "r_squared",
     "residual_vol"
   ],
-  "MultiOuParams": ["correlation", "kappas", "sigmas", "thetas"],
+  "MultiOuParams": ["correlation", "kappas", "pivot_tolerance", "sigmas", "thetas"],
   "Multiple": [],
   "MvaInterval": ["contribution", "end", "start", "years"],
   "MvaPoint": [
@@ -8686,6 +8770,7 @@
     "residual_std_error",
     "residuals"
   ],
+  "OpenUnitIntervalF64Wire": [],
   "Opening": ["balance", "opening_date", "through_date"],
   "OperationSpec": ["kind"],
   "OptimizationStatus": [],
@@ -9096,13 +9181,13 @@
   "PathShockMode": [],
   "PathSimulationSpec": [
     "antithetic",
-    "fbm",
     "initial_state",
     "num_paths",
     "process",
     "scheme",
     "seed",
-    "time_grid"
+    "time_grid",
+    "use_parallel"
   ],
   "PathStatistics": [
     "avg_default_time",
@@ -9111,10 +9196,19 @@
     "default_rate",
     "pik_exercise_rate"
   ],
-  "PathSummary": ["dim", "factor_names", "num_paths", "num_simulated_paths", "times", "values"],
+  "PathSummary": [
+    "dim",
+    "factor_names",
+    "num_paths",
+    "num_simulated_paths",
+    "replay",
+    "times",
+    "values"
+  ],
   "PayReceive": [],
   "PaymentCalculation": [],
   "PaymentClassSpec": ["id", "instrument_ids", "rank"],
+  "PaymentDisposition": [],
   "PaymentPriority": [],
   "PaymentProgramSpec": ["kind"],
   "PaymentRecord": [
@@ -9536,7 +9630,7 @@
   ],
   "PortfolioHeader": ["as_of", "base_currency", "books", "entities", "id", "meta", "name", "tags"],
   "PortfolioLossConfig": ["confidence", "copula", "num_paths", "recovery_factor_index", "seed"],
-  "PortfolioLossResult": ["confidence", "expected_loss", "expected_shortfall", "losses", "var"],
+  "PortfolioLossResult": ["confidence", "losses"],
   "PortfolioMarginResult": [
     "as_of",
     "base_currency",
@@ -9858,6 +9952,7 @@
   "PricingEvent": ["continuation", "exercise", "kind", "step", "time", "value"],
   "PricingFlowSelection": ["currency", "date_convention", "node_id", "periods", "sign"],
   "PricingGridSpec": ["delivery_days", "facilities", "metric", "missing_metric", "tiers"],
+  "PricingReplay": ["type"],
   "PricingTier": ["commitment_fee_delta_bp", "margin_delta_bp", "max_threshold"],
   "PrimitiveAggregate": [
     "gross_measures",
@@ -10000,6 +10095,7 @@
     "rent_roll"
   ],
   "ProtectionLegSpec": ["credit_curve_id", "recovery_rate", "settlement_delay"],
+  "ProtectionSettlement": ["type"],
   "ProtectionStartConvention": [],
   "ProtectionWindow": [],
   "ProxyDiagnostics": ["level", "p_value", "relevance", "sets", "target", "weak"],
@@ -10117,6 +10213,17 @@
     "underlying_ticker",
     "vol_surface_id"
   ],
+  "QuantoPriceParams": [
+    "correlation",
+    "foreign_log_carry",
+    "fx_volatility",
+    "option_type",
+    "payment_df",
+    "spot",
+    "strike",
+    "time",
+    "volatility"
+  ],
   "QuantoSpec": [
     "asset_currency",
     "asset_discount_curve_id",
@@ -10152,6 +10259,7 @@
     "observation_dates",
     "past_observations_in_range",
     "payment_date",
+    "payment_status",
     "quanto",
     "scenario_pricing_overrides",
     "spot_id",
@@ -10231,11 +10339,12 @@
   "RateSpec": [],
   "RatesCurveKind": [],
   "RatesStepConventions": ["curve_day_count", "ois_compounding"],
-  "RatingFactorTable": ["agency", "default_factor", "factors", "methodology"],
+  "RatingFactorRow": ["factor", "rating", "source_symbol"],
+  "RatingFactorTable": ["methodology", "rows", "snapshot", "units"],
   "RatingLevel": ["min_score", "name", "score"],
   "RatingPath": ["horizon", "scale", "transitions"],
   "RatingPaths": ["paths"],
-  "RatingScale": ["default_state", "index_map", "labels"],
+  "RatingScale": ["default_label", "labels"],
   "RatingScaleEntry": ["id", "scale", "source"],
   "RatioTemplateTerm": ["denominator_metric_id", "metric_id", "terms", "threshold"],
   "RdFit": [
@@ -10438,6 +10547,7 @@
   ],
   "RegimeForecast": ["lower", "mean", "path", "upper"],
   "RegimeForecastSpec": ["draws", "future_driver", "future_x", "horizon", "level", "seed"],
+  "RegimeInitialization": [],
   "RegimeSpec": ["lags", "names", "train_rows", "x", "y"],
   "RegionExtraction": ["mode", "regions", "share"],
   "RegionalBlock": [
@@ -11066,7 +11176,7 @@
   "RowSuggestion": ["candidates", "occurrence", "row", "section", "source", "status", "to"],
   "RowUnit": [],
   "RraoPosition": ["instrument_id", "is_exotic", "notional"],
-  "RunMetadata": ["antithetic", "chunk_size", "num_steps", "seed", "use_parallel"],
+  "RunMetadata": ["antithetic", "chunk_size", "num_steps", "seed", "times", "use_parallel"],
   "RunProvenance": [
     "forecast_streams",
     "market_content_hash",
@@ -11107,15 +11217,45 @@
     "underlier"
   ],
   "SabrCalibrationOutcome": [
-    "max_relative_quote_error",
+    "accepted_steps",
+    "atm_evaluations",
+    "candidate_reprices",
+    "controls",
+    "jacobian_evaluations",
+    "max_abs_quote_error",
     "parameters",
-    "parameters_at_bounds",
+    "pin_solves",
     "quote_errors",
+    "rejections",
+    "request",
     "residual_evaluations",
+    "termination",
     "total_iterations",
+    "weighted_norm",
+    "winning_index",
     "winning_iterations",
     "winning_start"
   ],
+  "SabrCalibrationRequest": [
+    "beta",
+    "companion_quotes",
+    "convention",
+    "forward",
+    "market_vols",
+    "max_abs_quote_error",
+    "mode",
+    "shift",
+    "strikes",
+    "time_to_expiry"
+  ],
+  "SabrFitControls": [
+    "max_iterations",
+    "nu_bounds",
+    "residual_tolerance",
+    "rho_bounds",
+    "step_tolerance"
+  ],
+  "SabrFitMode": [],
   "SabrParameterData": ["alpha", "beta", "nu", "rho", "shift"],
   "SabrParameters": ["alpha", "beta", "nu", "rho", "shift"],
   "SaleLine": ["price", "product", "volume"],
@@ -11384,7 +11524,8 @@
     "source"
   ],
   "ScoringDimension": ["direction", "label", "weight", "x_extractor", "y_extractor"],
-  "ScoringResult": ["implied_pd", "model", "score", "zone"],
+  "ScoringModel": [],
+  "ScoringResult": ["model", "model_probability", "score", "zone"],
   "ScoringZone": [],
   "SculptedDebtResult": [
     "amortization",
@@ -11523,7 +11664,7 @@
     "std_errors"
   ],
   "Seniority": [],
-  "SeniorityCalibration": ["classes", "source"],
+  "SeniorityCalibration": ["classes", "id", "population", "recovery_basis", "source"],
   "SeniorityClass": [],
   "SensitivityBucket": ["market_move", "sensitivity", "tenor_years"],
   "SensitivityBumps": [
@@ -11776,7 +11917,15 @@
     "tenor",
     "weighted_sensitivity"
   ],
-  "SimulatedPaths": ["asset_values", "num_paths", "num_steps", "times"],
+  "SimulatedPaths": [
+    "antithetic",
+    "asset_values",
+    "num_paths",
+    "num_steps",
+    "seed",
+    "stream",
+    "times"
+  ],
   "SimulatedTail": ["critical", "exceedances", "p_value", "reject"],
   "SimulationDiagnostics": [
     "draws_from_principal",
@@ -11819,6 +11968,7 @@
     "spectral_radius"
   ],
   "SkipReason": [],
+  "SliceConstruction": ["cube", "interpolation_mode"],
   "SmmSpec": ["burn_in", "innovations", "model", "seed", "simulation_length"],
   "SmoothTransitionFit": [
     "coefficients",
@@ -11921,6 +12071,7 @@
   "SparseSearch": [],
   "SparseSpec": ["max_legs", "names", "search"],
   "SpecialServicingSpec": ["appraisal_reduction_pct"],
+  "Spectrum": ["exponent", "left", "singular_values"],
   "SpectrumFit": [
     "coherence",
     "cross_imag",
@@ -12102,7 +12253,7 @@
   "StepParams": ["base_date", "kind"],
   "StepUpCouponSpec": ["coupon_type", "initial_rate", "schedule", "step_schedule"],
   "StochasticDefaultSpec": ["model"],
-  "StochasticPrepaySpec": ["cpr_volatility", "factor_loading", "model"],
+  "StochasticPrepaySpec": ["log_loading", "model"],
   "StochasticPricingResult": [
     "capture",
     "clean_price",
@@ -12274,7 +12425,6 @@
   "StudentTParams": [
     "base_date",
     "correlation",
-    "date_regime",
     "df_bounds",
     "discount_curve_id",
     "fit_id",
@@ -12331,6 +12481,7 @@
   "SuggestedItem": ["alias", "item", "score"],
   "SuggestionStatus": [],
   "SurfaceExtrapolationPolicy": [],
+  "SurvivalBasis": [],
   "SurvivalFit": ["as_of", "at_risk", "causes", "censored", "curve", "pending", "population"],
   "SurvivalForecast": [
     "available",
@@ -12388,12 +12539,41 @@
   "SvecMethod": [],
   "SvecSpec": ["method", "system"],
   "SvecZero": ["equation", "long_run", "shock"],
+  "SviDensity": ["k", "minimum", "samples", "tolerance"],
+  "SviFit": [
+    "controls",
+    "density",
+    "expiry",
+    "forward",
+    "iterations",
+    "jacobian_evaluations",
+    "max_abs_error",
+    "max_vol_error",
+    "objective_norm",
+    "parameters",
+    "quote_errors",
+    "residual_evaluations",
+    "rmse",
+    "samples",
+    "strikes",
+    "termination",
+    "vols"
+  ],
+  "SviFitControls": [
+    "density_points",
+    "density_tolerance",
+    "max_iterations",
+    "residual_tolerance",
+    "seed",
+    "step_tolerance"
+  ],
   "SviParams": ["a", "b", "m", "rho", "sigma"],
   "SviSurfaceParams": [
     "base_date",
     "discount_curve_id",
     "dividend_yield_override",
     "expiry_extrapolation",
+    "fit_controls",
     "slice_vol_tolerance",
     "spot_override",
     "target_expiries",
@@ -12434,7 +12614,6 @@
   "SwaptionQuote": ["expiry", "is_normal_vol", "tenor", "volatility"],
   "SwaptionVolConvention": [],
   "SwaptionVolParams": [
-    "allow_sabr_missing_bucket_fallback",
     "base_date",
     "calendar_id",
     "currency",
@@ -12442,7 +12621,9 @@
     "fixed_day_count",
     "forward_id",
     "sabr_beta",
+    "sabr_controls",
     "sabr_extrapolation",
+    "sabr_mode",
     "swap_index",
     "target_expiries",
     "target_tenors",
@@ -12825,17 +13006,29 @@
     "tranche_id",
     "writedown_flows"
   ],
+  "TrancheClaim": ["amount", "due", "id", "kind", "payment"],
+  "TrancheClaimKind": ["type"],
+  "TrancheClaims": ["type"],
   "TrancheCopula": ["type"],
   "TrancheCorrelationBinding": [
     "copula_fingerprint",
     "curve_id",
     "index_version",
+    "market_origin",
     "maturity",
+    "quote_ids",
     "series"
   ],
   "TrancheCreditEnhancement": ["credit_enhancement", "tranche_id"],
   "TrancheCreditEvent": ["date", "exited_issuers", "loss", "recovered"],
   "TrancheDraw": ["amount", "date", "tranche_id"],
+  "TrancheLimits": [
+    "grid_step",
+    "max_depth",
+    "max_factor_evaluations",
+    "max_state_visits",
+    "normalized_tolerance"
+  ],
   "TrancheLossStatistics": [
     "attachment",
     "detachment",
@@ -12872,6 +13065,7 @@
     "z_spread_bp",
     "z_spread_to_call_bp"
   ],
+  "TranchePayment": ["status"],
   "TranchePricingResult": [
     "attach_pct",
     "credit_duration",
@@ -12888,6 +13082,7 @@
     "unexpected_loss",
     "wal"
   ],
+  "TrancheQuoteBasis": ["type"],
   "TrancheReadvance": ["commitment", "tranche_id"],
   "TrancheRecovery": [
     "attachment_multiple",
@@ -12903,9 +13098,13 @@
     "recovery_fraction",
     "shortfall"
   ],
+  "TrancheSchedule": ["type"],
   "TrancheSeniority": [],
+  "TrancheSettlement": ["claims", "include_today", "limits", "protection", "quote"],
+  "TrancheSlice": ["context", "day_count", "end", "payment", "start"],
   "TrancheSolveFieldUnits": ["breakeven_cdr", "discount_margin", "oas"],
   "TrancheStructure": ["tranches"],
+  "TrancheTerms": ["first_covered_day", "settlement"],
   "TransferFit": ["density", "frequency", "gain", "imaginary", "phase", "real", "spectral_radius"],
   "TransferSpec": ["ar", "frequency", "numerator", "variance"],
   "Transform": [],
@@ -12934,7 +13133,7 @@
     "variables",
     "vintages"
   ],
-  "TransitionMatrix": ["data", "horizon", "scale"],
+  "TransitionMatrix": ["horizon", "rows", "scale"],
   "TransitionMethod": [],
   "TransitionShock": ["announced", "date", "shock", "value"],
   "TransitionSpec": [
@@ -13494,6 +13693,8 @@
     "threshold",
     "unrounded_call"
   ],
+  "VolBoundary": [],
+  "VolConstruction": ["kind"],
   "VolCube": [
     "expiries",
     "expiry_clock",
@@ -13504,6 +13705,7 @@
     "tenors"
   ],
   "VolCubeExpirySlice": [
+    "construction",
     "displacements",
     "expiry",
     "expiry_clock",
@@ -13520,6 +13722,7 @@
   "VolQuoteType": [],
   "VolState": ["factors", "idiosyncratic"],
   "VolSurface": [
+    "construction",
     "displacements",
     "expiries",
     "expiry_clock",
@@ -13546,6 +13749,8 @@
     "discount_curve_id",
     "dividend_yield_override",
     "expiry_extrapolation",
+    "sabr_controls",
+    "sabr_mode",
     "spot_override",
     "target_expiries",
     "target_strikes",
@@ -13748,7 +13953,7 @@
   "WorkoutExitKind": [],
   "WorkoutLgd": ["collateral", "costs", "discount_rate", "workout_years"],
   "WorkoutLgdBuilderClass": ["prototype"],
-  "WorkoutLgdResult": ["lgd", "net_recovery", "recovery_rate"],
+  "WorkoutLgdResult": ["lgd", "net_recovery", "recovery_rate", "signed_proceeds"],
   "WrightRatio": ["ratio", "score", "statistic", "test"],
   "WrightScore": [],
   "X11Diagnostics": ["asymmetric", "ic_ratio", "msr", "seasonal_span", "trend_span", "weights"],
@@ -13813,9 +14018,11 @@
   "YieldBasis": [],
   "YieldForecast": ["factors", "horizon", "lower_95", "tenors", "upper_95", "yields"],
   "YieldPanel": ["dates", "tenors", "yields"],
-  "YieldPca": ["loadings", "mean_offset", "mean_origin", "scores", "tenors"],
+  "YieldPca": ["cadence", "dates", "loadings", "mean_offset", "mean_origin", "spectrum", "tenors"],
   "YieldPcaView": [
+    "cadence",
     "cumulative_variance",
+    "dates",
     "eigenvalues",
     "explained_variance_ratio",
     "loadings",
@@ -13823,6 +14030,7 @@
     "mean_offset",
     "mean_origin",
     "scores",
+    "spectrum",
     "tenors",
     "total_variance"
   ],
@@ -13881,6 +14089,6 @@
   "ZmijewskiInput": [
     "current_assets_to_current_liabilities",
     "net_income_to_total_assets",
-    "total_liabilities_to_total_assets"
+    "total_debt_to_total_assets"
   ]
 }

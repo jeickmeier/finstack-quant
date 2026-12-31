@@ -1,227 +1,247 @@
-//! Multi-start orchestration, parameter bounds transforms, and analytical Jacobian for SABR calibration.
-
-use super::super::parameters::SabrParameters;
-use super::calibrator::SabrCalibrationOutcome;
+//! Independent deterministic starts and transformed analytic Jacobian.
+use super::super::{expansion::PreparedSabrStrike, parameters::SabrParameters};
+use super::calibrator::{SabrCalibrationOutcome, SabrFitControls, SabrFitMode};
+use super::fit::PreparedSabrFit;
 use finstack_quant_core::math::{
-    solver_multi::{LmSolution, LmTerminationReason},
+    scaled::{ScaledFloat as Scale, scaled_float_sum},
     special_functions::logistic,
 };
 use finstack_quant_core::{Error, Result};
+use std::cell::Cell;
 
-pub(super) fn bounded_to_unconstrained(value: f64, lower: f64, upper: f64) -> f64 {
-    let unit = ((value - lower) / (upper - lower)).clamp(1e-9, 1.0 - 1e-9);
-    (unit / (1.0 - unit)).ln()
+fn starts() -> [f64; 3] {
+    // sinh(log(3)) = 4/3. After the inverse map the two nonzero
+    // starts have logistic fractions 1/4 and 3/4 respectively.
+    [-4.0 / 3.0, 0., 4.0 / 3.0]
 }
-
-pub(super) fn unconstrained_to_bounded(value: f64, lower: f64, upper: f64) -> f64 {
-    let unit = logistic(value).unwrap_or(f64::NAN);
-    lower + (upper - lower) * unit
-}
-
-pub(super) fn sabr_parameters_at_bounds(_alpha: f64, nu: f64, rho: f64) -> Vec<String> {
-    const BOUNDS: [(&str, f64, f64); 2] = [("nu", 0.001, 2.0), ("rho", -0.99, 0.99)];
-    [nu, rho]
-        .into_iter()
-        .zip(BOUNDS)
-        .filter_map(|(value, (name, lower, upper))| {
-            let threshold = 1e-5 * (upper - lower);
-            ((value - lower).abs() <= threshold || (upper - value).abs() <= threshold)
-                .then(|| name.to_owned())
-        })
-        .collect()
-}
-
-pub(super) fn deterministic_sabr_starts(alpha: f64) -> Vec<[f64; 3]> {
-    const NU_STARTS: [f64; 3] = [0.15, 0.4, 0.9];
-    const RHO_STARTS: [f64; 3] = [-0.6, 0.0, 0.6];
-    let mut starts = Vec::with_capacity(NU_STARTS.len() * RHO_STARTS.len());
-    for nu in NU_STARTS {
-        for rho in RHO_STARTS {
-            starts.push([alpha, nu, rho]);
-        }
-    }
-    starts
-}
-
-/// A start is acceptable only when LM converged or stopped on a small step
-/// with a finite residual norm within `residual_tolerance`.
-pub(super) fn sabr_termination_is_acceptable(
-    termination_reason: finstack_quant_core::math::solver_multi::LmTerminationReason,
-    final_residual_norm: f64,
-    residual_tolerance: f64,
-) -> bool {
-    matches!(
-        termination_reason,
-        finstack_quant_core::math::solver_multi::LmTerminationReason::ConvergedResidualNorm
-            | finstack_quant_core::math::solver_multi::LmTerminationReason::StepTooSmall
-    ) && final_residual_norm.is_finite()
-        && final_residual_norm <= residual_tolerance
-}
-
-#[derive(Default)]
-pub(super) struct RejectedSabrStarts {
-    pub(super) rejected_starts: usize,
-    pub(super) solver_failures: usize,
-    pub(super) best_rejected: Option<(f64, LmTerminationReason, usize)>,
-}
-
-impl RejectedSabrStarts {
-    fn record_solver_failure(&mut self) {
-        self.solver_failures += 1;
-    }
-
-    fn record_rejected(&mut self, solution: &LmSolution) {
-        self.rejected_starts += 1;
-        let score = solution.stats.final_residual_norm;
-        if score.is_finite()
-            && self
-                .best_rejected
-                .as_ref()
-                .is_none_or(|(best_score, _, _)| score < *best_score)
-        {
-            self.best_rejected = Some((
-                score,
-                solution.stats.termination_reason.clone(),
-                solution.stats.iterations,
-            ));
-        }
-    }
-
-    fn no_acceptable_error(&self, path: &str, tolerance: f64) -> Error {
-        let best = self.best_rejected.as_ref().map_or_else(
-            || "no start produced a finite fit".to_string(),
-            |(score, reason, iterations)| {
-                format!(
-                    "the closest start ends with residual {score:.3e} after {iterations} \
-                     iterations ({reason:?})"
-                )
-            },
-        );
-        Error::Calibration {
-            message: format!(
-                "no deterministic {path} start fits every quote within the relative \
-                 tolerance {tolerance:.1e}; {best}. If that fit is close enough, raise the \
-                 calibrator's tolerance; otherwise check the quotes \
-                 (rejected_starts={}, solver_failures={})",
-                self.rejected_starts, self.solver_failures
-            ),
-            category: "sabr_multi_start".to_string(),
-        }
-    }
-}
-
-pub(super) struct SabrMultiStartResult {
-    pub(super) outcome: SabrCalibrationOutcome,
-    pub(super) rejected: RejectedSabrStarts,
-}
-
-impl SabrMultiStartResult {
-    pub(super) fn into_outcome(self) -> SabrCalibrationOutcome {
-        let Self {
-            outcome,
-            rejected: _rejected,
-        } = self;
-        outcome
-    }
-}
-
-pub(super) fn run_deterministic_sabr_starts<Solve, Reconstruct>(
-    starts: Vec<[f64; 3]>,
-    residual_tolerance: f64,
-    path: &str,
-    beta: f64,
-    mut solve: Solve,
-    reconstruct: Reconstruct,
-) -> Result<SabrMultiStartResult>
-where
-    Solve: FnMut([f64; 3]) -> (Result<LmSolution>, usize),
-    Reconstruct: FnMut(&LmSolution) -> Option<[f64; 3]>,
-{
-    let attempts = starts.into_iter().map(|start| (start, solve(start)));
-    select_sabr_start(attempts, residual_tolerance, path, beta, reconstruct)
-}
-
-/// Select a converged physical fit and account for every attempted solve.
-pub(super) fn select_sabr_start(
-    attempts: impl IntoIterator<Item = ([f64; 3], (Result<LmSolution>, usize))>,
-    residual_tolerance: f64,
-    path: &str,
-    beta: f64,
-    mut reconstruct: impl FnMut(&LmSolution) -> Option<[f64; 3]>,
-) -> Result<SabrMultiStartResult> {
-    let mut best: Option<(f64, LmSolution, [f64; 3], [f64; 3])> = None;
-    let mut rejected = RejectedSabrStarts::default();
-    let mut total_iterations = 0;
-    let mut residual_evaluations = 0;
-
-    for (physical_start, (solution, calls)) in attempts {
-        residual_evaluations += calls;
-        let Ok(solution) = solution else {
-            rejected.record_solver_failure();
-            continue;
-        };
-        total_iterations += solution.stats.iterations;
-        let score = solution.stats.final_residual_norm;
-        if !sabr_termination_is_acceptable(
-            solution.stats.termination_reason.clone(),
-            score,
-            residual_tolerance,
-        ) {
-            rejected.record_rejected(&solution);
-            continue;
-        }
-        let Some(physical) = reconstruct(&solution) else {
-            rejected.record_rejected(&solution);
-            continue;
-        };
-        if best
-            .as_ref()
-            .is_none_or(|(best_score, _, _, _)| score < *best_score)
-        {
-            best = Some((score, solution, physical_start, physical));
-        }
-    }
-
-    let Some((_score, solution, winning_start, physical)) = best else {
-        return Err(rejected.no_acceptable_error(path, residual_tolerance));
+fn physical(x: f64, [lo, hi]: [f64; 2]) -> Result<f64> {
+    let width = hi - lo;
+    let v = if x <= 0. {
+        width.mul_add(logistic(x)?, lo)
+    } else {
+        (-width).mul_add(logistic(-x)?, hi)
     };
+    if !(lo.is_finite() && hi.is_finite() && lo < v && v < hi) {
+        return Err(Error::Validation(format!(
+            "SABR logistic coordinate {x} outside open interval ({lo}, {hi})"
+        )));
+    }
+    Ok(v)
+}
 
-    Ok(SabrMultiStartResult {
-        outcome: SabrCalibrationOutcome {
-            parameters: SabrParameters::new(physical[0], beta, physical[1], physical[2])?,
-            total_iterations,
-            winning_iterations: solution.stats.iterations,
-            residual_evaluations,
-            winning_start,
-            quote_errors: Vec::new(),
-            max_relative_quote_error: f64::INFINITY,
-            parameters_at_bounds: sabr_parameters_at_bounds(physical[0], physical[1], physical[2]),
-        },
-        rejected,
-    })
+pub(super) fn axis(bounds: [f64; 2]) -> Result<[f64; 3]> {
+    let [a, b, c] = starts();
+    Ok([
+        physical(a.asinh(), bounds)?,
+        physical(b.asinh(), bounds)?,
+        physical(c.asinh(), bounds)?,
+    ])
+}
+
+pub(super) fn restore(fit: &PreparedSabrFit<'_>, x: &[f64]) -> Result<SabrParameters> {
+    // Precondition both unbounded logits by optimizing their hyperbolic
+    // sines. Large QR steps then grow the logits logarithmically, preserving
+    // nearby finite open-interval values without accepting rounded endpoints.
+    let n = x[x.len() - 2].asinh();
+    let h = x[x.len() - 1].asinh();
+    if x.len() == 3 {
+        return free_parameters(&fit.template, fit.reference, fit.controls, &[x[0], n, h]);
+    }
+    let nu = physical(n, fit.controls.nu_bounds)?;
+    let rho = physical(h, fit.controls.rho_bounds)?;
+    fit.template
+        .with_fit_coordinates(fit.pin(nu, rho)?, nu, rho)
+}
+pub(super) fn free_parameters(
+    template: &SabrParameters,
+    seed: f64,
+    c: SabrFitControls,
+    x: &[f64],
+) -> Result<SabrParameters> {
+    let nu = physical(x[1], c.nu_bounds)?;
+    let rho = physical(x[2], c.rho_bounds)?;
+    let alpha = Scale::new(seed)
+        .mul_scaled(super::super::expansion::scaled_exp(x[0])?)
+        .checked_value()?;
+    template.with_fit_coordinates(alpha, nu, rho)
+}
+
+fn derivative(v: f64, [lo, hi]: [f64; 2]) -> Scale {
+    Scale::new(v - lo)
+        .mul_scaled(Scale::new(hi - v))
+        .div_scaled(Scale::new(hi - lo))
 }
 
 pub(super) fn compute_sabr_jacobian(
-    strikes: &[super::super::expansion::PreparedSabrStrike],
-    weights: &[f64],
-    template: &SabrParameters,
-    coordinates: &[f64],
-    output: &mut [f64],
-) -> finstack_quant_core::Result<()> {
-    let alpha = coordinates[0].exp();
-    let nu = unconstrained_to_bounded(coordinates[1], 0.001, 2.0);
-    let rho = unconstrained_to_bounded(coordinates[2], -0.99, 0.99);
-    let parameters = template.with_fit_coordinates(alpha, nu, rho)?;
+    strikes: &[PreparedSabrStrike],
+    weights: &[Scale],
+    p: &SabrParameters,
+    c: SabrFitControls,
+    pin: Option<&PreparedSabrStrike>,
+    out: &mut [f64],
+) -> Result<()> {
     let chain = [
-        alpha,
-        (nu - 0.001) * (2.0 - nu) / (2.0 - 0.001),
-        (rho + 0.99) * (0.99 - rho) / 1.98,
+        Scale::new(p.alpha()),
+        derivative(p.nu(), c.nu_bounds),
+        derivative(p.rho(), c.rho_bounds),
     ];
-    for (i, (strike, weight)) in strikes.iter().zip(weights).enumerate() {
-        let physical = strike.gradient(&parameters)?;
-        for j in 0..3 {
-            output[i * 3 + j] = weight * physical[j] * chain[j];
+    let atm = pin.map(|k| k.gradient(p)).transpose()?;
+    let offset = usize::from(atm.is_some());
+    for (i, (k, &weight)) in strikes.iter().zip(weights).enumerate() {
+        let g = k.gradient(p)?;
+        for j in offset..3 {
+            let partial = if let Some(a) = atm {
+                if a[0] <= 0. {
+                    return Err(Error::Internal("nonpositive ATM alpha partial".into()));
+                }
+                scaled_float_sum([
+                    Scale::new(g[j]),
+                    Scale::new(-g[0])
+                        .mul_scaled(Scale::new(a[j]))
+                        .div_scaled(Scale::new(a[0])),
+                ])?
+            } else {
+                Scale::new(g[j])
+            };
+            out[i * (3 - offset) + j - offset] = partial
+                .mul_scaled(chain[j])
+                .mul_scaled(weight)
+                .checked_value()?;
         }
     }
     Ok(())
+}
+
+pub(super) fn fit_starts(fit: &PreparedSabrFit<'_>) -> Result<SabrCalibrationOutcome> {
+    let r = fit.request;
+    let pinned = matches!(r.mode, SabrFitMode::Pinned { .. });
+    let residuals = Cell::new(0);
+    let jacobians = Cell::new(0);
+    let mut total = Some(0);
+    let mut best: Option<SabrCalibrationOutcome> = None;
+    let mut rejected = Vec::new();
+    for (i, n) in starts().into_iter().enumerate() {
+        for (j, h) in starts().into_iter().enumerate() {
+            let index = 3 * i + j;
+            let initial = [0., n, h];
+            let x0 = &initial[usize::from(pinned)..];
+            let initial = match restore(fit, x0) {
+                Ok(p) => p,
+                Err(e) => {
+                    rejected.push(format!("{index} initial parameters: {e}"));
+                    continue;
+                }
+            };
+            let result = fit.solver.solve_least_squares_with_jacobian(
+                |x, out| {
+                    residuals.set(residuals.get() + 1);
+                    let p = restore(fit, x)?;
+                    for (k, &row) in fit.order.iter().enumerate() {
+                        let error = fit.prepared[k].evaluate(&p)? - r.market_vols[row];
+                        out[k] = fit.weights[k]
+                            .mul_scaled(Scale::new(error))
+                            .checked_value()?;
+                    }
+                    Ok(())
+                },
+                |x, out| {
+                    jacobians.set(jacobians.get() + 1);
+                    let p = restore(fit, x)?;
+                    compute_sabr_jacobian(
+                        &fit.prepared,
+                        &fit.weights,
+                        &p,
+                        fit.controls,
+                        pinned.then_some(&fit.atm),
+                        out,
+                    )?;
+                    // Chain the two logit columns through d asinh(u)/du.
+                    // The free log-alpha column, when present, is unchanged.
+                    let n = x.len();
+                    let d_nu = x[n - 2].hypot(1.0);
+                    let d_rho = x[n - 1].hypot(1.0);
+                    for row in out.chunks_exact_mut(n) {
+                        row[n - 2] = Scale::new(row[n - 2])
+                            .div_scaled(Scale::new(d_nu))
+                            .checked_value()?;
+                        row[n - 1] = Scale::new(row[n - 1])
+                            .div_scaled(Scale::new(d_rho))
+                            .checked_value()?;
+                    }
+                    Ok(())
+                },
+                x0,
+                fit.prepared.len(),
+            );
+            let solution = match result {
+                Ok(s) => s,
+                Err(e) => {
+                    total = None;
+                    rejected.push(format!("{index} solver: {e}"));
+                    continue;
+                }
+            };
+            let stats = solution.stats;
+            total = total.map(|x| x + stats.iterations);
+            let parameters = match restore(fit, &solution.params) {
+                Ok(p) => p,
+                Err(e) => {
+                    rejected.push(format!("{index} physical candidate: {e}"));
+                    continue;
+                }
+            };
+            let (quote_errors, max_abs_quote_error, weighted_norm) =
+                match fit.candidate(&parameters) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        rejected.push(format!(
+                            "{index} candidate {:?} after {} steps: {e}",
+                            stats.termination_reason, stats.iterations
+                        ));
+                        continue;
+                    }
+                };
+            if best
+                .as_ref()
+                .is_none_or(|b| weighted_norm < b.weighted_norm)
+            {
+                best = Some(SabrCalibrationOutcome {
+                    request: r.clone(),
+                    controls: fit.controls,
+                    parameters,
+                    total_iterations: total,
+                    winning_iterations: stats.iterations,
+                    accepted_steps: stats.accepted_steps,
+                    termination: format!("{:?}", stats.termination_reason),
+                    winning_index: index,
+                    winning_start: [initial.alpha(), initial.nu(), initial.rho()],
+                    residual_evaluations: 0,
+                    jacobian_evaluations: 0,
+                    pin_solves: 0,
+                    atm_evaluations: 0,
+                    candidate_reprices: 0,
+                    quote_errors,
+                    max_abs_quote_error,
+                    weighted_norm,
+                    rejections: Vec::new(),
+                });
+            }
+        }
+    }
+    let mut best = best.ok_or_else(|| Error::Calibration {
+        message: format!(
+            "no deterministic SABR start fits every quote within native cap {}: {}",
+            r.max_abs_quote_error,
+            rejected.join("; ")
+        ),
+        category: "sabr_multi_start".into(),
+    })?;
+    best.total_iterations = total;
+    best.residual_evaluations = residuals.get();
+    best.jacobian_evaluations = jacobians.get();
+    best.pin_solves = fit.pin_solves.get();
+    best.atm_evaluations = fit.atm_evaluations.get();
+    best.candidate_reprices = fit.candidate_reprices.get();
+    best.rejections = rejected;
+    Ok(best)
 }

@@ -198,38 +198,21 @@ fn bermudan_exercise_requires_schedule() {
     assert!(err.to_string().contains("exercise_dates"));
 }
 
-/// W-13: `implied_carry` must guard against non-finite `forward` / `spot`.
-/// A NaN or infinite input passes the `<= 0.0` checks (NaN comparisons are
-/// always false), so without an `is_finite()` guard a non-finite cost-of-
-/// carry `q` would flow straight into the binomial tree. The guard makes
-/// `implied_carry` fall back to the risk-free rate (zero carry).
+/// Invalid market data cannot stand in for zero cost of carry.
 #[test]
 fn w13_implied_carry_guards_against_non_finite_inputs() {
     let r = 0.05;
     let t = 0.5;
-
-    // NaN forward → fall back to r.
-    let q_nan_fwd = implied_carry(100.0, f64::NAN, r, t);
-    assert_eq!(
-        q_nan_fwd, r,
-        "NaN forward must fall back to the risk-free rate, got {q_nan_fwd}"
-    );
-    assert!(q_nan_fwd.is_finite());
-
-    // NaN spot → fall back to r.
-    let q_nan_spot = implied_carry(f64::NAN, 100.0, r, t);
-    assert_eq!(
-        q_nan_spot, r,
-        "NaN spot must fall back to the risk-free rate"
-    );
-
-    // Infinite forward → fall back to r.
-    let q_inf_fwd = implied_carry(100.0, f64::INFINITY, r, t);
-    assert_eq!(q_inf_fwd, r, "infinite forward must fall back to r");
-    assert!(q_inf_fwd.is_finite());
-
-    // Sanity: a well-formed input still yields the true cost-of-carry.
-    let q_ok = implied_carry(100.0, 105.0, r, t);
+    assert!(implied_carry(100., f64::NAN, r, t).is_err());
+    assert!(implied_carry(f64::NAN, 100., r, t).is_err());
+    assert!(implied_carry(100., f64::INFINITY, r, t).is_err());
+    assert!(implied_carry(100., 100., r, 0.).is_err());
+    // Decimal logarithms of 10^-600 and 2, respectively.
+    let extreme = implied_carry(1e-300, 1e300, 0., 1.).unwrap();
+    assert!((extreme + 1381.5510557964274).abs() < 1e-12);
+    let short = implied_carry(1., 2., 0., 1e-6).unwrap();
+    assert!((short + 693147.1805599453).abs() < 1e-9);
+    let q_ok = implied_carry(100.0, 105.0, r, t).unwrap();
     // Half-year continuous yield implied by spot 100, forward 105 and r=5%.
     let expected = -0.047580328338864095;
     assert!(
@@ -268,7 +251,7 @@ fn schwartz_smith_risk_retains_custom_registry_and_rejects_black_vega() {
     registry
         .register(super::pricer::CommoditySpotOptionMcPricer::new(
             CommodityMcParams {
-                params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2).unwrap(),
+                params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2, 0.0).unwrap(),
                 num_paths: 512,
                 num_steps: 4,
                 seed: Some(71),
@@ -422,7 +405,7 @@ fn spot_currency_is_checked_at_expiry_and_in_analytic_and_mc_pricing() {
                 .expect("surface"),
         );
     let mc = CommodityMcParams {
-        params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2).expect("model"),
+        params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2, 0.0).expect("model"),
         num_paths: 64,
         num_steps: 4,
         seed: Some(71),
@@ -495,7 +478,7 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
         .unwrap()
         .insert_price("WTI-SPOT", MarketScalar::unitless(80.0).unwrap());
     let mc = CommodityMcParams {
-        params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2).unwrap(),
+        params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2, 0.0).unwrap(),
         num_paths: 64,
         num_steps: 4,
         seed: Some(71),

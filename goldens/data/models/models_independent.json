@@ -83,13 +83,13 @@
     ]
   },
   "hull_white.functions": {
-    "source": "Analytic Hull-White OU integrals and QuantLib Black on the accrual factor. Three 3M periods discounted at 3%, projected at 3 or 3.5%. Binary64 allowance.",
+    "source": "Kirikos-Novak 6% futures bias and QuantLib Black ATM premium on 1.01 gross converted to Normal. Three 3M periods discounted at 3%, projected at 3 or 3.5%. Binary64 allowance.",
     "abs_tol": 1e-12,
     "expected": [
-      7.077071381153274e-05,
+      7.183163906978553e-05,
       0.03536610521116691,
       0.007424854040681853,
-      0.009694414737133924,
+      0.009791356488129932,
       0.00203606566357003,
       0.0006706489888743173
     ]

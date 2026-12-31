@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "MertonPdMeasure": {
+      "description": "Drift used to infer a terminal default barrier.",
+      "oneOf": [
+        {
+          "const": "risk_neutral",
+          "description": "Use the model's continuously compounded risk-free rate.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use the firm's expected return while retaining its pricing rate.",
+          "properties": {
+            "physical": {
+              "additionalProperties": false,
+              "properties": {
+                "asset_drift": {
+                  "description": "Annual decimal asset return before continuous payouts.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "asset_drift"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "physical"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/merton_pd_controls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Measure and log-tail repricing limit for terminal default probability inversion.",
+  "examples": [
+    {
+      "log_tail_tolerance": 1e-11,
+      "measure": "risk_neutral"
+    }
+  ],
+  "properties": {
+    "log_tail_tolerance": {
+      "description": "Inclusive finite nonnegative absolute log-probability error on the smaller tail.",
+      "format": "double",
+      "type": "number"
+    },
+    "measure": {
+      "$ref": "#/$defs/MertonPdMeasure",
+      "description": "Law under which the target is quoted."
+    }
+  },
+  "required": [
+    "measure",
+    "log_tail_tolerance"
+  ],
+  "title": "MertonPdControls",
+  "type": "object"
+}

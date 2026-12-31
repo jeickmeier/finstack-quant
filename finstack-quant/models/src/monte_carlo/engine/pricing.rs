@@ -1,5 +1,5 @@
 //! Execution, configuration, and diagnostics for Monte Carlo pricing.
-//!
+
 use super::config::{MAX_NUM_PATHS, McEngineConfig};
 use super::simulation::{NoiseHook, PathBuffers, PathLoop, Trace, run_path_loop};
 use crate::capture::{CapturedPath, PathRecorder, PricingCapture};
@@ -12,7 +12,7 @@ use crate::monte_carlo::traits::{
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
-use finstack_quant_core::math::linalg::{CorrelationError, PsdFactor, factor_correlation_matrix};
+use finstack_quant_core::math::linalg::{PsdFactor, factor_correlation_matrix};
 use finstack_quant_core::math::stats::OnlineCovariance;
 use finstack_quant_core::money::Money;
 
@@ -28,11 +28,22 @@ pub struct McEngine {
     pub(super) config: McEngineConfig,
 }
 
+// Pricing IDs are local to the capture population. Philox IDs are
+// contiguous across pilot and held-out groups.
+pub(super) enum Stage<'a> {
+    Plain(Option<&'a mut PathRecorder>),
+    Pilot(usize),
+    Controlled {
+        pilot_groups: usize,
+        recorder: Option<&'a mut PathRecorder>,
+    },
+}
+
 /// One observation for statistics, retaining both legs for pathwise scores.
 pub(crate) struct DiscountedGroup {
     pub(crate) price: f64,
-    pub(crate) primary: f64,
-    pub(crate) reflected: Option<f64>,
+    pub(crate) primary: Money,
+    pub(crate) reflected: Option<Money>,
 }
 
 /// Calculate the default chunk size for MC execution.
@@ -63,24 +74,25 @@ where
     P: StochasticProcess,
     D: Discretization<P>,
 {
+    let tolerance = process.correlation_tolerance();
     if disc.applies_correlation_internally() {
+        if tolerance.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "correlation cannot be assigned to both scheme and engine".into(),
+            ));
+        }
         return Ok(None);
     }
-    let Some(matrix) = process.factor_correlation() else {
-        return Ok(None);
-    };
-    let n = process.num_factors();
-    // Process admission permits a residual of 1e-10. A discarded positive
-    // conditional variance of that size would suppress shocks of order 1e-5.
-    // Preserve every innovation whenever the untruncated factor exists.
-    let admitted = factor_correlation_matrix(&matrix, n, 1e-10)?;
-    if (0..n).all(|i| admitted.get_factor()[i * n + i] != 0.0) {
-        return Ok(Some(admitted));
-    }
-    match factor_correlation_matrix(&matrix, n, 0.0) {
-        Ok(full) => Ok(Some(full)),
-        Err(CorrelationError::NotPositiveSemiDefinite { .. }) => Ok(Some(admitted)),
-        Err(error) => Err(error.into()),
+    match (process.factor_correlation(), tolerance) {
+        (None, None) => Ok(None),
+        (Some(matrix), Some(tol)) => Ok(Some(factor_correlation_matrix(
+            &matrix,
+            process.num_factors(),
+            tol,
+        )?)),
+        _ => Err(finstack_quant_core::Error::Validation(
+            "engine correlation and pivot_tolerance must be supplied together".into(),
+        )),
     }
 }
 
@@ -123,19 +135,18 @@ pub(crate) fn parallel_path_chunks(num_paths: usize, chunk_size: usize) -> Vec<R
     chunks
 }
 
-fn validate_discounted_payoff(
+pub(super) fn validate_discounted_payoff(
     path_id: usize,
-    payoff_value: f64,
-    discount_factor: f64,
-) -> Result<f64> {
-    let discounted_value = payoff_value * discount_factor;
-    if discounted_value.is_finite() {
-        Ok(discounted_value)
-    } else {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "non-finite discounted payoff on path {path_id}: payoff={payoff_value}, discount_factor={discount_factor}"
-        )))
-    }
+    payoff_value: Money,
+    currency: Currency,
+    discount_factor: rust_decimal::Decimal,
+) -> Result<Money> {
+    settlement_amount(payoff_value, currency)?;
+    payoff_value.checked_mul(discount_factor).map_err(|error| {
+        finstack_quant_core::Error::Validation(format!(
+            "invalid discounted payoff on path {path_id}: {error}"
+        ))
+    })
 }
 
 impl McEngine {
@@ -175,6 +186,65 @@ impl McEngine {
         )
     }
 
+    /// Bind uniform slots to the immutable contract before any path events.
+    pub(crate) fn uniform_plan(&self, payoff: &impl Payoff) -> Vec<bool> {
+        (0..=self.config.time_grid.get_num_steps())
+            .map(|step| payoff.needs_uniform_at(step))
+            .collect()
+    }
+
+    /// Check fixed preparation storage, live worker buffers and draw counts
+    /// before preparation can allocate an interval table or a path is drawn.
+    pub(crate) fn check_stepper_budget<P: StochasticProcess, D: Discretization<P>>(
+        process: &P,
+        disc: &D,
+        steps: usize,
+        groups: usize,
+        paired: bool,
+        parallel: bool,
+        uniforms: usize,
+    ) -> Result<()> {
+        let overflow = || {
+            finstack_quant_core::Error::Validation(
+                "Monte Carlo preparation, workspace or draw budget exceeded".into(),
+            )
+        };
+        let factors = process.num_factors();
+        #[cfg(not(target_arch = "wasm32"))]
+        let workers = if parallel {
+            rayon::current_num_threads().min(groups)
+        } else {
+            1
+        };
+        #[cfg(target_arch = "wasm32")]
+        let workers = if parallel {
+            return Err(finstack_quant_core::Error::Validation(
+                "parallel execution is unavailable on WASM".into(),
+            ));
+        } else {
+            1
+        };
+        let scratch = (process.dim() as u128 + disc.work_size(process) as u128 + factors as u128)
+            * (1 + u128::from(paired))
+            + factors as u128 * u128::from(process.correlation_tolerance().is_some());
+        let table = disc.preparation_bytes(process, steps);
+        let normals = steps.checked_mul(factors).ok_or_else(overflow)?;
+        normals
+            .div_ceil(2)
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(uniforms))
+            .and_then(|n| n.checked_mul(groups))
+            .ok_or_else(overflow)?;
+        if factors == 0
+            || table > MAX_WORKSPACE_BYTES
+            || scratch.saturating_mul(workers as u128)
+                > (MAX_WORKSPACE_BYTES / size_of::<f64>()) as u128
+        {
+            return Err(overflow());
+        }
+        Ok(())
+    }
+
     /// Validate that a process requiring a dedicated scheme is paired with it.
     ///
     /// Processes with dynamics a generic scheme cannot see (discrete
@@ -195,6 +265,11 @@ impl McEngine {
                      prices"
                 )));
             }
+        }
+        if disc.scheme_id() == "euler" && !process.coordinatewise_euler() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Euler requires a coordinatewise diffusion".into(),
+            ));
         }
         Ok(())
     }
@@ -246,17 +321,6 @@ impl McEngine {
             ));
         }
 
-        if process.requires_injected_noise() {
-            return Err(finstack_quant_core::Error::Validation(
-                "this process requires externally injected noise (e.g. Volterra/fBM \
-                 increments for rough-volatility models); the generic engine would fill \
-                 those factor slots with i.i.d. N(0,1) draws and silently produce wrong \
-                 dynamics. Drive it through engine::simulate_path_fractional \
-                 or its dedicated pricer instead."
-                    .to_string(),
-            ));
-        }
-
         process.validate_initial_state(initial_state)?;
         if process.num_factors() == 0 {
             return Err(finstack_quant_core::Error::Validation(
@@ -264,9 +328,9 @@ impl McEngine {
             ));
         }
 
-        if !discount_factor.is_finite() || discount_factor < 0.0 {
+        if !discount_factor.is_finite() || discount_factor <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(
-                "discount_factor must be finite and non-negative".to_string(),
+                "discount_factor must be finite and positive".to_string(),
             ));
         }
 
@@ -284,15 +348,26 @@ impl McEngine {
     }
 
     pub(crate) fn validate_rng<R: RandomStream>(&self, rng: &R) -> Result<()> {
-        if self.config.use_parallel && !rng.supports_splitting() {
+        if self
+            .config
+            .seed
+            .zip(rng.root_seed())
+            .is_some_and(|(specified, actual)| specified != actual)
+        {
             return Err(finstack_quant_core::Error::Validation(
-                "Parallel Monte Carlo requires a splittable RNG (e.g., PhiloxRng); \
-                 the supplied generator reports supports_splitting() = false — use \
-                 serial mode (use_parallel: false) or switch to PhiloxRng."
-                    .to_string(),
+                "pricing seed conflicts with the root stream".into(),
             ));
         }
-
+        if !rng.supports_splitting() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo requires a splittable RNG for every estimator".into(),
+            ));
+        }
+        if cfg!(target_arch = "wasm32") && self.config.use_parallel {
+            return Err(finstack_quant_core::Error::Validation(
+                "parallel Monte Carlo execution is unavailable on WASM".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -326,8 +401,8 @@ impl McEngine {
     /// * `chunk_size == 0`
     /// * chunk storage exceeds the 512,000,000-byte workspace limit
     /// * `initial_state.len() != process.dim()`
-    /// * `discount_factor` is not finite or is negative
-    /// * parallel mode is requested with an RNG that does not support splitting
+    /// * `discount_factor` is not finite or is nonpositive
+    /// * the RNG cannot split or WASM is asked for parallel pricing
     ///
     /// # Determinism
     ///
@@ -353,16 +428,16 @@ impl McEngine {
     /// use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
     /// use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
     ///
-    /// let rng = PhiloxRng::new(11);
+    /// let rng = PhiloxRng::with_stream(11, 0);
     /// let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).unwrap();
     /// let engine = McEngine::new(
-    ///     McEngineConfig::uniform(1_000, 1.0, 252)
+    ///     McEngineConfig::uniform(1_000, 1.0, 252, true, false)
     ///         .expect("valid Monte Carlo configuration")
     ///         .capture(PathRequest::sample(20, 17))
     ///         .with_process(&process),
     /// );
     /// let disc = ExactGbm::new();
-    /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
+    /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
     /// let discount_factor = 0.9704455335485082;
     ///
     /// let result = engine
@@ -412,15 +487,16 @@ impl McEngine {
             inputs.process.dim(),
             None,
             inputs.payoff,
+            inputs.rng.root_seed(),
         )?;
         let acc = self.run_loops(
             inputs,
             &prepared,
-            recorder.as_mut(),
+            Stage::Plain(recorder.as_mut()),
             || IndependentEstimatorAccumulator::new(self.config.antithetic),
             |acc: &mut IndependentEstimatorAccumulator, _, _, price| {
-                acc.observe_unit_mean(price)?;
-                Ok(None)
+                acc.observe_unit_mean(price.price)?;
+                Ok([None; 2])
             },
             IndependentEstimatorAccumulator::merge,
         )?;
@@ -434,6 +510,7 @@ impl McEngine {
         self.finish_result(
             MoneyEstimate::from_estimate(estimate, inputs.currency)?,
             recorder,
+            inputs.rng.root_seed(),
         )
     }
 
@@ -477,30 +554,36 @@ impl McEngine {
             inputs.process.dim(),
             None,
             inputs.payoff,
+            inputs.rng.root_seed(),
         )?;
+        let discount_decimal =
+            finstack_quant_core::decimal::f64_to_decimal(inputs.discount_factor)?;
         let moments = self.run_loops(
             inputs,
             &prepared,
-            recorder.as_mut(),
+            Stage::Plain(recorder.as_mut()),
             OnlineCovariance::new,
             |moments: &mut OnlineCovariance, payoff, id, target| {
-                let amount =
-                    settlement_amount(control_value(payoff, inputs.currency)?, inputs.currency)?;
-                let control = validate_discounted_payoff(id, amount, inputs.discount_factor)?;
-                moments.update(target, control)?;
-                Ok(Some(control))
+                let amount = control_value(&payoff.payoff, inputs.currency)?;
+                let control =
+                    validate_discounted_payoff(id, amount, inputs.currency, discount_decimal)?;
+                moments.update(target.price, control.amount())?;
+                Ok([Some(control.amount()), None])
             },
             OnlineCovariance::merge,
         )?;
         Ok((moments, self.finish_capture(recorder)))
     }
 
-    fn run_metadata(&self) -> RunMetadata {
+    fn parallel_execution(&self) -> bool {
+        self.config.use_parallel && !cfg!(target_arch = "wasm32") && !crate::capture::streaming()
+    }
+
+    fn run_metadata(&self, stream_seed: Option<u64>) -> RunMetadata {
         RunMetadata {
-            seed: self.config.seed,
-            use_parallel: self.config.use_parallel
-                && !cfg!(target_arch = "wasm32")
-                && !crate::capture::streaming(),
+            seed: stream_seed.or(self.config.seed),
+            times: self.config.time_grid.get_times().to_vec(),
+            use_parallel: self.parallel_execution(),
             antithetic: self.config.antithetic,
             chunk_size: self.effective_chunk_size(),
             num_steps: self.config.time_grid.get_num_steps(),
@@ -514,11 +597,12 @@ impl McEngine {
         dim: usize,
         points_per_replicate: Option<usize>,
         payoff: &impl Payoff,
+        stream_seed: Option<u64>,
     ) -> Result<Option<PathRecorder>> {
         let Some(request) = self.config.capture.or_else(crate::capture::path_request) else {
             return Ok(None);
         };
-        let run = self.run_metadata();
+        let run = self.run_metadata(stream_seed);
         let count = self.config.num_paths * if run.antithetic { 2 } else { 1 };
         let bytes = request.storage_bytes_for_run(
             count,
@@ -526,12 +610,6 @@ impl McEngine {
             dim,
             run.use_parallel,
             run.antithetic,
-        )?;
-        Self::pricing_storage_bytes(
-            self.config.num_paths,
-            run.chunk_size,
-            run.use_parallel,
-            bytes,
         )?;
         let mut params = self
             .config
@@ -556,8 +634,16 @@ impl McEngine {
             .parameters
             .insert("settlement_discount_factor".into(), discount_factor);
         dataset.correlation = params.correlation;
+        let chunk_size = run.chunk_size;
+        let parallel = run.use_parallel;
         dataset.run = Some(run);
         dataset.points_per_replicate = points_per_replicate;
+        Self::pricing_storage_bytes(
+            self.config.num_paths,
+            chunk_size,
+            parallel,
+            recorder.storage_with_header(bytes)?,
+        )?;
         Ok(Some(recorder))
     }
 
@@ -575,8 +661,10 @@ impl McEngine {
         &self,
         estimate: MoneyEstimate,
         recorder: Option<PathRecorder>,
+        stream_seed: Option<u64>,
     ) -> Result<MonteCarloResult> {
-        let mut result = MonteCarloResult::new(estimate).with_run_metadata(self.run_metadata());
+        let mut result =
+            MonteCarloResult::new(estimate).with_run_metadata(self.run_metadata(stream_seed));
         result.capture = self.finish_capture(recorder);
         result.validate()?;
         Ok(result)
@@ -601,8 +689,27 @@ impl McEngine {
         self.validate_rng(run.rng)?;
         self.validate_runtime(run.process, run.initial_state, run.discount_factor)?;
         Self::validate_scheme_pairing(run.process, run.disc)?;
+        let steps = grid.get_num_steps();
+        let uniforms = if run.payoff.needs_uniform_random() {
+            (0..=steps)
+                .filter(|&i| run.payoff.needs_uniform_at(i))
+                .count()
+        } else {
+            0
+        };
+        Self::check_stepper_budget(
+            run.process,
+            run.disc,
+            steps,
+            self.config.num_paths,
+            self.config.antithetic,
+            self.parallel_execution(),
+            uniforms,
+        )?;
         run.disc.validate_grid(run.process, grid)?;
         run.payoff.validate_events(grid)?;
+        run.payoff
+            .validate_settlement(run.currency, run.discount_factor)?;
         let mut disc = run.disc.clone();
         disc.prepare(run.process, grid);
         let correlation = build_correlation_factor(run.process, &disc)?;
@@ -616,7 +723,7 @@ impl McEngine {
         inputs: PathInputs<'_, P, D>,
         scratch: &mut PathScratch<F>,
         path_id: usize,
-        mut recorder: Option<&mut PathRecorder>,
+        recorder: Option<&mut PathRecorder>,
     ) -> Result<f64>
     where
         R: RandomStream,
@@ -625,8 +732,8 @@ impl McEngine {
         F: Payoff,
     {
         let points = recorder
-            .as_mut()
-            .and_then(|r| r.dataset_mut().points_per_replicate);
+            .as_ref()
+            .and_then(|r| r.get_dataset().points_per_replicate);
         let mut sink = recorder.map(|rec| Sink::Direct(rec, 0));
         let mut remaining = AtomicUsize::new(0);
         let mut legs = sink.as_ref().map(|s| {
@@ -641,7 +748,7 @@ impl McEngine {
         let values =
             self.simulate_discounted_group(rng, inputs, scratch, path_id, legs.as_mut())?;
         if let (Some(sink), Some(legs)) = (sink.as_mut(), legs) {
-            sink.record(legs, &values, None, points);
+            sink.record(legs, &values, [None; 2], points);
         }
         Ok(values.price)
     }
@@ -671,14 +778,26 @@ impl McEngine {
         if s.payoff_anti.is_some() {
             let (primary, reflected) =
                 self.simulate_antithetic_pair(rng, inputs, s, primary_trace, reflected_trace)?;
-            // Discount the group average for price and each leg for LRM.
-            // Finite differences discount each Money leg in their own replay.
-            let discount =
-                |amount| validate_discounted_payoff(path_id, amount, inputs.discount_factor);
+            let discount = |amount| {
+                validate_discounted_payoff(
+                    path_id,
+                    amount,
+                    inputs.currency,
+                    inputs.discount_decimal,
+                )
+            };
+            let primary = discount(primary)?;
+            let reflected = discount(reflected?)?;
+            let price = primary.amount().midpoint(reflected.amount());
+            if price == 0.0 && primary.amount_decimal() != -reflected.amount_decimal() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "unrepresentable paired midpoint on path {path_id}"
+                )));
+            }
             return Ok(DiscountedGroup {
-                price: discount(primary.midpoint(reflected))?,
-                primary: discount(primary)?,
-                reflected: Some(discount(reflected)?),
+                price,
+                primary,
+                reflected: Some(reflected),
             });
         }
         let (payoff, buffers) = s.primary();
@@ -687,26 +806,29 @@ impl McEngine {
             process: inputs.process,
             disc: inputs.disc,
             initial_state: inputs.initial_state,
+            uniform_plan: Some(inputs.uniform_plan),
             hook: NoiseHook::Correlation(inputs.correlation),
             currency: inputs.currency,
         };
         let amount = run_path_loop(rng, &path, payoff, buffers, primary_trace)?;
-        let price = validate_discounted_payoff(path_id, amount, inputs.discount_factor)?;
+        let price =
+            validate_discounted_payoff(path_id, amount, inputs.currency, inputs.discount_decimal)?;
         Ok(DiscountedGroup {
-            price,
+            price: price.amount(),
             primary: price,
             reflected: None,
         })
     }
 
     /// Keep the same ordered chunk reductions for plain and controlled payoffs.
-    fn run_loops<R, P, D, F, A>(
+    pub(super) fn run_loops<R, P, D, F, A>(
         &self,
         run: McPricingInputs<'_, R, P, D, F>,
         (disc, correlation): &(D, Option<PsdFactor>),
-        mut recorder: Option<&mut PathRecorder>,
+        stage: Stage<'_>,
         init: impl Fn() -> A + Sync,
-        observe: impl Fn(&mut A, &F, usize, f64) -> Result<Option<f64>> + Sync,
+        observe: impl Fn(&mut A, &PathScratch<F>, usize, &DiscountedGroup) -> Result<[Option<f64>; 2]>
+        + Sync,
         merge: fn(&mut A, &A) -> Result<()>,
     ) -> Result<A>
     where
@@ -716,33 +838,41 @@ impl McEngine {
         F: Payoff,
         A: Send,
     {
-        let meta = self.run_metadata();
+        let (groups, offset, mut recorder, shifted) = match stage {
+            Stage::Plain(recorder) => (self.config.num_paths, 0, recorder, false),
+            Stage::Pilot(groups) => (groups, 0, None, true),
+            Stage::Controlled {
+                pilot_groups,
+                recorder,
+            } => (self.config.num_paths, pilot_groups, recorder, true),
+        };
+        let parallel = self.parallel_execution();
+        let chunk_size = self.effective_chunk_size();
         let capture_bytes = recorder.as_ref().map_or(Ok(0), |rec| {
-            rec.request().storage_bytes_for_run(
-                self.config.num_paths * (1 + usize::from(meta.antithetic)),
-                meta.num_steps,
+            let rows = rec.request().storage_bytes_for_run(
+                groups * (1 + usize::from(self.config.antithetic)),
+                self.config.time_grid.get_num_steps(),
                 run.process.dim(),
-                meta.use_parallel,
-                meta.antithetic,
-            )
+                parallel,
+                self.config.antithetic,
+            )?;
+            rec.storage_with_header(rows)
         })?;
-        let workspace = chunk_storage_bytes::<A>(
-            self.config.num_paths,
-            meta.chunk_size,
-            meta.use_parallel,
-            capture_bytes,
-        )? - capture_bytes;
+        let workspace =
+            chunk_storage_bytes::<A>(groups, chunk_size, parallel, capture_bytes)? - capture_bytes;
+        let plan = self.uniform_plan(run.payoff);
         let inputs = PathInputs {
+            uniform_plan: &plan,
             process: run.process,
             disc,
             initial_state: run.initial_state,
             correlation: correlation.as_ref(),
             currency: run.currency,
             discount_factor: run.discount_factor,
+            discount_decimal: finstack_quant_core::decimal::f64_to_decimal(run.discount_factor)?,
         };
-        let chunks = parallel_path_chunks(self.config.num_paths, meta.chunk_size);
+        let chunks = parallel_path_chunks(groups, chunk_size);
         let simulate = |range: Range<usize>,
-                        source: &mut RngSource<'_, R>,
                         scratch: &mut PathScratch<F>,
                         mut sink: Option<Sink<'_>>|
          -> Result<A> {
@@ -758,10 +888,17 @@ impl McEngine {
                         &mut remaining,
                     )
                 });
-                let values = source.with_path_rng(id, |rng| {
-                    self.simulate_discounted_group(rng, inputs, scratch, id, legs.as_mut())
+                let mut rng = run.rng.split((offset + id) as u64).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "RandomStream split() returned None for estimator {id}"
+                    ))
                 })?;
-                let control = observe(&mut chunk, &scratch.payoff, id, values.price)?;
+                let values = self
+                    .simulate_discounted_group(&mut rng, inputs, scratch, id, legs.as_mut())
+                    .map_err(|error| {
+                        finstack_quant_core::Error::Validation(format!("estimator {id}: {error}"))
+                    })?;
+                let control = observe(&mut chunk, scratch, id, &values)?;
                 if let (Some(sink), Some(legs)) = (sink.as_mut(), legs) {
                     sink.record(legs, &values, control, None);
                 }
@@ -769,17 +906,37 @@ impl McEngine {
             Ok(chunk)
         };
         let mut combined = init();
+        // Shifted statistics use the first group as a deterministic origin.
+        // Finish its entire chunk before dispatch so recording and reduction
+        // retain the same chunk boundaries and order on every target.
+        let chunks = if shifted {
+            let (first, rest) = chunks.split_first().ok_or_else(|| {
+                finstack_quant_core::Error::Validation("empty shifted sample".into())
+            })?;
+            let mut scratch = PathScratch::new(inputs, run.payoff, self.config.antithetic);
+            let first = simulate(
+                first.clone(),
+                &mut scratch,
+                recorder.as_deref_mut().map(|r| Sink::Direct(r, workspace)),
+            )?;
+            merge(&mut combined, &first)?;
+            rest
+        } else {
+            chunks.as_slice()
+        };
         #[cfg(not(target_arch = "wasm32"))]
-        if meta.use_parallel {
+        if parallel {
             use rayon::prelude::*;
             let Some(recorder) = recorder else {
                 // Keep the ordinary chunk table as compact as before capture.
                 // The pricing loop, split streams and merge order are shared.
                 let results: Vec<Result<A>> = chunks
-                    .into_par_iter()
+                    .par_iter()
+                    .cloned()
                     .map(|range| {
-                        let mut scratch = PathScratch::new(inputs, run.payoff, meta.antithetic);
-                        simulate(range, &mut RngSource::Split(run.rng), &mut scratch, None)
+                        let mut scratch =
+                            PathScratch::new(inputs, run.payoff, self.config.antithetic);
+                        simulate(range, &mut scratch, None)
                     })
                     .collect();
                 for chunk in results {
@@ -789,9 +946,14 @@ impl McEngine {
             };
             // Charge the entire worker header allocation up front. Every live
             // leg then reserves its own variable buffers against the same pool.
-            let legs = if meta.antithetic { 2 } else { 1 };
-            let total = self.config.num_paths * legs;
-            let count = recorder.request().retained_count(total)?;
+            let legs = if self.config.antithetic { 2 } else { 1 };
+            let total = groups * legs;
+            // A shifted run has already delivered the initial chunk. Its
+            // paths occupy recorder storage and need no worker headers.
+            let count = recorder
+                .request()
+                .retained_count(total)?
+                .saturating_sub(recorder.get_dataset().paths.len());
             let remaining = AtomicUsize::new(
                 recorder
                     .remaining_bytes()
@@ -799,9 +961,10 @@ impl McEngine {
                     .saturating_sub(count.saturating_mul(size_of::<CapturedPath>())),
             );
             let results: Vec<Result<(A, Batch)>> = chunks
-                .into_par_iter()
+                .par_iter()
+                .cloned()
                 .map(|range| {
-                    let mut scratch = PathScratch::new(inputs, run.payoff, meta.antithetic);
+                    let mut scratch = PathScratch::new(inputs, run.payoff, self.config.antithetic);
                     let mut batch = Batch::default();
                     let sink = match recorder
                         .selection()
@@ -816,8 +979,7 @@ impl McEngine {
                             None
                         }
                     };
-                    let chunk =
-                        simulate(range, &mut RngSource::Split(run.rng), &mut scratch, sink)?;
+                    let chunk = simulate(range, &mut scratch, sink)?;
                     Ok((chunk, batch))
                 })
                 .collect();
@@ -835,17 +997,10 @@ impl McEngine {
             return Ok(combined);
         }
 
-        // A sequential unsplittable stream must live across chunk boundaries.
-        let mut sequential = (!run.rng.supports_splitting()).then(|| run.rng.clone());
-        let mut source = match sequential.as_mut() {
-            Some(rng) => RngSource::Sequential(rng),
-            None => RngSource::Split(run.rng),
-        };
-        let mut scratch = PathScratch::new(inputs, run.payoff, meta.antithetic);
+        let mut scratch = PathScratch::new(inputs, run.payoff, self.config.antithetic);
         for range in chunks {
             let chunk = simulate(
-                range,
-                &mut source,
+                range.clone(),
                 &mut scratch,
                 recorder
                     .as_deref_mut()
@@ -923,17 +1078,18 @@ impl<'sink> Sink<'sink> {
         &mut self,
         legs: Legs<'_>,
         values: &DiscountedGroup,
-        control: Option<f64>,
+        controls: [Option<f64>; 2],
         points: Option<usize>,
     ) {
-        for (trace, pv) in legs
+        for ((trace, pv), control) in legs
             .into_iter()
             .zip([Some(values.primary), values.reflected])
+            .zip(controls)
         {
             let (Some(mut trace), Some(pv)) = (trace, pv) else {
                 continue;
             };
-            trace.path.pv = pv;
+            trace.path.pv = pv.amount();
             trace.path.control = control;
             if let Some(size) = points {
                 trace.path.group = trace.path.path_id / size;
@@ -964,8 +1120,7 @@ impl<'sink> Sink<'sink> {
 /// passed by value.
 pub struct McPricingInputs<'a, R, P, D, F> {
     /// Random stream used to generate per-path shocks. A splittable stream
-    /// (e.g. `PhiloxRng`) gives path `i` the substream `rng.split(i)`; a
-    /// non-splittable one is consumed path after path (serial runs only).
+    /// (e.g. `PhiloxRng`) gives path `i` the substream `rng.split(i)` in both execution modes.
     pub rng: &'a R,
     /// Stochastic process defining drift, diffusion, and state layout.
     pub process: &'a P,
@@ -999,6 +1154,7 @@ impl<R, P, D, F> Copy for McPricingInputs<'_, R, P, D, F> {}
 
 /// Path-invariant inputs shared by every path of one run.
 pub(crate) struct PathInputs<'a, P, D> {
+    pub(crate) uniform_plan: &'a [bool],
     /// Process driving the simulated state.
     pub(crate) process: &'a P,
     /// Prepared discretization (see [`McEngine::prepare`]).
@@ -1011,6 +1167,7 @@ pub(crate) struct PathInputs<'a, P, D> {
     pub(crate) currency: Currency,
     /// Scalar present-value factor applied to every path.
     pub(crate) discount_factor: f64,
+    pub(crate) discount_decimal: rust_decimal::Decimal,
 }
 
 impl<P, D> Clone for PathInputs<'_, P, D> {
@@ -1080,34 +1237,5 @@ impl<F: Payoff> PathScratch<F> {
                 work: &mut self.work,
             },
         )
-    }
-}
-
-/// Where each path's random stream comes from.
-enum RngSource<'a, R> {
-    /// Splittable root: path `i` draws from `root.split(i)`.
-    Split(&'a R),
-    /// One non-splittable stream consumed path after path.
-    Sequential(&'a mut R),
-}
-
-impl<R: RandomStream> RngSource<'_, R> {
-    fn with_path_rng<T>(
-        &mut self,
-        path_id: usize,
-        f: impl FnOnce(&mut R) -> Result<T>,
-    ) -> Result<T> {
-        match self {
-            Self::Split(root) => {
-                let mut path_rng = root.split(path_id as u64).ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "RandomStream reports splitting support but split() returned None"
-                            .to_string(),
-                    )
-                })?;
-                f(&mut path_rng)
-            }
-            Self::Sequential(stream) => f(&mut **stream),
-        }
     }
 }

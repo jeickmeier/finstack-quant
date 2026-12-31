@@ -481,7 +481,7 @@ class SabrSmilePlots(_ObjectPlots):
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-    >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+    >>> smile = SabrSmile(SabrParameters(0.2, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
     >>> ax = smile.plot([90.0, 100.0, 110.0], quotes={100.0: 0.2}, ax=Figure().subplots())
     >>> ax.get_legend_handles_labels()[1]
     ['SABR', 'Quotes']

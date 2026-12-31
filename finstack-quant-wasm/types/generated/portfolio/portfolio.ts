@@ -24,10 +24,12 @@ export type {
   AssetDynamics,
   AssetPool,
   AssetType,
+  AtHitPayment,
   Attributes,
   AttributionFactor,
   AttributionMeta,
   AttributionMethod,
+  AutocallRow,
   Autocallable,
   AveragingMethod,
   BalloonSpec,
@@ -60,6 +62,7 @@ export type {
   BusinessDayConvention,
   CFKind,
   CalibrationParameter,
+  CalibrationSnapshot,
   CallAssumption,
   CallExercisePolicy,
   CallPut,
@@ -88,12 +91,13 @@ export type {
   CdsDocClause,
   CdsIndex,
   CdsIndexConstituent,
+  CdsIndexSettlement,
   CdsOption,
+  CdsOptionOutcome,
   CdsOptionSpreadModel,
   CdsOptionStrike,
   CdsTranche,
   CdsValuationConvention,
-  CheyetteRoughVolParams,
   CirParams,
   ClawbackSpec,
   ClearingStatus,
@@ -166,6 +170,7 @@ export type {
   CrossFactorDetail,
   CsaSpec,
   Currency,
+  CurrencyPair,
   CurveKind,
   CurveType,
   DateWire,
@@ -198,6 +203,7 @@ export type {
   DrcPosition,
   DrcSector,
   DrcSeniority,
+  DupireInputs,
   DynamicRecoveryModel,
   DynamicRecoverySpec,
   EarlyAmortizationSpec,
@@ -223,7 +229,6 @@ export type {
   ExprNode,
   FactorContribution,
   FactorDescriptor,
-  FbmSpec,
   FeeStep,
   FeeTier,
   FiIndexTotalReturnSwap,
@@ -254,6 +259,7 @@ export type {
   FxBarrierOption,
   FxConversionPolicy,
   FxDeltaConvention,
+  FxDeltaVolSurface,
   FxDigitalOption,
   FxForward,
   FxFuture,
@@ -278,7 +284,10 @@ export type {
   ImCollateralResult,
   ImMethodology,
   ImParameters,
+  ImpliedWingPolicy,
   IncentiveFeeSpec,
+  IndexEvent,
+  IndexEventCash,
   IndexPricing,
   IndexUnderlyingParams,
   IndexationMethod,
@@ -354,6 +363,7 @@ export type {
   MoneyEstimate,
   Monitoring,
   MonteCarloValuationDetails,
+  MonthlyControls,
   MoveUnit,
   Ndf,
   NdfFixingSource,
@@ -364,6 +374,7 @@ export type {
   NotionalExchange,
   OidEirSpec,
   OidPolicy,
+  OpenUnitIntervalF64Wire,
   Opening,
   OptionType,
   OtcMarginSpec,
@@ -381,6 +392,7 @@ export type {
   PathRequest,
   PayReceive,
   PaymentCalculation,
+  PaymentDisposition,
   PaymentType,
   PayoutTiming,
   PeFundWaterfallSpec,
@@ -415,6 +427,7 @@ export type {
   ProcessSpec,
   ProjectedFixing,
   ProtectionLegSpec,
+  ProtectionSettlement,
   ProtectionStartConvention,
   ProtectionWindow,
   PutExercisePolicy,
@@ -424,6 +437,8 @@ export type {
   RangeAccrualTerms,
   RateOptionType,
   RateSpec,
+  RatingFactorRow,
+  RatingFactorTable,
   RealEstateAsset,
   RealEstateFinancing,
   RealEstatePropertyType,
@@ -435,6 +450,7 @@ export type {
   RecoveryCurve,
   RecoveryModelSpec,
   RecoverySpec,
+  RegimeInitialization,
   ReinvestmentAssumptions,
   ReinvestmentCriteria,
   ReinvestmentPeriod,
@@ -463,6 +479,7 @@ export type {
   RoundingMode,
   RraoPosition,
   RunMetadata,
+  SabrParameterData,
   SabrParameters,
   Sampling,
   ScalarTimeSeries,
@@ -538,12 +555,21 @@ export type {
   TouchType,
   TraceEntry,
   Tranche,
+  TrancheClaim,
+  TrancheClaimKind,
+  TrancheClaims,
   TrancheCopula,
   TrancheCreditEvent,
   TrancheDraw,
+  TrancheLimits,
+  TranchePayment,
   TranchePricingResult,
+  TrancheQuoteBasis,
   TrancheReadvance,
+  TrancheSchedule,
   TrancheSeniority,
+  TrancheSettlement,
+  TrancheSlice,
   TrancheStructure,
   TreeDataset,
   TreeEdge,
@@ -569,7 +595,15 @@ export type {
   VariancePublication,
   VarianceSwap,
   VmParameters,
+  VolBoundary,
+  VolConstruction,
+  VolCube,
+  VolInterpolationMode,
+  VolQuoteType,
+  VolSurface,
+  VolSurfaceAxis,
   VolSurfaceExtrapolation,
+  VolatilityClock,
   VolatilityDependency,
   VolatilityIndexFuture,
   VolatilityIndexFutureOption,
@@ -2538,13 +2572,7 @@ export interface ExposurePathSpec {
    * Emit an antithetic partner after each path, driven by the negated
    * normal draws of the same stream.
    */
-  antithetic?: boolean;
-  /**
-   * Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
-   * omitted selects `volterra`. Setting it for any other process is a
-   * validation error.
-   */
-  fbm?: _common.FbmSpec | null;
+  antithetic: boolean;
   /**
    * State at the valuation date, in the layout documented on the
    * [`ProcessSpec`] variant. Mapped spot components must equal the
@@ -2561,14 +2589,18 @@ export interface ExposurePathSpec {
    */
   process: _common.ProcessSpec;
   /**
-   * Discretization scheme; defaults to the process's canonical scheme.
+   * Explicit transition admitted by the process.
    */
-  scheme?: _common.SchemeSpec;
+  scheme: _common.SchemeSpec;
   /**
    * Root seed of the Philox generator. The same spec always reproduces the
    * same paths bit for bit.
    */
   seed: _common.SeedWire;
+  /**
+   * Run independent groups on native workers. Must be false on WASM.
+   */
+  use_parallel: boolean;
 }
 /**
  * Dated simulated market states, factor mappings, legal scope and optional cash collateral.

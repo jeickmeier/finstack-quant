@@ -19,15 +19,24 @@ fn wasm_merton() -> JsMertonModel {
         JsValue::from(0.20),
         JsValue::from(80.0),
         JsValue::from(0.05),
-        None,
-        None,
-        None,
+        JsValue::from(0.0),
+        JsValue::from("terminal"),
+        JsValue::from("geometric_brownian"),
     )
     .expect("merton")
 }
 
 fn native_merton() -> MertonModel {
-    MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("merton")
+    MertonModel::new(
+        100.0,
+        0.20,
+        80.0,
+        0.05,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .expect("merton")
 }
 
 #[wasm_bindgen_test]
@@ -95,7 +104,8 @@ fn dynamic_recovery_at_notional_matches_native() {
     assert_eq!(r_wasm, 0.40);
     let r_native = DynamicRecoverySpec::constant(0.40)
         .expect("spec")
-        .recovery_at_notional(100.0);
+        .recovery_at_notional(100.0)
+        .expect("valid recovery");
     assert!((r_wasm - r_native).abs() < 1e-12);
 }
 
@@ -150,14 +160,24 @@ fn merton_from_independent_equity_quotes() {
         JsValue::from(0.05),
         JsValue::from(0.0),
         JsValue::from(1.0),
+        JsValue::from_str(
+            r#"{"max_iterations": 100, "value_rel_tol": 1e-11, "vol_rel_tol": 1e-11}"#,
+        ),
     )
     .expect("calibration");
+    let model = js_sys::Array::from(&calibrated).get(0);
+    let read = |name: &str| {
+        js_sys::Reflect::get(&model, &JsValue::from_str(name))
+            .expect("model getter")
+            .as_f64()
+            .expect("numeric property")
+    };
     assert!(
-        (calibrated.asset_value() - 100.0).abs() < 1e-6,
+        (read("assetValue") - 100.0).abs() < 1e-6,
         "asset value calibration"
     );
     assert!(
-        (calibrated.asset_vol() - 0.20).abs() < 1e-6,
+        (read("assetVol") - 0.20).abs() < 1e-6,
         "asset vol calibration"
     );
 }

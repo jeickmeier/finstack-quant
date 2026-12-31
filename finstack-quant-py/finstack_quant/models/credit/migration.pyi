@@ -40,8 +40,6 @@ class RatingScale(_FactoryOnly):
     >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> (scale.n_states, scale.index_of("A"), scale.default_state(), scale.labels())
     (2, 0, 1, ['A', 'D'])
-    >>> (scale.warf("A"), scale.rating_from_warf(120.0))
-    (120.0, 'A')
 
     """
 
@@ -112,7 +110,7 @@ class RatingScale(_FactoryOnly):
         ...
 
     @staticmethod
-    def custom(labels: list[str], default_label: str | None = None) -> RatingScale:
+    def custom(labels: list[str], default_label: str | None) -> RatingScale:
         """
         Build a rating scale with an absorbing default state.
 
@@ -120,8 +118,8 @@ class RatingScale(_FactoryOnly):
         ----------
         labels : list[str]
             At least two distinct labels, highest grade first.
-        default_label : str or None, optional
-            Absorbing state label. The final label is used when omitted.
+        default_label : str or None
+            Absorbing state label. Pass ``None`` to designate no default.
 
         Returns
         -------
@@ -138,7 +136,7 @@ class RatingScale(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import migration
-        >>> migration.RatingScale.custom(["A", "B", "D"]).default_state()
+        >>> migration.RatingScale.custom(["A", "B", "D"], "D").default_state()
         2
         """
         ...
@@ -250,48 +248,6 @@ class RatingScale(_FactoryOnly):
         """
         ...
 
-    def warf(self, label: str) -> float:
-        """
-        Weighted-average rating factor for a label.
-
-        Parameters
-        ----------
-        label : str
-            Rating label.
-
-        Returns
-        -------
-        float
-            Moody's-style WARF factor.
-
-        Raises
-        ------
-        KeyError
-            If the label is unknown or has no WARF factor.
-        """
-        ...
-
-    def rating_from_warf(self, warf: float) -> str:
-        """
-        Nearest rating label for a weighted-average rating factor.
-
-        Parameters
-        ----------
-        warf : float
-            Non-negative, finite WARF value.
-
-        Returns
-        -------
-        str
-            Label whose factor is closest to ``warf``.
-
-        Raises
-        ------
-        ValueError
-            If ``warf`` is non-finite or negative.
-        """
-        ...
-
     @staticmethod
     def from_json(json: str) -> RatingScale:
         """
@@ -392,7 +348,7 @@ class TransitionMatrix:
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom(["A", "D"])
+    >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> matrix = migration.TransitionMatrix(scale, [[0.9, 0.1], [0.0, 1.0]], 1.0)
     >>> (matrix.probability("A", "D"), matrix.horizon, matrix.n_states)
     (0.1, 1.0, 2)
@@ -413,7 +369,7 @@ class TransitionMatrix:
             names its rows or columns must name them in ``scale`` order;
             default positions (0, 1, ...) count as unnamed.
         horizon : float
-            Horizon the probabilities cover, in years (> 0).
+            Horizon the probabilities cover, in finite nonnegative years.
 
         Raises
         ------
@@ -431,7 +387,7 @@ class TransitionMatrix:
         column_labels: list[str],
         data: list[float] | list[list[float]] | Any,
         horizon: float,
-        scale: RatingScale | None = None,
+        scale: RatingScale,
     ) -> TransitionMatrix:
         """
         Build a matrix whose origin and destination labels agree exactly in order.
@@ -448,10 +404,9 @@ class TransitionMatrix:
             ``row_labels`` and ``column_labels``.
         horizon : float
             Positive finite time horizon in years covered by the probabilities.
-        scale : RatingScale | None
-            Optional state ordering whose labels must match both label vectors.
-            When omitted, infers a custom scale with the last state absorbing.
-            WASM accepts this optional scale as JSON text or a plain object.
+        scale : RatingScale
+            Required state ordering whose labels must match both label vectors.
+            WASM accepts this scale as JSON text or a plain object.
 
         Returns
         -------
@@ -461,17 +416,19 @@ class TransitionMatrix:
         Raises
         ------
         ValueError
-            If label orders differ, including those of a labelled table, inferred
+            If label orders differ, including those of a labelled table, ordered
             labels are invalid, matrix dimensions or probabilities are invalid,
-            the last inferred state is not absorbing, or the horizon is
-            non-positive or non-finite.
+            the designated default state is not absorbing, or the horizon is
+            negative or non-finite.
         TypeError
             If labels or probability data cannot be converted to the required types.
 
         Examples
         --------
         >>> from finstack_quant.models.credit import migration
-        >>> matrix = migration.TransitionMatrix.from_labeled(["A", "D"], ["A", "D"], [[0.9, 0.1], [0.0, 1.0]], 1.0)
+        >>> matrix = migration.TransitionMatrix.from_labeled(
+        ...     ["A", "D"], ["A", "D"], [[0.9, 0.1], [0.0, 1.0]], 1.0, migration.RatingScale.custom(["A", "D"], "D")
+        ... )
         >>> matrix.probability("A", "D")
         0.1
         """
@@ -481,7 +438,7 @@ class TransitionMatrix:
     def from_dataframe(
         df: pandas.DataFrame | pl.DataFrame | Any,
         horizon: float,
-        scale: RatingScale | None = None,
+        scale: RatingScale,
     ) -> TransitionMatrix:
         """
         Build a transition matrix from a labelled square DataFrame or Arrow table.
@@ -494,10 +451,9 @@ class TransitionMatrix:
             whose all-numeric column names (or leading label column plus numeric
             destination columns) match in scale order.
         horizon : float
-            Horizon in years (> 0).
-        scale : RatingScale | None
-            Scale to validate against; defaults to
-            ``RatingScale.custom(list(df.index))`` (last label absorbing).
+            Horizon in finite nonnegative years.
+        scale : RatingScale
+            Explicit state order and default designation for both axes.
 
         Returns
         -------
@@ -515,7 +471,9 @@ class TransitionMatrix:
         >>> import pandas
         >>> from finstack_quant.models.credit import migration
         >>> df = pandas.DataFrame([[0.9, 0.1], [0.0, 1.0]], index=["A", "D"], columns=["A", "D"])
-        >>> migration.TransitionMatrix.from_dataframe(df, 1.0).probability("A", "D")
+        >>> migration.TransitionMatrix.from_dataframe(
+        ...     df, 1.0, migration.RatingScale.custom(["A", "D"], "D")
+        ... ).probability("A", "D")
         0.1
         """
         ...
@@ -639,6 +597,96 @@ class TransitionMatrix:
         """
         ...
 
+    @property
+    def terminal_counts(self) -> list[list[int]] | None:
+        """
+        Terminal counts by origin and destination.
+
+        Returns
+        -------
+        list[list[int]] | None
+            Terminal counts by origin and destination, absent outside a freshly simulated matrix.
+
+        Notes
+        -----
+        Reading the stored value does not raise.
+        """
+        ...
+    @property
+    def paths_per_state(self) -> int | None:
+        """
+        Number of sampled paths per starting state.
+
+        Returns
+        -------
+        int | None
+            Number of sampled paths per starting state, absent outside a freshly simulated matrix.
+
+        Notes
+        -----
+        Reading the stored value does not raise.
+        """
+        ...
+    @property
+    def seed(self) -> int | None:
+        """
+        PCG64 seed used for this sample.
+
+        Returns
+        -------
+        int | None
+            PCG64 seed used for this sample, absent outside a freshly simulated matrix.
+
+        Notes
+        -----
+        Reading the stored value does not raise.
+        """
+        ...
+    @property
+    def stream(self) -> int | None:
+        """
+        PCG64 stream selector used for this sample.
+
+        Returns
+        -------
+        int | None
+            PCG64 stream selector used for this sample, absent outside a freshly simulated matrix.
+
+        Notes
+        -----
+        Reading the stored value does not raise.
+        """
+        ...
+    @property
+    def work_budget(self) -> int | None:
+        """
+        Maximum number of path starts and attempted holding draws.
+
+        Returns
+        -------
+        int | None
+            Maximum number of path starts and attempted holding draws, absent outside a freshly simulated matrix.
+
+        Notes
+        -----
+        Reading the stored value does not raise.
+        """
+        ...
+    @property
+    def row_correction(self) -> float | None:
+        """
+        Read the largest L1 adjustment of any row during computation.
+
+        Returns
+        -------
+        float | None
+            Largest L1 adjustment of any row during computation, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
     @property
     def horizon(self) -> float:
         """
@@ -777,7 +825,7 @@ class TransitionMatrix:
         Examples
         --------
         >>> from finstack_quant.models.credit import migration
-        >>> value = migration.TransitionMatrix(migration.RatingScale.custom(["A", "D"]), [0.9, 0.1, 0.0, 1.0], 1.0)
+        >>> value = migration.TransitionMatrix(migration.RatingScale.custom(["A", "D"], "D"), [0.9, 0.1, 0.0, 1.0], 1.0)
         >>> migration.TransitionMatrix.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -837,7 +885,7 @@ class GeneratorMatrix:
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom(["A", "D"])
+    >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> gen = migration.GeneratorMatrix(scale, [[-0.1, 0.1], [0.0, 0.0]])
     >>> (gen.intensity("A", "D"), gen.exit_rate("A"), gen.n_states)
     (0.1, 0.1, 2)
@@ -870,43 +918,47 @@ class GeneratorMatrix:
     @staticmethod
     def from_transition_matrix(
         p: TransitionMatrix,
-        round_trip_tol: float | None = None,
+        mode: str,
+        max_correction: float,
+        max_residual: float,
     ) -> GeneratorMatrix:
         """
-        Embed a transition matrix as a generator via the matrix logarithm
-        (Israel-Rosenthal-Wei with Kreinin-Sidenius regularization).
+        Fit an annual generator by a checked principal matrix logarithm.
 
         Parameters
         ----------
         p : TransitionMatrix
-            Source matrix.
-        round_trip_tol : float, optional
-            Non-negative infinity-norm tolerance on ``exp(Q * h) - P(h)``.
-            ``None`` uses the default ``1e-2``, which suits published annual
-            tables quoted to four digits.
+            Admitted source probabilities over a positive duration in years.
+        mode : str
+            Select "strict_principal" to reject negative intensities or
+            "diagonal_adjustment" to permit clipping and default-row repair.
+        max_correction : float
+            Inclusive finite nonnegative limit on the dimensionless infinity norm of TQ minus log(P).
+        max_residual : float
+            Inclusive limit in [0,2] on the infinity norm of the source-horizon probability discrepancy.
 
         Returns
         -------
         GeneratorMatrix
-            Annualized generator with extraction diagnostics stamped.
+            Annual generator with in-sample diagnostics. Only the generator is serialized.
 
         Raises
         ------
+        ValueError
+            For invalid mode, budgets or source duration.
         RuntimeError
-            If no valid generator exists (complex or non-positive
-            eigenvalues), the round-trip error exceeds the tolerance, or
-            ``round_trip_tol`` is negative or non-finite.
+            For unsupported spectra or a fit exceeding either budget.
 
         Examples
         --------
         >>> from finstack_quant.models.credit import migration
-        >>> scale = migration.RatingScale.custom(["A", "D"])
+        >>> scale = migration.RatingScale.custom(["A", "D"], "D")
         >>> p = migration.TransitionMatrix(scale, [0.9, 0.1, 0.0, 1.0], 1.0)
-        >>> generator = migration.GeneratorMatrix.from_transition_matrix(p)
+        >>> generator = migration.GeneratorMatrix.from_transition_matrix(p, "strict_principal", 1e-12, 1e-12)
         >>> # A two-state chain with 90% annual survival has an exact generator.
         >>> assert abs(generator.intensity("A", "D") - 0.10536051565782628) < 1e-12
-        >>> assert abs(generator.round_trip_error) < 1e-12
-        >>> migration.GeneratorMatrix.from_transition_matrix(p, 1e-6).n_states
+        >>> assert generator.residual is not None and generator.residual < 1e-12
+        >>> migration.GeneratorMatrix.from_transition_matrix(p, "diagonal_adjustment", 1e-6, 1e-6).n_states
         2
         """
         ...
@@ -1001,33 +1053,123 @@ class GeneratorMatrix:
         """
         ...
     @property
-    def regularization_l1(self) -> float:
+    def mode(self) -> str | None:
         """
-        L1 mass clamped by Kreinin-Sidenius regularization during extraction (zero for directly constructed generators).
+        Read the selected fit policy.
 
         Returns
         -------
-        float
-            L1 mass clamped by Kreinin-Sidenius regularization during extraction (zero for directly constructed generators).
+        str | None
+            Selected fit policy, absent on direct construction or bare wire restore.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored or derived value.
+        Reading the stored field does not raise.
         """
         ...
     @property
-    def round_trip_error(self) -> float:
+    def source_horizon(self) -> float | None:
         """
-        Infinity-norm error from reconstructing the source transition matrix (zero for directly constructed generators).
+        Read the source transition duration in years.
 
         Returns
         -------
-        float
-            Infinity-norm error from reconstructing the source transition matrix (zero for directly constructed generators).
+        float | None
+            Source transition duration in years, absent on direct construction or bare wire restore.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored or derived value.
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def max_correction(self) -> float | None:
+        """
+        Read the declared upper limit for the full dimensionless change from log(P) to TQ.
+
+        Returns
+        -------
+        float | None
+            Declared upper limit for the full dimensionless change from log(P) to TQ, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def max_residual(self) -> float | None:
+        """
+        Read the declared upper limit for the source-horizon projection residual.
+
+        Returns
+        -------
+        float | None
+            Declared upper limit for the source-horizon projection residual, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def correction(self) -> float | None:
+        """
+        Read the measured maximum absolute row sum of the change from log(P) to TQ.
+
+        Returns
+        -------
+        float | None
+            Measured maximum absolute row sum of the change from log(P) to TQ, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def residual(self) -> float | None:
+        """
+        Read the measured maximum absolute row sum of the source-horizon probability discrepancy.
+
+        Returns
+        -------
+        float | None
+            Measured maximum absolute row sum of the source-horizon probability discrepancy, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def removed_mass(self) -> float | None:
+        """
+        Read the negative off-diagonal mass removed from the principal logarithm.
+
+        Returns
+        -------
+        float | None
+            Negative off-diagonal mass removed from the principal logarithm, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
+        """
+        ...
+    @property
+    def projection_correction(self) -> float | None:
+        """
+        Read the largest L1 change in any projected row during fitting.
+
+        Returns
+        -------
+        float | None
+            Largest L1 change in any projected row during fitting, absent on direct construction or bare wire restore.
+
+        Notes
+        -----
+        Reading the stored field does not raise.
         """
         ...
     def to_arrow(self) -> ArrowTable:
@@ -1123,7 +1265,7 @@ class GeneratorMatrix:
         Examples
         --------
         >>> from finstack_quant.models.credit import migration
-        >>> value = migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"]), [-0.1, 0.1, 0.0, 0.0])
+        >>> value = migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"], "D"), [-0.1, 0.1, 0.0, 0.0])
         >>> migration.GeneratorMatrix.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -1182,9 +1324,9 @@ class RatingPath(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom(["A", "D"])
+    >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> gen = migration.GeneratorMatrix(scale, [-0.25, 0.25, 0.0, 0.0])
-    >>> path = migration.MigrationSimulator(gen, 3.0).simulate(0, 1, 42)[0]
+    >>> path = migration.MigrationSimulator(gen, 3.0).simulate(0, 1, 42, 0, 10000)[0]
     >>> (path.label_at(0.0), path.horizon)
     ('A', 3.0)
 
@@ -1204,9 +1346,10 @@ class RatingPath(_FactoryOnly):
         int
             Zero-based state index.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If time is nonfinite or outside this path.
         """
         ...
 
@@ -1224,9 +1367,10 @@ class RatingPath(_FactoryOnly):
         str
             Rating label.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If time is nonfinite or outside this path.
         """
         ...
 
@@ -1345,8 +1489,8 @@ class RatingPath(_FactoryOnly):
         --------
         >>> from finstack_quant.models.credit import migration
         >>> value = migration.MigrationSimulator(
-        ...     migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"]), [-0.25, 0.25, 0.0, 0.0]), 3.0
-        ... ).simulate(0, 1, 42)[0]
+        ...     migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"], "D"), [-0.25, 0.25, 0.0, 0.0]), 3.0
+        ... ).simulate(0, 1, 42, 0, 10000)[0]
         >>> migration.RatingPath.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -1408,12 +1552,12 @@ class RatingPaths(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom(["A", "D"])
+    >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> gen = migration.GeneratorMatrix(scale, [-0.25, 0.25, 0.0, 0.0])
-    >>> paths = migration.MigrationSimulator(gen, 3.0).simulate(0, 8, 42)
-    >>> # NumPy PCG64 with raw PCG seeding (42, stream 0) gives four defaults.
-    >>> (len(paths), paths.default_rate)
-    (8, 0.5)
+    >>> paths = migration.MigrationSimulator(gen, 3.0).simulate(0, 8, 42, 0, 10000)
+    >>> # NumPy PCG64 with raw PCG seeding (42, stream 0) with the midpoint holding law gives six defaults.
+    >>> (len(paths), paths.default_frequency)
+    (8, 0.75)
 
     """
 
@@ -1433,14 +1577,14 @@ class RatingPaths(_FactoryOnly):
         """
         ...
     @property
-    def default_rate(self) -> float:
+    def default_frequency(self) -> float | None:
         """
         Fraction of paths that reached the default state.
 
         Returns
         -------
-        float
-            Fraction of paths that reached the default state.
+        float | None
+            Conditional default frequency, unavailable for empty input or no designated default.
 
         Notes
         -----
@@ -1545,8 +1689,8 @@ class RatingPaths(_FactoryOnly):
         --------
         >>> from finstack_quant.models.credit import migration
         >>> value = migration.MigrationSimulator(
-        ...     migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"]), [-0.25, 0.25, 0.0, 0.0]), 3.0
-        ... ).simulate(0, 2, 42)
+        ...     migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"], "D"), [-0.25, 0.25, 0.0, 0.0]), 3.0
+        ... ).simulate(0, 2, 42, 0, 10000)
         >>> migration.RatingPaths.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -1640,10 +1784,10 @@ class MigrationSimulator:
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom(["A", "D"])
+    >>> scale = migration.RatingScale.custom(["A", "D"], "D")
     >>> gen = migration.GeneratorMatrix(scale, [-0.25, 0.25, 0.0, 0.0])
     >>> sim = migration.MigrationSimulator(gen, 3.0)
-    >>> (sim.horizon, len(sim.simulate(0, 4, 7)))
+    >>> (sim.horizon, len(sim.simulate(0, 4, 7, 0, 10000)))
     (3.0, 4)
 
     """
@@ -1657,21 +1801,21 @@ class MigrationSimulator:
         generator : GeneratorMatrix
             Annualized generator to simulate under.
         horizon : float
-            Simulation horizon in years (> 0).
+            Simulation horizon in finite nonnegative years.
 
         Raises
         ------
         ValueError
-            If ``horizon`` is non-positive or non-finite.
+            If ``horizon`` is negative or non-finite.
         """
         ...
 
-    def simulate(self, initial_state: int, n_paths: int, seed: int) -> RatingPaths:
+    def simulate(self, initial_state: int, n_paths: int, seed: int, stream: int, work_budget: int) -> RatingPaths:
         """
         Simulate rating paths from ``initial_state``.
 
         Paths are generated with the canonical ``Pcg64`` RNG seeded from
-        ``seed``; identical seeds reproduce identical paths. The GIL is
+        ``seed`` and ``stream``. Replay requires identical inputs and target mathematics. The GIL is
         released during simulation.
 
         Parameters
@@ -1681,8 +1825,11 @@ class MigrationSimulator:
         n_paths : int
             Number of paths (> 0).
         seed : int
-            Seed for the canonical ``Pcg64`` generator; equal seeds give
-            identical paths.
+            Unsigned 64-bit seed for the PCG64 generator.
+        stream : int
+            Unsigned 64-bit stream selector shared by all paths in this call.
+        work_budget : int
+            Positive unsigned 64-bit limit on path starts plus holding draws, including censored draws.
 
         Returns
         -------
@@ -1692,11 +1839,15 @@ class MigrationSimulator:
         Raises
         ------
         ValueError
-            If the state index is out of range or ``n_paths`` is zero.
+            If the state index, path count or budget is invalid.
+        RuntimeError
+            If the work budget is exhausted or a jump cannot be represented.
         """
         ...
 
-    def empirical_matrix(self, n_paths_per_state: int, seed: int) -> TransitionMatrix:
+    def simulated_transition_matrix(
+        self, n_paths_per_state: int, seed: int, stream: int, work_budget: int
+    ) -> TransitionMatrix:
         """
         Build an empirical transition matrix by simulating from every state.
 
@@ -1705,7 +1856,11 @@ class MigrationSimulator:
         n_paths_per_state : int
             Paths simulated from each origin state (> 0).
         seed : int
-            RNG seed for the canonical ``Pcg64`` generator.
+            Unsigned 64-bit seed for the PCG64 generator.
+        stream : int
+            Unsigned 64-bit stream selector shared by all paths in this call.
+        work_budget : int
+            Positive unsigned 64-bit limit on path starts plus holding draws, including censored draws.
 
         Returns
         -------
@@ -1715,7 +1870,9 @@ class MigrationSimulator:
         Raises
         ------
         ValueError
-            If ``n_paths_per_state`` is zero.
+            If the path count or budget is invalid.
+        RuntimeError
+            If work is exhausted, a jump is unrepresentable or frequencies fail validation.
         """
         ...
 
@@ -1774,7 +1931,7 @@ class MigrationSimulator:
         --------
         >>> from finstack_quant.models.credit import migration
         >>> value = migration.MigrationSimulator(
-        ...     migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"]), [-0.25, 0.25, 0.0, 0.0]), 3.0
+        ...     migration.GeneratorMatrix(migration.RatingScale.custom(["A", "D"], "D"), [-0.25, 0.25, 0.0, 0.0]), 3.0
         ... )
         >>> migration.MigrationSimulator.from_json(value.to_json()).to_json() == value.to_json()
         True
@@ -1857,7 +2014,7 @@ def project(generator: GeneratorMatrix, t: float) -> TransitionMatrix:
     Examples
     --------
     >>> from finstack_quant.models.credit import migration
-    >>> scale = migration.RatingScale.custom(["AAA", "D"])
+    >>> scale = migration.RatingScale.custom(["AAA", "D"], "D")
     >>> gen = migration.GeneratorMatrix(scale, [-0.01, 0.01, 0.0, 0.0])
     >>> assert abs(migration.project(gen, 5.0).probability("AAA", "D") - 0.04877057549928599) < 1e-12
 

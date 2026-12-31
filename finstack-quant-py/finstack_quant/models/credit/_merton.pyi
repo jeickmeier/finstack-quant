@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.types import CreditRating
 import datetime
 import numpy as np
 from numpy.typing import NDArray
@@ -13,9 +12,17 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from typing import Any
-from finstack_quant.models.credit import pd
 from finstack_quant.models.credit._paths import SimulatedPaths
-from finstack_quant._wire.models import MertonReportRequest
+from finstack_quant._wire.models import (
+    CdsProxyFit,
+    MertonEquityControls,
+    MertonEquityDiagnostics,
+    MertonHazardTerms,
+    MertonPdControls,
+    MertonPdDiagnostics,
+    MertonReportIssue,
+    MertonReportRequest,
+)
 
 class MertonBarrierType(_FactoryOnly):
     """
@@ -187,6 +194,8 @@ class AssetDynamics(_FactoryOnly):
         jump_intensity: float,
         jump_mean: float,
         jump_vol: float,
+        omitted_mass_budget: float,
+        max_terms: int,
     ) -> AssetDynamics:
         """
         Merton jump-diffusion asset dynamics.
@@ -199,6 +208,10 @@ class AssetDynamics(_FactoryOnly):
             Mean log-jump size.
         jump_vol : float
             Volatility of log-jump size.
+        omitted_mass_budget : float
+            Maximum omitted Poisson probability, strictly between zero and one half.
+        max_terms : int
+            Maximum conditional normal terms, from 1 through 1,000,000.
 
         Returns
         -------
@@ -212,7 +225,7 @@ class AssetDynamics(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import AssetDynamics
-        >>> dyn = AssetDynamics.jump_diffusion(0.5, -0.1, 0.2)
+        >>> dyn = AssetDynamics.jump_diffusion(0.5, -0.1, 0.2, 1e-16, 1_000_000)
         >>> "jump_diffusion" in dyn.to_json()
         True
         """
@@ -318,7 +331,7 @@ class AssetDynamics(_FactoryOnly):
 
 class MertonReport(_FactoryOnly):
     """
-    One Merton report: the model, its term structure, grades and CDS terms.
+    One Merton report: the model, its term structure and CDS terms.
 
     Returned by `merton_report`. Per-horizon sequences align with ``horizons``.
     A spread or implied-equity measure Rust rejects for this model reads as
@@ -330,10 +343,10 @@ class MertonReport(_FactoryOnly):
     >>> report = merton_report({
     ...     "source": {
     ...         "kind": "equity",
+    ...         "controls": {"max_iterations": 100, "value_rel_tol": 1e-11, "vol_rel_tol": 1e-11},
     ...         "equity_value": 50.0,
     ...         "equity_vol": 0.4,
-    ...         "short_term_debt": 30.0,
-    ...         "long_term_debt": 40.0,
+    ...         "debt_barrier": 50.0,
     ...         "risk_free_rate": 0.03,
     ...         "payout_rate": 0.0,
     ...         "maturity": 1.0,
@@ -341,6 +354,8 @@ class MertonReport(_FactoryOnly):
     ...     "horizons": [1.0, 5.0],
     ...     "maturity": 5.0,
     ...     "recovery": 0.4,
+    ...     "survival_basis": "terminal_proxy",
+    ...     "cds_intervals": 20,
     ... })
     >>> report.default_point
     50.0
@@ -388,7 +403,14 @@ class MertonReport(_FactoryOnly):
         >>> firm = {"asset_value": 100.0, "asset_vol": 0.25, "debt_barrier": 60.0, "risk_free_rate": 0.03}
         >>> firm |= {"payout_rate": 0.0, "barrier_type": "terminal", "dynamics": "geometric_brownian"}
         >>> source = {"kind": "model", "model": firm}
-        >>> report = merton_report({"source": source, "horizons": [1.0], "maturity": 5.0, "recovery": 0.4})
+        >>> report = merton_report({
+        ...     "source": source,
+        ...     "horizons": [1.0],
+        ...     "maturity": 5.0,
+        ...     "recovery": 0.4,
+        ...     "survival_basis": "terminal_proxy",
+        ...     "cds_intervals": 20,
+        ... })
         >>> MertonReport.from_json(report.to_json()).horizons
         [1.0]
         """
@@ -428,15 +450,31 @@ class MertonReport(_FactoryOnly):
         ...
 
     @property
+    def equity_diagnostics(self) -> MertonEquityDiagnostics | None:
+        """
+        Equity repricing diagnostics for a calibrated report.
+
+        Returns
+        -------
+        MertonEquityDiagnostics | None
+            Iteration count and relative value and volatility errors, or None for a supplied model.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored diagnostics.
+        """
+        ...
+
+    @property
     def default_point(self) -> float | None:
         """
-        KMV default point of an equity source.
+        Selected barrier of an equity source.
 
         Returns
         -------
         float | None
-            Short-term debt plus half of long-term debt, in the firm's monetary
-            unit, used as the barrier; ``None`` for a supplied model.
+            Explicit barrier in the firm's monetary
+            unit; ``None`` for a supplied model.
 
         Notes
         -----
@@ -477,30 +515,44 @@ class MertonReport(_FactoryOnly):
         ...
 
     @property
-    def distance_to_default(self) -> list[float]:
+    def jump_truncation(self) -> list[tuple[int, float]] | None:
+        """Return Poisson diagnostics in request order.
+
+        Returns
+        -------
+        list[tuple[int, float]] or None
+            Retained counts and natural log omitted probabilities, or None without active jumps.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored diagnostics.
+        """
+        ...
+
+    @property
+    def probability_basis(self) -> str:
+        """Identify the probability law used for the reported default probabilities.
+
+        Returns
+        -------
+        str
+            Either ``risk_neutral`` or the native ``credit_grades`` approximation.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored label.
+        """
+        ...
+
+    @property
+    def distance_to_default(self) -> list[float] | None:
         """
         Distance to default per horizon.
 
         Returns
         -------
-        list[float]
-            Standard deviations of asset value, aligned with ``horizons``.
-
-        Notes
-        -----
-        This accessor does not raise; it reads the stored value.
-        """
-        ...
-
-    @property
-    def grades(self) -> list[pd.MasterScaleResult]:
-        """
-        Default-calibration master-scale grade of each default probability.
-
-        Returns
-        -------
-        list[pd.MasterScaleResult]
-            One grade per horizon, from ``pd.MasterScale.default_calibration()``.
+        list[float] | None
+            Terminal GBM distance at each horizon or None if unavailable.
 
         Notes
         -----
@@ -575,9 +627,57 @@ class MertonReport(_FactoryOnly):
         ...
 
     @property
-    def cds_par_spread(self) -> float | None:
+    def origin_pd(self) -> float:
         """
-        CDS par spread at ``maturity``.
+        Raw default probability at time zero.
+
+        Returns
+        -------
+        float
+            Probability before any survival conditioning.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
+        """
+        ...
+
+    @property
+    def cds_intervals(self) -> int:
+        """
+        Uniform premium interval count.
+
+        Returns
+        -------
+        int
+            Number of ACT/365F proxy steps.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
+        """
+        ...
+
+    @property
+    def survival_basis(self) -> str:
+        """
+        Origin and survival convention used for the proxy.
+
+        Returns
+        -------
+        str
+            The selected terminal_proxy, unconditional or alive_conditional law.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
+        """
+        ...
+
+    @property
+    def cds_proxy_spread(self) -> float | None:
+        """
+        Time-only CDS proxy spread at ``maturity``.
 
         Returns
         -------
@@ -608,19 +708,18 @@ class MertonReport(_FactoryOnly):
         ...
 
     @property
-    def errors(self) -> dict[str, str]:
-        """
-        Messages of the measures Rust rejected for this model.
+    def errors(self) -> dict[str, MertonReportIssue]:
+        """Return the first failure for each unavailable series or scalar.
 
         Returns
         -------
-        dict[str, str]
-            Message by measure name (``implied_spread``, ``debt_spread``,
-            ``cds_par_spread``, ``implied_equity``); empty when all computed.
+        dict[str, MertonReportIssue]
+            Measure names mapped to ``horizon`` in years and the original ``message``.
 
-        Notes
-        -----
-        This accessor does not raise; it reads the stored value.
+        Raises
+        ------
+        ValueError
+            If the stored failure payload cannot be serialized.
         """
         ...
 
@@ -631,8 +730,7 @@ class MertonReport(_FactoryOnly):
         -------
         ArrowTable
             One row per horizon with ``horizon``, ``default_probability``,
-            ``distance_to_default``, ``implied_spread``, ``debt_spread``,
-            ``grade``, and ``central_pd``. Rejected spread columns hold nulls.
+            ``distance_to_default``, ``implied_spread`` and ``debt_spread``. Rejected spread columns hold nulls.
 
         Raises
         ------
@@ -648,8 +746,7 @@ class MertonReport(_FactoryOnly):
         -------
         pandas.DataFrame
             One row per horizon with ``horizon``, ``default_probability``,
-            ``distance_to_default``, ``implied_spread``, ``debt_spread``,
-            ``grade``, and ``central_pd``.
+            ``distance_to_default``, ``implied_spread`` and ``debt_spread``.
 
         Raises
         ------
@@ -667,8 +764,7 @@ class MertonReport(_FactoryOnly):
         -------
         polars.DataFrame
             One row per horizon with ``horizon``, ``default_probability``,
-            ``distance_to_default``, ``implied_spread``, ``debt_spread``,
-            ``grade``, and ``central_pd``.
+            ``distance_to_default``, ``implied_spread`` and ``debt_spread``.
 
         Raises
         ------
@@ -686,8 +782,7 @@ class MertonReport(_FactoryOnly):
         -------
         pyarrow.Table
             One row per horizon with ``horizon``, ``default_probability``,
-            ``distance_to_default``, ``implied_spread``, ``debt_spread``,
-            ``grade``, and ``central_pd``.
+            ``distance_to_default``, ``implied_spread`` and ``debt_spread``.
 
         Raises
         ------
@@ -720,20 +815,18 @@ def merton_report(request: MertonReportRequest) -> MertonReport:
     """
     Compute a Merton report in one call.
 
-    An equity source takes the KMV default point (short-term debt plus half of
-    long-term debt) as its barrier, and grades come from the default PD master
-    scale, so every host gets the same numbers.
+    Equity calibration uses an explicit positive debt barrier in equity units.
 
     Parameters
     ----------
     request : MertonReportRequest
         ``MertonReportRequest`` as a dict: ``source`` (``{"kind":
         "model", "model": ...}`` with canonical `MertonModel` JSON, or
-        ``{"kind": "equity", "equity_value", "equity_vol", "short_term_debt",
-        "long_term_debt", "risk_free_rate", "payout_rate", "maturity"}`` in the
+        ``{"kind": "equity", "equity_value", "equity_vol", "debt_barrier", "risk_free_rate", "payout_rate", "maturity", "controls"}`` in the
         firm's monetary unit, decimals and years), ``horizons`` (years, finite
         and positive, in display order), ``maturity`` (CDS and implied-equity
-        years) and ``recovery`` (decimal fraction of par).
+        years), ``cds_intervals`` (positive count), ``survival_basis`` (proxy law)
+        and ``recovery`` (decimal fraction of par).
 
     Returns
     -------
@@ -752,8 +845,15 @@ def merton_report(request: MertonReportRequest) -> MertonReport:
     >>> firm = {"asset_value": 100.0, "asset_vol": 0.25, "debt_barrier": 60.0, "risk_free_rate": 0.03}
     >>> firm |= {"payout_rate": 0.0, "barrier_type": "terminal", "dynamics": "geometric_brownian"}
     >>> source = {"kind": "model", "model": firm}
-    >>> report = merton_report({"source": source, "horizons": [1.0, 5.0], "maturity": 5.0, "recovery": 0.4})
-    >>> (report.default_point, len(report.grades), report.errors)
+    >>> report = merton_report({
+    ...     "source": source,
+    ...     "horizons": [1.0, 5.0],
+    ...     "maturity": 5.0,
+    ...     "recovery": 0.4,
+    ...     "survival_basis": "terminal_proxy",
+    ...     "cds_intervals": 20,
+    ... })
+    >>> (report.default_point, len(report.default_probabilities), report.errors)
     (None, 2, {})
     """
     ...
@@ -768,8 +868,10 @@ class MertonModel:
 
     Examples
     --------
-    >>> from finstack_quant.models.credit import MertonModel
-    >>> model = MertonModel(100.0, 0.25, 80.0, 0.05)
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+    >>> model = MertonModel(
+    ...     100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ... )
     >>> assert abs(model.distance_to_default(1.0) - 0.967574205256839) < 1e-12
     >>> assert abs(model.default_probability(1.0) - 0.16662853244597006) < 1e-12
 
@@ -781,9 +883,9 @@ class MertonModel:
         asset_vol: float,
         debt_barrier: float,
         risk_free_rate: float,
-        payout_rate: float | None = None,
-        barrier_type: MertonBarrierType | None = None,
-        dynamics: AssetDynamics | None = None,
+        payout_rate: float,
+        barrier_type: MertonBarrierType,
+        dynamics: AssetDynamics,
     ) -> None:
         """
         Construct a Merton structural model from firm asset inputs.
@@ -798,12 +900,12 @@ class MertonModel:
             Default barrier, typically total debt face value.
         risk_free_rate : float
             Continuously compounded risk-free rate as a decimal.
-        payout_rate : float or None, optional
-            Continuously compounded dividend rate as a decimal. Defaults to zero.
-        barrier_type : MertonBarrierType or None, optional
-            Default monitoring rule. Defaults to a terminal barrier.
-        dynamics : AssetDynamics or None, optional
-            Asset return process. Defaults to geometric Brownian motion.
+        payout_rate : float
+            Continuously compounded dividend rate as a decimal.
+        barrier_type : MertonBarrierType
+            Default monitoring rule.
+        dynamics : AssetDynamics
+            Asset return process.
 
         Raises
         ------
@@ -826,7 +928,8 @@ class MertonModel:
         risk_free_rate: float,
         payout_rate: float,
         maturity: float,
-    ) -> MertonModel:
+        controls: MertonEquityControls,
+    ) -> tuple[MertonModel, MertonEquityDiagnostics]:
         """
         KMV calibration from observed equity value and volatility.
 
@@ -844,21 +947,27 @@ class MertonModel:
             Continuous dividend / payout yield on assets as a decimal.
         maturity : float
             Calibration horizon in years.
+        controls : MertonEquityControls
+            Positive max_iterations and finite nonnegative value_rel_tol and vol_rel_tol.
 
         Returns
         -------
-        MertonModel
-            Calibrated structural model.
+        tuple[MertonModel, MertonEquityDiagnostics]
+            Calibrated model and diagnostics. Iteration count and relative errors in equity value and volatility.
 
         Raises
         ------
         ValueError
-            If inputs are invalid or calibration fails to converge.
+            If the inputs are invalid.
+        RuntimeError
+            If the represented model cannot meet the requested error limits.
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel.from_equity(25.0, 0.30, 80.0, 0.05, 0.0, 1.0)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model, diagnostics = MertonModel.from_equity(
+        ...     25.0, 0.30, 80.0, 0.05, 0.0, 1.0, {"max_iterations": 100, "value_rel_tol": 1e-11, "vol_rel_tol": 1e-11}
+        ... )
         >>> # QuantLib call value and delta inversion, allowing for calibration convergence.
         >>> assert abs(model.asset_value - 101.09825609377032) < 1e-6
         >>> assert abs(model.asset_vol - 0.07418935937314378) < 1e-9
@@ -867,64 +976,54 @@ class MertonModel:
         ...
 
     @staticmethod
-    def from_cds_spread(
-        cds_spread_bp: float,
-        recovery: float,
-        total_debt: float,
-        risk_free_rate: float,
-        maturity: float,
-        asset_value: float,
-        payout_rate: float,
-    ) -> MertonModel:
+    def from_cds_proxy_spread(fit: CdsProxyFit) -> tuple[MertonModel, float]:
         """
-        Calibrate asset volatility to match a quoted CDS par spread.
-
-        The objective is :meth:`cds_par_spread`, a time-only CDS par spread proxy
-        built from the model's survival curve, not the zero-coupon
-        approximation of :meth:`implied_spread`. Because the par spread is not
-        monotonic in asset volatility, the objective is scanned across
-        ``[0.01, 2.0]`` and a quote that no volatility reproduces, or one
-        consistent with several, is rejected rather than resolved arbitrarily.
+        Fit terminal GBM volatility to a time-only CDS proxy in a selected bracket.
 
         Parameters
         ----------
-        cds_spread_bp : float
-            Quoted CDS par spread in basis points; must be finite and positive.
-        recovery : float
-            Assumed recovery rate as a decimal in ``[0, 1)``.
-        total_debt : float
-            Face value of debt acting as the default barrier, strictly
-            positive and in the same currency as ``asset_value``.
-        risk_free_rate : float
-            Continuously compounded discount rate as a decimal, used for both
-            CDS legs.
-        maturity : float
-            CDS maturity in years, strictly positive.
-        asset_value : float
-            Assumed initial firm asset value, held fixed during the solve.
-        payout_rate : float
-            Continuous payout rate on assets as a decimal.
+        fit : CdsProxyFit
+            Positive ``quote_bp`` and absolute ``quote_tolerance_bp`` in basis points,
+            decimal ``recovery`` in [0,1), positive ``debt_barrier`` and ``asset_value``
+            in common monetary units, annual decimal continuous ``risk_free_rate``
+            and ``payout_rate``, positive ACT/365F ``maturity``, positive uniform
+            ``intervals``, increasing positive annual volatility ``bracket``, positive
+            ``vol_tolerance`` and positive ``max_iterations``.
 
         Returns
         -------
-        MertonModel
-            Calibrated structural model with terminal barrier and GBM dynamics.
+        tuple[MertonModel, float]
+            Fitted terminal model and signed residual in basis points. A different
+            bracket can select another root.
 
         Raises
         ------
         ValueError
-            If inputs are out of range, if no volatility in ``[0.01, 2.0]``
-            reproduces the quote, or if the quote is consistent with more than
-            one volatility.
+            For invalid controls, inadmissible survival, a bracket without
+            opposite signs or a single exact endpoint, or missed repricing tolerance.
+        RuntimeError
+            If the bounded solver cannot converge.
 
         Examples
         --------
         >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel.from_cds_spread(150.0, 0.40, 80.0, 0.04, 5.0, 100.0, 0.0)
+        >>> model, residual = MertonModel.from_cds_proxy_spread({
+        ...     "quote_bp": 150.0,
+        ...     "quote_tolerance_bp": 1e-8,
+        ...     "recovery": 0.4,
+        ...     "debt_barrier": 80.0,
+        ...     "asset_value": 100.0,
+        ...     "risk_free_rate": 0.04,
+        ...     "payout_rate": 0.0,
+        ...     "maturity": 5.0,
+        ...     "intervals": 20,
+        ...     "bracket": [0.1, 0.3],
+        ...     "vol_tolerance": 1e-13,
+        ...     "max_iterations": 100,
+        ... })
         >>> # Independent bisection on quarterly normal survival probabilities.
         >>> assert abs(model.asset_vol - 0.13897011452531044) < 1e-9
-        >>> assert abs(model.cds_par_spread(5.0, 0.40) - 0.015) < 1e-10
-
+        >>> assert abs(model.cds_proxy_spread(5.0, 0.40, 20, "terminal_proxy") - 0.015) < 1e-10
         """
         ...
 
@@ -936,15 +1035,13 @@ class MertonModel:
         payout_rate: float,
         target_pd: float,
         maturity: float,
-    ) -> MertonModel:
+        controls: MertonPdControls,
+    ) -> tuple[MertonModel, MertonPdDiagnostics]:
         """
         Calibrate the debt barrier to match a target cumulative default probability.
 
-        ``target_pd`` is interpreted under the risk-neutral measure. To
-        calibrate against a physical default rate, pass the firm's expected
-        physical asset return as ``risk_free_rate``; the resulting barrier then
-        reproduces that probability through
-        :meth:`default_probability_with_drift`.
+        A physical calibration uses the supplied asset drift in the inversion and
+        preserves the model's risk-free rate for risk-neutral pricing.
 
         Parameters
         ----------
@@ -965,21 +1062,27 @@ class MertonModel:
             Target cumulative default probability in ``(0, 1)``.
         maturity : float
             Calibration horizon in years, strictly positive.
+        controls : MertonPdControls
+            A measure of "risk_neutral" or {"physical": {"asset_drift": mu}} with annual decimal total return mu and a finite nonnegative log_tail_tolerance.
 
         Returns
         -------
-        MertonModel
-            Calibrated structural model.
+        tuple[MertonModel, MertonPdDiagnostics]
+            Calibrated model and diagnostics. Selected measure and absolute error in log PD or log survival on the smaller tail.
 
         Raises
         ------
         ValueError
-            If inputs are invalid or no barrier attains the target.
+            If the inputs are invalid.
+        RuntimeError
+            If the represented model cannot meet the requested error limits.
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel.from_target_pd(100.0, 0.25, 0.05, 0.0, 0.05, 1.0)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model, diagnostics = MertonModel.from_target_pd(
+        ...     100.0, 0.25, 0.05, 0.0, 0.05, 1.0, {"measure": "risk_neutral", "log_tail_tolerance": 1e-11}
+        ... )
         >>> assert abs(model.default_probability(1.0) - 0.05) < 1e-10
 
         """
@@ -1020,7 +1123,7 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
         >>> MertonModel.kmv_default_point(40.0, 120.0)
         100.0
 
@@ -1077,7 +1180,7 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
         >>> model = MertonModel.credit_grades(100.0, 0.3, 80.0, 0.05, 0.3, 0.4)
         >>> assert abs(model.default_probability(1.0) - 0.00013008714735305226) < 1e-12
 
@@ -1106,8 +1209,10 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.05)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> assert abs(MertonModel.from_json(model.to_json()).default_probability(1.0) - 0.16662853244597006) < 1e-12
 
         """
@@ -1310,6 +1415,28 @@ class MertonModel:
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def jump_truncation(self, horizon: float) -> tuple[int, float] | None:
+        """Return the retained count and natural log omitted jump probability.
+
+        Parameters
+        ----------
+        horizon : float
+            Nonnegative model horizon in years.
+
+        Returns
+        -------
+        tuple[int, float] or None
+            Count and log mass, or None without active jumps or at time zero.
+
+        Raises
+        ------
+        ValueError
+            For invalid time, unrepresentable intensity or insufficient term budget.
+        RuntimeError
+            If the Poisson probability cannot be resolved.
+        """
+        ...
+
     def distance_to_default(self, horizon: float) -> float:
         """
         Return risk-neutral distance to default at ``horizon`` years.
@@ -1317,16 +1444,12 @@ class MertonModel:
         This is the risk-neutral ``d2``, driven by the risk-free rate. It is
         not the Moody's KMV distance-to-default; use
         :meth:`distance_to_default_with_drift` with
-        :meth:`kmv_default_point` for that. Under jump-diffusion or
-        CreditGrades dynamics ``N(-dd)`` differs from
-        :meth:`default_probability`, which remains the authoritative
-        probability.
+        :meth:`kmv_default_point` for that. Only terminal GBM supports this measure.
 
         Parameters
         ----------
         horizon : float
-            Horizon in years (positive, finite). A non-positive horizon
-            returns ``inf``.
+            Positive finite horizon in years for terminal GBM.
 
         Returns
         -------
@@ -1340,8 +1463,10 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> assert abs(model.distance_to_default(1.0) - 0.9275742052568391) < 1e-12
 
         """
@@ -1363,8 +1488,7 @@ class MertonModel:
             compounded and expressed as a decimal (``0.09`` is 9% per annum).
             The model's ``payout_rate`` is still subtracted.
         horizon : float
-            Horizon in years (positive, finite). A non-positive horizon
-            returns ``inf``.
+            Positive finite horizon in years for terminal GBM.
 
         Returns
         -------
@@ -1379,8 +1503,10 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> assert abs(model.distance_to_default_with_drift(0.09, 1.0) - 1.1275742052568392) < 1e-12
         >>> assert abs(model.distance_to_default(1.0) - 0.9275742052568391) < 1e-12
 
@@ -1397,9 +1523,8 @@ class MertonModel:
         Parameters
         ----------
         horizon : float
-            Finite elapsed model years. CreditGrades requires a non-negative
-            horizon and retains its origin default probability at zero. Other
-            dynamics return ``0.0`` for a non-positive horizon.
+            Finite nonnegative model years. Zero tests initial touch or breach
+            except for CreditGrades, which retains its native origin mass.
 
         Returns
         -------
@@ -1411,14 +1536,16 @@ class MertonModel:
         ValueError
             If a horizon is non-finite (or negative for CreditGrades), a Gaussian variate
             is undefined, the log drift is unrepresentable or the active jump mixture
-            exceeds one million terms.
+            exceeds the requested term budget.
         RuntimeError
             If the structural model cannot resolve a finite probability.
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> assert abs(model.default_probability(1.0) - 0.17681424160118214) < 1e-12
 
         """
@@ -1454,10 +1581,11 @@ class MertonModel:
 
     def default_probability_with_drift(self, asset_drift: float, horizon: float) -> float:
         """
-        Return physical-measure default probability (theoretical EDF).
+        Return the physical-measure model default probability.
 
         Identical dispatch to :meth:`default_probability`, with the firm's
         expected physical asset return substituted for the risk-free rate.
+        For jumps, supply physical jump parameters at construction.
         Moody's published EDF applies a further proprietary empirical mapping
         from distance-to-default to observed default frequency, which is not
         reproduced here.
@@ -1468,8 +1596,7 @@ class MertonModel:
             Expected physical total return on the firm's assets, continuously
             compounded and expressed as a decimal (``0.09`` is 9% per annum).
         horizon : float
-            Horizon in years (positive, finite). A non-positive horizon
-            returns ``0.0``.
+            Nonnegative finite model years. Zero tests the initial barrier.
 
         Returns
         -------
@@ -1480,15 +1607,17 @@ class MertonModel:
         ------
         ValueError
             If drift or horizon is non-finite, a Gaussian variate is undefined,
-            the active jump mixture exceeds one million terms or the model uses
+            the active jump mixture exceeds the requested term budget or the model uses
             driftless CreditGrades dynamics.
         RuntimeError
             If the structural model cannot resolve a finite probability.
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> assert abs(model.default_probability_with_drift(0.11, 5.0) - 0.1348979425035056) < 1e-12
         >>> assert abs(model.default_probability(5.0) - 0.31652666126117135) < 1e-12
 
@@ -1502,7 +1631,7 @@ class MertonModel:
         This is the continuously compounded spread of a risky discount bond
         whose recovery is a fixed fraction of face value paid at maturity. It
         is neither the Merton endogenous spread (:meth:`debt_spread`) nor a CDS
-        par spread proxy (:meth:`cds_par_spread`). CreditGrades retains its
+        par spread proxy (:meth:`cds_proxy_spread`). CreditGrades retains its
         native cumulative default probability, including any origin mass.
 
         Parameters
@@ -1533,8 +1662,10 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> assert abs(model.implied_spread(5.0, 0.40) - 0.04212346579703017) < 1e-12
 
         """
@@ -1570,8 +1701,10 @@ class MertonModel:
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> # The debt spread reference uses a QuantLib put on the firm's assets.
         >>> assert abs(model.debt_spread(5.0) - 0.01831777929883718) < 1e-12
         >>> assert abs(model.implied_spread(5.0, 0.40) - 0.04212346579703017) < 1e-12
@@ -1579,46 +1712,43 @@ class MertonModel:
         """
         ...
 
-    def cds_par_spread(self, maturity: float, recovery: float) -> float:
+    def cds_proxy_spread(self, maturity: float, recovery: float, intervals: int, survival_basis: str) -> float:
         """
-        Return the time-only CDS par spread proxy implied by the model.
-
-        The model's survival probabilities are exported to a hazard curve on
-        the quarterly premium grid and both CDS legs are priced against it,
-        including accrual on default and discounting. This calculation does
-        not use a contractual CDS schedule or replace a CDS instrument pricer.
+        Estimate a time-only CDS spread with midpoint protection and half-period accrual on default.
 
         Parameters
         ----------
         maturity : float
-            CDS maturity in years; must be finite and positive.
+            Positive elapsed ACT/365F years.
         recovery : float
-            Recovery rate as a decimal in ``[0, 1]``, independent of the
-            CreditGrades barrier mean recovery.
+            Obligation recovery in [0,1], independent of CreditGrades barrier recovery.
+        intervals : int
+            Positive number of uniform premium intervals with ACT/360 accrual.
+        survival_basis : str
+            Use ``terminal_proxy`` for sampled terminal probabilities, ``unconditional``
+            for first passage or atom-free CreditGrades, or ``alive_conditional``
+            for CreditGrades conditional on survival at the origin.
 
         Returns
         -------
         float
-            Par spread as a decimal per annum (multiply by 10,000 for basis
-            points).
+            Annual proxy spread in decimal units discounted at the flat risk-free rate.
 
         Raises
         ------
         ValueError
-            If ``maturity`` is not finite and positive, if ``recovery`` is out
-            of range, if CreditGrades has origin default mass, or if the
-            implied survival curve cannot be bootstrapped.
+            For invalid terms, incompatible survival basis, increasing survival,
+            or an unresolved spread.
         RuntimeError
-            If a required CreditGrades survival tail cannot be resolved.
+            If a survival tail cannot be resolved.
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> model = MertonModel(100.0, 0.25, 80.0, 0.04)
-        >>> # Quarterly survival controls use a standard normal CDF and midpoint defaults.
-        >>> assert abs(model.cds_par_spread(5.0, 0.40) - 0.05141992454779549) < 1e-12
-        >>> assert abs(model.implied_spread(5.0, 0.40) - 0.04212346579703017) < 1e-12
-
+        >>> from finstack_quant.models.credit import MertonModel, MertonBarrierType, AssetDynamics
+        >>> model = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
+        >>> assert abs(model.cds_proxy_spread(5.0, 0.40, 20, "terminal_proxy") - 0.05141992454779549) < 1e-12
         """
         ...
 
@@ -1643,7 +1773,9 @@ class MertonModel:
         ------
         ValueError
             When ``horizon`` is nonpositive or nonfinite, the model is not
-            terminal GBM, or the inversion is numerically ill-conditioned.
+            terminal GBM or its dynamics do not support this claim.
+        RuntimeError
+            If the price, delta or equity volatility cannot be resolved.
         """
         ...
 
@@ -1654,7 +1786,8 @@ class MertonModel:
         tenors: list[float],
         recovery: float,
         day_count: DayCount | str,
-    ) -> HazardCurve:
+        terms: MertonHazardTerms,
+    ) -> tuple[HazardCurve, float]:
         """
         Bootstrap a piecewise-constant hazard curve from structural default probabilities.
 
@@ -1670,26 +1803,26 @@ class MertonModel:
             Valuation date the curve's year fractions are measured from.
         tenors : list[float]
             Non-empty grid of positive, finite, distinct tenors in years.
-            CreditGrades requires increasing input order; other laws sort the tenors.
+            Supply all tenors in strictly increasing order.
         recovery : float
             Obligation recovery as a decimal in ``[0, 1]``, independent of
             the CreditGrades barrier mean recovery.
         day_count : DayCount | str
-            Day-count convention the curve uses to turn dates into year
-            fractions, e.g. ``"act_365f"``. Pass the convention of the discount
-            curve the hazard curve will be paired with; there is no default,
-            as in Rust and WASM.
+            Source clock used to map dates to model years, e.g. "act_365f".
+        terms : MertonHazardTerms
+            Required ``survival_basis`` as in ``cds_proxy_spread`` and
+            ``calendar_id`` when the source clock requires a registered calendar.
 
         Returns
         -------
-        HazardCurve
-            Bootstrapped hazard curve compatible with pricing engines.
+        tuple[HazardCurve, float]
+            Piecewise-constant hazard curve and raw origin default probability.
 
         Raises
         ------
         ValueError
             If the tenors or day-count convention are invalid, recovery is out
-            of range, CreditGrades has origin default mass, or the required
+            of range, the selected survival basis is incompatible, or the required
             survival curve is inadmissible.
         RuntimeError
             If a required CreditGrades survival tail cannot be resolved.
@@ -1702,6 +1835,7 @@ class MertonModel:
         num_steps: int,
         horizon: float,
         seed: int,
+        stream: int,
         antithetic: bool,
     ) -> SimulatedPaths:
         """
@@ -1710,7 +1844,7 @@ class MertonModel:
         Parameters
         ----------
         num_paths : int
-            Number of paths to simulate.
+            Positive physical path count.
         num_steps : int
             Number of time steps per path (must be >= 1).
         horizon : float
@@ -1719,9 +1853,11 @@ class MertonModel:
             Unsigned 64-bit seed for the Rust PCG64 generator. Replay requires
             the same model, arguments, generator and numerical build. Zero
             intensity or identically zero log jumps consume no jump draws.
+        stream : int
+            Unsigned 64-bit PCG stream identifier.
         antithetic : bool
-            When ``True``, pair successive paths and share their jump marks.
-            An unpaired path draws only its own marks.
+            Pair successive paths using negated normals and reflected count
+            uniforms. Requires an even path count.
 
         Returns
         -------

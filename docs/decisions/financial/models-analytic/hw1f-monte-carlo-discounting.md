@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package, 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Updated on 2026-12-30 in the production paths identified below.
 
-**Validation status:** Source and caller paths inspected. Independent Decimal, Gaussian and sampling arithmetic checks were executed for the accepted laws. Production pricing, risk and host qualification remain pending.
+**Validation status:** Thirteen Rust driver tests and three fitted-step tests passed, including signed cash at extreme log banks, interval precision and payment-only observations. Correlated product and host qualification remain separate.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -320,7 +320,35 @@ These examples check the formulas and bookkeeping. The five-year
 single-step trapezoid is an illustrative comparison. Production and
 end-to-end qualification remain pending.
 
+## Implementation evidence (2026-12-30)
+
+[Sampling controls](../../../../finstack-quant/models/src/rates/hw1f/config.rs)
+separate the explicit pricing count, literal seed and antithetic choice from
+exercise settings. No minimum count is substituted for a requested count.
+The [driver](../../../../finstack-quant/models/src/rates/hw1f/mc.rs)
+uses the fitted joint step and assigns all pricing groups to estimation.
+Product configuration can explicitly select instrument and scenario
+seeding. A literal configured seed survives in the absence of an override.
+Snowball, TARN and callable range accrual check payment observations and
+discount at the payment node. The driver keeps separate compensated
+integrals from the origin and the last issuer decision. A later decision
+uses the stored interval directly. The centered state and log bank are
+available at each event, while the instantaneous rate uses a cached
+derivative only when requested. Ordinary bank and capture discount
+observations have separate range checks.
+
+The complete signed cash uses the
+[core scaled exponential](../../../../finstack-quant/core/src/math/log_ratio.rs).
+At log banks of 800 and −800, independent 95-digit decimal evaluations on
+the exact binary64 payments 1e308 and −1e−300 give 3.667874584177687e−40
+and −2.7263745721125668e47 respectively. A second check preserves a
+0.03125 decision interval after an origin integral of 1e17. A payment-only
+path tests the integrated Ho–Lee law with an unrepresentable bank. These
+controls do not qualify all correlated product and risk runs.
+
 ## Observed implementation and evidence
+
+The following observations describe the original audit revision.
 
 ### Scope and input domain
 
@@ -352,7 +380,7 @@ Exact joint short-rate/integral sampling would reduce discount discretization er
 
 ### Implementation and validation evidence
 
-[mc.rs](../../../../finstack-quant/models/src/rates/hw1f/mc.rs), [bank_account.rs](../../../../finstack-quant/models/src/rates/hw1f/bank_account.rs), [config.rs](../../../../finstack-quant/models/src/rates/hw1f/config.rs) and [embedded defaults](../../../../finstack-quant/models/data/defaults/pricer_defaults.v1.json). Constant-rate bank exponential and pair-aggregation/singleton tests establish deterministic/statistical bookkeeping; full stochastic grid convergence is separate evidence. Reference: [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo).
+[mc.rs](../../../../finstack-quant/models/src/rates/hw1f/mc.rs), [fitted.rs](../../../../finstack-quant/models/src/rates/hw1f/fitted.rs), [config.rs](../../../../finstack-quant/models/src/rates/hw1f/config.rs) and [embedded defaults](../../../../finstack-quant/models/data/defaults/pricer_defaults.v1.json). Constant-rate bank exponential and pair-aggregation/singleton tests establish deterministic/statistical bookkeeping; full stochastic grid convergence is separate evidence. Reference: [Glasserman](../../../REFERENCES.md#glasserman-2004-monte-carlo).
 
 [Bermudan holder valuation](../../../../finstack-quant/valuations/rates/src/swaption/pricing/monte_carlo_lsmc.rs)
 reconstructs bank factors from stored endpoint rates.
@@ -371,8 +399,3 @@ uses rate interpolation and trapezoids. Its
 needs separate correlation qualification.
 [LMM Bermudan](../../../../finstack-quant/valuations/rates/src/swaption/pricing/lmm_bermudan.rs)
 shares event-grid and pair helpers under its terminal measure.
-
-## Follow-up tracking
-
-Implementation and validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).

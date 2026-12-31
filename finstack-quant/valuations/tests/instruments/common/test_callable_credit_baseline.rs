@@ -2,7 +2,8 @@
 //! rates-credit path.
 //!
 //! Independent reference prices use the stated rate and hazard volatilities,
-//! zero mean reversion and zero correlation unless specified. All Monte
+//! zero mean reversion and explicit zero correlation when both factors
+//! are stochastic, except in the negative-correlation cases. All Monte
 //! Carlo settings and risk bumps use the production defaults.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -119,6 +120,7 @@ fn apply_baseline_regime(
 ) {
     overrides.model_config.hw1f_sigma = Some(BASELINE_RATE_VOL);
     overrides.model_config.hazard_sigma = Some(BASELINE_HAZARD_VOL);
+    overrides.model_config.rate_credit_correlation = Some(0.0);
 }
 
 // Bond references come from an independent NumPy integration of the
@@ -160,7 +162,10 @@ fn callable_credit_bond_pv_baseline() {
 // Loan references use independent two-factor state prices from the Jan 3
 // settlement on 100 equal steps, with a Ho–Lee analytic rate shift, Newton-
 // fitted floored hazards, 40% continuous recovery and ACT/360 quarterly
-// payments. The PVs include settlement carry back to Jan 1.
+// payments. The PVs include settlement carry back to Jan 1. An independent
+// NumPy rollback with Brent hazard fits and QuantLib weekend adjustments
+// confirmed these controls. Dirty call cash includes accrued but unpaid
+// coupons between an unadjusted period end and its payment.
 #[test]
 fn callable_credit_term_loan_pv_baseline() {
     let loan = callable_credit_loan();
@@ -183,6 +188,21 @@ fn callable_credit_term_loan_pv_baseline() {
     );
 }
 
+#[test]
+fn callable_loan_requires_correlation_exactly_for_two_stochastic_factors() {
+    let market = market();
+    for (hazard_vol, rho) in [(0.02, None), (0.0, Some(0.0))] {
+        let mut loan = callable_credit_loan();
+        let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.hazard_sigma = Some(hazard_vol);
+        model.rate_credit_correlation = rho;
+        let err = TermLoanTreePricer
+            .price_callable(&loan, &market, as_of())
+            .expect_err("missing or inert correlation");
+        assert!(err.to_string().contains("rate_credit_correlation"), "{err}");
+    }
+}
+
 /// Whole spread over the risk-free curve of the same loan when both rates and
 /// its spread move: 1% a year for rates and `(1 - 40%) * 2%` for the spread.
 /// An independent two-factor program lets the spread go negative and pays the
@@ -195,7 +215,7 @@ fn callable_credit_term_loan_oas_is_the_whole_spread() {
     let market = market();
     for (correlation, quotes) in [
         (
-            None,
+            Some(0.0),
             [
                 (95.0, 304.675_513_432),
                 (99.0, 186.514_208_746),
@@ -267,9 +287,18 @@ fn credit_risk_of_a_quoted_loan_moves_with_its_hazard_curve() {
     let mut by_oas = by_price.clone();
     let quotes = &mut by_oas.instrument_pricing_overrides.market_quotes;
     quotes.quoted_clean_price_pct = None;
-    quotes.quoted_oas = Some(from_price[0]);
+    // Independent 40-step spread rollback with the same Ho-Lee dynamics
+    // as the 96-step controls above. The dirty target includes two days of
+    // ACT/360 interest, and the OAS is a quarterly-compounded decimal.
+    let expected_oas = 0.018_623_523_756_389_81;
+    quotes.quoted_oas = Some(expected_oas);
     let from_oas = measures(&by_oas);
 
+    assert!(
+        (from_price[0] - expected_oas).abs() < 1e-9,
+        "oas {}",
+        from_price[0]
+    );
     assert!(from_price[1] < -1_000.0, "cs01 {}", from_price[1]);
     for ((id, a), b) in ids.iter().zip(from_price).zip(from_oas) {
         assert!((a - b).abs() < 1e-6 * a.abs().max(1.0), "{id}: {a} vs {b}");
@@ -299,7 +328,7 @@ fn all_four_regimes_are_selected_by_model_config_alone() {
     let stochastic_credit = price_in(None, Some(0.02), None);
     let correlated = price_in(Some(0.01), Some(0.02), Some(-0.4));
 
-    let independent = price_in(Some(0.01), Some(0.02), None);
+    let independent = price_in(Some(0.01), Some(0.02), Some(0.0));
     for (label, pv, expected, tolerance) in [
         (
             "deterministic",
@@ -441,6 +470,7 @@ fn two_factor_vega_and_holder_option_value_match_reference_cash() {
     let model = &mut bond.instrument_pricing_overrides.model_config;
     model.hw1f_sigma = Some(0.015);
     model.hazard_sigma = Some(0.02);
+    model.rate_credit_correlation = Some(0.0);
     let result = bond
         .price_with_metrics(
             &market(),

@@ -1,10 +1,11 @@
 //! Per-path simulation primitives used by the `McEngine` pricing loops.
 //!
-//! Plain, captured and fractional paths share a single event loop.
+//! Plain and captured paths share a single event loop.
 //! Paired paths use the same state validation and payoff callbacks on each leg.
 
 use super::pricing::{McEngine, PathInputs, PathScratch};
 use crate::capture::{CapturedPath, PathRequest, charge_capacity};
+use crate::monte_carlo::traits::settlement_amount;
 use crate::monte_carlo::traits::{
     Discretization, PathState, Payoff, PayoffCapture, RandomStream, StepInterval, StochasticProcess,
 };
@@ -12,31 +13,16 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::linalg::PsdFactor;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::money::Money;
 use std::sync::atomic::AtomicUsize;
 
 /// Strategy for filling the per-step shock vector `z`.
 ///
 /// - `Correlation` — draw i.i.d. shocks and (optionally) Cholesky-transform
 ///   them with `factor`. The standard McEngine path loop uses this.
-/// - `InjectFbm` — draw i.i.d. shocks then overwrite `z[z_index]` with
-///   `increments[step]`, and optionally a second slot `z[aux_index]` with
-///   `aux[step]`. The rough-volatility / fractional Monte Carlo path loop uses
-///   this to splice pre-generated fractional increments into one factor slot
-///   (and, for rBergomi, the unit-variance driving Brownian normal into a
-///   second slot). Correlation is always `None` in this mode because rough
-///   schemes encode their factor structure inside `disc.step`.
 /// - `Replay` — reuse recorded shocks and uniforms, mirrored for a reflected leg.
 pub(crate) enum NoiseHook<'a> {
     Correlation(Option<&'a PsdFactor>),
-    InjectFbm {
-        z_index: usize,
-        increments: &'a [f64],
-        /// Optional second injection: `(aux_index, aux_values)`. When present,
-        /// `z[aux_index]` is overwritten with `aux_values[step]`. Used by the
-        /// rBergomi path to inject the unit-variance driving Brownian normal
-        /// alongside the Riemann-Liouville Volterra increment.
-        aux: Option<(usize, &'a [f64])>,
-    },
     Replay {
         /// Finite correlated shocks of every step, `z.len()` per step.
         shocks: &'a [f64],
@@ -61,7 +47,7 @@ impl NoiseHook<'_> {
             ..
         } = self
         else {
-            return Ok(needed.then(|| rng.next_u01()));
+            return needed.then(|| rng.next_u01()).transpose();
         };
         let recorded = uniforms.get(step).copied().flatten();
         if needed != recorded.is_some() {
@@ -88,6 +74,8 @@ pub(crate) struct PathBuffers<'a> {
 
 /// Path-invariant description of one plain (uncaptured, unpaired) path loop.
 pub(crate) struct PathLoop<'a, P, D> {
+    /// Replay stores the layout within its recorded uniforms.
+    pub(crate) uniform_plan: Option<&'a [bool]>,
     /// Simulation grid the path is stepped over.
     pub(crate) time_grid: &'a TimeGrid,
     /// Process driving the simulated state.
@@ -127,37 +115,6 @@ pub(crate) fn fill_shocks<R: RandomStream>(
             cf.apply(z_raw, z)?;
         }
         NoiseHook::Correlation(None) => rng.fill_std_normals(z)?,
-        NoiseHook::InjectFbm {
-            z_index,
-            increments,
-            aux,
-        } => {
-            rng.fill_std_normals(z)?;
-            debug_assert!(
-                step < increments.len(),
-                "fBM increments shorter than time grid: step {step} >= len {}",
-                increments.len()
-            );
-            debug_assert!(
-                *z_index < z.len(),
-                "fbm_z_index {z_index} out of bounds for z len {}",
-                z.len()
-            );
-            z[*z_index] = increments[step];
-            if let Some((aux_index, aux_values)) = aux {
-                debug_assert!(
-                    step < aux_values.len(),
-                    "fBM aux values shorter than time grid: step {step} >= len {}",
-                    aux_values.len()
-                );
-                debug_assert!(
-                    *aux_index < z.len(),
-                    "fbm aux_index {aux_index} out of bounds for z len {}",
-                    z.len()
-                );
-                z[*aux_index] = aux_values[step];
-            }
-        }
     }
     if z.iter().any(|x| !x.is_finite()) {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -165,6 +122,15 @@ pub(crate) fn fill_shocks<R: RandomStream>(
         )));
     }
     Ok(())
+}
+
+fn failure(
+    leg: &str,
+    step: usize,
+    stage: &str,
+    error: finstack_quant_core::Error,
+) -> finstack_quant_core::Error {
+    finstack_quant_core::Error::Validation(format!("{leg} leg node {step} {stage}: {error}"))
 }
 
 pub(crate) fn dispatch<P: StochasticProcess, F: Payoff>(
@@ -180,7 +146,8 @@ pub(crate) fn dispatch<P: StochasticProcess, F: Payoff>(
             state.step
         )));
     }
-    process.populate_path_state(raw, state);
+    process.populate_path_state(raw, state)?;
+    state.validate_observables()?;
     if let Some(u) = uniform {
         if !(u > 0.0 && u < 1.0) {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -276,7 +243,8 @@ impl<'a> Trace<'a> {
         }
     }
 
-    fn settle<F: Payoff>(&mut self, amount: f64, payoff: &F, node: &PathState, currency: Currency) {
+    fn settle<F: Payoff>(&mut self, value: Money, payoff: &F, node: &PathState) {
+        let amount = value.amount();
         self.path.termination_step = payoff.economic_end().filter(|&end| end < node.step);
         if (self.request.states || self.request.payoffs) && self.error.is_none() {
             let dates = payoff.observation_dates();
@@ -300,26 +268,21 @@ impl<'a> Trace<'a> {
             }
         }
         if self.request.cashflows && self.error.is_none() {
-            match finstack_quant_core::money::Money::from_model_value(amount, currency) {
-                Ok(value) => {
-                    let previous = self.path.cashflows.len();
-                    if let Err(error) =
-                        payoff.capture_settlement(node.step, node.time, value, &mut self.writer())
-                    {
-                        self.error = Some(error.to_string());
-                        return;
-                    }
-                    for payment in self.path.cashflows.iter_mut().skip(previous) {
-                        payment.discount_factor.get_or_insert(self.discount_factor);
-                        if let Some(date) = self.settlement_date {
-                            payment.payment_date.get_or_insert(date);
-                        }
-                    }
+            let previous = self.path.cashflows.len();
+            if let Err(error) =
+                payoff.capture_settlement(node.step, node.time, value, &mut self.writer())
+            {
+                self.error = Some(error.to_string());
+                return;
+            }
+            for payment in self.path.cashflows.iter_mut().skip(previous) {
+                payment.discount_factor.get_or_insert(self.discount_factor);
+                if let Some(date) = self.settlement_date {
+                    payment.payment_date.get_or_insert(date);
                 }
-                Err(error) => self.error = Some(error.to_string()),
             }
         }
-        self.path.settlement = Some(amount);
+        self.path.settlement = Some(value);
         if self.request.payoffs && self.error.is_none() {
             self.path.payoffs.resize(self.path.times.len(), None);
             if let Some(last) = self.path.payoffs.last_mut() {
@@ -329,8 +292,7 @@ impl<'a> Trace<'a> {
     }
 }
 
-/// Shared per-path simulation loop used by [`McEngine::simulate_discounted`] and the
-/// fractional-noise wrapper [`super::simulate_path_fractional`].
+/// Shared per-path simulation loop used by [`McEngine::simulate_discounted`].
 ///
 /// Drives a single path through `time_grid`, generating shocks via `hook`,
 /// stepping the discretization, and dispatching payoff events. Returns the
@@ -347,7 +309,7 @@ pub(crate) fn run_path_loop<R, P, D, F>(
     payoff: &mut F,
     buffers: PathBuffers<'_>,
     mut retained: Option<&mut Trace>,
-) -> Result<f64>
+) -> Result<Money>
 where
     R: RandomStream,
     P: StochasticProcess,
@@ -355,9 +317,12 @@ where
     F: Payoff,
 {
     let node = run_path_events(rng, path, payoff, buffers, retained.as_deref_mut())?;
-    let amount = payoff.value_amount(path.currency)?;
+    let amount = payoff
+        .value(path.currency)
+        .map_err(|err| failure("primary", node.step, "settlement", err))?;
+    settlement_amount(amount, path.currency)?;
     if let Some(trace) = retained {
-        trace.settle(amount, payoff, &node, path.currency);
+        trace.settle(amount, payoff, &node);
     }
     Ok(amount)
 }
@@ -378,6 +343,7 @@ where
     F: Payoff,
 {
     let PathLoop {
+        uniform_plan,
         time_grid,
         process,
         disc,
@@ -412,11 +378,22 @@ where
                 t: times[index],
                 dt: dts[index],
             };
-            fill_shocks(rng, z, z_raw, index, hook)?;
-            disc.step_at_with_state(interval, *process, state, z, work, &mut node)?;
+            fill_shocks(rng, z, z_raw, index, hook)
+                .map_err(|err| failure("primary", step, "shocks", err))?;
+            disc.step_at_with_state(interval, *process, state, z, work, &mut node)
+                .map_err(|err| failure("primary", step, "transition", err))?;
         }
-        let u = hook.uniform(rng, step, payoff.needs_uniform_at(step))?;
-        dispatch(*process, state, &mut node, payoff, u)?;
+        let needed = payoff.needs_uniform_at(step);
+        if uniform_plan.is_some_and(|plan| plan[step] != needed) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "primary leg node {step}: state-dependent uniform demand"
+            )));
+        }
+        let u = hook
+            .uniform(rng, step, needed)
+            .map_err(|err| failure("primary", step, "payoff draw", err))?;
+        dispatch(*process, state, &mut node, payoff, u)
+            .map_err(|err| failure("primary", step, "event", err))?;
         if let Some(path) = retained.as_deref_mut() {
             path.observe(&node, state, payoff, *currency, step == dts.len());
         }
@@ -424,20 +401,30 @@ where
     Ok(node)
 }
 
-/// Prior events can leave one leg alone eligible for a conditional draw.
+/// The physical paths of one estimator share the same immutable layout.
 fn paired_uniforms<R: RandomStream, F: Payoff>(
     rng: &mut R,
     primary: &F,
     reflected: &F,
     step: usize,
-) -> (Option<f64>, Option<f64>) {
+) -> Result<(Option<f64>, Option<f64>)> {
     let first = primary.needs_uniform_at(step);
     let second = reflected.needs_uniform_at(step);
-    if !first && !second {
-        return (None, None);
+    if first != second {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "paired uniform layout differs at node {step}"
+        )));
     }
-    let u = rng.next_u01();
-    (first.then_some(u), second.then_some(1.0 - u))
+    if !first {
+        return Ok((None, None));
+    }
+    let u = rng.next_u01()?;
+    if !(u > 0. && u < 1. && 1. - u > 0. && 1. - u < 1.) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "invalid paired uniform at node {step}"
+        )));
+    }
+    Ok((first.then_some(u), second.then_some(1.0 - u)))
 }
 
 impl McEngine {
@@ -463,7 +450,7 @@ impl McEngine {
         scratch: &mut PathScratch<F>,
         mut primary: Option<&mut Trace>,
         mut reflected: Option<&mut Trace>,
-    ) -> Result<(f64, f64)>
+    ) -> Result<(Money, Result<Money>)>
     where
         R: RandomStream,
         P: StochasticProcess,
@@ -508,59 +495,97 @@ impl McEngine {
         state_a.copy_from_slice(initial_state);
         let mut path_state_p = PathState::new(0, 0.0);
         let mut path_state_a = PathState::new(0, 0.0);
-        let (u, u_anti) = paired_uniforms(rng, payoff_p, payoff_a, 0);
-        dispatch(process, state_p, &mut path_state_p, payoff_p, u)?;
-        dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)?;
-
-        if let Some(trace) = primary.as_deref_mut() {
-            trace.observe(&path_state_p, state_p, payoff_p, currency, false);
-        }
-        if let Some(trace) = reflected.as_deref_mut() {
-            trace.observe(&path_state_a, state_a, payoff_a, currency, false);
-        }
+        // Both legs consume one fixed innovation layout. If the reflected
+        // path fails, finish the primary path (including its settlement and
+        // discount) first so the reported error is ordered by leg then node.
+        let mut reflected_error = None;
         let hook = NoiseHook::Correlation(correlation);
-        for (step, &dt) in dts.iter().enumerate() {
-            let t = times[step];
-            let next_t = times[step + 1];
-
-            fill_shocks(rng, z, z_raw, step, &hook)?;
-            for (za, &zp) in z_anti.iter_mut().zip(z.iter()) {
-                *za = -zp;
+        for (step, &time) in times.iter().enumerate() {
+            path_state_p.reset(step, time);
+            path_state_a.reset(step, time);
+            if step > 0 {
+                let index = step - 1;
+                let interval = StepInterval {
+                    index,
+                    t: times[index],
+                    dt: dts[index],
+                };
+                fill_shocks(rng, z, z_raw, index, &hook)
+                    .map_err(|err| failure("primary", step, "shocks", err))?;
+                disc.step_at_with_state(interval, process, state_p, z, work, &mut path_state_p)
+                    .map_err(|err| failure("primary", step, "transition", err))?;
+                if reflected_error.is_none() {
+                    for (za, &zp) in z_anti.iter_mut().zip(z.iter()) {
+                        *za = -zp;
+                    }
+                    reflected_error = disc
+                        .step_at_with_state(
+                            interval,
+                            process,
+                            state_a,
+                            z_anti,
+                            work_anti,
+                            &mut path_state_a,
+                        )
+                        .err()
+                        .map(|err| failure("reflected", step, "transition", err));
+                }
             }
-
-            let interval = StepInterval { index: step, t, dt };
-            path_state_p.reset(step + 1, next_t);
-            path_state_a.reset(step + 1, next_t);
-            disc.step_at_with_state(interval, process, state_p, z, work, &mut path_state_p)?;
-            disc.step_at_with_state(
-                interval,
-                process,
-                state_a,
-                z_anti,
-                work_anti,
-                &mut path_state_a,
-            )?;
-
-            let (u, u_anti) = paired_uniforms(rng, payoff_p, payoff_a, step + 1);
-            dispatch(process, state_p, &mut path_state_p, payoff_p, u)?;
-            dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)?;
-            let last = step + 1 == dts.len();
+            let planned = inputs.uniform_plan[step];
+            if payoff_p.needs_uniform_at(step) != planned {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "primary leg node {step}: state-dependent uniform demand"
+                )));
+            }
+            if reflected_error.is_none() && payoff_a.needs_uniform_at(step) != planned {
+                reflected_error = Some(finstack_quant_core::Error::Validation(format!(
+                    "reflected leg node {step}: state-dependent uniform demand"
+                )));
+            }
+            let (u, u_anti) = if reflected_error.is_none() {
+                paired_uniforms(rng, payoff_p, payoff_a, step)
+            } else {
+                hook.uniform(rng, step, planned).map(|u| (u, None))
+            }
+            .map_err(|err| failure("primary", step, "payoff draw", err))?;
+            dispatch(process, state_p, &mut path_state_p, payoff_p, u)
+                .map_err(|err| failure("primary", step, "event", err))?;
+            let last = step == dts.len();
             if let Some(trace) = primary.as_deref_mut() {
                 trace.observe(&path_state_p, state_p, payoff_p, currency, last);
             }
-            if let Some(trace) = reflected.as_deref_mut() {
-                trace.observe(&path_state_a, state_a, payoff_a, currency, last);
+            if reflected_error.is_none() {
+                reflected_error = dispatch(process, state_a, &mut path_state_a, payoff_a, u_anti)
+                    .err()
+                    .map(|err| failure("reflected", step, "event", err));
+                if reflected_error.is_none()
+                    && let Some(trace) = reflected.as_deref_mut()
+                {
+                    trace.observe(&path_state_a, state_a, payoff_a, currency, last);
+                }
             }
         }
-
-        let v_p = payoff_p.value_amount(currency)?;
-        let v_a = payoff_a.value_amount(currency)?;
+        let v_p = payoff_p
+            .value(currency)
+            .map_err(|err| failure("primary", dts.len(), "settlement", err))?;
+        settlement_amount(v_p, currency)?;
         if let Some(trace) = primary {
-            trace.settle(v_p, payoff_p, &path_state_p, currency);
+            trace.settle(v_p, payoff_p, &path_state_p);
         }
-        if let Some(trace) = reflected {
-            trace.settle(v_a, payoff_a, &path_state_a, currency);
-        }
+        let v_a = if let Some(error) = reflected_error {
+            Err(error)
+        } else {
+            payoff_a
+                .value(currency)
+                .and_then(|amount| {
+                    settlement_amount(amount, currency)?;
+                    if let Some(trace) = reflected {
+                        trace.settle(amount, payoff_a, &path_state_a);
+                    }
+                    Ok(amount)
+                })
+                .map_err(|err| failure("reflected", dts.len(), "settlement", err))
+        };
         Ok((v_p, v_a))
     }
 }
@@ -578,7 +603,7 @@ mod tests {
     use finstack_quant_core::types::BarrierType;
 
     #[test]
-    fn antithetic_legs_request_their_own_conditional_uniforms() {
+    fn antithetic_legs_require_identical_conditional_uniforms() {
         let grid = TimeGrid::uniform(1., 2).unwrap();
         let barrier = |start_step| {
             BarrierOptionPayoff::new(BarrierOptionParams {
@@ -596,33 +621,40 @@ mod tests {
         };
         let early = barrier(0);
         let late = barrier(1);
-        let mut rng = PhiloxRng::new(7);
+        let mut rng = PhiloxRng::with_stream(7, 0);
         // Independent Random123 Philox4x32-10 open uniforms from stream zero.
         // An inactive cell consumes no draws. A shared cell consumes only one.
-        assert_eq!(paired_uniforms(&mut rng, &late, &early, 0), (None, None));
         assert_eq!(
-            paired_uniforms(&mut rng, &late, &early, 1),
-            (None, Some(0.2498477778968874))
+            paired_uniforms(&mut rng, &late, &early, 0).unwrap(),
+            (None, None)
+        );
+        assert!(paired_uniforms(&mut rng, &late, &early, 1).is_err());
+        assert!(paired_uniforms(&mut rng, &early, &late, 1).is_err());
+        let first = paired_uniforms(&mut rng, &early, &early, 1).unwrap();
+        assert_eq!(first, (Some(0.7501522221031126), Some(0.2498477778968874)));
+        assert_eq!(
+            paired_uniforms(&mut rng, &early, &late, 2).unwrap().0,
+            Some(0.0856578653012815)
         );
         assert_eq!(
-            paired_uniforms(&mut rng, &early, &late, 1),
-            (Some(0.0856578653012815), None)
-        );
-        assert_eq!(
-            paired_uniforms(&mut rng, &early, &late, 2),
+            paired_uniforms(&mut rng, &early, &late, 2).unwrap(),
             (Some(0.7952840373401903), Some(0.20471596265980974))
         );
     }
 
     #[test]
-    fn antithetic_mirrors_initial_uniform() {
+    fn lookback_first_uniform_is_reserved_for_first_bridge() {
         let contract = Lookback::new(OptionType::Call, 100., 1., 4)
             .with_continuous_monitoring(0.2)
             .unwrap();
-        let mut rng = PhiloxRng::new(7);
+        let mut rng = PhiloxRng::with_stream(7, 0);
         // First pair on the same independently evaluated Philox stream.
         assert_eq!(
-            paired_uniforms(&mut rng, &contract, &contract, 0),
+            paired_uniforms(&mut rng, &contract, &contract, 0).unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            paired_uniforms(&mut rng, &contract, &contract, 1).unwrap(),
             (Some(0.7501522221031126), Some(0.2498477778968874))
         );
     }

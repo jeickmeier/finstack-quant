@@ -10,13 +10,8 @@ fn test_sabr_parameters_validation() {
     let market = create_flat_market(as_of, 0.05, 0.30);
 
     // Valid SABR parameters
-    let valid_params = SabrParameters {
-        alpha: 0.20,
-        beta: 0.5,
-        rho: -0.3,
-        nu: 0.4,
-        shift: None,
-    };
+    let valid_params =
+        SabrParameters::new(0.20, 0.5, 0.4, -0.3, None).expect("valid SABR parameters");
 
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     swaption.sabr_params = Some(valid_params);
@@ -38,13 +33,9 @@ fn test_sabr_beta_range() {
     // be set to Normal — feeding a normal vol into the Black model is now a
     // hard error rather than a silent unit mismatch.
     for beta in [0.0, 0.5, 1.0] {
-        let params = SabrParameters {
-            alpha: if beta == 0.0 { 0.01 } else { 0.20 },
-            beta,
-            rho: 0.0,
-            nu: 0.3,
-            shift: None,
-        };
+        let params =
+            SabrParameters::new(if beta == 0.0 { 0.01 } else { 0.20 }, beta, 0.3, 0.0, None)
+                .expect("valid SABR parameters");
 
         let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
         swaption.sabr_params = Some(params);
@@ -67,22 +58,11 @@ fn test_sabr_rho_effect() {
     let market = create_flat_market(as_of, 0.05, 0.25);
 
     // Negative rho (typical for rates)
-    let params_neg = SabrParameters {
-        alpha: 0.25,
-        beta: 0.5,
-        rho: -0.5,
-        nu: 0.4,
-        shift: None,
-    };
+    let params_neg =
+        SabrParameters::new(0.25, 0.5, 0.4, -0.5, None).expect("valid SABR parameters");
 
     // Positive rho
-    let params_pos = SabrParameters {
-        alpha: 0.25,
-        beta: 0.5,
-        rho: 0.5,
-        nu: 0.4,
-        shift: None,
-    };
+    let params_pos = SabrParameters::new(0.25, 0.5, 0.4, 0.5, None).expect("valid SABR parameters");
 
     let mut swaption_neg = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.07);
     swaption_neg.sabr_params = Some(params_neg);
@@ -106,22 +86,12 @@ fn test_sabr_nu_volatility_of_volatility() {
     let market = create_flat_market(as_of, 0.05, 0.25);
 
     // Low vol-of-vol
-    let params_low = SabrParameters {
-        alpha: 0.25,
-        beta: 0.5,
-        rho: -0.3,
-        nu: 0.1,
-        shift: None,
-    };
+    let params_low =
+        SabrParameters::new(0.25, 0.5, 0.1, -0.3, None).expect("valid SABR parameters");
 
     // High vol-of-vol
-    let params_high = SabrParameters {
-        alpha: 0.25,
-        beta: 0.5,
-        rho: -0.3,
-        nu: 0.8,
-        shift: None,
-    };
+    let params_high =
+        SabrParameters::new(0.25, 0.5, 0.8, -0.3, None).expect("valid SABR parameters");
 
     let mut swaption_low = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     swaption_low.sabr_params = Some(params_low);

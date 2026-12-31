@@ -16,6 +16,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::CreditParams;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndexSettlement;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
     CdsIndex, CdsIndexConstituent, CdsIndexParams,
 };
@@ -46,14 +47,21 @@ fn test_zero_notional() {
         },
     )
     .expect_err("zero notional must fail construction");
-    assert!(build_err.to_string().contains("non-zero"));
+    assert!(
+        build_err
+            .to_string()
+            .contains("notional must be finite and positive")
+    );
 
     let mut idx = standard_single_curve_index("CDX-ZERO", start, end, TEST_NOTIONAL);
     idx.notional = Money::new(0.0, Currency::USD).expect("valid money fixture");
     let ctx = standard_market_context(as_of);
 
     let err = idx.value(&ctx, as_of).expect_err("zero notional must fail");
-    assert!(err.to_string().contains("non-zero"));
+    assert!(
+        err.to_string()
+            .contains("notional must be finite and positive")
+    );
 }
 
 #[test]
@@ -317,7 +325,7 @@ fn test_index_factor_zero() {
     let end = date!(2030 - 01 - 01);
     let as_of = start;
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-ZERO-FACTOR"),
@@ -333,6 +341,11 @@ fn test_index_factor_zero() {
     )
     .expect("valid test parameters")
     .with_index_factor(0.0);
+    idx.settlement = Some(CdsIndexSettlement {
+        as_of,
+        events: vec![],
+        earned: vec![],
+    });
 
     let ctx = standard_market_context(as_of);
     let result = idx.value(&ctx, as_of);

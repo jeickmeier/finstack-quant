@@ -39,15 +39,6 @@ fn model_value_amount_fallback(
     Ok(Money::from_model_value(amount, currency)?.amount())
 }
 
-#[cold]
-#[inline(never)]
-fn strict_money_amount_fallback(
-    amount: f64,
-    currency: Currency,
-) -> finstack_quant_core::Result<f64> {
-    Ok(Money::new(amount, currency)?.amount())
-}
-
 /// Read a named payoff input, returning an error when it is missing or non-finite.
 ///
 /// A missing state key is a process/payoff wiring bug (wrong state key, wrong
@@ -90,25 +81,6 @@ pub(crate) fn model_value_amount(
     model_value_amount_fallback(amount, currency)
 }
 
-/// Scalar `f64` amount bit-identical to `Money::new(amount, currency)?.amount()`.
-///
-/// Preserves strict `Money::new` rejection of sub-`1e-28` nonzeros and overflows
-/// by delegating everything outside `{0.0} ∪ [1e-12, 1e28]` directly to `Money::new`.
-#[inline]
-pub(crate) fn strict_money_amount(
-    amount: f64,
-    currency: Currency,
-) -> finstack_quant_core::Result<f64> {
-    if amount == 0.0 {
-        return Ok(0.0);
-    }
-    let abs = amount.abs();
-    if (SAFE_DECIMAL_ROUNDTRIP_MIN..=SAFE_DECIMAL_ROUNDTRIP_MAX).contains(&abs) {
-        return Ok(amount);
-    }
-    strict_money_amount_fallback(amount, currency)
-}
-
 /// An event may use only the state at its own stored knot. Earlier knots
 /// do nothing, later knots cannot replace a missed observation.
 pub(super) fn event_due(
@@ -130,6 +102,14 @@ pub(super) fn event_due(
         )));
     }
     Ok(time.to_bits() == expected.to_bits())
+}
+
+pub(super) fn check_currency(amount: Money, expected: Currency) -> finstack_quant_core::Result<()> {
+    let actual = amount.currency();
+    if actual != expected {
+        return Err(finstack_quant_core::Error::CurrencyMismatch { expected, actual });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -195,17 +175,12 @@ mod tests {
                 Money::from_model_value(x, ccy).map(|m| m.amount()),
                 &format!("model_value_amount({x:e})"),
             );
-            assert_same_result(
-                strict_money_amount(x, ccy),
-                Money::new(x, ccy).map(|m| m.amount()),
-                &format!("strict_money_amount({x:e})"),
-            );
         }
 
         // Sweep 10,000 PRNG-generated finite f64 values spanning 10^-29 .. 10^29.
-        let mut rng = PhiloxRng::new(0xDEC1_0001);
+        let mut rng = PhiloxRng::with_stream(0xDEC1_0001, 0);
         let mut us = vec![0.0; 20_000];
-        rng.fill_u01(&mut us);
+        rng.fill_u01(&mut us).unwrap();
         for pair in us.as_chunks::<2>().0 {
             let exp10 = -29.0 + pair[0] * 58.0;
             let sign = if pair[1] < 0.5 { -1.0 } else { 1.0 };
@@ -214,11 +189,6 @@ mod tests {
                 model_value_amount(x, ccy),
                 Money::from_model_value(x, ccy).map(|m| m.amount()),
                 &format!("prng model_value_amount({x:e})"),
-            );
-            assert_same_result(
-                strict_money_amount(x, ccy),
-                Money::new(x, ccy).map(|m| m.amount()),
-                &format!("prng strict_money_amount({x:e})"),
             );
         }
     }

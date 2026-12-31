@@ -295,6 +295,7 @@ export type {
   RoundingContext,
   RoundingMode,
   RunProvenance,
+  SabrParameterData,
   SabrParameters,
   SamplingEndpointFlag,
   ScalarTimeSeries,
@@ -303,6 +304,7 @@ export type {
   ScheduledFee,
   SchemaVersion,
   ScorecardScale,
+  ScoringModel,
   ScoringResult,
   ScoringZone,
   SeasonalMode,
@@ -699,13 +701,13 @@ export type DimensionExclusion =
  *     documented mean-plus-Bernoulli-stdev approximation (see
  *     `core/src/credit/lgd/downturn.rs` Methodology Note; Frye & Jacobs
  *     (2012) is related literature only, not the formula implemented here).
- *   - Regulatory floor (`DownturnMethod::RegulatoryFloor`):
+ *   - Scenario floor (`DownturnMethod::AddOnAndFloor`):
  *     `LGD_eff = clamp(max(base + add_on, floor), 0, 1)`.
  *
  * # References
  *
  * - Basel Framework CRE36.85-36.90 -- downturn LGD requirement and
- *   regulatory floors.
+ *   scenario floors.
  * - Frye, J. & Jacobs, M. (2012). "Credit Loss and Systematic Loss Given
  *   Default." *Journal of Credit Risk*, 8(1), 109-140 (related literature
  *   only; see [`DownturnLgd`] for the exact formula implemented).

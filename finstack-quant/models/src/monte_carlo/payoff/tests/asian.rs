@@ -78,6 +78,39 @@ fn asian_terms_are_finite_and_the_geometric_control_requires_a_positive_spot() {
 }
 
 #[test]
+fn historical_rows_keep_equal_weight_with_distinct_dated_multipliers() {
+    // MC-17 five observed levels [64, 81, 90, 150, 40]. The geometric
+    // reference is rounded to twelve decimal places in the decision.
+    for (method, kind, expected) in [
+        (AveragingMethod::Arithmetic, OptionType::Call, 10.0),
+        (AveragingMethod::Geometric, OptionType::Put, 4.960718805324),
+    ] {
+        let mut payoff = Asian::with_history(kind, 80., 2., method, vec![1, 1, 2], &[64., 81.])
+            .unwrap()
+            .with_fixing_multipliers(&[0.75, 1.25, 0.5])
+            .unwrap();
+        payoff.on_event(&mut create_state(1, 120.)).unwrap();
+        assert!(payoff.value(Currency::USD).is_err());
+        payoff.on_event(&mut create_state(2, 80.)).unwrap();
+        assert!((payoff.value(Currency::USD).unwrap().amount() - expected).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn asian_quantity_scales_the_full_product_before_conversion() {
+    // One row gives 2.4e308 of contractual exposure per unit. MC-17
+    // quantity 1e-300 brings this to 240 million in the settlement unit.
+    for method in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+        let mut payoff = Asian::new(OptionType::Call, 0., 1e-300, method, vec![1])
+            .unwrap()
+            .with_fixing_multipliers(&[2.])
+            .unwrap();
+        payoff.on_event(&mut create_state(1, 1.2e308)).unwrap();
+        assert!((payoff.value(Currency::USD).unwrap().amount() - 240_000_000.).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn arithmetic_gap_keeps_half_a_spacing_before_quantity_scaling() {
     let mut payoff = Asian::with_history(
         OptionType::Call,

@@ -27,7 +27,7 @@ fn flat_correlation_market(level: f64) -> finstack_quant_core::market_data::cont
         .knots(vec![(3.0, level), (10.0, level), (30.0, level)])
         .build()
         .unwrap();
-    let index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+    let index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::new(standard_hazard_curve()))
         .base_correlation_curve(std::sync::Arc::new(corr_curve))
@@ -42,7 +42,7 @@ fn flat_correlation_market(level: f64) -> finstack_quant_core::market_data::cont
 
 /// Undiscounted maturity EL (currency) of a tranche at a flat correlation.
 fn el_at_flat_corr(attach: f64, detach: f64, coupon_bp: f64, level: f64) -> f64 {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = flat_correlation_market(level);
     let tranche = custom_tranche(
         attach,
@@ -50,7 +50,9 @@ fn el_at_flat_corr(attach: f64, detach: f64, coupon_bp: f64, level: f64) -> f64 
         coupon_bp,
         finstack_quant_valuations::instruments::PayReceive::Receive,
     );
-    pricer.calculate_expected_loss(&tranche, &market).unwrap()
+    pricer
+        .calculate_expected_loss(&tranche, &market, base_date())
+        .unwrap()
 }
 
 // ==================== Economic Invariants (2026-07 audit) ====================
@@ -85,19 +87,17 @@ fn test_equity_el_monotone_decreasing_in_correlation() {
             window[0],
         );
     }
-    // Independent 125-name binomial, composite Gauss-Legendre on [-10, 10].
-    // The Gaussian base-correlation convention applies the C1 boundary
-    // twice, at strike lookup and at pool evaluation. For raw quotes
-    // 0.001 and 0.999 the effective correlations are 0.011954721982841
-    // and 0.988045278017159. The four interior quotes pass through.
-    // Offline 48- and 96-node panels agree to the cent on USD 10m.
+    // Independent 125-name binomial with literal correlations. Offline
+    // 384-point Legendre integration on [-10,10], checked at 256 points.
+    // Above 65% correlation the rule integrates the transition region
+    // within ten conditional standard deviations and adds the default tail.
     let expected = [
-        9_581_144.991_071,
+        9_733_081.430_907,
         9_073_059.773_411,
         6_556_062.388_451,
         4_274_880.562_493,
         1_601_473.327_285,
-        1_130_527.296_878,
+        865_328.014_589,
     ];
     assert_eq!(els.len(), expected.len());
     for (actual, reference) in els.into_iter().zip(expected) {
@@ -137,7 +137,7 @@ fn test_super_senior_el_monotone_increasing_in_correlation() {
         3_601.521_706,
         48_305.893_57,
         221_065.682_475,
-        276_254.756_173,
+        314_264.747_990,
     ];
     assert_eq!(els.len(), expected.len());
     for (actual, reference) in els.into_iter().zip(expected) {
@@ -170,7 +170,7 @@ fn test_full_capital_structure_el_reproduces_pool_el() {
 #[test]
 fn test_extreme_low_correlation_pricing() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
 
@@ -183,7 +183,7 @@ fn test_extreme_low_correlation_pricing() {
         .build()
         .unwrap();
 
-    let test_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+    let test_index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::new(low_corr_curve))
@@ -203,14 +203,14 @@ fn test_extreme_low_correlation_pricing() {
     let pv = pricer
         .price_tranche(&tranche, &market, as_of)
         .expect("valid low correlation tranche price");
-    // Quarterly legs with the 0.1% quote and the same Gaussian boundary as above.
-    approx_eq(pv.amount(), -1_396_018.654_669, 0.01, "low correlation PV");
+    // Independent daily opening accrual and protection with literal 0.1% correlation.
+    approx_eq(pv.amount(), -1_373_691.401_842, 0.01, "low correlation PV");
 }
 
 #[test]
 fn test_extreme_high_correlation_pricing() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
 
@@ -223,7 +223,7 @@ fn test_extreme_high_correlation_pricing() {
         .build()
         .unwrap();
 
-    let test_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+    let test_index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(125, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::new(high_corr_curve))
@@ -243,8 +243,8 @@ fn test_extreme_high_correlation_pricing() {
     let pv = pricer
         .price_tranche(&tranche, &market, as_of)
         .expect("valid high correlation tranche price");
-    // Same independent quarterly legs and Gaussian boundary for the 99.9% quote.
-    approx_eq(pv.amount(), 1_284_771.208_094, 0.01, "high correlation PV");
+    // Same daily calculation with literal 99.9% correlation.
+    approx_eq(pv.amount(), 1_453_369.710_714, 0.01, "high correlation PV");
 }
 
 // ==================== Extreme Market Scenarios Tests ====================
@@ -252,18 +252,17 @@ fn test_extreme_high_correlation_pricing() {
 #[test]
 fn test_pricing_with_zero_recovery_rate() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
 
     // Create index with zero recovery
-    let zero_recovery_index =
-        finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .homogeneous(125, 0.0)
-            .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
-            .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-            .build()
-            .unwrap();
+    let zero_recovery_index = gaussian_index(STANDARD_MATURITY)
+        .homogeneous(125, 0.0)
+        .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
+        .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+        .build()
+        .unwrap();
 
     let market = base_market
         .insert_credit_index("CDX.NA.IG.42", zero_recovery_index)
@@ -287,18 +286,17 @@ fn test_pricing_with_zero_recovery_rate() {
 #[test]
 fn test_pricing_with_high_recovery_rate() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
 
     // Create index with very high recovery
-    let high_recovery_index =
-        finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .homogeneous(125, 0.90)
-            .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
-            .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-            .build()
-            .unwrap();
+    let high_recovery_index = gaussian_index(STANDARD_MATURITY)
+        .homogeneous(125, 0.90)
+        .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
+        .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+        .build()
+        .unwrap();
 
     let market = base_market
         .insert_credit_index("CDX.NA.IG.42", high_recovery_index)
@@ -324,7 +322,7 @@ fn test_pricing_with_high_recovery_rate() {
 #[test]
 fn test_pricing_with_near_zero_default_probability() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
 
     // Create hazard curve with very low hazard rates
@@ -338,13 +336,12 @@ fn test_pricing_with_near_zero_default_probability() {
             .unwrap();
 
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
-    let low_hazard_index =
-        finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-            .homogeneous(125, 0.40)
-            .index_credit_curve(std::sync::Arc::new(low_hazard_curve))
-            .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-            .build()
-            .unwrap();
+    let low_hazard_index = gaussian_index(STANDARD_MATURITY)
+        .homogeneous(125, 0.40)
+        .index_credit_curve(std::sync::Arc::new(low_hazard_curve))
+        .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+        .build()
+        .unwrap();
 
     let market = base_market
         .insert(std::sync::Arc::clone(low_hazard_index.index_credit_curve()))
@@ -375,12 +372,12 @@ fn test_pricing_with_near_zero_default_probability() {
 #[test]
 fn test_very_small_portfolio() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
 
     // Create index with only 5 constituents
-    let small_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+    let small_index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(5, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
@@ -406,12 +403,12 @@ fn test_very_small_portfolio() {
 #[test]
 fn test_very_large_portfolio() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let base_market = standard_market_context();
     let index_data = base_market.get_credit_index("CDX.NA.IG.42").unwrap();
 
     // Create index with 500 constituents
-    let large_index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+    let large_index = gaussian_index(STANDARD_MATURITY)
         .homogeneous(500, 0.40)
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))

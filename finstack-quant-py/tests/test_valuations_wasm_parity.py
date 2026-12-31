@@ -34,14 +34,14 @@ from finstack_quant.core.market_data import (
 )
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Bps, Rate
-from finstack_quant.models.credit import MertonModel
+from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
 from finstack_quant.valuations import ValuationResult, composite, instruments as ins, market as conventions, schema
 from tests import (
     test_typed_rates_instruments as rates_cases,
     test_typed_structured_credit_surface as sc_cases,
     test_valuations_credit_equity_fx as cef_cases,
 )
-from tests.tests_typed_helpers import build_irs, structured_credit_pool
+from tests.tests_typed_helpers import TRANCHE_SCHEDULE, TRANCHE_SETTLEMENT, build_irs, structured_credit_pool
 
 PARITY = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/valuations_parity.json"
 PATH_PINS = Path(__file__).parents[2] / "finstack-quant/valuations/tests/fixtures/random_path_pins.json"
@@ -165,6 +165,15 @@ def _bond_future_basis_case() -> dict[str, Any]:
 
 def _compute_quotes_case() -> dict[str, Any]:
     """Quote sets of a bullet, a callable from each of two kinds, and an FRN, with a rejected kind."""
+    # Shared callable references in valuations_parity.json replace Euler
+    # OAS -0.0127081957227087 and dirty USD 968283.3173141051. Offline
+    # NumPy moment solves used exact OU transitions, five intervals per
+    # coupon to Jan 16, 2034 and a semiannual spread on the 4% curve.
+    # Bisection at 108 clean and rollback at 100 bp give the two controls.
+    # The second quote works out at maturity, with 178/180 of the first
+    # coupon remaining. Independent Brent on adjusted cash at the specified
+    # 1e-10 decimal stopping width gives Z 0.013724538173904325, within
+    # 2e-11 of the converged root. Its swap proxy is 0.04043401482259416.
     as_of = datetime.date(2024, 1, 15)
     market = (
         MarketContext()
@@ -286,6 +295,10 @@ def _default_risk_case() -> dict[str, Any]:
 
 def _convertible_spot_ladder_case() -> dict[str, Any]:
     """Convertible spot ladders: supplied spots through every regime, and the default grid."""
+    # Independent Decimal rollback at 34 and 45 digits on 1,461 ACT/365F
+    # steps with the Euler–Maclaurin crossing correction gives the USD 25
+    # row a delta of 574.27877961257427. The bumped values at 25.25 and
+    # 24.75 are 843353.20306555260 and 843066.06367574632.
     as_of = datetime.date(2025, 1, 15)
     market = (
         MarketContext()
@@ -422,7 +435,15 @@ def build_cases() -> dict[str, Any]:
     tranche_params = ins.CdsTrancheParams.gaussian_mezzanine_tranche(
         "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)
     )
-    tranche = ins.CdsTranche.standard("CDX-42-3X7", tranche_params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
+    tranche = ins.CdsTranche.new(
+        "CDX-42-3X7",
+        tranche_params,
+        TRANCHE_SCHEDULE,
+        {"first_covered_day": AS_OF, "settlement": TRANCHE_SETTLEMENT},
+        "USD-OIS",
+        "CDX.NA.IG.HAZARD",
+        "pay",
+    )
     cds_result = ins.price_instrument(cds, credit_market, AS_OF, "hazard_rate", metrics=["par_spread"])
     index_result = ins.price_instrument(index, credit_market, AS_OF, metrics=["par_spread", "risky_pv01", "cs01"])
     cases["credit"] = {
@@ -452,6 +473,11 @@ def build_cases() -> dict[str, Any]:
         "discount_curve_id": "USD-OIS",
     })
     convertible = ins.ConvertibleBond.example()
+    # MODELS-ANALYTIC-01, independent binary64 Black-Scholes repricing.
+    # CPython erfc, log1p relative moneyness, fused d1/d2 numerators and
+    # exp(-0.04 * 158/365) discounting give USD 31173.9589401569,
+    # 32309.871346251704 and 33449.564224732516 at 19%, 20% and 21%.
+    # The one-point volga control therefore keeps the native stencil units.
     cases["equity"] = {
         "market": equity_market.to_json(),
         "price": option_price,
@@ -476,6 +502,11 @@ def build_cases() -> dict[str, Any]:
         )
     )
     convertible_market.insert(HazardCurve.flat("USD-CREDIT-BBB", cef_cases.BASE, 0.02, 0.4, "act_365f"))
+    # The 25-share conversion of USD 1m at spot 45 is so far out of the
+    # money that its option value is below a cent by many orders of magnitude.
+    # Independent 54-digit discounting of the ten USD 10,000 coupons on
+    # Following dates and principal at 4% plus 2% hazard gives 847254.678100719.
+    # Central +/-1 bp risk-free shifts give rho -366.8916465631226.
     cases["convertible"] = {
         "market": convertible_market.to_json(),
         "parity": convertible.parity(convertible_market),
@@ -545,7 +576,7 @@ def build_cases() -> dict[str, Any]:
     cases["default_risk"] = _default_risk_case()
 
     # -- Merton Monte Carlo ------------------------------------------------
-    merton = MertonModel(100.0, 0.25, 60.0, 0.04)
+    merton = MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
     config = (
         ins
         .MertonMcConfig(merton, 0.40)

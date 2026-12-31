@@ -135,7 +135,7 @@ pub struct CreditIndexState {
     pub index_credit_curve_id: String,
     /// ID of the base correlation curve (must exist in context curves)
     pub base_correlation_curve_id: String,
-    /// Exact dated correlation sources for calibrated tranches of this index.
+    /// Exact dated numeric or fitted correlation sources for tranches of this index.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub correlation_bindings: Vec<crate::market_data::term_structures::TrancheCorrelationBinding>,
 }

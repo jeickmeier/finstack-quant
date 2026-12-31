@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked Heston probability contour and affine logarithm package, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation covers the affine evaluator, shared parameters and existing consumers below.
+**Implementation status:** Checked model parameters, cash and share logarithms and the shared inclusive Feller comparison implemented.
 
-**Validation status:** Source, primary references and existing price fixtures inspected. Independent bounded calculations cover selected transforms and failure cases. Production and complete-path qualification remain open.
+**Validation status:** Independent Riccati and exact binary product cases are in the Rust suite. Host checks cover validation and both extremes of product range. Broad branch and complete-path qualification remain open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -229,58 +229,20 @@ Accepted on **2026-11-10** after review of all 22 decisions.
   P1 about 0.838316830407+0.126196705081 i and P2 about
   0.782882070479+0.019203976927 i.
 
-## Observed scope and input domain
-
-Heston variance diffusion with positive v0,κ,θ,σv and −1<ρ<1. Fourier parameters accept finite r,q; constructor/serde validate, but public fields can be mutated.
-
-## Observed choice and rationale
-
-The two probability characteristic functions use a little-Heston-trap form, stable algebra for small vol-of-vol and series for small complex arguments. Feller violation warns but does not reject; callers may explicitly require Feller.
-
-## Observed algorithm
-
-For P1 choose u=1/2,b=κ−ρσv and for P2 u=−1/2,b=κ. Compute
-d=√[(iρσvφ−b)²−σv²(−φ²+2iuφ)] and denominator b−iρσvφ+d.
-Express the difference and g through division. Evolve with exp(−dT) and
-use fifth-order expm1/log1p-related series when norms<1e−4. Exponent
-C+Dv0+iφ ln S gives the CF. φ=0 returns one. A relative denominator
-threshold 1e−8, nonfinite intermediate or real exponent>700 reports
-Overflow with zero value. A zero squared norm reports Underflow and
-returns zero. `deterministic_avg_variance` integrates mean-reverting
-expected variance and uses a second-order small-κT series below 1e−6.
-
-## Observed selection and controls
-
-`heston_pj_characteristic_function` selects j=1 or otherwise P2; it does not independently validate all scalar inputs. Pricing wrappers validate before calling it. Defaults v0=θ=.04,κ=2,σv=.3,ρ=−.5. The test-only `require_feller` wrapper has been removed; the Feller condition is a diagnostic only.
-
-## Observed conventions
-
-v0 and θ are annualized variances, κ inverse years, σv variance-process diffusion parameter, ρ Brownian correlation. P1 and P2 belong to different measures and are not the same generic log-return CF used by COS.
-
-## Observed limitations, failure and fallback
-
-Exact σv=0 is rejected by parameter validation although the stable formula supports a limiting sequence. Public CF invalid j silently selects P2. Overflow/underflow status must be honored; zero returned on overflow is not an economic value.
-
-## Alternatives and tradeoffs
-
-Original Heston complex-log forms and alternative branch tracking are not selected. Deterministic-average variance is a helper, not an automatic Black fallback in the Fourier pricer.
-
 ## Implementation and validation evidence
 
-[heston.rs](../../../../finstack-quant/models/src/volatility/heston.rs) and [params.rs](../../../../finstack-quant/models/src/closed_form/heston/params.rs). [tests.rs](../../../../finstack-quant/models/src/closed_form/heston/tests.rs) checks zero frequency, limits and corruption; [vol_models_quantlib_tests.rs](../../../../goldens/rust/tests/models/volatility.rs) has independent Heston price fixtures. References: [Heston](../../../REFERENCES.md#heston-1993), [Little Heston Trap](../../../REFERENCES.md#albrecher-2007-little-heston-trap).
+**Reconciled 2026-12-30.** [HestonParams](../../../../finstack-quant/models/src/volatility/heston.rs)
+requires all five model inputs, exposes read-only getters and has no economic
+default. The [rough simulation restore path](../../../../finstack-quant/models/src/monte_carlo/process/rough_heston.rs)
+constructs that block before enforcing its own model domain. The
+[shared comparator](../../../../finstack-quant/models/src/monte_carlo/process/heston.rs)
+orders exact products of binary significands by normalized exponent and
+significand. The standalone diagnostic also admits zero long-run variance.
 
-The live [strip and direct Fourier code](../../../../finstack-quant/models/src/closed_form/heston/strip_pricer.rs)
-consumes the current status and zero sentinel. The
-[dated parameter resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing/heston_market.rs)
-reads the five model scalars. The
-[Feller helper](../../../../finstack-quant/models/src/monte_carlo/process/heston.rs)
-is shared by CIR and host diagnostics. The
-[rough MC restore path](../../../../finstack-quant/models/src/monte_carlo/process/rough_heston.rs)
-currently constructs the model block directly. Primary analysis of the
-logarithm branch and moment domain is indexed in the
-[Heston transform references](../../../REFERENCES.md#heston-transform-branch-and-moments).
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+The normalized logarithm takes a typed cash or share contour. Its tests
+include an independent Riccati integration, a negative share drift near
+the origin, and a short horizon with a large long-run variance. The
+[dated market resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing/heston_market.rs)
+and the [scalar pricer](../../../../finstack-quant/models/src/closed_form/heston/fourier_prices.rs)
+use the checked model. Rates and payoff direction travel with
+`OptionContractParams`. See the [branch references](../../../REFERENCES.md#heston-transform-branch-and-moments).

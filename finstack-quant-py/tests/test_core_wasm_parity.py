@@ -104,6 +104,40 @@ def _base_correlation() -> BaseCorrelationCurve:
     return BaseCorrelationCurve("CDX-IG", [(3.0, 0.25), (7.0, 0.45)])
 
 
+def test_numeric_correlation_source_has_an_exact_law_and_contract() -> None:
+    from finstack_quant.core.market_data import CreditIndexState
+    from finstack_quant.models.correlation import CopulaSpec
+
+    # SHA-256 of finstack-canon/c2, NUL and compact key-sorted JSON,
+    # computed independently with hashlib for each declared copula.
+    gaussian = "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f"
+    student = "sha256:25724f7828056f42f989b1dc217a65c40699e7e69291e0b0244c0aca6582b3b8"
+    assert CopulaSpec.gaussian().fingerprint() == gaussian
+    assert CopulaSpec.student_t(6.0).fingerprint() == student
+    source = {
+        "series": 42,
+        "index_version": 1,
+        "maturity": "2029-12-20",
+        "market_origin": "2025-01-02",
+        "curve_id": "CDX-IG",
+        "quote_ids": [],
+        "copula_fingerprint": gaussian,
+    }
+    hazard = HazardCurve.flat("CDX-IG-HZD", "2025-01-02", 0.01, 0.4, "act_365f")
+    data = CreditIndexData(4, 0.4, hazard, _base_correlation(), [source])
+    assert data.correlation_bindings == [source]
+    state = CreditIndexState(
+        "POOL",
+        {"mode": "homogeneous", "num_constituents": 4, "recovery_rate": 0.4},
+        "CDX-IG-HZD",
+        "CDX-IG",
+        [source],
+    )
+    assert CreditIndexState.from_json(state.to_json()).correlation_bindings == [source]
+    with pytest.raises(ValueError, match="repeated"):
+        CreditIndexData(4, 0.4, hazard, _base_correlation(), [source, source])
+
+
 def _surface() -> VolSurface:
     return VolSurface(
         "SPX-VOL",
@@ -190,7 +224,7 @@ def _market() -> MarketContext:
     # A credit index is persisted by reference, so its curves are stored too.
     hazard = HazardCurve.flat("CDX-IG-HZD", "2025-01-02", 0.01, 0.4, "act_365f")
     market.insert(hazard)
-    market.insert_credit_index("CDX-IG-43", CreditIndexData(125, 0.4, hazard, _base_correlation()))
+    market.insert_credit_index("CDX-IG-43", CreditIndexData(125, 0.4, hazard, _base_correlation(), []))
     return market
 
 

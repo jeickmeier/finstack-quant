@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-17: Finite-pool tranche losses and base correlation integration
 
 - Decision status: **Accepted — complete checked finite-pool tranche loss package, 2026-11-13**.
-- Implementation status: Accepted target. The observed behavior appears below.
-- Validation status: Source and primary references inspected; independent arithmetic and factor examples executed. Production pricing, calibration and host parity are unqualified.
+- Implementation status: The [finite-pool pricer](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing) uses explicit copula elections, local dated PDs, literal correlations and checked interim losses and recovery writedowns. The daily projection selects explicit tolerances and work limits.
+- Validation status: Native daily losses, work limits, payment and calibration controls passed in the cases below. Independent fitted-source replay, extreme arithmetic and independent qualification of the complete heterogeneous grid remain open.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -253,7 +253,93 @@
     implementation. Stochastic recovery, bespoke mapping and
     full dynamic loss or cash-waterfall modeling are separate.
 
+## Implementation update
+
+The [credit index](../../../../finstack-quant/core/src/market_data/term_structures/credit_index.rs)
+binds its original pool and hazard roles to specific curve IDs and
+contractual terms. Selecting a numeric source requires a market origin
+and an authorized fingerprint for each copula. Different numeric laws at
+one maturity can share a source only by explicit election of the same
+curve and origin. A fit retains ordered quote IDs, market origin and
+contract identity. Trial knots must use the prepared curve ID. An
+unbound index remains usable as the pool for a new calibration target.
+[Calibration tests](../../../../finstack-quant/calibration/tests/calibration/base_correlation.rs)
+exercise explicit preparation with the selected target and law, protection
+of unrelated sources, and restoration of the published market record.
+The native run passed the seven [credit-index tests](../../../../finstack-quant/core/tests/market_data/credit_index.rs)
+and all nine base-correlation calibration cases. These included rejection
+of a fitted curve assigned to another pool, conflicting numeric elections
+and the original invalid five-year skew. Three- and five-year contracts
+selected their own curves after restoration.
+Recovery and hazard shocks preserve the fitted pool's obligors,
+original weights and source roles. These checks establish source
+selection. Independent calibration replay still needs the full original
+quote inputs and market snapshot.
+
+The live projection uses the surviving count divided by original count
+for a homogeneous pool and a compensated sum of surviving original
+weights for a named pool. The historical amounts and surviving exposures
+must sum to one within the core representation budget. Their discrepancy
+enters the arithmetic allowance in fractions of original tranche face.
+
+The [factor integrator](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/integration.rs)
+uses open order-eight adaptive Gauss–Legendre panels across the retained
+normal interval. It splits at conditional transitions, rotates the shared
+two-factor direction, and treats clipped random-loading atoms separately.
+The continuous final loading interval uses a square substitution for its
+vanishing idiosyncratic scale. The product law retains the two shared-scale
+Student-t checks. At unit correlation a common event or sorted PD sweep
+replaces factor quadrature. When the same dependence law applies at both
+strikes and one channel is completely uncapped, its marginal mean is
+known. Both remaining cap expectations share a finite conditional PMF
+and retain separate adaptive estimates. A common-law homogeneous tail
+too small to resolve by cap differencing uses its direct band payoff.
+
+The [named distribution](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/heterogeneous.rs)
+checks compensated PMF mass without renormalization. Absorbing count and
+grid states retain probability beyond each cap. Capped tails accumulate
+positive payoffs directly. The grid allowance uses adjacent offset variance
+and unconditional marginal PDs. [Work controls](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/work.rs)
+apply across projected dates and loss channels. Native homogeneous dates
+can run concurrently when their worst-case work fits the aggregate
+budget. Dates are checked in chronological order. The last successful
+homogeneous vector can be reused for a raw price after validating the
+source identifiers, valuation date, exact daily PDs, law, recognition
+history, effective geometry and limits. Payment amounts and discount
+factors are recomputed. Full projection reports measure their own work.
+
+Expected loss now requires every preceding daily close to qualify.
+For the 125-name sample on 2 January 2025, independent conditional
+binomial quadrature gives a signed 10–15% pool loss of −1.344553876e−10.
+The combined per-cap tolerance for this layer is 1.25e−10. The price
+and expected-loss metric reject the first close even though the isolated
+maturity loss is positive. The maturity controls remain separate checks
+of the finite-pool solver on a single requested date.
+
+The 30 April 2026 [CDX regression case](../../../../finstack-quant/valuations/tests/data/pins/cds_tranche/cdx_ig_5y_3_7_mezz.json)
+has a similar inconsistency at 3–7%. With the original 25% and 35%
+correlations, independent quadrature gives −4.344962733e-10 on 1 May.
+The [rejection check](../../../../finstack-quant/valuations/tests/pins/mod.rs)
+retains that skew. A separate 25% and 30% case uses the same five clean
+CDS quotes, strikes, dated coupons and tolerances to test positive
+pricing and risk. Its minimum daily increment is 2.228819776e-9
+in pool units. Both controls use 192, 256 and 384 Legendre nodes.
+Rust and Python rejected the original first close and passed all five
+controls for the admissible curve. The one-day, one-month and six-month
+theta checks returned finite values.
+
+For a two-name median-PD pool at 30% correlation with zero recovery and
+a one-name cap, the bivariate normal quadrant formula gives
+0.3507533289948304 for either Gaussian representation. Integrating that
+formula independently over clipped loadings with volatility 0.2 gives
+0.34960798150796557. Location 0.510926352096454 was solved by bisection
+of the second moment. Composite Simpson at 4096 intervals in the transformed
+loading coordinate was checked at 2048 intervals with exact normal atom
+masses. The product test uses these fixed references.
+
 ## Observed behavior
+
+The observations below describe the audited source revision above. The implementation update records subsequent changes.
 
 ### Choice and rationale
 
@@ -367,8 +453,3 @@ qualify an approximation explicitly or preserve the actual law. Reconcile named
 PDs with accepted hazard date/context/conditional-probability semantics rather
 than clipped 1-sp with default context. Record 19 was accepted on **2026-11-08**, with reconciliation/qualification
 pending. Its acceptance does not adopt this record's full copula/convolution/quadrature/loss-recovery model.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

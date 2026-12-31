@@ -26,7 +26,9 @@ event tables. See [the capture module](../capture/tree.rs) for field units.
 | Path | Contents |
 |------|----------|
 | [`tree_framework.rs`](tree_framework.rs) | `TreeValuator`, `NodeState`, `tree_oas_rate`, evolution parameters, exercise-boundary resolution |
+| [`state_price.rs`](state_price.rs) | Scaled Arrow–Debreu propagation and log discount residuals for one-factor rate trees |
 | [`binomial_tree.rs`](binomial_tree.rs) | `BinomialTree` (Leisen-Reimer by default, or CRR) with `price_american` and the node-level `price_at_nodes` |
+| [`dividends.rs`](dividends.rs) | Dated payments, ex claims and ACT/365F node placement |
 | [`short_rate_tree/`](short_rate_tree/) | `ShortRateTree`: Ho-Lee, Black-Derman-Toy, Black-Karasinski |
 | [`hull_white_tree.rs`](hull_white_tree.rs) | `HullWhiteTree`: 1-factor trinomial in auxiliary x-space |
 | [`two_factor_rates_credit/`](two_factor_rates_credit/) | `RatesCreditTree`: correlated rate + hazard 2D lattice (`calibration.rs`, `sampling.rs`, `pricing.rs`) |
@@ -68,14 +70,16 @@ directly.
 | `HullWhiteTree` | Trinomial | 1 (short rate) | Discount curve | Bermudan swaptions, mean reversion beyond the binomial limit |
 | `RatesCreditTree` | Binomial × binomial | 2 (rate + hazard) | Discount + hazard curves | Credit-risky bonds and loans with embedded options |
 
-Single-factor trees are O(N²) in time and O(N) in memory; the two-factor
-lattice is O(N³) in time and O(N²) in memory.
+A stochastic equity tree rolls back in O(N²) time with O(N) live values.
+Calibrated rate lattices also store fitted rows, so their storage depends
+on the sum of the row widths. Joint binary rollback with two active axes
+uses O(N³) time and O(N²) live values.
 
 ## Binomial trees
 
 `BinomialTree` is a Leisen-Reimer lattice with a built-in vanilla payoff. Odd
-step counts use Peizer-Pratt inversion (O(1/N²) convergence). Even counts
-invert the binomial tail exactly, so a European price equals Black-Scholes.
+step counts use the Peizer-Pratt approximation. Even counts invert a binomial
+tail to center the finite tree on the European Black-Scholes target.
 Event dates decide the parity: a dividend halfway to expiry needs an even
 count. `BinomialTree::crr` builds a Cox-Ross-Rubinstein lattice instead.
 
@@ -94,8 +98,8 @@ let params = OptionMarketParams {
 };
 
 // Leisen–Reimer takes the specified positive count, odd or even.
-let tree = BinomialTree::new(201);
-assert_eq!(tree.steps, 201);
+let tree = BinomialTree::new(201, 25_000)?;
+assert_eq!(tree.steps(), 201);
 
 let american = tree.price_american(&params, &[])?;
 let european = tree.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[])?;
@@ -138,8 +142,9 @@ provenance. The normal futures lattice uses additive moves, including
 negative prices. Fixed-date cash settlement uses an analytic price and
 produces no lattice.
 
-`BinomialTree::new(steps)` records the literal count. Pricing checks that the
-count is positive and that the events land on exact lattice nodes.
+`BinomialTree::new(steps, budget)` takes a positive literal count and
+positive node budget. Pricing checks the total node count, including the
+terminal level, and requires exact event placement.
 The ordinary rollback uses two rows. When a terminal wing exceeds the
 direct recurrence's numerical range, the lattice centers each row in log
 spot and combines the weighted continuation values in log space.
@@ -152,15 +157,20 @@ Live rights, reserve and rollback buffers are limited to 512,000,000 bytes.
 (empty for none); `price_at_nodes(&params, exercise, &dividends)` takes
 prepared lattice nodes, where `LatticeExercise::Bermudan(&nodes)` lists the
 ex-dividend exercise nodes (an empty slice is European).
-Greeks are finite differences owned by
-the instrument pricers, not the lattice.
+The instrument pricer owns finite-difference Greeks.
 
-Vanilla option entry points require positive finite spot and strike.
-Cash-dividend pricing keeps `dividend_yield` active: the escrowed
-dividend reserve uses `exp(-(r-q)(t_div-t))`, and the stock component evolves
-with carry `r-q`. Continuous yield must exclude the separately scheduled cash
-payments. This matches the reserve convention in
-[QuantLib's escrowed dividend adjustment](https://github.com/lballabio/QuantLib/blob/master/ql/methods/finitedifferences/utilities/escroweddividendadjustment.cpp).
+Vanilla pricing requires positive finite spot and strike. With escrowed
+cash, volatility applies to the risky component and `dividend_yield` is
+the residual continuous yield. The reserve at time t for an ex claim J
+at time e is `J exp(-(r-q)(e-t))`. The stock component has carry `r-q`.
+
+Use `price_with_reserve` to declare the spot and expiry phases and include
+cash reserved at expiry for later ex dates through the common horizon.
+`LatticeExercise::Phased` orders cum rights before ex rights at a transfer.
+`price_with_schedule` takes an identified dividend schedule qualified by
+the owner. It discounts each gross payment to its ex date before combining
+claims and checks exact placement using ACT/365F day counts. Payments may
+fall after the reserve horizon.
 
 ## Short-rate trees
 
@@ -170,13 +180,14 @@ payments. This matches the reserve convention in
 | Black-Derman-Toy | `d(ln r) = θ(t)dt + σdW` | Lognormal (proportional) | No | Not supported (binomial); a non-zero κ is rejected |
 | Black-Karasinski | `d(ln r) = [θ(t) − κ·ln r]dt + σdW` | Lognormal (proportional) | No | Required, κ > 0 (trinomial) |
 
-The lattice is chosen by `ShortRateModel`, never by the value of κ.
-Calibration uses Arrow-Debreu forward induction to reproduce the input discount
-curve exactly at every step. Black-Karasinski is a trinomial
-tree in `x = ln r`, reusing the Hull-White trinomial geometry
-(spacing `σ√(3dt)`, width cap with edge branch switching, per-node
-mean-reverting probabilities) with a Brent solve on the per-step additive shift
-in `x`.
+Select the lattice with `ShortRateModel`. Calibration propagates
+Arrow-Debreu prices and independently replays the fitted discounts within
+the declared curve error limit. Ho-Lee fits an additive shift. BDT and
+Black-Karasinski require strictly decreasing discount targets and fit a
+log-rate shift. The Black-Karasinski trinomial spacing is the exact
+conditional OU standard deviation times √3. The outer branches switch
+inward when the centered mean displacement reaches the width threshold.
+Zero volatility gives one state per level.
 
 ```rust
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
@@ -190,13 +201,10 @@ tree.calibrate(discount_curve, time_to_maturity)?;
 let rate = tree.rate_at_node(10, 3)?;
 ```
 
-`ShortRateTreeConfig` fields: `steps`, `model` (`ShortRateModel::HoLee`,
-`::BlackDermanToy` or `::BlackKarasinski`), `volatility`, `mean_reversion`
-(must be `0.0` for Ho-Lee and BDT, positive for Black-Karasinski),
-`compounding` (`Compounding::{Continuous, Simple, SEMI_ANNUAL, QUARTERLY,
-MONTHLY}` — Bloomberg's lognormal OAS model uses `Simple`), and
-`curve_fit_tolerance_bp`. Constructors `ho_lee`, `bdt` and `black_karasinski`
-set consistent defaults; `Default` is Ho-Lee with `DEFAULT_NORMAL_VOL = 0.01`.
+The `ho_lee`, `bdt` and `black_karasinski` constructors set model-specific
+parameters and continuous compounding. Use `with_compounding` for another
+supported quote basis. Review `curve_fit_tolerance_bp`, `max_pricing_nodes`
+and `max_calibration_work` before calibration.
 
 `calibrate` takes `(&dyn Discounting, time_to_maturity)` and rejects
 `steps == 0`, a non-finite/non-positive horizon, or any non-finite/non-positive
@@ -214,8 +222,9 @@ Ho-Lee σ is absolute (50-150 bp, i.e. 0.005-0.015); BDT σ is proportional
 BDT (binomial): node 0 is the *highest* rate (`α·u^(n-1)`).
 Black-Karasinski (trinomial): node 0 is the lowest (`j = −j_max`).
 
-The OAS is an explicit `oas_bp` argument (basis points) of `price`; it shifts
-every node's discounting rate and reaches the valuator as `NodeState::oas_bp`.
+The original `LatticeSpread` quote reaches the valuator in `oas_bp` and
+`oas_basis`. The locally applied continuous decimal rate shift is `shift`.
+The final level has a centered state and no departing rate or discount.
 
 ## Hull-White tree
 
@@ -228,12 +237,12 @@ dr(t) = [θ(t) − κr(t)]dt + σdW(t)
 dx(t) = −κx(t)dt + σdW(t)
 ```
 
-Level spacing is `dx_i = σ√(3·dt_{i-1})`, matching the variance of the step
-arriving at level `i`. Mean reversion normally limits the width, but a sharp
-drop in volatility or time step can expand the next level. Calibration
-checks the extreme child indices, cumulative count of all nodes (at most
-10,000,000) and live storage (at most 512,000,000 bytes) before allocating
-the node arrays.
+For positive volatility the arriving spacing is √3 times the exact
+conditional OU standard deviation for that interval. A zero volatility
+interval contracts the existing centered states deterministically.
+Calibration checks child indices, cumulative node count and live storage
+before allocating the node arrays. Only continuous base compounding is
+supported.
 
 For a five-year unit zero-coupon bond with a holder put at year 2.5,
 pass the put time to calibration and use its exact step on rollback.
@@ -246,8 +255,8 @@ use finstack_quant_models::trees::tree_framework::NodeClaim;
 let config = HullWhiteTreeConfig::new(0.03, 0.01, 100);
 let tree = HullWhiteTree::calibrate(config, discount_curve, 5.0, &[2.5])?;
 let put_step = tree.step_at_time(2.5)?;
-let exercise = vec![0.95; tree.num_nodes(put_step)];
-let terminal = vec![1.0; tree.num_nodes(tree.num_steps())];
+let exercise = vec![0.95; tree.num_nodes(put_step)?];
+let terminal = vec![1.0; tree.num_nodes(tree.num_steps())?];
 let price = tree.backward_induction(&terminal, |step, continuation, observed| {
     if step == put_step {
         if let Some(nodes) = observed {
@@ -269,9 +278,12 @@ pointwise decision before smoothing. Failed node bond lookups and callback
 errors stop rollback. `bond_price` requires a finite maturity at or
 after the chosen node and positive finite curve discounts. `step_at_time` requires a finite exact grid
 match. With scalar volatility and no mandatory times, `calibrate` builds
-a uniform grid. `HullWhiteTreeConfig::with_volatility` supplies a
+a uniform grid. Use `HullWhiteTreeConfig::scheduled` for supplies a
 right-continuous piecewise-constant schedule. Each interior volatility
 knot becomes a grid point so no transition straddles a change.
+Use `calibrate_grid` with the owner's frozen grid to preserve event times
+across same-origin risk runs. `backward_induction_with_spread` discounts
+once and passes the continuous shifts to the level callback.
 
 | Parameter | Typical range |
 |-----------|---------------|
@@ -281,31 +293,35 @@ knot becomes a grid point so no transition straddles a change.
 
 ## Two-factor rates + credit tree
 
-`RatesCreditTree` models the risk-free short rate and the credit hazard rate
-jointly. Each factor is independently calibrated by Arrow-Debreu forward
-induction — the rate factor to the discount curve (Ho-Lee style θ adjustment),
-the hazard factor to the hazard curve's survival probabilities. Correlated
-Bernoulli coupling produces four joint probabilities per node with
-`cov = ρ√(var_r · var_h)`.
-
-Node hazards pass through `max(raw, 0.0)` in both the forward recursion and the
-backward induction, which is what makes them exact duals and lets the lattice
-reproduce the survival curve as the valuator sees it.
+`RatesCreditTree` models the risk-free rate and default intensity jointly.
+The owner supplies conditional discount factors at all grid dates, local
+integrated hazards for each interval and the recovery fraction. The rate
+marginal fits the discount factors. The floored hazard marginal fits the
+conditional losses. Calibration and rollback use the same floored values.
+When both axes are active, the joint Bernoulli probabilities match the
+specified conditional innovation correlation.
 
 ```rust
-use finstack_quant_models::trees::two_factor_rates_credit::{RatesCreditConfig, RatesCreditTree};
-
-let config = RatesCreditConfig {
-    steps: 100,
-    rate_vol: 0.01,
-    hazard_vol: 0.02,
-    correlation: 0.3,
-    rate_mean_reversion: 0.0,
-    hazard_mean_reversion: 0.0,
+use finstack_quant_models::trees::two_factor_rates_credit::{
+    RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditTree,
 };
-let mut tree = RatesCreditTree::new(config);
-tree.calibrate(&conditional_targets)?; // RatesCreditCalibrationTargets
-let steps = tree.get_config().steps;
+
+let targets = RatesCreditCalibrationTargets {
+    times: vec![0.0, 0.5, 1.0],
+    discount_factors: vec![1.0, 0.98, 0.95],
+    integrated_hazards: vec![0.01, 0.02],
+    recovery_rate: 0.4,
+};
+let mut tree = RatesCreditTree::new(RatesCreditConfig {
+    steps: 2,
+    rate_vol: 0.01,
+    hazard_vol: 0.005,
+    correlation: Some(0.3),
+    ..Default::default()
+});
+tree.calibrate(&targets)?;
+assert_eq!(tree.time_grid()?, targets.times);
+# Ok::<(), finstack_quant_core::Error>(())
 ```
 
 Configuration is immutable after construction. `get_config()` returns a shared
@@ -313,46 +329,48 @@ reference; construct and calibrate a new tree to change volatility, mean
 reversion, correlation, or the number of steps. This keeps sampled paths and
 backward induction consistent with the fitted curves.
 
-`RatesCreditConfig::default()` is deterministic in **both** factors
-(`rate_vol = hazard_vol = 0.0`). The lattice still reprices the discount and
-survival curves exactly; it just carries no diffusion. A stochastic default
-would let `..Default::default()` silently price optionality the caller never
-asked for. `resolve_rates_credit_config` is the single mapping from an
-instrument's pricing overrides to this config.
+`RatesCreditConfig::default()` sets both volatilities to zero and
+correlation to `None`. Set the volatilities explicitly for stochastic
+pricing. `resolve_rates_credit_config` maps instrument pricing overrides
+to these parameters.
 
-**Mean-reversion limit.** `calibrate` rejects `rate_mean_reversion` or
-`hazard_mean_reversion` above `KAPPA_MAX = 0.15`. Discount-curve repricing
-stays exact for any κ, but the fixed-geometry binomial lattice collapses the
-conditional variance of the factor as κ grows, degrading option values for
-callable bonds and term loans. **The binding quantity is `κ·T`, not `κ`:** at
-κ = 0.15 the lattice edge retains at most 44% of its intended variance over 5
-years and none beyond `T = 1/κ ≈ 6.7` years, where the up-probability clamps to
-0 or 1 and those nodes — degenerate Bernoulli marginals carrying no correlation
-— drop the configured correlation entirely. `KAPPA_MAX` is therefore a coarse
-guard, not a proof of accuracy: read `rate_variance_retention()`,
-`hazard_variance_retention()`, and `hazard_floor_saturation()` after
-calibration for what the configured `(κ, σ, T, steps)` actually produced. Use
-`HullWhiteTree` when κ·T approaches 1.
+A positive volatility activates a centered binary factor. A zero volatility
+uses one state per row. Supply correlation only for two active factors.
+Calibration checks the extrema of each row against the strict Bernoulli
+bounds and exposes both ends of the intersection via `feasible_correlation()`.
+The minimum conditional variance retained on an active axis is the smallest
+`4p(1-p)` over departing nodes. Calibration rejects unsupported transitions,
+insufficient retention and excessive intensity floor mass before publication.
 
-Other accessors: `max_feasible_correlation(ttm)`, `rate_at_node`,
-`hazard_at_node`, `recovery_rate`, `conditional_discount_factors`, and
-`price_with_node_coupons::<V: TreeValuator>`.
+A sampled state carries its centered factor coordinates. `departing()`
+returns the interval rates, discount and default terms and fails at maturity.
+Use `checkpoint()` to resume the same seed, base path and leg on the same
+calibration. Recalibration invalidates old checkpoints.
+
+`NodeCoupon` carries the parent ordinal, fixing, two deposit endpoints,
+payment and separate index and coupon accruals. The owner excludes exactly
+that cash settlement from ordinary payments. The joint unit claim adds full
+coupon cash to continuation before the product applies fixing-period survival.
 
 ## State variables
 
 The short-rate and rates-credit trees pass a `NodeState` to the valuator.
 The equity tree handles its own vanilla payoff directly.
 
-| Field | Meaning | Set by |
-|-------|---------|--------|
-| `step` | Time-step index | `ShortRateTree`, `RatesCreditTree` |
-| `oas_bp` | Option-adjusted spread in basis points | `ShortRateTree`, `RatesCreditTree` |
-| `interest_rate` | Short rate | `ShortRateTree` and interior nodes of `RatesCreditTree` |
-| `hazard_rate` | Default intensity | `RatesCreditTree` interior nodes |
-| `df` | Discount factor over the interval starting at the node | `RatesCreditTree` interior nodes |
+| Field | Meaning |
+|-------|---------|
+| `step`, `index`, `time` | Zero-based level and stored node index, model years from origin |
+| `centered` | Centered rate factor in decimal or log-rate units |
+| `centered_hazard` | Centered hazard factor on the joint lattice |
+| `oas_bp`, `oas_basis` | Original spread in basis points and its compounding convention |
+| `interest_rate`, `base_basis` | Annual decimal short rate and its quote convention |
+| `hazard_rate` | Annual decimal intensity on the joint lattice |
+| `base_df` | Unshifted interval discount factor |
+| `shift` | Applied annual continuous decimal spread |
+| `df` | Shifted interval discount factor used for continuation |
 
-The optional fields are `Option<f64>`; a tree leaves the ones it does not
-model as `None`.
+The terminal level retains the centered factors and original spread quote.
+Departing rates, factors and shift are absent at maturity.
 
 ## Usage in the codebase
 
@@ -403,8 +421,8 @@ mise run rust-bench-crate -- finstack-quant-models tree_pricing
    `NodeState` at each node and pass it to the valuator.
 3. Keep calibrated node state private. Test calibration against the input
    discount curve and test the actual pricing method with a known payoff.
-4. For CRR evolution, use `EvolutionParams::equity_crr` and `with_drift`
-   to check risk-neutral probabilities.
+4. For CRR evolution, use `EvolutionParams::equity_crr` for flat inputs or
+   `EvolutionParams::crr_step` with the actual interval net log growth.
 
 ## References
 

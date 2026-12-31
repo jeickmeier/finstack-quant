@@ -305,3 +305,8 @@ pub fn assert_decreasing(values: &[(f64, f64)], x_label: &str, y_label: &str) {
         );
     }
 }
+
+/// Explicit absolute premium budget of one cent on USD contracts.
+pub(super) fn usd_cent() -> Money {
+    Money::new(0.01, Currency::USD).expect("one USD cent")
+}

@@ -56,13 +56,8 @@ fn test_simple_swaption_pricers_reject_volatility_model_mismatch() {
 #[test]
 fn test_simple_swaption_black_pricer_uses_sabr_dispatch_when_present() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let sabr_params = SabrParameters {
-        alpha: 0.20,
-        beta: 0.5,
-        rho: -0.3,
-        nu: 0.4,
-        shift: None,
-    };
+    let sabr_params =
+        SabrParameters::new(0.20, 0.5, 0.4, -0.3, None).expect("valid SABR parameters");
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     swaption.sabr_params = Some(sabr_params);
     let market = create_flat_market(as_of, 0.05, 0.30);

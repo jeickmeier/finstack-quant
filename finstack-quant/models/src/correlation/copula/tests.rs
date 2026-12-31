@@ -2,6 +2,29 @@ use super::*;
 use crate::correlation::error::Error;
 use finstack_quant_core::math::special_functions::standard_normal_inv_cdf;
 
+#[test]
+fn tranche_fingerprints_include_the_validated_copula_parameters()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Independent hashlib SHA-256 vectors for the finstack-canon/c2 NUL prefix
+    // followed by {"type":"gaussian"} or {"degrees_of_freedom":6.0,"type":"student_t"}.
+    assert_eq!(
+        CopulaSpec::gaussian().fingerprint()?,
+        "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f"
+    );
+    assert_eq!(
+        CopulaSpec::student_t(6.0)?.fingerprint()?,
+        "sha256:25724f7828056f42f989b1dc217a65c40699e7e69291e0b0244c0aca6582b3b8"
+    );
+    assert!(
+        CopulaSpec::StudentT {
+            degrees_of_freedom: f64::NAN,
+        }
+        .fingerprint()
+        .is_err()
+    );
+    Ok(())
+}
+
 fn student_t(degrees_of_freedom: f64) -> Copula {
     CopulaSpec::StudentT { degrees_of_freedom }
         .build()
@@ -314,7 +337,7 @@ fn gaussian_latent_variable_marginal_recovers_pd() {
         id: "A".into(),
         notional: 1.0,
         default_probability: 0.05,
-        lgd: 1.0,
+        lgd: Some(1.0),
         factor_loadings: vec![0.5477225575051661],
     }];
     let cfg = PortfolioLossConfig {
@@ -327,8 +350,8 @@ fn gaussian_latent_variable_marginal_recovers_pd() {
     let result = simulate_portfolio_loss(&portfolio, &cfg, None).unwrap();
     // Unit severity gives 5% expected loss. The sampling band is
     // approximately three standard errors at 400k paths.
-    assert_eq!(result.losses.len(), 400_000);
-    assert!((result.expected_loss - 0.05).abs() < 0.001);
+    assert_eq!(result.get_losses().len(), 400_000);
+    assert!((result.get_expected_loss() - 0.05).abs() < 0.001);
 }
 
 #[test]
@@ -395,4 +418,117 @@ fn split_factor_probabilities_match_gaussian_reference() {
             .unwrap();
         assert!((actual - expected).abs() < 1e-12);
     }
+}
+
+#[test]
+fn copula_grid_checks_empty_inputs_and_retains_the_normal_tail() {
+    let gaussian = CopulaSpec::gaussian().build().unwrap();
+    assert!(
+        gaussian
+            .conditional_default_curve(0.5, &[], &[], 0.5)
+            .is_err()
+    );
+    assert!(
+        gaussian
+            .conditional_default_curve(0.0, &[1.0], &[0.0], 0.5)
+            .is_err()
+    );
+    // CREDIT-09 independent normal score −11, Φ(−11) from the complementary
+    // error function. Equal systematic and residual variance, zero threshold.
+    let curve = gaussian
+        .conditional_default_curve(0.5, &[11.0], &[], 0.5)
+        .unwrap();
+    assert!((curve[0] - 1.9106595744986757e-28).abs() < 1e-39);
+    // CREDIT-09 analytic Student-t upper-tail dependence (ν=3, ρ=1/2).
+    assert!((student_t(3.0).tail_dependence(0.5).unwrap() - 0.3125).abs() < 1e-13);
+}
+
+#[test]
+fn fixed_rule_validates_budget_before_work_and_stops_on_first_failure() {
+    let model = CopulaSpec::two_factor_gaussian(0.2)
+        .unwrap()
+        .prepare(0.4)
+        .unwrap();
+    let mut calls = 0;
+    assert!(
+        model
+            .integrate(5, None, 24, |_| {
+                calls += 1;
+                Ok([1.])
+            })
+            .is_err()
+    );
+    assert_eq!(calls, 0);
+    assert!(
+        model
+            .integrate(5, None, 25, |_| {
+                calls += 1;
+                Ok([1., f64::NAN])
+            })
+            .is_err()
+    );
+    assert_eq!(calls, 1);
+    let result = model
+        .integrate(5, None, 25, |_| Ok([1e308, -1e308]))
+        .unwrap();
+    assert_eq!(result.evaluations, 25);
+    assert!((result.values[0] - 1e308).abs() < 1e293);
+    assert!((result.values[1] + 1e308).abs() < 1e293);
+}
+
+#[test]
+fn fixed_rules_match_credit_09_independent_reference_points() {
+    let spec = CopulaSpec::student_t(4.).unwrap();
+    let marginal = spec.prepare_marginal(0.005).unwrap();
+    let law = spec.prepare(0.).unwrap();
+    assert!(law.integrate(5, None, 100, |_| Ok([1.])).is_err());
+    let result = law
+        .integrate(5, Some(20), 100, |node| Ok([node.probability(marginal)?]))
+        .unwrap();
+    assert_eq!(result.evaluations, 100);
+    assert!((result.values[0] - 0.0048739950).abs() < 1e-10);
+    let gaussian = CopulaSpec::gaussian();
+    let marginal = gaussian.prepare_marginal(0.0009676032).unwrap();
+    let law = gaussian.prepare(1.).unwrap();
+    let result = law
+        .integrate(20, None, 20, |node| Ok([node.probability(marginal)?]))
+        .unwrap();
+    assert!((result.values[0] - 0.0019633931).abs() < 1e-10);
+}
+
+#[test]
+fn deterministic_event_uses_the_inclusive_step_and_no_residual() {
+    let spec = CopulaSpec::two_factor_gaussian(0.05).unwrap();
+    let half = spec.prepare_marginal(0.5).unwrap();
+    let node = spec.prepare(1.).unwrap().condition(&[0., 0.]).unwrap();
+    assert!(node.default_event(half, None).unwrap());
+    assert!(node.default_event(half, Some(0.)).is_err());
+}
+
+#[test]
+fn clipped_loading_preserves_a_residual_when_the_loading_rounds_to_one() {
+    // CREDIT-09: location 3/4 + (1/2)*nextDown(1/2) is 1 - 2^-55.
+    // Exercise the clipping primitive with the exact location, independently
+    // of how a represented correlation would invert to that location.
+    let (beta, residual) = spec::loading_coefficients(0.75, 0.5, 0.5_f64.next_down()).unwrap();
+    assert_eq!(beta, 1.0);
+    assert_eq!(residual, 7.450_580_596_923_828e-9);
+    assert_eq!(
+        spec::loading_coefficients(0.75, 0.5, 0.5).unwrap(),
+        (1., 0.)
+    );
+}
+
+#[test]
+fn calibrated_loading_matches_independent_clipped_normal_location_and_atom() {
+    let spec = CopulaSpec::random_factor_loading(0.20).unwrap();
+    let law = spec.prepare(0.30).unwrap();
+    assert!((law.get_loading_location().unwrap() - 0.5109263521).abs() < 1e-10);
+    assert!((spec.build().unwrap().tail_dependence(0.30).unwrap() - 0.0072352156).abs() < 1e-10);
+    let upper = CopulaSpec::random_factor_loading(0.5)
+        .unwrap()
+        .prepare(1.0_f64.next_down())
+        .unwrap();
+    let location = upper.get_loading_location().unwrap();
+    assert!(location > 4.9577453 && location < 4.9877453);
 }

@@ -3,27 +3,52 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Time-discretization scheme used to advance the process.",
   "examples": [
-    "log_euler"
+    "exact"
   ],
   "oneOf": [
     {
-      "const": "default",
-      "description": "The process's canonical scheme: its exact transition where one exists,\nquadratic-exponential for square-root variance, Euler otherwise. See\nthe [module table](super#supported-pairs).",
+      "const": "exact",
+      "description": "Exact GBM (including dividend events), Brownian, multi-OU or Hull–White transition.",
       "type": "string"
     },
     {
-      "const": "euler",
-      "description": "Euler-Maruyama: `X += μ Δt + σ √Δt Z`. First-order weak convergence;\navailable for every process except `gbm_with_dividends`, `lmm`,\n`rough_bergomi`, `rough_heston` and `cheyette_rough`.",
+      "const": "exact_schwartz_smith",
+      "description": "Exact jointly Gaussian Schwartz–Smith factors.",
       "type": "string"
     },
     {
       "const": "log_euler",
-      "description": "Euler on the log state, which keeps the state positive. Only for\n`gbm`, `multi_gbm` and `local_vol`.",
+      "description": "Left-node log-Euler for local volatility.",
       "type": "string"
     },
     {
-      "const": "milstein",
-      "description": "Milstein with the proportional-diffusion correction\n`½ σ² X (Z² - 1) Δt`. Only for `gbm` and `multi_gbm`.",
+      "const": "qe",
+      "description": "Quadratic-exponential CIR factor, with optional signed deterministic shift.",
+      "type": "string"
+    },
+    {
+      "const": "qe_m",
+      "description": "Martingale-corrected Heston quadratic-exponential step.",
+      "type": "string"
+    },
+    {
+      "const": "lmm_predictor_corrector",
+      "description": "Terminal-measure displaced-LMM predictor-corrector.",
+      "type": "string"
+    },
+    {
+      "const": "rough_bergomi_euler",
+      "description": "Rough Bergomi exponential spot step with a coupled Volterra driver.",
+      "type": "string"
+    },
+    {
+      "const": "rough_heston_hybrid",
+      "description": "Rough Heston hybrid variance step.",
+      "type": "string"
+    },
+    {
+      "const": "cheyette_rough_frozen_amplitude",
+      "description": "Cheyette Gaussian transition with left-endpoint frozen amplitude.",
       "type": "string"
     }
   ],

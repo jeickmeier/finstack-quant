@@ -411,9 +411,11 @@ def test_duplicate_labels_preserve_rows_but_reject_ambiguous_mapping() -> None:
 def test_duplicate_native_series_cannot_be_collapsed_by_json_bridge() -> None:
     """Repeated Merton horizons preserve both rows, including after IPC."""
     from finstack_quant.core.config import FinstackConfig
-    from finstack_quant.models.credit import MertonModel
+    from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
 
-    result = MertonModel(100.0, 0.25, 80.0, 0.05).default_probabilities([1.0, 1.0])
+    result = MertonModel(
+        100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ).default_probabilities([1.0, 1.0])
     restored = LabeledSeries.from_ipc(result.to_ipc())
     assert len(restored) == 2
     assert restored.items() == result.items()

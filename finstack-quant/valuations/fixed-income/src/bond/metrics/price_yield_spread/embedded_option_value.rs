@@ -375,7 +375,12 @@ mod tests {
 
     // (a) Independent closed-form Jamshidian accuracy check (hw_base.py:
     // call -52.45712015714582, put 1.1883125198652351), and (b) segregated
-    // 100-step Hull–White lattice regression pin (hw_reference.py).
+    // 100-step exact-OU Hull–White lattice. The offline reference sums
+    // exercise-date state prices against the coupon strip at each state.
+    // It solves the three moment equations for the outgoing probabilities
+    // and integrates the linearly interpolated kink with the cell correction.
+    // This supersedes Euler hw_reference.py (call -52.46502388396085,
+    // put 1.1959179352501452). The analytical check is unchanged.
     #[test]
     fn callable_and_putable_holder_values_use_the_configured_rate_model() {
         let call = standalone_eov(create_callable_bond(), create_test_market());
@@ -388,8 +393,8 @@ mod tests {
             (put - 1.188_312_519_865_235_1).abs() < 0.02,
             "Jamshidian put: {put}"
         );
-        assert!((call - -52.465_023_883_960_85).abs() < 1e-9, "{call}");
-        assert!((put - 1.195_917_935_250_145_2).abs() < 1e-9, "{put}");
+        assert!((call - -52.461_494_454_742_49).abs() < 1e-9, "{call}");
+        assert!((put - 1.192_380_943_145_414).abs() < 1e-9, "{put}");
     }
 
     #[test]
@@ -404,9 +409,10 @@ mod tests {
         // Same state-price calculation with both days of par protection. The
         // Saturday 2027-01-02 date settles Monday 2027-01-04 (WeekendsOnly)
         // with one day of coupon accrued to the contractual date
-        // (hw_settle_reference.py, two-day line).
+        // (USD 1,000 + 50/365). Condition the later exercise on the first
+        // before integrating. Euler hw_settle_reference.py gave -52.562256880877555.
         let actual = standalone_eov(bond, create_test_market());
-        assert!((actual - -52.562_256_880_877_555).abs() < 1e-8, "{actual}");
+        assert!((actual - -52.558_691_457_884_49).abs() < 1e-8, "{actual}");
     }
 
     #[test]
@@ -423,10 +429,13 @@ mod tests {
             .market_quotes
             .quoted_dirty_price_currency = Some(1_000.273_972_602_739_7);
 
-        // The independent clean-price solve at conditioned settlement gives 0.010760426685381984 OAS.
+        // Bisection on the independent exact-OU strip at conditioned
+        // settlement gives 0.010763424182254767 OAS. At that spread reprice
+        // the option on Jan 1. The Euler pair was 0.010760426685381984
+        // and -26.919997583734133.
         for bond in [clean, dirty] {
             let actual = standalone_eov(bond, create_test_market());
-            assert!((actual - -26.919_997_583_734_133).abs() < 1e-8, "{actual}");
+            assert!((actual - -26.906_133_511_966_182).abs() < 1e-8, "{actual}");
         }
     }
 

@@ -1203,7 +1203,7 @@ class Bond(_FactoryOnly):
         --------
         >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
         >>> from finstack_quant.core.money import Money
-        >>> from finstack_quant.models.credit import MertonModel
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
         >>> bond = Bond.fixed(
         ...     "BOND-MC",
         ...     Money(1_000_000.0, "USD"),
@@ -1213,7 +1213,9 @@ class Bond(_FactoryOnly):
         ...     "none",
         ...     "USD-OIS",
         ... )
-        >>> merton = MertonModel(100.0, 0.25, 80.0, 0.04)
+        >>> merton = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... )
         >>> config = MertonMcConfig(merton, 0.40).pik_schedule(PikSchedule.uniform(PikMode.pik()))
         >>> bond.price_merton_mc(config, 0.04, "2024-01-01").num_paths
         5000

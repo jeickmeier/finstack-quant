@@ -32,21 +32,6 @@
         }
       ]
     },
-    "CdsDateRegime": {
-      "description": "Named contractual date regime of a CDS product.\n\nThe regime owns how the premium grid, its stub and its endpoints are\nderived; no regime is inferred and none is a default.",
-      "oneOf": [
-        {
-          "const": "standard",
-          "description": "Standard quarterly CDS roll dates (20 March, June, September and\nDecember): the premium grid runs quarterly from an accrual start on a\nroll date, with a short final period when the maturity is off the\ngrid. The leg's `frequency` must be quarterly; its `stub` is not used.",
-          "type": "string"
-        },
-        {
-          "const": "bespoke",
-          "description": "A bespoke schedule from the leg's own `frequency`, `stub` and\nboundaries.",
-          "type": "string"
-        }
-      ]
-    },
     "CdsValuationConvention": {
       "description": "Valuation presentation and pricing policy for CDS marks.\n\nEach variant bundles a coherent set of choices (premium-leg accrual schedule,\nAct/360 accrual day counting, accrual-on-default bias, clean/dirty NPV,\npar-spread denominator). Mixing those choices via separate boolean\noverrides is intentionally not supported — the variants here are the only\nconventions traded in practice.",
       "oneOf": [
@@ -1441,6 +1426,114 @@
       },
       "type": "object"
     },
+    "SabrFitControls": {
+      "additionalProperties": false,
+      "description": "Local solver budgets and open physical search intervals.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive attempted step budget per deterministic start.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nu_bounds": {
+          "description": "Strictly ordered nonnegative endpoints in inverse square root years.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "residual_tolerance": {
+          "description": "Positive stopping threshold for the weighted relative residual norm.",
+          "format": "double",
+          "type": "number"
+        },
+        "rho_bounds": {
+          "description": "Strictly ordered correlation endpoints in [-1,1].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "step_tolerance": {
+          "description": "Positive Euclidean step threshold in log-alpha ratio (free fits only) and sinh of the nu and rho logits.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "residual_tolerance",
+        "step_tolerance",
+        "max_iterations",
+        "nu_bounds",
+        "rho_bounds"
+      ],
+      "type": "object"
+    },
+    "SabrFitMode": {
+      "description": "Free alpha or a root on the supplied increasing branch of the observed ATM quote.",
+      "oneOf": [
+        {
+          "const": "free",
+          "description": "Optimize log alpha relative to the nearest quote's leading-order seed.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Solve for alpha on every physical nu/rho trial.",
+          "properties": {
+            "pinned": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha_bracket": {
+                  "description": "Positive closed alpha bracket in model scale units.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "alpha_tolerance": {
+                  "description": "Positive absolute root tolerance in alpha units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "max_updates": {
+                  "description": "Positive maximum Brent updates per pin.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "quote_tolerance": {
+                  "description": "Positive ATM volatility error budget, no greater than the slice cap.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "alpha_bracket",
+                "alpha_tolerance",
+                "max_updates",
+                "quote_tolerance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pinned"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Seniority": {
       "description": "Seniority level for credit exposures.\n\nOrder is **not** total — `SeniorSecured` is strictly senior to `Senior`,\n`Subordinated`, and `Junior`, but the relative ordering of `Subordinated`\nvs. `Junior` is jurisdiction-dependent. Do not rely on `Ord` semantics.",
       "oneOf": [
@@ -1480,6 +1573,93 @@
           "type": "string"
         }
       ]
+    },
+    "SviFitControls": {
+      "additionalProperties": false,
+      "description": "Explicit settings for a single raw SVI solve and mandatory sampled density test.",
+      "properties": {
+        "density_points": {
+          "description": "Strictly ascending log-forward moneyness points spanning the observed strikes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "density_tolerance": {
+          "description": "Nonnegative dimensionless sampled downside tolerance.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_iterations": {
+          "description": "Number of attempted damped LM steps allowed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_tolerance": {
+          "description": "Positive residual norm tolerance in total variance units.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SviParams",
+          "description": "Raw starting tuple with strictly positive minimum and both slopes in (0,2)."
+        },
+        "step_tolerance": {
+          "description": "Positive Euclidean step tolerance in transformed coordinates.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "seed",
+        "residual_tolerance",
+        "step_tolerance",
+        "max_iterations",
+        "density_points",
+        "density_tolerance"
+      ],
+      "type": "object"
+    },
+    "SviParams": {
+      "additionalProperties": false,
+      "description": "SVI (Stochastic Volatility Inspired) raw parameterization.\n\nRepresents one slice of the volatility surface at a fixed expiry\nusing five parameters that control the shape of the smile.\n\n# Examples\n\n```rust\nuse finstack_quant_models::volatility::svi::SviParams;\n\nlet params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect(\"valid SVI params\");\n\nlet w = params.total_variance(0.0).unwrap(); // ATM total variance\nassert!(w > 0.0);\n\nlet vol = params.implied_vol(0.0, 1.0).expect(\"valid checked inputs\"); // ATM implied vol at T=1\nassert!(vol > 0.0);\n```",
+      "properties": {
+        "a": {
+          "description": "Overall variance level.",
+          "format": "double",
+          "type": "number"
+        },
+        "b": {
+          "description": "Slope of the wings.",
+          "format": "double",
+          "type": "number"
+        },
+        "m": {
+          "description": "Translation.",
+          "format": "double",
+          "type": "number"
+        },
+        "rho": {
+          "description": "Rotation / asymmetry parameter.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "Smoothing parameter.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "a",
+        "b",
+        "rho",
+        "m",
+        "sigma"
+      ],
+      "type": "object"
     },
     "SwaptionVolConvention": {
       "description": "Volatility quoting convention for swaptions.",
@@ -1906,7 +2086,6 @@
           "description": "Base date for the surface."
         },
         "beta": {
-          "default": 0.5,
           "description": "SABR Beta parameter.",
           "format": "double",
           "type": "number"
@@ -1939,6 +2118,14 @@
         "kind": {
           "const": "vol_surface",
           "type": "string"
+        },
+        "sabr_controls": {
+          "$ref": "#/$defs/SabrFitControls",
+          "description": "Explicit solver thresholds, physical bounds and work per start."
+        },
+        "sabr_mode": {
+          "$ref": "#/$defs/SabrFitMode",
+          "description": "Free or observed ATM pinned alpha fit."
         },
         "spot_override": {
           "default": null,
@@ -1978,9 +2165,12 @@
       },
       "required": [
         "kind",
+        "sabr_controls",
+        "sabr_mode",
         "vol_surface_id",
         "base_date",
         "underlying_ticker",
+        "beta",
         "expiry_extrapolation"
       ],
       "type": "object"
@@ -1989,11 +2179,6 @@
       "additionalProperties": false,
       "description": "Swaption volatility surface calibration.",
       "properties": {
-        "allow_sabr_missing_bucket_fallback": {
-          "default": false,
-          "description": "Allow deterministic fallbacks when SABR grid corners are missing during interpolation.\n\nIf `false` (default), missing corner buckets are treated as an error instead of\nsilently substituting a nearby bucket.",
-          "type": "boolean"
-        },
         "base_date": {
           "$ref": "#/$defs/DateWire",
           "description": "Base date for the calibration."
@@ -2039,15 +2224,22 @@
           "type": "string"
         },
         "sabr_beta": {
-          "default": 0.5,
           "description": "SABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).",
           "format": "double",
           "type": "number"
+        },
+        "sabr_controls": {
+          "$ref": "#/$defs/SabrFitControls",
+          "description": "Explicit solver thresholds, physical bounds and work per start."
         },
         "sabr_extrapolation": {
           "$ref": "#/$defs/SurfaceExtrapolationPolicy",
           "default": "error",
           "description": "Extrapolation policy used when interpolating SABR parameters across the\nexpiry–tenor grid for target points that do not have a directly calibrated bucket."
+        },
+        "sabr_mode": {
+          "$ref": "#/$defs/SabrFitMode",
+          "description": "Free or observed ATM pinned alpha fit."
         },
         "swap_index": {
           "anyOf": [
@@ -2081,7 +2273,6 @@
         },
         "vol_convention": {
           "$ref": "#/$defs/SwaptionVolConvention",
-          "default": "lognormal",
           "description": "Volatility quoting convention (normal or lognormal)."
         },
         "vol_surface_id": {
@@ -2100,10 +2291,14 @@
       },
       "required": [
         "kind",
+        "sabr_controls",
+        "sabr_mode",
         "vol_surface_id",
         "base_date",
         "discount_curve_id",
-        "currency"
+        "currency",
+        "vol_convention",
+        "sabr_beta"
       ],
       "type": "object"
     },
@@ -2126,10 +2321,6 @@
         "curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Explicit output ID, unique to this fitted index series, version and maturity."
-        },
-        "date_regime": {
-          "$ref": "#/$defs/CdsDateRegime",
-          "description": "Contractual date regime of the synthetic tranches (record\nCALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of\nMar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention\nfrequency and stub. Required; there is no default regime."
         },
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
@@ -2178,8 +2369,7 @@
         "maturity",
         "base_date",
         "discount_curve_id",
-        "currency",
-        "date_regime"
+        "currency"
       ],
       "type": "object"
     },
@@ -2195,10 +2385,6 @@
           "description": "Market-implied flat correlation for the tranche.",
           "format": "double",
           "type": "number"
-        },
-        "date_regime": {
-          "$ref": "#/$defs/CdsDateRegime",
-          "description": "Contractual tranche schedule, matching the terms of the observed quote."
         },
         "df_bounds": {
           "default": [
@@ -2252,7 +2438,6 @@
         "kind",
         "base_date",
         "notional",
-        "date_regime",
         "fit_id",
         "tranche_instrument_id",
         "discount_curve_id",
@@ -2423,6 +2608,10 @@
           "$ref": "#/$defs/FittedExpiryExtrapolation",
           "description": "Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range."
         },
+        "fit_controls": {
+          "$ref": "#/$defs/SviFitControls",
+          "description": "Explicit raw seed, LM controls and sampled density support used on each quoted expiry."
+        },
         "kind": {
           "const": "svi_surface",
           "type": "string"
@@ -2474,7 +2663,8 @@
         "base_date",
         "underlying_ticker",
         "expiry_extrapolation",
-        "slice_vol_tolerance"
+        "slice_vol_tolerance",
+        "fit_controls"
       ],
       "type": "object"
     },

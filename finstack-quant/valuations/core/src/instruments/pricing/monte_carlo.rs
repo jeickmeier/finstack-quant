@@ -4,6 +4,65 @@ use crate::metrics::MetricId;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
+/// Bind a dated discount curve to the actual barrier simulation knots.
+///
+/// Preserve dated factors exactly. Sample numerical knots by log-linear
+/// interpolation between adjacent dated factors. The resulting model uses
+/// linear log discounts between stored knots, including for interior hits.
+///
+/// # Arguments
+///
+/// * `curve` - Settlement or carry curve, queried using its own date basis.
+/// * `grid` - Model times in years, from zero through contractual expiry.
+/// * `as_of` - Valuation date and common discount origin.
+/// * `expiry` - Last simulation date and settlement reference.
+/// * `clock` - Day count used to place civil dates on the model grid.
+pub fn barrier_discounts(
+    curve: &impl finstack_quant_core::market_data::traits::Discounting,
+    grid: &TimeGrid,
+    as_of: Date,
+    expiry: Date,
+    clock: finstack_quant_core::dates::DayCount,
+) -> finstack_quant_core::Result<Vec<f64>> {
+    use finstack_quant_core::{Error, dates::DayCountContext};
+    let mut factors = Vec::with_capacity(grid.get_times().len());
+    let mut date = as_of;
+    let (mut left, mut df_left) = (0.0, 1.0_f64);
+    let (mut right, mut df_right) = (0.0, 1.0_f64);
+    for &t in grid.get_times() {
+        while right < t {
+            if date >= expiry {
+                return Err(Error::Validation(
+                    "barrier grid extends beyond expiry".into(),
+                ));
+            }
+            date = date
+                .next_day()
+                .ok_or_else(|| Error::Validation("barrier date overflow".into()))?;
+            (left, df_left) = (right, df_right);
+            right = clock.year_fraction(as_of, date, DayCountContext::default())?;
+            df_right = curve.df_between_dates(as_of, date)?;
+            if right < left
+                || (right.to_bits() == left.to_bits() && df_right.to_bits() != df_left.to_bits())
+            {
+                return Err(Error::Validation("ambiguous barrier discount clock".into()));
+            }
+        }
+        factors.push(if right.to_bits() == t.to_bits() {
+            df_right
+        } else {
+            let w = (t - left) / (right - left);
+            ((1.0 - w) * df_left.ln() + w * df_right.ln()).exp()
+        });
+    }
+    if date != expiry || grid.get_times().last() != Some(&right) {
+        return Err(Error::Validation(
+            "barrier expiry and discount clock disagree".into(),
+        ));
+    }
+    Ok(factors)
+}
+
 /// Project known civil dates onto the actual simulation grid for diagnostics.
 ///
 /// The result is empty for scalar-only exports and ordinary pricing. Otherwise
@@ -99,6 +158,9 @@ pub fn resolve_mc_paths(
 ///   pairing and no seed scenario override.
 /// * `instrument_id` - Identifier used to derive Philox streams with the scenario
 ///   label. A Sobol profile always supplies its own effective seed.
+/// * `owner_scenario` - Scenario explicitly selected by the Philox product.
+///   Pass `None` to preserve the literal configured key when no instrument
+///   scenario overrides it. Sobol always preserves the profile key.
 ///
 /// # Errors
 ///
@@ -108,6 +170,7 @@ pub fn merged_path_config(
     base: &finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig,
     overrides: &crate::instruments::pricing_overrides::InstrumentPricingOverrides,
     instrument_id: &finstack_quant_core::types::InstrumentId,
+    owner_scenario: Option<&str>,
 ) -> finstack_quant_core::Result<
     finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig,
 > {
@@ -129,7 +192,14 @@ pub fn merged_path_config(
             ));
         }
     } else {
-        c.seed = overrides.model_config.mc_seed(instrument_id);
+        if let Some(scenario) = overrides
+            .model_config
+            .mc_seed_scenario
+            .as_deref()
+            .or(owner_scenario)
+        {
+            c.seed = finstack_quant_models::monte_carlo::seed::derive_seed(instrument_id, scenario);
+        }
         c.num_paths = resolve_mc_paths(overrides.model_config.mc_paths, c.num_paths)?;
     }
     if let Some(antithetic) = overrides.model_config.mc_antithetic {
@@ -224,6 +294,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn barrier_discount_clock_respects_actual_dates_and_numerical_knots() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use time::macros::date;
+        let start = date!(2025 - 01 - 01);
+        let end = date!(2026 - 01 - 01);
+        let curve = DiscountCurve::flat("USD-OIS", start, 0.05, DayCount::Act365F).unwrap();
+        let grid = TimeGrid::uniform(1.0, 2).unwrap();
+        let factors = barrier_discounts(&curve, &grid, start, end, DayCount::Act365F).unwrap();
+        // Continuous 5% annual yield. The middle knot lies halfway
+        // between July 2 and July 3, with no single civil-date label.
+        assert_eq!(factors[0], 1.0);
+        assert!((factors[1] - 0.9753099120283326).abs() < 1e-14);
+        assert!((factors[2] - 0.951229424500714).abs() < 1e-14);
+        assert!(barrier_discounts(&curve, &grid, start, end, DayCount::Act360).is_err());
+    }
+
+    #[test]
     fn capture_dates_require_exact_knots_and_unambiguous_civil_dates() {
         use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
         use time::macros::date;
@@ -270,6 +358,20 @@ mod tests {
     }
 
     #[test]
+    fn philox_preserves_literal_seed_without_an_explicit_scenario() {
+        use crate::instruments::pricing_overrides::InstrumentPricingOverrides;
+        use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
+        let id = "TEST-001".into();
+        let overrides = InstrumentPricingOverrides::default();
+        let base = PathDependentPricerConfig::new(2, 0, false, false);
+        let literal = merged_path_config(&base, &overrides, &id, None).unwrap();
+        assert_eq!(literal.seed, 0);
+        let named = merged_path_config(&base, &overrides, &id, Some("base")).unwrap();
+        // FNV-1a-64 over TEST-001, 0xff and base, record 02.
+        assert_eq!(named.seed, 0xf4f7_d33f_ea0c_2ce9);
+    }
+
+    #[test]
     fn sobol_preserves_profile_seed_and_rejects_conflicting_overrides() {
         use crate::instruments::pricing_overrides::InstrumentPricingOverrides;
         use finstack_quant_models::monte_carlo::pricer::path_dependent::{
@@ -284,11 +386,15 @@ mod tests {
         let base = PathDependentPricerConfig::sobol(profile).unwrap();
         let id = "MC".into();
         let overrides = InstrumentPricingOverrides::default();
-        let merged = merged_path_config(&base, &overrides.clone().with_mc_paths(24), &id).unwrap();
+        let merged =
+            merged_path_config(&base, &overrides.clone().with_mc_paths(24), &id, None).unwrap();
         assert_eq!((merged.seed, merged.num_paths), (0, 24));
-        assert!(merged_path_config(&base, &overrides.clone().with_mc_paths(17), &id).is_err());
         assert!(
-            merged_path_config(&base, &overrides.with_mc_seed_scenario("stress"), &id).is_err()
+            merged_path_config(&base, &overrides.clone().with_mc_paths(17), &id, None).is_err()
+        );
+        assert!(
+            merged_path_config(&base, &overrides.with_mc_seed_scenario("stress"), &id, None)
+                .is_err()
         );
     }
 

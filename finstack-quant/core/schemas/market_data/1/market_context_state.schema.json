@@ -111,7 +111,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Right-continuous absolute volatility by ACT/365F time from the model's base date.",
+          "description": "Numeric knots on the declared ACT/365F origin. These cannot be rolled.",
           "properties": {
             "piecewise": {
               "$ref": "#/$defs/PiecewiseConstantCurve"
@@ -119,6 +119,41 @@
           },
           "required": [
             "piecewise"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Right-continuous volatility fitted on contractual fixing dates.",
+          "properties": {
+            "dated": {
+              "additionalProperties": false,
+              "properties": {
+                "dates": {
+                  "description": "Ordered effective dates beginning at the fit origin.",
+                  "items": {
+                    "$ref": "#/$defs/DateWire"
+                  },
+                  "type": "array"
+                },
+                "values": {
+                  "description": "Absolute annual short-rate volatilities, one per date. The last extends flat.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "dates",
+                "values"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "dated"
           ],
           "type": "object"
         }
@@ -192,7 +227,7 @@
           "description": "Explicit anonymous or named exposure inputs."
         },
         "correlation_bindings": {
-          "description": "Exact dated correlation sources for calibrated tranches of this index.",
+          "description": "Exact dated numeric or fitted correlation sources for tranches of this index.",
           "items": {
             "$ref": "#/$defs/TrancheCorrelationBinding"
           },
@@ -4027,7 +4062,7 @@
     },
     "TrancheCorrelationBinding": {
       "additionalProperties": false,
-      "description": "Exact contractual scope of one fitted base-correlation curve within an index.",
+      "description": "Explicit scope of a numeric or fitted correlation curve within one pool.\nThe enclosing index supplies its original exposures, recoveries and hazard roles.",
       "properties": {
         "copula_fingerprint": {
           "description": "Canonical digest of the pricing copula, including its fitted-model parameters.",
@@ -4035,7 +4070,7 @@
         },
         "curve_id": {
           "$ref": "#/$defs/Id",
-          "description": "Exact market ID of the fitted detachment curve."
+          "description": "Exact market ID of the selected detachment curve."
         },
         "index_version": {
           "description": "Published series version, starting at one.",
@@ -4044,9 +4079,20 @@
           "minimum": 0,
           "type": "integer"
         },
+        "market_origin": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Market close at which this numeric source was selected or calibrated."
+        },
         "maturity": {
           "$ref": "#/$defs/DateWire",
           "description": "Literal contractual maturity before payment-date adjustment."
+        },
+        "quote_ids": {
+          "description": "Ordered quote identities for a fitted curve. Empty only for authored numeric inputs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "series": {
           "description": "Published index series number.",
@@ -4060,10 +4106,76 @@
         "series",
         "index_version",
         "maturity",
+        "market_origin",
+        "quote_ids",
         "copula_fingerprint",
         "curve_id"
       ],
       "type": "object"
+    },
+    "VolConstruction": {
+      "description": "Source snapshot and sampling choices of a derived strike grid.\nA shock changes current quotes while preserving their construction basis.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "SABR cube evaluated at one fixed underlying tenor.",
+          "properties": {
+            "cube": {
+              "$ref": "#/$defs/VolCube",
+              "description": "Parameters, construction forwards, interpolation and source clock."
+            },
+            "kind": {
+              "const": "cube",
+              "type": "string"
+            },
+            "tenor": {
+              "description": "Fixed underlying tenor in years on the source axis.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "cube",
+            "tenor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exact union of FX pillars sampled with linear sigma and flat strike wings.",
+          "properties": {
+            "delivery_forwards": {
+              "description": "Outright delivery forwards in quote per base unit, in exact row order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "delta_rel_tol": {
+              "description": "Relative acceptance tolerance for represented forward delta.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "fx_delta",
+              "type": "string"
+            },
+            "surface": {
+              "$ref": "#/$defs/FxDeltaVolSurface",
+              "description": "Original ordered pair, quote rows, expiries and source clock."
+            }
+          },
+          "required": [
+            "kind",
+            "surface",
+            "delivery_forwards",
+            "delta_rel_tol"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "VolCube": {
       "additionalProperties": false,
@@ -4168,6 +4280,16 @@
       "additionalProperties": false,
       "description": "Volatility surface defined on an expiry × secondary-coordinate grid.\n\nInternally stores annual volatilities in row-major order as a boxed slice.",
       "properties": {
+        "construction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VolConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "displacements": {
           "description": "Additive displacements in forward/strike units, one per expiry for shifted Black quotes.",
           "items": {

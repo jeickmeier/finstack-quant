@@ -10,11 +10,8 @@
 //! estimator then simulates its path and the mirror with negated random
 //! variates, typically reducing variance by ~50% for smooth payoff functions.
 //!
-//! # CIR Process Stability
-//!
-//! The CIR credit spread process requires the Feller condition (2κθ > σ²) to guarantee
-//! positive spreads. When violated, a warning is logged and the process may occasionally
-//! touch zero. The QE discretization scheme handles boundary behavior gracefully.
+//! Literal constant spreads and checked CIR dynamics are distinct laws.
+//! CIR paths may reach zero and carry no artificial minimum spread.
 
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
@@ -27,7 +24,6 @@ use finstack_quant_models::monte_carlo::process::credit_line::{
     CreditLineProcess, CreditLineProcessParams, CreditSpreadParams, InterestRateSpec,
     UtilizationParams,
 };
-use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::results::RunMetadata;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::{
@@ -95,54 +91,23 @@ pub(super) fn visit_three_factor_paths(
 
     // Simulation time runs on the ACT/365F model clock (the clock the rate and
     // credit processes are calibrated on); accrual keeps the facility day count.
+    mc_config.validate()?;
     let day_count = crate::revolving_credit::MC_CLOCK_DAY_COUNT;
-    // All stochastic factors start at the valuation date for seasoned
-    // facilities.  Keep path time on the facility axis, but retain the
-    // simulation anchor so curve-fitted models can use their own t=0.
     let simulation_anchor = as_of.max(facility.issue_date);
-    let t_asof = if as_of > facility.issue_date {
-        day_count.year_fraction(facility.issue_date, as_of, DayCountContext::default())?
-    } else {
-        0.0
-    };
-    let (util_params, is_zero_vol) = match &stoch_spec.utilization_process {
-        UtilizationProcess::MeanReverting {
-            theta,
-            kappa,
-            sigma,
-            spread_sensitivity,
-        } => {
-            // Exact zero volatility is parity mode: pass σ = 0 so the
-            // utilization diffusion term vanishes without silently snapping
-            // small positive volatilities to zero.
-            let is_zero = *sigma == 0.0;
-            let vol = *sigma;
-            (
-                UtilizationParams::new(*kappa, *theta, vol)?
-                    .with_spread_sensitivity(*spread_sensitivity)?,
-                is_zero,
-            )
-        }
-    };
-
+    let UtilizationProcess::MeanReverting {
+        theta,
+        kappa,
+        sigma,
+        spread_sensitivity,
+    } = &stoch_spec.utilization_process;
+    let util_params = UtilizationParams::new(*kappa, *theta, *sigma)?
+        .with_spread_sensitivity(*spread_sensitivity)?;
     let disc_curve = market.get_discount(facility.discount_curve_id.as_str())?;
-    // `obs_forward_rates` is `Some` in deterministic-forward mode: the index
-    // forward read on the curve's own clock and annualization basis at each
-    // observation date. The cashflow engine replaces this raw baseline with
-    // its contractual-coupon annualization, preserving additive path shocks.
     let mut fitted_model = None;
-    let (interest_rate_spec, obs_forward_rates, rate_time_offset): (
-        InterestRateSpec,
-        Option<Vec<f64>>,
-        f64,
-    ) = match &facility.rate {
-        RateSpec::Fixed { rate } => (
-            InterestRateSpec::Fixed {
-                rate: rate.as_f64(),
-            },
-            None,
-            0.0,
-        ),
+    let interest_rate_spec = match &facility.rate {
+        RateSpec::Fixed { rate } => InterestRateSpec::Fixed {
+            rate: rate.as_f64(),
+        },
         RateSpec::Floating(spec) => {
             let overnight =
                 crate::revolving_credit::schedule_projection::resolved_overnight_compounding(spec)?;
@@ -166,71 +131,47 @@ pub(super) fn visit_three_factor_paths(
                 Some(InterestRateProcessSpec::HullWhite1F {
                     hw1f_mean_reversion: kappa,
                     hw1f_sigma: sigma,
-                    initial,
-                    theta,
+                    ..
                 }) => {
-                    if *sigma > 0.0 {
-                        // The joint fitted model owns both the rate and bank updates;
-                        // the credit-line step supplies the correlated rate innovation.
-                        let hw = HullWhiteParams::constant(*kappa, *sigma)?;
-                        let model = FittedHullWhite::new(hw, disc_curve, as_of)?;
-                        let rate = model.get_initial_rate()?;
-                        fitted_model = Some(model);
-                        (InterestRateSpec::Fixed { rate }, None, 0.0)
-                    } else {
-                        // Preserve the zero-volatility mode used for
-                        // deterministic parity tests. With no diffusion,
-                        // the supplied constant mean level remains exact.
-                        (
-                            InterestRateSpec::Floating {
-                                params: HullWhite1FParams::new(*kappa, *sigma, *theta)?,
-                                initial: *initial,
-                            },
-                            None,
-                            0.0,
-                        )
-                    }
+                    // The fitted rate and bank share the same innovation, including
+                    // the deterministic limit. Its centered state starts at zero.
+                    let hw = HullWhiteParams::constant(*kappa, *sigma)?;
+                    let model = FittedHullWhite::new(hw, disc_curve, as_of)?;
+                    let rate = model.get_initial_rate()?;
+                    fitted_model = Some(model);
+                    InterestRateSpec::Fixed { rate }
                 }
                 None => {
-                    // Use deterministic forward curve
                     let fwd = market.get_forward(spec.get_forward_curve_id()?.as_str())?;
-                    let times = fwd.knots().to_vec();
-                    let rates = times
-                        .iter()
-                        .map(|&t| fwd.instantaneous_forward(t))
-                        .collect::<Result<Vec<f64>>>()?;
-                    let curve_offset = fwd.day_count().signed_year_fraction(
-                        fwd.base_date(),
-                        facility.issue_date,
-                        DayCountContext::default(),
-                    )?;
-                    let observed = payment_dates
-                        .iter()
-                        .map(|&date| {
-                            let t = fwd.day_count().signed_year_fraction(
-                                fwd.base_date(),
-                                date,
-                                DayCountContext::default(),
-                            )?;
-                            fwd.instantaneous_forward(t.max(0.0))
-                        })
-                        .collect::<Result<Vec<f64>>>()?;
-                    (
-                        InterestRateSpec::DeterministicForward { times, rates },
-                        Some(observed),
-                        curve_offset,
-                    )
+                    // A forward-starting facility has no index dynamics before
+                    // commitment. Bind the anchor observation at both nodes.
+                    let mut times = vec![];
+                    let mut rates = vec![];
+                    for date in [as_of, simulation_anchor].into_iter().chain(
+                        payment_dates
+                            .iter()
+                            .copied()
+                            .filter(|&date| date > simulation_anchor),
+                    ) {
+                        let node = model_time(as_of, date);
+                        if times.last() == Some(&node) {
+                            continue;
+                        }
+                        let source = fwd.day_count().signed_year_fraction(
+                            fwd.base_date(),
+                            date.max(simulation_anchor),
+                            DayCountContext::default(),
+                        )?;
+                        times.push(node);
+                        rates.push(fwd.instantaneous_forward(source)?);
+                    }
+                    InterestRateSpec::DeterministicForward { times, rates }
                 }
             }
         }
     };
-
     let credit_spread_params =
         build_credit_spread_params(mc_config, facility, market, simulation_anchor)?;
-    let constant_credit_spread = match mc_config.credit_spread_process {
-        CreditSpreadProcessSpec::Constant(spread) => Some(spread.max(0.0)),
-        _ => None,
-    };
 
     // Reject malformed rate specifications before any path is simulated: the
     // discretization indexes rate knots by position, so a mismatched or
@@ -252,8 +193,6 @@ pub(super) fn visit_three_factor_paths(
             process_params.with_correlation([[1.0, 0.0, rho], [0.0, 1.0, 0.0], [rho, 0.0, 1.0]]);
     }
 
-    process_params = process_params.with_time_offset(rate_time_offset);
-
     let process = CreditLineProcess::new(process_params);
 
     let raw_time_points = dates_to_times(payment_dates, facility.issue_date, day_count)?;
@@ -263,7 +202,7 @@ pub(super) fn visit_three_factor_paths(
         .collect();
     let num_initial = obs_times.partition_point(|&t| t <= 0.0);
     let facility_start = model_time(as_of, facility.issue_date);
-    let mut times = vec![0.0];
+    let mut times = vec![0.0, model_time(as_of, simulation_anchor)];
     times.extend(obs_times.iter().copied().filter(|&t| t > 0.0));
     let mut discount_dates = vec![];
     if fitted_model.is_some() {
@@ -325,22 +264,17 @@ pub(super) fn visit_three_factor_paths(
         .map(|&d| time_grid.get_index(model_time(as_of, d)))
         .collect::<Result<Vec<_>>>()?;
 
-    let disc = CreditLineDiscretization::new(process.correlation())?;
+    let mut disc = CreditLineDiscretization::new(process.correlation())?;
 
     let num_paths = run.num_paths;
     let num_steps = time_grid.get_num_steps();
     let num_factors = process.num_factors() + usize::from(fitted_model.is_some());
     // Utilization is drawn over the commitment in force at the anchor.
     let initial_utilization = facility.utilization_at(simulation_anchor);
-    let initial_state = if t_asof == 0.0 {
-        process.get_params().initial_state(initial_utilization)
-    } else {
-        process
-            .get_params()
-            .initial_state_at(initial_utilization, t_asof)
-    };
+    let initial_state = process.get_params().initial_state(initial_utilization)?;
+    process.validate_initial_state(&initial_state)?;
+    disc.bind_grid(&process, &time_grid)?;
     let num_payment_dates = payment_dates.len();
-    let obs_rates: Option<&[f64]> = obs_forward_rates.as_deref();
     // Letters of credit and borrowing-base caps constrain drawable availability:
     // utilization on each observation date is capped at
     // `(effective_limit(t) - LC(t)) / C(t)` (1 without LC or borrowing base),
@@ -391,6 +325,8 @@ pub(super) fn visit_three_factor_paths(
         // The credit-line step supplies the correlated shock. For fitted
         // rates its constant placeholder is overwritten on every interval.
         let params = &mut dataset.parameters;
+        params.insert("normals_per_step".into(), num_factors as f64);
+        params.insert("model_days_per_year".into(), 365.0);
         if let (
             Some(_),
             Some(InterestRateProcessSpec::HullWhite1F {
@@ -408,22 +344,17 @@ pub(super) fn visit_three_factor_paths(
         } else if let InterestRateSpec::DeterministicForward { times, rates } =
             &process.get_params().interest_rate
         {
-            params.insert("rate_time_offset".into(), rate_time_offset);
             for (i, (&time, &rate)) in times.iter().zip(rates).enumerate() {
                 params.insert(format!("rate_time_{i}"), time);
                 params.insert(format!("rate_forward_{i}"), rate);
             }
-        } else if matches!(
-            process.get_params().interest_rate,
-            InterestRateSpec::Floating { .. }
-        ) && let Some(InterestRateProcessSpec::HullWhite1F { theta, .. }) =
-            &mc_config.interest_rate_process
-        {
-            params.insert("rate_theta".into(), *theta);
         }
-        if constant_credit_spread.is_some() {
-            params.insert("spread_sigma".into(), 0.0);
+        dataset.factors[1].name = match process.get_params().interest_rate {
+            InterestRateSpec::DeterministicForward { .. } => "forward_rate",
+            InterestRateSpec::Fixed { .. } if fitted_model.is_none() => "fixed_rate",
+            _ => "short_rate",
         }
+        .into();
         for (descriptor, unit) in dataset
             .factors
             .iter_mut()
@@ -435,6 +366,7 @@ pub(super) fn visit_three_factor_paths(
             dataset.simulation_factors.clone_from(&dataset.factors);
         }
         dataset.run = (num_steps > 0).then_some(RunMetadata {
+            times: time_grid.get_times().to_vec(),
             seed: Some(seed),
             use_parallel: cfg!(not(target_arch = "wasm32")),
             antithetic: use_antithetic,
@@ -461,11 +393,10 @@ pub(super) fn visit_three_factor_paths(
         // least the first). Pre-anchor observations record the t₀ state,
         // capped at the anchor's availability, not a commitment-date-era one.
         for _ in 0..num_initial {
-            let idx = utilization_path.len();
-            state[0] = state[0].clamp(0.0, 1.0).min(caps[num_initial - 1]);
+            state[0] = state[0].min(caps[num_initial - 1]);
             utilization_path.push(state[0]);
-            short_rate_path.push(obs_rates.map_or(state[1], |rates| rates[idx]));
-            credit_spread_path.push(state[2].max(0.0));
+            short_rate_path.push(state[1]);
+            credit_spread_path.push(state[2]);
         }
 
         if let Some(path) = &mut selected {
@@ -480,28 +411,46 @@ pub(super) fn visit_three_factor_paths(
             discounts.push((as_of, 1.0));
         }
         for i in 0..num_steps {
-            let t = time_grid.get_time(i)? - facility_start;
-            let dt = time_grid.get_dt(i)?;
+            let t = time_grid.get_time(i)?;
+            let end = time_grid.get_time(i + 1)?;
             for (dst, src) in z_step
                 .iter_mut()
                 .zip(&z_path[i * num_factors..(i + 1) * num_factors])
             {
                 *dst = sign * src;
             }
-            // Zero utilization vol freezes ONLY the utilization factor;
-            // rate and credit-spread dynamics keep stepping.
-            let u_frozen = state[0];
-            let z_rate = if time_grid.get_time(i)? >= facility_start {
-                disc.step_with_rate_shock(&process, t, dt, state, &z_step[..3])?
+            let z_rate = if t >= facility_start {
+                // For fitted paths the kernel's fixed placeholder never
+                // consumes the separate Hull–White centered state.
+                if intervals.is_some() {
+                    state[1] = initial_state[1];
+                }
+                disc.step_with_rate_shock(&process, t, end, state, &z_step[..3])
+                    .map_err(|err| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "credit-line interval {i}: {err}"
+                        ))
+                    })?
             } else {
                 // Before commitment only the dated interest-rate model is active.
                 z_step[1]
             };
             if let Some(steps) = &intervals {
-                let (next, increment) = steps[i].advance(centered_rate, z_rate, z_step[3])?;
+                let (next, increment) = steps[i]
+                    .advance(centered_rate, z_rate, z_step[3])
+                    .map_err(|err| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "joint rate and bank interval {i}: {err}"
+                        ))
+                    })?;
                 centered_rate = next;
                 state[1] = steps[i].short_rate(next);
                 log_bank += increment;
+                if !state[1].is_finite() || !log_bank.is_finite() {
+                    return Err(finstack_quant_core::Error::Internal(format!(
+                        "unrepresentable short rate or bank at interval {i}"
+                    )));
+                }
                 if discount_indices.get(discounts.len()) == Some(&(i + 1)) {
                     let df = (-log_bank).exp();
                     if !df.is_finite() || df <= 0.0 {
@@ -512,19 +461,12 @@ pub(super) fn visit_three_factor_paths(
                     discounts.push((discount_dates[discounts.len()], df));
                 }
             }
-            if is_zero_vol {
-                state[0] = u_frozen;
-            }
-            if let Some(spread) = constant_credit_spread {
-                state[2] = spread;
-            }
-
             if obs_indices.get(utilization_path.len()) == Some(&(i + 1)) {
                 let idx = utilization_path.len();
-                state[0] = state[0].clamp(0.0, 1.0).min(caps[idx]);
+                state[0] = state[0].min(caps[idx]);
                 utilization_path.push(state[0]);
-                short_rate_path.push(obs_rates.map_or(state[1], |rates| rates[idx]));
-                credit_spread_path.push(state[2].max(0.0));
+                short_rate_path.push(state[1]);
+                credit_spread_path.push(state[2]);
             }
             if let Some(path) = &mut selected {
                 path.simulation_states.extend_from_slice(state);
@@ -563,8 +505,12 @@ pub(super) fn visit_three_factor_paths(
             let mut rng = PhiloxRng::with_stream(seed, iter_idx as u64);
             // Step-major, one factor block per step: the same draw order as
             // filling one `num_factors` block per step.
-            for block in scratch.z_path.chunks_mut(num_factors.max(1)) {
-                rng.fill_std_normals(block)?;
+            for (i, block) in scratch.z_path.chunks_mut(num_factors).enumerate() {
+                rng.fill_std_normals(block).map_err(|err| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "estimator {iter_idx}, shared draw at interval {i}: {err}"
+                    ))
+                })?;
             }
             [1.0, -1.0][..paths_per_iteration]
                 .iter()
@@ -580,6 +526,11 @@ pub(super) fn visit_three_factor_paths(
                         &mut scratch.state,
                         selected,
                     )
+                    .map_err(|err| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "estimator {iter_idx}, leg {leg}: {err}"
+                        ))
+                    })
                 })
                 .collect::<Result<Vec<_>>>()
         };
@@ -603,16 +554,11 @@ pub(super) fn visit_three_factor_paths(
     Ok(())
 }
 
-// Use centralized constants from parent module
-use crate::revolving_credit::MIN_CIR_SPREAD;
-
 /// Credit-spread process parameters for one facility.
 ///
 /// Market-anchored specs start at the hazard curve's instantaneous spread on
 /// `simulation_anchor` and revert to the conditional average spread over the
-/// remaining tenor; explicit CIR and constant specs are guarded for
-/// stability. A CIR process that violates the Feller condition (2κθ > σ²) logs
-/// a warning and proceeds; the QE discretization clips spreads at zero.
+/// remaining tenor. Explicit CIR and literal constant levels are used as supplied.
 ///
 /// # Arguments
 ///
@@ -633,38 +579,8 @@ pub fn build_credit_spread_params(
             theta,
             sigma,
             initial,
-        } => {
-            // Apply stability guards for CIR parameters
-            let stable_initial = initial.max(MIN_CIR_SPREAD);
-            let stable_theta = theta.max(MIN_CIR_SPREAD);
-            let stable_kappa = kappa.max(MIN_CIR_SPREAD);
-
-            // Check Feller condition: 2κθ > σ²
-            // When satisfied, the process is guaranteed to stay positive
-            let feller_lhs = 2.0 * stable_kappa * stable_theta;
-            let feller_rhs = sigma * sigma;
-            let feller_ratio = feller_lhs / feller_rhs.max(MIN_CIR_SPREAD);
-
-            if feller_ratio < 1.0 {
-                // Feller condition violated; QE discretization will still clip to zero.
-                tracing::warn!(
-                    target: "finstack_quant_valuations::credit",
-                    feller_ratio,
-                    kappa = stable_kappa,
-                    theta = stable_theta,
-                    sigma,
-                    "CIR Feller condition violated (2κθ/σ² < 1); credit spreads may touch zero"
-                );
-            }
-
-            CreditSpreadParams::new(stable_kappa, stable_theta, *sigma, stable_initial)
-        }
-        CreditSpreadProcessSpec::Constant(spread) => {
-            // CIR sigma must be strictly positive for CirParams validation; generate_paths
-            // pins state[2] to `stable_spread` after each step for exact zero diffusion.
-            let stable_spread = spread.max(0.0);
-            CreditSpreadParams::new(0.01, stable_spread, MIN_CIR_SPREAD, stable_spread)
-        }
+        } => CreditSpreadParams::new(*kappa, *theta, *sigma, *initial),
+        CreditSpreadProcessSpec::Constant(spread) => CreditSpreadParams::constant(*spread),
         CreditSpreadProcessSpec::MarketAnchored {
             credit_curve_id,
             kappa,
@@ -675,87 +591,59 @@ pub fn build_credit_spread_params(
             // the simulation date. Using the curve's first segment here would
             // reintroduce elapsed credit history for seasoned facilities.
             let hazard = market.get_hazard(credit_curve_id.as_str())?;
-            let day_count = hazard.day_count();
-            let base_date = hazard.base_date();
-            let t_anchor = day_count.signed_year_fraction(
-                base_date,
-                simulation_anchor,
-                DayCountContext::default(),
-            )?;
-            if t_anchor < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "hazard curve '{}' has base date {} after revolving-credit simulation anchor {}",
-                    credit_curve_id, base_date, simulation_anchor
-                )));
+            let source_time = |date| {
+                hazard.day_count().year_fraction(
+                    hazard.source_base_date(),
+                    date,
+                    hazard.day_count_context(),
+                )
+            };
+            let lambda0 = hazard.hazard_rate_on_date(simulation_anchor)?;
+            let start = source_time(simulation_anchor)?;
+            let remaining = source_time(facility.maturity)? - start;
+            let (integral, t) = if let Some(tenor) = *tenor_years
+                && tenor < remaining
+            {
+                // A shorter requested tenor is a width on the source clock.
+                // The numerical integral uses the conditioned curve's origin.
+                let a = start - source_time(hazard.base_date())?;
+                let b = a + tenor;
+                (hazard.integrated_hazard(a, b)?, b - a)
+            } else {
+                (
+                    hazard.integrated_hazard_between_dates(simulation_anchor, facility.maturity)?,
+                    remaining,
+                )
+            };
+            finstack_quant_core::validation::validate_f64_positive(t, "market hazard window")?;
+            let avg_lambda = integral / t;
+            if !avg_lambda.is_finite() || (integral > 0.0 && avg_lambda == 0.0) {
+                return Err(finstack_quant_core::Error::Internal(
+                    "market average hazard outside binary64 range".into(),
+                ));
             }
-            let remaining = day_count
-                .year_fraction(
-                    simulation_anchor,
-                    facility.maturity,
-                    DayCountContext::default(),
-                )?
-                .max(MIN_CIR_SPREAD);
-            let t = tenor_years
-                .unwrap_or(remaining)
-                .min(remaining)
-                .max(MIN_CIR_SPREAD);
 
-            // Conditional survival and average hazard over [anchor, anchor+T],
-            // and the hazard↔spread mapping, both from the shared
-            // market-anchored helpers so the callable lattice and this Monte
-            // Carlo path cannot drift apart.
-            let sp_0 = hazard.sp(t_anchor)?.max(f64::MIN_POSITIVE);
-            let sp_t = hazard.sp(t_anchor + t)?.max(f64::MIN_POSITIVE);
-            let avg_lambda =
-                finstack_quant_models::credit::market_anchored::conditional_average_hazard(
-                    sp_0, sp_t, t,
-                )?;
-            let lambda0 = hazard.hazard_rate(t_anchor)?.max(0.0);
-
-            // Credit triangle: s ≈ (1 − R) · λ, using the facility recovery
-            // rate for consistency with pricing. The `1e-6` guard keeps a
-            // recovery of exactly 1 from collapsing the spread scale.
-            let one_minus_r = (1.0 - facility.recovery_rate).max(1e-6);
-            let s0 = (one_minus_r * lambda0).max(MIN_CIR_SPREAD);
-            let s_bar = (one_minus_r * avg_lambda).max(MIN_CIR_SPREAD);
-
-            // Mean-anchored CIR params
-            let k = kappa.max(MIN_CIR_SPREAD);
-            let a = if (k * t).abs() < MIN_CIR_SPREAD {
-                1.0 - 0.5 * k * t
+            // Fit the integrated mean without subtracting nearly equal
+            // unit weights. A negative implied target is an invalid fit.
+            let lgd = 1. - facility.recovery_rate;
+            let s0 = lgd * lambda0;
+            let s_bar = lgd * avg_lambda;
+            let x = kappa * t;
+            let weight = if x.abs() < 1e-4 {
+                x * (0.5 - x * (1. / 6. - x * (1. / 24. - x / 120.)))
             } else {
-                (1.0 - (-k * t).exp()) / (k * t)
+                1. + (-x).exp_m1() / x
             };
-            let theta = if (1.0 - a).abs() < 1e-12 {
-                s_bar
+            let theta = if s0 - s_bar == 0.0 {
+                s0
             } else {
-                ((s_bar - a * s0) / (1.0 - a)).max(MIN_CIR_SPREAD)
+                s0 + (s_bar - s0) / weight
             };
-
-            // CIR diffusion coefficient matching the local fractional vol at
-            // the anchored spread: σ_CIR·√s_ref = σ_fractional·s_ref.
             let sigma = finstack_quant_models::credit::market_anchored::cir_diffusion_coefficient(
                 *implied_vol,
-                s_bar.max(MIN_CIR_SPREAD),
+                s_bar,
             )?;
-
-            // Check Feller condition: 2κθ > σ²
-            let feller_lhs = 2.0 * k * theta;
-            let feller_rhs = sigma * sigma;
-            let feller_ratio = feller_lhs / feller_rhs.max(MIN_CIR_SPREAD);
-
-            if feller_ratio < 1.0 {
-                tracing::warn!(
-                    target: "finstack_quant_valuations::credit",
-                    feller_ratio,
-                    kappa = k,
-                    theta,
-                    sigma,
-                    "market-anchored CIR Feller condition violated (2κθ/σ² < 1)"
-                );
-            }
-
-            CreditSpreadParams::new(k, theta, sigma, s0)
+            CreditSpreadParams::new(*kappa, theta, sigma, s0)
         }
     }
 }
@@ -870,48 +758,113 @@ mod tests {
     fn market_anchored_parameters_match_documented_mapping() {
         let mut facility = RevolvingCredit::example().expect("facility");
         facility.recovery_rate = 0.4;
-        let hazard = HazardCurve::builder("RC-HZ")
-            .base_date(date!(2024 - 01 - 01))
-            .knots([(0.5, 0.01), (5.0, 0.05)])
-            .recovery_rate(0.40)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .build()
-            .expect("hazard curve");
-        let market = MarketContext::new()
-            .insert(hazard)
-            .expect("insert market curve");
-        let (kappa, implied_vol) = (0.5_f64, 0.2_f64);
-        let config = McConfig {
-            credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
-                credit_curve_id: "RC-HZ".into(),
-                kappa,
-                implied_vol,
-                tenor_years: None,
-            },
-            interest_rate_process: None,
-            correlation_matrix: None,
-            util_credit_corr: None,
-        };
-        let as_of = date!(2025 - 01 - 01);
+        // Initial hazard history of 1000 log-survival units extinguishes
+        // both absolute survival endpoints. The future interval is unchanged.
+        for prior_intensity in [0.01, 2000.0] {
+            let hazard = HazardCurve::builder("RC-HZ")
+                .base_date(date!(2024 - 01 - 01))
+                .knots([(0.5, prior_intensity), (5.0, 0.05)])
+                .recovery_rate(0.40)
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .build()
+                .expect("hazard curve");
+            let market = MarketContext::new()
+                .insert(hazard)
+                .expect("insert market curve");
+            let (kappa, implied_vol) = (0.5_f64, 0.2_f64);
+            let config = McConfig {
+                credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
+                    credit_curve_id: "RC-HZ".into(),
+                    kappa,
+                    implied_vol,
+                    tenor_years: None,
+                },
+                interest_rate_process: None,
+                correlation_matrix: None,
+                util_credit_corr: None,
+            };
+            let as_of = date!(2025 - 01 - 01);
 
-        let params =
-            build_credit_spread_params(&config, &facility, &market, as_of).expect("parameters");
+            let params =
+                build_credit_spread_params(&config, &facility, &market, as_of).expect("parameters");
 
-        for (label, actual, expected) in [
-            ("initial", params.initial, 0.03),
-            ("kappa", params.cir.kappa, 0.5),
-            ("theta", params.cir.theta, 0.03),
-            ("sigma", params.cir.sigma, 0.034_641_016_151_377_55),
-        ] {
-            assert!(
-                (actual - expected).abs() < 1e-12,
-                "CIR {label} was {actual}"
-            );
+            for (label, actual, expected) in [
+                ("initial", params.initial, 0.03),
+                ("kappa", params.cir.as_ref().unwrap().get_kappa(), 0.5),
+                ("theta", params.cir.as_ref().unwrap().get_theta(), 0.03),
+                (
+                    "sigma",
+                    params.cir.as_ref().unwrap().get_sigma(),
+                    0.034_641_016_151_377_55,
+                ),
+            ] {
+                assert!(
+                    (actual - expected).abs() < 1e-12,
+                    "CIR {label} was {actual}"
+                );
+            }
         }
     }
 
     #[test]
-    fn stochastic_hull_white_ignores_legacy_constant_seed_and_fits_curve() {
+    fn endpoint_and_bank_keep_the_joint_ho_lee_covariance() {
+        use finstack_quant_core::math::stats::OnlineCovariance;
+        let as_of = date!(2024 - 01 - 01);
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0., 1.), (1., 1.), (2., 1.)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let grid = TimeGrid::uniform(1., 1).unwrap();
+        let rates = FittedHullWhite::new(
+            HullWhiteParams::constant(0., 1.).unwrap(),
+            std::sync::Arc::new(curve),
+            as_of,
+        )
+        .unwrap()
+        .prepare_grid(&grid)
+        .unwrap();
+        let process = CreditLineProcess::new(
+            CreditLineProcessParams::new(
+                UtilizationParams::new(1., 0.5, 0.).unwrap(),
+                InterestRateSpec::Fixed { rate: 0. },
+                CreditSpreadParams::constant(0.).unwrap(),
+            )
+            .with_correlation([[1., 0.6, 0.], [0.6, 1., 0.], [0., 0., 1.]]),
+        );
+        let mut disc = CreditLineDiscretization::new(process.correlation()).unwrap();
+        disc.bind_grid(&process, &grid).unwrap();
+        let mut rng = PhiloxRng::with_stream(2881, 0);
+        let mut normals = vec![0.; 400_000];
+        rng.fill_std_normals(&mut normals).unwrap();
+        let mut joint = OnlineCovariance::new();
+        let mut linked = OnlineCovariance::new();
+        for z in normals.as_chunks::<4>().0 {
+            let mut state = [0.5, 0., 0.];
+            let rate = disc
+                .step_with_rate_shock(&process, 0., 1., &mut state, &z[..3])
+                .unwrap();
+            let (endpoint, bank) = rates[0].advance(0., rate, z[3]).unwrap();
+            joint.update(endpoint, bank).unwrap();
+            linked.update(z[0], bank).unwrap();
+        }
+        // Record 11 integrated Brownian moments. Complete diagonal pivoting
+        // retains the first utilization normal. Five Gaussian sampling errors.
+        assert!((joint.get_variance_x().unwrap().unwrap() - 1.).abs() < 0.0224);
+        assert!(
+            (joint.get_variance_y().unwrap().unwrap() - 0.333_333_333_333_333_3).abs() < 0.00746
+        );
+        assert!((joint.get_covariance().unwrap().unwrap() - 0.5).abs() < 0.0121);
+        assert!((linked.get_covariance().unwrap().unwrap() - 0.3).abs() < 0.0103);
+    }
+
+    #[test]
+    fn stochastic_hull_white_fits_curve() {
         use crate::revolving_credit::DrawRepaySpec;
         use finstack_quant_core::math::stats::OnlineCovariance;
         let mut facility = RevolvingCredit::example().expect("facility");
@@ -938,8 +891,6 @@ mod tests {
             interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
                 hw1f_mean_reversion: 0.1,
                 hw1f_sigma: 0.01,
-                initial: 0.99,
-                theta: 0.99,
             }),
             correlation_matrix: Some([[1.0, 0.7, 0.0], [0.7, 1.0, 0.0], [0.0, 0.0, 1.0]]),
             util_credit_corr: None,

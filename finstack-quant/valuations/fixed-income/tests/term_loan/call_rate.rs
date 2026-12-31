@@ -208,11 +208,11 @@ fn daily_fixed_loans_match_an_independent_calculation() {
     }
 }
 
-/// With random rates, calls are allowed only on coupon dates, so each date must
-/// cover the whole quarter that follows it. A date that covered only its own
-/// daily step would price the first case 142,348 higher.
+/// The last live index deposit ends after the loan horizon. The
+/// accepted fold cannot shorten it to the cash settlement date, or
+/// silently discard standing calls while a fixed coupon is pending.
 #[test]
-fn floating_loan_calls_cover_the_time_between_coupon_dates() {
+fn floating_loan_declines_uncovered_index_maturity_and_intervening_calls() {
     let market = MarketContext::new()
         .insert(flat_discount("USD-OIS", ISSUE, 0.05, DayCount::Act365F))
         .and_then(|m| m.insert(flat_forward_curve(0.0, ISSUE, "USD-SOFR-3M")))
@@ -226,10 +226,10 @@ fn floating_loan_calls_cover_the_time_between_coupon_dates() {
         discount_halving_points: 1e12,
         maturity_refinanced_share,
     };
-    for (rule, expected) in [
-        (value_blind(0.22, 0.9), 10_051_797.773_004),
-        (value_blind(0.22, 0.0), 10_169_777.555_268),
-        (value_blind(0.0, 0.0), 10_197_544.861_477),
+    for rule in [
+        value_blind(0.22, 0.9),
+        value_blind(0.22, 0.0),
+        value_blind(0.0, 0.0),
     ] {
         let rate = RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
@@ -257,8 +257,27 @@ fn floating_loan_calls_cover_the_time_between_coupon_dates() {
         let model = &mut loan.instrument_pricing_overrides.model_config;
         model.tree_steps = Some(365);
         model.hw1f_sigma = Some(0.01);
-        let actual = price(&loan, &market);
-        assert!((actual - expected).abs() < 1e-2, "{actual} vs {expected}");
+        let error = TermLoanTreePricer
+            .price_callable(&loan, &market, ISSUE)
+            .expect_err("index maturity outside lattice");
+        assert!(
+            error
+                .to_string()
+                .contains("term coupon event 2026-01-05 requires an exact tree node"),
+            "{error}"
+        );
+
+        // Semiannual cash with the same three-month index places both
+        // deposits inside the lattice. The standing call still spans
+        // each fixing and its cash payment.
+        loan.frequency = Tenor::semi_annual();
+        let error = TermLoanTreePricer
+            .price_callable(&loan, &market, ISSUE)
+            .expect_err("pending coupon with live calls");
+        assert!(
+            error.to_string().contains("intervening exercise right"),
+            "{error}"
+        );
     }
 }
 

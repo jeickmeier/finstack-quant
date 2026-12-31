@@ -34,7 +34,7 @@ pub(super) fn kind_rank(kind: CFKind) -> u8 {
 /// Multi-key ordering, applied in priority order:
 ///
 /// 1. **Date** — earliest first.
-/// 2. **Kind rank** — see [`kind_rank`]. Coupons sort before fees, fees before
+/// 2. **Kind rank** — coupons sort before fees, fees before
 ///    amortization, amortization before prepayment, etc.
 /// 3. **Currency** — lexicographic on the ISO code.
 /// 4. **Amount** — exact Decimal value, without conversion to floating point.
@@ -57,7 +57,12 @@ pub(super) fn kind_rank(kind: CFKind) -> u8 {
 /// A stable sort is used deliberately: `merge_cashflow_schedules` concatenates
 /// already-sorted schedules, and the stable sort's run detection handles those
 /// pre-sorted runs in near-linear time (an unstable sort re-partitions them).
-pub(crate) fn compare_flows(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
+///
+/// # Arguments
+///
+/// * `a` - First cashflow, retaining its contractual currency, dates and accrual metadata.
+/// * `b` - Second cashflow to order against `a` without conversion or netting.
+pub fn compare_flows(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
     a.get_date()
         .cmp(&b.get_date())
         .then_with(|| kind_rank(a.get_kind()).cmp(&kind_rank(b.get_kind())))

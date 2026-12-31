@@ -1485,6 +1485,7 @@ dependencies = [
  "finstack-quant-valuations-core",
  "finstack-quant-valuations-macros",
  "finstack-quant-valuations-test-support",
+ "rayon",
  "rust_decimal",
  "schemars",
  "serde",

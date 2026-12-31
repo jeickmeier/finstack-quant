@@ -172,6 +172,9 @@ class ExposureSimulationConfig:
     ...     factors=[{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}],
     ...     simulation={
     ...         "process": {"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2},
+    ...         "scheme": "exact",
+    ...         "use_parallel": False,
+    ...         "antithetic": False,
     ...         "initial_state": [100.0],
     ...         "num_paths": 4,
     ...         "seed": "22",
@@ -212,6 +215,9 @@ class ExposureSimulationConfig:
         ...     factors=[{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}],
         ...     simulation={
         ...         "process": {"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2},
+        ...         "scheme": "exact",
+        ...         "use_parallel": False,
+        ...         "antithetic": False,
         ...         "initial_state": [100.0],
         ...         "num_paths": 4,
         ...         "seed": "22",
@@ -459,6 +465,9 @@ def portfolio_exposure_profile(
     ...     factors=[{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}],
     ...     simulation={
     ...         "process": {"type": "gbm", "r": 0.0, "q": 0.0, "sigma": 0.0},
+    ...         "scheme": "exact",
+    ...         "use_parallel": False,
+    ...         "antithetic": False,
     ...         "initial_state": [100.0],
     ...         "num_paths": 4,
     ...         "seed": "22",
@@ -526,6 +535,9 @@ def instrument_exposure_profile(
     ...     factors=[{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}],
     ...     simulation={
     ...         "process": {"type": "gbm", "r": 0.0, "q": 0.0, "sigma": 0.0},
+    ...         "scheme": "exact",
+    ...         "use_parallel": False,
+    ...         "antithetic": False,
     ...         "initial_state": [100.0],
     ...         "num_paths": 4,
     ...         "seed": "22",

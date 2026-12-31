@@ -22,6 +22,69 @@
       },
       "type": "object"
     },
+    "AutocallRow": {
+      "additionalProperties": false,
+      "description": "One contractual fixing, with a common payment date for earned coupon\nand called principal. Observation-only rows omit the date.",
+      "properties": {
+        "call": {
+          "description": "Inclusive decimal call threshold as a ratio of the strike-set level.\nUse 0.7 for 70%. None disables calling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "coupon": {
+          "description": "Inclusive decimal coupon threshold ratio and signed fraction of principal.\nNone leaves the memory balance untouched until call or maturity.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "coupon_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Evidence for the earned coupon when payment is due."
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Discrete fixing date. Also used for downside monitoring."
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual payment date, from fixing through maturity, inclusive."
+        }
+      },
+      "required": [
+        "date"
+      ],
+      "type": "object"
+    },
     "Autocallable": {
       "additionalProperties": false,
       "description": "Autocallable structured product instrument.",
@@ -29,35 +92,6 @@
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and grouping"
-        },
-        "autocall_barriers": {
-          "description": "Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%).\n\nEach barrier corresponds to the observation date at the same index.\nIf spot ≥ barrier × initial_spot on the observation date, the product autocalls.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "cap_level": {
-          "description": "Positive cap on the final spot divided by the initial spot, applied before\nparticipation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.",
-          "format": "double",
-          "type": "number"
-        },
-        "coupon_barriers": {
-          "description": "Coupon barriers as ratios of initial spot.\n\nCoupon eligibility is independent of the autocall barrier. Each entry\ncorresponds to the observation date at the same index.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "coupons": {
-          "description": "Coupon return amounts for each observation date.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
@@ -82,14 +116,9 @@
           "$ref": "#/$defs/DateWire",
           "description": "Explicit terminal expiry date for the structure."
         },
-        "final_barrier": {
-          "description": "Final barrier level for final payoff determination",
-          "format": "double",
-          "type": "number"
-        },
         "final_payoff_type": {
           "$ref": "#/$defs/FinalPayoffType",
-          "description": "Type of final payoff (capital protection, participation, knock-in put)"
+          "description": "Redemption rule if the note is never called. Trigger ratios use\nthe exact shortest decimal spelling of the supplied numeric term."
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -97,7 +126,7 @@
         },
         "initial_level": {
           "default": null,
-          "description": "Initial (strike-set) underlying level S_0 used as the reference for\nbarrier and payoff ratios.\n\n`None` (the default) uses the spot at the valuation date, which is only\ncorrect for a new trade priced on its strike-set date. **Required for\nseasoned trades** (any observation date on or before `as_of`): pricing\nerrors if past observation dates exist without it.",
+          "description": "Initial (strike-set) underlying level S_0 used as the reference for\nbarrier and payoff ratios.\n\nRequired after inception, including before the first observation.",
           "format": "double",
           "type": [
             "number",
@@ -109,7 +138,6 @@
           "description": "Instrument-owned pricing inputs."
         },
         "memory_coupons": {
-          "default": false,
           "description": "Memory (\"Phoenix\") coupon feature.\n\nWhen enabled, a coupon whose coupon barrier is missed accrues until a\nlater observation meets its coupon barrier. The current and all accrued\ncoupons are then paid on that observation's payment date. Coupon\neligibility remains independent of autocall eligibility.",
           "type": "boolean"
         },
@@ -121,10 +149,10 @@
           "$ref": "#/$defs/Money",
           "description": "Notional amount"
         },
-        "observation_dates": {
-          "description": "Observation dates for autocall and coupon checks.\n\nBarriers are monitored **discretely** at these exact dates only.\nThe Monte Carlo time grid is constructed to include these dates precisely.",
+        "observations": {
+          "description": "Strictly increasing discrete observation rows, including the final fixing.",
           "items": {
-            "$ref": "#/$defs/DateWire"
+            "$ref": "#/$defs/AutocallRow"
           },
           "type": "array"
         },
@@ -147,12 +175,16 @@
           },
           "type": "array"
         },
-        "payment_dates": {
-          "description": "Contractual payment dates for coupons and early redemption.\n\nEach entry corresponds to `observation_dates` at the same index.",
-          "items": {
-            "$ref": "#/$defs/DateWire"
-          },
-          "type": "array"
+        "principal_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Disposition of the called or maturity principal once payment is due."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -161,6 +193,17 @@
         "spot_id": {
           "$ref": "#/$defs/Id",
           "description": "Spot price identifier for underlying asset"
+        },
+        "strike_setting_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inception date, strictly before every observation. On this date\nonly, an omitted initial level selects the current spot."
         },
         "underlying_ticker": {
           "description": "Underlying asset ticker symbol",
@@ -174,15 +217,10 @@
       "required": [
         "id",
         "underlying_ticker",
-        "observation_dates",
-        "payment_dates",
+        "observations",
         "expiry",
-        "autocall_barriers",
-        "coupon_barriers",
-        "coupons",
-        "final_barrier",
+        "memory_coupons",
         "final_payoff_type",
-        "cap_level",
         "notional",
         "day_count",
         "discount_curve_id",
@@ -1326,6 +1364,11 @@
             "capital_protection": {
               "additionalProperties": false,
               "properties": {
+                "cap_level": {
+                  "description": "Maximum final performance ratio applied before participation.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "floor": {
                   "description": "Minimum return floor (e.g., 1.0 for 100% protection)",
                   "format": "double",
@@ -1339,7 +1382,8 @@
               },
               "required": [
                 "floor",
-                "participation_rate"
+                "participation_rate",
+                "cap_level"
               ],
               "type": "object"
             }
@@ -1356,6 +1400,11 @@
             "participation": {
               "additionalProperties": false,
               "properties": {
+                "cap_level": {
+                  "description": "Maximum final performance ratio applied before participation.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "participation_rate": {
                   "description": "Decimal multiplier on the capped upside (1.0 = 100% participation).",
                   "format": "double",
@@ -1363,7 +1412,8 @@
                 }
               },
               "required": [
-                "participation_rate"
+                "participation_rate",
+                "cap_level"
               ],
               "type": "object"
             }
@@ -1380,6 +1430,11 @@
             "knock_in_put": {
               "additionalProperties": false,
               "properties": {
+                "final_barrier": {
+                  "description": "Inclusive discrete knock-in threshold as a multiple of the initial spot.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "strike_ratio": {
                   "description": "Put strike as a ratio of the initial level (`1.0` = 100%, the same\nunits as `final_barrier`); the put loss is\n`max(strike_ratio - S_T / S_0, 0)`.",
                   "format": "double",
@@ -1387,7 +1442,8 @@
                 }
               },
               "required": [
-                "strike_ratio"
+                "strike_ratio",
+                "final_barrier"
               ],
               "type": "object"
             }
@@ -1609,6 +1665,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -1686,7 +1752,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -1710,7 +1776,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -1788,7 +1854,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -1805,6 +1871,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -1883,6 +1974,21 @@
         "currency"
       ],
       "type": "object"
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
     },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
@@ -2053,7 +2159,7 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {
@@ -2153,55 +2259,62 @@
       "instrument": {
         "spec": {
           "attributes": {},
-          "autocall_barriers": [
-            1.0,
-            1.0,
-            1.0,
-            1.0
-          ],
-          "cap_level": 1.5,
-          "coupon_barriers": [
-            0.7,
-            0.7,
-            0.7,
-            0.7
-          ],
-          "coupons": [
-            0.02,
-            0.02,
-            0.02,
-            0.02
-          ],
           "day_count": "act_365f",
           "discount_curve_id": "USD-OIS",
           "div_yield_id": "SPX-DIV",
           "expiry": "2024-12-31",
-          "final_barrier": 0.6,
           "final_payoff_type": {
             "participation": {
+              "cap_level": 1.5,
               "participation_rate": 1.0
             }
           },
           "id": "AUTO-SPX-QTR",
-          "initial_level": null,
+          "initial_level": 4500.0,
           "memory_coupons": false,
           "notional": {
             "amount": "100000",
             "currency": "USD"
           },
-          "observation_dates": [
-            "2024-03-29",
-            "2024-06-28",
-            "2024-09-30",
-            "2024-12-31"
+          "observations": [
+            {
+              "call": 1.0,
+              "coupon": [
+                0.7,
+                0.02
+              ],
+              "date": "2024-03-29",
+              "payment_date": "2024-03-29"
+            },
+            {
+              "call": 1.0,
+              "coupon": [
+                0.7,
+                0.02
+              ],
+              "date": "2024-06-28",
+              "payment_date": "2024-06-28"
+            },
+            {
+              "call": 1.0,
+              "coupon": [
+                0.7,
+                0.02
+              ],
+              "date": "2024-09-30",
+              "payment_date": "2024-09-30"
+            },
+            {
+              "call": 1.0,
+              "coupon": [
+                0.7,
+                0.02
+              ],
+              "date": "2024-12-31",
+              "payment_date": "2024-12-31"
+            }
           ],
           "past_fixings": [],
-          "payment_dates": [
-            "2024-03-29",
-            "2024-06-28",
-            "2024-09-30",
-            "2024-12-31"
-          ],
           "spot_id": "SPX-SPOT",
           "underlying_ticker": "SPX",
           "vol_surface_id": "SPX-VOL"

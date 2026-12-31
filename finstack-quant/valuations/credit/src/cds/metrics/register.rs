@@ -2,7 +2,7 @@
 
 use crate::cds::CreditDefaultSwap;
 use crate::cds::pricing::{
-    par_spread, pv_premium_leg, pv_protection_leg, risky_annuity, risky_pv01,
+    par_spread, pv_premium_leg, pv_protection_leg, risky_annuity, risky_pv01, scheduled_pv01,
 };
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
@@ -89,6 +89,7 @@ pub(crate) fn register_cds_metrics(
             (Dv01, super::dv01::CdsDv01Calculator(false)),
             (BucketedDv01, super::dv01::CdsDv01Calculator(true)),
             (RiskyPv01, RiskyPv01Calculator),
+            (ScheduledPv01, ScheduledPv01Calculator),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),
         ]
@@ -109,34 +110,15 @@ pub(crate) struct ExpectedLossCalculator;
 impl MetricCalculator for ExpectedLossCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let cds: &CreditDefaultSwap = context.instrument_as()?;
-        let as_of = context.as_of;
-
         let hazard = context
             .curves
-            .get_hazard(cds.protection_leg.credit_curve_id.as_str())?;
-
-        // If already at/after maturity, no forward expected loss (under deterministic recovery).
-        if as_of >= cds.premium_leg.end {
-            return Ok(0.0);
-        }
-
-        let default_prob = hazard.conditional_default_prob_on_dates(as_of, cds.premium_leg.end)?;
-
-        // Loss given default
-        let lgd = 1.0 - cds.protection_leg.recovery_rate;
-
-        // Expected loss in currency units
-        let expected_loss = cds.notional.amount() * default_prob * lgd;
-
-        Ok(expected_loss)
+            .get_hazard(&cds.protection_leg.credit_curve_id)?;
+        crate::cds::pricing::covered_loss(cds, &hazard, context.as_of)
     }
 }
 
-/// Par spread calculator for CDS
-///
-/// Computes the fixed spread in basis points that sets the CDS NPV to zero,
-/// using the pricing engine's par-spread calculation. This is independent
-/// of the instrument's current quoted spread.
+/// Displayed spread in basis points on the selected running annuity.
+/// The full-premium Bloomberg display can differ from the clean zero-upfront coupon.
 pub(crate) struct ParSpreadCalculator;
 
 impl MetricCalculator for ParSpreadCalculator {
@@ -217,8 +199,8 @@ impl MetricCalculator for RiskyAnnuityCalculator {
 ///
 /// Returns Risky PV01 = `annuity × Notional / 10000` on the instrument's
 /// valuation convention: the clean annuity (with accrual-on-default, less
-/// accrued premium) for the Bloomberg CDSW clean conventions, the coupon-only
-/// risky annuity otherwise.
+/// accrued premium) for the Bloomberg CDSW clean conventions and the full
+/// premium annuity, including accrual on default, for dirty conventions.
 pub(crate) struct RiskyPv01Calculator;
 
 impl MetricCalculator for RiskyPv01Calculator {
@@ -231,5 +213,21 @@ impl MetricCalculator for RiskyPv01Calculator {
             .curves
             .get_hazard(&cds.protection_leg.credit_curve_id)?;
         risky_pv01(cds, disc.as_ref(), surv.as_ref(), context.as_of)
+    }
+}
+
+/// Scheduled coupons only, in currency per running basis point.
+pub(crate) struct ScheduledPv01Calculator;
+
+impl MetricCalculator for ScheduledPv01Calculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let cds: &CreditDefaultSwap = context.instrument_as()?;
+        let disc = context
+            .curves
+            .get_discounting(&cds.premium_leg.discount_curve_id)?;
+        let surv = context
+            .curves
+            .get_hazard(&cds.protection_leg.credit_curve_id)?;
+        scheduled_pv01(cds, disc.as_ref(), surv.as_ref(), context.as_of)
     }
 }

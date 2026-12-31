@@ -87,15 +87,15 @@ impl TryFrom<RawMertonModel> for MertonModel {
             raw.asset_vol,
             raw.debt_barrier,
             raw.risk_free_rate,
-            Some(raw.payout_rate),
-            Some(raw.barrier_type),
-            Some(raw.dynamics),
+            raw.payout_rate,
+            raw.barrier_type,
+            raw.dynamics,
         )
     }
 }
 
 impl MertonModel {
-    /// Create a Merton model with optional payout, barrier, and asset dynamics.
+    /// Create a Merton model with explicit payout, barrier, and asset dynamics.
     ///
     /// # Arguments
     ///
@@ -103,9 +103,9 @@ impl MertonModel {
     /// * `asset_vol` - Positive annualised asset volatility, expressed as a decimal.
     /// * `debt_barrier` - Positive debt face value in the same currency as the assets.
     /// * `risk_free_rate` - Continuously compounded annual risk-free rate as a decimal.
-    /// * `payout_rate` - Continuously compounded annual asset payout as a decimal. Defaults to zero.
-    /// * `barrier_type` - Default monitoring rule. Defaults to a terminal barrier.
-    /// * `dynamics` - Asset-return process. Defaults to geometric Brownian motion.
+    /// * `payout_rate` - Continuously compounded annual asset payout as a decimal.
+    /// * `barrier_type` - Default monitoring rule.
+    /// * `dynamics` - Asset-return process.
     ///
     /// A terminal law can start at or below its barrier. Flat first passage
     /// counts an initial touch or breach as a default. With positive
@@ -138,13 +138,10 @@ impl MertonModel {
         asset_vol: f64,
         debt_barrier: f64,
         risk_free_rate: f64,
-        payout_rate: Option<f64>,
-        barrier_type: Option<MertonBarrierType>,
-        dynamics: Option<AssetDynamics>,
+        payout_rate: f64,
+        barrier_type: MertonBarrierType,
+        dynamics: AssetDynamics,
     ) -> Result<Self> {
-        let payout_rate = payout_rate.unwrap_or(0.0);
-        let barrier_type = barrier_type.unwrap_or(MertonBarrierType::Terminal);
-        let dynamics = dynamics.unwrap_or(AssetDynamics::GeometricBrownian);
         if !(asset_value.is_finite() && asset_value > 0.0) {
             return Err(InputError::NonPositiveValue.into());
         }

@@ -564,7 +564,7 @@ mod tests {
         assert!(compute_ecl_weighted(&exposure, Stage::Stage2, &overridden, &ttc).is_err());
 
         let downturn: EclConfig = serde_json::from_str(
-            r#"{"bucket_width_years": 0.25, "lgd_type": "downturn", "downturn_lgd": {"method": {"regulatory_floor": {"add_on": 0.1, "floor": 0.0}}}}"#,
+            r#"{"bucket_width_years": 0.25, "lgd_type": "downturn", "downturn_lgd": {"method": {"add_on_and_floor": {"add_on": 0.1, "floor": 0.0}}}}"#,
         )
         .unwrap();
         let stressed = compute_ecl(&exposure, Stage::Stage2, schedule.clone(), &downturn).unwrap();

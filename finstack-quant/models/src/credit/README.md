@@ -32,16 +32,19 @@ routes through `market_anchored`; and by both host bindings — see
 | [`merton/mod.rs`](merton/mod.rs) | Re-exports `MertonModel`, `AssetDynamics`, `MertonBarrierType`, `SimulatedPaths` |
 | [`merton/dynamics.rs`](merton/dynamics.rs) | `AssetDynamics`, `MertonBarrierType` |
 | [`merton/model.rs`](merton/model.rs) | `MertonModel`, constructors, accessors |
-| [`merton/default_probability.rs`](merton/default_probability.rs) | Distance-to-default, PD, KMV default point |
-| [`merton/spreads.rs`](merton/spreads.rs) | `implied_spread`, `debt_spread`, `cds_par_spread` |
-| [`merton/calibration.rs`](merton/calibration.rs) | `from_equity`, `from_cds_spread`, `from_target_pd`, `credit_grades` |
+| [`merton/default_probability.rs`](merton/default_probability.rs) | Terminal GBM distance, log tails, PD, jump truncation, explicit KMV default point |
+| [`merton/spreads.rs`](merton/spreads.rs) | `implied_spread`, `debt_spread`, `cds_proxy_spread` |
+| [`merton/calibration.rs`](merton/calibration.rs) | `from_cds_proxy_spread`, `credit_grades` |
+| [`merton/equity.rs`](merton/equity.rs) | `from_equity`, `from_target_pd`, controls and diagnostics |
+| [`merton/report.rs`](merton/report.rs) | `merton_report`, probability basis, fitted source and per-measure failures |
+| [`lgd/mod.rs`](lgd/mod.rs) | Exposure, workout, downturn, seniority scenarios and beta recovery |
 | [`merton/hazard_curve.rs`](merton/hazard_curve.rs) | `to_hazard_curve` |
 | [`merton/simulation.rs`](merton/simulation.rs) | `SimulatedPaths`, `simulate_paths` |
 | [`dynamic_recovery.rs`](dynamic_recovery.rs) | `DynamicRecoverySpec`, `DynamicRecoveryModel` |
 | [`endogenous_hazard.rs`](endogenous_hazard.rs) | `EndogenousHazardSpec`, `LeverageHazardMap` |
 | [`toggle_exercise/rules.rs`](toggle_exercise/rules.rs) | `ToggleExerciseModel`, `CreditState`, `ThresholdToggle`, `StochasticToggle` |
 | [`toggle_exercise/equity.rs`](toggle_exercise/equity.rs) | `EquityComparison`, `EquityComparisonParams`, `EquityDecision` |
-| [`market_anchored.rs`](market_anchored.rs) | Fractional-to-absolute credit-vol mappings (`conditional_average_hazard`, `cir_diffusion_coefficient`) |
+| [`market_anchored.rs`](market_anchored.rs) | Fractional-to-absolute credit-vol mappings (`cir_diffusion_coefficient`) |
 
 These modules are private; their items are public only at the `credit` root:
 `AssetDynamics`, `MertonBarrierType`, `MertonModel`, `SimulatedPaths`,
@@ -53,127 +56,57 @@ These modules are private; their items are public only at the `credit` root:
 
 ## Merton structural model (`merton/`)
 
-Equity is a call option on firm assets; default is triggered when the asset
-value crosses the debt barrier.
+A model requires explicit asset value, asset volatility, debt barrier,
+risk-free rate, payout yield, monitoring law and dynamics. All amounts use
+one monetary basis. Rates and volatilities are annual decimals. Probability
+horizons are finite nonnegative model years. A negative horizon is invalid.
 
-| Method | Formula / behaviour |
-|--------|---------------------|
-| `distance_to_default(horizon)` | `DD = [ln(V/B) + (r − q − σ²/2)T] / (σ√T)`; returns `+∞` for `horizon <= 0` |
-| `distance_to_default_with_drift(asset_drift, horizon)` | Same with the physical asset return replacing `r` — the Moody's KMV DD |
-| `default_probability(horizon)` | `Terminal`: `N(−DD)` under GBM, the Merton-1976 Poisson mixture under `JumpDiffusion`. `FirstPassage`: Black-Cox closed form. `CreditGrades`: driftless approximation with its own origin default probability |
-| `default_probability_with_drift(asset_drift, horizon)` | Same dispatch under the physical measure — the theoretical EDF |
-| `implied_spread(horizon, recovery)` | `s = −ln(1 − PD·(1−R)) / T`, a zero-coupon bond spread with exogenous recovery paid at maturity |
-| `debt_spread(horizon)` | Merton (1974) endogenous spread `−ln(E_Q[min(V_T/B, 1)]) / T`; `Terminal` only |
-| `cds_par_spread(maturity, recovery)` | Time-only CDS par spread proxy, with a premium leg, accrual on default, and discounting |
-| `implied_equity(horizon)` | `-> Result<(equity_value, equity_vol)>` via Black-Scholes with a continuous payout rate for geometric Brownian assets and terminal default |
-| `to_hazard_curve(id, base_date, &tenors, recovery, day_count)` | Unconditional piecewise-constant `HazardCurve` from sampled structural survival; CreditGrades requires ordered tenors and no origin default atom |
-| `simulate_paths(num_paths, num_steps, horizon, seed, antithetic)` | `-> Result<SimulatedPaths>` from a PCG64 generator seeded by `seed`; the entry point both bindings expose |
+| Law | Observation and probability |
+|-----|-----------------------------|
+| Terminal GBM | At time zero default is `V ≤ B`. At positive time use the endpoint only. `distance_to_default` returns `d₂` here only. |
+| First-passage GBM | Default includes any prior touch, starting at time zero. The barrier grows continuously at the supplied annual rate. |
+| Terminal lognormal jumps | Condition on Poisson counts with integrated jump compensation. `jump_truncation` returns term count and log omitted probability. Zero intensity or identically zero marks use the GBM price and draws. |
+| CreditGrades | Use the native driftless survival law with a flat barrier. The zero-time default mass may be positive. Barrier recovery and obligation recovery are separate inputs. |
 
-Read-only accessors: `asset_value()`, `asset_vol()`, `debt_barrier()`,
-`risk_free_rate()`, `payout_rate()`, `barrier_type()`, `dynamics()`.
+`default_probability` uses the pricing measure for GBM and jump diffusion.
+For `default_probability_with_drift` supply a physical total return and,
+for jumps, construct the model with the physical jump law. Neither the
+model probability nor the standardized distance is an empirical EDF.
+`kmv_default_point` is an explicit debt convention a caller can select.
 
-### Measure
+An active jump specification requires a finite omitted probability budget
+in `(0, 0.5)` and a term limit in `1..=1_000_000`. The mixture retains
+the smaller tail without rescaling captured weights. The mass bound covers
+absolute truncation error for unit bounded payoffs. Derived spreads and
+relative errors have separate numerical risks.
 
-`distance_to_default`, `default_probability`, the spread methods, and
-`to_hazard_curve` use the **risk-neutral** law for GBM and jump diffusion.
-The `_with_drift` variants substitute the firm's expected physical asset return and give the
-KMV/EDF quantities; pair them with the associated function
-`MertonModel::kmv_default_point(short_term_debt, long_term_debt)`, which
-returns the KMV default point `STD + 0.5·LTD`. `CreditGrades` is driftless by
-construction, so both `_with_drift` methods reject it rather than silently
-ignoring the drift.
+### Calibration, spreads and export
 
-### Spread conventions
+- `from_equity` solves for terminal GBM assets and volatility against the
+  caller's barrier. `from_target_pd` infers a barrier on the requested
+  measure. Both take explicit controls and return diagnostics with the model.
+- `implied_spread` assumes externally supplied recovery at maturity.
+  `debt_spread` values terminal debt with recovery from firm assets.
+- `cds_proxy_spread` uses a time grid with explicit interval count, survival
+  basis, ACT/365F elapsed time and ACT/360 premium accrual.
+  `from_cds_proxy_spread` requires an explicit volatility bracket and
+  repricing tolerance in basis points. Multiple local roots are possible.
+- `to_hazard_curve` validates survival at the supplied knots on the requested
+  clock. Select terminal marginals as a proxy, unconditional survival, or
+  CreditGrades survival conditional on being alive at the origin.
+- `merton_report` preserves horizon order, records the probability basis and
+  applicable diagnostics, and leaves an unavailable series empty with the
+  failed horizon and reason. Failure of the required PD series aborts the request.
 
-The three spreads answer different questions and are not interchangeable:
-`implied_spread` assumes an exogenous recovery paid at maturity,
-`debt_spread` prices the capped terminal asset payoff directly, retaining the
-complementary put loss when the debt is near par, and
-`cds_par_spread` approximates both CDS legs on a time-only quarterly grid with
-ACT/360 premium accrual and midpoint default. `from_cds_spread` calibrates
-against that proxy, not a contractual CDS pricer or a zero-coupon bond.
+### Asset paths
 
-### Asset dynamics
-
-| Variant | Fields |
-|---------|--------|
-| `GeometricBrownian` | — |
-| `JumpDiffusion` | `jump_intensity`, `jump_mean`, `jump_vol` (Merton 1976, Poisson-compensated) |
-| `CreditGrades` | `barrier_uncertainty`, `mean_recovery` |
-
-`CreditGrades::barrier_uncertainty` is the lognormal dispersion λ of the global
-recovery rate. The survival formula uses `A = hypot(σ√T, λ)` and shifted log
-distance `ln(V/B) + λ²`. With positive λ the formula retains its default
-mass at origin, even if the scalar probability rounds to zero. Unconditional
-hazard export and the CDS proxy reject that atom rather than assigning it to
-the first interval. With zero λ the law is flat first passage, including
-initial barrier touch or breach. The recovery of a priced obligation is
-independent of the barrier mean recovery.
-
-Every parameter is validated at construction: jump intensity and volatility
-must be finite and non-negative, `barrier_uncertainty` finite and non-negative,
-and `mean_recovery` within `[0, 1]`.
-
-### Barrier
-
-`MertonBarrierType::Terminal` (classic Merton, assessed at maturity only) or
-`MertonBarrierType::FirstPassage { barrier_growth_rate }` (Black-Cox, continuous
-monitoring with an exponentially growing barrier). It is distinct from the
-barrier-option `finstack_quant_core::types::BarrierType`.
-
-The barrier and the dynamics must agree, and mismatches are rejected at
-construction:
-
-- `JumpDiffusion` requires `Terminal` — first passage of a jump-diffusion has
-  no elementary closed form.
-- `CreditGrades` requires `FirstPassage { barrier_growth_rate: 0.0 }` — its
-  survival function *is* a first-passage law with a stochastic flat barrier.
-
-### Constructors and calibration
-
-| Constructor | Arguments |
-|-------------|-----------|
-| `new` | `(asset_value, asset_vol, debt_barrier, risk_free_rate, payout_rate, barrier_type, dynamics)` with zero payout, terminal barrier, and GBM defaults |
-| `from_equity` | `(equity_value, equity_vol, total_debt, risk_free_rate, payout_rate, maturity)` — KMV fixed-point |
-| `from_cds_spread` | `(cds_spread_bp, recovery, total_debt, risk_free_rate, maturity, asset_value, payout_rate)` — scan-then-Brent solve on σ |
-| `from_target_pd` | `(asset_value, asset_vol, risk_free_rate, payout_rate, target_pd, maturity)` — Brent solve on the barrier |
-| `credit_grades` | `(equity_value, equity_vol, total_debt, risk_free_rate, barrier_uncertainty, mean_recovery)` |
-
-All return `Result<Self>` and reject non-positive `asset_value`, `asset_vol`,
-or `debt_barrier` with `InputError::NonPositiveValue`. Deserialization is
-routed through `new` via `RawMertonModel`, so a model loaded from
-JSON satisfies exactly the same invariants.
-
-Starting at or below the barrier is permitted for terminal laws, which test
-the endpoint. For CreditGrades with positive uncertainty, construction
-requires a finite non-negative shifted log distance.
-
-`from_equity` rejects an `equity_value` that is a negligible fraction of firm
-value up front: the KMV inversion `σ_V = σ_E·E / (N(d₁)·e^{−qT}·V)` is
-ill-conditioned there and would drive iterates to inf/NaN, silently defeating
-the convergence test. The fixed point requires **both** `V` and `σ_V` to settle
-before it returns.
-
-`from_cds_spread` does not assume the par spread is monotonic in σ — for a firm
-below its barrier, raising volatility first lowers the default probability. The
-objective is scanned across `[0.01, 2.0]`; a unique sign change is refined with
-Brent, while zero or several sign changes raise a descriptive error naming the
-attainable spread range or the competing brackets.
-
-### `SimulatedPaths`
-
-Flat path storage with `values_per_path()`, `get(path_idx, time_idx)`,
-`path(path_idx)`, and `to_nested()`. Seeded via the PCG64 seed given to
-`simulate_paths`, so the same seed reproduces the same paths. `num_steps == 0` or `horizon <= 0` is a validation
-error, not a degenerate grid.
-
-`simulate_paths` returns the raw asset grid with no barrier applied. Inferring
-first-passage default by testing `V_t <= B` at grid points alone understates
-default, because a path can dip below the barrier and recover between steps;
-apply the Brownian-bridge crossing probability
-`exp(−2·ln(V_i/B)·ln(V_{i+1}/B) / (σ²·dt))` per surviving step, as the
-PIK-toggle Monte Carlo bond engine does, to match the continuous-monitoring
-`default_probability`.
+`simulate_paths` requires physical path and step counts, positive elapsed
+years, PCG seed and stream, and an explicit antithetic choice. Paired runs
+need complete adjacent pairs. The simulation draws diffusion normals,
+then active jump counts and one aggregate jump normal when needed. Partners
+use opposite normals and reflected count uniforms. Stored knots and run
+controls support replay. These paths carry no barrier monitoring or payout.
+CreditGrades has no asset path simulation.
 
 ## Dynamic recovery (`dynamic_recovery.rs`)
 
@@ -187,14 +120,21 @@ Recovery declines as PIK accrual inflates the outstanding notional.
 | `FlooredInverse { floor }` | `max(floor, R₀ · (N₀ / N))` |
 | `LinearDecline { sensitivity, floor }` | `max(floor, R₀ · (1 − β·(N/N₀ − 1)))` |
 
-Constructors: `constant`, `inverse_linear`, `inverse_power`, `floored_inverse`,
-`linear_decline` — all `-> Result<Self>`. `N <= 0` returns `0.0`; every other
-result is clamped to `[0, base_recovery]`. Accessors: `base_recovery()`,
-`base_notional()`, `model()`.
+`constant` omits the reference balance. All other laws require a positive
+reference. A zero outstanding balance yields zero recovery. A positive
+balance up to the reference receives base recovery. Above it the chosen
+decline and explicit floor apply. Invalid balances and unrepresentable
+positive fractions fail.
 
-The clamp introduces a kink in recovery as a function of accreted notional;
-paths far inside the clamped region all contribute the same floored or capped
-recovery. No smoothed (logistic) rule is applied.
+### Exposure and LGD
+
+Exposure uses drawn balance, undrawn amount and an explicit conversion
+factor. Workout recovery discounts signed net collateral proceeds before
+bounding the final recovered fraction. Each collateral item needs its own
+identifier. Downturn scenarios require caller-supplied adjustments.
+Seniority scenarios are illustrative, versioned inputs. Beta recovery
+restores its shape parameters from validated mean and deviation, and sampling
+requires both PCG seed and stream.
 
 ## Endogenous hazard (`endogenous_hazard.rs`)
 
@@ -253,36 +193,13 @@ just the election. Only the stochastic rule needs a uniform draw.
 
 ## Market-anchored credit volatility (`market_anchored.rs`)
 
-Index CDS-option markets quote a **fractional** (relative, lognormal)
-forward-spread volatility — `0.35` meaning 35% of the spread level. The
-callable lattice wants an additive hazard-rate volatility in decimal hazard
-points per √year, and the revolving-credit CIR process wants a square-root
-diffusion coefficient. Feeding `0.35` into either is roughly an order of
-magnitude wrong. This module owns the conversion so both consumers derive their
-parameters from one place.
-
-The credit triangle `s ≈ (1 − R)·λ` (O'Kane 2008, §5.4), differentiated at
-fixed recovery, gives:
-
-```text
-σ_s,abs = σ_fractional · s_ref
-σ_λ     = σ_fractional · λ_ref = σ_s,abs / (1 − R)
-```
-
-Recovery cancels from the hazard volatility exactly as it cancels from the
-level relation.
-
-| Item | Notes |
-|------|-------|
-| `conditional_average_hazard`, `cir_diffusion_coefficient` | The individual mappings |
-
-This is an explicit first-order **local** mapping evaluated at one reference
-hazard over one horizon. It is not a calibration: feeding the resulting `σ_λ`
-into the callable lattice will not exactly reprice the index option it came
-from. Term structure of credit volatility, skew, and issuer/index beta are out
-of scope — applying an index-derived fractional vol to a single name is a
-caller decision, made explicit by passing the target curve's own reference
-hazard.
+`cir_diffusion_coefficient` matches local fractional spread volatility
+to the square-root diffusion at the supplied annual decimal spread,
+`σ_CIR = σ_fractional √s_ref`. Both inputs must be finite and nonnegative.
+The revolver computes forward average hazard from its source curve integral
+over the requested interval. Prior accumulated intensity drops out, even
+when survival from the curve origin has rounded to zero. Converting this
+hazard to a reference spread uses the caller's recovery assumption.
 
 ## Integration with the Merton MC engine
 
@@ -329,80 +246,29 @@ schedule on the config takes precedence.
 
 ```rust
 use finstack_quant_models::credit::{
-    market_anchored::conditional_average_hazard,
-    CreditStateVariable, DynamicRecoverySpec, EndogenousHazardSpec,
-    MertonBarrierType, MertonModel, ThresholdDirection, ToggleExerciseModel,
+    AssetDynamics, DynamicRecoverySpec, EndogenousHazardSpec, MertonBarrierType,
+    MertonModel, SurvivalBasis,
 };
 
-// Direct construction.
-let model = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None)?;
-let dd = model.distance_to_default(1.0);
+let model = MertonModel::new(
+    100.0, 0.20, 80.0, 0.05, 0.0, MertonBarrierType::Terminal,
+    AssetDynamics::GeometricBrownian,
+)?;
 let pd = model.default_probability(1.0)?;
-let spread = model.implied_spread(5.0, 0.40)?;
-assert!(dd > 0.0 && (0.0..1.0).contains(&pd) && spread > 0.0);
-
-// In this case the time-only CDS proxy exceeds the zero-coupon spread.
-assert!(model.cds_par_spread(5.0, 0.40)? > spread);
-
-// Real-world default rate: swap the risk-free rate for the physical asset
-// return and put the barrier at the KMV default point.
-let default_point = MertonModel::kmv_default_point(40.0, 80.0)?;
-let kmv = MertonModel::new(100.0, 0.20, default_point, 0.05, None, None, None)?;
-let edf = kmv.default_probability_with_drift(0.12, 1.0)?;
-assert!(edf < kmv.default_probability(1.0)?);
-
-// Calibrate the barrier to a 5-year cumulative PD implied by a 2% annual hazard.
-let five_year_pd = 1.0 - (-0.02_f64 * 5.0).exp();
-let calibrated = MertonModel::from_target_pd(200.0, 0.25, 0.045, 0.0, five_year_pd, 5.0)?;
-assert!((calibrated.default_probability(5.0)? - five_year_pd).abs() < 1e-6);
-
-// Black-Cox first passage with a growing barrier, same parameters as `model`.
-let black_cox = MertonModel::new(
-    100.0,
-    0.20,
-    80.0,
-    0.05,
-    None,
-    Some(MertonBarrierType::FirstPassage { barrier_growth_rate: 0.02 }),
-    None,
-)?;
-// Continuous monitoring can only default at least as often as terminal-only.
-assert!(black_cox.default_probability(5.0)? >= model.default_probability(5.0)?);
-
-// Structural PD -> hazard curve for the reduced-form engines.
-let base_date = finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 15).unwrap();
-let hazard_curve = model.to_hazard_curve(
-    "ISSUER_001",
-    base_date,
-    &[1.0, 3.0, 5.0, 10.0],
-    0.40,
-    finstack_quant_core::dates::DayCount::Act365F,
-)?;
-
-// PIK feedback components.
+let distance = model.distance_to_default(1.0)?;
+let proxy = model.cds_proxy_spread(5.0, 0.4, 20, SurvivalBasis::TerminalProxy)?;
+let paths = model.simulate_paths(100, 12, 1.0, 42, 7, true)?;
 let recovery = DynamicRecoverySpec::floored_inverse(0.40, 100.0, 0.15)?;
-assert!(recovery.recovery_at_notional(130.0) < 0.40);
-
+let fraction = recovery.recovery_at_notional(130.0)?;
 let hazard = EndogenousHazardSpec::power_law(0.05, 0.60, 2.0)?;
-assert!(hazard.hazard_at_leverage(0.75)? > 0.05);
-
-let toggle = ToggleExerciseModel::threshold(
-    CreditStateVariable::HazardRate,
-    0.15,
-    ThresholdDirection::Above,
-)?;
-
-// Conditional average hazard over a 5-year window.
-let survival_end = (-0.03_f64 * 5.0).exp();
-let avg_hazard = conditional_average_hazard(1.0, survival_end, 5.0)?;
-assert!((avg_hazard - 0.03).abs() < 1e-12);
+let intensity = hazard.hazard_at_leverage(0.75)?;
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
 ## Conventions
 
-- Rates, hazards, recoveries, and volatilities are decimals; `from_cds_spread`
-  is the one exception and takes basis points.
+- Rates, hazards, recoveries and volatilities use decimal units.
+  `CdsProxyFit` quotes and residuals use basis points.
 - Horizons and maturities are year fractions.
 - `MertonModel`, `AssetDynamics`, `MertonBarrierType`, `DynamicRecoverySpec`,
   `EndogenousHazardSpec`, `CreditState`, and `ToggleExerciseModel` all derive
@@ -412,8 +278,7 @@ assert!((avg_hazard - 0.03).abs() < 1e-12);
   constructors, so JSON cannot build a spec the constructors reject.
 - Fallible constructors return `finstack_quant_core::Result<Self>` with
   `InputError` variants or `Error::Validation`.
-- Recovery is clamped to `[0, base_recovery]`; hazard to
-  the representable finite non-negative range.
+- Recovery lies in `[0, base_recovery]`. Out-of-range hazards fail.
 - Simulation is deterministic given the seed: the same `Pcg64Rng`
   seed and streams reproduce the same paths and decisions for fixed controls.
 - These are `f64` analytics, not `Money` — see
@@ -442,12 +307,12 @@ The wire and export surface is not uniform across the eight classes:
 | `AssetDynamics` | yes | no |
 | `MertonBarrierType` | yes | no |
 | `ToggleExerciseModel` | yes | no |
-| `SimulatedPaths` | no | no |
+| `SimulatedPaths` | yes | no |
 
 `SimulatedPaths` is a plain path container: `times()`, `asset_values()`,
 `num_paths()`, `num_steps()`, `get()`, `path()`, `to_nested()`.
 
-Every Rust constructor is bound: `DynamicRecoverySpec` (`constant`,
+Bound specification factories include `DynamicRecoverySpec` (`constant`,
 `inverse_linear`, `inverse_power`, `floored_inverse`, `linear_decline`),
 `EndogenousHazardSpec` (`power_law`, `exponential`, `tabular`) and
 `ToggleExerciseModel` (`threshold`, `stochastic`, `equity_comparison`).

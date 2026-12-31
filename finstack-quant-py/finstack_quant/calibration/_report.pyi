@@ -728,13 +728,12 @@ class CalibrationReport(_FactoryOnly):
         - ``expiry``: quoted expiry as an Act/365F year fraction from the
           calibration base date (not necessarily a target-grid expiry).
         - ``parameters``: ``{"sabr": {"alpha", "beta", "nu", "rho", "shift"}}``
-          or ``{"svi": {"a", "b", "rho", "m", "sigma"}}`` (raw SVI total
-          variance in log-moneyness ``ln(K / F)``).
+          or ``{"svi": fit}``, where ``fit`` includes raw parameters, the seed,
+          scan support, density, annual quote errors and solver work.
         - ``iterations``: solver iterations spent on the slice; the slices sum
           to ``iterations`` of the report.
-        - ``max_relative_quote_error``: largest ``|model - market| / market``
-          volatility error of the fitted smile over the slice's quotes, as a
-          decimal. Present for SABR slices only.
+        - ``max_abs_quote_error`` gives the largest absolute annual volatility
+          difference in the original quote units.
 
         Returns
         -------

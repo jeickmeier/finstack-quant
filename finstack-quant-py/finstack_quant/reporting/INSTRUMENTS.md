@@ -3,7 +3,10 @@
 Use this table to choose an input for a chart. It records a run of the 79
 [reference pricing cases](../../../finstack-quant/valuations/tests/instruments/pricing-cases.json)
 against the [standard metric registry](../../../finstack-quant/valuations/tests/data/registry_snapshot.json).
-It describes these inputs and models. A different trade, pricing model, market
+It describes these inputs and models. The CDS option totals predate
+the separate `spread_gamma` registration. Current dated options request
+`spread_gamma` for parallel par-quote curvature. The CDX market model
+retains `gamma` for a change in delta across spot shocks. A different trade, pricing model, market
 history or override can produce a different set of results.
 
 ## Choosing the result

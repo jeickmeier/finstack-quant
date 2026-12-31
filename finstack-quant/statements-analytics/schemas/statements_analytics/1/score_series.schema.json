@@ -4,54 +4,92 @@
       "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
       "type": "string"
     },
+    "ScoringModel": {
+      "description": "Historical scoring specification, using the same tags as the request.",
+      "oneOf": [
+        {
+          "const": "altman_z_score",
+          "description": "Original public manufacturer discriminant.",
+          "type": "string"
+        },
+        {
+          "const": "altman_z_prime",
+          "description": "Private manufacturer discriminant.",
+          "type": "string"
+        },
+        {
+          "const": "altman_z_double_prime",
+          "description": "Non-manufacturer discriminant.",
+          "type": "string"
+        },
+        {
+          "const": "altman_em_score",
+          "description": "Emerging market discriminant with the shifted intercept.",
+          "type": "string"
+        },
+        {
+          "const": "ohlson_o_score",
+          "description": "Ohlson's one-year Model 1.",
+          "type": "string"
+        },
+        {
+          "const": "zmijewski_score",
+          "description": "Three-variable Zmijewski probit.",
+          "type": "string"
+        }
+      ]
+    },
     "ScoringResult": {
-      "description": "Result from any academic scoring model.\n\nProvides a uniform interface across Altman Z-Score, Ohlson O-Score,\nand Zmijewski probit models. The `score` field contains the raw\ndiscriminant or regression output, `zone` classifies credit risk,\nand `implied_pd` contains a probability only when the model has a native\nprobability transform or an explicit calibration was requested.",
+      "additionalProperties": false,
+      "description": "A historical screen or a native model probability, without a credit grade.",
       "properties": {
-        "implied_pd": {
-          "description": "Optional implied probability of default.\n\nAltman score results leave this as `None` unless an explicit,\nversioned heuristic calibration is requested. Ohlson and Zmijewski\nretain their native logistic and probit probabilities.",
+        "model": {
+          "$ref": "#/$defs/ScoringModel"
+        },
+        "model_probability": {
           "format": "double",
           "type": [
             "number",
             "null"
           ]
         },
-        "model": {
-          "description": "Name of the model that produced this result.",
-          "type": "string"
-        },
         "score": {
-          "description": "The raw score value (Z, Z', Z'', O, or Zmijewski Y).",
           "format": "double",
           "type": "number"
         },
         "zone": {
-          "$ref": "#/$defs/ScoringZone",
-          "description": "Risk zone classification (Safe/Grey/Distress)."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScoringZone"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
-        "score",
-        "zone",
-        "model"
+        "model",
+        "score"
       ],
       "type": "object"
     },
     "ScoringZone": {
-      "description": "Zone classification across all scoring models.\n\nRepresents the risk category derived from a model's score:\n- `Safe`: low bankruptcy probability.\n- `Grey`: ambiguous / requires further analysis.\n- `Distress`: high bankruptcy probability.",
+      "description": "Descriptive Altman screen, with both boundaries in the grey interval.",
       "oneOf": [
         {
           "const": "safe",
-          "description": "Safe zone (low bankruptcy probability).",
+          "description": "Above the upper cutoff.",
           "type": "string"
         },
         {
           "const": "grey",
-          "description": "Grey zone (ambiguous).",
+          "description": "Between the cutoffs, inclusive.",
           "type": "string"
         },
         {
           "const": "distress",
-          "description": "Distress zone (high bankruptcy probability).",
+          "description": "Below the lower cutoff.",
           "type": "string"
         }
       ]
@@ -68,10 +106,10 @@
       ],
       "scores": [
         {
-          "implied_pd": 0.04306729592152072,
-          "model": "Zmijewski Probit (1984)",
+          "model": "zmijewski_score",
+          "model_probability": 0.04306729592152072,
           "score": -1.71615,
-          "zone": "safe"
+          "zone": null
         }
       ]
     }

@@ -238,6 +238,21 @@ fn test_otm_cap_lower_delta() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
+    // The rolled Jan 2 fixing gives d1 below -43. A price-with-metrics
+    // request includes the PV and cannot discard this positive unit tail.
+    let error = cap
+        .price_with_metrics(&market, as_of, &[MetricId::Delta], Default::default())
+        .expect_err("unrepresentable first premium");
+    assert!(
+        error
+            .to_string()
+            .contains("Black-76 premium is outside the representable range"),
+        "{error}"
+    );
+
+    // QuantLib 1.44 BlackCalculator.deltaForward for 19 ACT/360 coupons,
+    // Modified Following Fed resets and payments, ACT/365F option times.
+    let cap = create_standard_cap(date!(2024 - 04 - 01), end, 0.10);
     let result = cap
         .price_with_metrics(
             &market,
@@ -250,7 +265,7 @@ fn test_otm_cap_lower_delta() {
     let delta = *result.get_measures().get("delta").unwrap();
 
     // OTM cap should have lower delta
-    assert!(delta.is_finite(), "OTM cap delta should be finite");
+    assert!((delta - 444_966.580_180_760_8).abs() < 1e-6, "{delta}");
 }
 
 #[test]

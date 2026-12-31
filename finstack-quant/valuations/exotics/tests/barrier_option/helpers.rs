@@ -49,11 +49,13 @@ pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) 
 /// Create a down-and-out call barrier option.
 ///
 /// # Arguments
+/// * `as_of` - First eligible date of continuous monitoring.
 /// * `expiry` - Option expiry date
 /// * `strike` - Strike price
 /// * `barrier` - Barrier level (must be below spot for down-and-out)
 /// * `day_count` - Day count convention for the instrument (should match vol surface)
 pub fn create_down_and_out_call(
+    as_of: Date,
     expiry: Date,
     strike: f64,
     barrier: f64,
@@ -70,6 +72,8 @@ pub fn create_down_and_out_call(
         option_type: OptionType::Call,
         barrier_type: BarrierType::DownAndOut,
         expiry,
+        monitoring_start_date: Some(as_of),
+        at_hit_payment: None,
         observed_barrier_breached: None,
         quantity: 1.0,
         currency: Currency::USD,

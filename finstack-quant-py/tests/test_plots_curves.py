@@ -196,12 +196,12 @@ def test_yield_forecast_and_components_draw_engine_curves_on_a_log_tenor_axis() 
             [0.019, 0.026, 0.029, 0.036],
         ],
     )
-    forecast = dtsm.DieboldLi().fit(panel).forecast(3)
+    forecast = dtsm.DieboldLi(0.7308).fit(panel, "indexed").forecast(3)
     ax = forecast.plot(panel=panel, ax=Figure().subplots())
     assert ax.get_xscale() == "log"
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), forecast.yields)
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [0.019, 0.026, 0.029, 0.036])
-    pca = dtsm.YieldPca.fit(panel)
+    pca = dtsm.YieldPca.fit(panel, "indexed")
     moves = pca.plot(count=2, ax=Figure().subplots())
     np.testing.assert_array_equal(moves.lines[1].get_ydata(), pca.scenario([2.0]))
     np.testing.assert_array_equal(moves.lines[2].get_ydata(), pca.scenario([0.0, 2.0]))

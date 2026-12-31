@@ -35,8 +35,8 @@ use finstack_quant_core::Result;
 
 use super::{IvControls, black_shifted_greeks, black_shifted_price, implied_vol};
 use crate::closed_form::{
-    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, ForwardGreeks, bachelier_greeks, bachelier_price,
-    black76_greeks, black76_price, bs_greeks, bs_price,
+    BsGreeks, ForwardGreeks, bachelier_greeks, bachelier_price, black76_greeks, black76_price,
+    bs_greeks, bs_price,
 };
 use crate::types::{OptionMarketParams, OptionType};
 
@@ -60,10 +60,6 @@ pub enum OptionModel {
         expiry: f64,
         /// `true` for a call, `false` for a put.
         is_call: bool,
-        /// Theta denominator in days per year; omitted uses
-        /// [`DEFAULT_THETA_DAYS_PER_YEAR`].
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        theta_days_per_year: Option<f64>,
     },
     /// Black-76 on a forward in unit premium coordinates.
     Black76 {
@@ -249,7 +245,6 @@ pub(crate) fn price_at(model: &OptionModel, vol: f64) -> Result<f64> {
             div_yield,
             expiry,
             is_call,
-            ..
         } => bs_price(&crate::types::OptionMarketParams {
             spot,
             strike,
@@ -297,26 +292,21 @@ fn greeks_at(model: &OptionModel, vol: f64) -> Result<Option<OptionGreeks>> {
             div_yield,
             expiry,
             is_call,
-            theta_days_per_year,
-        } => bs_greeks(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate,
-                volatility: vol,
-                time_to_expiry: expiry,
-                dividend_yield: div_yield,
-                option_type: OptionType::from(is_call),
-            },
-            theta_days_per_year.unwrap_or(DEFAULT_THETA_DAYS_PER_YEAR),
-        )
+        } => bs_greeks(&OptionMarketParams {
+            spot,
+            strike,
+            rate,
+            volatility: vol,
+            time_to_expiry: expiry,
+            dividend_yield: div_yield,
+            option_type: OptionType::from(is_call),
+        })
         .map(|greeks| greeks.map(OptionGreeks::BlackScholes)),
         OptionModel::Black76 {
             forward,
             strike,
             expiry,
             is_call,
-            ..
         } => black76_greeks(forward, strike, vol, expiry, OptionType::from(is_call))
             .map(|greeks| greeks.map(OptionGreeks::Forward)),
         OptionModel::ShiftedBlack {
@@ -356,7 +346,6 @@ mod tests {
             div_yield: 0.01,
             expiry: 0.75,
             is_call: false,
-            theta_days_per_year: None,
         }
     }
 
@@ -382,18 +371,15 @@ mod tests {
         assert_eq!(result.vol, 0.25);
         assert_eq!(
             result.greeks,
-            bs_greeks(
-                &OptionMarketParams {
-                    spot: 100.0,
-                    strike: 105.0,
-                    rate: 0.03,
-                    volatility: 0.25,
-                    time_to_expiry: 0.75,
-                    dividend_yield: 0.01,
-                    option_type: put
-                },
-                DEFAULT_THETA_DAYS_PER_YEAR
-            )?
+            bs_greeks(&OptionMarketParams {
+                spot: 100.0,
+                strike: 105.0,
+                rate: 0.03,
+                volatility: 0.25,
+                time_to_expiry: 0.75,
+                dividend_yield: 0.01,
+                option_type: put
+            },)?
             .map(OptionGreeks::BlackScholes)
         );
         Ok(())
@@ -466,12 +452,8 @@ mod tests {
     #[test]
     fn invalid_terms_are_rejected_by_the_kernel() {
         let mut model = black_scholes();
-        if let OptionModel::BlackScholes {
-            theta_days_per_year,
-            ..
-        } = &mut model
-        {
-            *theta_days_per_year = Some(0.0);
+        if let OptionModel::BlackScholes { strike, .. } = &mut model {
+            *strike = 0.0;
         }
         assert!(
             option_calculation(&OptionCalculation {

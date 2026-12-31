@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** 2026-12-30. Model-owned undiscounted Black premiums, selectable finite or flat-Black tails, and annual-variance diagnostics.
 
-**Validation status:** Source and caller paths inspected. Independent scalar and high-resolution numerical checks support the proposed distinctions. Production and end-to-end qualification remain pending.
+**Validation status:** The cases below identify executable evidence. Runtime results belong to the shared model verification run.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -20,8 +20,7 @@
 
 ## Accepted decision for checked variance replication and explicit Black wings
 
-All 26 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 26 decisions were accepted on **2026-11-10**.
 
 1. **Define the single-expiry variance quantity.** Estimate annualized
    log-contract variance from the valuation origin to one positive
@@ -341,11 +340,25 @@ The equity owner combines endpoint total variances for a forward-start
 term. The FX owner also uses cumulative variation for its discrete
 forecast. See the
 [equity variance pricer](../../../../finstack-quant/valuations/equity/src/variance_swap/pricer.rs),
-[FX variance pricer](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer.rs),
+[FX variance pricer](../../../../finstack-quant/valuations/fx/src/fx_variance_swap/pricer/replication.rs),
 [equity product record](../valuations-equity-and-composition/15-variance-swap.md)
 and [FX product record](../valuations-fx-and-exotics/fx-variance.md).
 
-## Follow-up tracking
+## Implementation evidence, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[The strip integrator](../../../../finstack-quant/models/src/volatility/variance_replication.rs)
+requests each distinct strike quote once, prices the OTM Black time
+value and applies the annualized panel weight in log space. A finite
+strip reports absent tails. Flat Black extrapolation returns each wing's
+annual variance, tolerance and integration work. Both modes report the
+actual forward, horizon, supplied endpoints and edge quotes, insertion
+flag, unique quote count, coarse and refined strips and absolute change.
+The mesh statistic describes the forward-centered refinement in the
+December amendment. The equity and FX variance swap pricers select
+flat Black explicitly.
+
+The module tests include an independently tabulated Gaussian stop-loss
+strip, zero sigma, extreme common price scales, one-sided support and
+source errors. [The variance golden](../../../../goldens/rust/tests/pricing/variance_strip.rs)
+uses the production quote callback. This static log-contract calculation
+does not measure monitoring, jump or product settlement effects.

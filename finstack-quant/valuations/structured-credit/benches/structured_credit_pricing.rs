@@ -47,7 +47,13 @@ fn closing_date() -> Date {
 
 // Helper to create a pool with a specified number of assets
 fn create_pool(deal_type: DealType, num_assets: usize) -> AssetPool {
-    let mut pool = AssetPool::new("POOL", deal_type, Currency::USD);
+    let mut pool = AssetPool::new("POOL", deal_type, Currency::USD).with_rating_factor_table(
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../models/tests/data/rating_factors.json"
+        )))
+        .expect("synthetic rating-factor snapshot"),
+    );
     let asset_balance = match num_assets {
         10 => 1_000_000.0,
         20 => 500_000.0,

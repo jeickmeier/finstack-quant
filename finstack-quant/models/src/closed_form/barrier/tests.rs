@@ -1,92 +1,21 @@
 use super::pricing::*;
 use crate::types::OptionType;
-use finstack_quant_core::types::{BarrierType, PayoutTiming};
-
-/// Historical binary64 regression from revision 1066eda63c. This tracks
-/// rounding, integrated-vega limits and invalid-input sentinels. Independent
-/// premium references for the same contracts are checked below.
-#[rustfmt::skip]
-const BARRIER_PRICE_PIN: &[u64] = &[
-    0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
-    0x401e590a762119da, 0x3fc412db373e2940, 0x3ffa3da6ae942198, 0x4018b169ce3789a6,
-    0x3fbdef19a8147400, 0x4013431f57d390c4, 0x4022385bdd92e838, 0x3ff83b854077a8b0,
-    0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
-    0x3fdad8f6c591e3b0, 0x40239921d0f54b4e, 0x401a402433c1bc0d, 0x3fe3d562c05ee6a8,
-    0x0000000000000000, 0x0000000000000000, 0x401bedb3a01ada48, 0x4024d677fcfb39b8,
-    0x0000000000000000, 0x0000000000000000, 0x40219729ed6b6320, 0x401ec72b75fdd838,
-    0x4021231829908a16, 0x3fed7188a2572248, 0x3fcd0470f6b64260, 0x401b18fa61b2f3ef,
-    0x0000000000000000, 0x0000000000000000, 0x402fdff0135e51e8, 0x40069aa019175788,
-    0x40177d9f923740d0, 0x0000000000000000, 0x402421204a42b180, 0x40069aa019175788,
-    0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
-    0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
-    0x0000000000000000, 0x0000000000000000, 0x4022743a10e31120, 0x40195200a7f17af0,
-    0x3f53fc292c8d8000, 0x0000000000000000, 0x4022739a2f99acb4, 0x40195200a7f17af0,
-    0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x4024000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x4024000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x3f4a25444256ac45, 0x3f4a2503d5aa0614,
-    0x3f4a25444256ac45, 0x3f4a2503d5aa0614, 0x0000000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94ea0, 0x0000000000000000,
-    0x40072ce6f3a94ea0, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x40072ce6f3a94ea0, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94ea0, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x40072ce6f3a94eba, 0x0000000000000000,
-    0x40072ce6f3a94eba, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000, 0x7ff8000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-    0x0000000000000000, 0x0000000000000000, 0x0000000000000000, 0x0000000000000000,
-];
-
-fn barrier_price_pin_values() -> Vec<u64> {
-    // (spot, strike, barrier, time, rate, div_yield, vol)
-    let sets: [(f64, f64, f64, f64, f64, f64, f64); 18] = [
-        (100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 100.0, 110.0, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 105.0, 120.0, 0.5, 0.03, 0.0, 0.30),
-        (100.0, 95.0, 80.0, 2.0, -0.01, 0.01, 0.15),
-        (100.0, 85.0, 95.0, 0.75, 0.04, 0.06, 0.25),
-        (100.0, 100.0, 100.0, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 100.0, 99.999, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 100.0, 90.0, 0.0, 0.05, 0.02, 0.20),
-        (100.0, 90.0, 110.0, 0.0, 0.05, 0.02, 0.20),
-        (100.0, 100.0, 90.0, 1e-8, 0.05, 0.02, 0.20),
-        (100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.0),
-        (100.0, 100.0, 110.0, 1.0, 0.05, 0.02, 0.0),
-        (100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 1e-6),
-        (-1.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 0.0, 90.0, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 100.0, f64::NAN, 1.0, 0.05, 0.02, 0.20),
-        (100.0, 100.0, 90.0, 1.0, 0.05, 0.02, f64::NAN),
-        (100.0, 100.0, 110.0, -1.0, 0.05, 0.02, 0.20),
-    ];
-    let types = [
-        BarrierType::UpAndOut,
-        BarrierType::UpAndIn,
-        BarrierType::DownAndOut,
-        BarrierType::DownAndIn,
-    ];
-    let mut out = Vec::new();
-    for (spot, strike, barrier, time, rate, div_yield, vol) in sets {
-        let p = BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol);
-        for ty in types {
-            out.push(barrier_price(&p, ty, OptionType::Call).to_bits());
-            out.push(barrier_price(&p, ty, OptionType::Put).to_bits());
-        }
-    }
-    out
-}
+use finstack_quant_core::types::{BarrierDirection, BarrierType, PayoutTiming};
 
 #[test]
-fn barrier_price_bit_pin() {
-    assert_eq!(barrier_price_pin_values().as_slice(), BARRIER_PRICE_PIN);
+fn remote_positive_tails_report_underflow() {
+    // Remote bridge legs below the smallest binary64 premium must fail
+    // explicitly. The representable vanilla limits are checked below.
+    for (time, vol) in [(1e-8, 0.2), (1., 1e-6)] {
+        let p = BarrierParams::new(100., 90., time, 0.05, 0.02, vol).unwrap();
+        for side in [OptionType::Call, OptionType::Put] {
+            assert!(barrier_price(&p, 100., BarrierType::DownAndIn, side).is_err());
+        }
+    }
+    let p = BarrierParams::new(100., 90., 1., 0.05, 0.02, 1e-6).unwrap();
+    for kind in [BarrierType::UpAndIn, BarrierType::DownAndOut] {
+        assert!(barrier_price(&p, 100., kind, OptionType::Put).is_err());
+    }
 }
 
 #[test]
@@ -105,9 +34,9 @@ fn small_deviation_barrier_prices_agree_with_independent_vanilla_limits() {
         (1e-8, 0.20, OptionType::Put, 0.000_797_869_560_600_075),
         (1.0, 1e-6, OptionType::Call, 2.896_924_880_604_129_4),
     ] {
-        let params = BarrierParams::new(100.0, 100.0, 90.0, time, 0.05, 0.02, vol);
+        let params = BarrierParams::new(100.0, 90.0, time, 0.05, 0.02, vol).unwrap();
         for kind in [BarrierType::UpAndIn, BarrierType::DownAndOut] {
-            let price = barrier_price(&params, kind, side);
+            let price = barrier_price(&params, 100., kind, side).unwrap();
             assert!(price.to_bits().abs_diff(reference.to_bits()) <= 2);
         }
     }
@@ -117,12 +46,11 @@ fn small_deviation_barrier_prices_agree_with_independent_vanilla_limits() {
 fn low_volatility_barriers_preserve_exact_payoff_identities() {
     // Independent 100-digit Gaussian integration at the forward strikes.
     // Every positive-payoff path crosses the specified barrier.
-    for (strike, barrier, rate, eta, side, knock_in, knock_out, expected) in [
+    for (strike, barrier, rate, side, knock_in, knock_out, expected) in [
         (
             164.87212707001282,
             150.0,
             0.1,
-            1.0,
             OptionType::Call,
             BarrierType::UpAndIn,
             BarrierType::UpAndOut,
@@ -132,20 +60,31 @@ fn low_volatility_barriers_preserve_exact_payoff_identities() {
             60.653065971263345,
             75.0,
             -0.1,
-            -1.0,
             OptionType::Put,
             BarrierType::DownAndIn,
             BarrierType::DownAndOut,
             0.8920434737986359,
         ),
     ] {
-        let params = BarrierParams::new(100.0, strike, barrier, 5.0, rate, 0.0, 0.01);
-        let vanilla = vanilla_option_price(100.0, strike, 5.0, rate, 0.0, 0.01, eta);
-        let active = barrier_price(&params, knock_in, side);
+        let params = BarrierParams::new(100.0, barrier, 5.0, rate, 0.0, 0.01).unwrap();
+        let vanilla = crate::closed_form::bs_price(&crate::types::OptionMarketParams {
+            spot: 100.,
+            strike,
+            time_to_expiry: 5.,
+            rate,
+            dividend_yield: 0.,
+            volatility: 0.01,
+            option_type: side,
+        })
+        .unwrap();
+        let active = barrier_price(&params, strike, knock_in, side).unwrap();
         assert!((vanilla - expected).abs() < 1e-12);
         assert!((active - expected).abs() < 1e-12);
         assert_eq!(active, vanilla);
-        assert_eq!(barrier_price(&params, knock_out, side), 0.0);
+        assert_eq!(
+            barrier_price(&params, strike, knock_out, side).unwrap(),
+            0.0
+        );
     }
 }
 
@@ -153,8 +92,11 @@ fn low_volatility_barriers_preserve_exact_payoff_identities() {
 fn touch_probability_retains_diffusion_when_reflection_power_overflows() {
     // At the median terminal spot, the reflection power exceeds binary64.
     // Independent Gaussian tail evaluated at 40 standard deviations.
-    let probability =
-        barrier_touch_probability(100.0, 110.51709180756477, 1.0, 0.1000125, 0.0, 0.005, true);
+    let probability = barrier_touch_probability(
+        &BarrierParams::new(100.0, 110.51709180756477, 1.0, 0.1000125, 0.0, 0.005).unwrap(),
+        BarrierDirection::Up,
+    )
+    .unwrap();
     assert!((probability - 0.509_967_335_188_301_3).abs() < 1e-11);
 }
 
@@ -165,21 +107,23 @@ fn touch_probability_retains_diffusion_when_reflection_power_overflows() {
 // or 1e-9 under extreme drift relative to volatility.
 #[test]
 fn low_volatility_barrier_prices_match_conditional_bridge_integrals() {
-    for (params, kind, side, expected) in [
+    for (params, strike, kind, side, expected) in [
         (
-            BarrierParams::new(100.0, 105.0, 110.51709180756477, 1.0, 0.1000125, 0.0, 0.005),
+            BarrierParams::new(100.0, 110.51709180756477, 1.0, 0.1000125, 0.0, 0.005).unwrap(),
+            105.,
             BarrierType::UpAndOut,
             OptionType::Call,
             2.2475264352053874,
         ),
         (
-            BarrierParams::new(100.0, 95.0, 90.48374180359595, 1.0, -0.0999875, 0.0, 0.005),
+            BarrierParams::new(100.0, 90.48374180359595, 1.0, -0.0999875, 0.0, 0.005).unwrap(),
+            95.,
             BarrierType::DownAndOut,
             OptionType::Put,
             2.2458678463090895,
         ),
     ] {
-        let actual = barrier_price(&params, kind, side);
+        let actual = barrier_price(&params, strike, kind, side).unwrap();
         assert!((actual - expected).abs() < 1e-9, "{kind:?} price={actual}");
     }
 }
@@ -213,8 +157,9 @@ fn at_hit_rebates_discount_at_the_deterministic_crossing_time() {
         ),
     ] {
         for (vol, expected) in [0.0, 1e-6, 1e-4].into_iter().zip(references) {
-            let params = BarrierParams::new(100.0, 100.0, barrier, 2.0, rate, dividend, vol);
-            let actual = barrier_rebate(&params, 1.0, kind, PayoutTiming::AtHit);
+            let params = BarrierParams::new(100.0, barrier, 2.0, rate, dividend, vol).unwrap();
+            let actual =
+                barrier_cash(&params, kind.direction(), BarrierCash::HitAtHit, 1.0).unwrap();
             assert!(
                 (actual - expected).abs() < 1e-10,
                 "vol={vol} at-hit={actual}"
@@ -230,11 +175,10 @@ fn at_hit_rebates_discount_at_the_deterministic_crossing_time() {
 #[test]
 fn negative_rate_at_hit_rebates_match_first_passage_density() {
     // Both sides of the real-root boundary at zero dividend yield.
-    for (dividend, barrier, up, kind, probability, at_hit) in [
+    for (dividend, barrier, kind, probability, at_hit) in [
         (
             -0.02,
             110.0,
-            true,
             BarrierType::UpAndOut,
             0.6032611578563873,
             0.6069987701035655,
@@ -242,7 +186,6 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             -0.02,
             90.0,
-            false,
             BarrierType::DownAndOut,
             0.6296441493382614,
             0.6338676566678854,
@@ -250,7 +193,6 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             -1e-08,
             110.0,
-            true,
             BarrierType::UpAndOut,
             0.5725376231169972,
             0.576074519720468,
@@ -258,7 +200,6 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             -1e-08,
             90.0,
-            false,
             BarrierType::DownAndOut,
             0.6603943322672818,
             0.6648118650099502,
@@ -266,7 +207,6 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             0.0,
             110.0,
-            true,
             BarrierType::UpAndOut,
             0.5725376077152469,
             0.5760745042166768,
@@ -274,7 +214,6 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             0.0,
             90.0,
-            false,
             BarrierType::DownAndOut,
             0.6603943474647853,
             0.6648118803009674,
@@ -282,7 +221,6 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             1e-08,
             110.0,
-            true,
             BarrierType::UpAndOut,
             0.5725375923134965,
             0.5760744887128858,
@@ -290,15 +228,14 @@ fn negative_rate_at_hit_rebates_match_first_passage_density() {
         (
             1e-08,
             90.0,
-            false,
             BarrierType::DownAndOut,
             0.6603943626622885,
             0.6648118955919845,
         ),
     ] {
-        let params = BarrierParams::new(100.0, 100.0, barrier, 1.0, -0.02, dividend, 0.2);
-        let actual = barrier_rebate(&params, 1.0, kind, PayoutTiming::AtHit);
-        let p_hit = barrier_touch_probability(100.0, barrier, 1.0, -0.02, dividend, 0.2, up);
+        let params = BarrierParams::new(100.0, barrier, 1.0, -0.02, dividend, 0.2).unwrap();
+        let actual = barrier_cash(&params, kind.direction(), BarrierCash::HitAtHit, 1.0).unwrap();
+        let p_hit = barrier_touch_probability(&params, kind.direction()).unwrap();
         assert!(
             (actual - at_hit).abs() < 1e-10,
             "q={dividend} barrier={barrier} at-hit={actual}"
@@ -321,10 +258,11 @@ fn barrier_prices_match_independent_bridge_premiums() {
         (BarrierType::DownAndIn, OptionType::Call),
         (BarrierType::DownAndIn, OptionType::Put),
     ];
-    for (params, references) in [
-        // Market inputs in the bit regression. Expired options settle at intrinsic.
+    for (params, strike, references) in [
+        // Independent terminal bridge integrals. Expired options settle at intrinsic.
         (
-            BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 90.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -337,7 +275,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 110.0, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 110.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.11692962983621207,
                 4.815549251830953,
@@ -350,7 +289,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 105.0, 120.0, 0.5, 0.03, 0.0, 0.3),
+            BarrierParams::new(100.0, 120.0, 0.5, 0.03, 0.0, 0.3).unwrap(),
+            105.0,
             [
                 0.41949242872176645,
                 9.799086122458501,
@@ -363,7 +303,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 95.0, 80.0, 2.0, -0.01, 0.01, 0.15),
+            BarrierParams::new(100.0, 80.0, 2.0, -0.01, 0.01, 0.15).unwrap(),
+            95.0,
             [
                 0.0,
                 0.0,
@@ -376,7 +317,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 85.0, 95.0, 0.75, 0.04, 0.06, 0.25),
+            BarrierParams::new(100.0, 95.0, 0.75, 0.04, 0.06, 0.25).unwrap(),
+            85.0,
             [
                 0.0,
                 0.0,
@@ -389,7 +331,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 100.0, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 100.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -402,7 +345,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 99.999, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 99.999, 1.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -415,28 +359,18 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 90.0, 0.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 90.0, 0.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         ),
         (
-            BarrierParams::new(100.0, 90.0, 110.0, 0.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 110.0, 0.0, 0.05, 0.02, 0.2).unwrap(),
+            90.0,
             [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 0.0],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 90.0, 1e-08, 0.05, 0.02, 0.2),
-            [
-                0.0,
-                0.0,
-                0.0007978995606000597,
-                0.00079786956060007,
-                0.0007978995606000597,
-                0.00079786956060007,
-                0.0,
-                0.0,
-            ],
-        ),
-        (
-            BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.0),
+            BarrierParams::new(100.0, 90.0, 1.0, 0.05, 0.02, 0.0).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -449,7 +383,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 110.0, 1.0, 0.05, 0.02, 0.0),
+            BarrierParams::new(100.0, 110.0, 1.0, 0.05, 0.02, 0.0).unwrap(),
+            100.0,
             [
                 2.8969248806041294,
                 0.0,
@@ -462,25 +397,14 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 1e-06),
-            [
-                0.0,
-                0.0,
-                2.8969248806041237,
-                0.0,
-                2.8969248806041237,
-                0.0,
-                0.0,
-                0.0,
-            ],
-        ),
-        (
-            BarrierParams::new(100.0, 100.0, 110.0, 0.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 110.0, 0.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         ),
         // Strike/barrier regimes including Haug (2007) Table 4.17 inputs.
         (
-            BarrierParams::new(100.0, 100.0, 120.0, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 120.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 1.1324921409971864,
                 6.099467318836727,
@@ -493,7 +417,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 80.0, 1.0, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 80.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -506,7 +431,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 85.0, 115.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 115.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            85.0,
             [
                 4.4133873134666,
                 1.2087155328057706,
@@ -519,7 +445,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 85.0, 90.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 90.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            85.0,
             [
                 0.0,
                 0.0,
@@ -532,7 +459,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 105.0, 130.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 130.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            105.0,
             [
                 2.0910307643495254,
                 8.510191910126018,
@@ -545,7 +473,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 105.0, 90.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 90.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            105.0,
             [
                 0.0,
                 0.0,
@@ -558,7 +487,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 90.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 90.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -571,7 +501,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 90.0, 95.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 95.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            90.0,
             [
                 0.0,
                 0.0,
@@ -584,7 +515,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 110.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 110.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            100.0,
             [
                 0.16369866859127102,
                 4.804868295187142,
@@ -597,7 +529,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 110.0, 105.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 105.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            110.0,
             [
                 0.0,
                 5.17337313572607,
@@ -610,7 +543,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 120.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 120.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            100.0,
             [
                 1.4425641824564028,
                 5.795489276066259,
@@ -623,7 +557,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 115.0, 0.5, 0.08, 0.04, 0.25),
+            BarrierParams::new(100.0, 115.0, 0.5, 0.08, 0.04, 0.25).unwrap(),
+            100.0,
             [
                 0.6285461661408879,
                 5.529242952939408,
@@ -637,7 +572,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
         ),
         // High volatility, coincident and nearby levels, zero yield and one day.
         (
-            BarrierParams::new(50.0, 55.0, 65.0, 0.25, 0.1, 0.0, 0.4),
+            BarrierParams::new(50.0, 65.0, 0.25, 0.1, 0.0, 0.4).unwrap(),
+            55.0,
             [
                 0.4707016238653955,
                 6.143492408422437,
@@ -650,7 +586,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(50.0, 55.0, 40.0, 0.25, 0.1, 0.0, 0.4),
+            BarrierParams::new(50.0, 40.0, 0.25, 0.1, 0.0, 0.4).unwrap(),
+            55.0,
             [
                 0.0,
                 0.0,
@@ -663,7 +600,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 95.0, 95.0, 0.5, 0.05, 0.02, 0.25),
+            BarrierParams::new(100.0, 95.0, 0.5, 0.05, 0.02, 0.25).unwrap(),
+            95.0,
             [
                 0.0,
                 0.0,
@@ -676,7 +614,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.01, 100.0, 100.0, 0.5, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.01, 100.0, 0.5, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -689,7 +628,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(99.99, 100.0, 100.0, 0.5, 0.05, 0.02, 0.2),
+            BarrierParams::new(99.99, 100.0, 0.5, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0082702359979703,
@@ -702,7 +642,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 85.0, 1.0, 0.05, 0.0, 0.2),
+            BarrierParams::new(100.0, 85.0, 1.0, 0.05, 0.0, 0.2).unwrap(),
+            100.0,
             [
                 0.0,
                 0.0,
@@ -715,7 +656,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 115.0, 1.0, 0.05, 0.0, 0.2),
+            BarrierParams::new(100.0, 115.0, 1.0, 0.05, 0.0, 0.2).unwrap(),
+            100.0,
             [
                 0.48147995877200894,
                 5.001486650173049,
@@ -728,7 +670,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(100.0, 100.0, 120.0, 0.0027397260273972603, 0.05, 0.02, 0.2),
+            BarrierParams::new(100.0, 120.0, 0.0027397260273972603, 0.05, 0.02, 0.2).unwrap(),
+            100.0,
             [
                 0.42171198089611295,
                 0.4134935909141858,
@@ -741,7 +684,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(110.0, 90.0, 100.0, 1.0, 0.05, 0.02, 0.25),
+            BarrierParams::new(110.0, 100.0, 1.0, 0.05, 0.02, 0.25).unwrap(),
+            90.0,
             [
                 0.0,
                 0.0,
@@ -754,7 +698,8 @@ fn barrier_prices_match_independent_bridge_premiums() {
             ],
         ),
         (
-            BarrierParams::new(90.0, 110.0, 100.0, 1.0, 0.05, 0.02, 0.25),
+            BarrierParams::new(90.0, 100.0, 1.0, 0.05, 0.02, 0.25).unwrap(),
+            110.0,
             [
                 0.0,
                 11.423854370269988,
@@ -768,7 +713,7 @@ fn barrier_prices_match_independent_bridge_premiums() {
         ),
     ] {
         for ((kind, side), expected) in legs.into_iter().zip(references) {
-            let actual = barrier_price(&params, kind, side);
+            let actual = barrier_price(&params, strike, kind, side).unwrap();
             assert!(
                 actual >= 0.0 && (actual - expected).abs() < 1e-10,
                 "{params:?} {kind:?} {side:?} price={actual} expected={expected}"
@@ -811,24 +756,19 @@ fn rate_and_discount_factor_inputs_match_independent_premiums() {
             1.1891029070214933,
         ),
     ] {
-        for params in [
-            BarrierParams::new(100.0, 100.0, barrier, 1.0, 0.05, 0.02, 0.2),
-            BarrierParams::with_df(100.0, 100.0, barrier, 1.0, 0.951229424500714, 0.02, 0.2)
-                .expect("positive df"),
-        ] {
-            let actual_call = barrier_price(&params, kind, OptionType::Call);
-            let actual_put = barrier_price(&params, kind, OptionType::Put);
-            assert!((actual_call - call).abs() < 1e-10);
-            assert!((actual_put - put).abs() < 1e-10);
-        }
-        for params in [
-            BarrierParams::new(100.0, barrier, barrier, 1.0, 0.05, 0.02, 0.2),
-            BarrierParams::with_df(100.0, barrier, barrier, 1.0, 0.951229424500714, 0.02, 0.2)
-                .expect("positive df"),
-        ] {
-            let actual = barrier_rebate_at_expiry(&params, 5.0, kind);
-            assert!((actual - rebate).abs() < 1e-10);
-        }
+        let params = BarrierParams::new(100.0, barrier, 1.0, 0.05, 0.02, 0.2).unwrap();
+        let actual_call = barrier_price(&params, 100., kind, OptionType::Call).unwrap();
+        let actual_put = barrier_price(&params, 100., kind, OptionType::Put).unwrap();
+        assert!((actual_call - call).abs() < 1e-10);
+        assert!((actual_put - put).abs() < 1e-10);
+        let actual = barrier_cash(
+            &params,
+            kind.direction(),
+            BarrierCash::from_rebate(kind, PayoutTiming::AtExpiry).unwrap(),
+            5.,
+        )
+        .unwrap();
+        assert!((actual - rebate).abs() < 1e-10);
     }
 }
 
@@ -842,11 +782,11 @@ fn barrier_prices_at_zero_time_or_zero_volatility() {
         (100.0, BarrierType::DownAndIn),
     ] {
         for params in [
-            BarrierParams::new(100.0, 100.0, barrier, 0.0, 0.05, 0.02, 0.2),
-            BarrierParams::new(100.0, 100.0, barrier, 1.0, 0.0, 0.0, 0.0),
+            BarrierParams::new(100.0, barrier, 0.0, 0.05, 0.02, 0.2).unwrap(),
+            BarrierParams::new(100.0, barrier, 1.0, 0.0, 0.0, 0.0).unwrap(),
         ] {
             for side in [OptionType::Call, OptionType::Put] {
-                assert_eq!(barrier_price(&params, kind, side), 0.0);
+                assert_eq!(barrier_price(&params, 100., kind, side).unwrap(), 0.0);
             }
         }
     }
@@ -855,28 +795,44 @@ fn barrier_prices_at_zero_time_or_zero_volatility() {
 #[test]
 fn test_up_out_call_knocked_out() {
     let price = barrier_price(
-        &BarrierParams::new(125.0, 100.0, 120.0, 1.0, 0.05, 0.02, 0.2),
+        &BarrierParams::new(125.0, 120.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+        100.,
         BarrierType::UpAndOut,
         OptionType::Call,
-    );
+    )
+    .unwrap();
     assert_eq!(price, 0.0, "Already above barrier should be zero");
 }
 
 #[test]
 fn test_down_out_call_knocked_out() {
     let price = barrier_price(
-        &BarrierParams::new(75.0, 100.0, 80.0, 1.0, 0.05, 0.02, 0.2),
+        &BarrierParams::new(75.0, 80.0, 1.0, 0.05, 0.02, 0.2).unwrap(),
+        100.,
         BarrierType::DownAndOut,
         OptionType::Call,
-    );
+    )
+    .unwrap();
     assert_eq!(price, 0.0, "Already below barrier should be zero");
 }
 
 #[test]
 fn test_touch_probability_and_rebate_handle_deterministic_and_near_zero_vol_cases() {
-    let hit_up = barrier_touch_probability(100.0, 120.0, 1.0, 0.30, 0.0, 0.0, true);
-    let no_hit_up = barrier_touch_probability(100.0, 120.0, 1.0, 0.0, 0.0, 0.0, true);
-    let hit_down = barrier_touch_probability(100.0, 80.0, 1.0, -0.30, 0.0, 0.0, false);
+    let hit_up = barrier_touch_probability(
+        &BarrierParams::new(100.0, 120.0, 1.0, 0.30, 0.0, 0.0).unwrap(),
+        BarrierDirection::Up,
+    )
+    .unwrap();
+    let no_hit_up = barrier_touch_probability(
+        &BarrierParams::new(100.0, 120.0, 1.0, 0.0, 0.0, 0.0).unwrap(),
+        BarrierDirection::Up,
+    )
+    .unwrap();
+    let hit_down = barrier_touch_probability(
+        &BarrierParams::new(100.0, 80.0, 1.0, -0.30, 0.0, 0.0).unwrap(),
+        BarrierDirection::Down,
+    )
+    .unwrap();
 
     assert_eq!(
         hit_up, 1.0,
@@ -891,168 +847,80 @@ fn test_touch_probability_and_rebate_handle_deterministic_and_near_zero_vol_case
         "zero-vol down barrier should deterministically hit"
     );
 
-    let p_no_hit = BarrierParams::new(100.0, 120.0, 120.0, 1.0, 0.0, 0.0, 0.0);
-    let rebate_no_hit = barrier_rebate_at_expiry(&p_no_hit, 5.0, BarrierType::UpAndIn);
+    let p_no_hit = BarrierParams::new(100.0, 120.0, 1.0, 0.0, 0.0, 0.0).unwrap();
+    let rebate_no_hit = barrier_cash(
+        &p_no_hit,
+        BarrierDirection::Up,
+        BarrierCash::NoHitAtExpiry,
+        5.,
+    )
+    .unwrap();
     assert_eq!(
         rebate_no_hit, 5.0,
         "knock-in rebate should pay in full when zero-vol path never hits"
     );
 
-    let near_zero_prob = barrier_touch_probability(100.0, 120.0, 0.1, 0.05, 0.0, 1e-4, true);
+    let near_zero_prob = barrier_touch_probability(
+        &BarrierParams::new(100.0, 120.0, 0.1, 0.05, 0.0, 1e-4).unwrap(),
+        BarrierDirection::Up,
+    )
+    .unwrap();
     assert_eq!(near_zero_prob, 0.0);
 }
 
 #[test]
-fn test_rebate_is_not_discounted_after_expiry() {
-    let p_rate = BarrierParams::new(130.0, 120.0, 120.0, -0.25, 0.05, 0.0, 0.2);
-    let rate_rebate = barrier_rebate_at_expiry(&p_rate, 5.0, BarrierType::UpAndOut);
-    let p_df = BarrierParams::with_df(130.0, 120.0, 120.0, -0.25, 0.95, 0.0, 0.2)
-        .expect("positive df is valid");
-    let df_rebate = barrier_rebate_at_expiry(&p_df, 5.0, BarrierType::UpAndOut);
-
-    assert_eq!(
-        rate_rebate, 5.0,
-        "expired rebate should settle immediately without negative-time discounting"
-    );
-    assert_eq!(
-        df_rebate, 5.0,
-        "df-first rebate should match the same expired settlement convention"
-    );
+fn checked_terms_precede_shortcuts() {
+    for bad in [0., -100., f64::NAN, f64::INFINITY] {
+        assert!(BarrierParams::new(bad, 90., 1., 0.05, 0.02, 0.2).is_err());
+        assert!(BarrierParams::new(100., bad, 1., 0.05, 0.02, 0.2).is_err());
+        let p = BarrierParams::new(100., 90., 0., 0.05, 0.02, 0.).unwrap();
+        assert!(barrier_price(&p, bad, BarrierType::UpAndOut, OptionType::Call).is_err());
+    }
+    assert!(BarrierParams::new(130., 120., -0.25, 0.05, 0., 0.2).is_err());
+    assert!(BarrierParams::new(100., 90., 1., 0.05, 0., f64::NAN).is_err());
 }
 
-/// Audit item 1: `BarrierParams::with_df` previously coerced a non-positive
-/// discount factor (corrupt / inverted curve) to `rate = 0.0`, silently
-/// mispricing the barrier rather than surfacing the bad input.
-///
-/// Failure mode locked in: `df <= 0` must produce a validation `Err`, not a
-/// `BarrierParams` carrying a fabricated zero rate.
 #[test]
-fn with_df_rejects_non_positive_discount_factor() {
-    assert!(
-        BarrierParams::with_df(100.0, 100.0, 120.0, 1.0, 0.0, 0.02, 0.2).is_err(),
-        "df == 0 must be rejected, not coerced to rate=0"
-    );
-    assert!(
-        BarrierParams::with_df(100.0, 100.0, 120.0, 1.0, -0.5, 0.02, 0.2).is_err(),
-        "negative df (inverted curve) must be rejected, not coerced to rate=0"
-    );
-    // A NaN discount factor is also unrepresentable as a rate.
-    assert!(
-        BarrierParams::with_df(100.0, 100.0, 120.0, 1.0, f64::NAN, 0.02, 0.2).is_err(),
-        "non-finite df must be rejected"
-    );
-    // Positive df still constructs successfully.
-    assert!(
-        BarrierParams::with_df(100.0, 100.0, 120.0, 1.0, 0.95, 0.02, 0.2).is_ok(),
-        "positive df must still construct"
-    );
+fn adjacent_down_and_out_call_retains_the_surviving_premium() {
+    // USD per EUR, before any rebate. Independently integrated the
+    // discounted terminal payoff times the conditional Brownian bridge
+    // survival probability over the terminal normal, from exercise to
+    // +16 SD. Decimal(60) Simpson grids of 8192 and 16384 cells differ
+    // by under 1e-29. Allow 1e-27 for floating-point moment differencing.
+    let p = BarrierParams::new(0.950_000_000_000_000_1, 0.95, 1., 0.04, 0.025, 0.1).unwrap();
+    let call = barrier_price(&p, 1.1, BarrierType::DownAndOut, OptionType::Call).unwrap();
+    assert!((call - 2.326_859_397_261_54e-17).abs() < 1e-27);
 }
 
-/// Audit item 2: barrier inputs (spot/strike/barrier) were validated only by
-/// `debug_assert`, so release builds fed a non-positive spot/strike/barrier
-/// straight into `.ln()` and produced a silent NaN price with no diagnostic.
-///
-/// Failure mode locked in: non-positive spot/strike/barrier must NOT yield a
-/// plausible finite price — `barrier_helper` returns `Err`, and the public
-/// wrappers surface a non-finite (NaN) sentinel rather than a quiet number.
 #[test]
-fn barrier_helper_rejects_non_positive_market_inputs() {
-    // Non-positive spot.
-    let bad_spot = BarrierParams::new(-100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2);
-    assert!(barrier_helper(&bad_spot, 1.0, -1.0).is_err());
-    // Non-positive strike.
-    let bad_strike = BarrierParams::new(100.0, 0.0, 90.0, 1.0, 0.05, 0.02, 0.2);
-    assert!(barrier_helper(&bad_strike, 1.0, -1.0).is_err());
-    // Non-positive barrier.
-    let bad_barrier = BarrierParams::new(100.0, 100.0, -90.0, 1.0, 0.05, 0.02, 0.2);
-    assert!(barrier_helper(&bad_barrier, 1.0, -1.0).is_err());
-    // Valid inputs still succeed.
-    let good = BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2);
-    let down_in = barrier_helper(&good, 1.0, -1.0).expect("valid barrier");
-    assert!((down_in - 1.6400515384176335).abs() < 1e-10);
-}
-
-/// Audit item 2: the public barrier wrappers must not return a plausible
-/// finite price for a corrupt non-positive spot/strike/barrier. They surface
-/// a non-finite value (NaN) — a loud poison that downstream `is_finite()`
-/// checks reject — instead of the previous silent release-build NaN with no
-/// validation path at all.
-#[test]
-fn public_wrappers_do_not_return_finite_price_for_non_positive_inputs() {
-    // Negative spot through every call/put wrapper.
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(-100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::DownAndOut,
-            OptionType::Call
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(-100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::DownAndIn,
-            OptionType::Call
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(100.0, 100.0, -120.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::UpAndOut,
-            OptionType::Call
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(100.0, 0.0, 120.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::UpAndIn,
-            OptionType::Call
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(100.0, -100.0, 90.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::DownAndOut,
-            OptionType::Put
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(-100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::DownAndIn,
-            OptionType::Put
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(100.0, 100.0, -120.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::UpAndOut,
-            OptionType::Put
-        )
-        .is_finite()
-    );
-    assert!(
-        !barrier_price(
-            &BarrierParams::new(0.0, 100.0, 120.0, 1.0, 0.05, 0.02, 0.2),
-            BarrierType::UpAndIn,
-            OptionType::Put
-        )
-        .is_finite()
-    );
+fn scaled_first_passage_and_killed_density() {
+    // Independent first-passage and killed-density bounds in record 05.
+    let p = BarrierParams::new(1., 1f64.next_down(), 1., 0.03125, 0., 0.25).unwrap();
+    let put = barrier_price(&p, 1., BarrierType::DownAndOut, OptionType::Put).unwrap();
+    assert!((put / 1.25325083246e-63 - 1.).abs() < 1e-11);
+    let p = BarrierParams::new(1., 1f64.next_up(), 1., 0., -8., 4.).unwrap();
+    let cash = barrier_cash(&p, BarrierDirection::Up, BarrierCash::NoHitAtExpiry, 1.).unwrap();
+    assert!((cash / 4.42914905198e-17 - 1.).abs() < 1e-11);
+    let p = BarrierParams::new(1., 235385266837020000., 1., 0., -0.5, 1.).unwrap();
+    let cash = barrier_cash(
+        &p,
+        BarrierDirection::Up,
+        BarrierCash::HitAtExpiry,
+        2f64.powi(1023),
+    )
+    .unwrap();
+    assert!((cash / 6.57217472029e-42 - 1.).abs() < 1e-11);
+    let p = BarrierParams::new(1., 1.25, 1., -0.125, -0.15625, 0.25).unwrap();
+    let cash = barrier_cash(&p, BarrierDirection::Up, BarrierCash::HitAtHit, 1.).unwrap();
+    assert!((cash - 0.39569660547230932).abs() < 1e-12);
 }
 
 #[test]
 fn knock_out_rebate_timing_matches_first_passage_values() {
-    for (barrier, kind, up, rate, vol, probability, expiry, hit) in [
+    for (barrier, kind, rate, vol, probability, expiry, hit) in [
         (
             120.0,
             BarrierType::UpAndOut,
-            true,
             0.05,
             0.3,
             0.5488641627493247,
@@ -1062,7 +930,6 @@ fn knock_out_rebate_timing_matches_first_passage_values() {
         (
             80.0,
             BarrierType::DownAndOut,
-            false,
             0.05,
             0.3,
             0.4513329883772376,
@@ -1072,7 +939,6 @@ fn knock_out_rebate_timing_matches_first_passage_values() {
         (
             120.0,
             BarrierType::UpAndOut,
-            true,
             0.0,
             0.25,
             0.4238287755643438,
@@ -1080,38 +946,33 @@ fn knock_out_rebate_timing_matches_first_passage_values() {
             2.119143877821719,
         ),
     ] {
-        let p = BarrierParams::new(100.0, 100.0, barrier, 1.0, rate, 0.0, vol);
-        let at_expiry = barrier_rebate(&p, 5.0, kind, PayoutTiming::AtExpiry);
-        let at_hit = barrier_rebate(&p, 5.0, kind, PayoutTiming::AtHit);
-        let p_hit = barrier_touch_probability(100.0, barrier, 1.0, rate, 0.0, vol, up);
+        let p = BarrierParams::new(100.0, barrier, 1.0, rate, 0.0, vol).unwrap();
+        let at_expiry = barrier_cash(&p, kind.direction(), BarrierCash::HitAtExpiry, 5.0).unwrap();
+        let at_hit = barrier_cash(&p, kind.direction(), BarrierCash::HitAtHit, 5.0).unwrap();
+        let p_hit = barrier_touch_probability(&p, kind.direction()).unwrap();
         assert!((at_expiry - expiry).abs() < 1e-12);
         assert!((at_hit - hit).abs() < 1e-12);
         assert!((p_hit - probability).abs() < 1e-12);
-        assert_eq!(at_expiry, barrier_rebate_at_expiry(&p, 5.0, kind));
     }
 }
 
-/// A knock-in (no-hit) rebate is only determined at expiry: `AtHit` is
-/// unsupported and yields the NaN sentinel instead of being silently
-/// repriced at expiry. An already-breached KO barrier pays immediately
-/// (undiscounted) under at-hit timing.
 #[test]
 fn rebate_timing_edge_cases() {
-    let p = BarrierParams::new(100.0, 100.0, 120.0, 1.0, 0.05, 0.0, 0.25);
+    let p = BarrierParams::new(100.0, 120.0, 1.0, 0.05, 0.0, 0.25).unwrap();
     for bt in [BarrierType::UpAndIn, BarrierType::DownAndIn] {
-        assert!(barrier_rebate(&p, 5.0, bt, PayoutTiming::AtHit).is_nan());
-        assert!(expired_barrier_payoff(bt, false, 1.0, Some((5.0, PayoutTiming::AtHit))).is_nan());
-        assert_eq!(
-            expired_barrier_payoff(bt, false, 1.0, Some((5.0, PayoutTiming::AtExpiry))),
-            5.0
-        );
-        assert_eq!(expired_barrier_payoff(bt, false, 1.0, None), 0.0);
+        assert!(BarrierCash::from_rebate(bt, PayoutTiming::AtHit).is_err());
     }
-    let ki_exp = barrier_rebate(&p, 5.0, BarrierType::UpAndIn, PayoutTiming::AtExpiry);
+    let ki_exp = barrier_cash(&p, BarrierDirection::Up, BarrierCash::NoHitAtExpiry, 5.).unwrap();
     assert!((ki_exp - 2.418848598529816).abs() < 1e-12);
 
-    let breached = BarrierParams::new(125.0, 100.0, 120.0, 1.0, 0.05, 0.0, 0.25);
-    let v = barrier_rebate(&breached, 5.0, BarrierType::UpAndOut, PayoutTiming::AtHit);
+    let breached = BarrierParams::new(125.0, 120.0, 1.0, 0.05, 0.0, 0.25).unwrap();
+    let v = barrier_cash(
+        &breached,
+        BarrierType::UpAndOut.direction(),
+        BarrierCash::HitAtHit,
+        5.0,
+    )
+    .unwrap();
     assert!(
         (v - 5.0).abs() < 1e-12,
         "already-breached at-hit KO rebate pays the full undiscounted amount, got {v}"

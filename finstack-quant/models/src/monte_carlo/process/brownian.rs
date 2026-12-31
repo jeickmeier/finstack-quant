@@ -19,19 +19,28 @@
 use super::super::paths::ProcessParams;
 use super::super::traits::StochasticProcess;
 use crate::monte_carlo::traits::ProcessMetadata;
-use finstack_quant_core::math::linalg::validate_correlation_matrix;
 
+finstack_quant_core::wire_fields! {
 /// Parameters for one-dimensional Brownian motion with drift.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct BrownianParams {
     /// Constant drift per year.
-    pub mu: f64,
+    pub(crate) mu: f64,
     /// Constant diffusion scale per square root year.
-    pub sigma: f64,
+    #[schemars(range(min=0.0))]
+    pub(crate) sigma: f64,
 }
 
+#[serde(remote="BrownianParams",deny_unknown_fields)]
+struct BrownianParamsWire;
+}
+finstack_quant_core::checked_wire!(BrownianParams, BrownianParamsWire, BrownianParams::validate);
 impl BrownianParams {
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        Self::new(self.mu, self.sigma).map(|_| ())
+    }
+
     /// Create Brownian-motion parameters.
     ///
     /// # Arguments
@@ -66,6 +75,10 @@ pub struct BrownianProcess {
 
 impl BrownianProcess {
     /// Create a Brownian process from explicit parameters.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Validated annual additive drift and diffusion in state units.
     pub fn new(params: BrownianParams) -> Self {
         Self { params }
     }
@@ -82,6 +95,13 @@ impl BrownianProcess {
 }
 
 impl StochasticProcess for BrownianProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("exact_brownian")
+    }
+    fn validate_initial_domain(&self, _state: &[f64]) -> finstack_quant_core::Result<()> {
+        BrownianParams::new(self.mu(), self.sigma()).map(|_| ())
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -90,12 +110,15 @@ impl StochasticProcess for BrownianProcess {
         1
     }
 
-    fn drift(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         // dX = μ dt + σ dW
         out[0] = self.params.mu;
+        Ok(())
     }
 
-    fn diffusion(&self, _t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         out[0] = self.params.sigma;
         Ok(())
     }
@@ -121,6 +144,8 @@ pub struct MultiBrownianProcess {
     sigmas: Vec<f64>,
     /// Optional row-major `n x n` correlation matrix.
     correlation: Option<Vec<f64>>,
+    /// Conditional-variance tolerance in [0, 1), supplied only with a correlation matrix.
+    pivot_tolerance: Option<f64>,
 }
 
 impl MultiBrownianProcess {
@@ -131,6 +156,7 @@ impl MultiBrownianProcess {
     /// * `mus` - Per-component drifts per year.
     /// * `sigmas` - Per-component diffusion scales per square root year.
     /// * `correlation` - Optional row-major `n x n` correlation matrix.
+    /// * `pivot_tolerance` - Finite conditional-variance threshold in [0, 1), required with a driver matrix and omitted otherwise.
     ///
     /// # Errors
     ///
@@ -142,6 +168,7 @@ impl MultiBrownianProcess {
         mus: Vec<f64>,
         sigmas: Vec<f64>,
         correlation: Option<Vec<f64>>,
+        pivot_tolerance: Option<f64>,
     ) -> finstack_quant_core::Result<Self> {
         let n = mus.len();
         if n == 0 || sigmas.len() != n {
@@ -164,13 +191,12 @@ impl MultiBrownianProcess {
                     .to_string(),
             ));
         }
-        if let Some(ref corr) = correlation {
-            validate_correlation_matrix(corr, n, 1e-10)?;
-        }
+        super::validate_driver(correlation.as_deref(), n, pivot_tolerance)?;
         Ok(Self {
             mus,
             sigmas,
             correlation,
+            pivot_tolerance,
         })
     }
 
@@ -186,6 +212,10 @@ impl MultiBrownianProcess {
 }
 
 impl StochasticProcess for MultiBrownianProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("exact_brownian")
+    }
+
     fn dim(&self) -> usize {
         self.mus.len()
     }
@@ -194,13 +224,20 @@ impl StochasticProcess for MultiBrownianProcess {
         self.mus.len()
     }
 
-    fn drift(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         out.copy_from_slice(&self.mus);
+        Ok(())
     }
 
-    fn diffusion(&self, _t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         out.copy_from_slice(&self.sigmas);
         Ok(())
+    }
+
+    fn correlation_tolerance(&self) -> Option<f64> {
+        self.pivot_tolerance
     }
 
     fn factor_correlation(&self) -> Option<Vec<f64>> {
@@ -214,6 +251,9 @@ impl ProcessMetadata for MultiBrownianProcess {
         for (i, (&mu, &sigma)) in self.mus.iter().zip(self.sigmas.iter()).enumerate() {
             p.add_param(format!("mu_{}", i), mu);
             p.add_param(format!("sigma_{}", i), sigma);
+        }
+        if let Some(tol) = self.pivot_tolerance {
+            p.add_param("pivot_tolerance", tol);
         }
         let p = if let Some(ref corr) = self.correlation {
             p.with_correlation(corr.clone())
@@ -236,7 +276,7 @@ mod tests {
             .unwrap();
         let mut mu = [0.0];
         let mut sig = [0.0];
-        proc.drift(0.0, &[0.0], &mut mu);
+        proc.drift(0.0, &[0.0], &mut mu).expect("valid drift");
         proc.diffusion(0.0, &[0.0], &mut sig)
             .expect("valid diffusion");
         assert!((mu[0] - 0.1).abs() < 1e-12);
@@ -249,7 +289,7 @@ mod tests {
         let mu = vec![0.1, -0.2];
         let sig = vec![0.3, 0.5];
         let corr = vec![1.0, 0.2, 0.2, 1.0];
-        let proc = MultiBrownianProcess::new(mu, sig, Some(corr)).unwrap();
+        let proc = MultiBrownianProcess::new(mu, sig, Some(corr), Some(0.0)).unwrap();
         assert_eq!(proc.dim(), 2);
         let md = proc.metadata();
         assert_eq!(md.process_type, "MultiBrownian");
@@ -263,11 +303,12 @@ mod tests {
     fn invalid_brownian_inputs_are_errors() {
         assert!(BrownianParams::new(f64::NAN, 0.1).is_err());
         assert!(BrownianParams::new(0.0, -0.1).is_err());
-        assert!(MultiBrownianProcess::new(vec![], vec![], None).is_err());
-        assert!(MultiBrownianProcess::new(vec![0.0, 0.0], vec![0.1], None).is_err());
-        assert!(MultiBrownianProcess::new(vec![0.0, 0.0], vec![0.1, -0.1], None).is_err());
+        assert!(MultiBrownianProcess::new(vec![], vec![], None, None).is_err());
+        assert!(MultiBrownianProcess::new(vec![0.0, 0.0], vec![0.1], None, None).is_err());
+        assert!(MultiBrownianProcess::new(vec![0.0, 0.0], vec![0.1, -0.1], None, None).is_err());
         assert!(
-            MultiBrownianProcess::new(vec![0.0, 0.0], vec![0.1, 0.1], Some(vec![1.0])).is_err()
+            MultiBrownianProcess::new(vec![0.0, 0.0], vec![0.1, 0.1], Some(vec![1.0]), Some(0.0))
+                .is_err()
         );
     }
 }

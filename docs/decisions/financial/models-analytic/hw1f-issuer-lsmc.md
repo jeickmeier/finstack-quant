@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package, 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Updated on 2026-12-30 in the production paths identified below.
 
-**Validation status:** Source and caller paths inspected. Independent exact cash, rank and stopping-policy checks and a Gaussian callable-bond benchmark were executed. Production pricing, risk and host qualification remain pending.
+**Validation status:** Four Rust issuer tests passed, including intermediate-payment preservation, distinct common and degree-zero regressions, and a mean with an overflowing unscaled sum. WASM passed the separate training group admission check. The independent cash and Gaussian checks below do not establish product-level policy optimality or risk convergence.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -274,7 +274,33 @@ single-call benchmark compares analytic option decomposition and
 Gaussian quadrature. Production and complete-path qualification
 remain pending.
 
+## Implementation evidence (2026-12-30)
+
+[Issuer exercise](../../../../finstack-quant/models/src/rates/hw1f/exercise.rs)
+requires undiscounted scheduled amounts at their actual payment events.
+The driver records common payments before decisions and discounts each cash
+flow to the preceding decision using its independently accumulated interval
+integral. The next decision's continuation uses that complete interval
+without subtracting rounded prefix logs. Backward induction replaces the subsequent
+cash with the immediate call amount only on strict improvement. Pricing stops
+future payment and observation events when the frozen rule calls.
+[Issuer pricing](../../../../finstack-quant/models/src/rates/hw1f/lsmc.rs)
+uses additional training groups, the full-rank continuation fit and a frozen
+forward policy on disjoint pricing groups. Column and response scales are
+preserved for replay. The decision schema distinguishes a literal degree-zero
+regression from a structurally common state. The latter uses an
+exponent-scaled mean, including when a naive sum would overflow.
+The plain sampling controls have
+no in-sample switch. [Callable range accrual](../../../../finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/pricer.rs)
+pays coupon and redemption at maturity if uncalled, or pays the immediate
+call settlement with accrued coupon. It checks the observed log bank and state.
+[Issuer tests](../../../../finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/issuer_exercise.rs)
+exercise this interface. Product-level policy quality, independent risk and
+host replay still require separate qualification.
+
 ## Observed implementation and evidence
+
+The following observations describe the original audit revision.
 
 ### Scope and input domain
 
@@ -316,17 +342,12 @@ mean-zero at an adapted call under the correctly fitted path
 law. The path cash differs and can affect earlier continuation
 regressions.
 It supplies rate-only continuation features. The
-[call provision](../../../../finstack-quant/valuations/core/src/instruments/common_impl/parameters/bermudan_call.rs)
+[call provision](../../../../finstack-quant/valuations/exotics/src/exotics/bermudan_call.rs)
 supplies call dates, par percentage and lockout.
 [Shared least squares](../../../../finstack-quant/models/src/monte_carlo/pricer/lsq.rs)
 uses SVD with a singular-value cutoff.
 The [holder Bermudan path](../../../../finstack-quant/valuations/rates/src/swaption/pricing/monte_carlo_lsmc.rs)
 has its own exercise logic.
 [Python](../../../../finstack-quant-py/tests/test_valuations_pricing.py)
-and [WASM](../../../../finstack-quant-wasm/src/api/valuations/pricing.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/valuations/pricing/mod.rs)
 exercise existing product pricing routes.
-
-## Follow-up tracking
-
-Implementation and validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).

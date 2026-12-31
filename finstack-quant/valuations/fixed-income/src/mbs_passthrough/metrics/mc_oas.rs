@@ -89,7 +89,7 @@ impl McOasConfig {
     /// `instrument_pricing_overrides.model_config`.
     ///
     /// `mc_paths` defaults to 512 paths (capped by the workspace path limit);
-    /// the seed is `model_config.mc_seed(&mbs.id)`, so bump-and-reprice uses
+    /// the seed is `model_config.mc_seed(&mbs.id, "base")`, so bump-and-reprice uses
     /// common random numbers. `hw1f_mean_reversion` and `hw1f_sigma` must be
     /// supplied together; without them κ = 5% and σ = 1%. The OAS is semiannual
     /// unless `oas_quote_compounding` is set.
@@ -129,7 +129,7 @@ impl McOasConfig {
                 )?,
             hw1f_mean_reversion,
             hw1f_sigma,
-            seed: model.mc_seed(&mbs.id),
+            seed: model.mc_seed(&mbs.id, "base"),
             oas_compounding: model.oas_compounding(Compounding::SEMI_ANNUAL)?,
         })
     }
@@ -253,7 +253,7 @@ fn simulate_rate_paths(
     let mut path_rates = vec![0.0; prepared.resets.len()];
     let mut path_discounts = vec![0.0; prepared.payments.len()];
     let mut paths = Vec::with_capacity(num_paths);
-    let base_rng = PhiloxRng::new(seed);
+    let base_rng = PhiloxRng::with_stream(seed, 0);
     for path_id in 0..num_paths {
         let mut scratch = PathScratch {
             rates: &mut rates,
@@ -479,7 +479,7 @@ fn mean_zero_oas_cashflows_fused(
 ) -> Result<Vec<f64>> {
     let num_paths = config.num_paths;
     let prepared = prepare_hw_grid(model, steps)?;
-    let base_rng = PhiloxRng::new(config.seed);
+    let base_rng = PhiloxRng::with_stream(config.seed, 0);
     let block_len = num_paths.div_ceil(MAX_BLOCKS).max(1);
     let num_blocks = num_paths.div_ceil(block_len);
 

@@ -162,12 +162,25 @@ test('known expiry rebate is a total trade amount', () => {
   assert.equal(value(f, '2024-01-02', 'barrier_bs_continuous'), 25);
 });
 
+test('historical hit requires payment evidence and retains an outstanding claim due today', () => {
+  const f = fixture('barrier_option');
+  const s = f.instrument.instrument.spec;
+  s.observed_barrier_breached = true;
+  s.rebate_timing = 'at_hit';
+  s.rebate.amount = '25';
+  s.monitoring = { type: 'continuous' };
+  assert.throws(() => value(f, s.expiry, 'barrier_bs_continuous'), /at_hit_payment/);
+  s.at_hit_payment = { status: 'unpaid', hit_date: '2024-01-02', due_date: s.expiry };
+  assert.equal(value(f, s.expiry, 'barrier_bs_continuous'), 25);
+});
+
 test('expired at-hit rebate has already been paid', () => {
   const f = fixture('barrier_option');
   const s = f.instrument.instrument.spec;
   s.div_yield_id = null;
   s.expiry_fixing = 100;
   s.observed_barrier_breached = true;
+  s.at_hit_payment = { status: 'discharged', hit_date: '2024-01-02', discharge_date: '2024-01-02' };
   s.rebate.amount = '25';
   s.monitoring = { type: 'continuous' };
   assert.equal(value(f, s.expiry, 'barrier_bs_continuous'), 0);

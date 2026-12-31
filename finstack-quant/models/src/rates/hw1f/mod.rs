@@ -15,8 +15,8 @@
 //!   exercise, with event-aligned grids and pathwise bank-account numeraire.
 //! - The [`Hw1fLsmcPricer`] Longstaff-Schwartz harness for payoffs
 //!   implementing [`ExerciseBoundaryPayoff`].
-//! - [`Hw1fMcConfig`] runtime settings with crate-level defaults from the
-//!   Monte Carlo defaults registry.
+//! - [`Hw1fSampling`] literal pricing controls, separate from the product
+//!   configuration [`Hw1fMcConfig`].
 //! - Coupon-event and regression-basis data ([`CouponEvent`], [`ShortRateBasis`]).
 //!
 //! Instrument-level concerns (reading pricing overrides, resolving calibrated
@@ -38,7 +38,7 @@ pub use fitted::{FittedHullWhite, FittedHullWhiteStep};
 
 /// Runtime Monte Carlo configuration shared by the HW1F engines.
 mod config;
-pub use config::{Hw1fMcConfig, SampleSplit};
+pub use config::{Hw1fMcConfig, Hw1fSampling, SampleSplit};
 
 /// Coupon event data for path-dependent products (TARN, snowball).
 mod coupon_event;
@@ -58,4 +58,4 @@ pub use lsmc::Hw1fLsmcPricer;
 
 /// Generic HW1F Monte Carlo orchestrator for path-dependent rate exotics.
 mod mc;
-pub use mc::{Hw1fMcPricer, build_event_aligned_grid, money_estimate_from_pairs};
+pub use mc::{Hw1fMcPricer, build_event_aligned_grid, discount_cash, money_estimate_from_pairs};

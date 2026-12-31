@@ -3,7 +3,7 @@
 //!
 //! Holder comparisons use exact `Money` on one valuation date and position.
 //! Issuer scenarios use cash amounts in a caller-selected currency and
-//! decimal fractions, so `0.40` means 40% participation. A `pre_leverage`
+//! exact decimal fractions, so `0.40` means 40% participation. A `pre_leverage`
 //! multiple of `8.0` means 8.0x.
 //!
 //! Two complementary views are provided:
@@ -58,12 +58,11 @@
 
 use crate::invalid_input;
 use finstack_quant_core::Result;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::validation::{
-    require_finite_f64, validate_f64_non_negative, validate_f64_positive,
-    validate_f64_unit_interval,
-};
+use finstack_quant_core::wire::DecimalWire;
+use rust_decimal::Decimal;
 
 /// Structure of a distressed exchange offer.
 ///
@@ -268,60 +267,66 @@ pub enum LmeType {
 
 /// Issuer terms tagged by `lme_type`. Each branch admits only its own fields.
 ///
-/// Amounts use one caller-defined currency. A fraction of `0.05` represents 5%.
+/// Money amounts share one currency. Decimal fractions are exact strings on the wire.
+/// Supply gross debt and EBITDA together on a common date and issuer perimeter.
 #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
 #[schemars(tag = "lme_type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LmeTerms {
     /// Repurchase of accepted principal in the open market.
     OpenMarketRepurchase {
         /// Positive face amount in the caller’s currency.
-        #[schemars(extend("exclusiveMinimum" = 0.0))]
-        notional: f64,
+        notional: Money,
         /// Fraction of target principal participating after proration, in [0, 1].
-        #[schemars(range(min = 0.0, max = 1.0))]
-        participation_fraction: f64,
-        /// Positive EBITDA in the same currency for optional target leverage.
-        ebitda: Option<f64>,
+        #[schemars(with = "DecimalWire")]
+        participation_fraction: Decimal,
+        /// Gross issuer debt including this target once, required with EBITDA.
+        gross_debt: Option<Money>,
+        /// Positive issuer EBITDA, required with gross debt.
+        ebitda: Option<Money>,
         /// Positive cash price per unit of participating par, including premiums.
-        #[schemars(extend("exclusiveMinimum" = 0.0))]
-        purchase_price_fraction: f64,
+        #[schemars(with = "DecimalWire")]
+        purchase_price_fraction: Decimal,
     },
     /// Cash tender extinguishing the accepted principal.
     TenderOffer {
         /// Positive face amount in the caller’s currency.
-        #[schemars(extend("exclusiveMinimum" = 0.0))]
-        notional: f64,
+        notional: Money,
         /// Fraction of target principal participating after proration, in [0, 1].
-        #[schemars(range(min = 0.0, max = 1.0))]
-        participation_fraction: f64,
-        /// Positive EBITDA in the same currency for optional target leverage.
-        ebitda: Option<f64>,
+        #[schemars(with = "DecimalWire")]
+        participation_fraction: Decimal,
+        /// Gross issuer debt including this target once, required with EBITDA.
+        gross_debt: Option<Money>,
+        /// Positive issuer EBITDA, required with gross debt.
+        ebitda: Option<Money>,
         /// Positive cash price per unit of participating par, including premiums.
-        #[schemars(extend("exclusiveMinimum" = 0.0))]
-        purchase_price_fraction: f64,
+        #[schemars(with = "DecimalWire")]
+        purchase_price_fraction: Decimal,
     },
     /// Extension fee on participating debt which remains outstanding.
     AmendAndExtend {
         /// Positive face amount in the caller’s currency.
-        #[schemars(extend("exclusiveMinimum" = 0.0))]
-        notional: f64,
+        notional: Money,
         /// Fraction of target principal participating after proration, in [0, 1].
-        #[schemars(range(min = 0.0, max = 1.0))]
-        participation_fraction: f64,
-        /// Positive EBITDA in the same currency for optional target leverage.
-        ebitda: Option<f64>,
+        #[schemars(with = "DecimalWire")]
+        participation_fraction: Decimal,
+        /// Gross issuer debt including this target once, required with EBITDA.
+        gross_debt: Option<Money>,
+        /// Positive issuer EBITDA, required with gross debt.
+        ebitda: Option<Money>,
         /// Nonnegative fee per unit of participating par.
-        #[schemars(range(min = 0.0))]
-        fee_fraction: f64,
+        #[schemars(with = "DecimalWire")]
+        fee_fraction: Decimal,
     },
     /// Transfer of assets without debt participation or cash consideration.
     Dropdown {
+        /// Currency of the explicit zero cash and debt amounts.
+        currency: Currency,
         /// Description of the assets forming the denominator of the transfer.
         #[schemars(length(min = 1))]
         asset_basis: String,
         /// Share of the named asset basis transferred, in [0, 1].
-        #[schemars(range(min = 0.0, max = 1.0))]
-        transfer_fraction: f64,
+        #[schemars(with = "DecimalWire")]
+        transfer_fraction: Decimal,
     },
 }
 
@@ -335,26 +340,37 @@ pub enum LmeTerms {
 )]
 enum LmeTermsWire {
     OpenMarketRepurchase {
-        notional: f64,
-        participation_fraction: f64,
-        ebitda: Option<f64>,
-        purchase_price_fraction: f64,
+        notional: Money,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        participation_fraction: Decimal,
+        gross_debt: Option<Money>,
+        ebitda: Option<Money>,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        purchase_price_fraction: Decimal,
     },
     TenderOffer {
-        notional: f64,
-        participation_fraction: f64,
-        ebitda: Option<f64>,
-        purchase_price_fraction: f64,
+        notional: Money,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        participation_fraction: Decimal,
+        gross_debt: Option<Money>,
+        ebitda: Option<Money>,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        purchase_price_fraction: Decimal,
     },
     AmendAndExtend {
-        notional: f64,
-        participation_fraction: f64,
-        ebitda: Option<f64>,
-        fee_fraction: f64,
+        notional: Money,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        participation_fraction: Decimal,
+        gross_debt: Option<Money>,
+        ebitda: Option<Money>,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        fee_fraction: Decimal,
     },
     Dropdown {
+        currency: Currency,
         asset_basis: String,
-        transfer_fraction: f64,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        transfer_fraction: Decimal,
     },
 }
 
@@ -372,100 +388,117 @@ impl LmeTerms {
     }
 }
 
-/// Gross-leverage impact of a liability management exercise.
-///
-/// Leverage is gross debt over EBITDA, so a value of `8.0` reads as 8.0x.
-/// Only debt retired at par reduces leverage; consent fees and collateral
-/// transfers leave gross debt unchanged.
+/// Gross issuer leverage, holding EBITDA and other debt fixed.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LeverageImpact {
-    /// Gross debt of the target instrument before the exercise.
-    pub pre_total_debt: f64,
-    /// Gross debt of the target instrument after the exercise.
-    pub post_total_debt: f64,
+    /// Issuer gross debt before retirement.
+    pub pre_total_debt: Money,
+    /// Issuer gross debt after retirement.
+    pub post_total_debt: Money,
     /// Gross debt over EBITDA before the exercise, as a multiple.
     pub pre_leverage: f64,
     /// Gross debt over EBITDA after the exercise, as a multiple.
     pub post_leverage: f64,
-    /// Turns of leverage removed: `pre_leverage - post_leverage`.
+    /// Retired par divided directly by EBITDA.
     pub leverage_reduction: f64,
 }
 
-/// Issuer-side economics of a liability management exercise.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// Checked issuer amounts. Restoring this result requires replaying its terms.
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct LmeAnalysis {
-    /// Structure of the exercise, echoed back in canonical form.
+    /// Full transaction terms, including the leverage basis or named assets.
+    pub terms: LmeTerms,
+    /// Structure of the exercise.
     pub lme_type: LmeType,
-    /// Cash paid by the issuer, in the caller's monetary unit.
-    pub cost: f64,
-    /// Face amount retired; zero for structures that do not extinguish debt.
-    pub notional_reduction: f64,
-    /// Par retired less cash paid — the discount captured by the issuer.
-    pub discount_capture: f64,
-    /// Signed price discount per unit of retired par. Unavailable without retirement.
-    pub discount_capture_fraction: Option<f64>,
-    /// Share of the named assets transferred on a dropdown, zero otherwise.
-    /// This is the exposure transferred, with no separate valuation of impairment.
-    pub remaining_holder_impact_fraction: f64,
-    /// Target debt over EBITDA, present only when positive EBITDA is supplied.
+    /// Purchase consideration, extension fee or zero on an asset transfer.
+    pub cost: Money,
+    /// Accepted principal, zero for transfers.
+    pub participating_par: Money,
+    /// Target principal still outstanding. Transfers have no debt target.
+    pub remaining_target_par: Option<Money>,
+    /// Retired principal, zero for extensions or transfers.
+    pub notional_reduction: Money,
+    /// Signed par less purchase consideration, only for purchases.
+    pub discount_capture: Option<Money>,
+    /// Signed discount per unit of retired par. Unavailable without retirement.
+    #[schemars(with = "Option<DecimalWire>")]
+    pub discount_capture_fraction: Option<Decimal>,
+    /// Transfer share of the named asset basis, only on dropdowns.
+    #[schemars(with = "Option<DecimalWire>")]
+    pub transfer_fraction: Option<Decimal>,
+    /// Gross leverage when the issuer debt and EBITDA are supplied together.
     pub leverage_impact: Option<LeverageImpact>,
 }
 
-/// Compute cash cost, par retired and discount capture for an issuer transaction.
-///
-/// Purchases retire the participating par and pay its stated price. An extension
-/// pays only a fee on the participating par. A dropdown reports the transferred
-/// share of the named asset basis without inferring monetary losses.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(remote = "LmeAnalysis", rename = "LmeAnalysis", deny_unknown_fields)]
+struct LmeAnalysisWire {
+    terms: LmeTerms,
+    lme_type: LmeType,
+    cost: Money,
+    participating_par: Money,
+    remaining_target_par: Option<Money>,
+    notional_reduction: Money,
+    discount_capture: Option<Money>,
+    #[serde(default, with = "finstack_quant_core::wire::optional_decimal")]
+    discount_capture_fraction: Option<Decimal>,
+    #[serde(default, with = "finstack_quant_core::wire::optional_decimal")]
+    transfer_fraction: Option<Decimal>,
+    leverage_impact: Option<LeverageImpact>,
+}
+
+impl LmeAnalysis {
+    pub(super) fn validate(&self) -> Result<()> {
+        if *self != analyze_lme(&self.terms)? {
+            return Err(invalid_input(
+                "issuer amounts disagree with the transaction terms",
+            ));
+        }
+        Ok(())
+    }
+}
+
+finstack_quant_core::checked_wire!(LmeAnalysis, LmeAnalysisWire, LmeAnalysis::validate);
+
+/// Analyze the isolated cash, principal and gross leverage effects of an issuer transaction.
 ///
 /// # Arguments
 ///
-/// * `terms` - Transaction-specific cash price, fee or transfer fraction.
-///   Debt transactions use the accepted principal fraction after proration.
-///   Optional EBITDA measures leverage of the target debt in isolation.
+/// * `terms` - Tagged transaction with exact decimal fractions. Debt scenarios
+///   use one currency and an optional pair of issuer gross debt and positive
+///   EBITDA for the same date and reporting perimeter.
 ///
 /// # Errors
 ///
-/// Returns a validation error for non-finite inputs, invalid denominators,
-/// out-of-range fractions, unnamed asset bases or unrepresentable amounts.
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_models::credit::liability_management::{analyze_lme, LmeTerms};
-/// # fn main() -> finstack_quant_core::Result<()> {
-/// let lme = analyze_lme(&LmeTerms::OpenMarketRepurchase {
-///     notional: 200_000_000.0,
-///     purchase_price_fraction: 0.60,
-///     participation_fraction: 0.40,
-///     ebitda: Some(25_000_000.0),
-/// })?;
-/// assert_eq!(lme.cost, 48_000_000.0);
-/// assert_eq!(lme.notional_reduction, 80_000_000.0);
-/// assert_eq!(lme.discount_capture, 32_000_000.0);
-/// # Ok(())
-/// # }
-/// ```
+/// Rejects missing or inconsistent amounts, invalid fractions, currency mismatches,
+/// an unnamed asset basis or loss of a monetary boundary to rounding.
 pub fn analyze_lme(terms: &LmeTerms) -> Result<LmeAnalysis> {
     let lme_type = terms.lme_type();
-    let (notional, participation, price_or_fee, ebitda, retires_debt) = match *terms {
+    let (notional, participation, factor, gross_debt, ebitda, purchase) = match *terms {
         LmeTerms::OpenMarketRepurchase {
             notional,
             participation_fraction,
             purchase_price_fraction,
+            gross_debt,
             ebitda,
         }
         | LmeTerms::TenderOffer {
             notional,
             participation_fraction,
             purchase_price_fraction,
+            gross_debt,
             ebitda,
         } => {
-            validate_f64_positive(purchase_price_fraction, "purchase_price_fraction")?;
+            if purchase_price_fraction <= Decimal::ZERO {
+                return Err(invalid_input("purchase_price_fraction must be positive"));
+            }
             (
                 notional,
                 participation_fraction,
                 purchase_price_fraction,
+                gross_debt,
                 ebitda,
                 true,
             )
@@ -474,87 +507,110 @@ pub fn analyze_lme(terms: &LmeTerms) -> Result<LmeAnalysis> {
             notional,
             participation_fraction,
             fee_fraction,
+            gross_debt,
             ebitda,
         } => {
-            validate_f64_non_negative(fee_fraction, "fee_fraction")?;
+            if fee_fraction < Decimal::ZERO {
+                return Err(invalid_input("fee_fraction must be nonnegative"));
+            }
             (
                 notional,
                 participation_fraction,
                 fee_fraction,
+                gross_debt,
                 ebitda,
                 false,
             )
         }
         LmeTerms::Dropdown {
+            currency,
             ref asset_basis,
             transfer_fraction,
         } => {
-            if asset_basis.trim().is_empty() {
+            if asset_basis.trim().is_empty()
+                || !(Decimal::ZERO..=Decimal::ONE).contains(&transfer_fraction)
+            {
                 return Err(invalid_input(
-                    "asset_basis must name the transferred assets",
+                    "dropdown requires a named asset_basis and transfer_fraction in [0,1]",
                 ));
             }
-            validate_f64_unit_interval(transfer_fraction, "transfer_fraction")?;
+            let zero = Money::zero(currency);
             return Ok(LmeAnalysis {
+                terms: terms.clone(),
                 lme_type,
-                cost: 0.0,
-                notional_reduction: 0.0,
-                discount_capture: 0.0,
+                cost: zero,
+                participating_par: zero,
+                remaining_target_par: None,
+                notional_reduction: zero,
+                discount_capture: None,
                 discount_capture_fraction: None,
-                remaining_holder_impact_fraction: transfer_fraction,
+                transfer_fraction: Some(transfer_fraction),
                 leverage_impact: None,
             });
         }
     };
-    validate_f64_positive(notional, "notional")?;
-    validate_f64_unit_interval(participation, "participation_fraction")?;
-    let participating = notional * participation;
-    if (participation > 0.0 && participating == 0.0)
-        || (participation < 1.0 && participating >= notional)
+    let zero = Money::zero(notional.currency());
+    if !notional.checked_cmp(zero)?.is_gt()
+        || !(Decimal::ZERO..=Decimal::ONE).contains(&participation)
     {
+        return Err(invalid_input(
+            "positive notional and participation_fraction in [0,1] required",
+        ));
+    }
+    let participating_par = notional.checked_mul(participation)?;
+    if participation < Decimal::ONE && !participating_par.checked_cmp(notional)?.is_lt() {
         return Err(invalid_input(
             "participating par loses a positive principal balance",
         ));
     }
-    let cost = require_finite_f64(participating * price_or_fee, "cost")?;
-    if participating > 0.0 && price_or_fee > 0.0 && cost == 0.0 {
-        return Err(invalid_input("positive cash cost underflowed"));
-    }
-    let par_retired = if retires_debt { participating } else { 0.0 };
-    // Cash and price must retain the same ordering relative to par.
-    if par_retired > 0.0 && price_or_fee.total_cmp(&1.0) != cost.total_cmp(&par_retired) {
-        return Err(invalid_input(
-            "cash cost loses the purchase discount or premium",
-        ));
-    }
-
-    let leverage_impact = if let Some(ebitda) = ebitda {
-        validate_f64_positive(ebitda, "ebitda")?;
-        let post_total_debt = notional - par_retired;
-        let leverage = |amount: f64, name: &str| -> Result<f64> {
-            let value = require_finite_f64(amount / ebitda, name)?;
-            if value == 0.0 && amount != 0.0 {
-                return Err(invalid_input(format!("positive {name} underflowed")));
-            }
-            Ok(value)
-        };
-        Some(LeverageImpact {
-            pre_total_debt: notional,
-            post_total_debt,
-            pre_leverage: leverage(notional, "pre_leverage")?,
-            post_leverage: leverage(post_total_debt, "post_leverage")?,
-            leverage_reduction: leverage(par_retired, "leverage_reduction")?,
-        })
+    let cost = participating_par.checked_mul(factor)?;
+    let retired = if purchase { participating_par } else { zero };
+    let remaining = notional.checked_sum_exact([retired.checked_neg()])?;
+    let discount_capture_fraction = if retired.checked_cmp(zero)?.is_gt() {
+        if factor.cmp(&Decimal::ONE) != cost.checked_cmp(retired)? {
+            return Err(invalid_input(
+                "cash cost loses the purchase discount or premium",
+            ));
+        }
+        let discount = Decimal::ONE
+            .checked_sub(factor)
+            .filter(|value| value.checked_add(factor) == Some(Decimal::ONE))
+            .ok_or_else(|| invalid_input("price discount exceeds Decimal precision"))?;
+        Some(discount)
     } else {
         None
     };
+    let leverage_impact = match (gross_debt, ebitda) {
+        (None, None) => None,
+        (Some(debt), Some(earnings)) => {
+            if debt.checked_cmp(notional)?.is_lt() || !earnings.checked_cmp(zero)?.is_gt() {
+                return Err(invalid_input(
+                    "gross_debt must include target par and ebitda must be positive",
+                ));
+            }
+            let post = debt.checked_sum_exact([retired.checked_neg()])?;
+            Some(LeverageImpact {
+                pre_total_debt: debt,
+                post_total_debt: post,
+                pre_leverage: debt.ratio(earnings)?,
+                post_leverage: post.ratio(earnings)?,
+                leverage_reduction: retired.ratio(earnings)?,
+            })
+        }
+        _ => return Err(invalid_input("supply gross_debt and ebitda together")),
+    };
     Ok(LmeAnalysis {
+        terms: terms.clone(),
         lme_type,
         cost,
-        notional_reduction: par_retired,
-        discount_capture: par_retired - cost,
-        discount_capture_fraction: (par_retired > 0.0).then_some(1.0 - price_or_fee),
-        remaining_holder_impact_fraction: 0.0,
+        participating_par,
+        remaining_target_par: Some(remaining),
+        notional_reduction: retired,
+        discount_capture: purchase
+            .then(|| retired.checked_sum_exact([cost.checked_neg()]))
+            .transpose()?,
+        discount_capture_fraction,
+        transfer_fraction: None,
         leverage_impact,
     })
 }

@@ -706,7 +706,7 @@ class ScoreSeriesPlots(_ObjectPlots):
     >>> from finstack_quant.statements_analytics import ScoreSeries
     >>> inputs = scoring.ZmijewskiInput(
     ...     net_income_to_total_assets=0.05,
-    ...     total_liabilities_to_total_assets=0.5,
+    ...     total_debt_to_total_assets=0.5,
     ...     current_assets_to_current_liabilities=1.5,
     ... )
     >>> score = scoring.zmijewski_score(inputs)
@@ -729,7 +729,7 @@ class ScoreSeriesPlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Raw score path with separate markers for safe, grey and distress zones.
+            Raw score path with safe, grey and distress markers only for Altman models.
 
         Raises:
         ------

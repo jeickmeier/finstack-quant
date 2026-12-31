@@ -4,8 +4,8 @@
 //! ```text
 //! PdeProblem1D (coefficients + boundary conditions + domain)
 //!   → TridiagOperator (discretizes PDE on a Grid1D)
-//!     → ThetaStepper (theta scheme: implicit/CN/Rannacher)
-//!       → EarlyExercise (American penalty inside each solve / Bermudan max)
+//!     → ThetaStepper (theta scheme: implicit/CN/Damped Crank-Nicolson)
+//!       → EarlyExercise (American projected Richardson layers / Bermudan max)
 //!         → PdeSolution (values + interpolation)
 //! ```
 //!
@@ -25,10 +25,7 @@
 //! use finstack_quant_models::pde::*;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let pde = BlackScholesPde {
-//!     sigma: 0.2, rate: 0.05, dividend: 0.0,
-//!     strike: 100.0, is_call: true,
-//! };
+//! let pde = BlackScholesPde::new(0.2, 0.05, 0.0, 100.0, true)?;
 //!
 //! let grid = Grid1D::sinh_concentrated(-5.0, 5.0, 200, 0.0, 0.1)?;
 //! let solver = Solver1D::builder()
@@ -37,7 +34,7 @@
 //!     .build()?;
 //!
 //! let solution = solver.solve(&pde, 1.0)?;
-//! let price = solution.interpolate(100.0_f64.ln());
+//! let price = solution.interpolate(100.0_f64.ln())?;
 //!
 //! // An at-the-money one-year call under these parameters is worth ~10.45.
 //! assert!((price - 10.45).abs() < 0.5);
@@ -76,6 +73,6 @@ pub use grid::Grid1D;
 pub use grid2d::Grid2D;
 pub use problem::PdeProblem1D;
 pub use problem2d::PdeProblem2D;
-pub use solver::{PdeSolution, Solver1D, Solver1DBuilder};
+pub use solver::{ExerciseBracket, PdeSolution, Solver1D, Solver1DBuilder};
 pub use solver2d::{PdeSolution2D, Solver2D};
 pub use stepper::ThetaStepper;

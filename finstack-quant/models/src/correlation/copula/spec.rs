@@ -66,7 +66,7 @@ impl Copula {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::conditional_default_prob`] for the first failing point.
+    /// Rejects an empty grid or the first failing point of [`Self::conditional_default_prob`].
     pub fn conditional_default_curve(
         &self,
         marginal_pd: f64,
@@ -75,6 +75,12 @@ impl Copula {
         correlation: f64,
     ) -> CoreResult<Vec<f64>> {
         let marginal = self.spec.prepare_marginal(marginal_pd)?;
+        let prepared = self.spec.prepare(correlation)?;
+        if factor_values.is_empty() {
+            return Err(CoreError::Validation(
+                "a nonempty copula factor grid is required".into(),
+            ));
+        }
         let mut coordinates = Vec::with_capacity(1 + other_factors.len());
         factor_values
             .iter()
@@ -82,7 +88,7 @@ impl Copula {
                 coordinates.clear();
                 coordinates.push(z);
                 coordinates.extend_from_slice(other_factors);
-                self.conditional_default_prob_prepared(marginal, &coordinates, correlation)
+                prepared.condition(&coordinates)?.probability(marginal)
             })
             .collect()
     }
@@ -190,6 +196,15 @@ pub struct PreparedMarginal {
 }
 
 impl PreparedMarginal {
+    fn check_law(self, student_df: Option<u64>) -> CoreResult<()> {
+        if self.student_df != student_df {
+            return Err(CoreError::Validation(
+                "prepared marginal belongs to another copula law".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Authored unconditional period probability as a decimal.
     pub fn get_probability(self) -> f64 {
         self.pd
@@ -217,7 +232,148 @@ pub struct ConditionalDefault {
     independent: bool,
 }
 
+/// Fixed quadrature result for a scalar or a pair of simultaneous expectations.
+#[derive(Debug, Clone, Copy)]
+pub struct CopulaExpectation<const N: usize> {
+    /// Normalized component integrals in callback order.
+    pub values: [f64; N],
+    /// Selected order on each independent standard normal axis.
+    pub hermite_order: usize,
+    /// Selected mixing order for Student-t only.
+    pub laguerre_order: Option<u8>,
+    /// Actual number of factor realizations passed to the callback.
+    pub evaluations: usize,
+}
+
+// Keep both distances to the clipping boundaries until the residual
+// standard deviation has been formed. Near one, the rounded loading alone
+// cannot distinguish a positive residual from a genuine unit-loading atom.
+pub(super) fn loading_coefficients(mu: f64, sigma: f64, eta: f64) -> CoreResult<(f64, f64)> {
+    let beta = sigma.mul_add(eta, mu);
+    let mut gap = (-sigma).mul_add(eta, 1. - mu);
+    if beta == 0.0 || beta.to_bits() == 1.0_f64.to_bits() || gap == 0.0 {
+        use finstack_quant_core::math::summation::scaled_dot;
+        let difference = scaled_dot(&[1., -mu, -sigma], &[1., 1., eta])?;
+        if difference <= 0.0 {
+            return Ok((1., 0.));
+        }
+        gap = difference;
+    }
+    if beta <= 0. {
+        return Ok((0., 1.));
+    }
+    if gap <= 0. {
+        return Ok((1., 0.));
+    }
+    let residual = (gap * (1. + beta)).sqrt();
+    if !residual.is_finite() || residual == 0. {
+        return Err(CoreError::Internal("unresolved RFL residual".into()));
+    }
+    Ok((beta, residual))
+}
+
 impl PreparedCopula {
+    /// Evaluate one or two quantities on a common fixed quadrature grid.
+    /// Student-t and random loadings use the mixing variable as the outer
+    /// axis. Two-factor Gaussian uses the global shock as its outer axis.
+    /// Each axis is traversed in ascending order.
+    ///
+    /// # Arguments
+    ///
+    /// * `hermite_order` - Normal rule order, one of 5, 7, 10, 15 and 20.
+    /// * `laguerre_order` - Required only for Student-t, in 10 through 64.
+    /// * `max_evaluations` - Positive upper limit on total callbacks, checked before sampling.
+    /// * `sample` - Fallible integrand receiving one conditioned law and returning
+    ///   one or two finite unweighted samples. A failure stops traversal immediately.
+    pub fn integrate<const N: usize>(
+        &self,
+        hermite_order: usize,
+        laguerre_order: Option<u8>,
+        max_evaluations: usize,
+        mut sample: impl FnMut(ConditionalDefault) -> CoreResult<[f64; N]>,
+    ) -> CoreResult<CopulaExpectation<N>> {
+        use finstack_quant_core::math::{
+            integration::GaussHermiteQuadrature, summation::scaled_dot,
+        };
+        use std::f64::consts::{PI, SQRT_2};
+        if !(1..=2).contains(&N) || self.spec.is_student_t() != laguerre_order.is_some() {
+            return Err(CoreError::Validation(
+                "require one or two integrands and a mixing order only for Student-t".into(),
+            ));
+        }
+        let rule = GaussHermiteQuadrature::new(hermite_order)?;
+        let two = self.spec.is_two_factor_gaussian();
+        let random = self.loading_location.is_some();
+        let outer_count = match laguerre_order {
+            Some(n) => usize::from(n),
+            None if two || random => hermite_order,
+            None => 1,
+        };
+        let count = outer_count
+            .checked_mul(hermite_order)
+            .filter(|&n| n <= max_evaluations)
+            .ok_or_else(|| {
+                CoreError::Validation("copula quadrature exceeds evaluation budget".into())
+            })?;
+        let normal: Vec<_> = rule
+            .get_points()
+            .iter()
+            .zip(rule.get_weights())
+            .map(|(&x, &w)| (SQRT_2 * x, w / PI.sqrt()))
+            .collect();
+        let outer = match (&self.spec, laguerre_order) {
+            (CopulaSpec::StudentT { degrees_of_freedom }, Some(order)) => {
+                student_t::student_t_mixing_quadrature(*degrees_of_freedom, order)?
+            }
+            _ if two || random => normal.clone(),
+            _ => vec![(0., 1.)],
+        };
+        let mut components: [Vec<f64>; N] = std::array::from_fn(|_| Vec::with_capacity(count));
+        let mut weights = Vec::with_capacity(count);
+        for (x, wx) in outer {
+            for &(y, wy) in &normal {
+                let conditioned = if two {
+                    self.condition(&[x, y])?
+                } else if self.spec.is_gaussian() {
+                    self.condition(&[y])?
+                } else {
+                    self.condition(&[y, x])?
+                };
+                let values = sample(conditioned)?;
+                for (component, v) in components.iter_mut().zip(values) {
+                    if !v.is_finite() {
+                        return Err(CoreError::Internal(
+                            "nonfinite copula quadrature sample".into(),
+                        ));
+                    }
+                    component.push(v);
+                }
+                weights.push(wx * wy);
+            }
+        }
+        let mut values = [0.; N];
+        for (out, column) in values.iter_mut().zip(&components) {
+            *out = scaled_dot(column, &weights)?;
+        }
+        Ok(CopulaExpectation {
+            values,
+            hermite_order,
+            laguerre_order,
+            evaluations: weights.len(),
+        })
+    }
+
+    /// Calibrated location of the clipped Gaussian loading before the
+    /// standard-normal shock. Constant loadings have no clipping boundaries
+    /// to integrate and return `None`.
+    pub fn get_loading_location(&self) -> Option<f64> {
+        self.loading_location
+    }
+
+    pub(crate) fn validate_marginal(&self, marginal: PreparedMarginal) -> CoreResult<()> {
+        marginal.check_law(self.spec.student_df())
+    }
+
     pub(crate) fn requires_mixing(&self) -> bool {
         self.spec.is_student_t() || self.loading_location.is_some()
     }
@@ -258,24 +414,21 @@ impl PreparedCopula {
                 // Split the loading after taking the square root. The
                 // variance of a component can underflow before its loading.
                 let common = rho.sqrt();
-                law.offset = common * (1.0 - sector_share).sqrt() * z
-                    + common * sector_share.sqrt() * factors[1];
+                law.offset = finstack_quant_core::math::summation::scaled_dot(
+                    &[
+                        common * (1. - sector_share).sqrt(),
+                        common * sector_share.sqrt(),
+                    ],
+                    factors,
+                )?;
             }
             CopulaSpec::RandomFactorLoading { loading_volatility } => {
                 if let Some(location) = self.loading_location {
-                    let beta = loading_volatility.mul_add(factors[1], location);
-                    let complement = (-loading_volatility).mul_add(factors[1], 1.0 - location);
-                    if beta <= 0.0 {
-                        law.offset = 0.0;
-                        law.residual = 1.0;
-                        law.independent = true;
-                    } else if complement <= 0.0 {
-                        law.offset = z;
-                        law.residual = 0.0;
-                    } else {
-                        law.offset = beta * z;
-                        law.residual = (complement * (1.0 + beta)).sqrt();
-                    }
+                    let (beta, residual) =
+                        loading_coefficients(location, loading_volatility, factors[1])?;
+                    law.offset = beta * z;
+                    law.residual = residual;
+                    law.independent = beta == 0.;
                 }
             }
         }
@@ -301,12 +454,7 @@ impl ConditionalDefault {
     /// Reject a prepared marginal whose copula family or degrees of freedom do not match this law.
     #[inline]
     pub(crate) fn validate_marginal(&self, marginal: PreparedMarginal) -> CoreResult<()> {
-        if marginal.student_df != self.student_df {
-            return Err(CoreError::Validation(
-                "prepared marginal belongs to another copula law".into(),
-            ));
-        }
-        Ok(())
+        marginal.check_law(self.student_df)
     }
 
     /// Evaluate a previously inverted marginal under this factor realization.
@@ -335,11 +483,30 @@ impl ConditionalDefault {
         norm_cdf((barrier - self.offset) / self.residual)
     }
 
+    /// Determine whether one name defaults at the inclusive marginal threshold.
+    ///
+    /// # Arguments
+    /// * `marginal` - Previously prepared period probability under the matching marginal law.
+    /// * `residual` - One finite independent standard normal exactly when [Self::needs_residual] is true.
+    pub fn default_event(
+        &self,
+        marginal: PreparedMarginal,
+        residual: Option<f64>,
+    ) -> CoreResult<bool> {
+        self.validate_marginal(marginal)?;
+        if residual.is_some() != self.needs_residual() {
+            return Err(CoreError::Validation(
+                "residual draw must match the conditional law".into(),
+            ));
+        }
+        self.event(marginal.threshold, residual.unwrap_or(0.))
+    }
+
     pub(crate) fn event(&self, threshold: f64, residual: f64) -> CoreResult<bool> {
         if !residual.is_finite() || threshold.is_nan() {
             return Err(CoreError::Validation("invalid copula event inputs".into()));
         }
-        Ok(self.residual.mul_add(residual, self.offset) <= threshold * self.scale)
+        self.event_with_barrier(self.event_barrier(threshold)?, residual)
     }
 
     /// Precompute the scaled default barrier `threshold * scale` once for repeated events.
@@ -355,7 +522,18 @@ impl ConditionalDefault {
         if !residual.is_finite() {
             return Err(CoreError::Validation("invalid copula event inputs".into()));
         }
-        Ok(self.residual.mul_add(residual, self.offset) <= barrier)
+        if barrier.is_infinite() {
+            return Ok(barrier.is_sign_positive());
+        }
+        let value = self.residual.mul_add(residual, self.offset);
+        if !value.eq(&barrier) {
+            return Ok(value < barrier);
+        }
+        // The rounded numerator can tie even with a strictly positive excess.
+        Ok(finstack_quant_core::math::summation::scaled_dot(
+            &[self.residual, 1., -1.],
+            &[residual, self.offset, barrier],
+        )? <= 0.0)
     }
 }
 
@@ -472,6 +650,14 @@ impl TryFrom<RawCopulaSpec> for CopulaSpec {
 }
 
 impl CopulaSpec {
+    /// Canonical content digest of the validated law and all model parameters.
+    /// This identifies the model in tranche source bindings without implying calibration.
+    pub fn fingerprint(&self) -> finstack_quant_core::Result<String> {
+        self.validate()
+            .map_err(|error| finstack_quant_core::Error::Validation(error.to_string()))?;
+        finstack_quant_core::canonical::content_hash(self)
+    }
+
     /// Create a Gaussian copula specification.
     ///
     /// # Returns

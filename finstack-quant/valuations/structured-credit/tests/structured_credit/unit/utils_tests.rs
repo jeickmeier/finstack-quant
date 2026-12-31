@@ -1,9 +1,9 @@
-//! Default WARF factor for unrated collateral.
+//! Explicit unrated status has no generic rating factor.
 
 use finstack_quant_core::types::CreditRating;
-use finstack_quant_models::credit::moodys_warf_factor;
 
 #[test]
-fn test_moodys_warf_factor_nr() {
-    assert_eq!(moodys_warf_factor(CreditRating::NR).unwrap(), 3650.0);
+fn selected_table_rejects_nr() {
+    let table = crate::structured_credit::rating_factors();
+    assert!(table.get_factor(CreditRating::NR).is_err());
 }

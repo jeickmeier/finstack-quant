@@ -47,6 +47,8 @@ def test_total_trade_rebate_and_paid_at_hit_state(expired: bool) -> None:
     spec["quantity"] = 1000.0
     spec["rebate"]["amount"] = "25"
     spec["rebate_timing"] = "at_hit" if expired else "at_expiry"
+    if expired:
+        spec["at_hit_payment"] = {"status": "discharged", "hit_date": "2024-01-02", "discharge_date": "2024-01-02"}
     spec["expiry_fixing"] = 100.0
     result = price_instrument(
         instrument,
@@ -56,6 +58,19 @@ def test_total_trade_rebate_and_paid_at_hit_state(expired: bool) -> None:
         [],
     )
     assert result.value.amount == pytest.approx(0.0 if expired else 25.0, abs=1e-10)
+
+
+def test_paid_and_unpaid_at_hit_require_evidence() -> None:
+    instrument, market = fixture("barrier_option")
+    spec = instrument["instrument"]["spec"]
+    spec.update(observed_barrier_breached=True, rebate_timing="at_hit", monitoring={"type": "continuous"})
+    spec["rebate"]["amount"] = "25"
+    context = MarketContext.from_json(json.dumps(market))
+    with pytest.raises((ValueError, RuntimeError), match="at_hit_payment"):
+        price_instrument(instrument, context, spec["expiry"], "barrier_bs_continuous", [])
+    spec["at_hit_payment"] = {"status": "unpaid", "hit_date": "2024-01-02", "due_date": spec["expiry"]}
+    result = price_instrument(instrument, context, spec["expiry"], "barrier_bs_continuous", [])
+    assert result.value.amount == 25.0
 
 
 def quanto_fixture() -> dict[str, Any]:

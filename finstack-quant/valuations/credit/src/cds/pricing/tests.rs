@@ -186,7 +186,7 @@ fn seasoned_clean_par_spread_zeroes_npv_and_pv01_excludes_accrued() {
     // Independent 44-digit Decimal integration on the Hagan-West curve
     // and QuantLib 1.43 UnitedStates::FederalReserve dates. The clean PV01 includes
     // half-day default accrual and a 13-day rebate settling Jan 6.
-    // Dirty PV01 uses only scheduled coupons on unadjusted rolls.
+    // Scheduled PV01 uses only scheduled coupons on unadjusted rolls.
     // Allow USD 1e-6 in price and USD 1e-9 per bp for daily roundoff.
     let price = npv_full(&cds, &disc, &credit, as_of).expect("seasoned NPV");
     assert!(
@@ -198,10 +198,10 @@ fn seasoned_clean_par_spread_zeroes_npv_and_pv01_excludes_accrued() {
         "clean PV01 {risky_pv01_val}"
     );
     cds.valuation_convention = CdsValuationConvention::IsdaDirty;
-    let dirty = risky_pv01(&cds, &disc, &credit, as_of).expect("dirty PV01");
+    let scheduled = scheduled_pv01(&cds, &disc, &credit, as_of).expect("scheduled coupons");
     assert!(
-        (dirty - 4_229.828_742_594_729).abs() < 1e-9,
-        "dirty PV01 {dirty}"
+        (scheduled - 4_229.828_742_594_729).abs() < 1e-9,
+        "scheduled PV01 {scheduled}"
     );
 }
 
@@ -698,6 +698,17 @@ fn test_time_and_settlement_helpers_match_curve_and_calendar_conventions() {
     );
     assert!(date_from_hazard_time(&credit, f64::NAN).is_err());
     assert!(date_from_hazard_time(&credit, f64::INFINITY).is_err());
+    assert!(date_from_hazard_time(&credit, f64::MAX).is_err());
+    // One quarter from Jan 1 is exactly Apr 1 on a 30/360 clock.
+    let thirty = credit
+        .to_builder_with_id("THIRTY")
+        .day_count(DayCount::Thirty360)
+        .build()
+        .expect("30/360");
+    assert_eq!(
+        date_from_hazard_time(&thirty, 0.25).expect("quarter"),
+        date!(2025 - 04 - 01)
+    );
 
     let missing_cal_err = settlement_date(base_date, 3, None)
         .expect_err("positive settlement_delay without calendar must fail");
@@ -743,19 +754,12 @@ fn test_survival_and_default_density_helpers_cover_boundary_cases() {
             < 1e-12
     );
 
-    // A millennium of this curve, including the 5% flat tail, puts
-    // survival below the 1e-15 effective-default floor.
+    // A millennium of historical hazard does not affect an issuer
+    // observed alive at close. One ACT/365F year at 5% is exp(-0.05).
     let late_as_of = date!(3025 - 01 - 01);
-    assert_eq!(
-        sp_cond_to(
-            &credit,
-            late_as_of,
-            late_as_of.add_months(12).expect("valid fixture date")
-        )
-        .expect("conditional survival after effective default"),
-        0.0,
-        "conditional survival should floor to zero after effective default"
-    );
+    let late =
+        sp_cond_to(&credit, late_as_of, date!(3026 - 01 - 01)).expect("conditional survival");
+    assert!((late - 0.951_229_424_500_714).abs() < 1e-12);
 }
 
 // ── Forward-starting CDS tests ──────────────────────────────────────

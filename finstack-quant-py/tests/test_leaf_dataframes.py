@@ -40,6 +40,7 @@ from finstack_quant.models.factor.credit import (
     decompose_period,
 )
 from tests.analytics_helpers import opening_date
+from tests.models.credit_snapshots import BASIS, SCALE_A
 
 _USD_SERIES = {
     "series_id": "US-CPI-U",
@@ -228,11 +229,19 @@ def test_multi_factor_result_rows_follow_the_supplied_factor_order() -> None:
 
 
 def test_master_scale_result_to_dataframe_is_one_row() -> None:
-    result = credit_pd.MasterScale.default_calibration().map_pd(0.003)
+    result = credit_pd.MasterScale.from_json(SCALE_A).map_pd(0.003, BASIS)
     df = result.to_pandas()
     assert isinstance(df, pd.DataFrame)
     assert len(df) == 1
-    assert list(df.columns) == ["grade", "grade_index", "input_pd", "central_pd"]
+    assert list(df.columns) == [
+        "grade",
+        "grade_index",
+        "input_pd",
+        "central_pd",
+        "scale_id",
+        "scale_version",
+        "probability_basis",
+    ]
     assert df["grade"].iloc[0] == result.grade
     assert df["grade_index"].iloc[0] == result.grade_index
     assert df["input_pd"].iloc[0] == pytest.approx(0.003)
@@ -240,9 +249,9 @@ def test_master_scale_result_to_dataframe_is_one_row() -> None:
 
 
 def test_master_scale_results_concat_into_a_grading_table() -> None:
-    scale = credit_pd.MasterScale.default_calibration()
+    scale = credit_pd.MasterScale.from_json(SCALE_A)
     pds = [0.0005, 0.003, 0.05]
-    table = pd.concat([scale.map_pd(value).to_pandas() for value in pds], ignore_index=True)
+    table = pd.concat([scale.map_pd(value, BASIS).to_pandas() for value in pds], ignore_index=True)
     assert len(table) == len(pds)
     assert list(table["input_pd"]) == pytest.approx(pds)
 
@@ -298,11 +307,14 @@ def test_exchange_offer_analysis_to_dataframe_is_one_row() -> None:
 
 _LME_COLUMNS = [
     "lme_type",
+    "currency",
     "cost",
+    "participating_par",
+    "remaining_target_par",
     "notional_reduction",
     "discount_capture",
     "discount_capture_fraction",
-    "remaining_holder_impact_fraction",
+    "transfer_fraction",
     "pre_total_debt",
     "post_total_debt",
     "pre_leverage",
@@ -315,10 +327,11 @@ def test_lme_analysis_to_dataframe_flattens_leverage_impact() -> None:
     analysis = liability_management.analyze_lme(
         liability_management.LmeTerms(
             lme_type="open_market_repurchase",
-            notional=100.0,
-            purchase_price_fraction=0.70,
-            participation_fraction=0.50,
-            ebitda=12.5,
+            notional=Money(100, "USD"),
+            purchase_price_fraction="0.70",
+            participation_fraction="0.50",
+            gross_debt=Money(100, "USD"),
+            ebitda=Money(12.5, "USD"),
         )
     )
     df = analysis.to_pandas()
@@ -329,13 +342,16 @@ def test_lme_analysis_to_dataframe_flattens_leverage_impact() -> None:
     assert impact is not None
     assert df["pre_leverage"].iloc[0] == pytest.approx(impact.pre_leverage)
     assert df["leverage_reduction"].iloc[0] == pytest.approx(impact.leverage_reduction)
-    assert df["notional_reduction"].iloc[0] == pytest.approx(analysis.notional_reduction)
+    assert df["notional_reduction"].iloc[0] == "50"
 
 
 def test_lme_analysis_to_dataframe_nulls_leverage_without_ebitda() -> None:
     analysis = liability_management.analyze_lme(
         liability_management.LmeTerms(
-            lme_type="open_market_repurchase", notional=100.0, purchase_price_fraction=0.70, participation_fraction=0.50
+            lme_type="open_market_repurchase",
+            notional=Money(100, "USD"),
+            purchase_price_fraction="0.70",
+            participation_fraction="0.50",
         )
     )
     df = analysis.to_pandas()

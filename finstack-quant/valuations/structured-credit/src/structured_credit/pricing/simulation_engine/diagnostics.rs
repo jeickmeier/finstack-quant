@@ -164,8 +164,8 @@ pub struct PeriodDiagnostics {
     /// Balance-weighted spread of the performing floating-rate collateral (basis
     /// points). `None` when no performing floating-rate balance remains.
     pub weighted_avg_spread_bp: Option<f64>,
-    /// Balance-weighted Moody's rating factor of the performing collateral. `None`
-    /// when no performing balance remains.
+    /// Dimensionless WARF on positive performing balances. Unavailable without
+    /// positive performing par and a selected table covering all those ratings.
     pub warf: Option<f64>,
     /// Interest collected from the pool (including servicer advances).
     pub interest_collections: Money,
@@ -333,8 +333,8 @@ impl SimulationDiagnostics {
     /// `funding_account`, `delinquent_balance`, `servicer_advances_outstanding`
     /// and `excess_spread`. Dates are ISO 8601 strings; `wac`,
     /// `weighted_avg_spread_bp` and `warf` are nullable Float64, null where their
-    /// population is empty; all other columns are Float64, including on an empty
-    /// table.
+    /// population is empty. WARF is also null without complete coverage by a
+    /// selected table. All other columns are Float64, even on an empty table.
     ///
     /// Rows retain `periods` order and duplicate payment dates. Reserve interest
     /// is the first entry in `reserve_interest_paid` with the same date, or zero

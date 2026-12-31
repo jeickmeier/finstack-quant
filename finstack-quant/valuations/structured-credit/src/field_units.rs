@@ -185,7 +185,11 @@ pub fn pool_report_field_units(currency: Currency) -> PoolReportFieldUnits {
     let currency = currency.to_string();
     PoolReportFieldUnits {
         total_balance: unit("PoolReport", "total_balance", currency.clone()),
-        warf: unit("PoolReport", "warf", "Moody's rating factor".to_string()),
+        warf: unit(
+            "PoolReport",
+            "warf",
+            "dimensionless rating factor".to_string(),
+        ),
         stats: [
             ("wac", "annual decimal, fixed-rate only"),
             ("weighted_avg_spread_bp", "bp"),

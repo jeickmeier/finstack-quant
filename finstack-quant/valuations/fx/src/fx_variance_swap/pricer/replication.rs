@@ -14,10 +14,9 @@ use finstack_quant_core::{
         surfaces::{VolQuoteType, VolSurfaceAxis},
     },
 };
-use finstack_quant_models::closed_form::bs_price;
-use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::variance_replication::{
-    carr_madan_forward_variance, carr_madan_option_evaluations, replication_quote_time,
+    VarianceWings, carr_madan_forward_variance, carr_madan_option_evaluations,
+    replication_quote_time,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
@@ -210,24 +209,13 @@ fn cumulative_variation_with_ctx(
             )?;
             let fwd = *spot * ((r_d - r_f) * t).exp();
             let strikes = surface.secondary_values();
-            let vol_fn = |_: f64, k: f64| {
+            let vol_fn = |k: f64| {
                 let quoted = finstack_quant_models::volatility::get_surface_vol_clamped(
                     surface, quote_time, k,
                 )?;
                 Ok(quoted * (quote_time / t).sqrt())
             };
-            let bs_fn = |strike: f64, volatility: f64, option_type: OptionType| {
-                bs_price(&OptionMarketParams {
-                    spot: *spot,
-                    strike,
-                    rate: r_d,
-                    dividend_yield: r_f,
-                    volatility,
-                    time_to_expiry: t,
-                    option_type,
-                })
-            };
-            carr_madan_forward_variance(strikes, fwd, r_d, t, vol_fn, bs_fn).map_err(|error| {
+            carr_madan_forward_variance(strikes, fwd, t, VarianceWings::FlatBlack, vol_fn).map_err(|error| {
                 finstack_quant_core::Error::Validation(format!(
                     "FX variance swap '{}': Carr-Madan replication failed. {error}. The supplied vol surface \
                      must contain valid OTM put and call wings around forward {fwd} at maturity {t:.4}y \
@@ -235,7 +223,7 @@ fn cumulative_variation_with_ctx(
                     inst.id(),
                     strikes.len()
                 ))
-            })?
+            })?.variance
         }
     };
     let integrated = annualized * t;

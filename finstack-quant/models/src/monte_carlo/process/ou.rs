@@ -33,8 +33,9 @@ use super::super::paths::ProcessParams;
 use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 use crate::rates::hull_white::HullWhiteParams;
-use finstack_quant_core::Result;
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
+use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+use finstack_quant_core::{Error, Result};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_HW1F_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
@@ -45,7 +46,7 @@ static NEXT_HW1F_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 pub struct HullWhite1FParams {
     /// Canonical mean reversion and volatility schedule.
     #[serde(flatten)]
-    pub model: HullWhiteParams,
+    pub(crate) model: HullWhiteParams,
     /// Piecewise-constant mean-reversion levels.
     theta_curve: Vec<f64>,
     /// Left edges for `theta_curve`, starting at zero.
@@ -73,8 +74,8 @@ impl HullWhite1FParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Positive finite mean-reversion speed in inverse years.
-    /// * `sigma` - Positive finite short-rate volatility per square-root year.
+    /// * `kappa` - Nonnegative finite mean-reversion speed in inverse years.
+    /// * `sigma` - Nonnegative finite short-rate volatility per square-root year.
     /// * `theta` - Finite long-run short-rate level as a decimal.
     ///
     /// # Errors
@@ -92,10 +93,10 @@ impl HullWhite1FParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Positive finite mean-reversion speed in inverse years.
-    /// * `sigma` - Positive finite short-rate volatility per square-root year.
+    /// * `kappa` - Nonnegative finite mean-reversion speed in inverse years.
+    /// * `sigma` - Nonnegative finite short-rate volatility per square-root year.
     /// * `theta_curve` - Finite piecewise-constant long-run levels.
-    /// * `theta_times` - Strictly increasing non-negative knot times.
+    /// * `theta_times` - Strictly increasing segment starts in years, beginning at zero.
     ///
     /// # Errors
     ///
@@ -117,11 +118,11 @@ impl HullWhite1FParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Positive finite mean-reversion speed in inverse years.
+    /// * `kappa` - Nonnegative finite mean-reversion speed in inverse years.
     /// * `sigma_times` - Strictly increasing volatility knots starting at zero.
-    /// * `sigma_values` - Positive finite volatility values aligned with the knots.
+    /// * `sigma_values` - Nonnegative finite volatility values aligned with the knots.
     /// * `theta_curve` - Finite piecewise-constant long-run levels.
-    /// * `theta_times` - Strictly increasing non-negative theta knots.
+    /// * `theta_times` - Strictly increasing segment starts in years, beginning at zero.
     ///
     /// # Errors
     ///
@@ -149,6 +150,11 @@ impl HullWhite1FParams {
         theta_times: Vec<f64>,
     ) -> Result<Self> {
         super::validate_piecewise_knots(&theta_times, &theta_curve, true, "Hull-White theta")?;
+        if theta_times[0] != 0. {
+            return Err(Error::Validation(
+                "Hull-White theta schedule must start at zero".into(),
+            ));
+        }
         Ok(Self {
             model,
             theta_curve,
@@ -181,72 +187,70 @@ impl HullWhite1FParams {
         self.model.state_variance_between(t, end)
     }
 
-    /// Get θ(t) at a given time.
-    pub fn theta_at_time(&self, t: f64) -> f64 {
-        let index = self.theta_times.partition_point(|knot| *knot <= t);
-        if self.theta_times[0] > 0.0 {
-            self.theta_curve[index.min(self.theta_curve.len() - 1)]
-        } else {
-            self.theta_curve[index.saturating_sub(1)]
-        }
-    }
-
-    /// Time-average of the piecewise-constant θ over `[t, t + dt]`.
-    ///
-    /// Integrates θ exactly across any knot boundaries inside the step and
-    /// divides by `dt`. This is an ordinary arithmetic average; the exact
-    /// Hull-White transition uses exponential weighting instead.
+    /// Signed right-continuous mean-reversion level, flat after the last knot.
     ///
     /// # Arguments
     ///
-    /// * `t` - Year-fraction time from the curve or surface base date to the query point
-    /// * `dt` - Positive time-step width in year-fraction units.
-    pub fn theta_average(&self, t: f64, dt: f64) -> f64 {
-        if dt <= 0.0 {
-            return self.theta_at_time(t);
+    /// * `t` - Nonnegative finite model time in years from the origin.
+    pub fn theta_at_time(&self, t: f64) -> Result<f64> {
+        if !t.is_finite() || t < 0. {
+            return Err(Error::Validation("invalid Hull-White theta time".into()));
         }
-        let t_end = t + dt;
-        let mut integral = 0.0;
-        let mut seg_start = t;
-        for &knot in &self.theta_times {
-            if knot <= seg_start {
-                continue;
-            }
-            if knot >= t_end {
-                break;
-            }
-            integral += self.theta_at_time(seg_start) * (knot - seg_start);
-            seg_start = knot;
-        }
-        integral += self.theta_at_time(seg_start) * (t_end - seg_start);
-        integral / dt
+        Ok(self.theta_level(t))
     }
 
-    /// Exact deterministic OU forcing over one step:
-    /// `κ ∫ exp(-κ(t+dt-s)) θ(s) ds`, integrated segment by segment.
-    pub(crate) fn theta_mean_contribution(&self, t: f64, dt: f64) -> f64 {
-        let end = t + dt;
-        let mut start = t;
-        let mut contribution = 0.0;
-        for boundary in self.theta_times.iter().copied().chain(std::iter::once(end)) {
-            if boundary <= start {
-                continue;
-            }
-            let segment_end = boundary.min(end);
-            let local_weight = -(-self.model.kappa * (segment_end - start)).exp_m1();
-            let weight = if segment_end.to_bits() == end.to_bits() {
-                local_weight
-            } else {
-                (-self.model.kappa * (end - segment_end)).exp() * local_weight
-            };
-            contribution += self.theta_at_time(start) * weight;
-            start = segment_end;
-            if start >= end {
-                break;
-            }
-        }
-        contribution
+    pub(crate) fn theta_level(&self, t: f64) -> f64 {
+        self.theta_curve[self
+            .theta_times
+            .partition_point(|&k| k <= t)
+            .saturating_sub(1)]
     }
+
+    /// Exact forcing on the actual endpoints, retaining each signed level's scale.
+    pub(crate) fn theta_mean_contribution(&self, start: f64, end: f64) -> Result<Scale> {
+        if !start.is_finite() || start < 0. || !end.is_finite() || end <= start {
+            return Err(Error::Validation(
+                "invalid Hull-White theta interval".into(),
+            ));
+        }
+        let kappa = self.model.kappa;
+        if kappa == 0. {
+            return Ok(Scale::new(0.));
+        }
+        let first = self.theta_times.partition_point(|&t| t <= start) - 1;
+        let stop = self.theta_times.partition_point(|&t| t < end);
+        let segment = |i: usize| {
+            let l = start.max(self.theta_times[i]);
+            let u = end.min(self.theta_times.get(i + 1).copied().unwrap_or(end));
+            let z = kappa * (u - l);
+            let weight = if z.is_subnormal() || z == 0. {
+                Scale::new(kappa).mul_scaled(Scale::new(u - l))
+            } else {
+                Scale::new(-(-z).exp_m1())
+            };
+            Scale::new(self.theta_curve[i])
+                .mul_scaled(weight)
+                .mul_scaled(decay(kappa, end - u))
+        };
+        if stop == first + 1 {
+            return Ok(segment(first));
+        }
+        scaled_float_sum((first..stop).map(segment))
+    }
+}
+
+/// A decay can be smaller than binary64 while its product with a level
+/// remains finite. Separate the binary exponent before that multiplication.
+pub(crate) fn decay(kappa: f64, width: f64) -> Scale {
+    let exponent = -kappa * width;
+    if exponent >= -700. {
+        return Scale::new(exponent.exp());
+    }
+    let log2 = exponent * std::f64::consts::LOG2_E;
+    if log2 < -4096. {
+        return Scale::new(0.);
+    }
+    Scale::normalize(log2.fract().exp2(), log2.trunc() as i32)
 }
 
 /// Hull-White 1-factor short rate process.
@@ -277,6 +281,10 @@ pub struct HullWhite1FProcess {
 
 impl HullWhite1FProcess {
     /// Create a new Hull-White 1F process.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Checked mean-reversion speed, signed level knots and annual volatility schedule.
     pub fn new(params: HullWhite1FParams) -> Self {
         Self {
             id: NEXT_HW1F_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
@@ -294,20 +302,13 @@ impl HullWhite1FProcess {
     pub fn params(&self) -> &HullWhite1FParams {
         &self.params
     }
-
-    /// Get θ(t) at a given time.
-    pub fn theta_at_time(&self, t: f64) -> f64 {
-        self.params.theta_at_time(t)
-    }
-
-    /// Time-average of θ over `[t, t + dt]` (see
-    /// [`HullWhite1FParams::theta_average`]).
-    pub fn theta_average(&self, t: f64, dt: f64) -> f64 {
-        self.params.theta_average(t, dt)
-    }
 }
 
 impl StochasticProcess for HullWhite1FProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("exact_hw1f")
+    }
+
     fn dim(&self) -> usize {
         1
     }
@@ -316,34 +317,50 @@ impl StochasticProcess for HullWhite1FProcess {
         1
     }
 
-    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         // μ(r) = κ[θ(t) - r]
-        let theta = self.theta_at_time(t);
-        out[0] = self.params.model.kappa * (theta - x[0]);
+        let theta = self.params.theta_at_time(t)?;
+        if x.len() != 1 || out.len() != 1 || !x[0].is_finite() {
+            return Err(Error::Validation(
+                "expected one finite rate and one drift coordinate".into(),
+            ));
+        }
+        out[0] = Scale::new(theta)
+            .add_scaled(Scale::new(-x[0]))
+            .mul_scaled(Scale::new(self.params.model.kappa))
+            .checked_value()?;
+        Ok(())
     }
 
-    fn diffusion(&self, t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        if x.len() != 1 || out.len() != 1 || !x[0].is_finite() {
+            return Err(Error::Validation(
+                "expected one finite rate and one diffusion coordinate".into(),
+            ));
+        }
         out[0] = self.params.sigma_at_time(t)?;
         Ok(())
     }
 
-    /// Publish the short rate under both `SHORT_RATE` and `SPOT`.
-    ///
-    /// `SPOT` is aliased to the short rate so generic payoffs that read
-    /// `state.spot()` can attach to this process. A vanilla payoff on
-    /// [`HullWhite1FProcess`] is therefore a **short-rate option**, not an
-    /// equity option on a traded spot.
+    /// Publish the signed short rate as a rate observable.
     ///
     /// # Arguments
     ///
     /// * `x` - Process state vector; `x[0]` is the short rate `r_t`.
     /// * `state` - Path-state bag written for the current time step.
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        if !x.is_empty() {
-            state.set(StateKey::ShortRate, x[0]);
-            state.set(StateKey::Spot, x[0]);
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        if x.len() != 1 || !x[0].is_finite() {
+            return Err(Error::Validation(
+                "expected one finite Hull-White short rate".into(),
+            ));
         }
+        state.set(StateKey::ShortRate, x[0]);
+        Ok(())
     }
 }
 
@@ -367,9 +384,9 @@ mod tests {
 
         assert_eq!(params.model.kappa, 0.1);
         assert_eq!(params.sigma_at_time(0.0).unwrap(), 0.01);
-        assert_eq!(params.theta_at_time(0.0), 0.03);
-        assert_eq!(params.theta_at_time(1.0), 0.03);
-        assert_eq!(params.theta_at_time(10.0), 0.03);
+        assert_eq!(params.theta_at_time(0.0).unwrap(), 0.03);
+        assert_eq!(params.theta_at_time(1.0).unwrap(), 0.03);
+        assert_eq!(params.theta_at_time(10.0).unwrap(), 0.03);
     }
 
     #[test]
@@ -381,12 +398,26 @@ mod tests {
             HullWhite1FParams::with_time_dependent_theta(0.1, 0.01, theta_curve, theta_times)
                 .expect("valid theta schedule");
 
-        assert_eq!(params.theta_at_time(0.0), 0.02);
-        assert_eq!(params.theta_at_time(0.5), 0.02);
-        assert_eq!(params.theta_at_time(1.0), 0.03);
-        assert_eq!(params.theta_at_time(1.5), 0.03);
-        assert_eq!(params.theta_at_time(2.0), 0.04);
-        assert_eq!(params.theta_at_time(10.0), 0.04);
+        assert_eq!(params.theta_at_time(0.0).unwrap(), 0.02);
+        assert_eq!(params.theta_at_time(0.5).unwrap(), 0.02);
+        assert_eq!(params.theta_at_time(1.0).unwrap(), 0.03);
+        assert_eq!(params.theta_at_time(1.5).unwrap(), 0.03);
+        assert_eq!(params.theta_at_time(2.0).unwrap(), 0.04);
+        assert_eq!(params.theta_at_time(10.0).unwrap(), 0.04);
+    }
+
+    #[test]
+    fn theta_requires_a_checked_origin_and_rolls_right_at_knots() {
+        assert!(HullWhite1FParams::with_time_dependent_theta(1., 0., vec![0.], vec![1.]).is_err());
+        let params = HullWhite1FParams::new(0., 0., -0.01).unwrap();
+        assert!(params.theta_at_time(-1.).is_err());
+        assert!(params.theta_at_time(f64::NAN).is_err());
+        let mut state = PathState::new(0, 0.);
+        HullWhite1FProcess::new(params)
+            .populate_path_state(&[-0.01], &mut state)
+            .unwrap();
+        assert_eq!(state.get(StateKey::ShortRate), Some(-0.01));
+        assert_eq!(state.spot(), None);
     }
 
     #[test]
@@ -397,7 +428,7 @@ mod tests {
         let x = vec![0.04]; // Rate above mean
         let mut drift = vec![0.0];
 
-        process.drift(0.0, &x, &mut drift);
+        process.drift(0.0, &x, &mut drift).expect("valid drift");
 
         assert!(drift[0] < 0.0);
         // Hand-evaluated mean reversion at a one-point spread (binary64).
@@ -427,7 +458,7 @@ mod tests {
 
         assert_eq!(process.params().model.kappa, 0.1);
         assert_eq!(process.params().sigma_at_time(0.0).unwrap(), 0.01);
-        assert_eq!(process.theta_at_time(0.0), 0.03);
+        assert_eq!(process.params().theta_at_time(0.0).unwrap(), 0.03);
     }
 
     #[test]

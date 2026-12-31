@@ -530,9 +530,9 @@ pub(super) fn hw1f_swaption_price_prepared(
     // Pre-compute B and ln A for each payment date
     let coefficients: Vec<(f64, f64)> = cashflows
         .iter()
-        .map(|&(time, _)| Ok((hw_b(kappa, t0, time), hw_ln_a(kappa, sigma, t0, time, df)?)))
+        .map(|&(time, _)| Ok((hw_b(kappa, t0, time)?, hw_ln_a(kappa, sigma, t0, time, df)?)))
         .collect::<finstack_quant_core::Result<_>>()?;
-    let b_start = hw_b(kappa, t0, swap_start_time);
+    let b_start = hw_b(kappa, t0, swap_start_time)?;
     let ln_a_start = hw_ln_a(kappa, sigma, t0, swap_start_time, df)?;
 
     // Find r* such that the fixed-bond value equals the forward-start bond:

@@ -37,6 +37,30 @@ from .common import SCHEMA, VALUATION_DATE, metadata
 CAPTURED_ON = "2026-12-05"
 
 MATURITY = "2031-04-30"
+# Original unadjusted accrual boundaries and Following coupon payments.
+# Final accrual includes maturity through close.
+COUPONS = (
+    ("2026-04-30", "2026-07-30", "2026-07-30"),
+    ("2026-07-30", "2026-10-30", "2026-10-30"),
+    ("2026-10-30", "2027-01-30", "2027-02-01"),
+    ("2027-01-30", "2027-04-30", "2027-04-30"),
+    ("2027-04-30", "2027-07-30", "2027-07-30"),
+    ("2027-07-30", "2027-10-30", "2027-11-01"),
+    ("2027-10-30", "2028-01-30", "2028-01-31"),
+    ("2028-01-30", "2028-04-30", "2028-05-01"),
+    ("2028-04-30", "2028-07-30", "2028-07-31"),
+    ("2028-07-30", "2028-10-30", "2028-10-30"),
+    ("2028-10-30", "2029-01-30", "2029-01-30"),
+    ("2029-01-30", "2029-04-30", "2029-04-30"),
+    ("2029-04-30", "2029-07-30", "2029-07-30"),
+    ("2029-07-30", "2029-10-30", "2029-10-30"),
+    ("2029-10-30", "2030-01-30", "2030-01-30"),
+    ("2030-01-30", "2030-04-30", "2030-04-30"),
+    ("2030-04-30", "2030-07-30", "2030-07-30"),
+    ("2030-07-30", "2030-10-30", "2030-10-30"),
+    ("2030-10-30", "2031-01-30", "2031-01-30"),
+    ("2031-01-30", "2031-05-01", "2031-04-30"),
+)
 NAMES = 100
 HAZARD = 0.01
 RECOVERY = 0.40
@@ -76,6 +100,17 @@ def _market(plan_id: str) -> dict[str, Any]:
                     "composition": {"mode": "homogeneous", "num_constituents": NAMES, "recovery_rate": RECOVERY},
                     "index_credit_curve_id": "QL-HAZ",
                     "base_correlation_curve_id": "QL-BC",
+                    "correlation_bindings": [
+                        {
+                            "series": 1,
+                            "index_version": 1,
+                            "maturity": "2031-04-30",
+                            "market_origin": "2026-04-30",
+                            "quote_ids": [],
+                            "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+                            "curve_id": "QL-BC",
+                        }
+                    ],
                 }
             ],
             "prior_market": [
@@ -155,17 +190,32 @@ def _tranche_fixture(*, product: str, name: str, attach: float, detach: float) -
                     "notional": {"amount": "10000000", "currency": "USD"},
                     "maturity": MATURITY,
                     "coupon_bp": COUPON * 10_000.0,
-                    "frequency": {"count": 3, "unit": "months"},
-                    "day_count": "act_360",
-                    "business_day_convention": "following",
-                    "calendar_id": "weekends_only",
+                    "schedule": {
+                        "type": "bespoke",
+                        "slices": [
+                            {"start": start, "end": end, "payment": payment, "day_count": "act_360", "context": {}}
+                            for start, end, payment in COUPONS
+                        ],
+                    },
+                    "first_covered_day": VALUATION_DATE,
+                    "settlement": {
+                        "protection": {"type": "civil_day"},
+                        "include_today": True,
+                        "quote": {"type": "dirty"},
+                        "claims": {"type": "scheduled"},
+                        "limits": {
+                            "normalized_tolerance": 1e-08,
+                            "max_depth": 20,
+                            "max_factor_evaluations": 100000000,
+                            "max_state_visits": 20000000000,
+                            "grid_step": 0.001,
+                        },
+                    },
                     "discount_curve_id": "USD-OIS",
                     "credit_index_id": "QL.POOL",
                     "side": "pay",
-                    "start_date": VALUATION_DATE,
                     "credit_events": [],
                     "copula": {"type": "explicit", "spec": {"type": "gaussian"}},
-                    "date_regime": "bespoke",
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },

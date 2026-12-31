@@ -546,7 +546,7 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
     sb.periods("2025Q1..Q4", None)
     for node, val in [
         ("total_assets", 1000.0),
-        ("total_liabilities", 600.0),
+        ("total_debt", 600.0),
         ("current_assets", 400.0),
         ("current_liabilities", 250.0),
     ]:
@@ -558,7 +558,8 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
         "2025Q4",
         CreditScoringModel.zmijewski(),
     )
-    assert score.implied_pd > 0.0
+    assert score.model_probability is not None
+    assert score.model_probability > 0.0
 
     # 2. LBO with interim dividend recap => sized_irr & funded_irr > exit-only IRR
     lb = ModelBuilder("lbo-recap").currency("USD").source_snapshot("lbo-forecast")

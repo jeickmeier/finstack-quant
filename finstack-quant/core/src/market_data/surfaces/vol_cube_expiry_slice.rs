@@ -1,6 +1,6 @@
 //! Observed volatility by tenor and strike at one fixed option expiry.
 
-use super::{VolQuoteType, VolSurfaceAxis};
+use super::{VolCube, VolInterpolationMode, VolQuoteType, VolSurfaceAxis};
 use crate::{Error, Result, dates::VolatilityClock, types::CurveId};
 
 /// A fixed-expiry slice of a volatility cube with truthful tenor and strike axes.
@@ -12,6 +12,7 @@ use crate::{Error, Result, dates::VolatilityClock, types::CurveId};
 #[serde(try_from = "VolCubeExpirySliceWire", into = "VolCubeExpirySliceWire")]
 #[schemars(try_from = "VolCubeExpirySliceWire")]
 pub struct VolCubeExpirySlice {
+    construction: Option<Box<SliceConstruction>>,
     id: CurveId,
     expiry: f64,
     tenors: Box<[f64]>,
@@ -22,9 +23,18 @@ pub struct VolCubeExpirySlice {
     expiry_clock: Option<VolatilityClock>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SliceConstruction {
+    cube: VolCube,
+    interpolation_mode: VolInterpolationMode,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct VolCubeExpirySliceWire {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    construction: Option<Box<SliceConstruction>>,
     id: String,
     expiry: f64,
     tenors: Vec<f64>,
@@ -40,6 +50,7 @@ struct VolCubeExpirySliceWire {
 impl From<VolCubeExpirySlice> for VolCubeExpirySliceWire {
     fn from(slice: VolCubeExpirySlice) -> Self {
         Self {
+            construction: slice.construction,
             id: slice.id.to_string(),
             expiry: slice.expiry,
             tenors: slice.tenors.into_vec(),
@@ -65,6 +76,9 @@ impl TryFrom<VolCubeExpirySliceWire> for VolCubeExpirySlice {
             raw.displacements.as_deref(),
         )?;
         slice.expiry_clock = raw.expiry_clock;
+        if let Some(basis) = raw.construction {
+            slice = slice.with_construction(basis.cube, basis.interpolation_mode)?;
+        }
         Ok(slice)
     }
 }
@@ -95,6 +109,9 @@ impl VolCubeExpirySlice {
         quote_type: VolQuoteType,
         displacements: Option<&[f64]>,
     ) -> Result<Self> {
+        if id.as_ref().trim().is_empty() {
+            return Err(Error::Validation("slice id cannot be blank".into()));
+        }
         if !expiry.is_finite() || expiry <= 0.0 || tenors.iter().any(|t| *t <= 0.0) {
             return Err(Error::Validation(
                 "slice expiry and tenors must be positive and finite".into(),
@@ -111,6 +128,7 @@ impl VolCubeExpirySlice {
             displacements,
         )?;
         Ok(Self {
+            construction: None,
             id: CurveId::new(id.as_ref()),
             expiry,
             tenors: tenors.into(),
@@ -133,11 +151,55 @@ impl VolCubeExpirySlice {
     ///
     /// * `clock` - Origin and day count originally used for the stored option expiry.
     pub fn with_expiry_clock(mut self, clock: VolatilityClock) -> Self {
+        if self.expiry_clock.as_ref() != Some(&clock) {
+            self.construction = None;
+        }
         self.expiry_clock = Some(clock);
         self
     }
 
-    /// Identifier carried by the source cube.
+    /// Bind a sampled fixed-expiry grid to its original cube.
+    ///
+    /// # Arguments
+    ///
+    /// * `cube` - Source SABR parameters and construction forwards on the
+    ///   same clock and tenor axis, covering the fixed expiry.
+    /// * `interpolation_mode` - Blend the output quotes in annual sigma
+    ///   or total variance at the fixed expiry.
+    pub fn with_construction(
+        mut self,
+        cube: VolCube,
+        interpolation_mode: VolInterpolationMode,
+    ) -> Result<Self> {
+        if cube.tenors() != self.tenors()
+            || cube.expiry_clock() != self.expiry_clock()
+            || self.expiry < cube.expiries()[0]
+            || self.expiry > cube.expiries()[cube.expiries().len() - 1]
+        {
+            return Err(Error::Validation(
+                "fixed expiry slice and source cube disagree".into(),
+            ));
+        }
+        self.construction = Some(Box::new(SliceConstruction {
+            cube,
+            interpolation_mode,
+        }));
+        Ok(self)
+    }
+
+    /// Original source for a sampled slice. Direct observations have no cube.
+    pub fn source_cube(&self) -> Option<&VolCube> {
+        self.construction.as_ref().map(|basis| &basis.cube)
+    }
+
+    /// Sampled quote interpolation. Directly supplied grids use native sigma.
+    pub fn interpolation_mode(&self) -> VolInterpolationMode {
+        self.construction
+            .as_ref()
+            .map_or(VolInterpolationMode::Vol, |basis| basis.interpolation_mode)
+    }
+
+    /// Identifier of this fixed-expiry grid.
     pub fn id(&self) -> &CurveId {
         &self.id
     }

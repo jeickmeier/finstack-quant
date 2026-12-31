@@ -77,7 +77,7 @@ fn oas_metric_reports_monte_carlo_oas_not_static_zspread() {
         seed: mbs
             .instrument_pricing_overrides
             .model_config
-            .mc_seed(&mbs.id),
+            .mc_seed(&mbs.id, "base"),
         oas_compounding: Compounding::Continuous,
     };
     let mc_oas = calculate_mc_oas(&mbs, quote, &market, as_of, &config).expect("mc oas");
@@ -161,7 +161,7 @@ fn oas_metric_reads_hull_white_parameters_from_model_config() {
             seed: mbs
                 .instrument_pricing_overrides
                 .model_config
-                .mc_seed(&mbs.id),
+                .mc_seed(&mbs.id, "base"),
             oas_compounding: Compounding::SEMI_ANNUAL,
         },
     )

@@ -70,6 +70,7 @@
         "id": "CDX-NA-IG-46-CDSO-VOL-STEP",
         "quote_set": "cdx_ig_46_cdso_vol_quotes",
         "kind": "vol_surface",
+        "sabr_controls":{"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]},"sabr_mode":"free",
         "vol_surface_id": "CDX-NA-IG-46-CDSO-VOL",
         "base_date": "2026-05-08",
         "underlying_ticker": "CDX-NA-IG-46",

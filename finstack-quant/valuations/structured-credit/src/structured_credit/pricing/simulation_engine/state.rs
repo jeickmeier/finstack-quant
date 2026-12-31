@@ -666,8 +666,8 @@ impl<'a> SimulationState<'a> {
 }
 
 /// Balance-weighted composition of the performing pool: fixed-rate coupon,
-/// floating spread (bp) and Moody's rating factor, each `None` when its
-/// population is empty.
+/// floating spread (bp) and selected rating factor. Empty populations and
+/// incomplete rating-factor coverage leave the respective measure unavailable.
 pub(super) fn pool_composition(
     state: &SimulationState,
 ) -> Result<(Option<f64>, Option<f64>, Option<f64>)> {
@@ -698,6 +698,7 @@ pub(super) fn pool_composition(
         weighted(coupon, fixed_balance),
         weighted(spread, floating_balance),
         weighted_avg_rating_factor(
+            state.pool.rating_factor_table.as_ref(),
             state
                 .pool_state
                 .balances

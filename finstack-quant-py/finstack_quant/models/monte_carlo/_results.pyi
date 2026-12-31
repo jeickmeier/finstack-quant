@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.models import Sampling
+from finstack_quant._wire.models import PathSimulationSpec, Sampling
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.reporting.accessors import LsmcResultPlots, PathSummaryPlots
@@ -543,7 +543,7 @@ class MoneyEstimate(_FactoryOnly):
     --------
     >>> from finstack_quant.models.monte_carlo import EuropeanPricer
     >>> r = (
-    ...     EuropeanPricer(10_000, seed=42)
+    ...     EuropeanPricer(10_000, seed=42, use_parallel=False, antithetic=False)
     ...     .price_gbm(
     ...         {
     ...             "spot": 100,
@@ -555,6 +555,7 @@ class MoneyEstimate(_FactoryOnly):
     ...             "option_type": "call",
     ...         },
     ...         {"type": "times", "times": [0.0, 1.0]},
+    ...         currency="USD",
     ...     )
     ...     .estimate
     ... )
@@ -586,7 +587,7 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer, MoneyEstimate
         >>> priced = (
-        ...     EuropeanPricer(10_000, seed=42)
+        ...     EuropeanPricer(10_000, seed=42, use_parallel=False, antithetic=False)
         ...     .price_gbm(
         ...         {
         ...             "spot": 100,
@@ -598,6 +599,7 @@ class MoneyEstimate(_FactoryOnly):
         ...             "option_type": "call",
         ...         },
         ...         {"type": "times", "times": [0.0, 1.0]},
+        ...         currency="USD",
         ...     )
         ...     .estimate
         ... )
@@ -639,7 +641,7 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> pricer = EuropeanPricer(1000, seed=42)
+        >>> pricer = EuropeanPricer(1000, seed=42, use_parallel=False, antithetic=False)
         >>> pricer.price_gbm(
         ...     {
         ...         "spot": 100,
@@ -651,6 +653,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
+        ...     currency="USD",
         ... ).estimate.mean.amount > 0
         True
         """
@@ -687,7 +690,7 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> pricer = EuropeanPricer(1000, seed=42)
+        >>> pricer = EuropeanPricer(1000, seed=42, use_parallel=False, antithetic=False)
         >>> pricer.price_gbm(
         ...     {
         ...         "spot": 100,
@@ -699,6 +702,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
+        ...     currency="USD",
         ... ).estimate.stderr >= 0
         True
         """
@@ -739,7 +743,7 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> r = (
-        ...     EuropeanPricer(2000, seed=42)
+        ...     EuropeanPricer(2000, seed=42, use_parallel=False, antithetic=False)
         ...     .price_gbm(
         ...         {
         ...             "spot": 100,
@@ -751,6 +755,7 @@ class MoneyEstimate(_FactoryOnly):
         ...             "option_type": "call",
         ...         },
         ...         {"type": "times", "times": [0.0, 1.0]},
+        ...         currency="USD",
         ...     )
         ...     .estimate
         ... )
@@ -776,7 +781,7 @@ class MoneyEstimate(_FactoryOnly):
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
         >>> r = (
-        ...     EuropeanPricer(2000, seed=42)
+        ...     EuropeanPricer(2000, seed=42, use_parallel=False, antithetic=False)
         ...     .price_gbm(
         ...         {
         ...             "spot": 100,
@@ -788,6 +793,7 @@ class MoneyEstimate(_FactoryOnly):
         ...             "option_type": "call",
         ...         },
         ...         {"type": "times", "times": [0.0, 1.0]},
+        ...         currency="USD",
         ...     )
         ...     .estimate
         ... )
@@ -813,7 +819,7 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> EuropeanPricer(1234, seed=42).price_gbm(
+        >>> EuropeanPricer(1234, seed=42, use_parallel=False, antithetic=False).price_gbm(
         ...     {
         ...         "spot": 100,
         ...         "strike": 100,
@@ -824,6 +830,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
+        ...     currency="USD",
         ... ).estimate.num_paths
         1234
         """
@@ -865,7 +872,7 @@ class MoneyEstimate(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import EuropeanPricer
-        >>> pricer = EuropeanPricer(5000, seed=42)
+        >>> pricer = EuropeanPricer(5000, seed=42, use_parallel=False, antithetic=False)
         >>> pricer.price_gbm(
         ...     {
         ...         "spot": 100,
@@ -877,6 +884,7 @@ class MoneyEstimate(_FactoryOnly):
         ...         "option_type": "call",
         ...     },
         ...     {"type": "times", "times": [0.0, 1.0]},
+        ...     currency="USD",
         ... ).estimate.relative_stderr() >= 0
         True
         """
@@ -1106,7 +1114,7 @@ class LrmGreeks(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-    >>> pricer = PathDependentPricer(2000, 7, use_parallel=False)
+    >>> pricer = PathDependentPricer(2000, 7, use_parallel=False, antithetic=False)
     >>> greeks = pricer.price_with_lrm_greeks(
     ...     {
     ...         "spot": 100,
@@ -1123,6 +1131,7 @@ class LrmGreeks(_FactoryOnly):
     ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
     ...         "history": [],
     ...     },
+    ...     currency="USD",
     ... )
     >>> (greeks.price.num_paths, greeks.delta.num_paths, greeks.vega.num_paths)
     (2000, 2000, 2000)
@@ -1153,7 +1162,7 @@ class LrmGreeks(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import LrmGreeks, PathDependentPricer
-        >>> pricer = PathDependentPricer(2000, 7, use_parallel=False)
+        >>> pricer = PathDependentPricer(2000, 7, use_parallel=False, antithetic=False)
         >>> greeks = pricer.price_with_lrm_greeks(
         ...     {
         ...         "spot": 100,
@@ -1170,6 +1179,7 @@ class LrmGreeks(_FactoryOnly):
         ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
         ...         "history": [],
         ...     },
+        ...     currency="USD",
         ... )
         >>> LrmGreeks.from_json(greeks.to_json()).delta.mean == greeks.delta.mean
         True
@@ -1190,6 +1200,22 @@ class LrmGreeks(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def run(self) -> dict[str, Any]:
+        """Return the Philox execution metadata shared by price, delta and vega.
+
+        Returns
+        -------
+        dict[str, Any]
+            Exact decimal seed, pairing, parallel execution, chunk size, interval count and
+            the full ``times`` grid in years including the zero origin.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 
@@ -1250,8 +1276,7 @@ class LrmGreeks(_FactoryOnly):
         Returns
         -------
         Estimate
-            Change in price per one volatility point (``0.01`` of annualized
-            volatility), with its standard error and 95% confidence interval.
+            Change in price per 1.0 of annualized decimal volatility, with its standard error and 95% confidence interval.
 
         Notes
         -----
@@ -1298,7 +1323,7 @@ class LrmGreeks(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import PathDependentPricer
-        >>> pricer = PathDependentPricer(2000, 7, use_parallel=False)
+        >>> pricer = PathDependentPricer(2000, 7, use_parallel=False, antithetic=False)
         >>> frame = pricer.price_with_lrm_greeks(
         ...     {
         ...         "spot": 100,
@@ -1315,6 +1340,7 @@ class LrmGreeks(_FactoryOnly):
         ...         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 13)],
         ...         "history": [],
         ...     },
+        ...     currency="USD",
         ... ).to_pandas()
         >>> list(frame.columns)
         ['mean', 'stderr', 'ci_lower', 'ci_upper']
@@ -1389,6 +1415,9 @@ class PathSummary(_FactoryOnly):
     >>> from finstack_quant.models.monte_carlo import simulate_paths
     >>> spec = {
     ...     "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
+    ...     "scheme": "exact",
+    ...     "use_parallel": False,
+    ...     "antithetic": False,
     ...     "initial_state": [100.0],
     ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
     ...     "num_paths": 3,
@@ -1400,6 +1429,23 @@ class PathSummary(_FactoryOnly):
     >>> paths.to_pandas().shape
     (9, 1)
     """
+
+    @property
+    def replay(self) -> PathSimulationSpec:
+        """Return the complete request that generated these raw trajectories.
+
+        Returns
+        -------
+        PathSimulationSpec
+            Model parameters, named transition, initial state, grid, stream count,
+            unsigned seed as decimal text, pairing and execution mode.
+
+        Raises
+        ------
+        ValueError
+            If a stored parameter cannot be represented by the wire codec.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> PathSummary:
@@ -1426,6 +1472,9 @@ class PathSummary(_FactoryOnly):
         >>> from finstack_quant.models.monte_carlo import PathSummary, simulate_paths
         >>> spec = {
         ...     "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
+        ...     "scheme": "exact",
+        ...     "use_parallel": False,
+        ...     "antithetic": False,
         ...     "initial_state": [100.0],
         ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
         ...     "num_paths": 3,
@@ -1656,6 +1705,9 @@ class PathSummary(_FactoryOnly):
         >>> from finstack_quant.models.monte_carlo import simulate_paths
         >>> paths = simulate_paths({
         ...     "process": {"type": "brownian", "mu": 0.0, "sigma": 1.0},
+        ...     "scheme": "exact",
+        ...     "use_parallel": False,
+        ...     "antithetic": False,
         ...     "initial_state": [0.0],
         ...     "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 4},
         ...     "num_paths": 256,
@@ -1674,8 +1726,8 @@ class PathSummary(_FactoryOnly):
         run's and the reference run's final value of one factor,
         ``sqrt(mean((X(T) - X_ref(T)) ** 2))``. It measures a discretization
         scheme's error path by path, so both runs must share their random
-        numbers: the same seed, path count and time grid, usually with the
-        reference on the exact scheme.
+        numbers. The caller must ensure the same innovation order and internal
+        integration knots in addition to the checked seed, pairing and layout.
 
         Parameters
         ----------
@@ -1694,7 +1746,7 @@ class PathSummary(_FactoryOnly):
         ------
         ValueError
             If either summary's dimensions are inconsistent, or the two differ in
-            stored-path count, time grid or factor names.
+            seed, pairing, stored-path count, time grid or factor names.
         IndexError
             If a factor index lies outside the state dimension.
         KeyError
@@ -1705,19 +1757,19 @@ class PathSummary(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.monte_carlo import simulate_paths
-        >>> def gbm(scheme: str) -> dict:
+        >>> def gbm() -> dict:
         ...     return {
         ...         "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.20},
-        ...         "scheme": scheme,
+        ...         "scheme": "exact",
+        ...         "use_parallel": False,
+        ...         "antithetic": False,
         ...         "initial_state": [100.0],
         ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 16},
         ...         "num_paths": 256,
         ...         "seed": "7",
         ...     }
-        >>> exact = simulate_paths(gbm("default"))
-        >>> simulate_paths(gbm("euler")).strong_error(exact) > simulate_paths(gbm("milstein")).strong_error(exact)
-        True
-        >>> exact.strong_error(exact)
+        >>> exact = simulate_paths(gbm())
+        >>> exact.strong_error(simulate_paths(gbm()))
         0.0
         """
         ...
@@ -1846,7 +1898,7 @@ class MonteCarloResult(_FactoryOnly):
     ...     spot=100, strike=100, rate=0.03, dividend_yield=0, volatility=0.2, time_to_expiry=1.0, option_type="call"
     ... )
     >>> grid = {"type": "times", "times": [0.0, 1.0]}
-    >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+    >>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
     >>> from finstack_quant.models.monte_carlo import MonteCarloResult
     >>> MonteCarloResult.from_json(result.to_json()).estimate.num_paths
     8
@@ -1884,7 +1936,7 @@ class MonteCarloResult(_FactoryOnly):
         ...     option_type="call",
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+        >>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
         >>> from finstack_quant.models.monte_carlo import MonteCarloResult
         >>> MonteCarloResult.from_json(result.to_json()).estimate.num_paths
         8
@@ -1952,13 +2004,33 @@ class MonteCarloResult(_FactoryOnly):
         ...
 
     @property
+    def replay(self) -> dict[str, Any]:
+        """Read the built-in pricing inputs needed to reproduce this contract.
+
+        Returns
+        -------
+        dict[str, Any]
+            The type selects exact GBM European, exact GBM Asian or QE-M
+            Heston European pricing and carries the market and payoff inputs.
+            Use the grid and seed in run and the counts, sampling profile and
+            currency in estimate. Generic Rust callbacks report unavailable.
+
+        Raises
+        ------
+        ValueError
+            If the replay inputs cannot be serialized.
+        """
+        ...
+
+    @property
     def run(self) -> dict[str, Any] | None:
         """Read the execution metadata for this price.
 
         Returns
         -------
         dict[str, Any] | None
-            Seed, pairing, grid size and execution settings when available.
+            Effective decimal seed when available, pairing, exact year-fraction knots,
+            step count, chunk size and execution mode for a simulated price.
 
         Notes
         -----

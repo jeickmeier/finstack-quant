@@ -3,36 +3,21 @@
 use super::parameters::SabrParameters;
 use crate::volatility::VolatilityConvention;
 use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
-use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
-
-pub(super) fn resolve_quote_convention(
-    quote_type: VolQuoteType,
-    shift: Option<f64>,
-) -> Result<VolatilityConvention> {
-    match (quote_type, shift) {
-        (VolQuoteType::Normal, _) => Ok(VolatilityConvention::Normal),
-        (VolQuoteType::BlackLognormal, None) => Ok(VolatilityConvention::Lognormal),
-        (VolQuoteType::ShiftedBlackLognormal, Some(shift)) if shift.is_finite() => {
-            Ok(VolatilityConvention::ShiftedLognormal { shift })
-        }
-        _ => Err(Error::Validation(
-            "SABR Black quote type disagrees with the model displacement".into(),
-        )),
-    }
-}
+use finstack_quant_core::{Error, Result};
 
 impl SabrParameters {
-    /// Resolve the selected quote type against the stored SABR displacement.
-    ///
-    /// # Arguments
-    ///
-    /// * `quote_type` - Normal, unshifted Black, or shifted Black output in annualized units.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when the requested Black type disagrees with shift presence.
-    pub fn quote_convention(&self, quote_type: VolQuoteType) -> Result<VolatilityConvention> {
-        resolve_quote_convention(quote_type, self.shift)
+    pub(super) fn check_convention(&self, convention: VolatilityConvention) -> Result<()> {
+        match (convention, self.shift()) {
+            (VolatilityConvention::Normal, _) | (VolatilityConvention::Lognormal, None) => Ok(()),
+            (VolatilityConvention::ShiftedLognormal { shift }, Some(stored))
+                if crate::volatility::same_number(shift, stored) =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::Validation(
+                "SABR quote convention disagrees with the model displacement".into(),
+            )),
+        }
     }
 
     /// Evaluate the SABR asymptotic quote with exact CEV distance and a Hagan midpoint time correction.
@@ -42,7 +27,7 @@ impl SabrParameters {
     /// * `forward` - Finite forward, in the same price or decimal-rate units as the strike.
     /// * `strike` - Finite option strike before application of the model displacement.
     /// * `time_to_expiry` - Finite positive option expiry, in model years.
-    /// * `quote_type` - Normal in underlying units or Black in relative decimal units per
+    /// * `convention` - Normal in underlying units or Black in relative decimal units per
     ///   square root of a model year; the Black type must match displacement presence.
     ///
     /// # Errors
@@ -55,29 +40,11 @@ impl SabrParameters {
         forward: f64,
         strike: f64,
         time_to_expiry: f64,
-        quote_type: VolQuoteType,
+        convention: VolatilityConvention,
     ) -> Result<f64> {
-        PreparedSabrStrike::new(self, forward, strike, time_to_expiry, quote_type)?
-            .factors(self.alpha, self.nu, self.rho)?
+        PreparedSabrStrike::new(self, forward, strike, time_to_expiry, convention)?
+            .factors(self.alpha(), self.nu(), self.rho())?
             .quote()
-    }
-
-    /// Whether normal beta=0 dynamics or a displacement permit negative rates.
-    pub fn supports_negative_rates(&self) -> bool {
-        self.beta == 0.0 || self.shift.is_some_and(|shift| shift > 0.0)
-    }
-
-    /// Forward and strike after applying the optional displacement shift.
-    ///
-    /// # Arguments
-    ///
-    /// * `forward` - Unshifted forward rate or price.
-    /// * `strike` - Unshifted strike in the same units as `forward`.
-    pub fn effective_rates(&self, forward: f64, strike: f64) -> (f64, f64) {
-        match self.shift {
-            Some(shift) => (forward + shift, strike + shift),
-            None => (forward, strike),
-        }
     }
 
     /// Validate unshifted inputs and the SABR backbone domain.
@@ -97,14 +64,13 @@ impl SabrParameters {
         Ok(())
     }
 
-    fn checked_levels(
+    pub(super) fn checked_levels(
         &self,
         forward: f64,
         strike: f64,
         time: f64,
         normal: bool,
     ) -> Result<Option<(f64, f64)>> {
-        self.validate()?;
         if !forward.is_finite() || !strike.is_finite() {
             return Err(Error::Validation(format!(
                 "SABR forward and strike must be finite, got: forward={forward}, strike={strike}"
@@ -115,50 +81,14 @@ impl SabrParameters {
                 "SABR time_to_expiry must be positive, got: {time:.6}"
             )));
         }
-        if normal && self.beta == 0.0 {
+        if normal && self.beta() == 0.0 {
             return Ok(None);
         }
-        let shift = self.shift.unwrap_or(0.0);
+        let shift = self.shift().unwrap_or(0.0);
         Ok(Some((
             positive_level(forward, shift, "forward")?,
             positive_level(strike, shift, "strike")?,
         )))
-    }
-
-    /// Evaluate the Black expansion, using the model's displacement when present.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - Unshifted forward in decimal rate or price units, positive after displacement.
-    /// * `k` - Unshifted strike in the same units as `f`, positive after displacement.
-    /// * `t` - Finite, strictly positive option expiry in model years.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the validation or computation errors from [`Self::implied_vol`].
-    pub fn implied_vol_lognormal(&self, f: f64, k: f64, t: f64) -> Result<f64> {
-        let quote = if self.shift.is_some() {
-            VolQuoteType::ShiftedBlackLognormal
-        } else {
-            VolQuoteType::BlackLognormal
-        };
-        self.implied_vol(f, k, t, quote)
-    }
-
-    /// Evaluate the Normal expansion in underlying units per square root of a model year.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - Finite unshifted forward in decimal rate or price units; effective level must
-    ///   be positive unless beta is exactly zero.
-    /// * `k` - Finite unshifted strike in the same units as `f`, subject to the same domain.
-    /// * `t` - Finite, strictly positive option expiry in model years.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the validation or computation errors from [`Self::implied_vol`].
-    pub fn implied_vol_normal(&self, f: f64, k: f64, t: f64) -> Result<f64> {
-        self.implied_vol(f, k, t, VolQuoteType::Normal)
     }
 }
 
@@ -190,7 +120,7 @@ mod tests;
 
 // The ratio may be below the smallest subnormal or above f64::MAX; the
 // resulting log, if large, is bounded by the binary64 input exponents.
-fn scaled_ln_1p(value: Scale) -> Result<Scale> {
+pub(super) fn scaled_ln_1p(value: Scale) -> Result<Scale> {
     if value.exponent() < -54 {
         Ok(value)
     } else if value.exponent() > 1024 {
@@ -198,6 +128,20 @@ fn scaled_ln_1p(value: Scale) -> Result<Scale> {
     } else {
         Ok(scaled(value.to_f64()?.ln_1p()))
     }
+}
+
+// Split the exponential across a significand and a binary exponent. The
+// difference between the smallest and largest possible input levels has
+// absolute log below 1500, including subnormals.
+pub(super) fn scaled_exp(value: f64) -> Result<Scale> {
+    if !value.is_finite() || value.abs() > 1600. {
+        return Err(Error::Internal(
+            "SABR exponential outside restorable range".into(),
+        ));
+    }
+    let e = (value * std::f64::consts::LOG2_E).round();
+    let fraction = (-e).mul_add(std::f64::consts::LN_2, value).exp();
+    Ok(Scale::normalize(fraction, e as i32))
 }
 
 fn power(base: Scale, exponent: f64) -> Scale {
@@ -240,11 +184,12 @@ impl PreparedSabrStrike {
         forward: f64,
         strike: f64,
         time: f64,
-        quote_type: VolQuoteType,
+        convention: VolatilityConvention,
     ) -> Result<Self> {
-        let normal = parameters.quote_convention(quote_type)? == VolatilityConvention::Normal;
+        parameters.check_convention(convention)?;
+        let normal = convention == VolatilityConvention::Normal;
         let levels = parameters.checked_levels(forward, strike, time, normal)?;
-        let beta = parameters.beta;
+        let beta = parameters.beta();
         let sqrt_time = scaled(time.sqrt());
         let delta = scaled(forward).add_scaled(scaled(-strike));
         let (distance, leading_per_alpha, time_alpha_per_alpha, alpha_coefficient) =
@@ -287,7 +232,7 @@ impl PreparedSabrStrike {
             };
         Ok(Self {
             beta,
-            shift: parameters.shift,
+            shift: parameters.shift(),
             distance,
             leading_per_alpha,
             time_alpha_per_alpha,
@@ -297,8 +242,7 @@ impl PreparedSabrStrike {
     }
 
     fn check_parameters(&self, parameters: &SabrParameters) -> Result<()> {
-        parameters.validate()?;
-        if (self.beta - parameters.beta).abs() > 0.0 || self.shift != parameters.shift {
+        if (self.beta - parameters.beta()).abs() > 0.0 || self.shift != parameters.shift() {
             return Err(Error::Validation(
                 "SABR prepared strike requires its original beta and displacement".into(),
             ));
@@ -308,7 +252,7 @@ impl PreparedSabrStrike {
 
     pub(super) fn evaluate(&self, parameters: &SabrParameters) -> Result<f64> {
         self.check_parameters(parameters)?;
-        self.factors(parameters.alpha, parameters.nu, parameters.rho)?
+        self.factors(parameters.alpha(), parameters.nu(), parameters.rho())?
             .quote()
     }
 
@@ -318,6 +262,52 @@ impl PreparedSabrStrike {
             .checked_value()
     }
 
+    // Test the derivative of the ATM cubic after multiplying by 24.
+    // Endpoints suffice for a concave quadratic. For positive curvature the
+    // internal vertex is the only other possible minimum.
+    pub(super) fn check_pin_branch(&self, lo: f64, hi: f64, nu: f64, rho: f64) -> Result<()> {
+        let n = self.sqrt_time.mul_scaled(scaled(nu));
+        let cross = scaled(6.)
+            .mul_scaled(scaled(self.beta))
+            .mul_scaled(scaled(rho))
+            .mul_scaled(n);
+        let curve = scaled(3.).mul_scaled(self.alpha_coefficient);
+        let constant = scaled((-3.0_f64).mul_add(
+            rho.mul_add(rho, -rho * rho),
+            (-3.0_f64).mul_add(rho * rho, 2.),
+        ))
+        .mul_scaled(n)
+        .mul_scaled(n);
+        let check = |u: Scale| {
+            let terms = [
+                scaled(24.),
+                constant,
+                scaled(2.).mul_scaled(cross).mul_scaled(u),
+                curve.mul_scaled(u).mul_scaled(u),
+            ];
+            let d = scaled_float_sum(terms)?;
+            let largest = terms.iter().map(|x| x.exponent()).max().unwrap_or(0);
+            if d.significand() <= 0. || d.exponent() < largest - 48 {
+                return Err(Error::Validation(
+                    "SABR pin requires a resolved strictly increasing ATM branch".into(),
+                ));
+            }
+            Ok(())
+        };
+        let left = self.time_alpha_per_alpha.mul_scaled(scaled(lo));
+        let right = self.time_alpha_per_alpha.mul_scaled(scaled(hi));
+        check(left)?;
+        check(right)?;
+        if curve.significand() > 0. {
+            let vertex = cross.neg_scaled().div_scaled(curve);
+            if vertex.add_scaled(left.neg_scaled()).significand() > 0.
+                && right.add_scaled(vertex.neg_scaled()).significand() > 0.
+            {
+                check(vertex)?
+            }
+        }
+        Ok(())
+    }
     fn factors(&self, alpha: f64, nu: f64, rho: f64) -> Result<QuoteFactors> {
         let alpha = scaled(alpha);
         let nu = scaled(nu);
@@ -377,7 +367,7 @@ impl PreparedSabrStrike {
     // Physical partials in alpha, nu, rho order; the quote geometry is fixed.
     pub(super) fn gradient(&self, parameters: &SabrParameters) -> Result<[f64; 3]> {
         self.check_parameters(parameters)?;
-        let q = self.factors(parameters.alpha, parameters.nu, parameters.rho)?;
+        let q = self.factors(parameters.alpha(), parameters.nu(), parameters.rho())?;
         q.quote()?;
         let skew = q.skew;
         let leading_times_skew = q.leading.mul_scaled(skew.ratio);
@@ -396,7 +386,7 @@ impl PreparedSabrStrike {
         let correction_rho = scaled_float_sum([
             q.beta6.mul_scaled(q.a).mul_scaled(q.n),
             scaled(-6.0)
-                .mul_scaled(scaled(parameters.rho))
+                .mul_scaled(scaled(parameters.rho()))
                 .mul_scaled(q.n)
                 .mul_scaled(q.n),
         ])?;
@@ -406,7 +396,7 @@ impl PreparedSabrStrike {
                 .mul_scaled(skew.ratio.mul_scaled(skew.ratio).mul_scaled(skew.chi_z())),
             self.leading_per_alpha
                 .mul_scaled(self.distance)
-                .mul_scaled(skew.ratio_z(parameters.rho)?),
+                .mul_scaled(skew.ratio_z(parameters.rho())?),
             q.leading.mul_scaled(skew.ratio_rho()),
         ];
         let corrections = [correction_alpha, correction_nu, correction_rho];
@@ -562,7 +552,7 @@ impl Skew {
 
 #[cfg(test)]
 pub(super) fn skew_values(z: f64, rho: f64) -> Result<(f64, f64)> {
-    SabrParameters::normal(1.0, 1.0, rho)?;
+    SabrParameters::new(1.0, 0.0, 1.0, rho, None)?;
     let skew = Skew::new(scaled(z), rho)?;
     Ok((skew.chi.to_f64()?, skew.ratio.to_f64()?))
 }

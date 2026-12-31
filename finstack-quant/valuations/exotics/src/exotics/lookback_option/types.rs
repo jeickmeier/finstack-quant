@@ -79,7 +79,8 @@ pub enum LookbackType {
 /// - `observed_min`: Minimum spot observed so far (for floating calls / fixed puts)
 /// - `observed_max`: Maximum spot observed so far (for floating puts / fixed calls)
 ///
-/// If not provided, the current spot is used as the starting extremum.
+/// Without elapsed history, continuous pricing requires `monitoring_start`
+/// equal to the valuation date. Discrete eligibility comes from the schedule.
 #[derive(
     PartialEq,
     Clone,
@@ -134,6 +135,11 @@ pub struct LookbackOption {
     #[builder(default)]
     #[serde(default)]
     pub monitoring: Monitoring,
+    /// Date of the first continuous observation. An absent date requires
+    /// an observed prior extremum. Discrete monitoring uses its own schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub monitoring_start: Option<Date>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -183,6 +189,7 @@ impl LookbackOption {
             .option_type(finstack_quant_models::types::OptionType::Call)
             .lookback_type(LookbackType::FixedStrike)
             .expiry(date!(2024 - 12 - 20))
+            .monitoring_start_opt(Some(date!(2023 - 12 - 28)))
             .expiry_fixing_opt(None)
             .quantity(100_000.0)
             .currency(Currency::USD)
@@ -232,6 +239,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
                     ));
                 }
             }
+        }
+        if self.monitoring_start.is_some_and(|d| d > self.expiry) {
+            return Err(finstack_quant_core::Error::Validation(
+                "lookback monitoring_start is after expiry".into(),
+            ));
         }
         if let Some(observed_min) = self.observed_min {
             validation::validate_f64_positive(observed_min, "LookbackOption observed_min")?;
@@ -345,13 +357,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
         if as_of >= self.expiry {
             return Ok(None);
         }
-        let needs_roll_extremum = rolled_date >= self.expiry
-            || matches!(
-                &self.monitoring,
-                Monitoring::Discrete { observation_dates }
-                    if observation_dates.iter().any(|date| *date < rolled_date)
-            );
-        if !needs_roll_extremum {
+        super::pricer::require_observed_extremum(self, as_of)?;
+        let needs_roll_extremum = match &self.monitoring {
+            Monitoring::Continuous => rolled_date > as_of,
+            Monitoring::Discrete { observation_dates } => observation_dates
+                .iter()
+                .any(|date| *date >= as_of && *date < rolled_date),
+        };
+        if !needs_roll_extremum && rolled_date < self.expiry {
             return Ok(None);
         }
         let spot = crate::exotics::bs_gbm::resolve_positive_spot(
@@ -361,9 +374,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
             "LookbackOption",
         )?;
         let mut observed = self.clone();
-        if super::pricer::tracks_max(self) {
+        if needs_roll_extremum && super::pricer::tracks_max(self) {
             observed.observed_max = Some(self.observed_max.map_or(spot, |prev| prev.max(spot)));
-        } else {
+        } else if needs_roll_extremum {
             observed.observed_min = Some(self.observed_min.map_or(spot, |prev| prev.min(spot)));
         }
         if rolled_date >= self.expiry {

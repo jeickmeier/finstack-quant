@@ -106,7 +106,10 @@ mod marginable;
 pub(crate) mod metrics;
 pub(crate) mod parameters;
 pub(crate) mod pricer;
+mod settlement;
 mod types;
+
+pub use settlement::{CdsIndexSettlement, IndexEvent, IndexEventCash};
 
 pub use parameters::CdsIndexParams;
 pub use types::{CdsIndex, CdsIndexBuilder, CdsIndexConstituent, IndexPricing};

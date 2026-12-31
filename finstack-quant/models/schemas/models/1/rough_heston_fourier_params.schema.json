@@ -16,31 +16,39 @@
   "properties": {
     "hurst": {
       "description": "Hurst exponent.",
+      "exclusiveMaximum": 0.5,
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "kappa": {
-      "description": "Mean reversion speed.",
+      "description": "Kernel drift coefficient in model years^(-alpha), alpha = H + 1/2.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "rho": {
       "description": "Spot-vol correlation.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": -1.0,
       "format": "double",
       "type": "number"
     },
     "theta": {
       "description": "Long-run variance.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "v0": {
       "description": "Initial variance.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "vol_of_vol": {
-      "description": "Vol-of-vol.",
+      "description": "Kernel diffusion coefficient in model years^(-alpha).",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     }

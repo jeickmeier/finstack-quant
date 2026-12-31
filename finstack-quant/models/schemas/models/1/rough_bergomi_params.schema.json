@@ -82,7 +82,7 @@
   ],
   "properties": {
     "eta": {
-      "description": "Vol-of-vol scaling (η > 0).",
+      "description": "Vol-of-vol scaling (η ≥ 0).",
       "format": "double",
       "type": "number"
     },

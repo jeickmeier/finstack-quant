@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked continuous lookback package with explicit extrema, carry and payment discount, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation covers the scalar functions, existing host price call and dated asset lookback consumers.
+**Implementation status:** Checked scalar and hosts implemented. The dated consumer uses the prepared terms.
 
-**Validation status:** Source, primary references and existing tests inspected. Independent bounded calculations cover selected formulas and failure cases. Production and complete product qualification remain open.
+**Validation status:** Independent bounded references and regression cases are recorded below. Full product and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -199,61 +199,33 @@ Accepted on **2026-11-10** after review of all 21 decisions.
   from D(1) produces 5 and 0 for the two payoffs. Terminal discount alone
   leaves the path extrema unspecified.
 
-## Observed scope and input domain
-
-Continuous-lookback call/put formulas with supplied inclusive maximum/minimum
-and constant carry/volatility. The checked dispatch requires positive spot and
-extremum, with maximum at least spot for fixed calls and floating puts, and
-minimum at most spot for fixed puts and floating calls. Fixed strikes must be
-positive; floating strikes must be finite but are unused.
-
-## Observed choice and rationale
-
-Closed-form reflected distributions price extrema and historical intrinsic. An analytic carry-zero branch avoids division by r−q using a 1e−7 switching threshold.
-
-## Observed algorithm
-
-Price from the supplied extremum without adjusting it. Fixed call first
-discounts (max−K)+, then replaces strike with max(K,max) for the future maximum
-premium; fixed put analogously uses min(K,min). Reflected distribution terms
-price the additional movement. At expiry return observed-extremum intrinsic;
-zero vol evolves the validated state along the deterministic path.
-
-## Observed selection and controls
-
-Explicit fixed/floating selector; dispatch default constant is fixed. There is no numerical solver or user-selectable monitoring scheme. Raw functions check finiteness but not the full positive-domain constraints enforced in dispatch.
-
-## Observed conventions
-
-Prices are per underlying unit; history extrema share spot units. Continuous monitoring over the remaining interval is assumed; annual decimal carry/volatility and supplied year time.
-
-## Observed limitations, failure and fallback
-
-An extremum excluding spot errors in checked dispatch before any pricing
-branch; the scalar leaves return NaN for that inconsistency. No discrete
-fixing schedule, stochastic volatility or jump-extrema law is included.
-
-## Alternatives and tradeoffs
-
-Discrete-path MC can represent actual monitoring but introduces discretization and sampling error; it is not the formula selected here. The analytic carry-zero limit avoids numerical cancellation at a chosen threshold.
-
 ## Implementation and validation evidence
 
-[lookback.rs](../../../../finstack-quant/models/src/closed_form/lookback.rs) and [dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs). `test_r_eq_q_limiting_branch_matches_general_formula`, boundary-continuity tests, seasoned-intrinsic cases and `fixed_strike_lookback_otm_matches_monte_carlo` provide limit/invariant/numerical-comparison evidence. [lookback_commodity_regressions.rs](../../../../finstack-quant/models/tests/models/lookback_commodity_regressions.rs) is additional regression evidence. [Haug](../../../REFERENCES.md#haug-2007-option-formulas) is the formula catalogue; table-level provenance for every branch is not established.
+[Lookback pricing](../../../../finstack-quant/models/src/closed_form/lookback.rs)
+requires an inclusive extremum and an explicit nullable strike, validates
+before singular limits and combines the locked payoff with positive Black
+and reflection components. Only exact zero carry selects the normal loss
+limit. A local expansion retains nonzero signed drift and the two-tail
+branch uses the divided difference of Mills ratios. Tests include the
+[extremum quadratures](../../../../finstack-quant/models/tests/models/lookback_commodity_regressions.rs),
+the four carry regimes and the [small-drift and scaled-payoff checks](../../../../finstack-quant/models/src/closed_form/tests/mod.rs).
+See [Haug](../../../REFERENCES.md#haug-2007-option-formulas).
 
-The [asset lookback pricer](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs)
-derives effective rates from the dated terminal discount and includes today's
-eligible spot in the strictly prior extremum before calling checked dispatch.
-At inception the initial observation is spot. This update is not a repair of
-the scalar API's inclusive input.
-Its terminal handling currently resolves spot even when a fixed payoff
-can use a complete extremum. The [product type](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs)
-also uses the optional strike in volatility dependency metadata. The
-[Python](../../../../finstack-quant-py/src/bindings/models/closed_form.rs)
+The [dated pricer](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/pricer.rs)
+supplies its terminal-factor flat carry proxy, separate discount and
+quantity. A collapsed live clock errors. Floating terms have no payoff
+strike and sample at spot. The [product](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/types.rs)
+accepts an explicit continuous monitoring start. Initializing from spot
+requires a start on the valuation date. A seasoned live window requires
+its elapsed extremum, and a future start is rejected. The completed fixed
+discrete payoff uses the final observed extremum without a terminal spot
+when expiry is outside the schedule. The [dated tests](../../../../finstack-quant/valuations/exotics/src/exotics/lookback_option/tests/pricer.rs)
+cover delayed and missing starts and completed fixed schedules. Source
+certification, settlement and risk qualification remain with the
+[asset product](../valuations-fx-and-exotics/asset-lookback.md).
+
+The [Python](../../../../finstack-quant-py/src/bindings/models/closed_form.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/closed_form.rs)
-adapters currently expose the dispatcher with a fixed default.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+adapters delegate pricing to Rust. The [Python tests](../../../../finstack-quant-py/tests/models/test_analytical_bindings.py)
+and [WASM cases](../../../../finstack-quant-wasm/tests/facade/models_audit.test.mjs)
+document the request shape and selected boundary checks.

@@ -7,7 +7,7 @@
 //!
 //! # Time stepping (W-01)
 //!
-//! The solve uses **Rannacher startup** — a few fully-implicit steps before
+//! The solve uses **damped Crank-Nicolson startup** — a few fully-implicit steps before
 //! switching to Crank-Nicolson. Plain CN oscillates in price and (worse) in
 //! delta/gamma near the barrier because the payoff kink and the
 //! knock-out/Dirichlet discontinuity excite high-frequency modes that CN does
@@ -32,24 +32,19 @@ use finstack_quant_valuations_core::pricer::{
 use finstack_quant_valuations_core::results::ValuationResult;
 
 use finstack_quant_core::types::PayoutTiming;
-use finstack_quant_models::pde::{BoundaryCondition, Grid1D, PdeProblem1D, Solver1D, ThetaStepper};
+use finstack_quant_models::pde::{
+    BlackScholesPde, BoundaryCondition, Grid1D, PdeProblem1D, Solver1D, ThetaStepper,
+};
 
 /// Black-Scholes PDE with barrier enforcement via boundary conditions.
 ///
 /// Continuous barriers truncate the spatial domain and impose the contractual
 /// rebate at its barrier boundary. Discrete barriers use a wide domain and
 /// apply the hit condition only on observation dates.
-struct BarrierPde {
-    /// Volatility (annualized, decimal).
-    sigma: f64,
-    /// Risk-free rate (continuous, decimal).
+#[derive(Clone, Copy)]
+struct BarrierPde<'a> {
+    vanilla: &'a BlackScholesPde,
     rate: f64,
-    /// Continuous dividend yield (decimal).
-    dividend: f64,
-    /// Strike price.
-    strike: f64,
-    /// True for call, false for put.
-    is_call: bool,
     /// True if the barrier is at the upper boundary.
     barrier_is_upper: bool,
     maturity: f64,
@@ -57,10 +52,10 @@ struct BarrierPde {
     rebate: Option<(f64, PayoutTiming)>,
     terminal_cash: Option<f64>,
     continuous: bool,
-    observation_times: Vec<f64>,
+    next_observation: Option<f64>,
 }
 
-impl BarrierPde {
+impl BarrierPde<'_> {
     fn rebate_at(&self, time: f64) -> f64 {
         match self.rebate {
             None => 0.0,
@@ -75,37 +70,24 @@ impl BarrierPde {
         if self.continuous {
             return Some(self.rebate_at(time));
         }
-        self.observation_times
-            .iter()
-            .copied()
-            .find(|observation| *observation >= time - 1e-12)
-            .map(|next| self.rebate_at(next) * (-self.rate * (next - time).max(0.0)).exp())
+        self.next_observation
+            .map(|next| self.rebate_at(next) * (-self.rate * (next - time)).exp())
     }
 }
 
-impl PdeProblem1D for BarrierPde {
-    fn diffusion(&self, _x: f64, _t: f64) -> f64 {
-        0.5 * self.sigma * self.sigma
+impl PdeProblem1D for BarrierPde<'_> {
+    fn diffusion(&self, x: f64, t: f64) -> f64 {
+        self.vanilla.diffusion(x, t)
     }
-
-    fn convection(&self, _x: f64, _t: f64) -> f64 {
-        self.rate - self.dividend - 0.5 * self.sigma * self.sigma
+    fn convection(&self, x: f64, t: f64) -> f64 {
+        self.vanilla.convection(x, t)
     }
-
-    fn reaction(&self, _x: f64, _t: f64) -> f64 {
-        -self.rate
+    fn reaction(&self, x: f64, t: f64) -> f64 {
+        self.vanilla.reaction(x, t)
     }
-
     fn terminal_condition(&self, x: f64) -> f64 {
-        if let Some(cash) = self.terminal_cash {
-            return cash;
-        }
-        let s = x.exp();
-        if self.is_call {
-            (s - self.strike).max(0.0)
-        } else {
-            (self.strike - s).max(0.0)
-        }
+        self.terminal_cash
+            .unwrap_or_else(|| self.vanilla.terminal_condition(x))
     }
 
     fn lower_boundary(&self, time: f64) -> BoundaryCondition {
@@ -116,10 +98,8 @@ impl PdeProblem1D for BarrierPde {
         }
         if let Some(cash) = self.terminal_cash {
             BoundaryCondition::Dirichlet(cash * (-self.rate * (self.maturity - time)).exp())
-        } else if self.is_call {
-            BoundaryCondition::Dirichlet(0.0)
         } else {
-            BoundaryCondition::Linear
+            self.vanilla.lower_boundary(time)
         }
     }
 
@@ -131,10 +111,8 @@ impl PdeProblem1D for BarrierPde {
         }
         if let Some(cash) = self.terminal_cash {
             BoundaryCondition::Dirichlet(cash * (-self.rate * (self.maturity - time)).exp())
-        } else if self.is_call {
-            BoundaryCondition::Linear
         } else {
-            BoundaryCondition::Dirichlet(0.0)
+            self.vanilla.upper_boundary(time)
         }
     }
 
@@ -143,14 +121,14 @@ impl PdeProblem1D for BarrierPde {
     }
 }
 
-/// Number of fully-implicit Rannacher start-up steps before switching to
+/// Number of fully-implicit start-up steps before switching to
 /// Crank-Nicolson. Two implicit steps are the Rannacher (1984) standard and
 /// are sufficient to damp the high-frequency modes excited by the payoff kink
 /// and the knock-out boundary discontinuity.
-const RANNACHER_IMPLICIT_STEPS: usize = 2;
+const DAMPING_IMPLICIT_STEPS: usize = 2;
 
 /// Minimum number of time steps between consecutive barrier observations:
-/// the Rannacher implicit steps that damp the re-introduced barrier jump
+/// the damped Crank-Nicolson implicit steps that damp the re-introduced barrier jump
 /// plus Crank-Nicolson steps after them. On a daily-monitored one-year
 /// up-and-out call at a fixed 3,201-node grid the time error falls by about
 /// four per step doubling (0.24% at 4 steps, 0.06% at 8, none visible at 32),
@@ -166,7 +144,7 @@ const DISCRETE_GRID_INTENSITY: f64 = 0.1;
 /// observation interval at the barrier of the discrete-monitoring grid.
 const DISCRETE_BARRIER_NODES_PER_DIFFUSION_LENGTH: f64 = 4.0;
 
-/// Barrier option pricer using a 1D PDE (Rannacher startup + Crank-Nicolson)
+/// Barrier option pricer using a 1D PDE (damped Crank-Nicolson startup + Crank-Nicolson)
 /// with barrier enforcement.
 ///
 /// European exercise only. Continuous barriers impose rebate boundary values;
@@ -232,10 +210,17 @@ impl BarrierOptionPdePricer {
         {
             return Ok(value);
         }
-        let bs_inputs = super::pricer::collect_barrier_inputs(inst, market, as_of)?;
-        if let Some(value) =
-            super::pricer::knocked_in_vanilla_value(inst, &bs_inputs).map_err(wrap)?
+        if matches!(
+            inst.monitoring,
+            finstack_quant_valuations_core::instruments::Monitoring::Continuous
+        ) && inst.monitoring_start_date.is_some_and(|d| d > as_of)
         {
+            return Err(wrap(finstack_quant_core::Error::Validation(
+                "deferred barrier monitoring requires Monte Carlo".into(),
+            )));
+        }
+        let bs_inputs = super::pricer::collect_barrier_inputs(inst, market, as_of)?;
+        if let Some(value) = super::pricer::vanilla_value(inst, as_of, &bs_inputs).map_err(wrap)? {
             return Ok(value);
         }
 
@@ -341,7 +326,7 @@ impl BarrierOptionPdePricer {
             // barrier-truncated grid directly. Instead the vanilla grid EXTENDS
             // the knock-out grid: every node of the knock-out grid is also a
             // node of the vanilla grid (W-08). Both solves use the same PDE
-            // operator and the same Rannacher stepper, so on the shared nodes
+            // operator and the same damped Crank-Nicolson stepper, so on the shared nodes
             // — which contain the spot — the KI = Vanilla - KO difference
             // cancels discretization error to leading order rather than
             // carrying the sum of two independent grid errors.
@@ -355,13 +340,14 @@ impl BarrierOptionPdePricer {
                 is_call,
             };
             let vanilla_price = if let Some(observations) = &ko_inputs.observation_times {
-                let pde = finstack_quant_models::pde::BlackScholesPde {
+                let pde = finstack_quant_models::pde::BlackScholesPde::new(
                     sigma,
-                    rate: r,
-                    dividend: q,
-                    strike: inst.strike,
+                    r,
+                    q,
+                    inst.strike,
                     is_call,
-                };
+                )
+                .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
                 self.price_discrete(&ko_grid, &ko_inputs, &pde, observations, None)?
             } else {
                 let vanilla_grid = self.build_vanilla_grid_extending(&ko_grid, &ko_inputs)?;
@@ -432,7 +418,11 @@ impl BarrierOptionPdePricer {
         let center_spacing_times_intervals = d * 2.0 * (half_width / d).asinh();
         let target_spacing =
             inputs.sigma * shortest_interval.sqrt() / DISCRETE_BARRIER_NODES_PER_DIFFUSION_LENGTH;
-        let required = (center_spacing_times_intervals / target_spacing).ceil() as usize + 1;
+        let required = ((center_spacing_times_intervals / target_spacing).ceil() as usize)
+            .checked_add(1)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("unrepresentable barrier PDE axis".into())
+            })?;
         let nodes = self.space_points.max(required) | 1;
         let mut points = Grid1D::sinh_concentrated(
             center - half_width,
@@ -542,35 +532,34 @@ impl BarrierOptionPdePricer {
     ) -> std::result::Result<f64, PricingError> {
         let ln_spot = inputs.spot.ln();
 
+        let vanilla = BlackScholesPde::new(
+            inputs.sigma,
+            inputs.rate,
+            inputs.dividend,
+            inputs.strike,
+            inputs.is_call,
+        )
+        .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
         let pde = BarrierPde {
-            sigma: inputs.sigma,
+            vanilla: &vanilla,
             rate: inputs.rate,
-            dividend: inputs.dividend,
-            strike: inputs.strike,
-            is_call: inputs.is_call,
             barrier_is_upper: inputs.barrier_is_upper,
             maturity: inputs.maturity,
             rebate: inputs.rebate,
             terminal_cash: inputs.terminal_cash,
             continuous: inputs.observation_times.is_none(),
-            observation_times: inputs.observation_times.clone().unwrap_or_default(),
+            next_observation: None,
         };
         if let Some(observations) = &inputs.observation_times {
-            return self.price_discrete(
-                grid,
-                inputs,
-                &pde,
-                observations,
-                Some(&|time| pde.rebate_at(time)),
-            );
+            return self.price_discrete(grid, inputs, &vanilla, observations, Some(pde));
         }
 
-        // Rannacher startup: a few fully-implicit steps damp the price and
+        // damped Crank-Nicolson startup: a few fully-implicit steps damp the price and
         // delta/gamma oscillations that plain Crank-Nicolson produces at the
         // payoff kink and the knock-out Dirichlet discontinuity (W-01).
         let solver = Solver1D::builder()
             .grid(grid.clone())
-            .rannacher(RANNACHER_IMPLICIT_STEPS, self.time_steps)
+            .damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, self.time_steps)
             .build()
             .map_err(|e| {
                 PricingError::model_failure_with_context(
@@ -582,7 +571,9 @@ impl BarrierOptionPdePricer {
         let solution = solver.solve(&pde, inputs.maturity).map_err(|e| {
             PricingError::model_failure_with_context(e.to_string(), PricingErrorContext::default())
         })?;
-        Ok(solution.interpolate(ln_spot))
+        solution
+            .interpolate(ln_spot)
+            .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))
     }
 
     /// Step the wide-domain PDE between exact observation times, applying
@@ -591,25 +582,36 @@ impl BarrierOptionPdePricer {
     /// Every interval between consecutive observations is split into at
     /// least [`MIN_STEPS_PER_OBSERVATION_INTERVAL`] steps and no step is
     /// longer than `maturity / time_steps`. Each observation re-introduces
-    /// the barrier jump and restarts the Rannacher implicit steps, so with
+    /// the barrier jump and restarts the damped Crank-Nicolson implicit steps, so with
     /// frequent (daily) monitoring a single step per interval would leave
     /// the whole solve on first-order implicit steps across the jump.
     ///
-    /// With `rebate_at` set, at an observation nodes beyond the barrier take
+    /// With a barrier, at an observation nodes beyond the barrier take
     /// the rebate and the barrier node (see [`Self::build_discrete_grid`])
     /// takes the mean of the continuation value and the rebate, the
     /// second-order nodal value of a jump located at a node. Without it the
     /// solve is the vanilla leg of knock-in parity: the same grid, time
-    /// levels and Rannacher restarts as the knock-out, so their
+    /// levels and damped Crank-Nicolson restarts as the knock-out, so their
     /// discretisation errors cancel in the difference.
-    fn price_discrete<P: PdeProblem1D>(
+    fn price_discrete(
         &self,
         grid: &Grid1D,
         inputs: &KnockOutPdeInputs,
-        pde: &P,
+        vanilla: &BlackScholesPde,
         observations: &[f64],
-        rebate_at: Option<&dyn Fn(f64) -> f64>,
+        barrier: Option<BarrierPde<'_>>,
     ) -> std::result::Result<f64, PricingError> {
+        let invalid = |msg: &str| {
+            PricingError::model_failure_with_context(msg, PricingErrorContext::default())
+        };
+        if self.time_steps == 0
+            || observations.windows(2).any(|t| t[1] <= t[0])
+            || observations
+                .iter()
+                .any(|t| !(0.0..=inputs.maturity).contains(t))
+        {
+            return Err(invalid("invalid discrete PDE monitoring grid"));
+        }
         let max_step = inputs.maturity / self.time_steps as f64;
         let anchors = observation_anchors(observations, inputs.maturity);
         let mut levels = Vec::new();
@@ -617,24 +619,35 @@ impl BarrierOptionPdePricer {
             let length = interval[1] - interval[0];
             let steps =
                 ((length / max_step).ceil() as usize).max(MIN_STEPS_PER_OBSERVATION_INTERVAL);
+            if levels.len().saturating_add(steps)
+                >= finstack_quant_core::math::MAX_WORKSPACE_BYTES / size_of::<f64>()
+            {
+                return Err(invalid("discrete PDE time grid exceeds workspace"));
+            }
+            levels
+                .try_reserve(steps + 1)
+                .map_err(|_| invalid("PDE time allocation failed"))?;
             levels.extend((0..steps).map(|step| interval[0] + length * step as f64 / steps as f64));
         }
         levels.extend(anchors.last().copied());
-        levels.reverse();
+        let timeline = finstack_quant_core::math::time_grid::TimeGrid::from_times(levels)
+            .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
+        let levels: Vec<_> = timeline.get_times().iter().rev().copied().collect();
         // `build_discrete_grid` puts the log-barrier on the middle node; the
         // interior vector starts one node later.
         let barrier_node = grid.n() / 2 - 1;
         let points = &grid.points()[1..grid.n() - 1];
-        let mut values: Vec<f64> = points.iter().map(|&x| pde.terminal_condition(x)).collect();
+        let cash = barrier.and_then(|edge| edge.terminal_cash);
+        let mut values: Vec<f64> = points
+            .iter()
+            .map(|&x| cash.unwrap_or_else(|| vanilla.terminal_condition(x)))
+            .collect();
         let apply_observation = |time: f64, values: &mut [f64]| {
-            if !observations
-                .iter()
-                .any(|observation| (*observation - time).abs() < 1e-12)
-            {
+            if !observations.contains(&time) {
                 return false;
             }
-            if let Some(rebate_at) = rebate_at {
-                let rebate = rebate_at(time);
+            if let Some(edge) = barrier {
+                let rebate = edge.rebate_at(time);
                 values[barrier_node] = 0.5 * (values[barrier_node] + rebate);
                 let beyond = if inputs.barrier_is_upper {
                     &mut values[barrier_node + 1..]
@@ -646,9 +659,22 @@ impl BarrierOptionPdePricer {
             true
         };
         apply_observation(inputs.maturity, &mut values);
-        let stepper = ThetaStepper::rannacher(RANNACHER_IMPLICIT_STEPS, levels.len() - 1);
+        let stepper = ThetaStepper::damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, levels.len() - 1);
         let mut since_observation = 0;
         for times in levels.windows(2) {
+            // The receiving edge is sampled before projection. Both endpoints
+            // of this interval see the same next observation, including an
+            // event at the departing knot and excluding one at the receiver.
+            let interval = barrier.map(|edge| BarrierPde {
+                next_observation: observations
+                    .get(observations.partition_point(|&t| t < times[0]))
+                    .copied(),
+                ..edge
+            });
+            let pde: &dyn PdeProblem1D = match &interval {
+                Some(edge) => edge,
+                None => vanilla,
+            };
             stepper
                 .step(
                     pde,
@@ -677,32 +703,33 @@ impl BarrierOptionPdePricer {
                 PricingErrorContext::default(),
             )
         })?;
-        Ok(interior.interpolate(&values, inputs.spot.ln()))
+        interior
+            .interpolate(&values, inputs.spot.ln())
+            .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))
     }
 
     /// Price a vanilla option via PDE (for knock-in parity) on the supplied grid.
     ///
-    /// Uses the same grid and Rannacher stepper as [`Self::price_knock_out`] so
+    /// Uses the same grid and damped Crank-Nicolson stepper as [`Self::price_knock_out`] so
     /// that `KI = Vanilla - KO` is a consistent finite-difference difference.
     fn price_vanilla(
         &self,
         grid: &Grid1D,
         inputs: VanillaPdeInputs,
     ) -> std::result::Result<f64, PricingError> {
-        use finstack_quant_models::pde::BlackScholesPde;
+        let pde = BlackScholesPde::new(
+            inputs.sigma,
+            inputs.rate,
+            inputs.dividend,
+            inputs.strike,
+            inputs.is_call,
+        )
+        .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
 
-        let pde = BlackScholesPde {
-            sigma: inputs.sigma,
-            rate: inputs.rate,
-            dividend: inputs.dividend,
-            strike: inputs.strike,
-            is_call: inputs.is_call,
-        };
-
-        // Same grid + same Rannacher stepper as the knock-out solve (W-08).
+        // Same grid + same damped Crank-Nicolson stepper as the knock-out solve (W-08).
         let solver = Solver1D::builder()
             .grid(grid.clone())
-            .rannacher(RANNACHER_IMPLICIT_STEPS, self.time_steps)
+            .damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, self.time_steps)
             .build()
             .map_err(|e| {
                 PricingError::model_failure_with_context(
@@ -714,7 +741,9 @@ impl BarrierOptionPdePricer {
         let solution = solver.solve(&pde, inputs.maturity).map_err(|e| {
             PricingError::model_failure_with_context(e.to_string(), PricingErrorContext::default())
         })?;
-        Ok(solution.interpolate(inputs.spot.ln()))
+        solution
+            .interpolate(inputs.spot.ln())
+            .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))
     }
 }
 
@@ -724,7 +753,7 @@ fn observation_anchors(observations: &[f64], maturity: f64) -> Vec<f64> {
     let mut anchors: Vec<f64> = observations.to_vec();
     anchors.extend([0.0, maturity]);
     anchors.sort_by(f64::total_cmp);
-    anchors.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    anchors.dedup();
     anchors
 }
 

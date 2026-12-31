@@ -25,9 +25,9 @@ fn reported_standard_error_covers_the_closed_form_price() {
         0.25,
         97.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::Terminal),
-        Some(AssetDynamics::GeometricBrownian),
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid model");
     let config = MertonMcConfig::new(merton, 0.4)

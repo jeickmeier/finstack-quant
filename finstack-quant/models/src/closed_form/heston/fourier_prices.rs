@@ -31,15 +31,17 @@ pub(super) fn select_cutoff(p: &HestonParams, t: f64) -> Result<(f64, f64)> {
     let exact =
         |v| BigRational::from_float(v).ok_or_else(|| numerical("Heston tail factor is non-finite"));
     let time = exact(t)?;
-    let rho = exact(p.rho.abs())?;
-    let sigma_t = exact(p.vol_of_vol)? * &time;
-    let kt = exact(p.kappa)? * &time;
+    let rho = exact(p.get_rho().abs())?;
+    let sigma_t = exact(p.get_vol_of_vol())? * &time;
+    let kt = exact(p.get_kappa())? * &time;
     let one = BigRational::one();
     let two = BigRational::from_integer(2.into());
     let four = BigRational::from_integer(4.into());
     let half = exact(0.5)?;
-    let mut numerator =
-        (&one - &rho * &rho) * &half * &time * (exact(p.v0)? + exact(p.theta)? * &kt * &half);
+    let mut numerator = (&one - &rho * &rho)
+        * &half
+        * &time
+        * (exact(p.get_v0())? + exact(p.get_theta())? * &kt * &half);
     let cash = &one + kt;
     let share = &cash + rho * &sigma_t;
     let mut slope = sigma_t;
@@ -89,7 +91,7 @@ fn integrated_variance(p: &HestonParams, t: f64, side: Contour) -> f64 {
         let h = -(-x).exp_m1() / x;
         (h, (1.0 - h) / x)
     };
-    (p.v0 * h + p.theta * (p.kappa * t * g)) * t
+    (p.get_v0() * h + p.get_theta() * (p.get_kappa() * t * g)) * t
 }
 
 pub(super) fn initial_panels(p: &HestonParams, t: f64, m: f64, cutoff: f64) -> Result<usize> {
@@ -129,13 +131,14 @@ struct Geometry {
 impl Geometry {
     fn new(c: &OptionContractParams) -> Result<Self> {
         let t = c.time_to_expiry;
-        let relative = (c.spot - c.strike) / c.strike;
-        let log_ratio = if relative.abs() < 0.5 {
-            relative.ln_1p()
-        } else {
-            c.spot.ln() - c.strike.ln()
-        };
-        let m = (c.rate - c.dividend_yield).mul_add(t, log_ratio);
+        let m = crate::closed_form::deterministic_log_moneyness(
+            c.spot,
+            c.strike,
+            c.rate,
+            c.dividend_yield,
+            t,
+        )
+        .ok_or_else(|| numerical("Heston signed log moneyness is unresolved"))?;
         let low = (-m.abs()).exp();
         let (a, b, log_scale) = if m > 0.0 {
             (1.0, low, (-c.dividend_yield).mul_add(t, c.spot.ln()))
@@ -179,15 +182,7 @@ impl Geometry {
     // variance weights before their product can underflow. At forward ATM,
     // erf avoids cancellation between two probabilities near one half.
     fn deterministic(&self, c: &OptionContractParams, p: &HestonParams) -> Result<f64> {
-        let t = c.time_to_expiry;
-        let x = p.kappa * t;
-        let a = if x == 0.0 { 1.0 } else { -(-x).exp_m1() / x };
-        let sqrt_b = if x < 1e-4 {
-            p.kappa.sqrt() * t.sqrt() * (0.5 - x * (1.0 / 6.0 - x / 24.0)).sqrt()
-        } else {
-            (1.0 - a).sqrt()
-        };
-        let sd = (p.v0.sqrt() * a.sqrt()).hypot(p.theta.sqrt() * sqrt_b) * t.sqrt();
+        let sd = p.mean_integral(c.time_to_expiry)?.sqrt()?.checked_value()?;
         if sd <= 0.0 || !sd.is_finite() {
             return Err(numerical(
                 "Heston deterministic total deviation is unrepresentable",
@@ -368,7 +363,7 @@ pub fn heston_price(contract: &OptionContractParams, heston: &HestonParams) -> R
             .intrinsic(contract.spot, contract.strike));
     }
     let geometry = Geometry::new(contract)?;
-    if heston.vol_of_vol == 0.0 {
+    if heston.get_vol_of_vol() == 0.0 {
         return geometry.deterministic(contract, heston);
     }
     let tv = invert(heston, contract.time_to_expiry, &geometry)?;

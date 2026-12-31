@@ -15,34 +15,38 @@
   ],
   "properties": {
     "kappa": {
-      "description": "Mean reversion speed for short-term deviation (κ_X)",
+      "description": "Mean reversion per model year.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     },
     "lambda_x": {
-      "default": 0.0,
-      "description": "Constant risk-premium drift shift for the short-term factor (λ_X).\n\nUnder the risk-neutral measure the short-term factor follows\n`dX = (−κ_X X − λ_X) dt + σ_X dW*` (Schwartz & Smith 2000): a constant\ndrift shift at unchanged κ_X. Defaults to 0 (physical measure).",
+      "description": "Signed constant short drift shift per model year.",
       "format": "double",
       "type": "number"
     },
     "mu_y": {
-      "description": "Drift of long-term trend (μ_Y)",
+      "description": "Effective long log drift per model year.",
       "format": "double",
       "type": "number"
     },
     "rho_xy": {
-      "description": "Correlation between X and Y (ρ)",
+      "description": "Instantaneous Brownian correlation.",
       "format": "double",
+      "maximum": 1.0,
+      "minimum": -1.0,
       "type": "number"
     },
     "sigma_x": {
-      "description": "Volatility of short-term component (σ_X)",
+      "description": "Short log volatility per square root of model year.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     },
     "sigma_y": {
-      "description": "Volatility of long-term component (σ_Y)",
+      "description": "Long log volatility per square root of model year.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     }
   },
@@ -51,7 +55,8 @@
     "sigma_x",
     "mu_y",
     "sigma_y",
-    "rho_xy"
+    "rho_xy",
+    "lambda_x"
   ],
   "title": "SchwartzSmithParams",
   "type": "object"

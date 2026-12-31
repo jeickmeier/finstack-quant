@@ -14,6 +14,7 @@ _ArbitrageTypeName = Literal[
     "butterfly",
     "calendar_spread",
     "local_vol_density",
+    "local_vol_time_slope",
     "vertical_spread",
     "volatility_bounds",
     "premium_bounds",
@@ -342,7 +343,9 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
         nonnegative ``price_abs_tol`` for call bounds, vertical spreads and convexity
         in unit premium. Spread checks include the zero-strike call at the forward.
         Set ``check_butterfly`` or ``check_local_vol_density`` to check density or
-        Dupire signs. These checks require one positive ``forward_prices`` entry
+        Dupire signs. With the latter enabled, ``dupire_region`` can restrict the
+        output to half-open indices [first row, end row, first column, end column].
+        Omitting it covers the whole grid. These checks require one positive ``forward_prices`` entry
         per expiry. A positive ``max_volatility`` cap in the surface's native annual
         quote units works without forwards.
 

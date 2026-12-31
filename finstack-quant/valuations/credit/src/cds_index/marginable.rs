@@ -1,7 +1,7 @@
 //! `Marginable` implementation for [`CdsIndex`].
 
 use super::CdsIndex;
-use crate::cds::marginable::{CreditSimmTerms, credit_simm_sensitivities};
+use crate::cds::marginable::credit_simm_sensitivities;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -26,20 +26,16 @@ impl Marginable for CdsIndex {
         self.margin_spec.as_ref().map(netting_set_id_from_spec)
     }
 
-    fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
+    fn simm_sensitivities(
+        &self,
+        _market: &MarketContext,
+        as_of: Date,
+    ) -> Result<SimmSensitivities> {
+        self.validate_at(as_of)?;
         credit_simm_sensitivities(
-            self,
-            market,
-            as_of,
-            CreditSimmTerms {
-                qualifier: &self.index_name,
-                maturity: self.premium_leg.end,
-                notional: Money::new(
-                    self.notional.amount() * self.index_factor,
-                    self.notional.currency(),
-                )?,
-                side: self.side,
-            },
+            self.margin_spec.as_ref(),
+            self.notional,
+            self.index_factor == 0.0 || self.premium_leg.end <= as_of,
         )
     }
 

@@ -29,12 +29,25 @@
                   "description": "Volatility of log-jump size.",
                   "format": "double",
                   "type": "number"
+                },
+                "max_terms": {
+                  "description": "Maximum conditional normal components, from 1 through 1,000,000.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omitted_mass_budget": {
+                  "description": "Maximum omitted Poisson probability, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
                 }
               },
               "required": [
                 "jump_intensity",
                 "jump_mean",
-                "jump_vol"
+                "jump_vol",
+                "omitted_mass_budget",
+                "max_terms"
               ],
               "type": "object"
             }
@@ -76,38 +89,6 @@
         }
       ]
     },
-    "MasterScaleResult": {
-      "description": "Result of mapping a PD to a master scale grade.",
-      "properties": {
-        "central_pd": {
-          "description": "The central PD for the assigned grade.",
-          "format": "double",
-          "type": "number"
-        },
-        "grade": {
-          "description": "The assigned rating grade label.",
-          "type": "string"
-        },
-        "grade_index": {
-          "description": "Index of the grade in the scale (0 = best).",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "input_pd": {
-          "description": "The input PD that was mapped.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "grade",
-        "central_pd",
-        "input_pd",
-        "grade_index"
-      ],
-      "type": "object"
-    },
     "MertonBarrierType": {
       "description": "Barrier monitoring type for default determination.",
       "oneOf": [
@@ -141,6 +122,34 @@
           "type": "object"
         }
       ]
+    },
+    "MertonEquityDiagnostics": {
+      "additionalProperties": false,
+      "description": "Acceptance evidence from the actual fitted asset state.",
+      "properties": {
+        "iterations": {
+          "description": "Count of candidate repricings, including the accepted one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value_relative_error": {
+          "description": "Absolute price error relative to observed equity.",
+          "format": "double",
+          "type": "number"
+        },
+        "vol_relative_error": {
+          "description": "Absolute volatility error relative to observed equity volatility.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "iterations",
+        "value_relative_error",
+        "vol_relative_error"
+      ],
+      "type": "object"
     },
     "MertonImpliedEquity": {
       "additionalProperties": false,
@@ -211,15 +220,71 @@
         "dynamics"
       ],
       "type": "object"
+    },
+    "MertonReportBasis": {
+      "description": "Probability measure used by the report's default probabilities.",
+      "oneOf": [
+        {
+          "const": "risk_neutral",
+          "description": "Risk-neutral terminal or first-passage probabilities.",
+          "type": "string"
+        },
+        {
+          "const": "credit_grades",
+          "description": "Native driftless CreditGrades survival approximation.",
+          "type": "string"
+        }
+      ]
+    },
+    "MertonReportIssue": {
+      "additionalProperties": false,
+      "description": "A failed measure with the first failed horizon in request order.",
+      "properties": {
+        "horizon": {
+          "description": "Failed model horizon or scalar maturity in years.",
+          "format": "double",
+          "type": "number"
+        },
+        "message": {
+          "description": "Original error with its category and reason.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "horizon",
+        "message"
+      ],
+      "type": "object"
+    },
+    "SurvivalBasis": {
+      "description": "Origin convention and interpretation of the sampled survival law.",
+      "oneOf": [
+        {
+          "const": "terminal_proxy",
+          "description": "Sample terminal marginals at the requested knots only.",
+          "type": "string"
+        },
+        {
+          "const": "unconditional",
+          "description": "First passage or CreditGrades with unit survival at the origin.",
+          "type": "string"
+        },
+        {
+          "const": "alive_conditional",
+          "description": "CreditGrades conditional on being alive at the origin.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/merton_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "One-call Merton report: model, term structure, grades and CDS terms.",
+  "description": "Merton term structure, probability basis, diagnostics and CDS proxy terms.",
   "examples": [
     {
-      "cds_par_spread": 0.02393646327127374,
+      "cds_intervals": 20,
+      "cds_proxy_spread": 0.02393646327127373,
       "debt_spread": [
         0.00176676931959018,
         0.009019959102937061
@@ -233,33 +298,21 @@
         2.038302495063963,
         0.9026123156240909
       ],
+      "equity_diagnostics": null,
       "errors": {},
-      "grades": [
-        {
-          "central_pd": 0.04,
-          "grade": "B",
-          "grade_index": 5,
-          "input_pd": 0.020759845259313587
-        },
-        {
-          "central_pd": 0.12,
-          "grade": "CCC",
-          "grade_index": 6,
-          "input_pd": 0.18336584395798722
-        }
-      ],
       "horizons": [
         1.0,
         5.0
       ],
       "implied_equity": {
-        "value": 50.634847183297296,
-        "vol": 0.458221285644078
+        "value": 50.63484718329728,
+        "vol": 0.4582212856440782
       },
       "implied_spread": [
         0.01253413222200264,
         0.02331114675423722
       ],
+      "jump_truncation": null,
       "maturity": 5.0,
       "model": {
         "asset_value": 100.0,
@@ -270,12 +323,21 @@
         "payout_rate": 0.0,
         "risk_free_rate": 0.03
       },
-      "recovery": 0.4
+      "origin_pd": 0.0,
+      "probability_basis": "risk_neutral",
+      "recovery": 0.4,
+      "survival_basis": "terminal_proxy"
     }
   ],
   "properties": {
-    "cds_par_spread": {
-      "description": "[`MertonModel::cds_par_spread`] at `maturity`, decimal per year.",
+    "cds_intervals": {
+      "description": "Number of ACT/365F proxy intervals with ACT/360 premium.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "cds_proxy_spread": {
+      "description": "[`MertonModel::cds_proxy_spread`] at `maturity`, decimal per year.",
       "format": "double",
       "type": [
         "number",
@@ -294,7 +356,7 @@
       ]
     },
     "default_point": {
-      "description": "KMV default point of an equity source; `None` for a supplied model.",
+      "description": "Selected barrier of an equity source; `None` for a supplied model.",
       "format": "double",
       "type": [
         "number",
@@ -315,21 +377,28 @@
         "format": "double",
         "type": "number"
       },
-      "type": "array"
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "equity_diagnostics": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MertonEquityDiagnostics"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Attempt count and relative errors for a fitted equity source."
     },
     "errors": {
       "additionalProperties": {
-        "type": "string"
+        "$ref": "#/$defs/MertonReportIssue"
       },
-      "description": "Message of each rejected measure, keyed by the measure's field name\n(`implied_spread`, `debt_spread`, `cds_par_spread`, `implied_equity`);\nempty when all computed.",
+      "description": "Message of each rejected measure, keyed by the measure's field name\n(`implied_spread`, `debt_spread`, `cds_proxy_spread`, `implied_equity`);\nempty when all computed.",
       "type": "object"
-    },
-    "grades": {
-      "description": "Default-calibration master-scale grade of each default probability.",
-      "items": {
-        "$ref": "#/$defs/MasterScaleResult"
-      },
-      "type": "array"
     },
     "horizons": {
       "description": "The requested horizons in years, in request order.",
@@ -361,6 +430,29 @@
         "null"
       ]
     },
+    "jump_truncation": {
+      "description": "Retained counts and log omitted Poisson probabilities in horizon order for active jumps.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "maturity": {
       "description": "The requested CDS and implied-equity maturity in years.",
       "format": "double",
@@ -370,20 +462,35 @@
       "$ref": "#/$defs/MertonModel",
       "description": "The model the report was computed from."
     },
+    "origin_pd": {
+      "description": "Raw model default probability at time zero, before conditioning.",
+      "format": "double",
+      "type": "number"
+    },
+    "probability_basis": {
+      "$ref": "#/$defs/MertonReportBasis",
+      "description": "Explicit probability interpretation for the reported PDs."
+    },
     "recovery": {
       "description": "The requested recovery, as a decimal fraction of par.",
       "format": "double",
       "type": "number"
+    },
+    "survival_basis": {
+      "$ref": "#/$defs/SurvivalBasis",
+      "description": "Selected survival interpretation for the CDS proxy."
     }
   },
   "required": [
     "model",
     "horizons",
     "default_probabilities",
-    "distance_to_default",
-    "grades",
+    "probability_basis",
     "maturity",
     "recovery",
+    "cds_intervals",
+    "survival_basis",
+    "origin_pd",
     "errors"
   ],
   "title": "MertonReport",

@@ -3,9 +3,7 @@
 //! Provides a serializable specification enum for stochastic default models,
 //! enabling configuration and deferred construction.
 
-use super::{
-    CopulaBasedDefault, FactorCorrelatedDefault, IntensityProcessDefault, StochasticDefault,
-};
+use super::{CopulaBasedDefault, FactorCorrelatedDefault, LognormalIntensity, StochasticDefault};
 use crate::correlation::CopulaSpec;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
 use finstack_quant_core::wire::{ClosedUnitIntervalF64Wire, NonNegativeF64Wire};
@@ -16,7 +14,12 @@ use serde::Deserialize;
 /// Allows default model selection and configuration without
 /// constructing the full model.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    remote = "Self",
+    tag = "model",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 #[non_exhaustive]
 pub enum StochasticDefaultSpec {
     /// Use deterministic default model (no stochastic component).
@@ -38,36 +41,44 @@ pub enum StochasticDefaultSpec {
         correlation: f64,
     },
 
-    /// Intensity process (Cox model) for default.
-    ///
-    /// Mean-reverting intensity with factor loading.
-    IntensityProcess {
-        /// Finite nonnegative intensity per year, with no probability upper bound.
+    /// Compensated lognormal annual intensity driven by a product factor.
+    LognormalIntensity {
+        /// Nonnegative base intensity in inverse years.
         #[serde(deserialize_with = "deserialize_base_hazard")]
         #[schemars(range(min = 0.0))]
         base_hazard: f64,
-        /// Loading (β) on the systematic factor, clamped to [-1, 1]
-        factor_loading: f64,
-        /// Mean reversion speed
+        /// Signed log-intensity response to a one-sigma adverse factor move.
+        log_loading: f64,
+        /// Stationary product factor reversion in inverse years. Zero selects persistence.
+        #[serde(deserialize_with = "deserialize_base_hazard")]
+        #[schemars(range(min = 0.0))]
         mean_reversion: f64,
-        /// Intensity volatility
-        volatility: f64,
-        /// Asset correlation
-        #[serde(default = "default_correlation")]
-        correlation: f64,
     },
-
-    /// Factor-correlated CDR model.
-    ///
-    /// Simple model that shocks base CDR by systematic factor.
+    /// Multiplicative shock to a conditional monthly default curve.
     FactorCorrelated {
-        /// Base deterministic default specification
+        /// Conditional CDR assumption, excluding original-balance targets.
         base_spec: DefaultModelSpec,
-        /// Factor loading
-        factor_loading: f64,
-        /// CDR volatility
-        cdr_volatility: f64,
+        /// Signed log-rate loading. Positive values increase default at low factors.
+        log_loading: f64,
+        /// Explicit maximum monthly conditional default probability.
+        #[serde(deserialize_with = "deserialize_unit_interval")]
+        #[schemars(with = "ClosedUnitIntervalF64Wire")]
+        monthly_cap: f64,
     },
+}
+
+impl serde::Serialize for StochasticDefaultSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StochasticDefaultSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let spec = Self::deserialize(deserializer)?;
+        spec.build().map_err(serde::de::Error::custom)?;
+        Ok(spec)
+    }
 }
 
 fn deserialize_unit_interval<'de, D: serde::Deserializer<'de>>(
@@ -80,16 +91,6 @@ fn deserialize_base_hazard<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<f64, D::Error> {
     NonNegativeF64Wire::deserialize(deserializer).map(NonNegativeF64Wire::into_inner)
-}
-
-fn default_correlation() -> f64 {
-    0.20
-}
-
-impl Default for StochasticDefaultSpec {
-    fn default() -> Self {
-        StochasticDefaultSpec::Deterministic(DefaultModelSpec::CDR_2_PERCENT)
-    }
 }
 
 impl StochasticDefaultSpec {
@@ -106,105 +107,83 @@ impl StochasticDefaultSpec {
         }
     }
 
-    /// Create a pool default specification from an annual hazard intensity.
+    /// Prepare a lognormal intensity spec with product-owned factor dynamics.
     ///
     /// # Arguments
-    ///
-    /// * `base_hazard` - Finite nonnegative annual default intensity in inverse years.
-    /// * `factor_loading` - Systematic loading, clamped to the interval [-1, 1].
-    /// * `mean_reversion` - Annual factor reversion speed, clamped to [0, 10].
-    /// * `volatility` - Intensity shock volatility, clamped to [0, 2].
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a negative or nonfinite base intensity.
-    pub fn intensity_process(
+    /// * `base_hazard` - Nonnegative annual continuous intensity, in inverse years.
+    /// * `log_loading` - Finite signed response to a one-sigma adverse factor move.
+    /// * `mean_reversion` - Nonnegative annual reversion of the product factor, zero for persistent paths.
+    pub fn lognormal_intensity(
         base_hazard: f64,
-        factor_loading: f64,
+        log_loading: f64,
         mean_reversion: f64,
-        volatility: f64,
     ) -> finstack_quant_core::Result<Self> {
-        let base_hazard = NonNegativeF64Wire::try_from(base_hazard)?.into_inner();
-        Ok(StochasticDefaultSpec::IntensityProcess {
+        LognormalIntensity::new(base_hazard, log_loading)?;
+        finstack_quant_core::validation::validate_f64_non_negative(
+            mean_reversion,
+            "mean_reversion",
+        )?;
+        Ok(Self::LognormalIntensity {
             base_hazard,
-            factor_loading: factor_loading.clamp(-1.0, 1.0),
-            mean_reversion: mean_reversion.clamp(0.0, 10.0),
-            volatility: volatility.clamp(0.0, 2.0),
-            correlation: 0.20,
+            log_loading,
+            mean_reversion,
         })
     }
 
-    /// Create a factor-correlated default spec.
+    /// Select a multiplicatively shocked monthly default curve.
     ///
     /// # Arguments
-    ///
-    /// * `base_spec` - Deterministic default curve validated by [`Self::build`].
-    ///   The first monthly default probability is at seasoning one.
-    /// * `factor_loading` - Systematic loading clamped to `[-1, 1]`. A positive
-    ///   loading raises conditional defaults when the credit factor falls.
-    /// * `cdr_volatility` - Scale of the lognormal shock to the monthly
-    ///   default rate, clamped to `[0, 1]`.
+    /// * `base_spec` - Conditional default curve starting at month one.
+    /// * `log_loading` - Signed log-rate response to an adverse standard-normal factor move.
+    /// * `monthly_cap` - Maximum conditional monthly rate in [0,1], validated on build.
     pub fn factor_correlated(
         base_spec: DefaultModelSpec,
-        factor_loading: f64,
-        cdr_volatility: f64,
+        log_loading: f64,
+        monthly_cap: f64,
     ) -> Self {
-        StochasticDefaultSpec::FactorCorrelated {
+        Self::FactorCorrelated {
             base_spec,
-            factor_loading: factor_loading.clamp(-1.0, 1.0),
-            cdr_volatility: cdr_volatility.clamp(0.0, 1.0),
+            log_loading,
+            monthly_cap,
         }
     }
 
-    /// Build the stochastic default model from this specification.
-    ///
-    /// Returns `Ok(None)` for deterministic specs.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an invalid base curve, intensity or copula
-    /// configuration. Month-specific curve checks run at evaluation.
-    pub fn build(&self) -> finstack_quant_core::Result<Option<Box<dyn StochasticDefault>>> {
+    /// Build the selected monthly rate model, including a deterministic election.
+    pub fn build(&self) -> finstack_quant_core::Result<Box<dyn StochasticDefault>> {
         Ok(match self {
-            StochasticDefaultSpec::Deterministic(base) => {
-                if base.is_target() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "stochastic defaults require conditional CDR inputs".into(),
-                    ));
-                }
-                None
+            Self::Deterministic(base) => {
+                base.validate()?;
+                Box::new(base.clone())
             }
-
-            StochasticDefaultSpec::Copula {
+            Self::Copula {
                 base_cdr,
                 copula_spec,
                 correlation,
-            } => Some(Box::new(CopulaBasedDefault::new(
+            } => Box::new(CopulaBasedDefault::new(
                 *base_cdr,
                 copula_spec.clone(),
                 *correlation,
-            )?)),
-
-            StochasticDefaultSpec::IntensityProcess {
+            )?),
+            Self::LognormalIntensity {
                 base_hazard,
-                factor_loading,
-                mean_reversion: _,
-                volatility,
-                correlation,
-            } => Some(Box::new(
-                IntensityProcessDefault::new(*base_hazard, *factor_loading, *volatility)?
-                    .with_correlation(*correlation),
-            )),
-
-            StochasticDefaultSpec::FactorCorrelated {
+                log_loading,
+                mean_reversion,
+            } => {
+                finstack_quant_core::validation::validate_f64_non_negative(
+                    *mean_reversion,
+                    "mean_reversion",
+                )?;
+                Box::new(LognormalIntensity::new(*base_hazard, *log_loading)?)
+            }
+            Self::FactorCorrelated {
                 base_spec,
-                factor_loading,
-                cdr_volatility,
-            } => Some(Box::new(FactorCorrelatedDefault::new(
+                log_loading,
+                monthly_cap,
+            } => Box::new(FactorCorrelatedDefault::new(
                 base_spec.clone(),
-                *factor_loading,
-                *cdr_volatility,
-            )?)),
+                *log_loading,
+                *monthly_cap,
+            )?),
         })
     }
 
@@ -213,17 +192,11 @@ impl StochasticDefaultSpec {
         !matches!(self, StochasticDefaultSpec::Deterministic(_))
     }
 
-    /// Get the correlation if this is a stochastic model.
-    ///
-    /// For `FactorCorrelated` this returns the factor loading as a proxy —
-    /// the model has no separate asset-correlation parameter (see
-    /// `FactorCorrelatedDefault::correlation`).
+    /// Return a literal pair correlation only for a selected copula law.
     pub fn correlation(&self) -> Option<f64> {
         match self {
-            StochasticDefaultSpec::Deterministic(_) => None,
-            StochasticDefaultSpec::Copula { correlation, .. }
-            | StochasticDefaultSpec::IntensityProcess { correlation, .. } => Some(*correlation),
-            StochasticDefaultSpec::FactorCorrelated { factor_loading, .. } => Some(*factor_loading),
+            Self::Copula { correlation, .. } => Some(*correlation),
+            _ => None,
         }
     }
 }
@@ -233,20 +206,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_spec_default() {
-        let spec = StochasticDefaultSpec::default();
-        assert!(!spec.is_stochastic());
-    }
-
-    #[test]
     fn test_gaussian_copula_spec() {
         let spec = StochasticDefaultSpec::gaussian_copula(0.02, 0.20);
 
         assert!(spec.is_stochastic());
         assert_eq!(spec.correlation(), Some(0.20));
 
-        let model = spec.build().expect("valid Gaussian copula spec");
-        assert!(model.is_some());
+        spec.build().expect("valid Gaussian copula spec");
     }
 
     #[test]
@@ -303,81 +269,74 @@ mod tests {
             (2.0, 0.15351827510938593),
             (12.0, 0.6321205588285577),
         ] {
-            let spec = StochasticDefaultSpec::intensity_process(hazard, 0.0, 0.0, 0.0)
+            let spec = StochasticDefaultSpec::lognormal_intensity(hazard, 0.0, 0.0)
                 .expect("valid intensity");
             let wire = serde_json::to_value(&spec).expect("serialize");
             assert_eq!(wire["base_hazard"], hazard);
             let restored: StochasticDefaultSpec = serde_json::from_value(wire).expect("restore");
-            let model = restored.build().expect("build").expect("intensity model");
+            let model = restored.build().expect("build");
 
             assert_eq!(model.conditional_mdr(0, &[0.0]).unwrap(), expected);
-            assert_eq!(model.expected_mdr(0).expect("mean"), expected);
+            assert_eq!(model.expected_mdr(0, None).expect("mean").rate, expected);
         }
 
         for invalid in [-0.1, f64::NAN, f64::INFINITY] {
-            assert!(StochasticDefaultSpec::intensity_process(invalid, 0.0, 0.0, 0.0).is_err());
+            assert!(StochasticDefaultSpec::lognormal_intensity(invalid, 0.0, 0.0).is_err());
             assert!(
-                StochasticDefaultSpec::IntensityProcess {
+                StochasticDefaultSpec::LognormalIntensity {
                     base_hazard: invalid,
-                    factor_loading: 0.0,
+                    log_loading: 0.0,
                     mean_reversion: 0.0,
-                    volatility: 0.0,
-                    correlation: 0.2,
                 }
                 .build()
                 .is_err()
             );
         }
-        let invalid_wire = serde_json::json!({"model":"intensity_process","base_hazard":-0.1,
-            "factor_loading":0.0,"mean_reversion":0.0,"volatility":0.0});
+        let invalid_wire = serde_json::json!({"model":"lognormal_intensity","base_hazard":-0.1,
+            "log_loading":0.0,"mean_reversion":0.0});
         assert!(serde_json::from_value::<StochasticDefaultSpec>(invalid_wire).is_err());
     }
 
     #[test]
-    fn test_intensity_process_spec() {
-        let spec = StochasticDefaultSpec::intensity_process(0.02, 0.5, 0.5, 0.30)
-            .expect("valid intensity");
+    fn test_lognormal_intensity_spec() {
+        let spec =
+            StochasticDefaultSpec::lognormal_intensity(0.02, 0.5, 0.5).expect("valid intensity");
 
         assert!(spec.is_stochastic());
 
-        let model = spec
-            .build()
-            .expect("valid spec")
-            .expect("Should build intensity process model");
-        assert!(format!("{model:?}").starts_with("IntensityProcessDefault"));
+        let model = spec.build().expect("valid spec");
+        assert!(format!("{model:?}").starts_with("LognormalIntensity"));
     }
 
-    /// Every stochastic default/prepay variant clamps its systematic-factor
-    /// loading to the same documented range, [-1, 1].
     #[test]
-    fn intensity_process_factor_loading_clamps_to_unit_range() {
-        let spec = StochasticDefaultSpec::intensity_process(0.02, 1.5, 0.5, 0.30)
-            .expect("valid intensity");
-        let StochasticDefaultSpec::IntensityProcess { factor_loading, .. } = spec else {
+    fn lognormal_intensity_log_loading_preserves_signed_magnitude() {
+        let spec =
+            StochasticDefaultSpec::lognormal_intensity(0.02, 1.5, 0.5).expect("valid intensity");
+        let StochasticDefaultSpec::LognormalIntensity { log_loading, .. } = spec else {
             panic!("expected an intensity-process spec");
         };
-        assert_eq!(factor_loading, 1.0);
+        assert_eq!(log_loading, 1.5);
     }
 
     #[test]
-    fn intensity_process_factor_loading_round_trips() {
-        let spec = StochasticDefaultSpec::intensity_process(0.02, 0.5, 0.5, 0.30)
-            .expect("valid intensity");
+    fn lognormal_intensity_log_loading_round_trips() {
+        let spec =
+            StochasticDefaultSpec::lognormal_intensity(0.02, 0.5, 0.5).expect("valid intensity");
         let json = serde_json::to_value(&spec).expect("serializes");
-        assert_eq!(json["factor_loading"], 0.5);
+        assert_eq!(json["log_loading"], 0.5);
         let back: StochasticDefaultSpec = serde_json::from_value(json).expect("round-trips");
         assert_eq!(back, spec);
     }
 
     #[test]
     // schema-rejection-test
-    fn intensity_process_rejects_retired_factor_sensitivity_key() {
+    fn lognormal_intensity_rejects_retired_factor_sensitivity_key() {
         let legacy = serde_json::json!({
-            "model": "intensity_process",
+            "model": "lognormal_intensity",
             "base_hazard": 0.02,
             "factor_sensitivity": 0.5,
             "mean_reversion": 0.5,
-            "volatility": 0.3,
+            "log_loading": 0.3,
         });
         assert!(serde_json::from_value::<StochasticDefaultSpec>(legacy).is_err());
     }
@@ -388,47 +347,74 @@ mod tests {
         assert!(DefaultModelSpec::vector(vec![]).is_err());
         let model = StochasticDefaultSpec::factor_correlated(
             DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
-            0.4,
-            0.2,
+            0.08,
+            0.5,
         )
         .build()
-        .unwrap()
         .unwrap();
         assert_eq!(model.conditional_mdr(1, &[-2.0]).unwrap(), 0.0);
-        assert_eq!(model.expected_mdr(1).unwrap(), 0.0);
+        assert_eq!(model.expected_mdr(1, None).unwrap().rate, 0.0);
         assert!(model.conditional_mdr(0, &[]).is_err());
-        assert!(model.expected_mdr(0).is_err());
+        assert!(model.expected_mdr(0, None).is_err());
     }
 
     #[test]
     fn test_factor_correlated_spec_builds_model() {
         let spec = StochasticDefaultSpec::factor_correlated(
             DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
-            0.4,
-            0.2,
+            0.08,
+            0.5,
         );
 
         assert!(spec.is_stochastic());
-        assert_eq!(spec.correlation(), Some(0.4));
+        assert_eq!(spec.correlation(), None);
 
-        let model = spec
-            .build()
-            .expect("valid spec")
-            .expect("factor-correlated model should build");
+        let model = spec.build().expect("valid spec");
         assert!(format!("{model:?}").starts_with("FactorCorrelatedDefault"));
         // Canonical convention: low factor = stress, so a negative factor
         // realization must raise the conditional MDR above its expectation.
-        assert!(model.conditional_mdr(12, &[-2.0]).unwrap() > model.expected_mdr(12).unwrap());
+        assert!(
+            model.conditional_mdr(12, &[-2.0]).unwrap()
+                > model.expected_mdr(12, None).unwrap().rate
+        );
     }
 
     #[test]
-    fn test_deterministic_build_returns_none() {
+    fn original_balance_targets_require_observed_availability() {
+        // A 2.5% first-month loss at 50% severity is 5% of original par.
+        // With a quarter of par left the target consumes one fifth.
+        let curve = DefaultModelSpec::cumulative_loss(vec![2.5], 0.50).unwrap();
+        let target = StochasticDefaultSpec::Deterministic(curve.clone())
+            .build()
+            .unwrap();
+        assert_eq!(target.target_mdr(1, 0.25).unwrap(), 0.20);
+        assert!(target.conditional_mdr(1, &[]).is_err());
+        assert!(target.target_mdr(1, 0.01).is_err());
+        assert!(
+            StochasticDefaultSpec::factor_correlated(curve, 0.1, 1.0)
+                .build()
+                .is_err()
+        );
+        let conditional =
+            StochasticDefaultSpec::Deterministic(DefaultModelSpec::constant_cdr(0.1).unwrap())
+                .build()
+                .unwrap();
+        assert!(conditional.target_mdr(1, 0.25).is_err());
+        assert!(conditional.conditional_mdr(1, &[1.0]).is_err());
+    }
+
+    #[test]
+    fn deterministic_build_delegates_to_cashflows() {
         let spec = StochasticDefaultSpec::Deterministic(
             DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
         );
 
         assert!(!spec.is_stochastic());
-        assert!(spec.build().expect("deterministic spec is valid").is_none());
+        let model = spec.build().expect("deterministic spec is valid");
+        assert_eq!(
+            model.conditional_mdr(1, &[]).unwrap(),
+            0.0016821425527395345
+        );
         assert!(
             serde_json::from_value::<StochasticDefaultSpec>(
                 serde_json::json!({"model":"deterministic","curve":"constant","cdr":-0.01})

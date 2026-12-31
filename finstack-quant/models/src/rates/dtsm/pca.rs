@@ -40,119 +40,126 @@ use serde::{Deserialize, Serialize};
 
 use super::types::{YieldPanel, rows_to_dmatrix, validate_tenors};
 
-/// A component's variance is its centered score energy per residual degree
-/// of freedom. The scores and loadings are the sole fitted decomposition.
-#[derive(Debug, Clone)]
+/// Complete spectrum on the common binary scale, including discarded mass.
+/// These three quantities are the source for both retained scores and risks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Spectrum {
-    resolved: usize,
-    eigenvalues: Vec<f64>,
-    shares: Vec<f64>,
-    cumulative: Vec<f64>,
-    total: f64,
+    exponent: i32,
+    singular_values: Vec<f64>,
+    #[schemars(with = "(Vec<f64>, usize, usize)")]
+    left: DMatrix<f64>,
+}
+
+fn orthonormal(matrix: &DMatrix<f64>, tau: f64) -> bool {
+    matrix.column_iter().enumerate().all(|(j, col)| {
+        (col.norm_squared() - 1.0).abs() <= tau
+            && matrix
+                .column_iter()
+                .take(j)
+                .all(|other| col.dot(&other).abs() <= tau)
+    })
 }
 
 impl Spectrum {
-    fn from_axes(
-        loadings: &DMatrix<f64>,
-        scores: &DMatrix<f64>,
-        full_total: Option<f64>,
-    ) -> finstack_quant_core::Result<Self> {
-        let (n, k) = loadings.shape();
-        let m = scores.nrows();
-        let invalid = || {
-            Error::Validation("PCA requires orthonormal loadings, centered uncorrelated scores and a positive descending spectrum".into())
-        };
-        if n < 2
-            || k == 0
-            || k > n
-            || m < 2
-            || scores.ncols() != k
-            || loadings.iter().chain(scores.iter()).any(|x| !x.is_finite())
-        {
-            return Err(invalid());
-        }
-        let tolerance = 64.0 * f64::EPSILON * n.max(m) as f64;
-        let rank_bound = n.min(m - 1);
-        if tolerance >= 1.0 {
-            return Err(invalid());
-        }
-        let mut eigenvalues = Vec::with_capacity(k);
-        let mut norms = Vec::<f64>::with_capacity(k);
-        for j in 0..k {
-            let axis = loadings.column(j);
-            let col = scores.column(j);
-            let norm = col.iter().fold(0.0_f64, |s, &v| s.hypot(v));
-            if (axis.norm_squared() - 1.0).abs() > tolerance
-                || axis[axis.iamax()] < 0.0
-                || !norm.is_finite()
-                || (norm > 0.0
-                    && (j >= rank_bound
-                        || neumaier_sum(col.iter().map(|x| x / norm))?.abs()
-                            > tolerance * (m as f64).sqrt()))
-            {
-                return Err(invalid());
-            }
-            // Orthogonality concerns directions. A small covariance can
-            // conceal two perfectly correlated low-variance components.
-            for (i, &other) in norms.iter().enumerate() {
-                if axis.dot(&loadings.column(i)).abs() > tolerance
-                    || (norm > 0.0
-                        && other > 0.0
-                        && neumaier_sum(
-                            col.iter()
-                                .zip(scores.column(i).iter())
-                                .map(|(x, y)| (x / norm) * (y / other)),
-                        )?
-                        .abs()
-                            > tolerance)
-                {
-                    return Err(invalid());
-                }
-            }
-            let variance = (norm / ((m - 1) as f64).sqrt()).powi(2);
-            if !variance.is_finite()
-                || (norm > 0.0 && variance == 0.0)
-                || eigenvalues.last().is_some_and(|&prev| prev < variance)
-            {
-                return Err(invalid());
-            }
-            norms.push(norm);
-            eigenvalues.push(variance);
-        }
-        let cutoff = f64::EPSILON * n.max(m) as f64 * norms[0];
-        let resolved = norms.iter().take_while(|&&norm| norm > cutoff).count();
-        let prefix_mass = neumaier_sum(eigenvalues.iter().copied())?;
-        let total = full_total.unwrap_or(prefix_mass);
-        if !total.is_finite()
-            || prefix_mass <= 0.0
-            || total < prefix_mass
-            || (k >= rank_bound && total > prefix_mass)
-            || (total - prefix_mass) / total
-                > rank_bound.saturating_sub(k) as f64 * (eigenvalues[k - 1] / total) + tolerance
-        {
-            return Err(invalid());
-        }
-        let shares: Vec<_> = eigenvalues.iter().map(|ev| ev / total).collect();
-        if eigenvalues
+    fn retained(&self, n: usize) -> usize {
+        let cutoff = f64::EPSILON * n.max(self.left.nrows()) as f64 * self.singular_values[0];
+        self.singular_values
             .iter()
-            .zip(&shares)
-            .any(|(&ev, &share)| ev > 0.0 && share == 0.0)
+            .take_while(|&&value| value > cutoff)
+            .count()
+    }
+
+    fn validate(&self, loadings: &DMatrix<f64>, prefix: bool) -> finstack_quant_core::Result<()> {
+        let (n, k) = loadings.shape();
+        let m = self.left.nrows();
+        let invalid = || {
+            Error::Validation("PCA requires orthonormal loadings, centered uncorrelated left vectors and a positive descending spectrum".into())
+        };
+        let tau = 64.0 * f64::EPSILON * m.max(n) as f64;
+        let d = &self.singular_values;
+        if n < 2
+            || m < 2
+            || self.left.ncols() != k
+            || d.len() != n.min(m)
+            || !(-1073..=1024).contains(&self.exponent)
+            || tau >= 1.0
+            || d.iter().any(|v| !v.is_finite() || *v < 0.0)
+            || d.windows(2).any(|pair| pair[1] > pair[0])
+            || d[0] < 0.5 - tau
+            || d[0] > (m as f64 * n as f64).sqrt() * (1.0 + tau)
         {
             return Err(invalid());
         }
+        let retained = self.retained(n);
+        if retained == 0
+            || retained > n.min(m - 1)
+            || k > retained
+            || (!prefix && k != retained)
+            || !orthonormal(loadings, tau)
+            || !orthonormal(&self.left, tau)
+        {
+            return Err(invalid());
+        }
+        for (j, col) in loadings.column_iter().enumerate() {
+            if col[col.iamax()] < 0.0
+                || neumaier_sum(self.left.column(j).iter().copied())?.abs() * d[j]
+                    > tau * (m as f64).sqrt() * d[0]
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
+    fn shares(&self) -> finstack_quant_core::Result<(Vec<f64>, Vec<f64>)> {
+        let total = neumaier_sum(self.singular_values.iter().map(|x| x * x))?;
         let mut prefix = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        let mut cumulative = Vec::with_capacity(k);
-        for &ev in &eigenvalues {
-            prefix.add(ev)?;
+        let mut shares = Vec::with_capacity(self.left.ncols());
+        let mut cumulative = Vec::with_capacity(self.left.ncols());
+        for &d in &self.singular_values[..self.left.ncols()] {
+            prefix.add(d * d)?;
+            shares.push(d * d / total);
             cumulative.push(prefix.get_total()? / total);
         }
-        Ok(Self {
-            resolved,
-            eigenvalues,
-            shares,
-            cumulative,
-            total,
-        })
+        Ok((shares, cumulative))
+    }
+
+    fn volatility(&self, j: usize) -> ScaledFloat {
+        ScaledFloat::normalize(
+            self.singular_values[j] / ((self.left.nrows() - 1) as f64).sqrt(),
+            self.exponent,
+        )
+    }
+
+    fn eigenvalues(&self) -> finstack_quant_core::Result<Vec<f64>> {
+        (0..self.left.ncols())
+            .map(|j| {
+                let sigma = self.volatility(j);
+                sigma.mul_scaled(sigma).checked_value()
+            })
+            .collect()
+    }
+
+    fn total_variance(&self) -> finstack_quant_core::Result<f64> {
+        let mass = neumaier_sum(self.singular_values.iter().map(|x| x * x))?;
+        ScaledFloat::normalize(mass / (self.left.nrows() - 1) as f64, 2 * self.exponent)
+            .checked_value()
+    }
+
+    fn score(&self, i: usize, j: usize) -> ScaledFloat {
+        ScaledFloat::normalize(self.singular_values[j], self.exponent)
+            .mul_scaled(ScaledFloat::new(self.left[(i, j)]))
+    }
+
+    fn scores(&self) -> finstack_quant_core::Result<DMatrix<f64>> {
+        let mut scores = DMatrix::zeros(self.left.nrows(), self.left.ncols());
+        for (j, mut col) in scores.column_iter_mut().enumerate() {
+            for (i, v) in col.iter_mut().enumerate() {
+                *v = self.score(i, j).checked_value()?;
+            }
+        }
+        Ok(scores)
     }
 }
 
@@ -164,6 +171,12 @@ impl Spectrum {
 #[serde(try_from = "RawYieldPcaView")]
 #[schemars(!try_from)]
 pub struct YieldPcaView {
+    spectrum: Spectrum,
+    /// Declared observation cadence shared by all changes.
+    cadence: String,
+    /// Complete ordered endpoints of dated changes, absent for indexed data.
+    #[schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")]
+    dates: Option<Vec<finstack_quant_core::dates::Date>>,
     /// Row-major loadings `loadings[tenor][k]` for the leading components.
     pub loadings: Vec<Vec<f64>>,
     /// Row-major scores `scores[t][k]` (one row per yield-change observation).
@@ -189,6 +202,9 @@ pub struct YieldPcaView {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawYieldPcaView {
+    spectrum: Spectrum,
+    cadence: String,
+    dates: Option<Vec<finstack_quant_core::dates::Date>>,
     loadings: Vec<Vec<f64>>,
     scores: Vec<Vec<f64>>,
     eigenvalues: Vec<f64>,
@@ -205,6 +221,7 @@ impl TryFrom<RawYieldPcaView> for YieldPcaView {
     type Error = finstack_quant_core::Error;
 
     fn try_from(raw: RawYieldPcaView) -> finstack_quant_core::Result<Self> {
+        super::types::check_cadence(&raw.cadence, raw.dates.as_deref(), raw.scores.len() + 1)?;
         validate_tenors(&raw.tenors)?;
         let (n, k) = (raw.tenors.len(), raw.eigenvalues.len());
         if n < 2
@@ -246,36 +263,39 @@ impl TryFrom<RawYieldPcaView> for YieldPcaView {
                     "YieldPcaView two-part mean at tenor {j} overflows binary64"
                 ))
             })?;
-            if (m - combined).abs() > 4.0 * f64::EPSILON * combined.abs().max(1.0) {
+            if m.to_bits() != combined.to_bits() {
                 return Err(finstack_quant_core::Error::Validation(
                     "YieldPcaView mean_change does not match mean_origin + mean_offset".into(),
                 ));
             }
         }
-        let spectrum = Spectrum::from_axes(
-            &rows_to_dmatrix(&raw.loadings, "PCA loadings")?,
-            &rows_to_dmatrix(&raw.scores, "PCA scores")?,
-            Some(raw.total_variance),
-        )?;
-        if raw.eigenvalues != spectrum.eigenvalues
-            || raw.explained_variance_ratio != spectrum.shares
-            || raw.cumulative_variance != spectrum.cumulative
+        let spectrum = raw.spectrum;
+        spectrum.validate(&rows_to_dmatrix(&raw.loadings, "PCA loadings")?, true)?;
+        let (shares, cumulative) = spectrum.shares()?;
+        if raw.eigenvalues != spectrum.eigenvalues()?
+            || raw.total_variance.to_bits() != spectrum.total_variance()?.to_bits()
+            || raw.explained_variance_ratio != shares
+            || raw.cumulative_variance != cumulative
+            || rows_to_dmatrix(&raw.scores, "PCA scores")? != spectrum.scores()?
         {
-            return Err(finstack_quant_core::Error::Validation(
-                "PCA view diagnostics do not match its scores and full variance".into(),
+            return Err(Error::Validation(
+                "PCA view diagnostics disagree with its spectrum".into(),
             ));
         }
         Ok(Self {
+            spectrum,
             loadings: raw.loadings,
             scores: raw.scores,
-            total_variance: spectrum.total,
-            eigenvalues: spectrum.eigenvalues,
-            explained_variance_ratio: spectrum.shares,
-            cumulative_variance: spectrum.cumulative,
+            total_variance: raw.total_variance,
+            eigenvalues: raw.eigenvalues,
+            explained_variance_ratio: shares,
+            cumulative_variance: cumulative,
             mean_change: raw.mean_change,
             mean_origin: raw.mean_origin,
             mean_offset: raw.mean_offset,
             tenors: raw.tenors,
+            cadence: raw.cadence,
+            dates: raw.dates,
         })
     }
 }
@@ -311,7 +331,7 @@ impl YieldPcaView {
         pca_loadings_table(&self.tenors, n_components, |i, k| self.loadings[i][k])
     }
 
-    /// Export truncated PCA factor scores as a table with columns `PC1..PCk`.
+    /// Export truncated PCA scores with right-endpoint dates for dated fits.
     ///
     /// # Errors
     ///
@@ -321,7 +341,21 @@ impl YieldPcaView {
     ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
         let n_components = self.eigenvalues.len();
-        let mut columns = Vec::with_capacity(n_components);
+        let mut columns = Vec::with_capacity(n_components + usize::from(self.dates.is_some()));
+        if let Some(dates) = &self.dates {
+            columns.push(TableColumn::new(
+                "date",
+                TableColumnData::Date(dates[1..].to_vec()),
+            ));
+        }
+        if n_components == 0 && self.dates.is_none() {
+            let rows = u32::try_from(self.scores.len())
+                .map_err(|_| Error::Validation("too many PCA score rows".into()))?;
+            columns.push(TableColumn::new(
+                "interval",
+                TableColumnData::UInt32((0..rows).collect()),
+            ));
+        }
         for k in 0..n_components {
             let col: Vec<f64> = self.scores.iter().map(|row| row[k]).collect();
             columns.push(TableColumn::new(
@@ -340,16 +374,21 @@ impl YieldPcaView {
 #[serde(try_from = "RawYieldPca")]
 #[schemars(!try_from)]
 pub struct YieldPca {
-    /// Derived at fit and restoration from the complete score matrix.
+    /// Declared observation cadence shared by all changes.
+    cadence: String,
+    /// Complete ordered endpoints of dated changes, absent for indexed data.
+    #[schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")]
+    dates: Option<Vec<finstack_quant_core::dates::Date>>,
+    spectrum: Spectrum,
     #[serde(skip)]
     #[schemars(skip)]
-    spectrum: Spectrum,
+    shares: Vec<f64>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    cumulative: Vec<f64>,
     /// Loadings matrix: N tenors x K components (columns are eigenvectors).
     #[schemars(with = "(Vec<f64>, usize, usize)")]
     loadings: DMatrix<f64>,
-    /// Scores matrix: (T-1) dates x K components.
-    #[schemars(with = "(Vec<f64>, usize, usize)")]
-    scores: DMatrix<f64>,
     /// Tenor grid (length N).
     tenors: Vec<f64>,
     /// Derived diagnostic mean vector (`mean_origin + mean_offset`).
@@ -367,8 +406,10 @@ pub struct YieldPca {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawYieldPca {
+    cadence: String,
+    dates: Option<Vec<finstack_quant_core::dates::Date>>,
     loadings: DMatrix<f64>,
-    scores: DMatrix<f64>,
+    spectrum: Spectrum,
     tenors: Vec<f64>,
     mean_origin: DVector<f64>,
     mean_offset: DVector<f64>,
@@ -378,9 +419,14 @@ impl TryFrom<RawYieldPca> for YieldPca {
     type Error = finstack_quant_core::Error;
 
     fn try_from(raw: RawYieldPca) -> finstack_quant_core::Result<Self> {
+        super::types::check_cadence(
+            &raw.cadence,
+            raw.dates.as_deref(),
+            raw.spectrum.left.nrows() + 1,
+        )?;
         validate_tenors(&raw.tenors)?;
         let n = raw.tenors.len();
-        if raw.loadings.shape() != (n, n)
+        if raw.loadings.nrows() != n
             || raw.mean_origin.len() != n
             || raw.mean_offset.len() != n
             || raw
@@ -401,12 +447,16 @@ impl TryFrom<RawYieldPca> for YieldPca {
             }
             .mean()?;
         }
-        let spectrum = Spectrum::from_axes(&raw.loadings, &raw.scores, None)?;
+        raw.spectrum.validate(&raw.loadings, false)?;
+        let (shares, cumulative) = raw.spectrum.shares()?;
         Ok(Self {
-            spectrum,
+            spectrum: raw.spectrum,
+            shares,
+            cumulative,
             loadings: raw.loadings,
-            scores: raw.scores,
             tenors: raw.tenors,
+            cadence: raw.cadence,
+            dates: raw.dates,
             mean_change,
             mean_origin: raw.mean_origin,
             mean_offset: raw.mean_offset,
@@ -442,8 +492,16 @@ impl YieldPca {
     /// # Arguments
     ///
     /// * `panel` - Aligned feature panel whose observations are transformed.
-    pub fn fit(panel: &YieldPanel) -> finstack_quant_core::Result<Self> {
-        Self::fit_changes(panel.yield_changes(), panel.tenors.clone())
+    /// * `cadence` - Equal steps declared as `indexed` for undated rows. Dated
+    ///   observations require a Gregorian period kind (daily, weekly, monthly,
+    ///   quarterly, semi_annual, annual) or `business:<calendar-id>`.
+    pub fn fit(panel: &YieldPanel, cadence: &str) -> finstack_quant_core::Result<Self> {
+        Self::fit_changes(
+            panel.yield_changes()?,
+            panel.tenors.clone(),
+            cadence,
+            panel.dates.clone(),
+        )
     }
 
     /// Fit PCA directly from row-major yield changes on a declared tenor grid.
@@ -463,9 +521,16 @@ impl YieldPca {
     ///   one column per tenor.
     /// * `tenors` - Strictly ascending positive maturities in years aligned
     ///   with each column of `yield_changes`.
+    /// * `cadence` - Equal steps declared as `indexed` for undated rows. Dated
+    ///   observations require a Gregorian period kind (daily, weekly, monthly,
+    ///   quarterly, semi_annual, annual) or `business:<calendar-id>`.
+    /// * `dates` - Ordered interval boundaries, one more than change rows for
+    ///   dated cadence, absent for indexed changes.
     pub fn fit_yield_changes(
         yield_changes: Vec<Vec<f64>>,
         tenors: Vec<f64>,
+        cadence: &str,
+        dates: Option<Vec<finstack_quant_core::dates::Date>>,
     ) -> finstack_quant_core::Result<Self> {
         let changes = rows_to_dmatrix(&yield_changes, "yield_changes")?;
         for (i, row) in yield_changes.iter().enumerate() {
@@ -476,11 +541,17 @@ impl YieldPca {
                 )));
             }
         }
-        Self::fit_changes(changes, tenors)
+        Self::fit_changes(changes, tenors, cadence, dates)
     }
 
     /// Sample covariance PCA of the first differences in observation order.
-    fn fit_changes(changes: DMatrix<f64>, tenors: Vec<f64>) -> finstack_quant_core::Result<Self> {
+    fn fit_changes(
+        changes: DMatrix<f64>,
+        tenors: Vec<f64>,
+        cadence: &str,
+        dates: Option<Vec<finstack_quant_core::dates::Date>>,
+    ) -> finstack_quant_core::Result<Self> {
+        super::types::check_cadence(cadence, dates.as_deref(), changes.nrows() + 1)?;
         let n = changes.ncols();
         let m = changes.nrows();
 
@@ -521,17 +592,24 @@ impl YieldPca {
                 "Covariance matrix is degenerate (constant yield changes)".into(),
             ));
         }
-        let contrasts = centered_contrasts(&centered, n);
-        // Require machine-precision convergence before deciding which axes
-        // are resolved.
+        let exponent = ScaledFloat::new(scale).exponent();
+        for value in centered.iter_mut() {
+            *value = ScaledFloat::normalize(*value, -exponent).checked_value()?;
+        }
+        // When m <= n the constant left direction is a structural zero.
+        // Factor the m-1 orthogonal contrasts so floating-point centering
+        // cannot inject spurious mass into that known direction. No
+        // numerical singular value is rounded down or removed.
+        let design = if m <= n {
+            centered_contrasts(&centered, 0)
+        } else {
+            centered.clone()
+        };
         let svd = BoundedSvd::compute(
-            contrasts,
+            design,
             SvdOptions {
-                compute_u: true,
-                compute_v_t: true,
-                eps: f64::EPSILON,
-                max_iters: 1000,
                 common_scale: true,
+                ..SvdOptions::thin_analytics()
             },
         )?;
         let (Some(u), Some(v_t)) = (svd.u(), svd.v_t()) else {
@@ -540,43 +618,56 @@ impl YieldPca {
             ));
         };
         let mut loadings = v_t.transpose();
-        let signs = orient_loadings(&mut loadings, 0.0);
-        let mut scores = DMatrix::zeros(m, n);
-        for j in 0..n {
-            if j >= m - 1 {
-                continue;
+        let _ = orient_loadings(&mut loadings, 0.0);
+        let mut singular_values = svd
+            .singular_values()
+            .iter()
+            .map(|&v| ScaledFloat::normalize(v, svd.exponent()).checked_value())
+            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+        let left = if m <= n {
+            singular_values.push(0.0);
+            let mut left = DMatrix::zeros(m, m - 1);
+            for (j, col) in u.column_iter().enumerate() {
+                left.column_mut(j)
+                    .copy_from_slice(&unreflect_left_vector(col.as_slice(), m)?);
             }
-            let u_col = unreflect_left_vector(u.column(j).as_slice(), m)?;
-            let amplitude = svd.singular_values()[j] * signs[j];
-            for i in 0..m {
-                scores[(i, j)] = u_col[i] * amplitude;
+            left
+        } else {
+            u.clone()
+        };
+        let mut spectrum = Spectrum {
+            exponent,
+            singular_values,
+            left,
+        };
+        let tau = 64.0 * f64::EPSILON * m.max(n) as f64;
+        if tau >= 1.0 || !orthonormal(&loadings, tau) || !orthonormal(&spectrum.left, tau) {
+            return Err(Error::Internal("PCA SVD failed its Gram checks".into()));
+        }
+        // A null-space completion may orient U independently. Match each
+        // sign to the data projection on the selected loading before replay.
+        let projected = &centered * &loadings;
+        let mut replay = spectrum.left.clone();
+        for (j, mut col) in spectrum.left.column_iter_mut().enumerate() {
+            if col.dot(&projected.column(j)) < 0.0 {
+                col.scale_mut(-1.0);
             }
+            replay.column_mut(j).copy_from(&col);
+            replay.column_mut(j).scale_mut(spectrum.singular_values[j]);
         }
-        let mut centered_scaled = centered;
-        for v in centered_scaled.iter_mut() {
-            *v = ScaledFloat::normalize(*v, -svd.exponent()).to_f64()?;
-        }
-        let residual = (&scores * loadings.transpose() - &centered_scaled).norm();
-        let tolerance = 64.0 * f64::EPSILON * m.max(n) as f64;
-        if !residual.is_finite() || residual > tolerance * centered_scaled.norm() {
+        let residual = (&replay * loadings.transpose() - &centered).norm();
+        if !residual.is_finite() || residual > tau * centered.norm() {
             return Err(Error::Internal(
                 "PCA reconstruction error exceeds tolerance".into(),
             ));
         }
-        for v in scores.iter_mut() {
-            *v = ScaledFloat::normalize(*v, svd.exponent()).to_f64()?;
-        }
-        // Sort by the represented score energy, including null-space columns.
-        // The same diagnostic is recomputed when restoring the axes.
-        let norms: Vec<_> = scores
-            .column_iter()
-            .map(|col| col.iter().fold(0.0_f64, |norm, &x| norm.hypot(x)))
-            .collect();
-        let mut order: Vec<_> = (0..n).collect();
-        order.sort_by(|&i, &j| norms[j].total_cmp(&norms[i]));
+        let retained = spectrum.retained(n);
+        spectrum.left = spectrum.left.columns(0, retained).into_owned();
         RawYieldPca {
-            loadings: loadings.select_columns(&order),
-            scores: scores.select_columns(&order),
+            cadence: cadence.into(),
+            dates,
+            loadings: loadings.columns(0, retained).into_owned(),
+            spectrum,
             tenors,
             mean_origin,
             mean_offset,
@@ -593,16 +684,16 @@ impl YieldPca {
     /// # Arguments
     ///
     /// * `n_components` - Number of leading components to keep, in
-    ///   `1..=num_components()`.
+    ///   `0..=num_components()`.
     ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when `n_components`
-    /// is zero or exceeds [`Self::num_components`].
+    /// exceeds [`Self::num_components`].
     pub fn truncated(&self, n_components: usize) -> finstack_quant_core::Result<YieldPcaView> {
-        if n_components == 0 || n_components > self.num_components() {
+        if n_components > self.num_components() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "n_components must be in [1, {}], got {n_components}",
+                "n_components must be in [0, {}], got {n_components}",
                 self.num_components()
             )));
         }
@@ -611,11 +702,19 @@ impl YieldPca {
                 .map(|row| (0..n_components).map(|k| m[(row, k)]).collect())
                 .collect()
         };
+        let spectrum = Spectrum {
+            exponent: self.spectrum.exponent,
+            singular_values: self.spectrum.singular_values.clone(),
+            left: self.spectrum.left.columns(0, n_components).into_owned(),
+        };
         Ok(YieldPcaView {
+            cadence: self.cadence.clone(),
+            dates: self.dates.clone(),
             loadings: take_cols(self.loadings()),
-            scores: take_cols(self.scores()),
-            eigenvalues: self.eigenvalues()[..n_components].to_vec(),
-            total_variance: self.spectrum.total,
+            scores: take_cols(&spectrum.scores()?),
+            eigenvalues: spectrum.eigenvalues()?,
+            total_variance: spectrum.total_variance()?,
+            spectrum,
             explained_variance_ratio: self.variance_explained()[..n_components].to_vec(),
             cumulative_variance: self.cumulative_variance()[..n_components].to_vec(),
             mean_change: self.mean_change().iter().copied().collect(),
@@ -625,16 +724,19 @@ impl YieldPca {
         })
     }
 
-    /// Number of tenor axes, including the null space.
+    /// Number of numerically resolved directions retained for projection.
     #[must_use]
     pub fn num_components(&self) -> usize {
-        self.spectrum.eigenvalues.len()
+        self.loadings.ncols()
     }
 
-    /// Eigenvalues in descending order.
-    #[must_use]
-    pub fn eigenvalues(&self) -> &[f64] {
-        &self.spectrum.eigenvalues
+    /// Sample covariance eigenvalues in squared decimal yield units.
+    ///
+    /// # Errors
+    ///
+    /// An absolute variance can exceed binary64 range even for a usable shock.
+    pub fn eigenvalues(&self) -> finstack_quant_core::Result<Vec<f64>> {
+        self.spectrum.eigenvalues()
     }
 
     /// Loading vectors: N x K matrix. Column k is the k-th loading vector.
@@ -657,26 +759,29 @@ impl YieldPca {
         Ok(self.loadings.column(k).into_owned())
     }
 
-    /// Score time series: (T-1) x K matrix. Column k is the k-th score series.
-    #[must_use]
-    pub fn scores(&self) -> &DMatrix<f64> {
-        &self.scores
+    /// Centered score series with interval rows and resolved component columns.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a score outside binary64 range in decimal yield units.
+    pub fn scores(&self) -> finstack_quant_core::Result<DMatrix<f64>> {
+        self.spectrum.scores()
     }
 
     /// Fraction of variance explained by each component.
     #[must_use]
     pub fn variance_explained(&self) -> &[f64] {
-        &self.spectrum.shares
+        &self.shares
     }
 
     /// Cumulative fraction of variance explained.
     #[must_use]
     pub fn cumulative_variance(&self) -> &[f64] {
-        &self.spectrum.cumulative
+        &self.cumulative
     }
 
     /// Smallest prefix explaining the selected share of total variance.
-    /// Compare the represented eigenvalues before rounding displayed shares.
+    /// Compare squared singular amplitudes before rounding displayed shares.
     ///
     /// # Arguments
     ///
@@ -688,7 +793,7 @@ impl YieldPca {
     /// Rejects nonfinite, out-of-range or unreachable thresholds. Variance
     /// from unresolved directions still counts in the full denominator.
     pub fn components_for_threshold(&self, threshold: f64) -> finstack_quant_core::Result<usize> {
-        use finstack_quant_core::math::stats::exact::{rational, sum};
+        use finstack_quant_core::math::stats::exact::rational;
         if !(0.0..=1.0).contains(&threshold) {
             return Err(finstack_quant_core::Error::Validation(
                 "PCA threshold must be a finite fraction in [0, 1]".into(),
@@ -697,13 +802,21 @@ impl YieldPca {
         if threshold == 0.0 {
             return Ok(0);
         }
-        let target = rational(threshold)? * sum(self.eigenvalues())?;
+        // The common scale and sample denominator cancel. Compare dyadic
+        // squared amplitudes before rounding either eigenvalues or shares.
+        let mut total = rational(0.0)?;
+        for &amplitude in &self.spectrum.singular_values {
+            let d = rational(amplitude)?;
+            total += &d * &d;
+        }
+        let target = rational(threshold)? * total;
         let mut prefix = rational(0.0)?;
-        for (i, &mass) in self.eigenvalues()[..self.spectrum.resolved]
+        for (i, &amplitude) in self.spectrum.singular_values[..self.num_components()]
             .iter()
             .enumerate()
         {
-            prefix += rational(mass)?;
+            let d = rational(amplitude)?;
+            prefix += &d * &d;
             if prefix >= target {
                 return Ok(i + 1);
             }
@@ -739,7 +852,6 @@ impl YieldPca {
         base: Option<&[f64]>,
         shocks: &[f64],
     ) -> finstack_quant_core::Result<Vec<f64>> {
-        use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
         if shocks.len() > self.num_components() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Shocks length {} exceeds number of components {}",
@@ -752,76 +864,70 @@ impl YieldPca {
                 "PCA scenario shocks must be finite".into(),
             ));
         }
-        if shocks
+        if shocks.iter().all(|&shock| shock == 0.0) {
+            return Ok(base.map_or_else(|| vec![0.0; self.tenors.len()], <[f64]>::to_vec));
+        }
+        // A component can exceed the representable range before multiplication
+        // by a small loading or cancellation with the base yield. Sum the
+        // complete weighted tenor in extended scale before rounding once.
+        let amplitudes: Vec<_> = shocks
             .iter()
-            .skip(self.spectrum.resolved)
-            .any(|&s| s != 0.0)
-        {
-            return Err(Error::Validation(
-                "PCA scenario requires numerically resolved components".into(),
-            ));
-        }
-
-        let mut result = vec![0.0; self.tenors.len()];
-        for (k, &shock) in shocks.iter().enumerate() {
-            let sigma = self.eigenvalues()[k].sqrt();
-            let size = shock * sigma;
-            for (i, value) in result.iter_mut().enumerate() {
-                *value += size * self.loadings[(i, k)];
-            }
-        }
-        for (i, value) in result.iter_mut().enumerate() {
-            let initial = base.map_or(0.0, |yields| yields[i]);
-            if !value.is_finite() || !(*value + initial).is_finite() {
-                // A large component can still have a finite loading-weighted
-                // contribution. Round the complete tenor once on this path.
-                let mut exact = rational(initial)?;
-                for (k, &shock) in shocks.iter().enumerate() {
-                    exact += rational(shock)?
-                        * rational(self.eigenvalues()[k].sqrt())?
-                        * rational(self.loadings[(i, k)])?;
-                }
-                *value = rational_to_f64(&exact).map_err(|_| {
-                    finstack_quant_core::Error::Internal(
-                        "PCA scenario outside numerical range".into(),
-                    )
-                })?;
-            } else {
-                *value += initial;
-            }
-        }
-        Ok(result)
+            .enumerate()
+            .map(|(k, &shock)| ScaledFloat::new(shock).mul_scaled(self.spectrum.volatility(k)))
+            .collect();
+        let mut accumulator = finstack_quant_core::math::scaled::ScaledSum::default();
+        (0..self.tenors.len())
+            .map(|i| {
+                let initial = ScaledFloat::new(base.map_or(0.0, |yields| yields[i]));
+                let changes = amplitudes
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &size)| size.mul_scaled(ScaledFloat::new(self.loadings[(i, k)])));
+                accumulator
+                    .sum(changes.chain(std::iter::once(initial)))?
+                    .checked_value()
+                    .map_err(|_| Error::Internal("PCA scenario outside numerical range".into()))
+            })
+            .collect()
     }
 
     /// Reconstruct yield changes from a truncated set of K components.
     ///
+    /// # Arguments
+    ///
+    /// * `num_components` - Number of leading axes to include. Zero returns the
+    ///   per-tenor mean change at each observed interval.
+    ///
     /// # Errors
-    /// - num_components == 0 or exceeds available components
+    ///
+    /// Fails for a count exceeding the available axes or an unrepresentable change.
     pub fn reconstruct(&self, num_components: usize) -> finstack_quant_core::Result<DMatrix<f64>> {
-        if num_components == 0 || num_components > self.num_components() {
+        if num_components > self.num_components() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "num_components must be in [1, {}], got {num_components}",
+                "num_components must be in [0, {}], got {num_components}",
                 self.num_components()
             )));
         }
 
-        let m = self.scores.nrows();
+        let m = self.spectrum.left.nrows();
         let n = self.tenors.len();
-
         let mut result = DMatrix::zeros(m, n);
+        let mut sum = finstack_quant_core::math::scaled::ScaledSum::default();
         for i in 0..m {
             for j in 0..n {
-                let centered_val = neumaier_sum(
-                    (0..num_components).map(|k| self.scores[(i, k)] * self.loadings[(j, k)]),
-                )?;
-                result[(i, j)] = TwoPartCenter {
-                    origin: self.mean_origin[j],
-                    offset: self.mean_offset[j],
-                }
-                .reconstruct_value(centered_val)?;
+                let projection = (0..num_components).map(|k| {
+                    self.spectrum
+                        .score(i, k)
+                        .mul_scaled(ScaledFloat::new(self.loadings[(j, k)]))
+                });
+                result[(i, j)] = sum
+                    .sum(projection.chain([
+                        ScaledFloat::new(self.mean_offset[j]),
+                        ScaledFloat::new(self.mean_origin[j]),
+                    ]))?
+                    .checked_value()?;
             }
         }
-
         Ok(result)
     }
 
@@ -829,6 +935,7 @@ impl YieldPca {
     ///
     /// # Arguments
     ///
+    /// * `tenors` - Base maturities in years, exactly equal to the fitted tenor grid in order.
     /// * `base_yields` - Finite decimal yields in tenor order, one per fitted tenor.
     /// * `shocks` - Finite multiples of the leading components' standard deviations.
     ///
@@ -838,10 +945,16 @@ impl YieldPca {
     /// unresolved components or unrepresentable shifted yields.
     pub fn apply_scenario(
         &self,
+        tenors: &[f64],
         base_yields: &[f64],
         shocks: &[f64],
     ) -> finstack_quant_core::Result<Vec<f64>> {
         let n = self.tenors.len();
+        if tenors != self.tenors() {
+            return Err(Error::Validation(
+                "base tenor grid must exactly match the fitted PCA grid".into(),
+            ));
+        }
         if base_yields.len() != n {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "base_yields length {} does not match number of tenors {n}",
@@ -907,15 +1020,15 @@ mod tests {
     fn pca_fit_basic() {
         let tenors = standard_tenors();
         let panel = three_factor_panel(52);
-        let pca = YieldPca::fit(&panel).unwrap();
+        let pca = YieldPca::fit(&panel, "indexed").unwrap();
 
-        assert_eq!(pca.num_components(), tenors.len());
+        assert_eq!(pca.num_components(), 3);
         assert_eq!(pca.tenors().len(), tenors.len());
-        assert_eq!(pca.eigenvalues().len(), tenors.len());
+        assert_eq!(pca.eigenvalues().unwrap().len(), 3);
 
-        for i in 1..pca.eigenvalues().len() {
+        for i in 1..pca.eigenvalues().unwrap().len() {
             assert!(
-                pca.eigenvalues()[i] <= pca.eigenvalues()[i - 1] + 1e-15,
+                pca.eigenvalues().unwrap()[i] <= pca.eigenvalues().unwrap()[i - 1] + 1e-15,
                 "Eigenvalues not descending at index {i}"
             );
         }
@@ -924,42 +1037,36 @@ mod tests {
             0.005_189_901_999_247_883,
             0.001_179_505_541_297_491_2,
             0.001_043_411_999_111_857_4,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
         ];
         let shares = [
             0.700_125_231_901_688,
             0.159_116_991_178_235_47,
             0.140_757_776_920_076_6,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-            0.0,
         ];
-        for (actual, expected) in pca.eigenvalues().iter().zip(eigenvalues) {
+        for (actual, expected) in pca.eigenvalues().unwrap().iter().zip(eigenvalues) {
             assert!((actual - expected).abs() < 1e-14);
         }
         for (actual, expected) in pca.variance_explained().iter().zip(shares) {
             assert!((actual - expected).abs() < 1e-12);
         }
-        assert!((pca.cumulative_variance()[9] - 1.0).abs() < 1e-12);
+        assert!((pca.cumulative_variance()[2] - 1.0).abs() < 1e-12);
 
         for i in 1..pca.cumulative_variance().len() {
             assert!(pca.cumulative_variance()[i] >= pca.cumulative_variance()[i - 1] - 1e-15);
         }
 
-        let rows = finstack_quant_core::math::linalg::rows_of(&panel.yield_changes());
-        let from_changes = YieldPca::fit_yield_changes(rows, tenors).unwrap();
-        assert_eq!(pca.eigenvalues().len(), from_changes.eigenvalues().len());
-        for (a, b) in pca.eigenvalues().iter().zip(from_changes.eigenvalues()) {
+        let rows = finstack_quant_core::math::linalg::rows_of(&panel.yield_changes().unwrap());
+        let from_changes = YieldPca::fit_yield_changes(rows, tenors, "indexed", None).unwrap();
+        assert_eq!(
+            pca.eigenvalues().unwrap().len(),
+            from_changes.eigenvalues().unwrap().len()
+        );
+        for (a, b) in pca
+            .eigenvalues()
+            .unwrap()
+            .iter()
+            .zip(from_changes.eigenvalues().unwrap())
+        {
             assert!(
                 (a - b).abs() < 1e-14,
                 "eigenvalue from panel {a} differs from change fit {b}"
@@ -986,7 +1093,13 @@ mod tests {
     /// Relative tolerance covers the different binary64 SVD algorithms.
     #[test]
     fn fit_yield_changes_reproduces_the_level_round_trip_results() {
-        let pca = YieldPca::fit_yield_changes(pinned_changes(), vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        let pca = YieldPca::fit_yield_changes(
+            pinned_changes(),
+            vec![1.0, 2.0, 3.0, 4.0],
+            "indexed",
+            None,
+        )
+        .unwrap();
         let eigenvalues = [
             1.0559819246069184e-06,
             8.442745805936776e-07,
@@ -1088,7 +1201,7 @@ mod tests {
             ],
         ];
         assert_eq!(pca.tenors(), [1.0, 2.0, 3.0, 4.0]);
-        for (actual, expected) in pca.eigenvalues().iter().zip(eigenvalues) {
+        for (actual, expected) in pca.eigenvalues().unwrap().iter().zip(eigenvalues) {
             assert_close(*actual, expected);
         }
         for (actual, expected) in pca.variance_explained().iter().zip(variance_explained) {
@@ -1105,9 +1218,10 @@ mod tests {
                 assert_close(*actual, *expected);
             }
         }
-        for (actual_row, expected_row) in finstack_quant_core::math::linalg::rows_of(pca.scores())
-            .iter()
-            .zip(&scores)
+        for (actual_row, expected_row) in
+            finstack_quant_core::math::linalg::rows_of(&pca.scores().unwrap())
+                .iter()
+                .zip(&scores)
         {
             for (actual, expected) in actual_row.iter().zip(expected_row) {
                 assert_close(*actual, *expected);
@@ -1119,16 +1233,24 @@ mod tests {
     fn fit_yield_changes_rejects_non_finite_and_too_short_input() {
         let mut changes = pinned_changes();
         changes[2][1] = f64::NAN;
-        let err = YieldPca::fit_yield_changes(changes, vec![1.0, 2.0, 3.0, 4.0])
+        let err = YieldPca::fit_yield_changes(changes, vec![1.0, 2.0, 3.0, 4.0], "indexed", None)
             .expect_err("NaN change must be rejected");
         assert!(err.to_string().contains("row 2, col 1"), "{err}");
-        assert!(YieldPca::fit_yield_changes(vec![vec![0.001, 0.002]], vec![1.0, 2.0]).is_err());
-        assert!(YieldPca::fit_yield_changes(vec![vec![0.001], vec![0.002]], vec![1.0]).is_err());
-        assert!(YieldPca::fit_yield_changes(Vec::new(), vec![1.0, 2.0]).is_err());
+        assert!(
+            YieldPca::fit_yield_changes(vec![vec![0.001, 0.002]], vec![1.0, 2.0], "indexed", None)
+                .is_err()
+        );
+        assert!(
+            YieldPca::fit_yield_changes(vec![vec![0.001], vec![0.002]], vec![1.0], "indexed", None)
+                .is_err()
+        );
+        assert!(YieldPca::fit_yield_changes(Vec::new(), vec![1.0, 2.0], "indexed", None).is_err());
         assert!(
             YieldPca::fit_yield_changes(
                 vec![vec![0.001, 0.002], vec![0.002, 0.001]],
                 vec![2.0, 1.0],
+                "indexed",
+                None
             )
             .is_err()
         );
@@ -1146,14 +1268,14 @@ mod tests {
             three_factor_panel(100),
             YieldPanel::from_rows(standard_tenors(), vectorized, None).unwrap(),
         ] {
-            let pca = YieldPca::fit(&panel).unwrap();
+            let pca = YieldPca::fit(&panel, "indexed").unwrap();
             let eigenvalues = [
                 0.0051036557718580405,
                 0.0011630084282525945,
                 0.0010293984239600137,
             ];
             let shares = [0.6995082189975212, 0.15940219926507762, 0.14108958173740122];
-            for (actual, expected) in pca.eigenvalues().iter().zip(eigenvalues) {
+            for (actual, expected) in pca.eigenvalues().unwrap().iter().zip(eigenvalues) {
                 assert!((actual - expected).abs() < 1e-14);
             }
             for (actual, expected) in pca.variance_explained().iter().zip(shares) {
@@ -1182,6 +1304,8 @@ mod tests {
                 vec![0.0, 1e-9],
             ],
             vec![1.0, 5.0],
+            "indexed",
+            None,
         )
         .unwrap();
         for q in [-1.0, 1.0_f64.next_up(), f64::NAN, f64::INFINITY] {
@@ -1196,9 +1320,9 @@ mod tests {
     #[test]
     fn pca_reconstruction_fidelity() {
         let panel = three_factor_panel(50);
-        let pca = YieldPca::fit(&panel).unwrap();
+        let pca = YieldPca::fit(&panel, "indexed").unwrap();
 
-        let changes = panel.yield_changes();
+        let changes = panel.yield_changes().unwrap();
         let expected = fixture_rows::<10>(include_str!("fixtures/three_factor_changes.csv"));
         assert_eq!(expected.len(), 49);
         let reconstructed = pca.reconstruct(pca.num_components()).unwrap();
@@ -1222,7 +1346,7 @@ mod tests {
     fn pca_scenario_round_trip() {
         let tenors = standard_tenors();
         let panel = three_factor_panel(50);
-        let pca = YieldPca::fit(&panel).unwrap();
+        let pca = YieldPca::fit(&panel, "indexed").unwrap();
 
         // Exactly three resolved directions. Compare the full tenor vectors
         // so an incorrect sign or rotation cannot hide in a norm.
@@ -1264,9 +1388,9 @@ mod tests {
                 -0.015_727_327_139_255_794,
             ],
         ];
-        assert_eq!(pca.num_components(), 10);
+        assert_eq!(pca.num_components(), 3);
         for (component, values) in expected.into_iter().enumerate() {
-            let mut shocks = vec![0.0; 10];
+            let mut shocks = vec![0.0; 3];
             shocks[component] = 1.0;
             let delta = pca.scenario(&shocks).unwrap();
             assert_eq!(delta.len(), values.len());
@@ -1302,12 +1426,14 @@ mod tests {
     #[test]
     fn pca_apply_scenario() {
         let panel = three_factor_panel(50);
-        let pca = YieldPca::fit(&panel).unwrap();
+        let pca = YieldPca::fit(&panel, "indexed").unwrap();
 
         let base = [
             0.030_5, 0.031, 0.032, 0.034, 0.036, 0.04, 0.044, 0.05, 0.07, 0.09,
         ];
-        let shocked = pca.apply_scenario(&base, &[2.0, -1.0]).unwrap();
+        let shocked = pca
+            .apply_scenario(&standard_tenors(), &base, &[2.0, -1.0])
+            .unwrap();
         let expected = [
             0.063_837_355_770_341_7,
             0.072_993_878_622_563_93,
@@ -1330,14 +1456,14 @@ mod tests {
     fn pca_too_few_observations() {
         let data = DMatrix::from_row_slice(2, 3, &[0.01, 0.02, 0.03, 0.02, 0.03, 0.04]);
         let panel = YieldPanel::new(data, vec![1.0, 2.0, 3.0], None).unwrap();
-        assert!(YieldPca::fit(&panel).is_err());
+        assert!(YieldPca::fit(&panel, "indexed").is_err());
     }
 
     #[test]
     fn pca_too_few_tenors() {
         let data = DMatrix::from_row_slice(5, 1, &[0.01, 0.02, 0.03, 0.04, 0.05]);
         let panel = YieldPanel::new(data, vec![1.0], None).expect("one-tenor panel");
-        assert!(YieldPca::fit(&panel).is_err());
+        assert!(YieldPca::fit(&panel, "indexed").is_err());
     }
 
     #[test]
@@ -1396,11 +1522,28 @@ mod tests {
             None,
         )
         .unwrap();
-        let pca = YieldPca::fit(&panel).unwrap();
+        let pca = YieldPca::fit(&panel, "indexed").unwrap();
 
         // More shocks than components should error
         assert!(pca.scenario(&[1.0, 2.0, 3.0, 4.0]).is_err());
-        assert!(pca.reconstruct(0).is_err());
+        // A zero-component prefix repeats the mean change. The telescoping
+        // nine-interval means were evaluated offline from the endpoints as
+        // exact fractions. The last bit can differ on restoring the offset.
+        let mean = pca.reconstruct(0).unwrap();
+        assert_eq!(mean.shape(), (9, 3));
+        for row in mean.row_iter() {
+            for (actual, expected) in row.iter().zip([
+                0.001001868211164928,
+                0.0010037358941356817,
+                0.001005602520867423,
+            ]) {
+                assert!((actual - expected).abs() < 1e-18);
+            }
+        }
+        let empty = pca.truncated(0).unwrap();
+        assert!(empty.to_scores_table().is_ok());
+        assert!(empty.to_table().is_ok());
+        assert!(pca.truncated(4).is_err());
         assert!(pca.reconstruct(pca.num_components() + 1).is_err());
     }
 }

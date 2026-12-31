@@ -2,17 +2,16 @@
 //! DV01, expected loss, correlation delta, single-name defaults — and their helpers.
 
 use super::pool::PoolPayoff;
-use super::pricer::{
-    CORR_BOUNDARY_WIDTH, CdsTranchePricer, MAX_CORRELATION, MIN_CORRELATION, NUMERICAL_TOLERANCE,
-    PAR_SPREAD_TOLERANCE,
-};
-use crate::CdsDateRegime;
+use super::pricer::{CdsTranchePricer, PAR_SPREAD_TOLERANCE};
+use crate::cds_tranche::TrancheQuoteBasis;
+use crate::cds_tranche::metrics::risk::DefaultRisk;
+use crate::cds_tranche::metrics::risk::Estimate;
 use crate::cds_tranche::{CdsTranche, TrancheCreditEvent};
-use crate::per_name::PerName;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::{Error, FxHashMap, Result};
 use std::collections::BTreeMap;
@@ -22,54 +21,85 @@ thread_local! {
     static PMF_EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) fn add_pmf_evaluations(visits: usize) {
+    PMF_EVALUATIONS.with(|count| count.set(count.get() + visits));
+}
+
 #[cfg(test)]
 pub(super) fn take_pmf_evaluations() -> usize {
     PMF_EVALUATIONS.with(|count| count.replace(0))
 }
 
-impl CdsTranchePricer {
-    /// Apply smooth correlation boundary handling to avoid numerical discontinuities.
-    ///
-    /// A C¹ soft clamp into `(min_corr, max_corr)`:
-    ///
-    /// - Interior (`min+w ≤ ρ ≤ max−w`): identity (no adjustment).
-    /// - Lower wing (`ρ < min+w`): `min + w·exp((ρ − min)/w − 1)`, which
-    ///   equals `min+w` with unit slope at the seam (value- and
-    ///   derivative-continuous with the identity) and decays smoothly toward
-    ///   the open bound `min` as `ρ → −∞`.
-    /// - Upper wing (`ρ > max−w`): mirrored, approaching `max` from below.
-    ///
-    /// Both seams are exactly continuous in value and first derivative —
-    /// correlation-sensitivity finite differences that straddle a seam see no
-    /// spurious jump (the previous tanh patches were discontinuous at both
-    /// seams by ≈ 0.12·w).
-    pub(super) fn smooth_correlation_boundary(&self, correlation: f64) -> f64 {
-        // The checked Student-t integral admits the actual parameter, including
-        // a shared scale at zero and an exact common default event at one.
-        if self.copula_spec.is_student_t() {
-            return correlation;
-        }
-        let min_corr = MIN_CORRELATION;
-        let max_corr = MAX_CORRELATION;
-        let width = CORR_BOUNDARY_WIDTH;
+/// Buyer-axis residual quote excluding booked upfront, confirmed claims and completed coupons.
+#[derive(Debug, Clone, Copy)]
+pub struct TrancheQuote {
+    /// Protection-leg present value in native currency.
+    pub protection: f64,
+    /// Unit-coupon dirty annuity in native currency.
+    pub dirty_annuity: f64,
+    /// Unit-coupon annuity excluding accrued premium at settlement.
+    pub clean_annuity: f64,
+    /// Running par in basis points on the selected basis.
+    pub par_bp: f64,
+    /// Propagated protection and annuity allowance in basis points.
+    pub par_allowance_bp: f64,
+    /// Allowance for unit-coupon PV including the clean subtraction.
+    pub annuity_allowance: f64,
+    /// Absolute allowance for the buyer-paid upfront cash in trade currency.
+    pub upfront_allowance: f64,
+    /// Clean present value at the contractual coupon, buyer axis.
+    pub clean_mark: f64,
+    /// Clean buyer-paid upfront on the specified settlement date.
+    pub clean_upfront: f64,
+    /// Clean settlement amount as a fraction of original tranche notional.
+    pub clean_fraction: f64,
+    /// Break-even buyer-paid cash after retaining accrued premium.
+    pub actual_upfront: f64,
+    /// Actual settlement cash as a fraction of original tranche notional.
+    pub actual_fraction: f64,
+}
 
-        if correlation < min_corr + width {
-            // Lower wing: u = (ρ − min)/w ≤ 1; g = min + w·e^{u−1}.
-            // g(min+w) = min+w, g'(min+w) = 1, g → min as ρ → −∞.
-            let u = (correlation - min_corr) / width;
-            min_corr + width * (u - 1.0).exp()
-        } else if correlation > max_corr - width {
-            // Upper wing (mirror): u = (max − ρ)/w ≤ 1; g = max − w·e^{u−1}.
-            let u = (max_corr - correlation) / width;
-            max_corr - width * (u - 1.0).exp()
-        } else {
-            // Normal range: the branch conditions already guarantee
-            // `min_corr + width ≤ correlation ≤ max_corr - width`, so no
-            // adjustment (and no clamp) is needed here.
-            correlation
+struct ResidualLegs {
+    protection_allowance: f64,
+    premium_allowance: f64,
+    protection: f64,
+    dirty_annuity: f64,
+    clean_annuity: f64,
+    df: f64,
+    elapsed: f64,
+}
+
+impl ResidualLegs {
+    fn selected(&self, tranche: &CdsTranche) -> f64 {
+        match tranche.settlement.quote {
+            TrancheQuoteBasis::Clean { .. } => self.clean_annuity,
+            TrancheQuoteBasis::Dirty => self.dirty_annuity,
         }
     }
+}
 
+fn correlation_stencil(
+    levels: &[f64],
+    trial: impl Fn(f64) -> Result<Estimate>,
+) -> Result<Estimate> {
+    let bump = finstack_quant_valuations_core::metrics::CORRELATION_BUMP;
+    let up = levels.iter().all(|rho| rho + bump <= 1.0);
+    let down = levels.iter().all(|rho| rho - bump >= 0.0);
+    let (low, high, steps) = match (down, up) {
+        (true, true) => (-bump, bump, 2.0),
+        (true, false) => (-bump, 0.0, 1.0),
+        (false, true) => (0.0, bump, 1.0),
+        (false, false) => {
+            return Err(Error::Validation(
+                "neither full correlation shock stays in [0, 1] for every knot".into(),
+            ));
+        }
+    };
+    trial(high)?.difference(trial(low)?, steps)
+}
+
+impl CdsTranchePricer {
     /// Average a cap or normalized band over the conditional default count.
     pub(super) fn conditional_pool_expectation(
         &self,
@@ -78,20 +108,19 @@ impl CdsTranchePricer {
         conditional_default_prob: f64,
         exposure: f64,
     ) -> Result<f64> {
-        let individual_notional = 1.0 / num_constituents as f64; // Normalized to 1.0 total
+        let individual_notional = 1.0 / num_constituents as f64;
 
-        with_conditional_pmf(num_constituents, conditional_default_prob, |pmf| {
-            let mut expected = 0.0;
-
-            // Sum over all possible numbers of defaults
-            for (k, &prob_k_defaults) in pmf.iter().enumerate() {
-                // Pool quantity (loss or recovered notional) given k defaults
-                let pool_amount = k as f64 * individual_notional * exposure;
-
-                expected += prob_k_defaults * payoff.value(pool_amount);
+        with_conditional_pmf(self, num_constituents, conditional_default_prob, |pmf| {
+            let mut expected = NeumaierAccumulator::new();
+            // Visit every count. A stored zero cannot contribute to these
+            // bounded payoffs. Preserve every positive weight, including tails.
+            for (k, &weight) in pmf.iter().enumerate() {
+                if weight != 0.0 {
+                    let pool_amount = k as f64 * individual_notional * exposure;
+                    expected.add(weight * payoff.value(pool_amount))?;
+                }
             }
-
-            expected
+            expected.get_total()
         })
     }
 
@@ -107,219 +136,284 @@ impl CdsTranchePricer {
         recovery_exposure: f64,
     ) -> Result<(f64, f64)> {
         let individual_notional = 1.0 / num_constituents as f64;
-        with_conditional_pmf(num_constituents, conditional_default_prob, |pmf| {
-            let mut loss = 0.0;
-            let mut recovery = 0.0;
-            for (k, &prob_k_defaults) in pmf.iter().enumerate() {
-                let defaulted = k as f64 * individual_notional;
-                loss += prob_k_defaults * (defaulted * loss_exposure).min(loss_cap);
-                recovery += prob_k_defaults * (defaulted * recovery_exposure).min(recovery_cap);
+        with_conditional_pmf(self, num_constituents, conditional_default_prob, |pmf| {
+            let mut loss = NeumaierAccumulator::new();
+            let mut recovery = NeumaierAccumulator::new();
+            for (k, &weight) in pmf.iter().enumerate() {
+                if weight != 0.0 {
+                    let defaulted = k as f64 * individual_notional;
+                    loss.add(weight * (defaulted * loss_exposure).min(loss_cap))?;
+                    recovery.add(weight * (defaulted * recovery_exposure).min(recovery_cap))?;
+                }
             }
-            (loss, recovery)
+            Ok((loss.get_total()?, recovery.get_total()?))
         })
     }
 
-    pub(in crate::cds_tranche) fn generate_coupon_periods(
-        &self,
-        tranche: &CdsTranche,
-        as_of: Date,
-    ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
-        // No valuation-date fallback: a bespoke tranche states its start, and
-        // a standard one accrues from a CDS roll date (records
-        // CORE-CONVENTIONS-008, CALIBRATION-FRAMEWORK-007 O7).
-        let start = tranche.contractual_start_date(as_of).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "CDS tranche {} needs a start_date under the bespoke date regime",
-                tranche.id
-            ))
-        })?;
-        if tranche.date_regime == CdsDateRegime::Standard
-            && !finstack_quant_core::dates::is_cds_date(start)
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CDS tranche {}: the standard date regime accrues from a CDS roll date, got {start}",
-                tranche.id
-            )));
-        }
-        if start >= tranche.maturity {
-            return Ok(Vec::new());
-        }
-        finstack_quant_cashflows::builder::build_periods(
-            finstack_quant_cashflows::builder::BuildPeriodsParams {
-                start,
-                end: tranche.maturity,
-                frequency: tranche.frequency,
-                // The standard regime owns its stub: a short final period for
-                // an off-grid maturity (record CALIBRATION-FRAMEWORK-007, O7).
-                stub: match tranche.date_regime {
-                    CdsDateRegime::Standard => finstack_quant_core::dates::StubKind::ShortBack,
-                    CdsDateRegime::Bespoke => tranche.stub,
-                },
-                business_day_convention: tranche.business_day_convention,
-                calendar_id: Some(
-                    tranche
-                        .calendar_id
-                        .as_deref()
-                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-                ),
-                grid: finstack_quant_core::dates::GridMode::Natural,
-                day_count: tranche.day_count,
-                payment_lag_days: 0,
-                end_is_termination_date: Some(true),
-                fixing_calendar_id: None,
-                reset_lag_days: None,
-                adjust_accrual_dates: false,
-            },
-        )
-    }
-
-    fn coupon_projection(
-        &self,
-        tranche: &CdsTranche,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<(
-        Vec<super::pricer::ProjectedDiscountedRow>,
-        std::sync::Arc<dyn finstack_quant_core::market_data::traits::Discounting>,
-    )> {
-        tranche.validate()?;
-        let curve = market.get_discounting(&tranche.discount_curve_id)?;
-        let rows =
-            self.project_coupon_rows(tranche, market, as_of, 1.0 / BASIS_POINTS_PER_UNIT, true)?;
-        Ok((rows, curve))
-    }
-
-    /// Calculate the signed premium present value for one basis point of running coupon.
-    ///
-    /// Credit losses, amortization and accrual on default are independent of the
-    /// coupon. The unit projection includes tiny premium rows so this derivative
-    /// also exists at zero coupon; upfront and protection do not contribute.
+    /// Signed holder PV change for one extra running coupon basis point
+    /// on the selected clean or dirty residual basis.
     ///
     /// # Arguments
-    ///
-    /// * `tranche` - Valid tranche, including protection side and outstanding note balance.
-    /// * `market` - Credit-index and discount curves used to project and discount the premium leg.
-    /// * `as_of` - Valuation date defining unsettled flows and relative discount factors.
+    /// * `tranche` - Trade including side, notional, terms and confirmed balances.
+    /// * `market` - Snapshot for loss and premium discounting.
+    /// * `as_of` - Valuation close, included in accrued premium.
     pub fn calculate_premium_pv01(
         &self,
         tranche: &CdsTranche,
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        let (rows, curve) = self.coupon_projection(tranche, market, as_of)?;
-        let premium: Vec<_> = rows
-            .into_iter()
-            .filter(|row| row.cashflow.get_kind() == CFKind::Fixed)
-            .collect();
-        let pv = self.discount_projected_rows(&premium, curve.as_ref(), as_of)?;
-        finstack_quant_core::money::Money::new(pv, tranche.notional.currency())
-            .map(|amount| amount.amount())
+        Ok(tranche.side.sign() * self.premium_coefficient(tranche, market, as_of)?.value)
     }
 
-    /// Calculate the running coupon in basis points that sets the signed present value to zero.
-    ///
-    /// A single unit-premium projection supplies the coupon coefficient and
-    /// the constant protection and dated-upfront terms. A negligible premium
-    /// coefficient returns zero. Otherwise the solution is restricted to
-    /// [0, 100000] bp and checked against the same projected rows, retaining
-    /// premium-row suppression and the notional-scaled residual tolerance.
+    pub(in crate::cds_tranche) fn premium_coefficient(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Estimate> {
+        tranche.validate_at(as_of)?;
+        if as_of >= tranche.maturity || tranche.erosion()?.exhausted() {
+            return Estimate::bounded(0.0, 0.0, 0.0);
+        }
+        let settlement = match tranche.settlement.quote {
+            TrancheQuoteBasis::Clean { settlement } => settlement,
+            TrancheQuoteBasis::Dirty => as_of,
+        };
+        let legs = self.residual_legs(tranche, market, as_of, settlement)?;
+        let annuity = legs.selected(tranche);
+        if !annuity.is_finite() || annuity < 0.0 {
+            return Err(Error::Validation(
+                "tranche risky PV01 requires a nonnegative residual annuity".into(),
+            ));
+        }
+        let bound = (legs.premium_allowance
+            + 8.0 * f64::EPSILON * (legs.dirty_annuity.abs() + legs.df * legs.elapsed.abs()))
+            / BASIS_POINTS_PER_UNIT;
+        Estimate::bounded(annuity / BASIS_POINTS_PER_UNIT, bound, bound)
+    }
+
+    /// Running par in basis points on the elected residual basis.
     ///
     /// # Arguments
-    ///
-    /// * `tranche` - Valid tranche, including protection side, realized losses and any dated upfront.
-    /// * `market` - Credit-index and discount curves for the canonical cashflow projection.
-    /// * `as_of` - Valuation date used to select unsettled payments and rebase discounting.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid inputs or market data, or when no coupon
-    /// within the accepted domain meets the present-value tolerance.
-    #[must_use = "par spread result should be used"]
+    /// * `tranche` - Trade whose booked upfront and earned-only obligations are excluded.
+    /// * `market` - Snapshot supplying credit and discount sources.
+    /// * `as_of` - Valuation close of an unexpired trade.
     pub fn calculate_par_spread(
         &self,
         tranche: &CdsTranche,
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        let (mut rows, curve) = self.coupon_projection(tranche, market, as_of)?;
-        let premium: Vec<_> = rows
-            .iter()
-            .filter(|row| row.cashflow.get_kind() == CFKind::Fixed)
-            .cloned()
-            .collect();
-        let premium_per_bp = self.discount_projected_rows(&premium, curve.as_ref(), as_of)?;
-        if premium_per_bp.abs() < NUMERICAL_TOLERANCE {
-            return Ok(0.0);
-        }
-        let constants: Vec<_> = rows
-            .iter()
-            .filter(|row| row.cashflow.get_kind() != CFKind::Fixed)
-            .cloned()
-            .collect();
-        let constant_pv = self.discount_projected_rows(&constants, curve.as_ref(), as_of)?;
-        let spread = (-constant_pv / premium_per_bp).clamp(0.0, 100000.0);
-        for row in &mut rows {
-            if row.cashflow.get_kind() == CFKind::Fixed {
-                row.cashflow = finstack_quant_core::cashflow::CashFlowParams {
-                    amount: finstack_quant_core::money::Money::new(
-                        row.cashflow.get_amount().amount() * spread,
-                        row.cashflow.get_amount().currency(),
-                    )?,
-                    rate: Some(spread / BASIS_POINTS_PER_UNIT),
-                    ..finstack_quant_core::cashflow::CashFlowParams::from(&row.cashflow)
-                }
-                .build()?;
-            }
-        }
-        rows.retain(|row| {
-            row.cashflow.get_kind() != CFKind::Fixed
-                || row.cashflow.get_amount().amount().abs() > f64::EPSILON
-        });
-        let npv = self.discount_projected_rows(&rows, curve.as_ref(), as_of)?;
-        let tolerance = PAR_SPREAD_TOLERANCE * tranche.notional.amount();
-        if npv.abs() < tolerance {
-            Ok(spread)
-        } else {
-            Err(Error::Validation(format!(
-                "CDS tranche par spread {spread:.4} bp leaves NPV {npv:.3e} (tolerance {tolerance:.3e}); no par coupon within [0, 100000] bp"
-            )))
-        }
+        Ok(self.par_risk(tranche, market, as_of)?.value)
     }
 
-    /// Calculate expected loss metric (the total expected loss at maturity).
+    pub(in crate::cds_tranche) fn par_risk(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Estimate> {
+        let settlement = match tranche.settlement.quote {
+            TrancheQuoteBasis::Clean { settlement } => settlement,
+            TrancheQuoteBasis::Dirty => as_of,
+        };
+        let quote = self.residual_quote(tranche, market, as_of, settlement)?;
+        Estimate::bounded(
+            quote.par_bp,
+            quote.par_allowance_bp.min(quote.par_bp),
+            quote.par_allowance_bp,
+        )
+    }
+
+    /// Price the live residual on clean and dirty bases at explicit settlement.
+    ///
+    /// # Arguments
+    /// * `tranche` - Trade supplying the running coupon and elected par basis.
+    /// * `market` - Active credit and discount curves.
+    /// * `as_of` - Valuation close for marginal PDs and accrued premium.
+    /// * `settlement` - Quoted upfront date on or after valuation. A clean election must agree.
+    pub fn residual_quote(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+        settlement: Date,
+    ) -> Result<TrancheQuote> {
+        let legs = self.residual_legs(tranche, market, as_of, settlement)?;
+        let annuity = legs.selected(tranche);
+        let ResidualLegs {
+            premium_allowance,
+            protection_allowance,
+            protection,
+            dirty_annuity,
+            clean_annuity,
+            df,
+            elapsed,
+        } = legs;
+        let roundoff = 8.0 * f64::EPSILON * (dirty_annuity.abs() + df * elapsed.abs());
+        let annuity_allowance = roundoff + premium_allowance;
+        if !(annuity.is_finite() && annuity > annuity_allowance) {
+            return Err(Error::Validation(
+                "tranche par requires a positive resolved annuity".into(),
+            ));
+        }
+        let par_bp = protection / (annuity / BASIS_POINTS_PER_UNIT);
+        let coupon = tranche.coupon_bp / BASIS_POINTS_PER_UNIT;
+        let par_allowance_bp = (protection_allowance * BASIS_POINTS_PER_UNIT
+            + par_bp.abs() * annuity_allowance)
+            / (annuity - annuity_allowance);
+        let upfront_allowance = (protection_allowance + coupon.abs() * annuity_allowance) / df;
+        if !par_allowance_bp.is_finite() || !upfront_allowance.is_finite() {
+            return Err(Error::Validation(
+                "non-finite tranche quote allowance".into(),
+            ));
+        }
+        let clean_mark = (-coupon).mul_add(clean_annuity, protection);
+        let clean_upfront = clean_mark / df;
+        let actual_upfront = (-coupon).mul_add(dirty_annuity, protection) / df;
+        let clean_fraction = clean_upfront / tranche.notional.amount();
+        let actual_fraction = actual_upfront / tranche.notional.amount();
+        if [
+            clean_mark,
+            clean_upfront,
+            actual_upfront,
+            clean_fraction,
+            actual_fraction,
+            par_bp,
+        ]
+        .iter()
+        .any(|v| !v.is_finite())
+            || par_bp < 0.0
+            || (par_bp == 0.0 && protection != 0.0)
+            || (-par_bp / BASIS_POINTS_PER_UNIT)
+                .mul_add(annuity, protection)
+                .abs()
+                > PAR_SPREAD_TOLERANCE * tranche.notional.amount()
+        {
+            return Err(Error::Validation(
+                "unresolved residual tranche quote".into(),
+            ));
+        }
+        Ok(TrancheQuote {
+            par_allowance_bp,
+            annuity_allowance,
+            upfront_allowance,
+            protection,
+            dirty_annuity,
+            clean_annuity,
+            par_bp,
+            clean_mark,
+            clean_upfront,
+            clean_fraction,
+            actual_upfront,
+            actual_fraction,
+        })
+    }
+
+    fn residual_legs(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+        settlement: Date,
+    ) -> Result<ResidualLegs> {
+        tranche.validate_at(as_of)?;
+        if as_of >= tranche.maturity || tranche.erosion()?.exhausted() {
+            return Err(Error::Validation(
+                "no live residual tranche for par spread".into(),
+            ));
+        }
+        if settlement < as_of
+            || matches!(tranche.settlement.quote, TrancheQuoteBasis::Clean { settlement:date } if date != settlement)
+        {
+            return Err(Error::Validation(
+                "invalid tranche quote settlement date".into(),
+            ));
+        }
+        let report = self.qualified_projection(
+            tranche,
+            market,
+            as_of,
+            None,
+            super::prepared::ProjectionPurpose::Residual,
+        )?;
+        let sign = tranche.side.sign();
+        let mut protection = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        let mut dirty = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        let mut elapsed = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for (row, contribution) in report.rows.iter().zip(report.contributions) {
+            if row.cashflow.get_kind() == CFKind::Fixed {
+                dirty.add(sign * contribution)?;
+                elapsed.add(row.elapsed)?;
+            } else {
+                protection.add(-sign * contribution)?;
+            }
+        }
+        let protection = protection.get_total()?;
+        let dirty_annuity = dirty.get_total()?;
+        let elapsed = elapsed.get_total()?;
+        let df = if settlement == as_of {
+            1.0
+        } else {
+            market
+                .get_discounting(&tranche.discount_curve_id)?
+                .df_between_dates(as_of, settlement)?
+        };
+        if !(df.is_finite() && df > 0.0) {
+            return Err(Error::Validation(
+                "invalid tranche quote discount factor".into(),
+            ));
+        }
+        let clean_annuity = (-df).mul_add(elapsed, dirty_annuity);
+        Ok(ResidualLegs {
+            protection_allowance: report.protection_allowance + report.arithmetic_allowance,
+            premium_allowance: report.premium_allowance + report.arithmetic_allowance,
+            protection,
+            dirty_annuity,
+            clean_annuity,
+            df,
+            elapsed,
+        })
+    }
+
+    /// Future expected protection loss in native currency, excluding recognized loss.
+    ///
+    /// # Arguments
+    /// * `tranche` - Original tranche terms, dated pool history and currency notional.
+    /// * `market` - Snapshot providing the pool, hazard sources and correlation basis.
+    /// * `as_of` - Valuation close from which all live marginal default probabilities run.
+    ///   An expired or exhausted trade has zero future loss.
     pub fn calculate_expected_loss(
         &self,
         tranche: &CdsTranche,
         market: &MarketContext,
+        as_of: Date,
     ) -> Result<f64> {
-        tranche.validate()?;
-        let index_data_arc = self.resolve_index(tranche, market)?;
-        let points = self
-            .prepare_el_wd_curve(tranche, index_data_arc.as_ref(), &[tranche.maturity])?
-            .evaluate(self, index_data_arc.base_correlation_curve())?;
-        let prior_loss = tranche.erosion()?.prior_loss;
-        Ok((points[0].el_fraction - prior_loss).max(0.0) * tranche.notional.amount())
+        tranche.validate_at(as_of)?;
+        if as_of >= tranche.maturity || tranche.erosion()?.exhausted() {
+            return Ok(0.0);
+        }
+        let inputs = self.prepare_projection_inputs(tranche, market, as_of)?;
+        let points = inputs.el_curve(self, inputs.index.base_correlation_curve())?;
+        let terminal = points
+            .last()
+            .ok_or_else(|| Error::Internal("active tranche has no terminal close".into()))?;
+        Ok((terminal.el_fraction - tranche.erosion()?.prior_loss) * tranche.notional.amount())
     }
 
-    /// Calculate correlation delta (Correlation01) using a central difference.
+    /// Signed native PV change per +0.01 parallel correlation move.
     ///
-    /// # Units
-    ///
-    /// Returns the PV change for a **+1% (0.01 absolute)** parallel shift of
-    /// the base-correlation curve, matching the per-1% convention of
-    /// `Recovery01`. The curve is bumped by `CORRELATION_BUMP` (0.01 absolute),
-    /// the same shift the quanto Correlation01 uses, which is also the
-    /// reporting unit. Both shocked curves must stay within the closed unit interval.
+    /// Use the central stencil when both full moves fit. At a boundary use
+    /// the center and the one admissible full move. Never clip individual knots.
     ///
     /// # Arguments
-    ///
-    /// * `tranche` - Index tranche whose mark is repriced under both correlation shifts.
-    /// * `market` - Base snapshot containing its index, hazard, correlation and discount curves.
-    /// * `as_of` - Valuation date for both shocked marks.
+    /// * `tranche` - Trade whose signed value is repriced under the selected law.
+    /// * `market` - Base snapshot containing the active credit and discount sources.
+    /// * `as_of` - Valuation close held fixed throughout the experiment.
     ///
     /// # Errors
-    ///
-    /// Returns an error if either parallel shock leaves the correlation domain, or if repricing fails.
+    /// Returns an error if neither direction fits the source or any required price fails.
     #[must_use = "Correlation01 result should be used for hedging"]
     pub fn calculate_correlation_delta(
         &self,
@@ -327,44 +421,89 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        let bump_abs = finstack_quant_valuations_core::metrics::CORRELATION_BUMP;
-        if let Some(rho) = self.fixed_correlation {
-            let low = rho - bump_abs;
-            let high = rho + bump_abs;
-            if low < 0.0 || high >= 1.0 {
-                return Err(Error::Validation(
-                    "Student-t correlation shock exceeds the fixed asset correlation domain [0,1)"
-                        .into(),
-                ));
-            }
-            let trial = |value| {
-                let mut pricer = self.clone();
-                pricer.fixed_correlation = Some(value);
-                pricer
-                    .price_tranche(tranche, market, as_of)
-                    .map(|pv| pv.amount())
-            };
-            return Ok((trial(high)? - trial(low)?) * bump_abs / (high - low));
+        Ok(self.correlation_risk(tranche, market, as_of)?.value)
+    }
+
+    pub(in crate::cds_tranche) fn correlation_risk(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Estimate> {
+        tranche.validate_at(as_of)?;
+        if as_of >= tranche.maturity || tranche.erosion()?.exhausted() {
+            return Estimate::bounded(0.0, 0.0, 0.0);
         }
-        let prepared = self.prepare(tranche, market, as_of)?;
-        let original_index_arc = market.get_tranche_index(
-            &tranche.credit_index_id,
-            tranche.series,
-            tranche.index_version,
-            tranche.maturity,
-        )?;
-        let curve = original_index_arc.base_correlation_curve();
+        let index = self.resolve_index(tranche, market, as_of)?;
+        let curve = index.base_correlation_curve();
+        let levels = self
+            .fixed_correlation
+            .as_ref()
+            .map_or_else(|| curve.correlations(), std::slice::from_ref);
+        correlation_stencil(levels, |shift| {
+            if let Some(rho) = self.fixed_correlation {
+                // The dated fit was validated on the base snapshot above.
+                // A shocked scalar is a trial under that same law, not a
+                // published recalibration of the fitted market record.
+                let mut trial = tranche.clone();
+                trial.copula = crate::cds_tranche::TrancheCopula::Explicit {
+                    spec: self.copula_spec.clone(),
+                };
+                let pricer = Self::with_fixed_correlation(self.copula_spec.clone(), rho + shift)?;
+                return Estimate::projection(&pricer.project(&trial, market, as_of)?);
+            }
+            let trial = (shift != 0.0)
+                .then(|| curve.apply_bucket_bump(None, shift))
+                .transpose()?;
+            Estimate::projection(&self.project_with_correlation(
+                tranche,
+                market,
+                as_of,
+                trial.as_ref(),
+            )?)
+        })
+    }
 
-        let pv_up = prepared
-            .price(&curve.apply_bucket_bump(None, bump_abs)?)?
-            .amount();
-        let pv_down = prepared
-            .price(&curve.apply_bucket_bump(None, -bump_abs)?)?
-            .amount();
-
-        // Central difference per unit ρ, rescaled to the per-1% (0.01 absolute
-        // correlation) reporting convention shared with Recovery01.
-        Ok((pv_up - pv_down) / (2.0 * bump_abs) * bump_abs)
+    pub(in crate::cds_tranche) fn correlation_buckets(
+        &self,
+        tranche: &CdsTranche,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Vec<(String, String, Estimate)>> {
+        tranche.validate_at(as_of)?;
+        if as_of >= tranche.maturity || tranche.erosion()?.exhausted() {
+            return Ok(Vec::new());
+        }
+        if self.fixed_correlation.is_some() {
+            return Err(Error::Validation(
+                "a fitted scalar correlation has no detachment knots".into(),
+            ));
+        }
+        let index = self.resolve_index(tranche, market, as_of)?;
+        let curve = index.base_correlation_curve();
+        curve
+            .detachment_points()
+            .iter()
+            .zip(curve.correlations())
+            .map(|(&detachment, level)| {
+                let delta = correlation_stencil(std::slice::from_ref(level), |shift| {
+                    let trial = (shift != 0.0)
+                        .then(|| curve.apply_bucket_bump(Some(&[detachment]), shift))
+                        .transpose()?;
+                    Estimate::projection(&self.project_with_correlation(
+                        tranche,
+                        market,
+                        as_of,
+                        trial.as_ref(),
+                    )?)
+                })?;
+                Ok((
+                    curve.id().as_str().to_owned(),
+                    detachment.to_string(),
+                    delta,
+                ))
+            })
+            .collect()
     }
 
     /// Change in tranche value when one surviving name defaults, averaged over
@@ -404,7 +543,10 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        Ok(self.jumps_to_default(tranche, market, as_of)?.average)
+        Ok(self
+            .jumps_to_default(tranche, market, as_of, None)?
+            .average
+            .value)
     }
 
     /// Gross protection payment when one surviving name defaults, averaged
@@ -436,7 +578,7 @@ impl CdsTranchePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        Ok(self.default_payouts(tranche, market, as_of)?.average)
+        Ok(self.default_payouts(tranche, market, as_of)?.average.value)
     }
 
     /// [`Self::calculate_default_payout`] with the value of each issuer.
@@ -445,8 +587,8 @@ impl CdsTranchePricer {
         tranche: &CdsTranche,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<PerName> {
-        self.stressed_names(tranche, market, as_of, |name| Ok(name.payout))
+    ) -> Result<DefaultRisk> {
+        self.stressed_names(tranche, market, as_of, |name| name.payout())
     }
 
     /// [`Self::calculate_jump_to_default`] with the value of each issuer.
@@ -455,22 +597,46 @@ impl CdsTranchePricer {
         tranche: &CdsTranche,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<PerName> {
-        let base = self.price_tranche(tranche, market, as_of)?.amount();
+        seed: Option<&super::BaseProjection>,
+    ) -> Result<DefaultRisk> {
+        tranche.validate_at(as_of)?;
+        if as_of >= tranche.maturity || tranche.erosion()?.exhausted() {
+            return Ok(DefaultRisk::anonymous(Estimate::bounded(0.0, 0.0, 0.0)?));
+        }
+        // Native registry pricing already qualified this exact base. Direct
+        // callers have no seed and must perform the same full projection.
+        let base = match seed {
+            Some(seed) => Estimate::projection(&seed.0)?,
+            None => Estimate::projection(&self.project(tranche, market, as_of)?)?,
+        };
         // The pricer treats a recognized event as settled, so its payment is
         // added here and nowhere else.
         self.stressed_names(tranche, market, as_of, |name| {
             let remaining = match &name.remaining {
-                Some(remaining) => self.price_tranche(remaining, market, as_of)?.amount(),
+                Some(remaining) => Estimate::projection(&self.project(remaining, market, as_of)?)?,
                 None => {
                     // No name is left: only earned premium and booked cash stay due.
                     let coupon = tranche.coupon_bp / BASIS_POINTS_PER_UNIT;
-                    let discount = market.get_discounting(&tranche.discount_curve_id)?;
                     let rows = self.eroded_rows(tranche, as_of, coupon)?;
-                    self.discount_projected_rows(&rows, discount.as_ref(), as_of)?
+                    let amount = self.discount_market_rows(tranche, &rows, market, as_of)?;
+                    let mut gross =
+                        finstack_quant_core::math::summation::NeumaierAccumulator::new();
+                    for row in &rows {
+                        gross.add(
+                            self.discount_market_rows(
+                                tranche,
+                                std::slice::from_ref(row),
+                                market,
+                                as_of,
+                            )?
+                            .abs(),
+                        )?;
+                    }
+                    let bound = 8.0 * f64::EPSILON * gross.get_total()?;
+                    Estimate::bounded(amount, bound, bound)?
                 }
             };
-            Ok(name.payout + remaining - base)
+            Estimate::sum([name.payout()?, remaining])?.difference(base, 1.0)
         })
     }
 
@@ -480,19 +646,14 @@ impl CdsTranchePricer {
         tranche: &CdsTranche,
         market: &MarketContext,
         as_of: Date,
-        value: impl Fn(&DefaultedName) -> Result<f64>,
-    ) -> Result<PerName> {
-        tranche.validate()?;
-        if tranche.credit_events.iter().any(|e| e.date > as_of) {
-            return Err(Error::Validation(
-                "tranche event follows the valuation close".into(),
-            ));
-        }
+        value: impl Fn(&DefaultedName) -> Result<Estimate>,
+    ) -> Result<DefaultRisk> {
+        tranche.validate_at(as_of)?;
         let erosion = tranche.erosion()?;
         if as_of >= tranche.maturity || erosion.exhausted() {
-            return Ok(PerName::anonymous(0.0));
+            return Ok(DefaultRisk::anonymous(Estimate::bounded(0.0, 0.0, 0.0)?));
         }
-        let index = self.resolve_index(tranche, market)?;
+        let index = self.resolve_index(tranche, market, as_of)?;
         let Some(curves) = index.members().filter(|curves| !curves.is_empty()) else {
             let count = index.num_constituents();
             let live = super::pool::live_name_count(count, erosion.pool_factor)?;
@@ -506,7 +667,7 @@ impl CdsTranchePricer {
                     .ok_or_else(|| Error::Validation("expected homogeneous pool".into()))?,
                 live == 1,
             )?;
-            return Ok(PerName::anonymous(value(&name)?));
+            return Ok(DefaultRisk::anonymous(value(&name)?));
         };
         let exited = tranche.exited_issuers();
         let live: Vec<_> = curves
@@ -539,7 +700,7 @@ impl CdsTranchePricer {
             };
             by_name.insert(id.clone(), result);
         }
-        Ok(PerName::identified(by_name))
+        DefaultRisk::identified(by_name)
     }
 }
 
@@ -553,6 +714,11 @@ struct DefaultedName {
 }
 
 impl DefaultedName {
+    fn payout(&self) -> Result<Estimate> {
+        let bound = 8.0 * f64::EPSILON * self.payout.abs();
+        Estimate::bounded(self.payout, bound, bound)
+    }
+
     fn new(
         tranche: &CdsTranche,
         as_of: Date,
@@ -610,10 +776,12 @@ impl DefaultedName {
 /// `(N + 1)`-element vector on every call. The buffer is thread-local, so
 /// parallel tranche pricing remains correct and deterministic.
 pub(super) fn with_conditional_pmf<T>(
+    pricer: &CdsTranchePricer,
     num_constituents: usize,
     conditional_default_prob: f64,
-    f: impl FnOnce(&[f64]) -> T,
+    f: impl FnOnce(&[f64]) -> Result<T>,
 ) -> Result<T> {
+    pricer.charge_work(0, num_constituents + 1)?;
     #[cfg(test)]
     PMF_EVALUATIONS.with(|count| count.set(count.get() + 1));
     thread_local! {
@@ -623,7 +791,7 @@ pub(super) fn with_conditional_pmf<T>(
     PMF_SCRATCH.with(|cell| {
         let mut pmf = cell.borrow_mut();
         binomial_pmf_all_into(&mut pmf, num_constituents, conditional_default_prob)?;
-        Ok(f(&pmf))
+        f(&pmf)
     })
 }
 
@@ -665,7 +833,7 @@ mod tests {
     /// would propagate `inf`/`NaN` into the expected loss.
     #[test]
     fn conditional_equity_tranche_loss_finite_for_full_index() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         let el = pricer
             .conditional_pool_expectation(
                 125,                   // num_constituents
@@ -696,7 +864,7 @@ mod tests {
     /// binomial must stay in force at index pool sizes.
     #[test]
     fn index_sized_homogeneous_pool_uses_finite_binomial() {
-        let binomial = CdsTranchePricer::new()
+        let binomial = CdsTranchePricer::gaussian()
             .conditional_pool_expectation(125, PoolPayoff::Cap(0.08), 0.20, 0.60)
             .expect("binomial");
         // Exact rational binomial sum over default counts 0 through 125.
@@ -705,7 +873,7 @@ mod tests {
 
     #[test]
     fn conditional_band_keeps_the_representable_default_tail() -> Result<()> {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         // 80-digit Decimal sum of capped linear band payments times
         // C(65535,k)/2^65535. Terms below 1e-70 of mode are negligible.
         let thin = PoolPayoff::Band {
@@ -734,7 +902,7 @@ mod tests {
 
     #[test]
     fn conditional_equity_tranche_rejects_invalid_probabilities() {
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         for probability in [f64::NAN, -0.01, 1.01, f64::INFINITY] {
             let error = pricer
                 .conditional_pool_expectation(125, PoolPayoff::Cap(0.03), probability, 0.60)

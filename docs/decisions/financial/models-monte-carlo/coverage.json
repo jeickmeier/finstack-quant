@@ -2,6 +2,8 @@
   "scope": "models-monte-carlo",
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
+  "inventory_date": "2026-12-30",
+  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
   "records": [
     {
       "id": "MODELS-MONTE-CARLO-01",
@@ -146,13 +148,85 @@
   ],
   "files": [
     {
-      "path": "finstack-quant/models/src/monte_carlo/captured_path_stats.rs",
+      "path": "finstack-quant/models/src/capture/contract.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Computes interpolated quartiles, median and min/max from only the retained discounted path values.",
-      "sha256": "5d1cc614fe21fb9ab83fc26927fb1e019ef7e11696a48872f5e8e152dd2c96aa"
+      "reason": "Checks requests and restored diagnostics for complete path or tree publication.",
+      "sha256": "fd845dfd28230db67a6e59d6561369ccef42cfcaae26117a7ebe3693e219d88c"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/distribution.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Reports interpolated quartiles and endpoints for a named population of discounted values.",
+      "sha256": "87a90ea950618ebfdf52fbcee5711a24b4285cd1043724ddede6cf48bf99545c"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Exposes the shared price capture types and scoped recorders.",
+      "sha256": "c887ebed34a0c6d78d13865e0cbdfb7a0c37930ff5aaafcfdf95580079d37a8d"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/paths.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Records physical trajectories, factor descriptors, economic observations and timed settlement cash.",
+      "sha256": "ef3d5a8f4f0eeac86c3c6e9b78eb11493538085957f1fe441e6ce19b8d67a563"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/request.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Chooses physical path identities and admits retention within declared bounds.",
+      "sha256": "8086e3f8dd7bf8fa1d1f2d2a61347ef92b196c6aebebce7cc4d536c634771635"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/scope.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Binds diagnostic consumers to a synchronous base price and isolates nested valuations.",
+      "sha256": "e03b1c8558fc22c8d777f19b4ba3fab71a5821eef43ed7214825a583163d129a"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/tables.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Builds bounded columnar views using original trajectory and node identifiers.",
+      "sha256": "220f62bbb12bd2195a43c954be540745c0f15851bb3571fe7233181670f3b92e"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Checks capture transparency, exact path membership, nested pricing and export failures.",
+      "sha256": "9f61d6b46481eae5c7d4d7007593ea1212d0f18ce9e60fbb93780d3a5368824f"
+    },
+    {
+      "path": "finstack-quant/models/src/capture/tree.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Records consecutive complete lattice levels, node values and transition edges for shared capture.",
+      "sha256": "4ff98f1bd33864ecb6f290fe5726bd5019817b267e3f0cfda75246d04ac7f45f"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/control_variate.rs",
@@ -160,44 +234,49 @@
       "records": [
         "MODELS-MONTE-CARLO-27"
       ],
-      "reason": "Computes covariance/variance beta, control-adjusted price/variance, zero variance floor and normal uncertainty.",
-      "sha256": "49a413fdac4f0e40ecf4fb65334a4d044bf1be8f4c1161b499f809428ab7290e"
+      "reason": "Fits a control coefficient on a disjoint pilot or checks a fixed coefficient and estimates uncertainty on held-out groups.",
+      "sha256": "91192ba4ee0f5cb5ddbe539f4c41e02bcbd0420098e25fa1c27c1693cba28bcb"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/convenience.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-MONTE-CARLO-01"
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03"
       ],
-      "reason": "Resolves omitted count, seed, currency, QMC/bridge and antithetic controls into concrete pricing defaults.",
-      "sha256": "c9a0155c67f42d6bab0fab54ec65ff08ae3278764b7e4651ecdcd862c69eac4b"
+      "reason": "Checks explicit estimation budgets, working storage and sampler-specific grid controls.",
+      "sha256": "74db47e963931f64dc194b8067d6a4d437aa20673d9e69b277ab9397738dc2ed"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/cheyette_rough.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-MONTE-CARLO-13",
         "MODELS-MONTE-CARLO-16"
       ],
-      "reason": "Uses compensated rough volatility to Euler-step x/y and updates fractional history after adapted diffusion.",
-      "sha256": "b8c3b264fd0fb499e6c2752a51088d776603738d679ee8364156a9699abba7ac"
+      "reason": "Applies the exact frozen-amplitude rate transition with projected leverage and compensated variance.",
+      "sha256": "22cddb3f345163cb68fd367c0771d7dab1fd2c496062c0d9089f251e573dbb2e"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/credit_line.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-MONTE-CARLO-07",
+        "MODELS-MONTE-CARLO-08",
         "MODELS-MONTE-CARLO-11"
       ],
-      "reason": "Applies correlation, spread-linked bounded exact-OU utilization, exact Hull-White rate and CIR QE spread updates in order.",
-      "sha256": "13233196b40e9137b29b4ef5baab862b621a0b6c54a30e9df96d56281fe8ed29"
+      "reason": "Couples clamped utilization with the chosen rate law and constant or square-root spread.",
+      "sha256": "c60948558a9ba9f2f49f1fcf426367a9cbc884a1b39492028f9bce23d76f5350"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/euler.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-MONTE-CARLO-04",
         "MODELS-MONTE-CARLO-05"
       ],
-      "reason": "Implements left-point Euler and exponential log-Euler including the positive-denominator floor.",
-      "sha256": "33cd85c50e69090e79d6722b43ab93eec0a10bbac0b185da03318108cd645572"
+      "reason": "Checks coordinatewise Euler eligibility and implements exact additive Brownian and local-volatility log-Euler steps.",
+      "sha256": "7103dd6c95530b1d88c481a9ce1a0132c591d7bc01b102346180e9de3accebc1"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/exact.rs",
@@ -205,17 +284,18 @@
       "records": [
         "MODELS-MONTE-CARLO-04"
       ],
-      "reason": "Implements exact GBM and proportional multi-GBM transitions including scheduled cumulative drift and subnormal coefficient recovery.",
-      "sha256": "62146bdb183fc67db008c2cf0fa9a1616433ab85ca483bec37fb52abd4d57a73"
+      "reason": "Advances positive single-asset and multi-asset spots by exact lognormal increments.",
+      "sha256": "1fb9a07909e584f69f809aa305c2d517b8ecc1780d20186aa77b14491dc69e38"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/exact_gbm_dividends.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-MONTE-CARLO-04",
         "MODELS-MONTE-CARLO-06"
       ],
-      "reason": "Splits time steps at dividends, consumes distinct subinterval normals and applies exact diffusion then jumps.",
-      "sha256": "4f85112ef4f736e339219efc32c3b8bbe864e3cc0026c7aa49d13dafbf94ad6d"
+      "reason": "Evolves spot to the exact ex node and applies capped cash or proportional jumps in the declared order.",
+      "sha256": "2ed614ef55b12c7bc0a098e23a6d5a1d43aecfe575738c6b3ee7e7e851752b32"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/exact_hw1f.rs",
@@ -223,8 +303,17 @@
       "records": [
         "MODELS-MONTE-CARLO-07"
       ],
-      "reason": "Computes exact Gaussian short-rate means/variances across theta/sigma knots with a small-kappa expansion and cached constants.",
-      "sha256": "a37caa2d48d020b7933ee0adbea26aef92a8d70e3812ebe02145baa8875685a2"
+      "reason": "Integrates scheduled Hull–White mean reversion and noise on each represented interval.",
+      "sha256": "7ae0020cf6f6f3774518b8d505e0563161f76e46e8c4c098762a4c7809bb2f9b"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/exact_ou.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-05"
+      ],
+      "reason": "Computes multivariate OU endpoint loads over actual cells.",
+      "sha256": "ef1153eb1ed6837c0acbe96cc5a67acb933275d83ec92c7851f911b07e9cc042"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/lmm_predictor_corrector.rs",
@@ -232,17 +321,8 @@
       "records": [
         "MODELS-MONTE-CARLO-10"
       ],
-      "reason": "Performs two-stage displaced lognormal drift correction and enforces fixing/volatility grid alignment.",
-      "sha256": "7911a1138cae43e81e3f6ddcaa0044c9b9efecc2b1cac5704205f51bf2268dd7"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/discretization/milstein.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-05"
-      ],
-      "reason": "Implements proportional-diffusion Milstein correction and the small-state derivative cutoff.",
-      "sha256": "47e5aaf7267b84607e7caa7acedf3b7e3f5eb60b70cc6036b8958bdc9fba4519"
+      "reason": "Advances displaced forwards with terminal-measure drift and freezes each fixing at its knot.",
+      "sha256": "12b90fe1f1ee867d0b6a76f27682c39e39d1386e7015555560be978ab6a35995"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/mod.rs",
@@ -251,8 +331,8 @@
         "MODELS-MONTE-CARLO-05",
         "MODELS-MONTE-CARLO-13"
       ],
-      "reason": "Scheme module declarations plus a test-only workspace layout contract; no production numerical kernel.",
-      "sha256": "caaa967be3ea5b353bd0095d2732a8f02e81516b76c004b7464f587547386d41"
+      "reason": "Exposes typed transitions and common discretization tests.",
+      "sha256": "f52bb77786c0e9d05c99cde93734aa5f2f00da640fc2d54499b112a0e336c191"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/qe_cir.rs",
@@ -260,18 +340,19 @@
       "records": [
         "MODELS-MONTE-CARLO-08"
       ],
-      "reason": "Selects and applies nonnegative QE factor sampling with configurable threshold and unshifted CIR++ state.",
-      "sha256": "545ed86a7a37c360c2e14786a503166c48664afcd51ff17b56bb6d25d723ac43"
+      "reason": "Applies the shared quadratic-exponential transition to the unshifted square-root factor.",
+      "sha256": "863e7440673cefeeebc3f16c6bb42a0e41424226356983f23281b1856406c966"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/qe_common.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-MONTE-CARLO-08",
-        "MODELS-MONTE-CARLO-09"
+        "MODELS-MONTE-CARLO-09",
+        "MODELS-MONTE-CARLO-15"
       ],
-      "reason": "Computes stable CIR conditional moments, quadratic/exponential-mixture regimes, zero mass, inverse sampling and conditional MGFs.",
-      "sha256": "a11b52137ec8a731e80138b88f89fbb70f4d072f323f7e830e2d29abdf92ef0b"
+      "reason": "Supplies quadratic and atom-exponential regimes and checked conditional exponential moments.",
+      "sha256": "56622cd789516fc6ecd37c1ddd8e3c23bcba6f3754961c210a57c9e4f3bc3c50"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/qe_heston.rs",
@@ -279,17 +360,29 @@
       "records": [
         "MODELS-MONTE-CARLO-09"
       ],
-      "reason": "Samples variance, selects integrated-variance approximation, applies conditional MGF martingale correction or fallback and internal leverage.",
-      "sha256": "299bb0c89af6fdb69d2fa5ec2a5eb3846ff3c9dcee080be5fea4b6832b8b3ee3"
+      "reason": "Updates variance and spot with endpoint weighting and the conditional moment correction.",
+      "sha256": "d9784778c8e19b7610f7fc553928e0b75f8251ca50cbe8f51bb45b33ae1d77a2"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/rough.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-13",
+        "MODELS-MONTE-CARLO-14",
+        "MODELS-MONTE-CARLO-16"
+      ],
+      "reason": "Binds the shared RL plan to process identity and exact knots, checks breaks and commits chronological history.",
+      "sha256": "ca0b6f6eac35c6b30ed4853ea11fbb95dc8af4602f609e87f2b078e4026b295a"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/rough_bergomi.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-MONTE-CARLO-13",
         "MODELS-MONTE-CARLO-14"
       ],
-      "reason": "Reconstructs adapted compensated variance, correlates Brownian driver and evolves lognormal spot before history update.",
-      "sha256": "dd02d823aedcad319ff17afc303244f7c47abf00431f78f118edfc39397a1ddc"
+      "reason": "Combines the compensated left variance and correlated Brownian spot shock in scale.",
+      "sha256": "88dfabdf02b7174c90b157a25d6d2d42e87f78e65f251345d17d5d4cec11bc4f"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/rough_heston.rs",
@@ -297,8 +390,8 @@
       "records": [
         "MODELS-MONTE-CARLO-15"
       ],
-      "reason": "Precomputes triangular Volterra drift/noise weights, newest-cell correction, history-based nonnegative variance and adapted spot.",
-      "sha256": "db1e24690ca5e1ccb399b61ce41467307e0da36021d7bd2c1425399015c76f19"
+      "reason": "Prepares the full kernel and applies two conditional draws with implicit mean reversion and spot normalization.",
+      "sha256": "00ed3aedf971486f64435e046621a58d47c1620e898370104478894ee6d14414"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/schwartz_smith.rs",
@@ -306,26 +399,85 @@
       "records": [
         "MODELS-MONTE-CARLO-12"
       ],
-      "reason": "Samples exact joint OU/Brownian transitions with finite-step covariance rather than instantaneous correlation.",
-      "sha256": "ea80d8ddc0425867d34004eff221b77a551ecee660eb7d8c53bd8378b0e0cb18"
+      "reason": "Samples the joint finite-time Gaussian commodity transition.",
+      "sha256": "bfb649492a62e1cf74fd1b5f99bdca7af97d07f6f444548a1137d9e3a92c2764"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/tests/cheyette_rough.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-13",
+        "MODELS-MONTE-CARLO-16"
+      ],
+      "reason": "Checks projected leverage, constant and vanishing amplitudes and frozen rate-state updates.",
+      "sha256": "256da2d76992b38e06fc9e37838f5552f9c8c77c4a518f3139fc61fd6d8877d6"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/tests/exact.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-04"
+      ],
+      "reason": "Checks exact transitions and rejects incompatible process and grid inputs.",
+      "sha256": "d8d317db28eb76b806295eefe37574564c6c4eeeda739975049a5ec938ecdf47"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/tests/mod.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-05",
+        "MODELS-MONTE-CARLO-13"
+      ],
+      "reason": "Checks the work required by each discretization.",
+      "sha256": "948e461ea381b29159477b44cba3ac6be904ab82fa37f7cf2e886efcac30e4e7"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/tests/qe_heston.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-09"
+      ],
+      "reason": "Checks Heston conditional moments, deterministic limits and grid behavior.",
+      "sha256": "ac8cdeebef77dab584335ab757963132b6ba00e50bb8a96741a819bf240f1d34"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/tests/rough_bergomi.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-13",
+        "MODELS-MONTE-CARLO-14"
+      ],
+      "reason": "Checks grid binding, variance changes, deterministic limits and spot transitions.",
+      "sha256": "adee68c06cf0c1e49a97105a671ab7574ad74b12ee71ea28bce3cab947fea860"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/discretization/tests/rough_heston.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-15"
+      ],
+      "reason": "Checks history, moments, grid identity, resource rejection and finite-H Riccati price comparisons.",
+      "sha256": "7af3ae17f3c7149991df2d2424ece8096a1049273c9d6129757a65ed1cf9bcf8"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/engine/config.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-MONTE-CARLO-01"
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Independent-estimator counts, serial stopping restrictions, antithetic and execution defaults are financially material controls.",
-      "sha256": "c57efeadd174df43bbedc61dee57141e02dc028127ebdc78cb53a3b29ce8dfbc"
+      "reason": "Binds the run grid, estimator design, process metadata, scheduling and capture selection.",
+      "sha256": "4b7a51b69f2aaeb0b7a548ab70aef22fc5c8ed6f3b825f1aadd2c143e1e820b5"
     },
     {
-      "path": "finstack-quant/models/src/monte_carlo/engine/fractional.rs",
+      "path": "finstack-quant/models/src/monte_carlo/engine/control.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-MONTE-CARLO-13"
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-27"
       ],
-      "reason": "Validates fractional-noise injection buffers/pairing and drives the event loop with injected noise.",
-      "sha256": "7461a6bf82cf81724225db2abdd0a212f8ae5083e0d18ce735b378f71780db42"
+      "reason": "Runs the pilot and disjoint price sample with the same model, contracts and discount.",
+      "sha256": "18e44731c5a4bdb84da41f0c160be8963c9f046d30c53539c493521412303bc9"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/engine/mod.rs",
@@ -333,56 +485,65 @@
       "records": [
         "MODELS-MONTE-CARLO-01"
       ],
-      "reason": "Module assembly and public/private engine reexports; production algorithms reside in sibling files.",
-      "sha256": "4f5e10ed6f300160845b1008c0021b68d407175f3323c6444572aaa8be4f2ae1"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/engine/path_capture.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-28"
-      ],
-      "reason": "Defines deterministic hash-threshold path sampling with expected rather than exact retained count.",
-      "sha256": "45bf55eb5a4e999b3935705e122ab223905fe0987ac9ad660aee139d9b3638fa"
+      "reason": "Exports configuration and pricing interfaces.",
+      "sha256": "698ef31fbf00aa9e708071172df286d510ab58140b652b1c53696c4a87f05667"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/engine/pricing.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-MONTE-CARLO-01"
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-02",
+        "MODELS-MONTE-CARLO-03",
+        "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Validates process/scheme/payoff pairing, applies correlation and scalar discounting, reduces independent estimators and implements optional stopping.",
-      "sha256": "b038bc6c2d5ffb429fc973f5cd997507a2a5f5136c704b66b1cfe58afb16d519"
+      "reason": "Checks pairing, stream capacity and storage and reduces discounted independent groups in deterministic chunks.",
+      "sha256": "317de74a8d971eb41f0990258c666688fd65b1805e13c70c81a1ff893da7ed81"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/engine/simulation.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-MONTE-CARLO-01"
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-02",
+        "MODELS-MONTE-CARLO-26",
+        "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Orders time-zero and step events, resets history, drives correlated shocks and antithetic uniforms, captures payoff/cashflow/periodic-IRR diagnostics.",
-      "sha256": "85f39263fde6ae9228bcc7c1ddd87635ec9145bfc503d3d83fa9bf23927a9a01"
+      "reason": "Dispatches draws and events, handles reflected legs, records cash and propagates path failures.",
+      "sha256": "6a9c8f20f87f42f72829c92224a7cb2adf4397217713e3169c03befa8dcb0113"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/engine/tests.rs",
       "classification": "test",
       "records": [
         "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-02",
         "MODELS-MONTE-CARLO-08",
         "MODELS-MONTE-CARLO-09",
         "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Test-only dummy streams/payoffs and assertions for estimator counts, deterministic reduction, correlation, validation, capture and history reset.",
-      "sha256": "51c5c19139e26d2f34710c67acfb922ae4cf415d39c31a5140a398346f304b61"
+      "reason": "Checks schedule and scheme requirements, antithetic groups, serial and parallel replay and capture.",
+      "sha256": "7469104524c25a146adbbe22d9445d6fbe6fc04d4b46524fd9c653ffbe629d40"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/estimate.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-MONTE-CARLO-01"
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03"
       ],
-      "reason": "Builds pair-mean statistics, Student-t confidence estimates, sample-count reporting and relative-error thresholds.",
-      "sha256": "db15456960b26995d829cb206cbe4ad355049ef7d0443977a019be2e7623a373"
+      "reason": "Aggregates independent samples, checks reported dispersion and distinguishes ordinary and replicate inference.",
+      "sha256": "68a359d353bcbcfcb3190aa92c4e45d16420affbfabfc3860e347fb652877e0d"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/generated_defaults.rs",
+      "classification": "generated",
+      "records": [
+        "MODELS-MONTE-CARLO-07",
+        "MODELS-MONTE-CARLO-23"
+      ],
+      "reason": "Stores generated Hull–White and holder-exercise settings from the versioned defaults asset.",
+      "sha256": "a5769d1892098203a0238ecddad00bfd7ce3870de1e46971a65a1c5e8bcceca0"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/greeks/finite_diff.rs",
@@ -390,17 +551,19 @@
       "records": [
         "MODELS-MONTE-CARLO-25"
       ],
-      "reason": "Validates symmetric spot stencils and computes covariance-aware per-path CRN delta/gamma including antithetic pair statistics.",
-      "sha256": "866cfc494a8dfdd60cdf89e19fd13a8459fff825068aeda102f1a5f0a6886c14"
+      "reason": "Builds stencils on represented spot nodes, replays complete groups and computes paired uncertainty.",
+      "sha256": "956620a2be189a98dc5b54bcba1fca90fccf69cdd068c26845f780ad75dbe22e"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/greeks/gbm_european.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-MONTE-CARLO-04",
+        "MODELS-MONTE-CARLO-17",
         "MODELS-MONTE-CARLO-25"
       ],
-      "reason": "Constructs registry-defaulted exact-GBM FD experiments and normal-interval/unit/path-count reporting.",
-      "sha256": "ac69df198b92c91a94623def5dcb85c69bbc6e8129920a9f93fdfcf73fb0f18a"
+      "reason": "Evaluates European delta and gamma on the exact GBM grid.",
+      "sha256": "25213dc89023680463c75881274fb1ccba395f3b74076f8a61d7ff0f23f5a195"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/greeks/lrm.rs",
@@ -408,8 +571,8 @@
       "records": [
         "MODELS-MONTE-CARLO-26"
       ],
-      "reason": "Computes likelihood-ratio GBM delta and per-percentage-point vega from density scores and online statistics.",
-      "sha256": "fe7840dfae99ec72e393c61234489ee129f68cb51951166d6ac9d0a4e77c970c"
+      "reason": "Validates and reports the likelihood-ratio estimates, native units and sample populations.",
+      "sha256": "edc7bf05552ab8cb52a7007a1e81d7fff0efbe089ae5a368c2c2c08b7e0ba2c9"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/greeks/mod.rs",
@@ -418,8 +581,732 @@
         "MODELS-MONTE-CARLO-25",
         "MODELS-MONTE-CARLO-26"
       ],
-      "reason": "Greek estimator module declarations and guidance only; no calculation body.",
+      "reason": "Exposes paired finite differences and density-based Greeks.",
       "sha256": "99c315ce927c94cb7ecbfb188ce01f23554f5667cc34a96b3ffdfb242dcb0aa1"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/greeks/tests/finite_diff.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-25"
+      ],
+      "reason": "Checks paired spot stencils, failure paths and sample diagnostics.",
+      "sha256": "73b13cdbd53fc43d931d6a218d53260ee32a2451e7a0e9793b92143618e8ec15"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-01"
+      ],
+      "reason": "Declares the Monte Carlo module boundaries and exports.",
+      "sha256": "eefc469778651448c82fcc0969645136ea0f0163135f6b2cb68e49f4dde3a94c"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/paths.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Records process parameters and basis descriptions for replay and captured paths.",
+      "sha256": "20bb03d7fe24266405c6c7d88c308a3deeea5a55b6d39fb4a574a57057c242ce"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/accumulator.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-21"
+      ],
+      "reason": "Accumulates signed payoff contributions with exponent scaling.",
+      "sha256": "e8f669701c31c45b81a2755c20b321038036a0b7c145d4e7a2a89143399e35f7"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/asian.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17"
+      ],
+      "reason": "Tracks contractual rows, tied observations, history and arithmetic or geometric totals.",
+      "sha256": "7d0c49ff451856ead87857956e4b90ba5bd28f7859f9ef0d7d866d57aa5bd957"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/autocallable.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-20"
+      ],
+      "reason": "Applies coupon, memory, call and terminal redemption terms to the checked observation schedule.",
+      "sha256": "9de1c90b51d70f7a05240332727bd4c254161cff3ac36442baa38557b6db6ce3"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/barrier.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-18"
+      ],
+      "reason": "Evaluates inclusive touches and bridge crossings and resolves expiry or first-hit rebates.",
+      "sha256": "b718db8419af03a6807656cc2ec35a6500579c0656eeec96e3616a8300224969"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/cliquet.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-21"
+      ],
+      "reason": "Applies shared reset locks, additive or multiplicative accumulation and final limits.",
+      "sha256": "779a5e12874107d23068b57be41635414d21ef97c5b3c0cf1d7fe63079f6d68e"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/lookback.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-19"
+      ],
+      "reason": "Combines prior extrema with node or conditional bridge extrema and settles fixed or floating lookbacks.",
+      "sha256": "5a708292fceef4b13b6a6c1d8a94164d9086c51ef5d533d4a16fcbb8e9e6a4d4"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/mod.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-22"
+      ],
+      "reason": "Validates settlement currency and exposes the payoff types.",
+      "sha256": "79c25ad7013c061e666c49049c6127dd219d304e6945da4e8a04fae05be5ce3c"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/observations.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-18",
+        "MODELS-MONTE-CARLO-19",
+        "MODELS-MONTE-CARLO-20",
+        "MODELS-MONTE-CARLO-21",
+        "MODELS-MONTE-CARLO-22",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Selects economic observations and accounts for retained events and cash within capture budgets.",
+      "sha256": "2ef4e96bdf55ef7660c2a3c2137b4e3d0922ce08091201bc74f38311542826fb"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/range_accrual.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-22"
+      ],
+      "reason": "Counts inclusive tied and historical observations and settles the contractual coupon fraction.",
+      "sha256": "d0bde7f0d0bdfbd7c134cf86e7768ff09faac70a21bfb83fd6b68def4ee3e023"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/state_check.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-18",
+        "MODELS-MONTE-CARLO-19",
+        "MODELS-MONTE-CARLO-20",
+        "MODELS-MONTE-CARLO-21",
+        "MODELS-MONTE-CARLO-22"
+      ],
+      "reason": "Checks finite state inputs and converts scalar settlement amounts to Money.",
+      "sha256": "ace471bb4c6599a4c1a2182a0d7f8f50e1a3e57cd0ab74911e469b803e7092d8"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/tests/asian.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-17"
+      ],
+      "reason": "Checks fixing order, historical totals, completion and settlement.",
+      "sha256": "f2ac05ff2a5b531dfd17a9d5c59adc9313ca176caa8845f0c544e482ffe59fad"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/tests/autocallable.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-20"
+      ],
+      "reason": "Checks autocall event order, coupon memory, redemption and settlement.",
+      "sha256": "62f9b630782a71347fb3b21902c70ce00f5cc49224e8402b4c2e6532c6d429cf"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/tests/barrier.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-18"
+      ],
+      "reason": "Checks monitor eligibility, crossing conditions and rebate timing.",
+      "sha256": "9ff6ef291f2438a3ebdadfe2913bb5eabe7ad1b971d4fb6c7dbdec7c09b2967c"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/tests/lookback.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-19"
+      ],
+      "reason": "Checks extrema, history and observation coverage.",
+      "sha256": "ceaf63a619569164444b4d465dfc59a38d226285d02d771c770f55351d05f582"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/tests/mod.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-19",
+        "MODELS-MONTE-CARLO-20",
+        "MODELS-MONTE-CARLO-21",
+        "MODELS-MONTE-CARLO-26",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Checks captured events and cash, score eligibility and retained observation limits.",
+      "sha256": "789661014dbdcb4f922af30af9fd70bb5c08d1cd8eb38544df386b1b4c7f6e57"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/payoff/vanilla.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17"
+      ],
+      "reason": "Resolves signed terminal European, digital and forward settlements in the contract currency.",
+      "sha256": "bbcba9c7fbbec89e314db634fd731c9e65762244e990d3ebde7e300408e49fb1"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/european.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-04",
+        "MODELS-MONTE-CARLO-17"
+      ],
+      "reason": "Checks European market and grid inputs and runs exact GBM pricing with a terminal payoff.",
+      "sha256": "d9fbc117ba20bb82122efb45f04e0d074bb19899710ec92b21c22f1af033aa93"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/heston.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-09",
+        "MODELS-MONTE-CARLO-17"
+      ],
+      "reason": "Runs European Heston pricing on the supplied grid with explicit sampling controls.",
+      "sha256": "4a28160af4a0065d0cc9f29eda2ac76b5f323e21522029c65a40aaea88899b76"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc/engine.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-23",
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Trains the exercise policy and prices its frozen decisions on disjoint paths.",
+      "sha256": "ea48acc9bcf287e5ae9e495a3180b968714e3e0b0c190a872c52c3f51ce487dd"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-23",
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Exposes holder exercise settings, policy and result types.",
+      "sha256": "c48d781984967f41e536b5208391d3b02cb25940231b974466def0bd6e379cbc"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-23"
+      ],
+      "reason": "Validates exercise nodes, separates training from pricing and coordinates capture.",
+      "sha256": "e1d38f3130dc3eb2b808d1be57048da2e5fcacaba29f54afb46cb64106a28ebc"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc/regression.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-23",
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Fits and applies the fixed strike-centered holder continuation basis.",
+      "sha256": "ad47d3f60afd8523a3455d6b834a1dcd36da641eb8f89cfe16c4c5621c223b93"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-23",
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Checks contractual exercise timing, policy identity, fitting failures and independent valuation.",
+      "sha256": "5a7c4482ad457c35f1096d95a0a73945a31f569f6a5464f65db0d35f82fe6900"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc/types.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-23",
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Checks settings, restored exercise decisions, solver dimensions and sample counts.",
+      "sha256": "450ee7134643fab2c67648d7eaaff8b953fb91448ee419959ad9a0daa722d035"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/lsq.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Solves scaled least-squares problems and checks rank for policy fits.",
+      "sha256": "d0d43598565f7e9943df8edffdcc43d34a9d2511263f6e15b69014316bfecf74"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-23"
+      ],
+      "reason": "Exposes European, path-dependent and holder-exercise pricers.",
+      "sha256": "a85284990ac95ec45c7e4132a7c0ff4adc9a58493a7b87d322fcb410cb6ab682"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/asian.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-26"
+      ],
+      "reason": "Resolves explicit Asian fixing settings for common pricing and score estimation.",
+      "sha256": "7c5cb6e7c007ffd78a292931122bf9873ae3da869f658b70c29cc21c70480531"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/config.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03"
+      ],
+      "reason": "Defines checked path-dependent sampler settings, point counts and dimensions.",
+      "sha256": "f94e50a7c8c83e62f21cb6037048c0423f7f4b84405caea8a521d02920b9c2b7"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/lrm.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-26"
+      ],
+      "reason": "Streams the GBM score on consumed normals and reduces whole estimator groups.",
+      "sha256": "0a1fe2bce601cac9772d01629e3813f775e7c2b7c9eac6423217802eee92e24b"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03",
+        "MODELS-MONTE-CARLO-17"
+      ],
+      "reason": "Exposes path-dependent settings, contracts and pricing.",
+      "sha256": "b22c61faf823bf6dc33b1761797e5f8b4c8b933a3abe44286872cfd8dde34b9f"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/pricer.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03",
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-27"
+      ],
+      "reason": "Routes plain, whole-path Sobol and controlled Asian estimation through the shared contracts.",
+      "sha256": "7bae268e41834dfb30bb550433ca93271357803314c2644f5dddc144d5621afb"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/sobol_bridge.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-03"
+      ],
+      "reason": "Maps each Sobol point to chronological or bridge shocks on the stored grid.",
+      "sha256": "a1e5dd88c1ff6dae0d85cafa5e4e8b3223899ae64d5baab7476312a3fdb596c7"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03",
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-26",
+        "MODELS-MONTE-CARLO-27"
+      ],
+      "reason": "Checks path schedules, bridge construction, pricing diagnostics, scores and control contracts.",
+      "sha256": "a5ade86cd102a66b8ddea2e310e264a1f612f4ff685af95795ee7a6c1ccd55ff"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/pricer/polynomial.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-24"
+      ],
+      "reason": "Fits and replays a standardized multivariate policy with fixed feature schema and declared degree.",
+      "sha256": "a48abe89ab110afbd8e1f0e8831f6df870e2a7afb3c844635fb3e41027c1b417"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/brownian.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-05"
+      ],
+      "reason": "Defines signed additive Gaussian factors, explicit drift and correlated innovation domains.",
+      "sha256": "ba98614dedbbe7e8a762e9625fa63dad1daee0dc466d8c81a2f8538b3ec26c11"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/cheyette_rough/base_volatility.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-16"
+      ],
+      "reason": "Validates and samples point-linear or ending-interval decimal rate amplitudes.",
+      "sha256": "b85cb5af1337e1241e49dd904fc2af734b1a1b0c88939f4eee9a735188f94999"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/cheyette_rough/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-16"
+      ],
+      "reason": "Exposes the model-specific amplitude, parameters and rate process.",
+      "sha256": "9732e32bd1cfc4f3c37f7b9388f22713764cd8d3eebb3c81507a6b9167078fa3"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/cheyette_rough/process.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-16"
+      ],
+      "reason": "Validates the rough rate law and projects signed short rates from x and the deterministic shift.",
+      "sha256": "9cac76cbec407f32a6c1d1b9a9681e91c011c20c2a97730c425e9a4cb88f0ad4"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/cheyette_rough/tests.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-16"
+      ],
+      "reason": "Checks state domains, Hurst, amplitude, correlation and shift queries.",
+      "sha256": "4108e992f9de7984ce8e85d34e4ad2ed87f5867fd539b4e1d2b5371817e163c2"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/cir.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-08"
+      ],
+      "reason": "Checks square-root factor inputs and projects signed shifted rates on actual knots.",
+      "sha256": "39aef559b24b96e6f0b9f238815869a453bb56d6ef87199f2c9391bc7b85d6c1"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/credit_line.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-11"
+      ],
+      "reason": "Binds utilization, spread, rate and correlation choices and initializes the joint state.",
+      "sha256": "bee5476890234032cd0b41ec642c4e0e5c6658ce80b2e422b502a0974440ff69"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/gbm.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-04"
+      ],
+      "reason": "Defines scalar and multiple spot dynamics, carry and driver correlation.",
+      "sha256": "9732a9aeb265029732bcfe8cec685a2ab15f4b6ac14dbaf0fcc6ea05b3daea80"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/gbm_dividends.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-06"
+      ],
+      "reason": "Validates dated jumps and binds ex phases and payment timing to the spot process.",
+      "sha256": "0f9d7f890d9ac7883951d3530188f7947e414a35ad9a58d82795b52985c12f99"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/heston.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-09"
+      ],
+      "reason": "Binds the opening variance, volatility parameters, carry and raw state representation.",
+      "sha256": "00c778a64b8b466b2a12d279ec1b262398f44f4c0f7608a548ac6160795bc3a6"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/initial_state.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-04",
+        "MODELS-MONTE-CARLO-09",
+        "MODELS-MONTE-CARLO-14",
+        "MODELS-MONTE-CARLO-15"
+      ],
+      "reason": "Checks positive opening spots and model-owned Heston variance.",
+      "sha256": "0942d2226c3e940781158cdf812b0f9ca4b257f8a0770995139f3659f7cb4e7c"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/lmm.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-10"
+      ],
+      "reason": "Validates tenor, displacement, volatility loads and projected tenor-bond ratios.",
+      "sha256": "ce6f4f7e4ce27cdcfa4ea72a51c632b941d851c90eb14c7c2540cc42eb343199"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/local_vol.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-04"
+      ],
+      "reason": "Evaluates the local-volatility source on the prescribed state and time domain.",
+      "sha256": "ead3289f404e42505030f3f09d03607a48203c1d092dc35d9e5357b11ea46149"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/mod.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-04",
+        "MODELS-MONTE-CARLO-05"
+      ],
+      "reason": "Validates the paired driver correlation matrix and pivot tolerance.",
+      "sha256": "8ee3a913b2a1ad893469caa9a4cf8c664687c36002f11408e8522028d7d75f68"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/multi_ou.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-05"
+      ],
+      "reason": "Binds signed OU coordinates and their joint driver specification.",
+      "sha256": "60a9dca4deea0c9c447159ee3b69a29f8fb7906f53f46fb5a4cb4e33b8a8696d"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/ou.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-07"
+      ],
+      "reason": "Integrates the supplied mean-level and volatility schedules under the Hull–White law.",
+      "sha256": "760f84348556c8acdf24ec52c49d95037c49284a70135bd309f079f911a2264b"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/piecewise_gbm.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-04"
+      ],
+      "reason": "Builds forward increments and integrates piecewise carry and variance over actual steps.",
+      "sha256": "f25a59fedc003d447f92220335324faa21c634012efd455221a5d7e962d31aa8"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/piecewise_knots.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-07",
+        "MODELS-MONTE-CARLO-08",
+        "MODELS-MONTE-CARLO-11"
+      ],
+      "reason": "Checks and evaluates right-continuous piecewise coefficient schedules.",
+      "sha256": "4c19cbda02230c8f713894dfb8f7ae57cde004e8c552283e94d92dc6486ce66b"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/rough_bergomi.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-14"
+      ],
+      "reason": "Checks the rough variance law and positive spot and binds the initial forward variance.",
+      "sha256": "763357c8e64377363f7b6dfb3c91e18f860670ef4c3378bd7f9fb94979b6a9ca"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/rough_heston.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-15"
+      ],
+      "reason": "Validates the full rough Heston block and requires a dedicated historical transition.",
+      "sha256": "604bdd70ca0e041acf0a2bad8a1aabf8efd4c6edc99c2f7a1ce4ec56c35c1dbc"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/process/schwartz_smith.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-12"
+      ],
+      "reason": "Validates commodity factors and computes their conditional spot expectation.",
+      "sha256": "8e49d9745adf4cb9eeeffaedd40716d9c5a3641b83b6e7169b262a24fc8f30cf"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/registry.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-07",
+        "MODELS-MONTE-CARLO-23"
+      ],
+      "reason": "Exposes generated Hull–White and holder-exercise numerical settings.",
+      "sha256": "4b8b5701f96121f8de48d9a3598d81a713f842f5d53a7df69cf225cf15f09acd"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/replay.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-04",
+        "MODELS-MONTE-CARLO-09",
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Validates typed GBM, Heston and Asian pricing inputs against reported runs.",
+      "sha256": "05b6f6e614cf43356c71b6e69787538fef1b1b989118366d63db74dde383f2a6"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/results.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-03",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Checks monetary estimates, run metadata, sampled populations and captured-path restoration.",
+      "sha256": "9d46772f14d3bf6267382e7a44b1277f7edf52f178f6ee0d644d42e94eb45bf0"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/rng/fbm.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-13"
+      ],
+      "reason": "Builds the chronological covariance Cholesky factor or the exact Brownian diagonal.",
+      "sha256": "27e255f675372bad5d534a8b0253e8aa238f3d007f9c0c9f8e8699c5331f7ea4"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/rng/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-02",
+        "MODELS-MONTE-CARLO-13"
+      ],
+      "reason": "Exposes the Philox, stationary fractional and RL samplers.",
+      "sha256": "b0ddb47d4e1b76a7677875da9ddaf0a3d2cb0a1fe912bb05532e6b1ed75ea8ef"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/rng/philox.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-02"
+      ],
+      "reason": "Maps counters to open uniforms and cached Box–Muller normals with checked stream capacity.",
+      "sha256": "6f4d4e7cae5f87e3eb59b8c2466ae3dc81ada1ef7eb7b444b609abe73874ac87"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/rng/volterra.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-13"
+      ],
+      "reason": "Computes actual-grid RL levels and sampled variances from the causal projection.",
+      "sha256": "3a16a86f94314fcd468ee28e30eb338e12bbe400cc7071188c59e7a2869e5949"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/seed.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-02"
+      ],
+      "reason": "Derives reproducible pricing seeds and role-specific stream identifiers.",
+      "sha256": "50a89720ab48edd358ecea8048d415185f2484736b6db14a7463da13d5cc2756"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/mod.rs",
+      "classification": "support",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Exposes the raw simulation request, summary and statistics.",
+      "sha256": "2ff9b30541287d7310ca25626c082afc2b0f8f30821d6ad79fcc7ee1a3caac82"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/runner.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-02",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Checks the requested layout and resources and dispatches explicit model and scheme pairs.",
+      "sha256": "e2e9d654a3dd6700dce4b8aed9a75fba299e004c7bd927092cd657dac6df42bc"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/spec.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Validates serialized process, scheme, grid and path-summary contracts and replay fields.",
+      "sha256": "bfd6ffdab3a8b5bee072cd000e56275af0eeb5333110fb18fcc9436d34f4a785"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/statistics.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Computes cross-sectional statistics and quantiles for supplied path grids.",
+      "sha256": "e97406f235632568f31a134fe3ca758edd4c07dd6bc19977a32f12ed86b66986"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/tests/core.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-04",
+        "MODELS-MONTE-CARLO-05",
+        "MODELS-MONTE-CARLO-06",
+        "MODELS-MONTE-CARLO-07",
+        "MODELS-MONTE-CARLO-08",
+        "MODELS-MONTE-CARLO-09",
+        "MODELS-MONTE-CARLO-12",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Checks raw coordinates, dedicated stepping, seeded vectors, validation and replay.",
+      "sha256": "f08832b5273f3f0c492b06d21ea1247af8bee3c1474aa93107027f4426dc2dd1"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/tests/mod.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Registers raw simulation tests.",
+      "sha256": "150c14bdceb72a3fafabfecafa6446685dc6f60d97547b0848e1909d3fde345b"
+    },
+    {
+      "path": "finstack-quant/models/src/monte_carlo/simulate/tests/non_markov.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-MONTE-CARLO-10",
+        "MODELS-MONTE-CARLO-13",
+        "MODELS-MONTE-CARLO-14",
+        "MODELS-MONTE-CARLO-15",
+        "MODELS-MONTE-CARLO-16",
+        "MODELS-MONTE-CARLO-28"
+      ],
+      "reason": "Checks LMM and rough paths, independent vectors, chronological reset and compensated means.",
+      "sha256": "44fd9aa3c271bf55f8cd55d968d3d860286c26e09f661169ce8559795368eb91"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/tests/process_params_serialization.rs",
@@ -433,451 +1320,21 @@
         "MODELS-MONTE-CARLO-12",
         "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Test-only parameter JSON roundtrips and retired-key rejection; serialization evidence is not price validation.",
-      "sha256": "3a0b55789f8c3a467b4d88db265ad6363101655387ad5a849cbcdce125fdb345"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/mod.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-01"
-      ],
-      "reason": "Contains the strictly-positive convenience-volatility validation in addition to module assembly.",
-      "sha256": "025c7212242db03ad9a621cb93eecae4127bccd67b3efb614dfac02696748457"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/paths.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-28"
-      ],
-      "reason": "Aggregates typed/time-stamped path cashflows and validates/provides state metadata and dataset completeness.",
-      "sha256": "0959b3981a5f91ea85e7e767821e727d9d03076c241e06011f28e7322ebc5c9c"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/asian.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-17"
-      ],
-      "reason": "Implements historical arithmetic/log-geometric averaging, repeated fixing multiplicities, carry multipliers and Kahan sums.",
-      "sha256": "ce1ff4f9b60ce912eea12299e9081a617e2c65eebff015fbc5f3ebca8578fa5f"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/autocallable.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-20"
-      ],
-      "reason": "Implements scheduled coupon-memory-before-autocall ordering, payment ratios, discrete knock-in and three final redemption formulas.",
-      "sha256": "8d731e74957704dfeae556c2cab533e3f559ee2267d3a1e59efe00dc96c151a8"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/barrier.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-18"
-      ],
-      "reason": "Implements discrete/continuous monitoring, inclusive touch, lognormal crossing probability, path-variance override and rebate timing.",
-      "sha256": "3a40410cac498967aa874af6f390868be7acef6a43fd052a46ad0586d70e7443"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/cliquet.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-21"
-      ],
-      "reason": "Implements reset sampling, local/global return clamps, additive/multiplicative locked histories and final call floor.",
-      "sha256": "ea970ba2ad4e341176a5fd72d8678e90ff83cb1558efdb15269b2fc0ffa01c6c"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/lookback.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-19"
-      ],
-      "reason": "Implements fixed/floating extrema, historical seeds, discrete observations and conditional continuous lognormal extrema.",
-      "sha256": "3b2c016ef1cbd0f6589c1649e41bf8e31a2c84cc2f3697ac3fec61f2f06bd402"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/mod.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-17"
-      ],
-      "reason": "Contains common missing/nonfinite payoff-state rejection as well as payoff module assembly.",
-      "sha256": "711117319de53b3443985905a55d58d48ece39762142444435cf86a8141d6d9f"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/range_accrual.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-22"
-      ],
-      "reason": "Implements equal-count inclusive range accrual, history, duplicate observation multipliers and deferred missing-state behavior.",
-      "sha256": "2821ff113564a0857cb5cc236665e737892f7546e4caaa3a89144548c95ade6b"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/payoff/vanilla.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-17"
-      ],
-      "reason": "Implements terminal European/digital/forward exercise signs, strict digital equality rule and event-index/density-score contracts.",
-      "sha256": "1fd97106ce0097683b3a5d18d3ec11246f13cde1a3500315b6c77ee268281dae"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/basis.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-24"
-      ],
-      "reason": "Constructs raw/normalized power or Laguerre regression basis with explicit degree/scale domains.",
-      "sha256": "2e59144de1a80bcf8a8165fdf5392111f3b0d125f0a8e13958027002445a18f3"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/european.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-01"
-      ],
-      "reason": "Selects Philox/exact GBM, scalar flat-rate discounting and European convenience payoff/grid defaults.",
-      "sha256": "0869e332ba5638f53a8b4ce198c81de0096aac3d74fb3c60d9896374fff7067b"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/heston.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-09"
-      ],
-      "reason": "Selects convenience QE-Heston, Philox, unit European notional, scalar discount and registry-backed grid/count defaults.",
-      "sha256": "7e6e815bdc5d6c91f6d32194736d0ac474b82e7a4236ba5735c879b97e92ba65"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/lsmc.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-23"
-      ],
-      "reason": "Generates stored GBM antithetic paths, fits ITM continuation backward, skips sparse dates, fits/replays time-zero exercise and independent policies.",
-      "sha256": "74ad469b4cacb466cdb67bff6ee3cd3c8ada76405d5be2a32bcc02a482b49fc1"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/lsq.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-24"
-      ],
-      "reason": "Builds design matrices and solves continuation least squares by scale-relative truncated SVD.",
-      "sha256": "94e9933aca154154ef3708b30035ba582420f9aea2879b34f56e92c6a53425e7"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/mod.rs",
-      "classification": "support",
-      "records": [
-        "MODELS-MONTE-CARLO-23",
-        "MODELS-MONTE-CARLO-24"
-      ],
-      "reason": "High-level pricer module declarations and navigation documentation only.",
-      "sha256": "2e97e1067fe49e1ad5ca9762985fe1730bab7a07490a8a2cde1f507c8e85c001"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-03",
-        "MODELS-MONTE-CARLO-26"
-      ],
-      "reason": "Selects exact-GBM Philox/QMC paths, whole-point Sobol/bridge construction, scramble-based uncertainty and captured GBM likelihood-ratio scores.",
-      "sha256": "e4c9a6038a2dbb7ca81699c8fe35a907c1e214ff426265295b4c30bdfc92c899"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/pricer/polynomial.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-24"
-      ],
-      "reason": "Standardizes multivariate features, drops constant dimensions and reduces cubic/quadratic/linear/intercept candidate bases.",
-      "sha256": "0fb721ac97be97e42bdfcbe38a3635ae2f16f38f0c363db48601e885ef1e1c37"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/brownian.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-05"
-      ],
-      "reason": "Defines validated additive Gaussian dynamics and multivariate driver correlation.",
-      "sha256": "76c5684f58c7cee48ffff2febb22f5c7fe989dadaec4983ac45a91a5626040e0"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/cheyette_rough.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-16"
-      ],
-      "reason": "Validates required baseline and shift curves and projects short rate x+phi with linear/flat shift interpolation.",
-      "sha256": "a905b1850fb67a565d3910879989949dcb00a00f340aaa581d5ee80ff61b4663"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/cir.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-08"
-      ],
-      "reason": "Defines full-truncation CIR coefficients, permissive Feller diagnostics, shifted-rate projection and CIR++ shift schedules.",
-      "sha256": "bc9d045dee80c8c229b76d0b9bad09da13fdfed556e123509e437f6023937981"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/credit_line.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-11"
-      ],
-      "reason": "Defines utilization/rate/spread economic parameters, initial clamps, deterministic rate interpolation and curve-clock offset.",
-      "sha256": "2d8515568ec7d544bfc319752c452866c8db0d6b73d5bbf032758148d38508d7"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/gbm.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-04"
-      ],
-      "reason": "Defines single/multi-GBM drifts/diffusions, correlation, cumulative drift interpolation/extrapolation and indexed spot projection.",
-      "sha256": "ace13daabeccef5de59f3f281d63bfc8c77922d8df17f31247ed88aa3b6ad884"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/gbm_dividends.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-06"
-      ],
-      "reason": "Validates and sorts dividends, defines clamped cash/proportional jumps and interval boundary/factor-budget conventions.",
-      "sha256": "6a57091d32da6c7490c7b25331050025e6eaedb7d8d783695901a85b9ef8a150"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/heston.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-09"
-      ],
-      "reason": "Defines spot/variance dynamics, full-truncation coefficients, optional drift schedule and factor correlation.",
-      "sha256": "531ad21e55a01603b527d90ab22b2c438239fa67b4478180d0ace790ea9f2247"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/lmm.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-10"
-      ],
-      "reason": "Validates displaced forward domains, computes terminal-measure drift/diffusion, freezes fixings and projects terminal numeraire.",
-      "sha256": "38e82b566bdcf19c5b6684e70c46438588f4d01d3b61e8e9eecb0cd074295800"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/local_vol.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-04"
-      ],
-      "reason": "Uses constant carry and supplied local-volatility surface at current time/spot, with explicit process validation.",
-      "sha256": "50f3e0a242d5222858ab0c61c01143adf67dd553e41e8fbe79eb1a9accb079cb"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/mod.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-07",
-        "MODELS-MONTE-CARLO-08",
-        "MODELS-MONTE-CARLO-11",
-        "MODELS-MONTE-CARLO-16"
-      ],
-      "reason": "Contains shared finite ordered-knot validation and piecewise-constant evaluation, in addition to process exports.",
-      "sha256": "1d079c8aeba853b16ff5460df4642f372458742d9423825b4ad571024b69c1b1"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/multi_ou.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-05"
-      ],
-      "reason": "Defines coordinatewise OU drift with finite but unrestricted-sign mean-reversion speeds and correlated additive diffusion.",
-      "sha256": "3aaf5da29f472e63d4041319dd46388dc9d5fbe744965b4ea989487b95292064"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/ou.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-07"
-      ],
-      "reason": "Defines theta/sigma schedules, exact mean contribution and curve-fitted Hull-White theta levels using finite-difference forwards.",
-      "sha256": "f3ca816cbcbd7a7cc6be36d9d3274bc57a97c252b4f14d45ff8fdf2f7667d722"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/piecewise_gbm.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-04"
-      ],
-      "reason": "Bootstraps forward rates/variance from DFs and maturity-volatility samples and freezes interval coefficients for exact lognormal stepping.",
-      "sha256": "25b28eebb44bf51780c25fa83b3c2af8a574f74c08100c1d118a66b51f2fb433"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/rough_bergomi.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-14"
-      ],
-      "reason": "Validates forward-variance/rough-volatility parameters and requires dedicated externally driven dynamics.",
-      "sha256": "4ca56a4e9f90eec8be2853263a8bc54e986cac4369741b82c2928aa39a497340"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/rough_heston.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-15"
-      ],
-      "reason": "Defines rough-Heston parameters, variance/spot state projection and dedicated history-scheme contract.",
-      "sha256": "895f4723553f79fc9aeb06d29463d2b1187d25399ea2f124b288447ec247fa3c"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/process/schwartz_smith.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-12"
-      ],
-      "reason": "Defines two-factor log commodity dynamics, risk-premium term, spot projection and Gaussian futures expectation.",
-      "sha256": "11f2b9342e71f3f776d4221582910dea3f814dcc02111071468e479609d0106e"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/registry.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-01"
-      ],
-      "reason": "Loads and validates versioned path/seed/grid/Greek/LSMC defaults that determine numerical work and method selection.",
-      "sha256": "fa1516b1c100eaec5755e4166c43090cc7e9c3d5b1b2a4aaf9d888f3860e7eb3"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/results.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-28"
-      ],
-      "reason": "Converts estimates to currency-tagged results and applies the near-zero-mean relative-standard-error convention.",
-      "sha256": "a08be3ba59d64e9f068a39e226efeb085f25a50accf85525a6a2e87186ad9762"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/rng/fbm.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-13"
-      ],
-      "reason": "Constructs exact full fBM increment covariance or finite-window conditional covariance with variance repair.",
-      "sha256": "1cd5e45fa0c3c731866bd0ed532496f84e040d60bd2b6c876a0c89253b3ab92f"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/rng/mod.rs",
-      "classification": "support",
-      "records": [
-        "MODELS-MONTE-CARLO-02",
-        "MODELS-MONTE-CARLO-13"
-      ],
-      "reason": "RNG module declarations and explanatory documentation only; generators are in leaf files.",
-      "sha256": "80eb7b2e421c5d3693a6cd014da3bff4a0b9ab33a16df79d102685473332411a"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/rng/philox.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-02"
-      ],
-      "reason": "Implements ten-round counter-based Philox, open uniforms, cached Box-Muller normals and deterministic stream/offset selection.",
-      "sha256": "5522f16aac94c38d9e415eaadc536dffb4d9d2d575764846bfe52ba9e9138952"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/rng/sobol.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-02",
-        "MODELS-MONTE-CARLO-03"
-      ],
-      "reason": "Adapts core Sobol to RandomStream and explicitly disables splitting while flagging quasi-random dependence.",
-      "sha256": "d4bbeb99c1241fc1b0f8474f1773f226af4fb1db1808a0ac2d934f2545b895c7"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/rng/volterra.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-13"
-      ],
-      "reason": "Constructs joint near-field kernel/Brownian increments and far-field RL Volterra convolution on uniform grids.",
-      "sha256": "495b65e48eb41c2aa38ffc26e150e1e4448878b59fff5ad14324df78fab4c65f"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/seed.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-02"
-      ],
-      "reason": "Derives stable scenario/instrument RNG seeds through delimited FNV-1a-64 hashing.",
-      "sha256": "cafdc2760300c391426cc3714b82b8e0705104a2a2ed050b59f58df64f7fbb28"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/simulate/fractional.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-13"
-      ],
-      "reason": "Selects default RL versus alternative fBM generators, enforces grid/storage limits and maps driving normals.",
-      "sha256": "1c2d5a61644805cdc28aa8286ddb98f9df9f9632438be70712fd0e5b85c90a20"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/simulate/tests/non_markov.rs",
-      "classification": "test",
-      "records": [
-        "MODELS-MONTE-CARLO-10",
-        "MODELS-MONTE-CARLO-13",
-        "MODELS-MONTE-CARLO-14",
-        "MODELS-MONTE-CARLO-15",
-        "MODELS-MONTE-CARLO-16",
-        "MODELS-MONTE-CARLO-28"
-      ],
-      "reason": "Test-only LMM and rough process fixtures, dedicated-kernel equality, martingale/compensated-mean checks, generator selection and invalid-grid cases.",
-      "sha256": "c943d0df34a47db6306326a526c75cbe7a4d1eca7ca4f167d4cfac0f83ebfe28"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/simulate/tests.rs",
-      "classification": "test",
-      "records": [
-        "MODELS-MONTE-CARLO-04",
-        "MODELS-MONTE-CARLO-05",
-        "MODELS-MONTE-CARLO-06",
-        "MODELS-MONTE-CARLO-07",
-        "MODELS-MONTE-CARLO-08",
-        "MODELS-MONTE-CARLO-09",
-        "MODELS-MONTE-CARLO-12",
-        "MODELS-MONTE-CARLO-28"
-      ],
-      "reason": "Test-only process/scheme matrix, direct transition-moment/correlation formulas, deterministic path pins, serialization and domain/budget rejections.",
-      "sha256": "6581469fe79d85aa5a0589501b9b38d8b3f2d40bc2e17f513b0e8c4eac017d68"
-    },
-    {
-      "path": "finstack-quant/models/src/monte_carlo/simulate.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-MONTE-CARLO-28"
-      ],
-      "reason": "Dispatches every serialized process/scheme pair, validates economic domains/work budgets, records finite coordinates and maps shifted-rate outputs.",
-      "sha256": "0be3c1adf16f6c8b6b145304a6a18217b6f7362c39b5814aab27ab8da31faef9"
+      "reason": "Checks serialization and restoration of process inputs and output metadata.",
+      "sha256": "1074756de9643640883348c7857cf983564d811d058d14b1be0251fb8489624e"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/traits.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-MONTE-CARLO-01",
+        "MODELS-MONTE-CARLO-02",
+        "MODELS-MONTE-CARLO-17",
+        "MODELS-MONTE-CARLO-26",
         "MODELS-MONTE-CARLO-28"
       ],
-      "reason": "Defines financially meaningful default state projection, payoff event and density-score contracts, RNG/correlation/mandatory-scheme behavior.",
-      "sha256": "c5f773b7dc8df4cff0da7b9c1288ee8a5ba10ecbffbdbccc4b8b9b17111a17f3"
+      "reason": "Defines fallible random draws, state projection, scheme admission, payoff events and score eligibility.",
+      "sha256": "25c32cccbe12c61ff23032ac210a2b19ccd3f98f641796c6f29db026ba6636bb"
     }
   ]
 }

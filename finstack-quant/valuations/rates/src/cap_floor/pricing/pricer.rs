@@ -12,18 +12,6 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
-/// Minimum time-to-fixing for vol surface lookup (in years).
-///
-/// When a caplet is at or past its fixing date (`t_fix <= 0`), the vol surface lookup
-/// still requires a positive time input. This constant provides a small floor (~31.5 seconds)
-/// to avoid numerical issues while still returning a near-expiry volatility.
-///
-/// The choice of 1e-6 years is small enough to not materially affect the volatility lookup
-/// but large enough to avoid potential division-by-zero or log(0) issues in vol surface
-/// interpolation. For seasoned caplets, the Black formula will use intrinsic value anyway,
-/// so the exact vol returned is not critical.
-const MIN_VOL_LOOKUP_TIME: f64 = 1e-6;
-
 /// Resolve the quote convention once for pricing, inversion and analytic risk.
 pub(crate) fn resolve_caplet_volatility(
     cap_floor: &CapFloor,
@@ -31,15 +19,17 @@ pub(crate) fn resolve_caplet_volatility(
     expiry: f64,
     strike: f64,
 ) -> finstack_quant_core::Result<crate::vol_resolution::ResolvedVolatility> {
-    use crate::{vol_resolution::VolatilityRequest, vol_resolution::resolve_volatility};
+    use crate::vol_resolution::{QuoteSelection, VolatilityRequest, resolve_volatility};
     use finstack_quant_models::volatility::VolatilityConvention;
     let convention = match cap_floor.vol_type {
-        CapFloorVolType::Auto => None,
-        CapFloorVolType::Normal => Some(VolatilityConvention::Normal),
-        CapFloorVolType::Lognormal => Some(VolatilityConvention::Lognormal),
-        CapFloorVolType::ShiftedLognormal => Some(VolatilityConvention::ShiftedLognormal {
-            shift: cap_floor.resolved_vol_shift(),
-        }),
+        CapFloorVolType::Auto => QuoteSelection::Stored,
+        CapFloorVolType::Normal => QuoteSelection::Exact(VolatilityConvention::Normal),
+        CapFloorVolType::Lognormal => QuoteSelection::Exact(VolatilityConvention::Lognormal),
+        CapFloorVolType::ShiftedLognormal => {
+            QuoteSelection::Exact(VolatilityConvention::ShiftedLognormal {
+                shift: cap_floor.resolved_vol_shift(),
+            })
+        }
     };
     resolve_volatility(
         &cap_floor.instrument_pricing_overrides.market_quotes,
@@ -47,7 +37,7 @@ pub(crate) fn resolve_caplet_volatility(
         cap_floor.vol_surface_id.as_str(),
         VolatilityRequest {
             expiry,
-            tenor: 0.0,
+            tenor: None,
             strike,
             convention,
             clamp: true,
@@ -125,11 +115,11 @@ pub(crate) fn price_cap_floor_raw(
         let effective_t_fix = if has_no_option_time {
             0.0
         } else {
-            resolved_inputs.time_to_fixing.max(MIN_VOL_LOOKUP_TIME)
+            resolved_inputs.time_to_fixing
         };
 
         let df = resolved_inputs.discount_factor;
-        let quote = if effective_t_fix > 0.0 {
+        let quote = if !has_no_option_time {
             resolve_caplet_volatility(cap_floor, curves, effective_t_fix, strike)?
         } else {
             ResolvedVolatility {

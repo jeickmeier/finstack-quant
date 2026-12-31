@@ -2,7 +2,7 @@
 //! See CREDIT-12 (default cells) and CREDIT-15 (clean exercise cash).
 
 use crate::cds::CreditDefaultSwap;
-use crate::cds::pricing::{coupon_periods, validate_recovery_consistency};
+use crate::cds::pricing::{coupon_periods, validate_hazard_terms};
 use finstack_quant_core::dates::{
     Date, DateExt, DayCountContext, HolidayCalendar, calendar_by_id_strict,
 };
@@ -142,6 +142,159 @@ impl DefaultLegs {
     }
 }
 
+/// Undiscounted expected cash by settlement day. The same daily default
+/// moments as the dated legs are evaluated at unit discount. Contemporaneous
+/// cash carries the civil day label, so date-only rediscounting is approximate.
+pub(crate) fn projected_flows(
+    cds: &CreditDefaultSwap,
+    surv: &HazardCurve,
+    as_of: Date,
+) -> Result<Vec<finstack_quant_core::cashflow::CashFlow>> {
+    use super::pricing::{
+        aod_accrual_bias, aod_tau_remaining, calendar_for, coupon_accrual, settlement_date,
+        spread_decimal,
+    };
+    use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+    use finstack_quant_core::money::Money;
+
+    validate_hazard_terms(
+        cds.notional.currency(),
+        cds.protection_leg.recovery_rate,
+        surv,
+    )?;
+    let mut flows = Vec::new();
+    let notional = cds.side.sign() * cds.notional.amount();
+    let money = |v| Money::from_model_value(v, cds.notional.currency());
+    let coupon = spread_decimal(cds)?;
+    let spot = IsdaCdsSchedule::applies_to(cds, as_of);
+    let protection_start = cds
+        .valuation_convention
+        .protection_leg_start(as_of, cds.protection_start());
+    let lag = cds.protection_leg.settlement_delay;
+    let calendar = calendar_for(cds)?;
+    let mut cursor = 0;
+    for period in coupon_periods(cds)? {
+        if !super::cash_is_eligible(
+            period.payment_date,
+            as_of,
+            cds.include_valuation_date_cashflows,
+        ) {
+            continue;
+        }
+        let start = period.accrual_start;
+        let end = period.accrual_end;
+        let observation = if spot && !period.is_final {
+            end.previous_day()
+                .ok_or_else(|| Error::Validation("CDS coupon date underflow".into()))?
+        } else {
+            end
+        };
+        // Earned coupons belong to the index-level entitlement state.
+        if observation <= as_of {
+            continue;
+        }
+        let accrual = coupon_accrual(cds, &period)?;
+        let survival = (-surv.integrated_hazard_between_dates(as_of, observation)?).exp();
+        flows.push(
+            CashFlowParams::new(
+                period.payment_date,
+                None,
+                money(notional * coupon * accrual * survival)?,
+                CFKind::Fixed,
+                accrual,
+                Some(coupon),
+            )
+            .build()?,
+        );
+        let mut close = if spot {
+            start
+                .previous_day()
+                .ok_or_else(|| Error::Validation("CDS accrual date underflow".into()))?
+                .max(as_of)
+        } else {
+            start.max(as_of)
+        };
+        let mut time = hazard_time(surv, close)?;
+        let mut defaults = DefaultLegs::default();
+        defaults
+            .hazard
+            .add(surv.integrated_hazard_between_dates(as_of, close)?)?;
+        // Dated clean legs measure actual coupon accrual on the named day.
+        // Grid legs interpolate their contractual accrual along the hazard clock.
+        let grid_accrual = if spot {
+            None
+        } else {
+            let origin = if start < surv.base_date() {
+                -surv.day_count().year_fraction(
+                    start,
+                    surv.base_date(),
+                    surv.day_count_context(),
+                )?
+            } else {
+                hazard_time(surv, start)?
+            };
+            let span = hazard_time(surv, end)? - origin;
+            let slope = if span > 0.0 {
+                aod_tau_remaining(cds, start, end)? / span
+            } else {
+                0.0
+            };
+            Some((origin, slope))
+        };
+        let accrued = |date: Date, t: f64| -> Result<f64> {
+            if let Some((origin, slope)) = grid_accrual {
+                Ok((t - origin) * slope + aod_accrual_bias(cds))
+            } else {
+                let bias =
+                    if cds.premium_leg.day_count == finstack_quant_core::dates::DayCount::Act360 {
+                        0.5 / 360.0
+                    } else {
+                        0.0
+                    };
+                Ok(cds.premium_leg.day_count.year_fraction(
+                    start,
+                    next(date)?,
+                    DayCountContext::default(),
+                )? + bias)
+            }
+        };
+        while close < observation {
+            let day = next(close)?;
+            let right = hazard_time(surv, day)?;
+            defaults.mass = NeumaierAccumulator::new();
+            defaults.accrued = NeumaierAccumulator::new();
+            defaults.add_day(
+                surv,
+                (time, right),
+                (0.0, 0.0),
+                (accrued(close, time)?, accrued(day, right)?),
+                close >= protection_start && close < cds.premium_leg.end,
+                &mut cursor,
+            )?;
+            let protection =
+                -notional * (1.0 - cds.protection_leg.recovery_rate) * defaults.mass.get_total()?;
+            let premium = notional * coupon * defaults.accrued.get_total()?;
+            if protection != 0.0 || premium != 0.0 {
+                let settlement = settlement_date(day, lag, calendar)?;
+                for (kind, cash) in [
+                    (CFKind::ProtectionPayment, protection),
+                    (CFKind::AccruedOnDefault, premium),
+                ] {
+                    if cash != 0.0 {
+                        flows.push(
+                            CashFlowParams::new(settlement, None, money(cash)?, kind, 0.0, None)
+                                .build()?,
+                        );
+                    }
+                }
+            }
+            close = day;
+            time = right;
+        }
+    }
+    Ok(flows)
+}
+
 pub(crate) fn discounted_default_mass(
     disc: &dyn Discounting,
     surv: &HazardCurve,
@@ -194,6 +347,7 @@ struct CoverageDay {
 pub struct IsdaCdsSchedule {
     expiry: Date,
     days: Vec<CoverageDay>,
+    currency: finstack_quant_core::currency::Currency,
     recovery: f64,
     pub(crate) settlement_df: f64,
     /// Valuation-date annuity of earned coupons still owed to the existing holder.
@@ -447,6 +601,7 @@ impl IsdaCdsSchedule {
         Ok(Self {
             expiry,
             days,
+            currency: cds.notional.currency(),
             recovery: cds.protection_leg.recovery_rate,
             settlement_df,
             earned_annuity,
@@ -464,7 +619,7 @@ impl IsdaCdsSchedule {
                 "Delivered CDS starts before hazard curve".into(),
             ));
         }
-        validate_recovery_consistency(self.recovery, surv)?;
+        validate_hazard_terms(self.currency, self.recovery, surv)?;
         let day_count = surv.day_count();
         let src_base = surv.source_base_date();
         let dc_ctx = surv.day_count_context();

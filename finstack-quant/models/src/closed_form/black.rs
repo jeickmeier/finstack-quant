@@ -15,29 +15,7 @@
 //! to avoid redundant computation. The combined functions compute shared
 //! intermediate values (ln, sqrt) only once.
 //!
-//! # Edge Case Behavior: At Expiry or Zero Volatility
-//!
-//! The spot helper requires strictly positive time and volatility.
-//! In the internal Black-76 kernel, singular standardized coordinates
-//! are computed as mathematical limits:
-//!
-//! | Moneyness | d1, d2 | Resulting N(d1) | Delta |
-//! |-----------|--------|-----------------|-------|
-//! | ITM (S > K) | +∞ | 1.0 | 1.0 (call) |
-//! | OTM (S < K) | -∞ | 0.0 | 0.0 (call) |
-//! | ATM (S = K) | 0.0 | 0.5 | 0.5 (call) |
-//!
-//! The ATM case returns `(0.0, 0.0)` which implies delta = N(0) = 0.5. This is
-//! the **mathematical limit** as t→0 or σ→0, not the physical delta at expiry
-//! (which would be a step function). This convention:
-//!
-//! - Provides continuous, well-defined values for downstream calculations
-//! - Is consistent with the Black-Scholes model's limiting behavior
-//! - May differ from physical exercise decisions (which are binary at expiry)
-//!
-//! For production systems pricing expired options, consider validating that
-//! `t > 0` before calling these functions, or handling the ATM case separately
-//! based on your exercise convention.
+//! Both public geometry functions require strictly positive volatility and expiry.
 //!
 //! # References
 //!
@@ -212,21 +190,6 @@ pub(super) fn discounted_leg(level: f64, rate: f64, time: f64, factor: f64) -> f
 }
 
 /// Discounted intrinsic of a deterministic lognormal terminal price.
-pub(crate) fn deterministic_price(
-    spot: f64,
-    strike: f64,
-    rate: f64,
-    div_yield: f64,
-    time: f64,
-    side: OptionType,
-) -> f64 {
-    let legs = (
-        discounted_leg(spot, div_yield, time, (-div_yield * time).exp()),
-        discounted_leg(strike, rate, time, (-rate * time).exp()),
-    );
-    deterministic_price_on_legs(spot, strike, rate, div_yield, time, side, legs)
-}
-
 pub(super) fn deterministic_price_on_legs(
     spot: f64,
     strike: f64,
@@ -259,6 +222,18 @@ pub(super) fn deterministic_price_on_legs(
     } else {
         ((-discount_rate).mul_add(time, level.ln()) + fraction.ln()).exp()
     }
+}
+
+/// Keep an ATM premium in final scale when a small total deviation would
+/// round before multiplication by the underlying. The omitted relative
+/// correction below MIN_POSITIVE is less than sd² / 24.
+pub(super) fn atm_price(scale: f64, vol: f64, t: f64) -> f64 {
+    let h = t.sqrt();
+    let sd = vol * h;
+    if sd < f64::MIN_POSITIVE {
+        return (scale.ln() + vol.ln() + h.ln() - 0.5 * std::f64::consts::TAU.ln()).exp();
+    }
+    scale * libm::erf(sd / (2.0 * SQRT_2))
 }
 
 /// Restore a normalized Black time value in price units without first
@@ -360,7 +335,6 @@ pub(super) struct D1D2Terms {
     rate: f64,
     div_yield: f64,
     time: f64,
-    drift_t: f64,
 }
 
 impl D1D2Terms {
@@ -370,7 +344,6 @@ impl D1D2Terms {
         Self {
             sqrt_t,
             sigma_sqrt_t: sigma * sqrt_t,
-            drift_t: (r - q + 0.5 * sigma * sigma) * t,
             rate: r,
             div_yield: q,
             time: t,
@@ -383,32 +356,19 @@ impl D1D2Terms {
 
     #[inline]
     pub(super) fn evaluate(&self, spot: f64, strike: f64) -> (f64, f64) {
-        // Preserve the order of operations used by the ordinary scalar and
-        // batch prices, including callers that difference nearby premiums.
-        // Tiny deviations and overflowing ratios or variances need the
-        // centered form to keep the two tails separate.
-        let ratio = spot / strike;
-        if self.sigma_sqrt_t >= SMALL_SD && ratio.is_normal() && self.drift_t.is_finite() {
-            let d1 = (ratio.ln() + self.drift_t) / self.sigma_sqrt_t;
-            return (d1, d1 - self.sigma_sqrt_t);
-        }
         let Some(m) = self.log_moneyness(spot, strike) else {
             return (f64::NAN, f64::NAN);
         };
-        let center = m / self.sigma_sqrt_t;
-        let half = self.sigma_sqrt_t * 0.5;
+        let sd = self.sigma_sqrt_t;
+        let half = sd * 0.5;
+        // A fused numerator rounds only once before division. Computing
+        // m / sd first can lose one bit of the opposite tail, enough to
+        // move the premium by several ulps at an inverse bracket endpoint.
+        if (SMALL_SD..1.0e154).contains(&sd) {
+            return (half.mul_add(sd, m) / sd, (-half).mul_add(sd, m) / sd);
+        }
+        let center = m / sd;
         (center + half, center - half)
-    }
-}
-
-#[inline]
-fn moneyness_limit(difference: f64) -> f64 {
-    if difference > 0.0 {
-        f64::INFINITY
-    } else if difference < 0.0 {
-        f64::NEG_INFINITY
-    } else {
-        0.0
     }
 }
 
@@ -416,39 +376,24 @@ fn moneyness_limit(difference: f64) -> f64 {
 ///
 /// # Arguments
 ///
-/// * `forward` - Forward price or rate at option expiry.
-/// * `strike` - Exercise price or rate in the same units as `forward`.
-/// * `sigma` - Annualized lognormal volatility as a decimal.
-/// * `t` - Remaining time to expiry in years.
+/// * `forward` - Finite positive forward price or rate at option expiry.
+/// * `strike` - Finite positive exercise level in the same units as `forward`.
+/// * `sigma` - Positive annualized relative volatility as a decimal.
+/// * `t` - Positive time to expiry in model years.
 ///
-/// # Returns
-/// Tuple of (d1, d2)
+/// # Errors
+/// Rejects invalid inputs and unresolved standardized coordinates.
 ///
 /// # Example
 /// ```
 /// use finstack_quant_models::closed_form::d1_d2_black76;
-///
-/// let (d1, d2) = d1_d2_black76(0.05, 0.05, 0.20, 1.0);
+/// let (d1, d2) = d1_d2_black76(0.05, 0.05, 0.20, 1.0)?;
 /// assert!(d1 > d2);
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[inline]
-#[must_use]
-pub fn d1_d2_black76(forward: f64, strike: f64, sigma: f64, t: f64) -> (f64, f64) {
-    if t <= 0.0 || sigma <= 0.0 {
-        let limit = moneyness_limit(forward - strike);
-        return (limit, limit);
-    }
-
-    let sqrt_t = t.sqrt();
-    let sigma_sqrt_t = sigma * sqrt_t;
-    let variance = sigma_sqrt_t * sigma_sqrt_t;
-    if sigma_sqrt_t < SMALL_SD || !variance.is_finite() {
-        let z = shifted_log_moneyness(forward, strike, 0.0) / sigma_sqrt_t;
-        return (z + 0.5 * sigma_sqrt_t, z - 0.5 * sigma_sqrt_t);
-    }
-    let d1 = ((forward / strike).ln() + 0.5 * variance) / sigma_sqrt_t;
-    let d2 = d1 - sigma_sqrt_t;
-    (d1, d2)
+pub fn d1_d2_black76(forward: f64, strike: f64, sigma: f64, t: f64) -> Result<(f64, f64)> {
+    d1_d2(forward, strike, 0.0, sigma, t, 0.0)
 }
 
 #[inline]
@@ -484,10 +429,13 @@ pub(crate) fn black_unit_price(
     if sigma == 0.0 || t == 0.0 {
         return side.intrinsic(forward, strike);
     }
+    if forward.to_bits() == strike.to_bits() {
+        return atm_price(forward, sigma, t);
+    }
     let sd = sigma * t.sqrt();
     if sd >= SMALL_SD
         && let Some(price) = regular_price(
-            d1_d2_black76(forward, strike, sigma, t),
+            D1D2Terms::new(0.0, 0.0, sigma, t).evaluate(forward, strike),
             forward,
             strike,
             side,
@@ -521,7 +469,7 @@ pub(crate) fn black_unit_greeks(
     t: f64,
     side: OptionType,
 ) -> (f64, f64, f64) {
-    let (d1, _) = d1_d2_black76(forward, strike, sigma, t);
+    let (d1, _) = D1D2Terms::new(0.0, 0.0, sigma, t).evaluate(forward, strike);
     let sd = sigma * t.sqrt();
     let delta = match side {
         OptionType::Call => norm_cdf_or_nan(d1),
@@ -784,7 +732,7 @@ mod tests {
         let strike_otm = 0.07;
         let t = 1.0;
 
-        assert_eq!(d1_d2_black76(forward, forward, 0.0, t), (0.0, 0.0));
+        assert!(d1_d2_black76(forward, forward, 0.0, t).is_err());
 
         assert_eq!(
             bachelier_unit_price(forward, strike_itm, 0.0, t, OptionType::Call),

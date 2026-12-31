@@ -45,13 +45,8 @@
 //!
 //! # Discrete Monitoring Corrections
 //!
-//! Real-world barriers are monitored discretely (e.g., daily closes), not continuously.
-//! Continuous barrier formulas **underestimate** discrete barrier option values.
-//!
-//! Common corrections:
-//! - **Broadie-Glasserman-Kou (1997)**: Adjust barrier by factor exp(±0.5826σ√Δt)
-//! - **Gobet (2000)**: Higher-order correction using Brownian bridge
-//! - **Rule of thumb**: H_adj = H · exp(±0.5826σ√Δt) where Δt is monitoring frequency
+//! The model prices continuous monitoring only. The dated owner selects
+//! discrete monitoring conventions and any approximation explicitly.
 //!
 //! # Academic References
 //!
@@ -87,14 +82,10 @@
 //!
 //! # Implementation Notes
 //!
-//! - Formulas are numerically stable for typical parameter ranges
-//! - At zero volatility, prices, touch probabilities and rebates compare the
-//!   deterministic drift to log barrier distance. An unresolved comparison returns `NaN`.
-//! - `time <= 0` helper behavior uses the current terminal spot as a convenience convention;
-//!   realized expired barrier state still requires observed path history at the instrument layer
-//! - Knock-out rebates support explicit [`PayoutTiming::AtHit`](finstack_quant_core::types::PayoutTiming::AtHit) and
-//!   [`PayoutTiming::AtExpiry`](finstack_quant_core::types::PayoutTiming::AtExpiry); knock-in (no-hit) rebates support only `AtExpiry`
-//! - For discrete monitoring in production, apply Broadie-Glasserman-Kou correction
+//! - Zero time observes the supplied spot once. Settlement and history belong to the instrument.
+//! - Zero volatility compares deterministic drift with the log barrier distance.
+//!   An unresolved comparison or premium returns an error.
+//! - A rebate may settle on a hit or at expiry. No-hit cash settles at expiry.
 //!
 //! # Examples
 //!
@@ -112,14 +103,14 @@
 //! let rate = 0.05;
 //! let div_yield = 0.02;
 //! let vol = 0.20;
-//! let params = BarrierParams::new(spot, strike, barrier, time, rate, div_yield, vol);
+//! let params = BarrierParams::new(spot, barrier, time, rate, div_yield, vol).unwrap();
 //!
 //! // Price should be less than vanilla call (knockout feature reduces value)
-//! let knock_out = barrier_price(&params, BarrierType::DownAndOut, OptionType::Call);
+//! let knock_out = barrier_price(&params, strike, BarrierType::DownAndOut, OptionType::Call).unwrap();
 //! assert!(knock_out >= 0.0);
 //!
 //! // The knock-in only activates if spot falls to 90
-//! let knock_in = barrier_price(&params, BarrierType::DownAndIn, OptionType::Call);
+//! let knock_in = barrier_price(&params, strike, BarrierType::DownAndIn, OptionType::Call).unwrap();
 //! assert!(knock_in >= 0.0);
 //! ```
 //!

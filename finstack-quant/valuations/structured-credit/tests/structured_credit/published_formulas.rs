@@ -17,7 +17,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CreditRating;
-use finstack_quant_models::credit::moodys_warf_factor;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, DealType, PoolAsset, pool_report,
 };
@@ -118,14 +117,11 @@ fn test_cdr_mdr_conversion() {
     }
 }
 
-// Moody's WARF Tests
-// Reference: Moody's "Approach to Rating Collateralized Loan Obligations"
-
+// Explicit historical example, with no agency or vintage inferred at runtime.
 #[test]
-fn test_warf_moody_standard() {
-    // Moody's IDEALIZED DEFAULT RATES table
-    // Source: Moody's CLO Methodology
-
+fn test_warf_selected_table() {
+    let table = crate::structured_credit::rating_factors();
+    assert!(table.get_factor(CreditRating::D).is_err());
     let test_cases = [
         (CreditRating::AAA, 1.0, "AAA / Aaa"),
         (CreditRating::AAPlus, 10.0, "AA+ / Aa1"),
@@ -150,15 +146,14 @@ fn test_warf_moody_standard() {
         // 9550 CC entry was unpublished.
         (CreditRating::CC, 10000.0, "CC / Ca"),
         (CreditRating::C, 10000.0, "C"),
-        (CreditRating::D, 10000.0, "D"),
     ];
 
     for (rating, expected_factor, label) in test_cases {
-        let actual_factor = moodys_warf_factor(rating).unwrap();
+        let actual_factor = table.get_factor(rating).unwrap();
 
         assert_eq!(
             actual_factor, expected_factor,
-            "Moody's WARF factor for {} should be {}, got {}",
+            "Selected WARF factor for {} should be {}, got {}",
             label, expected_factor, actual_factor
         );
     }
@@ -177,7 +172,8 @@ fn test_warf_pool_calculation() {
     // Expected WARF = 0.20 × 1350 + 0.60 × 2720 + 0.20 × 6500
     //              = 270 + 1632 + 1300 = 3202
 
-    let mut pool = AssetPool::new("RATED", DealType::Clo, Currency::USD);
+    let mut pool = AssetPool::new("RATED", DealType::Clo, Currency::USD)
+        .with_rating_factor_table(crate::structured_credit::rating_factors());
     for (id, balance, rating) in [
         ("BB", 20_000_000.0, CreditRating::BB),
         ("B", 60_000_000.0, CreditRating::B),

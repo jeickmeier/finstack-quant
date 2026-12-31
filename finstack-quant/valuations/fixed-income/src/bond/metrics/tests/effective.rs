@@ -263,6 +263,7 @@ fn quoted_oas_risk_does_not_preprice_after_the_final_cashflow() {
     let mut overrides = InstrumentPricingOverrides::default().with_quoted_oas(0.005);
     overrides.model_config.hw1f_sigma = Some(0.01);
     overrides.model_config.hazard_sigma = Some(0.01);
+    overrides.model_config.rate_credit_correlation = Some(0.0);
     let mut bond = Bond::builder()
         .id("CALLABLE-OAS-AFTER-FINAL-CASH".into())
         .notional(Money::from((1_000_i64, Currency::USD)))

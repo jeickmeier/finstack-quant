@@ -377,13 +377,22 @@ test('VM validation and desk direction retain settlement metadata', () => {
 
 test('a Merton-calibrated hazard curve feeds computeBilateralXva through HazardCurve.fromJson', () => {
   const credit = models.credit;
-  const merton = new credit.MertonModel(100.0, 0.25, 80.0, 0.05);
-  const direct = merton.toHazardCurve(
+  const merton = new credit.MertonModel(
+    100.0,
+    0.25,
+    80.0,
+    0.05,
+    0,
+    'terminal',
+    'geometric_brownian'
+  );
+  const [direct] = merton.toHazardCurve(
     'CPTY-MERTON',
     '2025-01-01',
     [1.0, 3.0, 5.0],
     0.4,
-    'act_365f'
+    'act_365f',
+    { survival_basis: 'terminal_proxy' }
   );
   const hz = core.HazardCurve.fromJson(direct.toJson());
   assert.equal(hz.id, 'CPTY-MERTON');

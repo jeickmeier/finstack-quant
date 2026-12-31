@@ -18,8 +18,8 @@
 > their original quotes. See the [CDX reconciliation](../../../../goldens/data/pricing/bloomberg/cds_index/RECONCILIATION.md).
 
 - Decision status: **Accepted — complete checked CDS and index risk package, 2026-11-13**.
-- Implementation status: Current behavior observed below. The accepted contract requires Rust, calibration, margin, host and index reconciliation.
-- Validation status: Source, selected tests and primary references inspected. Independent risk and lifecycle examples evaluated. Production and host qualification remain pending.
+- Implementation status: See the [2026-12-30 implementation update](#implementation-update-2026-12-30).
+- Validation status: The Rust cases cover the specific inputs and rejection paths described below. External comparisons apply only to their stated terms.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -250,7 +250,42 @@
     their owners. Algebra and scenario discriminators do not
     qualify production replay, market inputs or regulated margin.
 
+## Implementation update, 2026-12-30
+
+The [family registry](../../../../finstack-quant/valuations/credit/src/family.rs)
+dispatches spread and rate shocks through the raw model value. The
+[spread gamma calculation](../../../../finstack-quant/valuations/credit/src/cds/metrics/spread_gamma.rs)
+differences each shocked PV against its replayed par-risk center before
+adding the two moves. An unrepresentable squared decimal step fails.
+Tiny rate and spread shocks no longer return an unconditional zero.
+
+The [single-name and index loss calculation](../../../../finstack-quant/valuations/credit/src/cds/pricing/metrics.rs)
+retains survival from valuation to the first covered date. The
+[forward loss test](../../../../finstack-quant/valuations/credit/src/cds/metrics/tests.rs)
+uses an independent one-day loss after 364 days of prior exposure to default.
+[Recovery01](../../../../finstack-quant/valuations/credit/src/cds/metrics/recovery01.rs)
+uses the amended quote replay basis and an unclipped one-percentage-point
+shock across the entire live curve set. A boundary selects a feasible
+one-sided difference in the positive recovery direction. Conflicting
+recoveries for a shared curve or no feasible common direction fail.
+
+Coupon PV01 now includes accrual on default for dirty trades. The
+[dirty coupon test](../../../../finstack-quant/valuations/credit/src/cds/pricing/engine.rs)
+checks a seasoned ACT/360 payment against the integrated exponential
+lifetime. QuantLib 1.44.1 single-name and index fixtures retain the
+scheduled coupon amounts as `scheduled_pv01` and compare `risky_pv01`
+directly to the magnitude of `couponLegBPS()` with the same tolerance.
+
+The [margin adapter](../../../../finstack-quant/valuations/credit/src/cds/marginable.rs)
+no longer parses curve names or supplies coupon PV01 as SIMM credit
+delta. The current margin API lacks qualified issuer, seniority, payment
+currency and vertex replay bindings. Live sensitivity requests fail
+explicitly under section 9. Exhausted exposure contributes no credit rows.
+Variation margin continues to use the economic mark.
+
 ## Observed behavior
+
+The following observations refer to the audit revision above.
 
 ### Choice and rationale
 
@@ -339,11 +374,6 @@ suites were not run.
 - These checks used exact arithmetic or independently evaluated
   flat-curve integrals and bisection. They do not establish a
   production tolerance, quote fit, host parity, or margin compliance.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).
 
 ## Amendment 2026-12-20: rate DV01 basis follows the calibration recipe
 

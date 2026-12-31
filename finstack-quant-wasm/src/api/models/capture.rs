@@ -115,7 +115,7 @@ pub fn path_is_complete(
 /// Look up a captured path by its original physical identifier.
 /// @param dataset - Captured path dataset as an object or canonical JSON string.
 /// @param pathId - Nonnegative physical simulation index, independent of the sample ordering.
-/// @returns The captured trajectory, or null when the identifier was not retained.
+/// @returns The captured trajectory, or null when the identifier was not retained. Recorded settlements carry an exact decimal string amount and an ISO currency.
 /// @throws TypeError for a malformed identifier and FinstackError for inconsistent data.
 #[wasm_bindgen(js_name = path, unchecked_return_type = "generated.models.PathDataset['paths'][number] | null")]
 pub fn path(

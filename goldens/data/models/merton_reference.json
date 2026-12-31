@@ -1184,6 +1184,8 @@
       "rate": 0.04,
       "payout_rate": 0.0,
       "barrier_growth_rate": null,
+      "cds_intervals": 20,
+      "survival_basis": "terminal_proxy",
       "maturity": 5.0,
       "recovery": 0.4,
       "expected": {
@@ -1201,6 +1203,8 @@
       "rate": 0.03,
       "payout_rate": 0.0,
       "barrier_growth_rate": null,
+      "cds_intervals": 4,
+      "survival_basis": "terminal_proxy",
       "maturity": 1.0,
       "recovery": 0.4,
       "expected": {
@@ -1218,6 +1222,8 @@
       "rate": 0.05,
       "payout_rate": 0.02,
       "barrier_growth_rate": null,
+      "cds_intervals": 12,
+      "survival_basis": "terminal_proxy",
       "maturity": 3.0,
       "recovery": 0.25,
       "expected": {
@@ -1235,6 +1241,8 @@
       "rate": 0.02,
       "payout_rate": 0.01,
       "barrier_growth_rate": null,
+      "cds_intervals": 40,
+      "survival_basis": "terminal_proxy",
       "maturity": 10.0,
       "recovery": 0.6,
       "expected": {
@@ -1252,6 +1260,8 @@
       "rate": 0.04,
       "payout_rate": 0.0,
       "barrier_growth_rate": 0.0,
+      "cds_intervals": 20,
+      "survival_basis": "unconditional",
       "maturity": 5.0,
       "recovery": 0.4,
       "expected": {
@@ -1269,6 +1279,8 @@
       "rate": 0.03,
       "payout_rate": 0.01,
       "barrier_growth_rate": 0.02,
+      "cds_intervals": 12,
+      "survival_basis": "unconditional",
       "maturity": 3.0,
       "recovery": 0.35,
       "expected": {
@@ -1280,6 +1292,7 @@
       "model": "cds_calibration",
       "id": "cds_calibration_terminal_5y",
       "reference": "quote = the cds_par_spread reference (QuantLib MidPointCdsEngine) of a terminal-barrier model with the stated asset volatility; expected asset_vol is that generating volatility",
+      "cds_intervals": 20,
       "cds_spread_bp": 514.1992454779659,
       "recovery": 0.4,
       "debt_barrier": 80.0,
@@ -1297,6 +1310,7 @@
       "model": "cds_calibration",
       "id": "cds_calibration_terminal_payout_3y",
       "reference": "quote = the cds_par_spread reference (QuantLib MidPointCdsEngine) of a terminal-barrier model with the stated asset volatility; expected asset_vol is that generating volatility",
+      "cds_intervals": 12,
       "cds_spread_bp": 1052.8149814503474,
       "recovery": 0.25,
       "debt_barrier": 70.0,
@@ -1320,6 +1334,7 @@
       "rate": 0.04,
       "payout_rate": 0.0,
       "barrier_growth_rate": null,
+      "survival_basis": "terminal_proxy",
       "tenors": [
         1.0,
         3.0,
@@ -1364,6 +1379,7 @@
       "rate": 0.05,
       "payout_rate": 0.02,
       "barrier_growth_rate": null,
+      "survival_basis": "terminal_proxy",
       "tenors": [
         0.5,
         1.0,
@@ -1404,6 +1420,7 @@
       "rate": 0.03,
       "payout_rate": 0.01,
       "barrier_growth_rate": 0.02,
+      "survival_basis": "unconditional",
       "tenors": [
         1.0,
         2.0,
@@ -1562,6 +1579,8 @@
       ],
       "maturity": 5.0,
       "recovery": 0.4,
+      "cds_intervals": 20,
+      "survival_basis": "terminal_proxy",
       "checks": [
         {
           "field": "default_probabilities",
@@ -1648,7 +1667,7 @@
           "relative": false
         },
         {
-          "field": "cds_par_spread",
+          "field": "cds_proxy_spread",
           "index": null,
           "value": 0.052621966345281095,
           "tolerance": 1.2159035669285647e-09,
@@ -1690,6 +1709,8 @@
       ],
       "maturity": 5.0,
       "recovery": 0.4,
+      "cds_intervals": 20,
+      "survival_basis": "unconditional",
       "checks": [
         {
           "field": "default_probabilities",
@@ -1697,13 +1718,6 @@
           "value": 0.04144336801701141,
           "tolerance": 5e-09,
           "relative": false
-        },
-        {
-          "field": "distance_to_default",
-          "index": 0,
-          "value": 2.038302495063963,
-          "tolerance": 1e-12,
-          "relative": true
         },
         {
           "field": "implied_spread",
@@ -1720,13 +1734,6 @@
           "relative": false
         },
         {
-          "field": "distance_to_default",
-          "index": 1,
-          "value": 0.9026123156240909,
-          "tolerance": 1e-12,
-          "relative": true
-        },
-        {
           "field": "implied_spread",
           "index": 1,
           "value": 0.0493622546172679,
@@ -1734,7 +1741,7 @@
           "relative": false
         },
         {
-          "field": "cds_par_spread",
+          "field": "cds_proxy_spread",
           "index": null,
           "value": 0.05273808501099494,
           "tolerance": 1.1343840778943058e-09,
@@ -1743,6 +1750,7 @@
       ],
       "rejected": [
         "debt_spread",
+        "distance_to_default",
         "implied_equity"
       ]
     },
@@ -1765,6 +1773,8 @@
       ],
       "maturity": 1.0,
       "recovery": 0.4,
+      "cds_intervals": 4,
+      "survival_basis": "terminal_proxy",
       "checks": [
         {
           "field": "default_point",

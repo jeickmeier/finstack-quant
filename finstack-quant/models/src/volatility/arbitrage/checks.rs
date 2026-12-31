@@ -79,7 +79,7 @@ pub(super) fn butterfly_violations(
     surface: &VolSurface,
     forwards: &[f64],
     evaluated: &mut usize,
-) -> Vec<ArbitrageViolation> {
+) -> finstack_quant_core::Result<Vec<ArbitrageViolation>> {
     let strikes = surface.secondary_values();
     let mut violations = Vec::new();
     for (ei, (&t, &fwd)) in surface.expiries().iter().zip(forwards).enumerate() {
@@ -89,11 +89,12 @@ pub(super) fn butterfly_violations(
             .take(strikes.len().saturating_sub(1))
             .skip(1)
         {
-            let Some(g) = node_density(surface, fwd, ei, i).filter(|g| g.is_finite()) else {
+            let Some(g) = node_density(surface, fwd, ei, i)? else {
                 continue;
             };
             *evaluated += 1;
-            if g < 0.0 {
+            if g.significand() < 0.0 {
+                let g = g.checked_value()?;
                 violations.push(ArbitrageViolation {
                     violation_type: ArbitrageType::Butterfly,
                     location: ViolationLocation {
@@ -109,7 +110,7 @@ pub(super) fn butterfly_violations(
             }
         }
     }
-    violations
+    Ok(violations)
 }
 
 #[derive(Default)]
@@ -251,13 +252,17 @@ pub(super) fn calendar_violations(
 /// locations it could not evaluate.
 pub(super) type ProbeFamily = (usize, Vec<ArbitrageViolation>, Vec<String>);
 
-pub(super) fn local_vol_probes(surface: &VolSurface, forwards: &[f64]) -> [ProbeFamily; 2] {
+pub(super) fn local_vol_probes(
+    surface: &VolSurface,
+    forwards: &[f64],
+    [r0, r1, c0, c1]: [usize; 4],
+) -> finstack_quant_core::Result<[ProbeFamily; 2]> {
     let expiries = surface.expiries();
     let strikes = surface.secondary_values();
     let mut results = [(0, Vec::new(), Vec::new()), (0, Vec::new(), Vec::new())];
-    for (ei, &t) in expiries.iter().enumerate() {
-        for (si, &strike) in strikes.iter().enumerate() {
-            let density = node_density(surface, forwards[ei], ei, si);
+    for (ei, &t) in expiries.iter().enumerate().take(r1).skip(r0) {
+        for (si, &strike) in strikes.iter().enumerate().take(c1).skip(c0) {
+            let density = node_density(surface, forwards[ei], ei, si)?;
             let slope = finite_diff_time(
                 surface,
                 expiries,
@@ -265,14 +270,14 @@ pub(super) fn local_vol_probes(surface: &VolSurface, forwards: &[f64]) -> [Probe
                 ei,
                 strike,
                 ImpliedWingPolicy::Strict,
-            );
+            )?;
             for ((count, findings, gaps), (value, label, zero_allowed, missing)) in
                 results.iter_mut().zip([
                     (
                         density,
                         "Nonpositive Dupire density",
                         false,
-                        "the strike has no quoted neighbour on both sides",
+                        "zero centre variance or fewer than three strike nodes",
                     ),
                     (
                         slope,
@@ -282,14 +287,19 @@ pub(super) fn local_vol_probes(surface: &VolSurface, forwards: &[f64]) -> [Probe
                     ),
                 ])
             {
-                let Some(v) = value.filter(|v| v.is_finite()) else {
+                let Some(v) = value else {
                     gaps.push(format!("T={t:.4}, K={strike:.2}: {missing}"));
                     continue;
                 };
                 *count += 1;
-                if v < 0.0 || (!zero_allowed && v == 0.0) {
+                if v.significand() < 0.0 || (!zero_allowed && v.is_zero()) {
+                    let v = v.checked_value()?;
                     findings.push(ArbitrageViolation {
-                        violation_type: ArbitrageType::LocalVolDensity,
+                        violation_type: if zero_allowed {
+                            ArbitrageType::LocalVolTimeSlope
+                        } else {
+                            ArbitrageType::LocalVolDensity
+                        },
                         location: ViolationLocation {
                             strike,
                             expiry: t,
@@ -302,7 +312,7 @@ pub(super) fn local_vol_probes(surface: &VolSurface, forwards: &[f64]) -> [Probe
             }
         }
     }
-    results
+    Ok(results)
 }
 
 #[cfg(test)]
@@ -357,6 +367,9 @@ mod tests {
                 forwards[ei],
                 ImpliedWingPolicy::Strict,
             )
+            .unwrap()
+            .unwrap()
+            .checked_value()
             .unwrap();
             assert!((derivative - 0.001).abs() < 1e-14);
         }
@@ -369,10 +382,11 @@ mod tests {
                 200.0,
                 ImpliedWingPolicy::Strict
             )
+            .unwrap()
             .is_none(),
             "out-of-grid moneyness must not be replaced by a clamped cash strike"
         );
-        let probes = local_vol_probes(&surface, &forwards);
+        let probes = local_vol_probes(&surface, &forwards, [0, 2, 0, 7]).unwrap();
         assert!(
             probes
                 .iter()
@@ -431,10 +445,20 @@ mod tests {
             .build()
             .unwrap();
         let run = |surface: &VolSurface, forwards: &[f64]| {
-            local_vol_probes(surface, forwards)
-                .iter()
-                .map(|(_, findings, _)| findings.len())
-                .sum::<usize>()
+            local_vol_probes(
+                surface,
+                forwards,
+                [
+                    0,
+                    surface.expiries().len(),
+                    0,
+                    surface.secondary_values().len(),
+                ],
+            )
+            .unwrap()
+            .iter()
+            .map(|(_, findings, _)| findings.len())
+            .sum::<usize>()
         };
         let actual = [
             run(&flat, &[100.0, 101.0, 102.0, 104.0]),

@@ -1,5 +1,6 @@
 {
-  "cds_par_spread": 0.02393646327127374,
+  "cds_intervals": 20,
+  "cds_proxy_spread": 0.02393646327127373,
   "debt_spread": [
     0.00176676931959018,
     0.009019959102937061
@@ -13,33 +14,21 @@
     2.038302495063963,
     0.9026123156240909
   ],
+  "equity_diagnostics": null,
   "errors": {},
-  "grades": [
-    {
-      "central_pd": 0.04,
-      "grade": "B",
-      "grade_index": 5,
-      "input_pd": 0.020759845259313587
-    },
-    {
-      "central_pd": 0.12,
-      "grade": "CCC",
-      "grade_index": 6,
-      "input_pd": 0.18336584395798722
-    }
-  ],
   "horizons": [
     1.0,
     5.0
   ],
   "implied_equity": {
-    "value": 50.634847183297296,
-    "vol": 0.458221285644078
+    "value": 50.63484718329728,
+    "vol": 0.4582212856440782
   },
   "implied_spread": [
     0.01253413222200264,
     0.02331114675423722
   ],
+  "jump_truncation": null,
   "maturity": 5.0,
   "model": {
     "asset_value": 100.0,
@@ -50,5 +39,8 @@
     "payout_rate": 0.0,
     "risk_free_rate": 0.03
   },
-  "recovery": 0.4
+  "origin_pd": 0.0,
+  "probability_basis": "risk_neutral",
+  "recovery": 0.4,
+  "survival_basis": "terminal_proxy"
 }

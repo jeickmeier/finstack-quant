@@ -9,12 +9,12 @@ import pytest
 from finstack_quant.models.correlation import LatentSingleFactor, LatentTwoFactor
 
 
-def test_single_factor_pickle_preserves_zero_volatility_and_mean_reversion() -> None:
-    """The reconstructed model keeps both independent constructor inputs."""
-    original = LatentSingleFactor(0.0, 20.0)
+def test_single_factor_pickle_preserves_zero_volatility_on_restore() -> None:
+    """The reconstructed model keeps its explicit static scale."""
+    original = LatentSingleFactor(0.0)
     restored = pickle.loads(pickle.dumps(original))  # noqa: S301
     assert type(restored) is LatentSingleFactor
-    assert (restored.volatility, restored.mean_reversion, restored.num_factors) == (0.0, 20.0, 1)
+    assert (restored.volatility, restored.num_factors) == (0.0, 1)
 
 
 @pytest.mark.parametrize("correlation", [-1.0, 0.35, 1.0])

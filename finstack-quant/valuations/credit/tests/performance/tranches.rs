@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const INPUT_FIXTURE: &str = "valuation_b4_tranches.json";
 const REFERENCE_FIXTURE: &str = "valuation_b4_tranche_reference.json";
+const DAILY_REFERENCE: &str = include_str!("../fixtures/tranche_daily_reference.json");
 const GAUSSIAN_CAP_BUDGET: f64 = 2e-10;
 
 #[derive(Deserialize, Serialize)]
@@ -178,7 +179,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
     let projection = pricer
         .prepare_projection_inputs(tranche, &market, case.as_of)
         .expect("actual projected periods");
-    assert_eq!(projection.known_count, 0);
+    assert_eq!(projection.days.len(), 1_825);
     let mut observed = Vec::new();
     let mut previous = calls.load(Ordering::Relaxed);
     let el_wd = projection
@@ -193,10 +194,10 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             },
         )
         .expect("actual projected EL/WD curve");
-    assert_eq!(observed.len(), projection.periods.len());
+    assert_eq!(observed.len(), projection.days.len());
     let projection_conditional_pd_calls = calls.swap(0, Ordering::Relaxed);
     let periods = projection.periods;
-    assert_eq!(periods.len(), el_wd.len());
+    assert_eq!(projection.days.len(), el_wd.len());
     assert!(!periods.is_empty());
     assert!(
         periods
@@ -240,10 +241,22 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
     let discount = market
         .get_discount(&tranche.discount_curve_id)
         .expect("discount curve");
-    let records: Vec<_> = periods.iter().zip(&el_wd).enumerate().map(|(i, (period, point))| {
-        assert!(period.get_accrual_end() > case.as_of, "frozen B4 periods must be prospective");
-        let super::prepared::PeriodTiming {protection_start, remaining_accrual, default_fraction} = projection.timing[i];
-        let default_date = super::prepared::default_date(case.as_of, protection_start, period.get_accrual_end(), default_fraction);
+    // The independent cap and conditional panels name civil closes.
+    // Keep these observations even when a coupon rolls over a weekend.
+    let daily: Value = serde_json::from_str(DAILY_REFERENCE).expect("daily reference");
+    let probes = array(&daily["periods"]);
+    assert_eq!(periods.len(), probes.len());
+    let records: Vec<_> = periods.iter().zip(probes).map(|(period, probe)| {
+        let close: Date = serde_json::from_value(probe["credit_close"].clone()).expect("credit close");
+        let i = projection.days.binary_search_by_key(&close, |day| day.date).expect("historical credit close");
+        let point=&el_wd[i];
+        let payment_index=projection.days.binary_search_by_key(&period.get_payment_date(), |day|day.date).expect("coupon payment close");
+        let paid=&el_wd[payment_index];
+        let default_date = projection.days[i].payment;
+        assert_eq!(default_date,close);
+        assert_eq!(json!(period.get_accrual_start()), probe["accrual_start"]);
+        assert_eq!(json!(period.get_accrual_end()), probe["accrual_end"]);
+        assert_eq!(json!(period.get_payment_date()), probe["payment_date"]);
         let dpay = discount.df_between_dates(case.as_of, period.get_payment_date()).expect("payment DF");
         let ddef = discount.df_between_dates(case.as_of, default_date).expect("default DF");
         let prepared = &projection.losses.pools[i];
@@ -283,10 +296,11 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         json!({
             "accrual_start": period.get_accrual_start(), "accrual_end": period.get_accrual_end(),
             "payment_date": period.get_payment_date(), "known": false,
-            "protection_start": protection_start, "default_date": default_date,
-            "accrual": period.get_accrual_year_fraction(), "remaining_accrual": remaining_accrual,
-            "default_fraction": default_fraction, "discount_payment": dpay, "discount_default": ddef,
+            "credit_close": close, "default_date": default_date,
+            "accrual": period.get_accrual_year_fraction(),
+            "discount_payment": dpay, "discount_default": ddef,
             "el": point.el_fraction, "wd": point.wd_fraction,
+            "payment_close": [paid.el_fraction, paid.wd_fraction],
 
             "paired_conditional_pd_calls": paired_conditional_pd_calls,
             "raw_caps": raw_caps, "nodes": node_records,
@@ -430,14 +444,6 @@ const ARCHIVE_BITS_AWAIT_RESEAL: [&str; 2] = [
     "cds_tranche_p5_controls/gaussian_recovery_dispersion_50_3_7",
 ];
 
-// The Gaussian factor quadrature runs at a quarter of the integration
-// tolerance since 2026-12-17 (it was a half when the archive was sealed), so
-// the integrated raw caps, EL, WD and PV of this case no longer match their
-// archive bits. Those bits await a reseal. Its conditional node caps do not
-// depend on the quadrature and stay pinned bit for bit.
-const INTEGRATED_BITS_AWAIT_RESEAL: [&str; 1] =
-    ["cds_tranche_p5_controls/gaussian_heterogeneous_four_3_7"];
-
 fn archived_bits(bits: &Value) -> &str {
     bits.as_str().expect("archived binary64 bits")
 }
@@ -493,7 +499,14 @@ fn tranche_check_exact_reference() {
         );
     }
     assert_eq!(reference["schema_version"], json!(1));
-    assert_eq!(actual["input_hash"], reference["input_hash"]);
+    let daily: Value = serde_json::from_str(DAILY_REFERENCE).expect("daily reference");
+    // The new settlement and accrual inputs supersede the historical
+    // schema. Seal the complete input file including all market data.
+    let source = std::fs::read_to_string(fixture_path(INPUT_FIXTURE)).expect("frozen inputs");
+    assert_eq!(
+        content_hash(&source).expect("input digest"),
+        daily["input_text_hash"]
+    );
     assert_eq!(
         array(&actual["cases"]).len(),
         array(&reference["cases"]).len()
@@ -503,7 +516,6 @@ fn tranche_check_exact_reference() {
         .zip(array(&reference["cases"]))
     {
         assert_eq!(case["id"], pin["id"]);
-        assert_eq!(case["fixture_hash"], pin["fixture_hash"]);
         assert_eq!(case["aliases"], pin["aliases"]);
         let student = case["copula"]["type"] == json!("student_t");
         assert_eq!(
@@ -545,16 +557,13 @@ fn tranche_check_exact_reference() {
             );
             // Additional platform-specific regression pins for paths with
             // unchanged arithmetic. Financial comparisons always run below.
-            let mut compare_archived_pv = true;
             for ((period, archived), reference_period) in array(&scenario["periods"])
                 .iter()
                 .zip(array(&expected["periods"]))
                 .zip(array(&reference["periods"]))
             {
-                for key in ["accrual_start", "accrual_end", "payment_date"] {
-                    assert_eq!(period[key], archived[key]);
-                }
-                assert_eq!(period["accrual_end"], reference_period["accrual_end"]);
+                assert_eq!(period["credit_close"], archived["accrual_end"]);
+                assert_eq!(period["credit_close"], reference_period["accrual_end"]);
                 assert_eq!(period["payment_date"], reference_period["payment_date"]);
                 // The archive marks the two grid pools that now use grouped
                 // counts with its own policy; every other archived kernel
@@ -567,12 +576,6 @@ fn tranche_check_exact_reference() {
                 );
                 let unchanged_count_kernel =
                     archived["candidate_policy"] == "same_build_bits_and_exact_reference";
-                let compare_archive = exact_target_matches
-                    && unchanged_count_kernel
-                    && archived["branch"] != "homogeneous_index_binomial"
-                    && !INTEGRATED_BITS_AWAIT_RESEAL
-                        .contains(&case["id"].as_str().expect("frozen case ID"));
-                compare_archived_pv &= compare_archive;
                 assert_eq!(
                     GAUSSIAN_CAP_BUDGET,
                     number(&archived["candidate_raw_cap_tolerance"])
@@ -599,17 +602,6 @@ fn tranche_check_exact_reference() {
                                 cap["label"]
                             );
                         }
-                    }
-                    if compare_archive {
-                        assert_eq!(
-                            bits(&cap["actual"]),
-                            archived_bits(&cap_pin["baseline_bits"]),
-                            "{} {} {} {} raw-cap archive bits",
-                            case["id"],
-                            scenario["name"],
-                            period["accrual_end"],
-                            cap["label"]
-                        );
                     }
                 }
                 assert_eq!(
@@ -687,62 +679,52 @@ fn tranche_check_exact_reference() {
                         );
                     }
                 }
-                if compare_archive {
-                    for (actual_key, baseline_key) in
-                        [("el", "baseline_el_bits"), ("wd", "baseline_wd_bits")]
-                    {
-                        assert_eq!(
-                            bits(&period[actual_key]),
-                            archived_bits(&archived[baseline_key]),
-                            "{} {} {} {actual_key} archive bits",
-                            case["id"],
-                            scenario["name"],
-                            period["accrual_end"]
-                        );
-                    }
+            }
+            let daily_mark = &daily["cases"][case["id"].as_str().expect("case ID")]
+                [scenario["name"].as_str().expect("scenario name")];
+            // The open Legendre integrator supersedes the old
+            // Lobatto/Simpson bits. In addition to all historical cap
+            // probes, compare erosion at the actual payment closes.
+            let paid = array(&daily_mark["payment_closes"]);
+            assert_eq!(paid.len(), array(&scenario["periods"]).len());
+            for (period, target) in array(&scenario["periods"]).iter().zip(paid) {
+                for axis in [0, 1] {
+                    let value = number(&period["payment_close"][axis]);
+                    let reference = number(&target[axis]);
+                    assert!(
+                        (value - reference).abs() + number(&daily["close_uncertainty"])
+                            <= number(&expected["period_error_bound"]),
+                        "{} {} payment {} axis {axis}: {value} vs {reference}",
+                        case["id"],
+                        scenario["name"],
+                        period["payment_date"]
+                    );
                 }
             }
-            {
-                let error = (number(&scenario["actual_pv"]) - number(&reference["expected_pv"]))
-                    .abs()
-                    + number(&reference["reference_pv_uncertainty"]);
-                assert!(
-                    error <= number(&expected["pv_error_bound"]),
-                    "{} {} PV error {error:e}",
-                    case["id"],
-                    scenario["name"]
-                );
-            }
-            if compare_archived_pv {
-                assert_eq!(
-                    bits(&scenario["actual_pv"]),
-                    archived_bits(&expected["baseline_pv_bits"]),
-                    "{} {} PV archive bits",
-                    case["id"],
-                    scenario["name"]
-                );
-            }
+            let error = (number(&scenario["actual_pv"]) - number(&daily_mark["pv"])).abs()
+                + number(&daily["reference_pv_uncertainty"]);
+            assert!(
+                error <= number(&expected["pv_error_bound"]),
+                "{} {} daily PV error {error:e}",
+                case["id"],
+                scenario["name"]
+            );
         }
     }
 
-    // USD per 1% correlation change. Evaluated offline from the sealed
-    // SciPy +/-1% PV pairs in valuation_b4_tranche_reference.json.
-    // Each absolute allowance deducts the reference uncertainty from
-    // the mean of the two sealed PV error budgets.
+    // USD per 1% correlation change from the independent daily PV
+    // pairs. Retain the original bounds after reference uncertainty.
     let references = [
         (
             "cds_tranche_all_metrics/all_metrics",
-            18_949.528_769_765_166,
             3.804_928_352_561_575_4,
         ),
         (
             "cds_tranche_heterogeneous/correlation_delta/125",
-            31_336.970_439_596_917,
             3.804_936_438_077_907_4,
         ),
         (
             "cds_tranche_heterogeneous/correlation_delta/18",
-            30_341.304_602_060_7,
             3.805_362_599_892_897_7,
         ),
     ];
@@ -754,7 +736,8 @@ fn tranche_check_exact_reference() {
             .count(),
         references.len()
     );
-    for (id, expected, bound) in references {
+    for (id, bound) in references {
+        let expected = number(&daily["cases"][id]["correlation01"]);
         let case = inputs
             .cases
             .iter()

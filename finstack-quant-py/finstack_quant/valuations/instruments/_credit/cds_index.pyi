@@ -11,7 +11,12 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._legs import PremiumLegSpec, ProtectionLegSpec
-from finstack_quant._wire.valuations import CdsTradeParams, InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    CdsIndexSettlement,
+    CdsTradeParams,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class CdsIndex(_FactoryOnly):
     """
@@ -20,8 +25,9 @@ class CdsIndex(_FactoryOnly):
 
     Priced against a single index hazard curve (``pricing="single_curve"``, a
     synthetic CDS) or by expanding into weighted constituents
-    (``pricing="constituents"``); ``index_factor`` scales the surviving
-    notional after defaults. Construct via :meth:`CdsIndex.from_preset` (the
+    (``pricing="constituents"``). In named mode ``index_factor`` must equal
+    the surviving original weight. Reduced exposure requires a dated
+    settlement record for pricing. Construct via :meth:`CdsIndex.from_preset` (the
     preferred way for standardized indices), :meth:`CdsIndex.builder`,
     :meth:`CdsIndex.example` or :meth:`CdsIndex.from_json`. Every public Rust
     field is readable as a property. Request ``"par_spread"`` (basis points),
@@ -557,6 +563,19 @@ class CdsIndex(_FactoryOnly):
         ...
 
     @property
+    def settlement(self) -> CdsIndexSettlement | None:
+        """Read the confirmed settlement state for this index series and version.
+
+        Returns:
+            The valuation close, exit events and signed buyer coupons in wire
+            form, or ``None`` for a trade without a settlement record.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+    @property
     def upfront(self) -> tuple[datetime.date, Money] | None:
         """
         Contractual upfront payment as ``(payment_date, amount)``; positive means the protection buyer pays.
@@ -979,6 +998,25 @@ class CdsIndexBuilder(_FactoryOnly):
         """
         ...
 
+    def settlement(self, value: CdsIndexSettlement) -> CdsIndexBuilder:
+        """Attach a dated settlement record to the original index exposure.
+
+        Args:
+            value: Mapping with ISO date ``as_of``, ``events`` and ``earned``.
+                Each exit has an id, effective date, reference_entity (null for
+                an aggregate index), and cash with status settled, net or
+                components. Unpaid cash requires a due date and either amount
+                or protection and accrued. Earned coupons are date and Money
+                pairs. All amounts use signed protection-buyer cash in the
+                trade currency. Empty lists confirm no outstanding claims.
+
+        Returns:
+            This builder for chaining.
+
+        Raises:
+            ValueError: If the record cannot be decoded or the builder was consumed.
+        """
+        ...
     def upfront(self, value: tuple[datetime.date | datetime.datetime | pd.Timestamp | str, Money]) -> CdsIndexBuilder:
         """
         Set the contractual upfront payment.

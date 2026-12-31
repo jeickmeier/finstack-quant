@@ -50,7 +50,12 @@
         },
         {
           "const": "local_vol_density",
-          "description": "Sampled Dupire density is nonpositive or the time derivative is negative.",
+          "description": "Nonpositive dimensionless Dupire density factor.",
+          "type": "string"
+        },
+        {
+          "const": "local_vol_time_slope",
+          "description": "Negative total variance derivative per model year at fixed moneyness.",
           "type": "string"
         }
       ]

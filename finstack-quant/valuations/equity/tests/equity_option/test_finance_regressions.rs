@@ -401,3 +401,22 @@ fn tree_theta_rolls_expiry_dividends_and_bermudan_dates() {
         );
     }
 }
+
+#[test]
+fn bermudan_tree_includes_the_supplied_post_expiry_reserve() {
+    // Equity decision 07, three-step ex-only call. The 360-day ACT/365F
+    // volatility quote gives total standard deviation 0.20. Cash after
+    // expiry remains in the reserve. The independent premium is USD
+    // 3.5591634802 per share before position scaling.
+    let as_of = date!(2025 - 01 - 07);
+    let expiry = date!(2026 - 01 - 02);
+    let ex = date!(2025 - 05 - 07);
+    let mut option = create_call(as_of, expiry, 100.);
+    option.exercise_style = ExerciseStyle::Bermudan;
+    option.exercise_dates = Some(vec![ex, expiry]);
+    option.discrete_dividends = vec![(ex, 8.), (date!(2026 - 07 - 07), 10.)];
+    option.instrument_pricing_overrides.model_config.tree_steps = Some(3);
+    let market = build_standard_market(as_of, 100., 0.20138409955990955, 0., 0.);
+    let pv = option.value(&market, as_of).expect("Bermudan value");
+    assert!((pv.amount() - 355.91634802).abs() < 1e-8);
+}

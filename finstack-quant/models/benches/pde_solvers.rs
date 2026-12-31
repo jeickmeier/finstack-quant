@@ -1,8 +1,8 @@
 //! Benchmarks for 1D and 2D finite-difference PDE solvers.
 //!
 //! Covers:
-//! - 1D Black-Scholes European pricing (`Solver1D` with Rannacher smoothing)
-//! - 1D Black-Scholes American Put pricing (`Solver1D` penalty iteration)
+//! - 1D Black-Scholes European pricing (`Solver1D` with Damped Crank-Nicolson smoothing)
+//! - 1D Black-Scholes American Put pricing (`Solver1D` projected Richardson layers)
 //! - 2D Heston ADI pricing (`Solver2D` with `McsStepper::with_damping`)
 //! - 1D implicit Thomas step kernel (`ThetaStepper::implicit(1).step`)
 //!
@@ -80,13 +80,8 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                 let dividend = 0.02_f64;
                 let sigma = 0.20_f64;
                 let maturity = 1.0_f64;
-                let pde = BlackScholesPde {
-                    sigma,
-                    rate,
-                    dividend,
-                    strike,
-                    is_call: true,
-                };
+                let pde =
+                    BlackScholesPde::new(sigma, rate, dividend, strike, true).expect("valid model");
                 let spread = 1.03;
                 let ln_k = LOG_ATM;
                 let grid =
@@ -94,13 +89,13 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                         .expect("valid 1D sinh grid");
                 let solver = Solver1D::builder()
                     .grid(grid)
-                    .rannacher(4, n_time)
+                    .damped_crank_nicolson(4, n_time)
                     .build()
                     .expect("valid 1D European solver");
 
                 let sol1 = solver.solve(&pde, maturity).expect("1D BS European solve");
                 let sol2 = solver.solve(&pde, maturity).expect("1D BS European repeat");
-                let price = sol1.interpolate(LOG_ATM);
+                let price = sol1.interpolate(LOG_ATM).expect("within domain");
                 let exact = bs_price(&OptionMarketParams {
                     spot,
                     strike,
@@ -122,12 +117,15 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                     (price - exact).abs() / exact < 2e-3,
                     "1D BS European disagrees with BS exact: {price} vs {exact}"
                 );
-                assert_eq!(price.to_bits(), sol2.interpolate(LOG_ATM).to_bits());
+                assert_eq!(
+                    price.to_bits(),
+                    sol2.interpolate(LOG_ATM).expect("within domain").to_bits()
+                );
                 assert!(
-                    sol1.values
+                    sol1.get_values()
                         .iter()
                         .map(|v| v.to_bits())
-                        .eq(sol2.values.iter().map(|v| v.to_bits()))
+                        .eq(sol2.get_values().iter().map(|v| v.to_bits()))
                 );
 
                 let ln_spot = LOG_ATM;
@@ -135,7 +133,7 @@ fn bench_pde_1d_bs_european(c: &mut Criterion) {
                     let sol = solver
                         .solve(black_box(&pde), black_box(maturity))
                         .expect("bench: 1D BS European");
-                    black_box((sol.interpolate(ln_spot), sol))
+                    black_box((sol.interpolate(ln_spot).expect("within domain"), sol))
                 });
             },
         );
@@ -159,13 +157,8 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                 let dividend = 0.02_f64;
                 let sigma = 0.20_f64;
                 let maturity = 1.0_f64;
-                let pde = BlackScholesPde {
-                    sigma,
-                    rate,
-                    dividend,
-                    strike,
-                    is_call: false,
-                };
+                let pde = BlackScholesPde::new(sigma, rate, dividend, strike, false)
+                    .expect("valid model");
                 let spread = 1.02;
                 let ln_k = LOG_ATM;
                 let grid =
@@ -177,14 +170,14 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     .collect();
                 let solver = Solver1D::builder()
                     .grid(grid)
-                    .rannacher(4, n_time)
+                    .damped_crank_nicolson(4, n_time)
                     .american(payoff)
                     .build()
                     .expect("valid 1D American solver");
 
                 let sol1 = solver.solve(&pde, maturity).expect("1D BS American solve");
                 let sol2 = solver.solve(&pde, maturity).expect("1D BS American repeat");
-                let price = sol1.interpolate(LOG_ATM);
+                let price = sol1.interpolate(LOG_ATM).expect("within domain");
                 let put_market = OptionMarketParams {
                     spot,
                     strike,
@@ -196,7 +189,8 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                 };
                 let euro_bs = bs_price(&put_market).expect("BS European put");
                 assert!((euro_bs - 6.798_564_496_167_167).abs() < 1e-11);
-                let crr_ref = BinomialTree::new(1201)
+                let crr_ref = BinomialTree::new(1201, 10_000_000)
+                    .expect("valid lattice count")
                     .price_american(&put_market, &[])
                     .expect("LR-1201 reference");
                 assert!(price.is_finite() && price > euro_bs && price >= 0.0);
@@ -208,12 +202,15 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     (price - crr_ref).abs() < 5e-3,
                     "1D BS American disagrees with LR-1201: {price} vs {crr_ref}"
                 );
-                assert_eq!(price.to_bits(), sol2.interpolate(LOG_ATM).to_bits());
+                assert_eq!(
+                    price.to_bits(),
+                    sol2.interpolate(LOG_ATM).expect("within domain").to_bits()
+                );
                 assert!(
-                    sol1.values
+                    sol1.get_values()
                         .iter()
                         .map(|v| v.to_bits())
-                        .eq(sol2.values.iter().map(|v| v.to_bits()))
+                        .eq(sol2.get_values().iter().map(|v| v.to_bits()))
                 );
 
                 let ln_spot = LOG_ATM;
@@ -221,7 +218,7 @@ fn bench_pde_1d_bs_american(c: &mut Criterion) {
                     let sol = solver
                         .solve(black_box(&pde), black_box(maturity))
                         .expect("bench: 1D BS American");
-                    black_box((sol.interpolate(ln_spot), sol))
+                    black_box((sol.interpolate(ln_spot).expect("within domain"), sol))
                 });
             },
         );
@@ -253,16 +250,17 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                 let rho = -0.7_f64;
                 let v0 = 0.04_f64;
 
-                let pde = HestonPde {
+                let pde = HestonPde::new(
+                    finstack_quant_models::volatility::heston::HestonParams::new(
+                        v0, kappa, theta_v, vol_of_vol, rho,
+                    )
+                    .expect("valid Heston parameters"),
                     r,
                     q,
-                    kappa,
-                    theta_v,
-                    vol_of_vol,
-                    rho,
                     strike,
-                    is_call: true,
-                };
+                    true,
+                )
+                .expect("valid model");
                 let gx = Grid1D::sinh_concentrated(
                     1.609_437_912_434_100_3,
                     6.907_755_278_982_137,
@@ -274,12 +272,14 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                 // Degenerate lower variance boundary requires v_min == 0.0 exactly.
                 let gy = Grid1D::sinh_concentrated(0.0, 1.5, ny, theta_v, 0.15)
                     .expect("valid 2D v-grid");
-                let solver =
-                    Solver2D::new(Grid2D::new(gx, gy), McsStepper::with_damping(4, n_steps));
+                let solver = Solver2D::new(
+                    Grid2D::new(gx, gy).expect("valid tensor"),
+                    McsStepper::with_damping(4, n_steps),
+                );
 
                 let sol1 = solver.solve(&pde, maturity).expect("2D Heston ADI solve");
                 let sol2 = solver.solve(&pde, maturity).expect("2D Heston ADI repeat");
-                let price = sol1.interpolate(LOG_ATM, v0);
+                let price = sol1.interpolate(LOG_ATM, v0).expect("within domain");
                 let contract = OptionContractParams {
                     spot,
                     strike,
@@ -298,12 +298,17 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                     (price - exact).abs() / exact < rel_tol,
                     "2D Heston ADI disagrees with Fourier ref: {price} vs {exact}"
                 );
-                assert_eq!(price.to_bits(), sol2.interpolate(LOG_ATM, v0).to_bits());
+                assert_eq!(
+                    price.to_bits(),
+                    sol2.interpolate(LOG_ATM, v0)
+                        .expect("within domain")
+                        .to_bits()
+                );
                 assert!(
-                    sol1.values
+                    sol1.get_values()
                         .iter()
                         .map(|v| v.to_bits())
-                        .eq(sol2.values.iter().map(|v| v.to_bits()))
+                        .eq(sol2.get_values().iter().map(|v| v.to_bits()))
                 );
 
                 let ln_spot = LOG_ATM;
@@ -311,7 +316,7 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                     let sol = solver
                         .solve(black_box(&pde), black_box(maturity))
                         .expect("bench: 2D Heston ADI");
-                    black_box((sol.interpolate(ln_spot, v0), sol))
+                    black_box((sol.interpolate(ln_spot, v0).expect("within domain"), sol))
                 });
             },
         );

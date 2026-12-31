@@ -36,6 +36,14 @@
 //! 6. **Deterministic**: No randomness, fixed dates and amounts
 //! 7. **Isolated**: Each test is independent
 
+fn rating_factors() -> finstack_quant_models::credit::RatingFactorTable {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../models/tests/data/rating_factors.json"
+    )))
+    .expect("synthetic rating-factor snapshot")
+}
+
 // Unit tests
 pub mod unit;
 

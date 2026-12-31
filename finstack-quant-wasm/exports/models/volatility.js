@@ -12,7 +12,7 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
  * const cube = new core.VolCube(
  *   "USD-SWAPTION", [1], [5], [{ alpha: 0.03, beta: 0.5, rho: -0.2, nu: 0.4 }], [0.03]
  * );
- * console.log(models.volatility.getCubeVol(cube, 1, 5, 0.03, "lognormal"));
+ * console.log(models.volatility.getCubeVol(cube, 1, 5, 0.03, "black_lognormal"));
  * cube.free();
  * ```
  */
@@ -31,7 +31,6 @@ export const volatility = {
   getFxDeltaPillarVols: wasm.getFxDeltaPillarVols,
   getFxDeltaVol: wasm.getFxDeltaVol,
   localVolFromImpliedVol: wasm.localVolFromImpliedVol,
-  localVolFromImpliedVolSmoothed: wasm.localVolFromImpliedVolSmoothed,
   localVolSurfaceNew: wasm.localVolSurfaceNew,
   sviParamsNew: wasm.sviParamsNew,
   localVolValue: wasm.localVolValue,

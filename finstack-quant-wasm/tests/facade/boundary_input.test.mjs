@@ -224,13 +224,21 @@ test('counts reject negatives, fractions and oversized values before Rust sizes 
 });
 
 test('u64 seeds accept safe integers or decimal strings and reject wrapping', () => {
-  const model = new models.credit.MertonModel(100, 0.2, 80, 0.05);
-  const paths = (seed) => model.simulatePaths(2, 2, 1, seed, false).toJson();
+  const model = new models.credit.MertonModel(
+    100,
+    0.2,
+    80,
+    0.05,
+    0,
+    'terminal',
+    'geometric_brownian'
+  );
+  const paths = (seed) => model.simulatePaths(2, 2, 1, seed, 0, false).toJson();
   assert.equal(paths('7'), paths(7));
   assert.notEqual(paths('18446744073709551615'), paths(7));
   for (const seed of [-1, '-1', '07', '7.0', '', '18446744073709551616', 7n, 2 ** 53, null])
     assert.throws(() => paths(seed), invalidType('seed'));
-  assert.throws(() => model.simulatePaths(2, 2, 1, '7', 'no'), invalidType('antithetic'));
+  assert.throws(() => model.simulatePaths(2, 2, 1, '7', 0, 'no'), invalidType('antithetic'));
 });
 
 test('scenario priority uses the canonical integer contract', () => {

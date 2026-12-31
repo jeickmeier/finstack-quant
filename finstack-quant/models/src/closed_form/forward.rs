@@ -30,7 +30,7 @@ use finstack_quant_core::validation::{
 
 use super::bachelier::{bachelier_unit_greeks, bachelier_unit_price};
 use super::black::{black_unit_greeks, black_unit_price, scaled_gamma_vega, shifted_log_moneyness};
-use super::vanilla::checked_closed_form_value;
+use super::vanilla::{checked_closed_form_value, checked_premium};
 use crate::types::OptionType;
 
 /// Undiscounted forward Greeks of a European option on a forward.
@@ -210,7 +210,7 @@ pub fn black76_price(
 ) -> Result<f64> {
     validate_black76(forward, strike, vol, expiry)?;
     let value = black_unit_price(forward, strike, vol, expiry, option_type);
-    checked_closed_form_value(value, "Black-76 price")
+    checked_premium(value, vol > 0.0 && expiry > 0.0, "Black-76")
 }
 
 /// Undiscounted Black-76 forward Greeks.
@@ -280,7 +280,7 @@ pub fn bachelier_price(
 ) -> Result<f64> {
     validate_bachelier(forward, strike, normal_vol, expiry)?;
     let value = bachelier_unit_price(forward, strike, normal_vol, expiry, option_type);
-    checked_closed_form_value(value, "Bachelier price")
+    checked_premium(value, normal_vol > 0.0 && expiry > 0.0, "Bachelier")
 }
 
 /// Undiscounted Bachelier (normal-model) forward Greeks.
@@ -359,15 +359,22 @@ pub fn black_shifted_price(
         return checked_closed_form_value(intrinsic, "shifted Black price");
     }
     let (shifted_forward, shifted_strike) = (forward + shift, strike + shift);
+    if forward.partial_cmp(&strike) == Some(std::cmp::Ordering::Equal) {
+        return checked_premium(
+            super::black::atm_price(shifted_forward, vol, expiry),
+            true,
+            "shifted Black",
+        );
+    }
     let sd = vol * expiry.sqrt();
     let lost_order = forward.partial_cmp(&strike) != shifted_forward.partial_cmp(&shifted_strike);
     if sd < super::black::SMALL_SD || lost_order {
         let m = super::black::shifted_log_moneyness(forward, strike, shift);
         let tv = super::black::time_value(m, sd, shifted_forward.max(shifted_strike));
-        return checked_closed_form_value(intrinsic + tv, "shifted Black price");
+        return checked_premium(intrinsic + tv, true, "shifted Black");
     }
     let value = black_unit_price(shifted_forward, shifted_strike, vol, expiry, option_type);
-    checked_closed_form_value(value, "shifted Black price")
+    checked_premium(value, true, "shifted Black")
 }
 
 /// Unit shifted Black forward delta, gamma and vega, holding displacement fixed.
@@ -410,20 +417,6 @@ pub fn black_shifted_greeks(
 
 fn shifted_black_d1(forward: f64, strike: f64, shift: f64, sd: f64) -> f64 {
     shifted_log_moneyness(forward, strike, shift) / sd + 0.5 * sd
-}
-
-/// Shifted Black vega for weighting already validated positive-volatility,
-/// positive-expiry observations. Zero vega in a wing need not invalidate a fit.
-pub(crate) fn black_shifted_unit_vega(
-    forward: f64,
-    strike: f64,
-    vol: f64,
-    expiry: f64,
-    shift: f64,
-) -> f64 {
-    let sd = vol * expiry.sqrt();
-    let d1 = shifted_black_d1(forward, strike, shift, sd);
-    scaled_gamma_vega(forward + shift, d1, sd, expiry).1
 }
 
 #[cfg(test)]
@@ -515,10 +508,17 @@ mod tests {
                 .abs()
                 < 1e-15
         );
-        // The shifted price is exactly the leaf price at shifted coordinates.
+        // The binary64 sum of -0.005 and 0.03 is one ULP below the
+        // binary64 literal 0.025. Compare the identical shifted coordinates.
         assert_eq!(
             price,
-            black_unit_price(0.025, 0.025, 0.25, 1.0, OptionType::Call)
+            black_unit_price(
+                0.024_999_999_999_999_998,
+                0.024_999_999_999_999_998,
+                0.25,
+                1.0,
+                OptionType::Call
+            )
         );
         assert!(black_shifted_price(-0.005, 0.01, 0.25, 1.0, 0.004, OptionType::Put).is_err());
         assert!(black_shifted_greeks(0.01, -0.02, 0.25, 1.0, 0.01, OptionType::Call).is_err());

@@ -361,10 +361,10 @@ fn restored_cap_model_reprices_after_both_volatility_mode_replacements() {
                 }
                 (
                     HullWhiteVolatilityMode::Piecewise,
-                    CapFloorHullWhiteVolatility::Piecewise(schedule),
+                    CapFloorHullWhiteVolatility::Dated { dates, values },
                 ) => {
-                    assert_eq!(schedule.get_times(), &[0.]);
-                    schedule.get_values()[0]
+                    assert_eq!(dates, &[day]);
+                    values[0]
                 }
                 _ => unreachable!("published volatility mode differs from the latest fit"),
             };

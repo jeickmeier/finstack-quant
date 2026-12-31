@@ -70,11 +70,9 @@ pub(crate) struct HwGreekParams {
 
 impl HwGreekParams {
     fn resolve(swaption: &BermudanSwaption, context: &MetricContext) -> Result<Self> {
-        use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-            Hw1fParamFamily, resolve_hw1f_params,
-        };
+        use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
         let params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+            swaption.get_discount_curve_id().as_str(),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             &format!("BermudanSwaption {}", swaption.id),

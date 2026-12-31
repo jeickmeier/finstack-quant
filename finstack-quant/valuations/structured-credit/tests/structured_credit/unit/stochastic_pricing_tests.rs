@@ -230,10 +230,16 @@ fn monte_carlo_parallel_path_evaluation_is_reproducible() {
 
 #[test]
 fn correlation_constructor_rejects_invalid_matrix() {
-    let err =
-        CorrelationStructure::matrix(vec![1.0, 0.2, 0.2], vec!["A".to_string(), "B".to_string()])
-            .expect_err("wrong-sized correlation matrix must fail");
-    assert!(err.to_string().contains("Invalid matrix size"));
+    let err = CorrelationStructure::matrix(
+        vec![1.0, 0.2, 0.2],
+        vec!["A".to_string(), "B".to_string()],
+        1e-10,
+    )
+    .expect_err("wrong-sized correlation matrix must fail");
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(ref reason) if reason.contains("square matrix")),
+        "{err}"
+    );
 }
 
 #[test]
@@ -247,8 +253,7 @@ fn stochastic_helper_methods_toggle_flags() {
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
         sc.credit_model.prepayment_spec.clone(),
-        0.30,
-        0.15,
+        0.045,
     ));
     sc.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.10));
@@ -538,8 +543,8 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         sc.credit_model.default_spec.clone(),
-        1.0, // factor_loading: full single-factor exposure
-        0.5, // correlation: 50% systemic loading → meaningful path spread
+        0.5,
+        0.5,
     ));
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
@@ -652,8 +657,8 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         sc.credit_model.default_spec.clone(),
-        1.0,
         0.4,
+        0.5,
     ));
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
@@ -721,7 +726,7 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
     );
 
     // Independently sanity-check the Philox substream API used by the engine.
-    let mut philox_path0 = PhiloxRng::new(42).substream(0);
+    let mut philox_path0 = PhiloxRng::with_stream(42, 0).substream(0);
     // 24 months (2-year deal, monthly)
     let month_count = 24usize;
     let philox_normals: Vec<f64> = (0..month_count)
@@ -912,8 +917,7 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
         if case.stochastic {
             sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
                 PrepaymentModelSpec::constant_cpr(0.15).expect("valid model"),
-                0.25,
-                0.15,
+                0.0375,
             ));
             sc.instrument_pricing_overrides
                 .model_config
@@ -922,7 +926,7 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
             sc.credit_model.correlation_structure =
-                Some(CorrelationStructure::sectored(0.30, 0.10).expect("valid correlation"));
+                Some(CorrelationStructure::flat(0.20).expect("valid correlation"));
         } else if case.label == "factor_correlated_mc" {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
             sc.credit_model.default_spec =
@@ -930,7 +934,7 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::factor_correlated(
                     sc.credit_model.default_spec.clone(),
-                    1.0,
+                    0.5,
                     0.5,
                 ));
             sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
@@ -1131,8 +1135,7 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
     let mut sc = build_sc("ABS-MC-ESTIMATOR-PIN", 1_000_000.0);
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
         PrepaymentModelSpec::constant_cpr(0.15).expect("valid model"),
-        0.25,
-        0.15,
+        0.0375,
     ));
     sc.instrument_pricing_overrides
         .model_config
@@ -1141,7 +1144,7 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
     sc.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
     sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::sectored(0.30, 0.10).expect("correlation"));
+        Some(CorrelationStructure::flat(0.20).expect("correlation"));
     sc
 }
 
@@ -1215,7 +1218,7 @@ fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
 fn recovery_only_configuration_is_reported_and_fully_disabled() {
     for recovery in [
         RecoverySpec::constant(0.4).expect("constant recovery"),
-        RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("correlated recovery"),
+        RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4).expect("correlated recovery"),
     ] {
         let mut sc = build_sc("ABS-RECOVERY-ONLY", 1_000_000.0);
         let deterministic_recovery = sc.credit_model.recovery_spec.clone();

@@ -51,7 +51,7 @@ impl MertonMcRun {
                     model_config.mc_paths,
                     crate::bond::merton_mc_config::DEFAULT_MERTON_PIK_MC_PATHS,
                 )?,
-            seed: model_config.mc_seed(instrument_id),
+            seed: model_config.mc_seed(instrument_id, "base"),
             antithetic: model_config
                 .mc_antithetic
                 .unwrap_or(crate::bond::merton_mc_config::DEFAULT_MERTON_PIK_ANTITHETIC),

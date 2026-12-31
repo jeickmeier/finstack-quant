@@ -11,11 +11,13 @@ use crate::solver::bootstrap;
 use crate::solver::traits::BootstrapTarget;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
+use finstack_quant_core::market_data::term_structures::{
+    BaseCorrelationCurve, TrancheCorrelationBinding,
+};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-#[cfg(test)]
-use finstack_quant_valuations_credit::CdsDateRegime;
-use finstack_quant_valuations_credit::cds_tranche::{CdsTranchePricer, PreparedTranche};
+use finstack_quant_valuations_credit::cds_tranche::{
+    CdsTranchePricer, PreparedTranche, TrancheCopula,
+};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -43,7 +45,7 @@ fn validate_quote_index(quote_index: &str, expected_index: &str) -> Result<()> {
 
 /// Bootstrapper that calibrates a [`BaseCorrelationCurve`] from tranche quotes.
 pub(crate) struct BaseCorrelationTarget {
-    /// Calibration inputs (curve IDs, index contract, copula and date regime).
+    /// Calibration inputs (curve IDs, index contract, valuation close and copula).
     pub params: BaseCorrelationParams,
     /// Immutable source market used only while preparing quotes.
     context: MarketContext,
@@ -79,19 +81,22 @@ impl BaseCorrelationTarget {
     ) -> Result<CdsTrancheCalibrationQuote> {
         // Retain the contractual upfront so pricing discounts it to settlement
         // using the same cashflow rules as the instrument exposed to callers.
-        let instrument = build_cds_tranche_instrument(quote, build_ctx, self.params.date_regime)
-            .map_err(|e| {
-                finstack_quant_core::Error::Validation(format!(
-                    "Failed to build tranche instrument: {e}"
-                ))
-            })?;
+        let mut instrument = build_cds_tranche_instrument(quote, build_ctx).map_err(|e| {
+            finstack_quant_core::Error::Validation(format!(
+                "Failed to build tranche instrument: {e}"
+            ))
+        })?;
 
+        instrument.copula = TrancheCopula::Explicit {
+            spec: self.params.copula.clone(),
+        };
         Ok(CdsTrancheCalibrationQuote {
             quote: quote.clone(),
-            prepared: Arc::new(self.pricer.prepare(
+            prepared: Arc::new(self.pricer.prepare_calibration(
                 &instrument,
                 &self.context,
                 self.params.base_date,
+                &self.params.curve_id,
             )?),
             notional: instrument.notional.amount(),
             detachment_pct: instrument.detach_pct,
@@ -183,29 +188,43 @@ impl BaseCorrelationTarget {
         }
 
         let index = context.get_credit_index(&params.index_id)?;
-        let mut bindings = index.correlation_bindings().to_vec();
-        let binding =
-            finstack_quant_core::market_data::term_structures::TrancheCorrelationBinding {
-                series: params.series,
-                index_version: params.index_version,
-                maturity: params.maturity,
-                curve_id: params.curve_id.clone(),
-                copula_fingerprint: finstack_quant_core::canonical::content_hash(&params.copula)?,
-            };
-        // A refit can replace its own source. A distinct contract requires its own key.
-        bindings.retain(|existing| existing != &binding);
-        bindings.push(binding);
-        // The solver will provide the trial curve to each prepared quote, including the
-        // first quote for a maturity that has never had a published correlation source.
-        let preparation_market = context.clone().insert_credit_index(
-            &params.index_id,
-            index
-                .to_builder()
-                .correlation_bindings(Vec::new())
-                .build()?,
-        )?;
-        let target = BaseCorrelationTarget::new(params.clone(), preparation_market)?;
+        let fingerprint = params.copula.fingerprint()?;
+        for existing in index.correlation_bindings() {
+            let same_contract = existing.series == params.series
+                && existing.index_version == params.index_version
+                && existing.maturity == params.maturity;
+            let same_curve = existing.curve_id == params.curve_id;
+            if same_contract != same_curve
+                || (same_contract
+                    && (existing.market_origin != params.base_date
+                        || existing.copula_fingerprint != fingerprint))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "base correlation curve {} conflicts with an existing dated tranche source",
+                    params.curve_id
+                )));
+            }
+        }
+        // Preserve the live index, even before the first fitted curve exists.
+        // Only the designated trial curve may supply correlation to this fit.
+        let target = BaseCorrelationTarget::new(params.clone(), context.clone())?;
         let prepared_quotes = target.prepare_quotes(tranche_quotes)?;
+        let binding = TrancheCorrelationBinding {
+            series: params.series,
+            index_version: params.index_version,
+            maturity: params.maturity,
+            market_origin: params.base_date,
+            curve_id: params.curve_id.clone(),
+            copula_fingerprint: fingerprint,
+            quote_ids: prepared_quotes
+                .iter()
+                .map(|row| row.quote.id.to_string())
+                .collect(),
+        };
+        let mut bindings = index.correlation_bindings().to_vec();
+        // A refit replaces its own numerical or fitted source and its quote IDs.
+        bindings.retain(|existing| existing.curve_id != binding.curve_id);
+        bindings.push(binding);
 
         let success_tolerance = prepared_quotes
             .iter()
@@ -251,8 +270,7 @@ impl BaseCorrelationTarget {
         }
         report.update_solver_config(global_config.solver.clone());
 
-        let index_update = context
-            .get_credit_index(params.index_id.as_str())?
+        let index_update = index
             .to_builder()
             .correlation_bindings(bindings)
             .base_correlation_curve(Arc::new(curve.clone()))
@@ -395,7 +413,6 @@ mod tests {
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
             notional: 1_000_000.0,
-            date_regime: CdsDateRegime::Bespoke,
         }
     }
 

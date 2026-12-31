@@ -482,17 +482,19 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     assert nodes["value"].iloc[0] == tree.root_value
     # Independent trinomial transition weights at 3% mean reversion
     # for six equal intervals in the first 181-day ACT/365F coupon.
+    # The 42-digit OU calculation uses 1 - exp(-0.03 * 181 / 2190)
+    # for the inward drift in node units, replacing the Euler increment.
     center = [0.16666666666666666, 0.6666666666666667, 0.16666666666666666]
     assert list(edges["probability"]) == pytest.approx(
         [
             *center,
-            0.16543001448051542,
-            0.6666605189841746,
-            0.16790946653530991,
+            0.16543154252125463,
+            0.6666605342050355,
+            0.16790792327370983,
             *center,
-            0.16790946653530991,
-            0.6666605189841746,
-            0.16543001448051542,
+            0.16790792327370983,
+            0.6666605342050355,
+            0.16543154252125463,
         ],
         abs=1e-12,
     )

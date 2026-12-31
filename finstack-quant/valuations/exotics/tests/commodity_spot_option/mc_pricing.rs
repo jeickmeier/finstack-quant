@@ -129,14 +129,7 @@ fn test_schwartz_smith_gbm_limit_converges_to_black76() {
     // we need the Ito correction: mu_y = -0.5 * sigma_y^2.
     // This ensures E[exp(Y_T)] = exp(Y_0) = S_0 = F_0.
     let mc_params = CommodityMcParams {
-        params: SchwartzSmithParams {
-            kappa: 0.01,    // Very small mean reversion
-            sigma_x: 0.001, // Negligible short-term vol
-            sigma_y: 0.20,  // Dominant long-term vol (matching Black-76 vol)
-            rho_xy: 0.0,    // No correlation
-            mu_y: -0.02,    // Ito correction for martingale
-            lambda_x: 0.0,  // No risk premium
-        },
+        params: SchwartzSmithParams::new(0.01, 0.001, -0.02, 0.20, 0.0, 0.0).unwrap(),
         num_paths: 100_000,
         num_steps: 100,
         seed: Some(42),
@@ -160,14 +153,7 @@ fn test_mc_estimates_consistent_across_path_counts() {
     let market = build_market(as_of);
     let call = build_commodity_spot_option(100.0, OptionType::Call);
 
-    let ss_model = SchwartzSmithParams {
-        kappa: 2.0,
-        sigma_x: 0.30,
-        sigma_y: 0.15,
-        rho_xy: -0.5,
-        mu_y: 0.0,
-        lambda_x: 0.0,
-    };
+    let ss_model = SchwartzSmithParams::new(2.0, 0.30, 0.0, 0.15, -0.5, 0.0).unwrap();
 
     // Price with 10k paths
     let mc_10k = CommodityMcParams {
@@ -212,14 +198,7 @@ fn test_put_call_parity_mc() {
     let put = build_commodity_spot_option(100.0, OptionType::Put);
 
     // Near-GBM limit with Ito correction for martingale property
-    let ss_model = SchwartzSmithParams {
-        kappa: 0.01,
-        sigma_x: 0.001,
-        sigma_y: 0.20,
-        rho_xy: 0.0,
-        mu_y: -0.02,
-        lambda_x: 0.0,
-    };
+    let ss_model = SchwartzSmithParams::new(0.01, 0.001, -0.02, 0.20, 0.0, 0.0).unwrap();
 
     let mc_params = CommodityMcParams {
         params: ss_model,
@@ -251,14 +230,7 @@ fn test_schwartz_smith_positive_option_values() {
     let market = build_market(as_of);
 
     let mc_params = CommodityMcParams {
-        params: SchwartzSmithParams {
-            kappa: 2.0,
-            sigma_x: 0.30,
-            sigma_y: 0.15,
-            rho_xy: -0.5,
-            mu_y: 0.0,
-            lambda_x: 0.0,
-        },
+        params: SchwartzSmithParams::new(2.0, 0.30, 0.0, 0.15, -0.5, 0.0).unwrap(),
         num_paths: 50_000,
         num_steps: 50,
         seed: Some(42),
@@ -305,14 +277,7 @@ fn mc_result_reports_scaled_uncertainty_and_replay_metadata() {
     let market = build_market(as_of);
     let mut call = build_commodity_spot_option(100.0, OptionType::Call);
     let params = CommodityMcParams {
-        params: SchwartzSmithParams {
-            kappa: 2.0,
-            sigma_x: 0.3,
-            sigma_y: 0.15,
-            rho_xy: -0.5,
-            mu_y: 0.0,
-            lambda_x: 0.0,
-        },
+        params: SchwartzSmithParams::new(2.0, 0.3, 0.0, 0.15, -0.5, 0.0).unwrap(),
         num_paths: 2000,
         num_steps: 12,
         seed: Some(123),

@@ -11,7 +11,7 @@
 //! - [`pd`]: Probability-of-default calibration and master scales.
 //! - [`lgd`]: Loss-given-default, recovery, and exposure-at-default models.
 //! - [`scoring`]: Altman, Ohlson, and Zmijewski credit-scoring models.
-//! - [`RatingFactorTable`] / [`moodys_warf_factor`]: Rating-factor tables and Moody's WARF lookup.
+//! - [`RatingFactorTable`]: Explicit rating-factor snapshots and WARF inversion.
 //! - [`entity_recovery`]: Recoveries on claims against a group of legal entities.
 //! - [`liability_management`]: Distressed-exchange and LME analytics.
 //! - [`lme_recovery`]: Recoveries before and after a drop-down, uptier or double dip.
@@ -43,14 +43,20 @@ mod toggle_exercise;
 
 pub use dynamic_recovery::{DynamicRecoveryModel, DynamicRecoverySpec};
 pub use endogenous_hazard::{EndogenousHazardSpec, LeverageHazardMap};
+pub use merton::calibration::CdsProxyFit;
 pub use merton::dynamics::{AssetDynamics, MertonBarrierType};
+pub use merton::equity::{
+    MertonEquityControls, MertonEquityDiagnostics, MertonPdControls, MertonPdDiagnostics,
+    MertonPdMeasure,
+};
+pub use merton::hazard_curve::{MertonHazardTerms, SurvivalBasis};
 pub use merton::model::MertonModel;
 pub use merton::report::{
-    MertonImpliedEquity, MertonReport, MertonReportMeasure, MertonReportRequest,
-    MertonReportSource, merton_report,
+    MertonImpliedEquity, MertonReport, MertonReportBasis, MertonReportIssue, MertonReportMeasure,
+    MertonReportRequest, MertonReportSource, merton_report,
 };
 pub use merton::simulation::SimulatedPaths;
-pub use rating_factors::{RatingFactorTable, moodys_warf_factor};
+pub use rating_factors::{CalibrationSnapshot, RatingFactorRow, RatingFactorTable};
 pub use toggle_exercise::{
     CreditState, CreditStateInput, CreditStateVariable, EquityComparison, EquityComparisonParams,
     EquityDecision, StochasticToggle, ThresholdDirection, ThresholdToggle, ToggleExerciseModel,

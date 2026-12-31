@@ -43,7 +43,6 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "finite_diff_gamma",
             "price_heston",
             "simulate_paths",
-            "strong_error_table",
         ],
         |m| {
             results::register(m)?;

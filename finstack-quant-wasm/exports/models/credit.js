@@ -14,7 +14,7 @@ import { scoring } from './credit/scoring.js';
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const model = new models.credit.MertonModel(100, 0.25, 60, 0.03);
+ * const model = new models.credit.MertonModel(100, 0.25, 60, 0.03, 0, 'terminal', 'geometric_brownian');
  * console.log(model.defaultProbability(1), models.credit.pd.pitToTtc(0.02, 0.15, -1.0));
  * model.free();
  * ```

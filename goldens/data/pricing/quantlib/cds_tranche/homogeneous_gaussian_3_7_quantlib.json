@@ -14,8 +14,6 @@
             "quantlib"
           ]
         },
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
         "copula": {
           "spec": {
             "type": "gaussian"
@@ -25,14 +23,9 @@
         "coupon_bp": 100.0,
         "credit_events": [],
         "credit_index_id": "QL.POOL",
-        "date_regime": "bespoke",
-        "day_count": "act_360",
         "detach_pct": 7.000000000000001,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
+        "first_covered_day": "2026-04-30",
         "id": "HOMOGENEOUS-GAUSSIAN-3-7-QUANTLIB",
         "index_name": "QL100",
         "index_version": 1,
@@ -41,9 +34,172 @@
           "amount": "10000000",
           "currency": "USD"
         },
+        "schedule": {
+          "slices": [
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2026-07-30",
+              "payment": "2026-07-30",
+              "start": "2026-04-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2026-10-30",
+              "payment": "2026-10-30",
+              "start": "2026-07-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2027-01-30",
+              "payment": "2027-02-01",
+              "start": "2026-10-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2027-04-30",
+              "payment": "2027-04-30",
+              "start": "2027-01-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2027-07-30",
+              "payment": "2027-07-30",
+              "start": "2027-04-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2027-10-30",
+              "payment": "2027-11-01",
+              "start": "2027-07-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2028-01-30",
+              "payment": "2028-01-31",
+              "start": "2027-10-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2028-04-30",
+              "payment": "2028-05-01",
+              "start": "2028-01-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2028-07-30",
+              "payment": "2028-07-31",
+              "start": "2028-04-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2028-10-30",
+              "payment": "2028-10-30",
+              "start": "2028-07-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2029-01-30",
+              "payment": "2029-01-30",
+              "start": "2028-10-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2029-04-30",
+              "payment": "2029-04-30",
+              "start": "2029-01-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2029-07-30",
+              "payment": "2029-07-30",
+              "start": "2029-04-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2029-10-30",
+              "payment": "2029-10-30",
+              "start": "2029-07-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2030-01-30",
+              "payment": "2030-01-30",
+              "start": "2029-10-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2030-04-30",
+              "payment": "2030-04-30",
+              "start": "2030-01-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2030-07-30",
+              "payment": "2030-07-30",
+              "start": "2030-04-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2030-10-30",
+              "payment": "2030-10-30",
+              "start": "2030-07-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2031-01-30",
+              "payment": "2031-01-30",
+              "start": "2030-10-30"
+            },
+            {
+              "context": {},
+              "day_count": "act_360",
+              "end": "2031-05-01",
+              "payment": "2031-04-30",
+              "start": "2031-01-30"
+            }
+          ],
+          "type": "bespoke"
+        },
         "series": 1,
-        "side": "pay",
-        "start_date": "2026-04-30"
+        "settlement": {
+          "claims": {
+            "type": "scheduled"
+          },
+          "include_today": true,
+          "limits": {
+            "grid_step": 0.001,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "normalized_tolerance": 1e-08
+          },
+          "protection": {
+            "type": "civil_day"
+          },
+          "quote": {
+            "type": "dirty"
+          }
+        },
+        "side": "pay"
       },
       "type": "cds_tranche"
     },
@@ -60,6 +216,17 @@
             "num_constituents": 100,
             "recovery_rate": 0.4
           },
+          "correlation_bindings": [
+            {
+              "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+              "curve_id": "QL-BC",
+              "index_version": 1,
+              "market_origin": "2026-04-30",
+              "maturity": "2031-04-30",
+              "quote_ids": [],
+              "series": 1
+            }
+          ],
           "id": "QL.POOL",
           "index_credit_curve_id": "QL-HAZ",
           "kind": "credit_index"

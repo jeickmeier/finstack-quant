@@ -108,8 +108,6 @@ pub mod equity_option;
 pub mod equity_total_return_future;
 /// Equity TRS module - Equity total return swaps.
 pub mod equity_trs;
-/// Shared Monte Carlo discretization defaults.
-mod mc_defaults;
 /// Observed-fixing lookup and validation shared by the seasoned instruments.
 pub(crate) mod past_fixings;
 /// Shared piecewise-constant GBM process and forward-vol/rate bootstrap for the

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-002: Escrowed cash dividends and lattice exercise ordering
 
 - Decision status: **Accepted — complete package, 2026-11-11**. Clauses 8 and 14 amended 2026-12-22 for even Leisen–Reimer counts ([record 001](equity-binomial-construction.md)).
-- Implementation status: Observed in the owning paths identified below. 2026-12-10: Bermudan cum-dividend rights (`DividendPhase::Cum`) were removed (no caller produced them); Bermudan rights are ex-dividend node indices. American exercise still considers both sides of an interior dividend.
-- Validation status: Source and caller paths inspected. Independent exact-date, claim-value, deterministic and finite-CRR checks were executed. Production, external pricing and risk qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including delayed claims, common reserve horizons and exercise phases. Source and caller paths inspected. Independent exact-date, claim-value, deterministic and finite-CRR checks were executed. Production, external pricing and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked escrowed dividends and lattice exercise
@@ -277,7 +277,31 @@ exercise phase, or explicit refusal. The source package was accepted on
 accepted on **2026-11-11**. Source and pricing reconciliation and qualification
 remain open.
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[DividendReserve](../../../../finstack-quant/models/src/trees/binomial_tree.rs)
+separates terminal phase from the value reserved after expiry. Exercise
+can distinguish cum and ex rights at the same node. The Rust
+[dated adapter](../../../../finstack-quant/models/src/trees/dividends.rs)
+borrows identified events, values each ex claim at its own payment date
+and checks exact ACT/365F node placement before rollback.
+[Tests](../../../../finstack-quant/models/src/trees/tests/binomial_tree.rs)
+include fixed delayed-payment values from the 0.98, 0.95 and 0.91
+discount knots, deterministic phase cases and the common two-year
+reserve horizon above. The equity option's
+date/amount input represents same-day cash and its yield represents
+residual carry on this route. It cannot convey a distinct payment date.
+End-to-end qualification of identified schedules remains open.
+
+The one- and two-year CRR calls under the common reserve horizon
+passed at the published 0.000705930622 and 0.001057136973 within
+1e-12. The two-step phased Bermudan panel uses the six independent
+premiums above and a 1e-10 tolerance in spot currency.
+
+The [equity option owner](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/black.rs)
+uses every supplied future cash amount through the last ex-date for
+early exercise. It reprices the post-expiry reserve on rate, residual
+yield and cash-dividend bumps. The three-step Bermudan regression
+uses the independently specified premium of 3.5591634802 per share
+with a second payment beyond expiry. This case passed in the
+227-test equity-option run on 2026-12-30.

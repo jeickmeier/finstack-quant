@@ -247,7 +247,6 @@ pub(super) fn prepare_for_pricing(
     let spot_scalar = ctx.get_price(&bond.spot_id)?.clone();
     let spot = bond.spot_value(&spot_scalar)?;
 
-    let discount_curve = ctx.get_discount(bond.discount_curve_id.as_str())?;
     // Use Act/365F for process time (tree steps, vol lookups, curve DF queries).
     // This is standard for equity option models and ensures consistency with
     // discount curve time axis (which defaults to Act/365F).
@@ -257,32 +256,6 @@ pub(super) fn prepare_for_pricing(
         bond.maturity,
         finstack_quant_core::dates::DayCountContext::default(),
     )?;
-
-    // Short rate (instantaneous forward at t=0). The tree's per-step drift is
-    // derived from the per-step forward discount factors inside the engine;
-    // this rate only seeds the base evolution parameters (u/d factors and
-    // their construction-time validity checks).
-    //
-    // Approximated as -ln(DF(epsilon))/epsilon with epsilon = 1/252 (~1 day).
-    // Falls back to zero rate to maturity when TTM is very short.
-    let risk_free_rate = if time_to_maturity > 0.0 {
-        let next_day = as_of + time::Duration::days(1);
-        let epsilon = process_day_count.year_fraction(
-            as_of,
-            next_day,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        let df_short = discount_curve.df_between_dates(as_of, next_day)?;
-        if !(df_short > 0.0 && df_short.is_finite()) {
-            return Err(Error::Validation(format!(
-                "convertible pricing requires a positive finite short-term discount factor, \
-                 got {df_short}"
-            )));
-        }
-        -df_short.ln() / epsilon
-    } else {
-        0.0
-    };
 
     let volatility = if let Some(volatility) = bond
         .instrument_pricing_overrides
@@ -305,7 +278,6 @@ pub(super) fn prepare_for_pricing(
         spot,
         volatility,
         dividend_yield,
-        risk_free_rate,
         time_to_maturity,
         spot_id: bond.spot_id.clone(),
         spot_scalar,
@@ -345,7 +317,6 @@ pub(super) struct PricingInputs {
     spot: f64,
     pub(super) volatility: f64,
     dividend_yield: f64,
-    risk_free_rate: f64,
     pub(super) time_to_maturity: f64,
     /// Market identifier of the equity spot, for Greek bumping.
     spot_id: PriceId,
@@ -450,7 +421,12 @@ fn cash_factors(
         date,
     )?;
     let recovery = if model == ConvertibleModel::DefaultableEquity {
-        recovery_rate * crate::rates_credit::continuous_frp_weight(df, credit)?
+        crate::rates_credit::recovery_pv(
+            df.ln(),
+            interval_hazard(hazard.as_deref(), as_of, date)?,
+            1.0,
+            recovery_rate,
+        )?
     } else {
         0.0
     };
@@ -733,7 +709,6 @@ fn price_convertible_bond_with_inputs(
     let lattice_inputs = CreditTreeMarketInputs {
         spot: inputs.spot,
         volatility: inputs.volatility,
-        risk_free_rate: inputs.risk_free_rate,
         dividend_yield: inputs.dividend_yield,
     };
     let (pv_amount, _) = CreditTreeEngine {

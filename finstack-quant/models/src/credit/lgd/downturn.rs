@@ -1,6 +1,6 @@
 //! Downturn LGD adjustments.
 //!
-//! Provides a stressed-LGD approximation and a regulatory-floor method for
+//! Provides a stressed-LGD approximation and an add-on and floor method for
 //! computing downturn LGD from base (through-the-cycle) estimates.
 //!
 //! # Methodology Note
@@ -46,22 +46,19 @@ pub enum DownturnMethod {
     /// `cLGD = Φ(Φ⁻¹(cDR) − k) / cDR`); Frye & Jacobs (2012) is related
     /// literature only. See the module-level Methodology Note.
     StressedApproximation {
-        /// Asset correlation (rho). Typical: 0.10-0.24 per Basel.
+        /// Asset correlation in [0, 1].
         asset_correlation: f64,
-        /// LGD sensitivity to systematic factor. Typical: 0.3-0.5.
+        /// Nonnegative LGD sensitivity to the systematic factor.
         lgd_sensitivity: f64,
-        /// Stress quantile for downturn scenario. Typical: 0.999 (99.9th percentile).
+        /// Stress quantile for the downturn scenario in [0.5, 1).
         stress_quantile: f64,
     },
 
-    /// Regulatory floor: LGD_downturn = max(LGD_base + add_on, floor).
-    ///
-    /// Basel III mandates that downturn LGD cannot fall below certain floors.
-    /// The add-on is a flat increment over the base LGD.
-    RegulatoryFloor {
-        /// Flat add-on over base LGD. Typical: 0.05-0.10 (5-10pp).
+    /// Explicit scenario floor and additive increment, capped at unit LGD.
+    AddOnAndFloor {
+        /// Additive LGD increment in [0, 1].
         add_on: f64,
-        /// Absolute LGD floor. Typical: 0.10 for secured, 0.25 for unsecured.
+        /// Absolute LGD floor in [0, 1].
         floor: f64,
     },
 }
@@ -71,10 +68,27 @@ pub enum DownturnMethod {
 /// Wraps a base LGD estimate and applies a downturn adjustment method
 /// to produce a stressed LGD for capital calculations.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "DownturnInput")]
 pub struct DownturnLgd {
     /// Downturn adjustment method.
     method: DownturnMethod,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DownturnInput {
+    method: DownturnMethod,
+}
+
+impl TryFrom<DownturnInput> for DownturnLgd {
+    type Error = finstack_quant_core::Error;
+    fn try_from(input: DownturnInput) -> Result<Self> {
+        let model = Self {
+            method: input.method,
+        };
+        model.validate()?;
+        Ok(model)
+    }
 }
 
 impl DownturnLgd {
@@ -84,19 +98,16 @@ impl DownturnLgd {
     ///
     /// # Arguments
     ///
-    /// * `asset_correlation` - Basel asset correlation `rho` in (0, 1),
-    ///   typically 0.10-0.24.
-    /// * `lgd_sensitivity` - Non-negative sensitivity of LGD to the systematic
-    ///   factor, typically 0.3-0.5.
-    /// * `stress_quantile` - Downturn scenario quantile in (0, 1), typically
-    ///   0.999 (99.9th percentile).
+    /// * `asset_correlation` - Correlation in [0, 1] for the stress scenario.
+    /// * `lgd_sensitivity` - Finite nonnegative multiplier on systematic stress.
+    /// * `stress_quantile` - Downturn scenario probability in [0.5, 1).
     ///
     /// # Errors
     ///
     /// Returns an error if:
-    /// - `asset_correlation` is not in (0, 1)
+    /// - `asset_correlation` is not in [0, 1]
     /// - `lgd_sensitivity` is negative
-    /// - `stress_quantile` is not in (0, 1)
+    /// - `stress_quantile` is not in [0.5, 1)
     pub fn stressed(
         asset_correlation: f64,
         lgd_sensitivity: f64,
@@ -113,21 +124,19 @@ impl DownturnLgd {
         Ok(dt)
     }
 
-    /// Create a regulatory-floor downturn adjuster.
+    /// Create an add-on and floor downturn adjuster.
     ///
     /// # Arguments
     ///
-    /// * `add_on` - Non-negative flat increment over the base LGD, typically
-    ///   0.05-0.10 (5-10 percentage points).
-    /// * `floor` - Absolute LGD floor in [0, 1], typically 0.10 for secured
-    ///   and 0.25 for unsecured exposures.
+    /// * `add_on` - Additive increment over base LGD in [0, 1].
+    /// * `floor` - Absolute scenario LGD floor in [0, 1].
     ///
     /// # Errors
     ///
-    /// Returns an error if `add_on < 0`, `floor < 0`, or `floor > 1`.
-    pub fn regulatory_floor(add_on: f64, floor: f64) -> Result<Self> {
+    /// Rejects either parameter outside the finite unit interval.
+    pub fn add_on_and_floor(add_on: f64, floor: f64) -> Result<Self> {
         let dt = Self {
-            method: DownturnMethod::RegulatoryFloor { add_on, floor },
+            method: DownturnMethod::AddOnAndFloor { add_on, floor },
         };
         dt.validate()?;
         Ok(dt)
@@ -135,25 +144,9 @@ impl DownturnLgd {
 
     /// Validate the invariants of the configured downturn method's parameters.
     ///
-    /// [`DownturnLgd::stressed`] and [`DownturnLgd::regulatory_floor`]
-    /// already enforce these invariants at construction time, but
-    /// `DownturnLgd` also derives `Deserialize` and can be produced directly
-    /// from untrusted JSON (e.g. embedded in a config struct's
-    /// `#[derive(Deserialize)]` field), bypassing the constructors entirely.
-    /// Callers that accept a `DownturnLgd` deserialized from an external
-    /// boundary must call this before using it, since an invalid value
-    /// (e.g. negative `asset_correlation`, or `stress_quantile == 1.0`)
-    /// otherwise propagates `NaN` or `+/-inf` through [`DownturnLgd::adjust`]
-    /// silently.
-    ///
     /// # Errors
     ///
-    /// Returns an error if:
-    /// - `StressedApproximation`: `asset_correlation` is not finite or not in (0, 1),
-    ///   `lgd_sensitivity` is not finite or negative, or
-    ///   `stress_quantile` is not finite or not in (0, 1)
-    /// - `RegulatoryFloor`: `add_on` is not finite or negative, or
-    ///   `floor` is not finite or not in \[0, 1\]
+    /// Rejects invalid probabilities, correlations, sensitivity, add-on and floor.
     pub fn validate(&self) -> Result<()> {
         match self.method {
             DownturnMethod::StressedApproximation {
@@ -161,67 +154,34 @@ impl DownturnLgd {
                 lgd_sensitivity,
                 stress_quantile,
             } => {
-                if !asset_correlation.is_finite()
-                    || asset_correlation <= 0.0
-                    || asset_correlation >= 1.0
-                {
+                if !(0.0..=1.0).contains(&asset_correlation) {
                     return Err(finstack_quant_core::Error::Validation(
-                        "asset_correlation must be finite and in (0, 1)".to_string(),
+                        "downturn_lgd.asset_correlation must be finite and in [0, 1]".into(),
                     ));
                 }
                 if !lgd_sensitivity.is_finite() || lgd_sensitivity < 0.0 {
                     return Err(InputError::NegativeValue.into());
                 }
-                if !stress_quantile.is_finite() || stress_quantile <= 0.0 || stress_quantile >= 1.0
-                {
+                if !(0.5..1.0).contains(&stress_quantile) {
                     return Err(finstack_quant_core::Error::Validation(
-                        "stress_quantile must be finite and in (0, 1)".to_string(),
+                        "stress_quantile must be finite and in [0.5, 1)".into(),
                     ));
                 }
             }
-            DownturnMethod::RegulatoryFloor { add_on, floor } => {
-                if !add_on.is_finite() || add_on < 0.0 {
-                    return Err(InputError::NegativeValue.into());
+            DownturnMethod::AddOnAndFloor { add_on, floor } => {
+                if !(0.0..=1.0).contains(&add_on) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "add-on must be finite and in [0, 1]".into(),
+                    ));
                 }
                 if !floor.is_finite() || !(0.0..=1.0).contains(&floor) {
                     return Err(finstack_quant_core::Error::Validation(
-                        "regulatory LGD floor must be finite and in [0, 1]".to_string(),
+                        "scenario LGD floor must be finite and in [0, 1]".to_string(),
                     ));
                 }
             }
         }
         Ok(())
-    }
-
-    /// Load a downturn LGD preset from the credit assumptions registry.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Exact registry identifier of the downturn preset, such as
-    ///   `"basel_secured"`. An unknown ID never falls back to a default preset.
-    ///
-    /// # Errors
-    ///
-    /// Returns a not-found error (`InputError::NotFound`) if `id` is unknown,
-    /// and a validation error if the registry cannot load or the preset uses
-    /// an unsupported method or out-of-range parameters.
-    pub fn from_registry_id(id: &str) -> Result<Self> {
-        let preset = crate::credit::registry::embedded_registry()?.downturn_lgd_preset(id)?;
-        if preset.method == "regulatory_floor" {
-            Self::regulatory_floor(preset.add_on, preset.floor)
-        } else {
-            Err(finstack_quant_core::Error::Validation(format!(
-                "unsupported downturn LGD preset method '{}'",
-                preset.method
-            )))
-        }
-    }
-
-    /// Load the registry-selected default downturn LGD calibration.
-    pub fn default_calibration() -> Result<Self> {
-        Self::from_registry_id(
-            crate::credit::registry::embedded_registry()?.default_downturn_lgd_id(),
-        )
     }
 
     /// Apply downturn adjustment to a base LGD.
@@ -247,16 +207,32 @@ impl DownturnLgd {
                 lgd_sensitivity,
                 stress_quantile,
             } => {
+                if base_lgd == 0.0
+                    || base_lgd.to_bits() == 1.0f64.to_bits()
+                    || stress_quantile.to_bits() == 0.5f64.to_bits()
+                    || asset_correlation == 0.0
+                    || lgd_sensitivity == 0.0
+                {
+                    return Ok(base_lgd);
+                }
                 let z = standard_normal_inv_cdf(stress_quantile)?;
-                let systematic = lgd_sensitivity
-                    * asset_correlation.sqrt()
-                    * z
-                    * (base_lgd * (1.0 - base_lgd)).sqrt();
-                base_lgd + systematic
+                let dispersion = (base_lgd * (1.0 - base_lgd)).sqrt();
+                // Reduce the sensitivity by both bounded factors before applying the quantile.
+                let scale = (lgd_sensitivity * asset_correlation.sqrt()) * dispersion;
+                if scale > (1.0 - base_lgd) / z {
+                    return Ok(1.0);
+                }
+                let stress = scale * z;
+                if stress == 0.0 || !stress.is_finite() {
+                    return Err(finstack_quant_core::Error::Computation(
+                        "unrepresentable LGD stress".into(),
+                    ));
+                }
+                base_lgd + stress
             }
-            DownturnMethod::RegulatoryFloor { add_on, floor } => (base_lgd + add_on).max(floor),
+            DownturnMethod::AddOnAndFloor { add_on, floor } => (base_lgd + add_on).max(floor),
         };
-        Ok(adjusted.clamp(0.0, 1.0))
+        Ok(adjusted.min(1.0))
     }
 
     /// The downturn method in use.
@@ -298,8 +274,8 @@ mod tests {
     }
 
     #[test]
-    fn regulatory_floor_add_on() {
-        let dt = DownturnLgd::regulatory_floor(0.08, 0.25).expect("valid params");
+    fn add_on_and_floor_add_on() {
+        let dt = DownturnLgd::add_on_and_floor(0.08, 0.25).expect("valid params");
 
         // base 0.30 + 0.08 = 0.38, max(0.38, 0.25) = 0.38
         let adj = dt.adjust(0.30).expect("valid");
@@ -307,8 +283,8 @@ mod tests {
     }
 
     #[test]
-    fn regulatory_floor_binding() {
-        let dt = DownturnLgd::regulatory_floor(0.08, 0.25).expect("valid params");
+    fn add_on_and_floor_binding() {
+        let dt = DownturnLgd::add_on_and_floor(0.08, 0.25).expect("valid params");
 
         // base 0.10 + 0.08 = 0.18, max(0.18, 0.25) = 0.25
         let adj = dt.adjust(0.10).expect("valid");
@@ -339,8 +315,29 @@ mod tests {
     #[test]
     fn downturn_validation_rejects_invalid() {
         // asset_correlation out of range
-        assert!(DownturnLgd::stressed(0.0, 0.4, 0.999).is_err());
-        assert!(DownturnLgd::stressed(1.0, 0.4, 0.999).is_err());
+        assert_eq!(
+            DownturnLgd::stressed(0.0, 0.4, 0.999)
+                .unwrap()
+                .adjust(0.1)
+                .unwrap(),
+            0.1
+        );
+        assert_eq!(
+            DownturnLgd::stressed(1.0, 0.4, 0.5)
+                .unwrap()
+                .adjust(0.1)
+                .unwrap(),
+            0.1
+        );
+        assert_eq!(
+            DownturnLgd::stressed(1.0, f64::MAX, 0.999)
+                .unwrap()
+                .adjust(0.4)
+                .unwrap(),
+            1.0
+        );
+        assert!(DownturnLgd::stressed(0.15, 0.4, 0.49).is_err());
+        assert!(DownturnLgd::add_on_and_floor(1.1, 0.1).is_err());
         assert!(DownturnLgd::stressed(-0.1, 0.4, 0.999).is_err());
 
         // negative sensitivity
@@ -350,18 +347,18 @@ mod tests {
         assert!(DownturnLgd::stressed(0.15, 0.4, 0.0).is_err());
         assert!(DownturnLgd::stressed(0.15, 0.4, 1.0).is_err());
 
-        // regulatory floor: negative add_on
-        assert!(DownturnLgd::regulatory_floor(-0.01, 0.25).is_err());
+        // scenario floor: negative add_on
+        assert!(DownturnLgd::add_on_and_floor(-0.01, 0.25).is_err());
 
-        // regulatory floor: floor out of range
-        assert!(DownturnLgd::regulatory_floor(0.05, -0.1).is_err());
-        assert!(DownturnLgd::regulatory_floor(0.05, 1.1).is_err());
+        // scenario floor: floor out of range
+        assert!(DownturnLgd::add_on_and_floor(0.05, -0.1).is_err());
+        assert!(DownturnLgd::add_on_and_floor(0.05, 1.1).is_err());
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(DownturnLgd::stressed(bad, 0.4, 0.999).is_err());
             assert!(DownturnLgd::stressed(0.15, bad, 0.999).is_err());
             assert!(DownturnLgd::stressed(0.15, 0.4, bad).is_err());
-            assert!(DownturnLgd::regulatory_floor(bad, 0.25).is_err());
-            assert!(DownturnLgd::regulatory_floor(0.05, bad).is_err());
+            assert!(DownturnLgd::add_on_and_floor(bad, 0.25).is_err());
+            assert!(DownturnLgd::add_on_and_floor(0.05, bad).is_err());
         }
     }
 
@@ -374,9 +371,9 @@ mod tests {
     }
 
     #[test]
-    fn basel_presets_construct() {
-        let secured = DownturnLgd::default_calibration().expect("valid");
-        let unsecured = DownturnLgd::from_registry_id("basel_unsecured").expect("valid");
+    fn explicit_scenario_adjustments() {
+        let secured = DownturnLgd::add_on_and_floor(0.08, 0.10).expect("valid");
+        let unsecured = DownturnLgd::add_on_and_floor(0.05, 0.25).expect("valid");
 
         // Both should adjust a moderate base LGD
         let adj_s = secured.adjust(0.20).expect("valid");
@@ -390,18 +387,8 @@ mod tests {
 
     #[test]
     fn validate_rejects_deserialized_negative_correlation() {
-        // Deserialization bypasses the stressed constructor entirely, so a
-        // struct built directly (mirroring what serde produces from
-        // untrusted JSON) must still be caught by `validate`.
         let json = r#"{"method":{"stressed_approximation":{"asset_correlation":-0.5,"lgd_sensitivity":0.4,"stress_quantile":0.999}}}"#;
-        let dt: DownturnLgd = serde_json::from_str(json).expect("deserializes despite bad data");
-        let err = dt
-            .validate()
-            .expect_err("negative asset_correlation must fail validate");
-        assert!(
-            matches!(err, finstack_quant_core::Error::Validation(_)),
-            "{err}"
-        );
+        assert!(serde_json::from_str::<DownturnLgd>(json).is_err());
     }
 
     #[test]
@@ -409,14 +396,7 @@ mod tests {
         // stress_quantile = 1.0 pins Phi^-1(q) at +infinity, which would
         // silently propagate through `adjust` as LGD = 1.0 for any base.
         let json = r#"{"method":{"stressed_approximation":{"asset_correlation":0.15,"lgd_sensitivity":0.4,"stress_quantile":1.0}}}"#;
-        let dt: DownturnLgd = serde_json::from_str(json).expect("deserializes despite bad data");
-        let err = dt
-            .validate()
-            .expect_err("stress_quantile = 1.0 must fail validate");
-        assert!(
-            matches!(err, finstack_quant_core::Error::Validation(_)),
-            "{err}"
-        );
+        assert!(serde_json::from_str::<DownturnLgd>(json).is_err());
     }
 
     #[test]

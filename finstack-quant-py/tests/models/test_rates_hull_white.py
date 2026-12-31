@@ -59,13 +59,10 @@ def test_hull_white_scales_before_rounding_requested_output() -> None:
     covariance = HullWhiteParams(1.0, 1e150).state_covariance(1.0, 801.0)
     assert covariance == pytest.approx(1.5857408692258135e-48, rel=2e-13, abs=0.0)
     assert hw1f_zcb_option_price(0.9, 0.81, 0.9, 0.0, True) == 1.3322676295501878e-17
-    for args, message in (
-        ((-0.03, 0.0, 0.0, 0.25), "kappa"),
-        ((0.03, -0.01, 1.0, 0.25), "non-negative"),
-        ((0.03, 0.01, 1.0, 0.0), "accrual"),
-    ):
-        with pytest.raises(ValueError, match=message):
-            hw1f_caplet_forward_rate_normal_vol(*args)
+    zero = HullWhiteParams(0.0, 0.0)
+    for period in ((0.0, 1.0, 2.0, 2.0, 1.0), (1.0, 1.0, 2.0, 2.0, 0.0), (1.0, 1.0, 2.0, 0.0, 1.0)):
+        with pytest.raises(ValueError, match="caplet"):
+            hw1f_caplet_forward_rate_normal_vol(zero, period, (1.0, 1.0, 1.0), 1e-14, 1e-12)
 
 
 def test_scalar_kernels_satisfy_known_identities() -> None:
@@ -76,16 +73,23 @@ def test_scalar_kernels_satisfy_known_identities() -> None:
     assert hw1f_zcb_option_price(1.0, 1.0, 1.0, 1e-16, True) > 0.0
     with pytest.raises(ValueError, match="bond option"):
         hw1f_zcb_option_price(1.0, 1.0, 1.0, -1.0, False)
-    ho_lee = hw1f_convexity_adjustment(1e-12, 0.01, 1.0, 1.25)
-    assert ho_lee == pytest.approx(0.000075)
-    assert hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25) > 0.0
-    assert hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 0.0, 0.25) == 0.0
+    ho_lee = hw1f_convexity_adjustment(HullWhiteParams(1e-12, 0.01), 0.0, 1.0, 1.25, 0.25, 0.06)
+    assert ho_lee == pytest.approx(7.612428633249662e-05)
+    period = (4.0, 4.0, 5.0, 5.0, 1.0)
+    factors = (1.04, 1.0, 0.97)
+    sigma = hw1f_caplet_forward_rate_normal_vol(HullWhiteParams(0.05, 0.012), period, factors, 1e-14, 1e-12)
+    assert sigma == pytest.approx(0.011051228604663598, abs=1e-15)
+    assert hw1f_caplet_forward_rate_normal_vol(HullWhiteParams(0.05, 0.0), period, factors, 1e-14, 1e-12) == 0.0
 
 
 @pytest.mark.parametrize("invalid", [math.nan, math.inf, -math.inf, -0.01])
 def test_convexity_invalid_parameters_remain_visible_at_zero_expiry(invalid: float) -> None:
-    assert math.isnan(hw1f_convexity_adjustment(invalid, 0.01, 0.0, 1.0))
-    assert math.isnan(hw1f_convexity_adjustment(0.05, invalid, 0.0, 1.0))
+    with pytest.raises(ValueError, match="kappa"):
+        HullWhiteParams(invalid, 0.01)
+    with pytest.raises(ValueError, match="non-negative"):
+        HullWhiteParams(0.05, invalid)
+    with pytest.raises(ValueError, match="accrual"):
+        hw1f_convexity_adjustment(HullWhiteParams(0.05, 0.01), 0.0, 0.0, 1.0, invalid, 0.06)
 
 
 def test_short_bond_vol_and_delayed_floor() -> None:

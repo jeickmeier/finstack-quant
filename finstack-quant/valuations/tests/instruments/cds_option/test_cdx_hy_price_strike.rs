@@ -141,7 +141,7 @@ fn price_strike_hedges_require_quote_replay_only_for_the_dated_model() {
         assert!(cash.get_measures()[&MetricId::Gamma] > 0.0);
 
         option.spread_model = Some(CdsOptionSpreadModel::Dated);
-        for key in &keys {
+        for key in &[MetricId::Delta, MetricId::SpreadGamma] {
             let error = option
                 .price_with_metrics(
                     &market,
@@ -162,10 +162,10 @@ fn price_strike_implied_vol_round_trips() {
 
     for option_type in [OptionType::Call, OptionType::Put] {
         let option = hy_option(option_type, NEAR_ATM_PRICE_PCT, as_of);
-        let target = option.value(&market, as_of).expect("npv").amount();
-        assert_positive(target, "near-ATM option premium");
+        let target = option.value(&market, as_of).expect("npv");
+        assert_positive(target.amount(), "near-ATM option premium");
         let recovered = option
-            .implied_vol(&market, as_of, target, None)
+            .implied_vol(&market, as_of, target, usd_cent(), None)
             .expect("implied vol");
         relative_eq(recovered, VOL, 1e-6, "implied-vol round trip");
     }
@@ -181,7 +181,17 @@ fn price_strike_implied_vol_rejects_unattainable_targets() {
     // can produce at the vol ceiling: must fail with a bracket error, not
     // return a plausible-looking volatility.
     let err = option
-        .implied_vol(&market, as_of, 9_000_000.0, None)
+        .implied_vol(
+            &market,
+            as_of,
+            finstack_quant_core::money::Money::new(
+                9_000_000.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .unwrap(),
+            usd_cent(),
+            None,
+        )
         .expect_err("unattainable premium must fail");
     assert!(
         err.to_string().contains("outside model bounds"),
@@ -212,16 +222,10 @@ fn expiry_boundary_and_missing_curves_fail_or_degrade_explicitly() {
     let market = standard_market(as_of);
     let option = hy_option(OptionType::Call, NEAR_ATM_PRICE_PCT, as_of);
 
-    // Cash-settled valuation AT expiry degenerates to the discounted
-    // intrinsic (t = 0) and stays finite and non-negative.
-    let at_expiry = option
+    // A market curve is not confirmation of a holder exercise or fixing.
+    option
         .value(&market, option.expiry)
-        .expect("cash valuation at expiry")
-        .amount();
-    assert!(
-        at_expiry.is_finite() && at_expiry >= 0.0,
-        "expiry-boundary value must be finite and non-negative, got {at_expiry}"
-    );
+        .expect_err("missing exercise outcome");
 
     // Missing hazard curve: explicit error.
     let no_hazard = MarketContext::new()

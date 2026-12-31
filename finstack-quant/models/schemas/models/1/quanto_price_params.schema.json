@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "OptionType": {
+      "description": "Option payoff direction used by analytical and numerical model engines.",
+      "oneOf": [
+        {
+          "const": "call",
+          "description": "Call option.",
+          "type": "string"
+        },
+        {
+          "const": "put",
+          "description": "Put option.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/quanto_price_params.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fixed-conversion quanto with integrated foreign carry and payout discount.",
+  "examples": [
+    {
+      "correlation": 0.3,
+      "foreign_log_carry": 0.03,
+      "fx_volatility": 0.1,
+      "option_type": "call",
+      "payment_df": 0.96,
+      "spot": 100.0,
+      "strike": 100.0,
+      "time": 1.0,
+      "volatility": 0.2
+    }
+  ],
+  "properties": {
+    "correlation": {
+      "description": "Asset correlation with payout currency per asset currency in [-1,1].",
+      "format": "double",
+      "maximum": 1.0,
+      "minimum": -1.0,
+      "type": "number"
+    },
+    "foreign_log_carry": {
+      "description": "Integrated foreign net carry through fixing, zero at zero time.",
+      "format": "double",
+      "type": "number"
+    },
+    "fx_volatility": {
+      "description": "Nonnegative annual decimal FX volatility over the same horizon.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "option_type": {
+      "$ref": "#/$defs/OptionType",
+      "description": "European call or put on the foreign asset."
+    },
+    "payment_df": {
+      "description": "Positive payout currency discount factor to payment.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "spot": {
+      "description": "Positive price in asset currency.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "strike": {
+      "description": "Positive strike in the same asset currency.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
+    "time": {
+      "description": "Nonnegative time to fixing in model years.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    },
+    "volatility": {
+      "description": "Nonnegative annual decimal asset volatility.",
+      "format": "double",
+      "minimum": 0.0,
+      "type": "number"
+    }
+  },
+  "required": [
+    "spot",
+    "strike",
+    "time",
+    "foreign_log_carry",
+    "payment_df",
+    "volatility",
+    "fx_volatility",
+    "correlation",
+    "option_type"
+  ],
+  "title": "QuantoPriceParams",
+  "type": "object"
+}

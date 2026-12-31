@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
+use crate::bindings::models::credit::PyRatingFactorTable;
 use crate::bindings::valuations::convert::typed_list_from_py;
 use crate::bindings::valuations::instruments::revolving_credit::PyRevolvingCredit;
 use crate::bindings::valuations::instruments::{PyBond, PyTermLoan};
@@ -47,6 +48,25 @@ impl PyAssetPool {
         let currency = crate::bindings::core::currency::extract_currency(currency)?;
         let inner = AssetPool::new(id, deal_type, currency);
         Ok(Self { inner })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.with_rating_factor_table")]
+    fn with_rating_factor_table(&self, table: &PyRatingFactorTable) -> Self {
+        Self {
+            inner: self
+                .inner
+                .clone()
+                .with_rating_factor_table(table.inner.clone()),
+        }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.rating_factor_table")]
+    #[getter]
+    fn rating_factor_table(&self) -> Option<PyRatingFactorTable> {
+        self.inner
+            .rating_factor_table
+            .clone()
+            .map(|inner| PyRatingFactorTable { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.asset_pool", "AssetPool.with_rep_lines")]

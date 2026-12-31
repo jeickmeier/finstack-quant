@@ -20,7 +20,6 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, TrancheInterval};
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 use finstack_quant_valuations_credit::cds_tranche::{CdsTranche, CdsTranchePricer};
 use std::sync::Arc;
@@ -75,16 +74,37 @@ fn create_market(base_date: Date, correlations: [f64; 2]) -> MarketContext {
         .expect("credit index dependencies")
 }
 
+fn bind_numeric_gaussian(
+    market: MarketContext,
+    series: u16,
+    maturity: Date,
+    origin: Date,
+) -> MarketContext {
+    let selected = market
+        .get_credit_index("CDX")
+        .expect("pool")
+        .to_builder()
+        .numeric_tranche(
+            series,
+            1,
+            maturity,
+            origin,
+            finstack_quant_models::correlation::CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("Gaussian law"),
+        )
+        .build()
+        .expect("numeric base correlation binding");
+    market
+        .insert_credit_index("CDX", selected)
+        .expect("selected curve")
+}
+
 fn build_tranche(
     quote: &CdsTrancheQuote,
-    start: Date,
     notional: f64,
     upfront: Option<(Date, Money)>,
 ) -> CdsTranche {
-    let registry = ConventionRegistry::try_global().expect("conventions");
-    let convention = registry
-        .resolve_cds(&quote.convention)
-        .expect("CDS convention");
     let a = f64_to_decimal(quote.attachment).expect("attachment");
     let d = f64_to_decimal(quote.detachment).expect("detachment");
     let interval = TrancheInterval::from_decimal_fractions(a, d).expect("resolved strikes");
@@ -102,18 +122,14 @@ fn build_tranche(
         .notional(tranche_notional)
         .maturity(quote.maturity)
         .coupon_bp(quote.coupon_bp)
-        .frequency(convention.frequency)
-        .day_count(convention.day_count)
-        .business_day_convention(convention.business_day_convention)
-        .calendar_id_opt(Some(convention.calendar_id.clone().into()))
+        .schedule(quote.schedule.clone())
+        .first_covered_day(quote.terms.first_covered_day)
+        .settlement(quote.terms.settlement.clone())
         .discount_curve_id("USD-OIS".into())
         .credit_index_id(quote.index.clone().into())
         .side(PayReceive::Pay)
-        .start_date_opt(Some(start))
         .credit_events(quote.credit_events.clone())
         .copula(finstack_quant_valuations_credit::cds_tranche::TrancheCopula::gaussian())
-        .date_regime(finstack_quant_valuations_credit::CdsDateRegime::Standard)
-        .stub(convention.stub)
         .attributes(Attributes::new())
         .build()
         .expect("tranche");
@@ -123,6 +139,15 @@ fn build_tranche(
 
 fn quote(attachment: f64, detachment: f64, maturity: Date) -> CdsTrancheQuote {
     CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2025 - 03 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2025 - 03 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: time::macros::date!(2025 - 03 - 26),
@@ -183,7 +208,6 @@ fn envelope(
                     discount_curve_id: "USD-OIS".into(),
                     currency: Currency::USD,
                     notional,
-                    date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
                 }),
             }],
         },
@@ -193,30 +217,122 @@ fn envelope(
 }
 
 #[test]
+fn calibration_requires_its_own_target_and_preserves_unrelated_bindings() {
+    let base = time::macros::date!(2025 - 03 - 21);
+    let maturity = time::macros::date!(2030 - 06 - 20);
+    let market = create_market(base, [0.1, 0.15]);
+    let equity = quote(0.0, 0.03, maturity);
+    let trade = build_tranche(&equity, 30_000., None);
+    let pricer = CdsTranchePricer::gaussian();
+    // A generic detachment curve cannot price this pool without a dated election.
+    assert!(pricer.prepare(&trade, &market, base).is_err());
+    let prepared = pricer
+        .prepare_calibration(&trade, &market, base, &"CDX-FIT".into())
+        .expect("prepare a new fit without a published curve");
+    let prior = market
+        .get_base_correlation("CDX_CORR")
+        .expect("generic curve");
+    let error = prepared
+        .price(&prior)
+        .expect_err("unrelated curve cannot be a trial");
+    assert!(error.to_string().contains("CDX-FIT"), "{error}");
+
+    // A curve explicitly selected for another series cannot be reused as
+    // this fit's output ID even though the pool and maturity are identical.
+    let market = bind_numeric_gaussian(market, 41, maturity, base);
+    let request = envelope(base, cal_utils::STANDARD_NOTIONAL, &[equity], &market);
+    let error = engine::calibrate(&request).expect_err("must preserve series 41");
+    assert!(
+        error
+            .to_string()
+            .contains("conflicts with an existing dated tranche source"),
+        "{error}"
+    );
+    let source = market
+        .get_tranche_index("CDX", 41, 1, maturity)
+        .expect("preserved");
+    assert!(source.correlation_bindings()[0].quote_ids.is_empty());
+    assert!(market.get_tranche_index("CDX", 40, 1, maturity).is_err());
+}
+
+#[test]
+fn original_five_year_skew_fails_the_daily_loss_constraint() {
+    // The original quarterly settlement quotes imply 25% / 35% in their
+    // original model. Keep both quotes and signed settlements here.
+    // Independent 160- and 224-node conditional-binomial integration gives
+    // positive terminal pool loss .00018024912347, but negative erosion for
+    // the first 15 closes, starting at -1.61119826e-11 on March 22 and
+    // reaching -4.62219540e-10 on March 31. No daily price exists.
+    let base_date = time::macros::date!(2025 - 03 - 21);
+    let maturity = time::macros::date!(2030 - 06 - 20);
+    let market = create_market(base_date, [0.25, 0.35]);
+    let market = bind_numeric_gaussian(market, 40, maturity, base_date);
+    let equity = CdsTrancheQuote {
+        upfront_fraction: 0.05858529485206536,
+        ..quote(0.0, 0.03, maturity)
+    };
+    let trade = build_tranche(
+        &equity,
+        30_000.,
+        Some((
+            time::macros::date!(2025 - 03 - 26),
+            Money::new(1757.5588455619607, Currency::USD).expect("settlement"),
+        )),
+    );
+    // The daily opening accrual and civil protection move the original
+    // equity trade off par. The two quadratures agree within USD 2e-10.
+    let value = CdsTranchePricer::gaussian()
+        .price_tranche(&trade, &market, base_date)
+        .expect("equity projection");
+    assert!((value.amount() - (-0.9938866786303606)).abs() < 0.0003);
+
+    let mezzanine = CdsTrancheQuote {
+        upfront_fraction: -0.04373272476758369,
+        ..quote(0.03, 0.07, maturity)
+    };
+    let tranche = build_tranche(
+        &mezzanine,
+        40_000.,
+        Some((
+            time::macros::date!(2025 - 03 - 26),
+            Money::new(-1749.3089907033477, Currency::USD).expect("settlement"),
+        )),
+    );
+    let error = CdsTranchePricer::gaussian()
+        .price_tranche(&tranche, &market, base_date)
+        .expect_err("the daily grid exposes negative loss before the first coupon");
+    assert!(error.to_string().contains("negative erosion"), "{error}");
+}
+
+#[test]
 fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
     // March 21 is just after the semiannual roll. The standard 5Y quote
     // matures June 20, 2030, 91 days beyond the old anniversary-based check.
-    // Prior frozen inputs used a legacy March maturity and omitted the
-    // settlement discount factor; use a consistent synthetic trade instead.
     let base_date = Date::from_calendar_date(2025, Month::March, 21).expect("base date");
     let maturity = Date::from_calendar_date(2030, Month::June, 20).expect("maturity");
     let notional = cal_utils::STANDARD_NOTIONAL;
     // Offline 125-name Gaussian conditional binomial worksheet. Integrate
     // capped losses over [-10,10] (160 and 224 point Gauss-Legendre),
-    // 40% recovery, NYSE IMM-20, ACT/360, 100bp, conditional default
-    // accrual, Hagan-West discounting. At 25% and 35% correlation,
-    // convert running-leg PV to Mar 26 cash at DF .9994470735212474.
+    // 40% recovery, NYSE Following, daily opening ACT/360 through maturity,
+    // 100bp, civil-close protection and Hagan-West discounting. A 25% / 30%
+    // skew gives strictly positive daily losses (minimum pool erosion
+    // 1.2840687e-11). Convert PV to Mar 26 cash at DF .9994470735212474.
     let quotes = [
         CdsTrancheQuote {
-            upfront_fraction: 0.05858529485206536,
+            upfront_fraction: 0.05855214696776806,
             ..quote(0.0, 0.03, maturity)
         },
         CdsTrancheQuote {
-            upfront_fraction: -0.04373272476758369,
+            upfront_fraction: -0.041983185483376255,
             ..quote(0.03, 0.07, maturity)
         },
     ];
-    let source_market = create_market(base_date, [0.10, 0.15]);
+    let source_market = bind_numeric_gaussian(
+        create_market(base_date, [0.10, 0.15]),
+        40,
+        maturity,
+        base_date,
+    );
     let result = engine::calibrate(&envelope(base_date, notional, &quotes, &source_market))
         .expect("calibrate standard 5Y tranches");
     assert!(result.result.report.success);
@@ -230,13 +346,30 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
         .expect("calibrated curve");
     assert!(curve.get_shape_report().is_monotonic);
     assert_eq!(curve.detachment_points(), &[3.0, 7.0]);
-    for (actual, expected) in curve.correlations().iter().zip([0.25, 0.35]) {
+    for (actual, expected) in curve.correlations().iter().zip([0.25, 0.30]) {
         assert!(
             (actual - expected).abs() < 1e-6,
             "rho={actual}, expected={expected}"
         );
     }
-    let index = market.get_credit_index("CDX").expect("credit index");
+    let index = market
+        .get_tranche_index("CDX", 40, 1, maturity)
+        .expect("fitted source");
+    assert_eq!(index.correlation_bindings().len(), 1);
+    let binding = &index.correlation_bindings()[0];
+    assert_eq!(binding.market_origin, base_date);
+    assert_eq!(
+        binding.quote_ids,
+        [quotes[0].id.as_str(), quotes[1].id.as_str()]
+    );
+    assert!(
+        source_market
+            .get_credit_index("CDX")
+            .expect("original index")
+            .correlation_bindings()[0]
+            .quote_ids
+            .is_empty()
+    );
     assert_eq!(index.base_correlation_curve().id().as_str(), "CDX_CORR");
     assert_eq!(
         index.base_correlation_curve().correlations(),
@@ -249,19 +382,18 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
 
     // Raw USD tolerances correspond to 1e-8 of the two tranche notionals.
     for (quote, amount, cash, limit) in [
-        (&quotes[0], 30_000., 1757.5588455619607, 0.0003),
-        (&quotes[1], 40_000., -1749.3089907033477, 0.0004),
+        (&quotes[0], 30_000., 1756.5644090330418, 0.0003),
+        (&quotes[1], 40_000., -1679.3274193350503, 0.0004),
     ] {
         let tranche = build_tranche(
             quote,
-            time::macros::date!(2025 - 03 - 20),
             amount,
             Some((
                 time::macros::date!(2025 - 03 - 26),
                 Money::new(cash, Currency::USD).expect("settlement"),
             )),
         );
-        let npv = CdsTranchePricer::new()
+        let npv = CdsTranchePricer::gaussian()
             .price_tranche(&tranche, &market, base_date)
             .expect("reprice complete quoted trade");
         assert_eq!(npv.currency(), Currency::USD);
@@ -280,12 +412,12 @@ fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
     // Same worksheet at 15% (13 periods) and 45% (21 periods).
     let short_market = create_market(base, [0.1, 0.2]);
     let short = CdsTrancheQuote {
-        upfront_fraction: 0.04231736261342617,
+        upfront_fraction: 0.042284152428041795,
         ..quote(0., 0.03, time::macros::date!(2028 - 06 - 20))
     };
     let long = CdsTrancheQuote {
         id: QuoteId::new("EQUITY-5Y"),
-        upfront_fraction: 0.03650483013896038,
+        upfront_fraction: 0.036474628753654474,
         ..quote(0., 0.03, time::macros::date!(2030 - 06 - 20))
     };
     let mut request = envelope(base, notional, std::slice::from_ref(&short), &short_market);
@@ -312,14 +444,31 @@ fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
     let bytes = serde_json::to_vec(&result.result.final_market).expect("serialize");
     let state: finstack_quant_core::market_data::context::MarketContextState =
         serde_json::from_slice(&bytes).expect("restore");
+    for key in ["market_origin", "quote_ids"] {
+        let mut incomplete: serde_json::Value = serde_json::from_slice(&bytes).expect("wire");
+        incomplete["credit_indices"][0]["correlation_bindings"][0]
+            .as_object_mut()
+            .expect("source")
+            .remove(key)
+            .expect("required provenance");
+        assert!(serde_json::from_value::<finstack_quant_core::market_data::context::MarketContextState>(incomplete).is_err());
+    }
     let market = MarketContext::try_from(state).expect("qualified market");
     for (quote, rho, cash) in [
-        (&short, 0.15, 1269.520878402785),
-        (&long, 0.45, 1095.1449041688113),
+        (&short, 0.15, 1268.5245728412538),
+        (&long, 0.45, 1094.2388626096342),
     ] {
         let source = market
             .get_tranche_index("CDX", 40, 1, quote.maturity)
             .expect("dated source");
+        let binding = source
+            .correlation_bindings()
+            .iter()
+            .find(|binding| binding.maturity == quote.maturity)
+            .expect("restored source identity");
+        assert_eq!(binding.market_origin, base);
+        assert_eq!(binding.quote_ids, [quote.id.as_str()]);
+        assert_eq!(&binding.curve_id, source.base_correlation_curve().id());
         assert_eq!(source.num_constituents(), 125);
         assert_eq!(source.recovery_rate(), Some(0.4));
         assert!(source.members().is_none());
@@ -330,14 +479,13 @@ fn restored_market_selects_exact_three_and_five_year_tranche_correlations() {
         assert!((source.base_correlation_curve().correlations()[0] - rho).abs() < 1e-4);
         let tranche = build_tranche(
             quote,
-            time::macros::date!(2025 - 03 - 20),
             30_000.,
             Some((
                 time::macros::date!(2025 - 03 - 26),
                 Money::new(cash, Currency::USD).expect("settlement"),
             )),
         );
-        let pv = CdsTranchePricer::new()
+        let pv = CdsTranchePricer::gaussian()
             .price_tranche(&tranche, &market, base)
             .expect("ordinary pricing");
         assert_eq!(pv.currency(), Currency::USD);
@@ -370,9 +518,9 @@ fn base_correlation_rejects_thin_tranche_mispricing_above_ten_basis_points() {
     // tranche-notional upfront beyond that bound: portfolio scaling reduced
     // this to 5.1 bp, incorrectly accepting it under the 10 bp fit tolerance.
     let market = create_market(base_date, [0.0, 0.0]);
-    // Zero-correlation cash fraction 0.06950562836509554 plus 170bp.
+    // Zero-correlation cash fraction 0.0694706164611864 plus 170bp.
     let unreachable = CdsTrancheQuote {
-        upfront_fraction: 0.08650562836509554,
+        upfront_fraction: 0.0864706164611864,
         ..quote(0., 0.03, maturity)
     };
     let err = engine::calibrate(&envelope(base_date, notional, &[unreachable], &market))
@@ -414,15 +562,16 @@ fn credit_performance_calibrated_off_grid_accuracy() {
         .get_base_correlation("CDX-NA-IG-46_CORR")
         .expect("correlation");
     // Independent ACT/360 Gaussian conditional-binomial worksheet with
-    // 125 names and 40% recovery. Solve the five quoted upfronts in order
-    // by bisection, then interpolate the equity correlations at each strike.
+    // 125 names, 40% recovery, zero-lag civil protection and daily opening
+    // accrual through maturity. Solve the five quoted upfronts in order
+    // by Brent, then linearly interpolate the equity correlations at each strike.
     // 160 and 224 Legendre nodes agree to USD 0.00000013 on the three PVs.
     let controls = [
-        0.2006620289876096,
-        0.21114989405662205,
-        0.21967934094841296,
-        0.2317704155761945,
-        0.24896498613416757,
+        0.20065049038546393,
+        0.21107874370086638,
+        0.21955507148503486,
+        0.2314847350596449,
+        0.24454113831555985,
     ];
     assert_eq!(actual.correlations().len(), 5);
     for (rho, expected) in actual.correlations().iter().zip(controls) {
@@ -431,17 +580,26 @@ fn credit_performance_calibrated_off_grid_accuracy() {
     let as_of = time::macros::date!(2026 - 05 - 08);
     let maturity = time::macros::date!(2031 - 06 - 20);
     for (attachment, detachment, amount, expected) in [
-        (0.01, 0.05, 400_000., 189825.6180643016),
-        (0.06, 0.061, 10_000., 2116.2141929676422),
-        (0.12, 0.25, 1_300_000., -23954.592944741475),
+        (0.01, 0.05, 400_000., 189815.92576635096),
+        (0.06, 0.061, 10_000., 2116.2613694685133),
+        (0.12, 0.25, 1_300_000., -23884.798554264802),
     ] {
         let q = CdsTrancheQuote {
             index: "CDX-NA-IG-46".to_string(),
             series: 46,
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2026 - 03 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2026 - 03 - 20),
+                settlement:
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(),
+            },
             ..quote(attachment, detachment, maturity)
         };
-        let tranche = build_tranche(&q, time::macros::date!(2026 - 03 - 20), amount, None);
-        let pv = CdsTranchePricer::new()
+        let tranche = build_tranche(&q, amount, None);
+        let pv = CdsTranchePricer::gaussian()
             .price_tranche(&tranche, &market, as_of)
             .expect("off-grid price");
         assert_eq!(pv.currency(), Currency::USD);

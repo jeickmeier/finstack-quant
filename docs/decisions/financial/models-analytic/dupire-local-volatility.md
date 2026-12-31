@@ -2,16 +2,15 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** 2026-12-30. One checked pointwise extraction with explicit support, optional Gaussian smoothing, rectangular output and replayable inputs.
 
-**Validation status:** Source and caller paths inspected. Independent scalar arithmetic checks support the proposed distinctions. Production extraction, simulation, pricing and host qualification remain pending.
+**Validation status:** The cases below identify executable evidence. Runtime results belong to the shared model verification run.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked Dupire extraction and local-volatility grids
 
-All 25 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 25 decisions were accepted on **2026-11-10**.
 
 1. **Use the deterministic proportional-carry Dupire law.** The
    underlying is a positive multiplicative diffusion with deterministic
@@ -283,12 +282,28 @@ path capture currently checks finiteness alone. Python and WASM expose
 both extraction variants and grid queries. The surface report currently
 shares the Dupire kernel with a separate strict sampling behavior.
 See the [local-volatility process](../../../../finstack-quant/models/src/monte_carlo/process/local_vol.rs),
-[simulation dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
+[simulation dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
 [arbitrage checks](../../../../finstack-quant/models/src/volatility/arbitrage/checks.rs),
 [Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
-and [WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility.rs).
+and [WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility/surface.rs).
 
-## Follow-up tracking
+## Implementation evidence, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[Local grid construction](../../../../finstack-quant/models/src/volatility/local_vol.rs)
+validates the original Black source and actual row forwards. The output
+rectangle uses half-open source indices. Gaussian smoothing uses positive
+cash-strike bandwidth on full rows. Omission selects unsmoothed input.
+[The shared derivative kernel](../../../../finstack-quant/models/src/volatility/dupire.rs)
+retains scale through the final square root. Missing matched support,
+zero center variance and a computed adverse sign have distinct outcomes.
+Restoring a pointwise grid repeats its extraction from the original
+surface, row forwards, wing policy, region and bandwidth. A mismatch
+rejects the artifact. A separate boundary applies to local grid queries.
+
+[Node tests](../../../../finstack-quant/models/src/volatility/tests/local_vol.rs)
+include offline smile values, singleton output with outside neighbors,
+modified serialized state and constant sigma whose square cannot fit.
+[Python](../../../../finstack-quant-py/tests/models/test_local_vol.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/models_handles.test.mjs)
+exercise the same production extractor. Pointwise inversion alone does
+not establish premium replay or time-stepping accuracy.

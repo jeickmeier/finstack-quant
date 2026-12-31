@@ -21,7 +21,7 @@ from finstack_quant.models.correlation import (
     PortfolioLossResult,
     simulate_portfolio_loss,
 )
-from finstack_quant.models.credit import MertonModel
+from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
 from finstack_quant.models.monte_carlo import PathSummary, simulate_paths
 
 # monte_carlo
@@ -30,6 +30,9 @@ from finstack_quant.models.monte_carlo import PathSummary, simulate_paths
 def _gbm_spec(seed: int) -> dict[str, object]:
     return {
         "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
+        "scheme": "exact",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [100.0],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
         "num_paths": 3,
@@ -68,6 +71,8 @@ def test_path_summary_to_dataframe_has_one_column_per_factor() -> None:
             "rho": -0.7,
             "v0": 0.03,
         },
+        "scheme": "qe_m",
+        "use_parallel": False,
         "initial_state": [100.0],
         "antithetic": True,
     })
@@ -95,10 +100,12 @@ def test_path_summary_to_dataframe_has_one_column_per_factor() -> None:
 
 
 def test_path_summary_from_json_rejects_an_inconsistent_shape() -> None:
+    import json
+
+    malformed = json.loads(simulate_paths(_gbm_spec(7)).to_json())
+    malformed["values"] = [1.0]
     with pytest.raises(ValueError, match="dimensions"):
-        PathSummary.from_json(
-            '{"num_paths":1,"num_simulated_paths":1,"dim":1,"times":[0.0,1.0],"factor_names":["spot"],"values":[1.0]}'
-        )
+        PathSummary.from_json(json.dumps(malformed))
 
 
 def test_path_summary_dataframe_is_reproducible_from_the_seed() -> None:
@@ -119,7 +126,9 @@ def test_path_summary_dataframe_is_reproducible_from_the_seed() -> None:
 
 
 def test_merton_paths_numpy_includes_initial_state_and_preserves_path_order() -> None:
-    paths = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(4, 2, 1.0, seed=42, antithetic=False)
+    paths = MertonModel(
+        100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ).simulate_paths(4, 2, 1.0, seed=42, stream=0, antithetic=False)
     matrix = paths.to_numpy()
     assert matrix.shape == (4, 3)
     assert matrix.dtype == np.float64

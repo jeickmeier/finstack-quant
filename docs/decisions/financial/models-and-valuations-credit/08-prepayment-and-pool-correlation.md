@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-08: Stochastic prepayment, burnout and pool-correlation controls
 
 - Decision status: **Accepted — full package on 2026-11-12**.
-- Implementation status: Current behavior observed in the source below. The accepted contract requires Rust and product caller reconciliation.
-- Validation status: Independent scalar, integration, regime and matrix examples evaluated. Production, host, market and product qualification were not run.
+- Implementation status: Checked annual CPR shocks, conditional refinancing and burnout, explicit regime initialization, transition and expectation, original-month draw addresses and authored matrix tolerances. The shared-factor amendment below applies.
+- Validation status: All 89 credit pool tests in the Rust workspace run passed, including boundary and matrix admission checks.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -182,7 +182,35 @@
    [structured-credit waterfall](../valuations-structured-credit/15-stochastic-waterfall.md#accepted-decision-for-stochastic-waterfall-pricing-and-estimation),
    [structured-credit OAS](../valuations-structured-credit/17-oas-scenarios.md#accepted-decision-for-structured-credit-oas-and-settlement-spread-fitting).
 
-## Observed behavior
+## Implementation reconciliation
+
+[Regime calculations](../../../../finstack-quant/models/src/credit/pool/prepayment/regime_switching.rs)
+distinguish age-only weights from the one-step transition given a known
+prior. The age law retains both tails using logarithmic survival and
+parity for alternating chains. The model requires explicit initialization.
+It requests a draw only for an uncertain state or stochastic transition.
+The fixed regime controls use 85-digit decimal survival-root complements.
+For a 4% and 80% CPR pair with 25% up and 10% down probabilities the
+next-month expectations are 0.03392572184389623 from Low and
+0.1133028603208407 from High.
+
+[Refinancing](../../../../finstack-quant/models/src/credit/pool/prepayment/refinancing.rs)
+separates fixed-condition expectations from the coupon-rate, unit-propensity
+feedback baseline. It cross-multiplies the feedback threshold with exact
+represented inputs, including for a least-subnormal baseline. Stochastic
+SMM integration bounds the combined estimator and evaluations for mixtures.
+
+[Product factors](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/factors.rs)
+use a common factor, original-month Philox normal offsets and separate
+regime coordinates. Initialization reserves address zero. The paired
+transition uses the complement at the same applied-month address.
+The [pricing tests](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/tests.rs)
+include seeded replay starting after two completed months.
+[Pool correlation](../../../../finstack-quant/models/src/credit/pool/correlation.rs)
+retains matrix labels, coefficients and the explicit PSD pivot tolerance
+through checked restore and revalidation of a complete shocked candidate.
+
+## Historical observations at the source revision
 
 - Factor prepayment converts base SMM back to CPR, substitutes zero on
   errors and for CPR below `1e−10`, and defaults a missing factor to zero.
@@ -211,7 +239,7 @@
 
 ## Evidence
 
-Owners: [Prepayment models](../../../../finstack-quant/models/src/credit/pool/prepayment), [expected SMM](../../../../finstack-quant/models/src/credit/pool/mod.rs), [pool correlation](../../../../finstack-quant/models/src/credit/pool/correlation.rs), [structured-credit monthly evaluation](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs), [deal factor and correlation selection](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs) and [scenario shocks](../../../../finstack-quant/scenarios/src/engine/instrument_shocks.rs). Inline tests cover selected expectations, state transitions, bump clamps and caller behavior.
+Owners: [Prepayment models](../../../../finstack-quant/models/src/credit/pool/prepayment), [expected SMM](../../../../finstack-quant/models/src/credit/pool/smm.rs), [pool correlation](../../../../finstack-quant/models/src/credit/pool/correlation.rs), [structured-credit monthly evaluation](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/path.rs), [deal factor and correlation selection](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs) and [scenario shocks](../../../../finstack-quant/scenarios/src/engine/instrument_shocks.rs). Inline tests cover selected expectations, state transitions, bump clamps and caller behavior.
 
 ### Independent review evidence
 
@@ -241,8 +269,3 @@ Owners: [Prepayment models](../../../../finstack-quant/models/src/credit/pool/pr
   persistent-state replay, paired draws, full matrix and scenario
   admission, product chronology and actual host/wire cases. Empirical
   refinance and regime calibration remain separate from the examples.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

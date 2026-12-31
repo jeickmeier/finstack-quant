@@ -241,7 +241,7 @@ impl JsEquityOption {
     /// Mirrors Rust `EquityOption::option_market_params`.
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying spot, dividends, discount curve and volatility surface.
     /// @param asOf - ISO-8601 valuation date; time to expiry runs from it on the option's day count.
-    /// @returns `OptionMarketParams` with dividend-adjusted spot, strike, continuous rate and dividend yield, decimal volatility, time to expiry in years and option type.
+    /// @returns `OptionMarketParams` with strike, continuous rates, decimal volatility, expiry years and side. European Black deducts live cash dividends from spot. Early exercise uses quoted spot and residual yield alongside the same-day cash schedule.
     /// @throws Error - Throws with kind `not_found` if required market data is missing and kind `validation` if an input is malformed.
     #[wasm_bindgen(js_name = optionMarketParams, unchecked_return_type = "generated.models.OptionMarketParams")]
     pub fn option_market_params(
@@ -315,7 +315,8 @@ impl JsEquityOptionBuilder {
         Ok(Self { inner })
     }
 
-    /// Set the discrete cash dividends paid before expiry.
+    /// Set cash paid on its ex-date. European Black uses cash through expiry.
+    /// Trees reserve all future cash through the last ex-date, including cash after expiry.
     /// @param value - Dividends as `[isoDate, amount]` pairs, amount in the option currency per share.
     /// @returns The builder, for chaining.
     /// @throws Error - Throws with kind `invalid_type` if `value` is not an array of `[string, number]` pairs, and kind `validation` if a date is malformed or the builder was already consumed by `build()`.

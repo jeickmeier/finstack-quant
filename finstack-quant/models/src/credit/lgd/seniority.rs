@@ -1,7 +1,7 @@
 //! Seniority-based recovery rate distributions.
 //!
 //! Models recovery rates using Beta distributions parameterized by debt
-//! seniority class. Provides built-in Moody's and S&P historical calibrations.
+//! seniority class. The embedded versioned scenarios are illustrative.
 //!
 //! # References
 //!
@@ -17,7 +17,7 @@ use finstack_quant_core::wire::serde_parse;
 /// Debt seniority classification for recovery rate modeling.
 ///
 /// Recovery rates vary significantly by position in the capital structure.
-/// These classes align with rating agency (Moody's, S&P) reporting categories.
+/// The caller selects an explicit class supported by the scenario.
 #[derive(
     Debug,
     Clone,
@@ -72,8 +72,10 @@ pub struct BetaRecovery {
     /// Standard deviation of recovery rate.
     std_dev: f64,
     /// Precomputed Beta shape parameter alpha.
+    #[serde(skip)]
     alpha: f64,
     /// Precomputed Beta shape parameter beta.
+    #[serde(skip)]
     beta_param: f64,
 }
 
@@ -82,23 +84,13 @@ pub struct BetaRecovery {
 struct BetaRecoveryWire {
     mean: f64,
     std_dev: f64,
-    alpha: f64,
-    beta_param: f64,
 }
 
 impl TryFrom<BetaRecoveryWire> for BetaRecovery {
     type Error = finstack_quant_core::Error;
 
     fn try_from(wire: BetaRecoveryWire) -> Result<Self> {
-        let recovery = BetaRecovery::new(wire.mean, wire.std_dev)?;
-        if recovery.alpha.to_bits() != wire.alpha.to_bits()
-            || recovery.beta_param.to_bits() != wire.beta_param.to_bits()
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "serialized BetaRecovery shape parameters do not match mean/std_dev".to_string(),
-            ));
-        }
-        Ok(recovery)
+        Self::new(wire.mean, wire.std_dev)
     }
 }
 
@@ -128,15 +120,19 @@ impl BetaRecovery {
         }
         let variance = std_dev * std_dev;
         let m1m = mean * (1.0 - mean);
+        if variance == 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "finite, positive Beta shapes require a representable positive variance".into(),
+            ));
+        }
         if variance >= m1m {
             return Err(finstack_quant_core::Error::Validation(
                 "beta distribution variance must be below mean * (1 - mean)".to_string(),
             ));
         }
-        // A subnormal squared deviation loses significant bits, and zero
-        // can still correspond to finite shapes when the mean is tiny.
+        // Divide by the deviation twice for a subnormal variance.
         let common = if variance.is_normal() {
-            m1m / variance - 1.0
+            (m1m - variance) / variance
         } else {
             (m1m / std_dev) / std_dev - 1.0
         };
@@ -225,8 +221,14 @@ impl BetaRecovery {
     ///
     /// * `n_samples` - Number of independent recovery draws to generate.
     /// * `seed` - Initial PCG64 seed used to reproduce the vector.
-    pub fn sample_seeded(&self, n_samples: usize, seed: u64) -> Result<Vec<f64>> {
-        let mut rng = Pcg64Rng::new(seed, 0);
+    /// * `stream` - Explicit PCG64 stream identifier used with the seed.
+    pub fn sample_seeded(&self, n_samples: usize, seed: u64, stream: u64) -> Result<Vec<f64>> {
+        if n_samples > finstack_quant_core::math::MAX_WORKSPACE_BYTES / std::mem::size_of::<f64>() {
+            return Err(finstack_quant_core::Error::Computation(
+                "recovery draw vector exceeds allocation budget".into(),
+            ));
+        }
+        let mut rng = Pcg64Rng::new(seed, stream);
         let mut out = Vec::new();
         out.try_reserve_exact(n_samples).map_err(|error| {
             finstack_quant_core::Error::Computation(format!(
@@ -262,26 +264,86 @@ impl BetaRecovery {
     }
 }
 
-/// Historical recovery calibration by seniority class.
-///
-/// Provides Beta distribution parameters derived from long-run empirical
-/// recovery studies. Users can construct custom calibrations or use the
-/// built-in Moody's and S&P historical defaults.
+/// Frozen recovery scenario for an explicitly identified population.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "SenioritySnapshot")]
 pub struct SeniorityCalibration {
-    /// Source label (e.g., "Moody's 1982-2023").
-    pub source: String,
-    /// Per-seniority Beta recovery parameters.
-    pub classes: Vec<(SeniorityClass, BetaRecovery)>,
+    id: String,
+    source: String,
+    recovery_basis: String,
+    population: String,
+    classes: Vec<(SeniorityClass, BetaRecovery)>,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SenioritySnapshot {
+    id: String,
+    source: String,
+    recovery_basis: String,
+    population: String,
+    classes: Vec<(SeniorityClass, BetaRecovery)>,
+}
+
+impl TryFrom<SenioritySnapshot> for SeniorityCalibration {
+    type Error = finstack_quant_core::Error;
+    fn try_from(raw: SenioritySnapshot) -> Result<Self> {
+        let selected = Self::from_registry_id(&raw.id)?;
+        if raw.source != selected.source
+            || raw.recovery_basis != selected.recovery_basis
+            || raw.population != selected.population
+            || raw.classes.len() != selected.classes.len()
+            || raw
+                .classes
+                .iter()
+                .zip(&selected.classes)
+                .any(|((c, a), (d, b))| {
+                    c != d
+                        || a.mean.partial_cmp(&b.mean) != Some(std::cmp::Ordering::Equal)
+                        || a.std_dev.partial_cmp(&b.std_dev) != Some(std::cmp::Ordering::Equal)
+                })
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "recovery snapshot does not match the selected version".into(),
+            ));
+        }
+        Ok(selected)
+    }
 }
 
 impl SeniorityCalibration {
+    pub(crate) fn new(
+        id: String,
+        source: String,
+        recovery_basis: String,
+        population: String,
+        classes: Vec<(SeniorityClass, BetaRecovery)>,
+    ) -> Result<Self> {
+        let mut seen = std::collections::HashSet::new();
+        if [&id, &source, &recovery_basis, &population]
+            .iter()
+            .any(|field| field.trim().is_empty())
+            || id.trim() != id
+            || classes.is_empty()
+            || classes.iter().any(|(class, _)| !seen.insert(*class))
+        {
+            return Err(finstack_quant_core::Error::Validation("recovery scenarios require an exact ID, provenance, basis, population and unique classes".into()));
+        }
+        Ok(Self {
+            id,
+            source,
+            recovery_basis,
+            population,
+            classes,
+        })
+    }
+
     /// Load a seniority recovery calibration from the credit assumptions registry.
     ///
     /// # Arguments
     ///
-    /// * `id` - Exact methodology ID, such as `moodys_recovery_1982_2023` or
-    ///   `sp_recovery_historical`. Provider aliases, case changes and whitespace
+    /// * `id` - Exact methodology ID, such as `illustrative_recovery_a_v1` or
+    ///   `illustrative_recovery_b_v1`. Provider aliases, case changes and whitespace
     ///   are rejected.
     ///
     /// # Errors
@@ -290,19 +352,6 @@ impl SeniorityCalibration {
     /// a malformed registry.
     pub fn from_registry_id(id: &str) -> Result<Self> {
         crate::credit::registry::embedded_registry()?.seniority_calibration(id)
-    }
-
-    /// Load the registry-selected default seniority recovery calibration.
-    ///
-    /// Approximate long-run averages:
-    /// - Senior Secured:       ~52%, std_dev ~25%
-    /// - Senior Unsecured:     ~37%, std_dev ~24%
-    /// - Subordinated:         ~28%, std_dev ~20%
-    /// - Junior Subordinated:  ~17%, std_dev ~15%
-    pub fn default_calibration() -> Result<Self> {
-        Self::from_registry_id(
-            crate::credit::registry::embedded_registry()?.default_seniority_calibration_id(),
-        )
     }
 
     /// Look up the BetaRecovery for a given seniority class.
@@ -319,8 +368,8 @@ impl SeniorityCalibration {
 /// # Arguments
 ///
 /// * `seniority` - Debt-seniority label accepted by [`SeniorityClass`], such as `senior_secured`.
-/// * `calibration_id` - Exact registry methodology ID, such as `moodys_recovery_1982_2023`
-///   or `sp_recovery_historical`; aliases, whitespace and case variants are rejected.
+/// * `calibration_id` - Exact registry methodology ID, such as `illustrative_recovery_a_v1`
+///   or `illustrative_recovery_b_v1`; aliases, whitespace and case variants are rejected.
 ///
 /// # Errors
 ///
@@ -341,8 +390,7 @@ pub fn seniority_recovery_stats(
 ///
 /// Each ID is accepted unchanged as the `calibration_id` of
 /// [`seniority_recovery_stats`] and [`SeniorityCalibration::from_registry_id`].
-/// The registry's default calibration comes first, followed by the others in
-/// registry order, so a caller that offers a choice can start from the first.
+/// Authored order carries no default preference.
 ///
 /// # Errors
 ///
@@ -354,7 +402,7 @@ pub fn seniority_recovery_stats(
 /// use finstack_quant_models::credit::lgd::seniority_calibration_ids;
 ///
 /// let ids = seniority_calibration_ids()?;
-/// assert_eq!(ids[0], "moodys_recovery_1982_2023");
+/// assert_eq!(ids[0], "illustrative_recovery_a_v1");
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn seniority_calibration_ids() -> finstack_quant_core::Result<Vec<String>> {
@@ -423,8 +471,8 @@ mod tests {
         let extreme = BetaRecovery::new(0.5, 3e-155).expect("finite shapes");
         assert_eq!(extreme.mode(), Some(0.5));
         assert!((extreme.alpha() / 1.388888888888889e308 - 1.0).abs() < 1e-14);
-        let small_mean = BetaRecovery::new(1e-300, 1e-170).expect("finite dispersed shapes");
-        assert!((small_mean.alpha() / 1e-260 - 1.0).abs() < 1e-14);
+        // CREDIT-06 requires a represented variance even if shapes alone would fit.
+        assert!(BetaRecovery::new(1e-300, 1e-170).is_err());
 
         // variance >= mean*(1-mean)
         assert!(BetaRecovery::new(0.5, 0.5).is_err()); // variance = 0.25 = mean*(1-mean)
@@ -436,9 +484,9 @@ mod tests {
         // The first draw has the cancelling augmentation pair verified
         // in core's beta_failure_preserves_the_actual_rng_position.
         let model = BetaRecovery::new(0.5425347572686392, 0.49818750930106787)?;
-        let failure = model.sample_seeded(4, 42).expect_err("unresolved ratio");
+        let failure = model.sample_seeded(4, 42, 0).expect_err("unresolved ratio");
         assert_eq!(failure.kind(), finstack_quant_core::ErrorKind::Computation);
-        assert!(model.sample_seeded(usize::MAX, 42).is_err());
+        assert!(model.sample_seeded(usize::MAX, 42, 0).is_err());
         Ok(())
     }
 
@@ -458,7 +506,9 @@ mod tests {
         let mean = 0.40;
         let br = BetaRecovery::new(mean, 0.20).expect("valid params");
         let n = 50_000;
-        let buf = br.sample_seeded(n, 12345).expect("sampling should succeed");
+        let buf = br
+            .sample_seeded(n, 12345, 0)
+            .expect("sampling should succeed");
 
         let sample_mean = finstack_quant_core::math::stats::mean(&buf)
             .unwrap()
@@ -523,21 +573,23 @@ mod tests {
             recovery.beta_param().to_bits()
         );
 
+        assert_eq!(json, serde_json::json!({"mean":0.45,"std_dev":0.2}));
         let mut json = json;
         json["alpha"] = serde_json::json!(-1.0);
         assert!(serde_json::from_value::<BetaRecovery>(json).is_err());
     }
 
     #[test]
-    fn seniority_calibration_sp_constructs() {
-        let cal = SeniorityCalibration::from_registry_id("sp_recovery_historical")
+    fn illustrative_scenario_b_constructs() {
+        let cal = SeniorityCalibration::from_registry_id("illustrative_recovery_b_v1")
             .expect("valid calibration");
         assert_eq!(cal.classes.len(), 4);
     }
 
     #[test]
     fn seniority_recovery_ordering() {
-        let cal = SeniorityCalibration::default_calibration().expect("valid calibration");
+        let cal = SeniorityCalibration::from_registry_id("illustrative_recovery_a_v1")
+            .expect("valid calibration");
         assert_eq!(cal.classes.len(), 6);
         assert!(cal.get(SeniorityClass::FirstLienSecured).is_some());
         assert!(cal.get(SeniorityClass::SecondLienSecured).is_some());

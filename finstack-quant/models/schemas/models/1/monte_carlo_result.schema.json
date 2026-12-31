@@ -1,5 +1,42 @@
 {
   "$defs": {
+    "AsianFixing": {
+      "additionalProperties": false,
+      "description": "One observation of the simulated spot on an Asian option's model grid.",
+      "properties": {
+        "multiplier": {
+          "description": "Finite, strictly positive level multiplier. Each row counts once in the average.",
+          "format": "double",
+          "type": "number"
+        },
+        "step": {
+          "description": "Zero-based grid index. Step zero observes the initial spot and is ineligible for LRM.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step",
+        "multiplier"
+      ],
+      "type": "object"
+    },
+    "AveragingMethod": {
+      "description": "Asian averaging method.\n\nSerialized as `\"arithmetic\"` / `\"geometric\"`; this is the single definition\nshared by the Monte Carlo payoffs and the `averaging_method` wire field of\nthe Asian option instruments.",
+      "oneOf": [
+        {
+          "const": "arithmetic",
+          "description": "Arithmetic average: (1/n) Σ S_i",
+          "type": "string"
+        },
+        {
+          "const": "geometric",
+          "description": "Geometric average: (Π S_i)^(1/n)",
+          "type": "string"
+        }
+      ]
+    },
     "BusinessDayConvention": {
       "description": "Business day adjustment conventions per ISDA standards.\n\nDefines how dates are adjusted when they fall on non-business days\n(weekends or holidays). Used throughout fixed income and derivatives\nmarkets for determining payment dates, fixing dates, and maturity dates.\n\n# Standards References\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.12\n- **FpML**: BusinessDayConventionEnum\n- **ISO 20022**: Business Day Convention codes\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{adjust, calendar_by_id_strict, BusinessDayConvention, Date};\nuse time::Month;\n\nlet target2 = calendar_by_id_strict(\"target2\")?;\n// Saturday, January 4, 2025\nlet weekend = Date::from_calendar_date(2025, Month::January, 4).expect(\"Valid date\");\n\n// Following: moves to next Monday (Jan 6)\nlet adj = adjust(weekend, BusinessDayConvention::Following, target2)?;\nassert_eq!(adj.day(), 6);\n\n// Preceding: moves to previous Friday (Jan 3)\nlet adj = adjust(weekend, BusinessDayConvention::Preceding, target2)?;\nassert_eq!(adj.day(), 3);\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\nThere is no default convention: every roll selects one explicitly\n(CORE-CONVENTIONS-006).",
       "oneOf": [
@@ -390,12 +427,15 @@
           "description": "Full contractual schedule including principal, fixings and day count."
         },
         "settlement": {
-          "description": "Final undiscounted settlement, when applicable.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact pre-discount settlement in dataset currency, when applicable."
         },
         "simulation_states": {
           "description": "Supplemental grid coordinates in step-major order using the simulation factors.",
@@ -2269,6 +2309,51 @@
         }
       ]
     },
+    "HestonParams": {
+      "additionalProperties": false,
+      "description": "Heston stochastic volatility model parameters.\n\n# Examples\n\n```rust,no_run\nuse finstack_quant_models::volatility::heston::HestonParams;\n\nlet params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5).unwrap();\nassert!(params.satisfies_feller());\n\nuse finstack_quant_models::types::{OptionContractParams, OptionType};\nlet contract = OptionContractParams {\n    spot: 100.0, strike: 100.0, rate: 0.05, dividend_yield: 0.0,\n    time_to_expiry: 1.0, option_type: OptionType::Call,\n};\nlet call = finstack_quant_models::closed_form::heston_price(\n    &contract, &params,\n).expect(\"checked Heston price\");\nassert!(call > 0.0 && call < 100.0);\n```",
+      "properties": {
+        "kappa": {
+          "description": "Mean reversion speed.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "rho": {
+          "description": "Spot-variance correlation.",
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": -1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "theta": {
+          "description": "Long-run variance.",
+          "exclusiveMinimum": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "v0": {
+          "description": "Initial variance.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_of_vol": {
+          "description": "Vol-of-vol.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "v0",
+        "kappa",
+        "theta",
+        "vol_of_vol",
+        "rho"
+      ],
+      "type": "object"
+    },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
@@ -2383,6 +2468,115 @@
         "through_date"
       ],
       "type": "object"
+    },
+    "OptionContractParams": {
+      "additionalProperties": false,
+      "description": "Model-independent spot, strike, carry, expiry and payoff inputs for an option.",
+      "properties": {
+        "dividend_yield": {
+          "description": "Continuous dividend yield or cost of carry as a decimal.",
+          "format": "double",
+          "type": "number"
+        },
+        "option_type": {
+          "$ref": "#/$defs/OptionType",
+          "description": "Call or put payoff direction."
+        },
+        "rate": {
+          "description": "Continuously compounded annual risk-free rate as a decimal.",
+          "format": "double",
+          "type": "number"
+        },
+        "spot": {
+          "description": "Current spot or forward price in the instrument's quote units.",
+          "format": "double",
+          "type": "number"
+        },
+        "strike": {
+          "description": "Strike price in the same quote units as `spot`.",
+          "format": "double",
+          "type": "number"
+        },
+        "time_to_expiry": {
+          "description": "Time to expiry in years.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "spot",
+        "strike",
+        "rate",
+        "time_to_expiry",
+        "dividend_yield",
+        "option_type"
+      ],
+      "type": "object"
+    },
+    "OptionMarketParams": {
+      "additionalProperties": false,
+      "description": "Common market inputs for product-independent option model functions.\n\nThe serde form is the host-facing `market` object of the closed-form and\nMonte Carlo option entry points: every field is required, rates and\nvolatility are decimals, `time_to_expiry` is in years and `option_type` is\n`\"call\"` or `\"put\"`.\n\n# Examples\n\n```rust\nuse finstack_quant_models::types::{OptionMarketParams, OptionType};\n\nlet market: OptionMarketParams = serde_json::from_str(\n    r#\"{\"spot\": 100.0, \"strike\": 100.0, \"rate\": 0.05, \"volatility\": 0.2,\n        \"time_to_expiry\": 1.0, \"dividend_yield\": 0.0, \"option_type\": \"call\"}\"#,\n)?;\nassert_eq!(market.option_type, OptionType::Call);\n# Ok::<(), serde_json::Error>(())\n```",
+      "properties": {
+        "dividend_yield": {
+          "description": "Continuous dividend yield or cost of carry as a decimal.",
+          "format": "double",
+          "type": "number"
+        },
+        "option_type": {
+          "$ref": "#/$defs/OptionType",
+          "description": "Call or put payoff direction."
+        },
+        "rate": {
+          "description": "Continuously compounded annual risk-free rate as a decimal.",
+          "format": "double",
+          "type": "number"
+        },
+        "spot": {
+          "description": "Current spot or forward price in the instrument's quote units.",
+          "format": "double",
+          "type": "number"
+        },
+        "strike": {
+          "description": "Strike price in the same quote units as `spot`.",
+          "format": "double",
+          "type": "number"
+        },
+        "time_to_expiry": {
+          "description": "Time to expiry in years.",
+          "format": "double",
+          "type": "number"
+        },
+        "volatility": {
+          "description": "Annualized volatility as a decimal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "spot",
+        "strike",
+        "rate",
+        "volatility",
+        "time_to_expiry",
+        "dividend_yield",
+        "option_type"
+      ],
+      "type": "object"
+    },
+    "OptionType": {
+      "description": "Option payoff direction used by analytical and numerical model engines.",
+      "oneOf": [
+        {
+          "const": "call",
+          "description": "Call option.",
+          "type": "string"
+        },
+        {
+          "const": "put",
+          "description": "Put option.",
+          "type": "string"
+        }
+      ]
     },
     "OvernightCoupon": {
       "additionalProperties": false,
@@ -2830,6 +3024,120 @@
       ],
       "type": "object"
     },
+    "PricingReplay": {
+      "description": "Pricing inputs that complement the reported execution grid, sampling\nprofile, counts and currency. Built-in contracts use one unit, flat\ncontinuous carry and discounting to expiry, and no payoff uniforms.\nPhilox stream IDs are independent estimator indices. Sobol coordinates\nfollow the reported profile, one point per path.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A generic callback or product owner must supply the original inputs.",
+          "properties": {
+            "type": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Terminal option under exact GBM, consuming one normal per interval.",
+          "properties": {
+            "market": {
+              "$ref": "#/$defs/OptionMarketParams",
+              "description": "Opening spot, flat market inputs and option terms."
+            },
+            "type": {
+              "const": "exact_gbm_european",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "market"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Discrete Asian under exact GBM, consuming one normal per interval.",
+          "properties": {
+            "averaging": {
+              "$ref": "#/$defs/AveragingMethod",
+              "description": "Averaging applied to historical and simulated fixings together."
+            },
+            "fixings": {
+              "description": "Ordered grid indices and contractual multipliers, including ties.",
+              "items": {
+                "$ref": "#/$defs/AsianFixing"
+              },
+              "type": "array"
+            },
+            "history": {
+              "description": "Already observed levels in strike units.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "market": {
+              "$ref": "#/$defs/OptionMarketParams",
+              "description": "Opening spot, flat market inputs and option terms."
+            },
+            "settlement_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DateWire"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Contractual payment date annotation, when supplied by the caller."
+            },
+            "type": {
+              "const": "exact_gbm_asian",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "market",
+            "averaging",
+            "fixings",
+            "history"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Terminal option under Heston QE-M. The scheme owns correlation and\nuses two independent normal coordinates per interval.",
+          "properties": {
+            "contract": {
+              "$ref": "#/$defs/OptionContractParams",
+              "description": "Opening spot, continuous carry and option terms."
+            },
+            "heston": {
+              "$ref": "#/$defs/HestonParams",
+              "description": "Opening variance and dynamics, including spot-variance correlation."
+            },
+            "type": {
+              "const": "qe_m_heston_european",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "contract",
+            "heston"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ProjectedFixing": {
       "additionalProperties": false,
       "description": "A raw hypothetical observation frozen by a particular projection source.\nPublication data never uses this representation.",
@@ -2862,7 +3170,7 @@
     },
     "RunMetadata": {
       "additionalProperties": false,
-      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: the same `(seed, num_paths, num_steps,\nchunk_size)` reproduces the run bit-for-bit regardless of thread count on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).\n\nA run record must include `use_parallel`, `antithetic`, `chunk_size` and\n`num_steps`. Only the seed may be unknown.",
+      "description": "Reproducibility metadata stamped on a Monte Carlo pricing run.\n\nRecords the execution policy that produced an estimate so results are\nauditable and replayable: given the same model, payoff, scheme, stream profile,\ninputs and execution settings, ordered reductions replay bit-for-bit on\nthe same build target; cross-target bit identity is not promised (see the\ndeterminism notes on [`crate::monte_carlo::engine::McEngine::price`]).\n\nA run record must include `use_parallel`, `antithetic`, `chunk_size` and\n`num_steps` and exact `times`. This describes execution only. Generic\ncallback implementations cannot be reconstructed from these fields.",
       "properties": {
         "antithetic": {
           "description": "Whether antithetic variates were enabled.",
@@ -2892,6 +3200,14 @@
           "default": null,
           "description": "Root RNG seed, when the calling pricer derived the stream from one.\n\n`None` when the engine was driven by an externally constructed\n[`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe."
         },
+        "times": {
+          "description": "Ordered simulation knots in years, including the origin and final horizon.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
         "use_parallel": {
           "description": "Whether the run used the parallel execution path.",
           "type": "boolean"
@@ -2901,7 +3217,8 @@
         "use_parallel",
         "antithetic",
         "chunk_size",
-        "num_steps"
+        "num_steps",
+        "times"
       ],
       "type": "object"
     },
@@ -3803,7 +4120,20 @@
         "std_dev": 5.0,
         "stderr": 2.5
       },
-      "run": null
+      "replay": {
+        "type": "unavailable"
+      },
+      "run": {
+        "antithetic": false,
+        "chunk_size": 100,
+        "num_steps": 1,
+        "seed": null,
+        "times": [
+          0.0,
+          1.0
+        ],
+        "use_parallel": false
+      }
     }
   ],
   "properties": {
@@ -3822,6 +4152,10 @@
       "$ref": "#/$defs/MoneyEstimate",
       "description": "Discounted pricing estimate for the full simulation."
     },
+    "replay": {
+      "$ref": "#/$defs/PricingReplay",
+      "description": "Typed built-in contract and model inputs or explicit replay unavailability."
+    },
     "run": {
       "anyOf": [
         {
@@ -3836,6 +4170,7 @@
     }
   },
   "required": [
+    "replay",
     "estimate"
   ],
   "title": "MonteCarloResult",

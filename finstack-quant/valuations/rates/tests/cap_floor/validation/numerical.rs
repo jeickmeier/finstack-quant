@@ -331,6 +331,28 @@ fn test_numerical_stability_extreme_params() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
+    // Jan 2 is the first fixing. Even at 50% vol the 15% call
+    // has d1 below -41. Its positive unit premium cannot round to zero.
+    let error = cap
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Delta, MetricId::Vega],
+            Default::default(),
+        )
+        .expect_err("unrepresentable first premium");
+    assert!(
+        error
+            .to_string()
+            .contains("Black-76 premium is outside the representable range"),
+        "{error}"
+    );
+
+    // Check all remaining 359 monthly options with the same economics.
+    let cap = CapFloor {
+        start_date: date!(2024 - 02 - 01),
+        ..cap
+    };
     let result = cap
         .price_with_metrics(
             &market,

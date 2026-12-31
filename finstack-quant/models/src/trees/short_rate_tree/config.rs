@@ -1,11 +1,5 @@
 use finstack_quant_core::math::Compounding;
 
-/// Default normal (absolute) volatility for Ho-Lee model.
-///
-/// 100 basis points per year, typical for developed market government bonds
-/// in a normal rate environment (2-5% rates).
-pub const DEFAULT_NORMAL_VOL: f64 = 0.01; // 100 bp/yr
-
 /// Default maximum initial-curve repricing error for calibrated trees, in basis points.
 pub const DEFAULT_CURVE_FIT_TOLERANCE_BP: f64 = 0.1;
 
@@ -85,7 +79,7 @@ pub enum ShortRateModel {
     ///
     /// ## Lattice
     /// Trinomial in `x = ln r` with the Hull-White geometry: node spacing
-    /// `σ√(3Δt)`, width capped at `j_max = ⌈0.184/(κΔt)⌉` with branch switching
+    /// `√(3 Var[Δx | x])`, width capped at `j_max = ⌈0.184/(1-exp(-κΔt))⌉` with branch switching
     /// at the edges, and a per-step shift solved numerically so the lattice
     /// reprices the discount curve.
     ///
@@ -126,7 +120,7 @@ pub enum ShortRateModel {
 ///
 /// ```
 /// use finstack_quant_models::trees::short_rate_tree::{
-///     ShortRateTreeConfig, ShortRateModel, DEFAULT_NORMAL_VOL,
+///     ShortRateTreeConfig, ShortRateModel,
 /// };
 ///
 /// // Ho-Lee with 100 bp normal vol (recommended for negative rate environments)
@@ -141,9 +135,6 @@ pub enum ShortRateModel {
 /// let bk = ShortRateTreeConfig::black_karasinski(100, 0.20, 0.03);
 /// assert_eq!(bk.model, ShortRateModel::BlackKarasinski);
 ///
-/// // `Default` is Ho-Lee with 100 steps and the default normal volatility
-/// let default = ShortRateTreeConfig::default();
-/// assert_eq!(default.volatility, DEFAULT_NORMAL_VOL);
 /// ```
 #[derive(Debug, Clone)]
 pub struct ShortRateTreeConfig {
@@ -191,13 +182,10 @@ pub struct ShortRateTreeConfig {
     /// Calibration fails rather than returning a tree when this tolerance is
     /// exceeded. Applies to Ho-Lee, BDT and Black-Karasinski; default 0.1 bp.
     pub curve_fit_tolerance_bp: f64,
-}
-
-impl Default for ShortRateTreeConfig {
-    /// Ho-Lee with 100 steps and [`DEFAULT_NORMAL_VOL`].
-    fn default() -> Self {
-        Self::ho_lee(100, DEFAULT_NORMAL_VOL)
-    }
+    /// Positive cap on all nodes, including terminal, for a single pricing pass.
+    pub max_pricing_nodes: usize,
+    /// Positive cap on fitted, replayed and objective-evaluated node visits.
+    pub max_calibration_work: usize,
 }
 
 impl ShortRateTreeConfig {
@@ -224,6 +212,8 @@ impl ShortRateTreeConfig {
             mean_reversion: 0.0,
             compounding: Compounding::Continuous,
             curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
+            max_pricing_nodes: 10_000_000,
+            max_calibration_work: 200_000_000,
         }
     }
 
@@ -251,6 +241,8 @@ impl ShortRateTreeConfig {
             mean_reversion: 0.0,
             compounding: Compounding::Continuous,
             curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
+            max_pricing_nodes: 10_000_000,
+            max_calibration_work: 200_000_000,
         }
     }
 
@@ -264,7 +256,7 @@ impl ShortRateTreeConfig {
     /// # Arguments
     ///
     /// * `steps` - Number of tree steps (50-200 typical). The lattice width is
-    ///   capped at `2·⌈0.184/(κΔt)⌉ + 1` nodes, so cost grows more slowly than
+    ///   capped at `2·⌈0.184/(1-exp(-κΔt))⌉ + 1` nodes, so cost grows more slowly than
     ///   the binomial `O(steps²)` once the cap binds.
     /// * `lognormal_vol` - Annualized lognormal short-rate volatility σ as a
     ///   decimal proportion of the rate (e.g., 0.20 = 20%/yr); must be finite
@@ -291,10 +283,17 @@ impl ShortRateTreeConfig {
             mean_reversion,
             compounding: Compounding::Continuous,
             curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
+            max_pricing_nodes: 10_000_000,
+            max_calibration_work: 200_000_000,
         }
     }
 
     /// Set the per-node compounding convention.
+    ///
+    /// # Arguments
+    ///
+    /// * `compounding` - Quotation and discount basis for all fitted short rates.
+    ///   Select continuous, simple or periodic compounding in model years.
     #[must_use]
     pub fn with_compounding(mut self, compounding: Compounding) -> Self {
         self.compounding = compounding;

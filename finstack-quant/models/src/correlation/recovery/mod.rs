@@ -4,27 +4,12 @@
 //! default models. Recovery is expressed in decimals, so `0.40` means a 40%
 //! recovery rate and `0.60` LGD.
 //!
-//! # Constant vs Stochastic Recovery
-//!
-//! - **Constant**: Fixed recovery, the usual CDS and CDO assumption. Typical rates
-//!   are 40% for senior unsecured (ISDA standard), 50-60% for senior secured,
-//!   20-30% for subordinated and 30-35% for high-yield debt.
-//! - **Stochastic**: Recovery varies with market conditions
-//!
-//! # Stochastic Recovery Models
-//!
-//! ## Market-correlated logistic-normal recovery
-//!
-//! ```text
-//! R(z,e) = sigmoid(logit(m) + sigma/[m(1-m)] * (rho*z + sqrt(1-rho²)*e))
-//! ```
-//!
-//! `m` is the zero-total-shock recovery location, not the unconditional mean.
-//! `sigma` is a local shock scale, not the realized recovery standard deviation.
-//! Both Gaussian factors are independent standard normals. Conditional recovery
-//! integrates over `e`; expected recovery integrates over both factors. Locations
-//! zero and one and a zero shock scale give exact constant recoveries. Low `z`
-//! is stress, so positive `rho` lowers recovery during stress.
+//! The caller selects a constant rate or logistic-normal recovery.
+//! For independent standard normals z and e, the recovery log odds equal
+//! `logit(center) + logit_scale * (a*z + sqrt((1-a)(1+a))*e)`.
+//! Positive loading a lowers recovery in low-factor credit stress.
+//! Conditional recovery integrates the residual e, while unconditional
+//! recovery integrates both factors.
 //!
 //! # References
 //!

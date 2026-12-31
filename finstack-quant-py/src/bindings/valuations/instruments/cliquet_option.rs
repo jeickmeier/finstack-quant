@@ -84,19 +84,27 @@ py_builder_setters!(PyCliquetOptionBuilder("CliquetOptionBuilder", module = "fin
         let value = value.map(Into::into);
     } => |b| b.div_yield_id_opt(value);
     initial_level(value: Option<f64>) => |b| b.initial_level_opt(value);
+    strike_setting_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.strike_setting_date_opt(value);
     past_fixings(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
         let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
     } => |b| b.past_fixings(value);
     payoff_type(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "payoff_type")?;
     } => |b| b.payoff_type(value);
+    payment_status(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "payment_status")?;
+    } => |b| b.payment_status_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
 });
 
 py_py_getters!(PyCliquetOption("CliquetOption", module = "finstack_quant.valuations.instruments._cliquet_option") |s, py, 'py| {
+    payment_status -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payment_status);
     reset_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.reset_dates);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    strike_setting_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.strike_setting_date);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
 });

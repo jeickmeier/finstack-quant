@@ -183,31 +183,36 @@ fn period_diagnostics_carry_the_executor_coverage_ratios_and_pool_path() {
 }
 
 /// No defaults and no prepayments leave the bullet pool's weights unchanged, so
-/// the simulated period WARF is the report's, including the unrated rows.
+/// the selected rating table applies to both reporting and simulation.
 #[test]
 fn period_warf_is_the_pool_report_warf() {
     let mut deal = clo(0.0);
-    let ratings = [
-        Some(CreditRating::BB),
-        Some(CreditRating::B),
-        None,
-        Some(CreditRating::BB),
-        Some(CreditRating::B),
-        None,
-        Some(CreditRating::BB),
-        Some(CreditRating::B),
-        None,
-        Some(CreditRating::BB),
-    ];
-    for (asset, rating) in deal.pool.assets.iter_mut().zip(ratings) {
-        asset.rating = rating;
+    deal.pool.rating_factor_table = Some(crate::structured_credit::rating_factors());
+    for (asset, rating) in deal.pool.assets.iter_mut().zip([
+        CreditRating::BB,
+        CreditRating::B,
+        CreditRating::BB,
+        CreditRating::B,
+        CreditRating::BB,
+        CreditRating::B,
+        CreditRating::BB,
+        CreditRating::B,
+        CreditRating::BB,
+        CreditRating::B,
+    ]) {
+        asset.rating = Some(rating);
     }
     let report = pool_report(&deal.pool, close()).expect("report");
     let run = deal.run_simulation(&market(), close()).expect("simulation");
     let first = run.diagnostics.periods.first().expect("a period");
-    // Four BB loans, three B and three unrated at equal par.
-    assert_eq!(report.warf, Some(2_451.0));
-    assert_eq!(first.warf, Some(2_451.0));
+    // Equal par in BB and B at 1,350 and 2,720.
+    assert_eq!(report.warf, Some(2_035.0));
+    assert_eq!(first.warf, Some(2_035.0));
+
+    deal.pool.assets[2].rating = None;
+    let incomplete = deal.run_simulation(&market(), close()).expect("simulation");
+    assert_eq!(incomplete.diagnostics.periods[0].warf, None);
+    assert_eq!(pool_report(&deal.pool, close()).unwrap().warf, None);
 }
 
 #[test]

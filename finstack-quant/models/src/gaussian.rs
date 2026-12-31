@@ -12,8 +12,3 @@ pub(crate) fn norm_cdf_or_nan(x: f64) -> f64 {
 pub(crate) fn norm_pdf_or_nan(x: f64) -> f64 {
     special_functions::norm_pdf(x).unwrap_or(f64::NAN)
 }
-
-#[inline]
-pub(crate) fn log_norm_cdf_or_nan(x: f64) -> f64 {
-    special_functions::log_norm_cdf(x).unwrap_or(f64::NAN)
-}

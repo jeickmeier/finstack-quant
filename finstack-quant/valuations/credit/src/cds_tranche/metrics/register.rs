@@ -1,8 +1,8 @@
 //! Metric registration and calculators.
 
+use super::risk::Estimate;
 use crate::cds_tranche::{CdsTranche, CdsTranchePricer};
 use finstack_quant_core::Result;
-use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -18,8 +18,9 @@ pub(crate) fn register_cds_tranche_metrics(
         registry: registry,
         instrument: InstrumentType::CdsTranche,
         metrics: [
-            (RiskyPv01, RiskyPv01Calculator),
-            (Correlation01, Correlation01Calculator),
+            (RiskyPv01, RiskyPv01Calculator, PositionOnly),
+            (Correlation01, Correlation01Calculator, PositionOnly),
+            (BucketedCorrelation01, BucketedCorrelation01Calculator, PositionOnly),
             (Recovery01, super::recovery01::Recovery01Calculator),
             (Cs01, super::cs01::CdsTrancheCs01Calculator),
             (BucketedCs01, super::cs01::CdsTrancheBucketedCs01Calculator),
@@ -44,11 +45,30 @@ pub(crate) struct Correlation01Calculator;
 impl MetricCalculator for Correlation01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_correlation_delta(
+        let risk = CdsTranchePricer::for_tranche(tranche, &context.curves)?.correlation_risk(
             tranche,
             &context.curves,
             context.as_of,
-        )
+        )?;
+        Ok(risk.publish(context, &MetricId::Correlation01))
+    }
+}
+
+/// Sum of independently repriced direct detachment-knot shocks.
+struct BucketedCorrelation01Calculator;
+
+impl MetricCalculator for BucketedCorrelation01Calculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let tranche: &CdsTranche = context.instrument_as()?;
+        let buckets = CdsTranchePricer::for_tranche(tranche, &context.curves)?
+            .correlation_buckets(tranche, &context.curves, context.as_of)?;
+        let total = Estimate::sum(buckets.iter().map(|(_, _, v)| *v))?;
+        for (curve, strike, risk) in buckets {
+            let key = MetricId::composite(&MetricId::BucketedCorrelation01, &[&curve, &strike]);
+            let value = risk.publish(context, &key);
+            context.computed.insert(key, value);
+        }
+        Ok(total.publish(context, &MetricId::BucketedCorrelation01))
     }
 }
 
@@ -60,10 +80,25 @@ pub(crate) struct ExpectedLossCalculator;
 impl MetricCalculator for ExpectedLossCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        // Propagate error when credit index data is missing rather than silently
-        // returning zero, which would mask missing market data in risk reports.
-        CdsTranchePricer::for_tranche(tranche, &context.curves)?
-            .calculate_expected_loss(tranche, &context.curves)
+        let notional = tranche.notional.amount();
+        let (value, allowance) =
+            if let Some(seed) = context.ext::<crate::cds_tranche::pricing::BaseProjection>() {
+                (
+                    seed.0.closes.last().map_or(0.0, |point| point.loss) * notional,
+                    seed.0.work.channel_allowance * notional,
+                )
+            } else {
+                let value = CdsTranchePricer::for_tranche(tranche, &context.curves)?
+                    .calculate_expected_loss(tranche, &context.curves, context.as_of)?;
+                let bound = if super::residual_ended(tranche, context.as_of)? {
+                    0.0
+                } else {
+                    tranche.settlement.limits.normalized_tolerance * notional
+                };
+                (value, bound)
+            };
+        let risk = Estimate::bounded(value, allowance.min(value), allowance)?;
+        Ok(risk.publish(context, &MetricId::ExpectedLoss))
     }
 }
 
@@ -81,6 +116,7 @@ impl MetricCalculator for JumpToDefaultCalculator {
             tranche,
             &context.curves,
             context.as_of,
+            context.ext(),
         )?;
         Ok(jumps.publish(context, &MetricId::JumpToDefault))
     }
@@ -113,11 +149,12 @@ pub(crate) struct ParSpreadCalculator;
 impl MetricCalculator for ParSpreadCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche: &CdsTranche = context.instrument_as()?;
-        CdsTranchePricer::for_tranche(tranche, &context.curves)?.calculate_par_spread(
+        let risk = CdsTranchePricer::for_tranche(tranche, &context.curves)?.par_risk(
             tranche,
             &context.curves,
             context.as_of,
-        )
+        )?;
+        Ok(risk.publish(context, &MetricId::ParSpread))
     }
 }
 
@@ -133,11 +170,11 @@ impl MetricCalculator for RiskyPv01Calculator {
         let tranche: &CdsTranche = context.instrument_as()?;
         // Propagate error when credit index data is missing rather than silently
         // returning zero, which would mask missing market data in risk reports.
-        let signed = CdsTranchePricer::for_tranche(tranche, &context.curves)?
-            .calculate_premium_pv01(tranche, &context.curves, context.as_of)?;
-        Ok(match tranche.side {
-            PayReceive::Receive => signed,
-            PayReceive::Pay => -signed,
-        })
+        let risk = CdsTranchePricer::for_tranche(tranche, &context.curves)?.premium_coefficient(
+            tranche,
+            &context.curves,
+            context.as_of,
+        )?;
+        Ok(risk.publish(context, &MetricId::RiskyPv01))
     }
 }

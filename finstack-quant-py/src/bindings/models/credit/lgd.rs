@@ -4,7 +4,7 @@
 //!
 //! - Seniority-based Beta recovery distributions (Moody's / S&P calibrations).
 //! - Workout (collateral-waterfall) LGD as a builder and a JSON-backed model.
-//! - Downturn LGD adjustments (stressed approximation, regulatory floor).
+//! - Downturn LGD adjustments (stressed approximation, scenario floor).
 //! - Exposure-at-default for term loans and revolvers.
 
 use crate::bindings::extract::{self, label, parse_label};
@@ -51,9 +51,15 @@ impl PyBetaRecovery {
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "BetaRecovery.sample_seeded")]
-    #[pyo3(text_signature = "($self, n_samples, seed)")]
-    fn sample_seeded(&self, py: Python<'_>, n_samples: usize, seed: u64) -> PyResult<Vec<f64>> {
-        py.detach(|| self.inner.sample_seeded(n_samples, seed))
+    #[pyo3(text_signature = "($self, n_samples, seed, stream)")]
+    fn sample_seeded(
+        &self,
+        py: Python<'_>,
+        n_samples: usize,
+        seed: u64,
+        stream: u64,
+    ) -> PyResult<Vec<f64>> {
+        py.detach(|| self.inner.sample_seeded(n_samples, seed, stream))
             .map_err(core_to_py)
     }
 }
@@ -116,11 +122,11 @@ pub(crate) struct PyCollateralPiece {
 impl PyCollateralPiece {
     #[doc = pydoc!("finstack_quant.models.credit.lgd", "CollateralPiece.__init__")]
     #[new]
-    #[pyo3(text_signature = "(collateral_type, book_value, haircut)")]
-    fn new(collateral_type: &str, book_value: f64, haircut: f64) -> PyResult<Self> {
+    #[pyo3(text_signature = "(id, collateral_type, book_value, haircut)")]
+    fn new(id: u32, collateral_type: &str, book_value: f64, haircut: f64) -> PyResult<Self> {
         let collateral_type =
             parse_label::<WorkoutCollateralType>(collateral_type, "collateral_type")?;
-        CollateralPiece::new(collateral_type, book_value, haircut)
+        CollateralPiece::new(id, collateral_type, book_value, haircut)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
@@ -129,9 +135,10 @@ impl PyCollateralPiece {
 serde_repr!(PyCollateralPiece, "CollateralPiece");
 
 py_getters!(PyCollateralPiece("CollateralPiece", module = "finstack_quant.models.credit.lgd") |s| {
-    collateral_type -> PyResult<String> = label(&s.inner.collateral_type);
-    book_value -> f64 = s.inner.book_value;
-    haircut -> f64 = s.inner.haircut;
+    id -> u32 = s.inner.id();
+    collateral_type -> PyResult<String> = label(&s.inner.collateral_type());
+    book_value -> f64 = s.inner.book_value();
+    haircut -> f64 = s.inner.haircut();
     liquidation_value -> f64 = s.inner.liquidation_value();
 });
 
@@ -173,23 +180,14 @@ impl PyWorkoutCosts {
             inner: WorkoutCosts::zero(),
         }
     }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "WorkoutCosts.standard")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn standard() -> PyResult<Self> {
-        WorkoutCosts::standard()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
 }
 
 serde_repr!(PyWorkoutCosts, "WorkoutCosts");
 
 py_getters!(PyWorkoutCosts("WorkoutCosts", module = "finstack_quant.models.credit.lgd") |s| {
-    direct_cost_rate -> f64 = s.inner.direct_cost_rate;
-    indirect_cost_rate -> f64 = s.inner.indirect_cost_rate;
-    total_rate -> f64 = s.inner.total_rate();
+    direct_cost_rate -> f64 = s.inner.direct_cost_rate();
+    indirect_cost_rate -> f64 = s.inner.indirect_cost_rate();
+    total_rate -> PyResult<f64> = s.inner.total_rate().map_err(core_to_py);
 });
 
 wire_methods!(
@@ -214,6 +212,7 @@ pub(crate) struct PyWorkoutLgdResult {
 serde_repr!(PyWorkoutLgdResult, "WorkoutLgdResult");
 
 py_getters!(PyWorkoutLgdResult("WorkoutLgdResult", module = "finstack_quant.models.credit.lgd") |s| {
+    signed_proceeds -> f64 = s.inner.signed_proceeds;
     net_recovery -> f64 = s.inner.net_recovery;
     lgd -> f64 = s.inner.lgd;
     recovery_rate -> f64 = s.inner.recovery_rate;
@@ -410,29 +409,11 @@ impl PyDownturnLgd {
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.regulatory_floor")]
+    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.add_on_and_floor")]
     #[staticmethod]
     #[pyo3(text_signature = "(add_on, floor)")]
-    fn regulatory_floor(add_on: f64, floor: f64) -> PyResult<Self> {
-        DownturnLgd::regulatory_floor(add_on, floor)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.from_registry_id")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(id)")]
-    fn from_registry_id(id: &str) -> PyResult<Self> {
-        DownturnLgd::from_registry_id(id)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.lgd", "DownturnLgd.default_calibration")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn default_calibration() -> PyResult<Self> {
-        DownturnLgd::default_calibration()
+    fn add_on_and_floor(add_on: f64, floor: f64) -> PyResult<Self> {
+        DownturnLgd::add_on_and_floor(add_on, floor)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }

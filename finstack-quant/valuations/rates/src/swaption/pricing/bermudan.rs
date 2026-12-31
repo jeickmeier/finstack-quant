@@ -3,7 +3,7 @@
 use super::hw_cashflows::{HwExerciseTerms, HwSwaptionCashflows, exercise_today_value};
 use super::monte_carlo_lsmc::SwaptionLsmcPricer;
 use super::tree_valuator::BermudanSwaptionTreeValuator;
-use crate::swaption::{BermudanSwaption, CashSettlementMethod};
+use crate::swaption::BermudanSwaption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -18,16 +18,14 @@ use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTreeConfig;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 use std::sync::Arc;
 
-use finstack_quant_models::monte_carlo::pricer::basis::PolynomialBasis;
+use finstack_quant_models::monte_carlo::pricer::polynomial::PolynomialDegree;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_models::rates::hw1f::build_event_aligned_grid;
 use finstack_quant_models::rates::hw1f::{FittedHullWhite, Hw1fTermForward};
@@ -46,8 +44,6 @@ pub(crate) enum BermudanPricingMethod {
 #[derive(Debug, Clone)]
 pub struct PreparedHullWhiteModel {
     tree: Arc<HullWhiteTree>,
-    as_of: Date,
-    curve_snapshot: serde_json::Value,
 }
 
 impl PreparedHullWhiteModel {
@@ -56,7 +52,9 @@ impl PreparedHullWhiteModel {
     /// # Arguments
     ///
     /// * `params` - Fitted mean reversion in inverse years and short-rate volatility per square-root year.
-    /// * `steps` - Positive tree interval count before mandatory dates are inserted.
+    /// * `steps` - Positive minimum interval count. Each segment between mandatory
+    ///   times is split evenly at a maximum spacing of `ttm / steps`, subject
+    ///   to rounding. Each interior event can add one interval to the tree.
     /// * `disc` - Source discount curve; its full content is retained for reuse validation.
     /// * `as_of` - Valuation date, defining model time zero and discount normalization.
     /// * `ttm` - Positive ACT/365F horizon from `as_of`, covering all contractual cashflows.
@@ -81,37 +79,15 @@ impl PreparedHullWhiteModel {
         }
         let config = HullWhiteTreeConfig::new(params.kappa, params.sigma, steps);
         let discount = ModelDiscountCurve::new(disc, as_of)?;
-        let tree = HullWhiteTree::calibrate(config, &discount, ttm, mandatory_times)?;
+        let grid = bermudan_tree_grid(ttm, steps, mandatory_times)?;
+        let tree = HullWhiteTree::calibrate_grid(config, &discount, grid, mandatory_times)?;
         Ok(Self {
             tree: Arc::new(tree),
-            as_of,
-            curve_snapshot: serde_json::to_value(disc).map_err(|e| {
-                PricingError::model_failure_with_context(
-                    e.to_string(),
-                    PricingErrorContext::default(),
-                )
-            })?,
         })
     }
 
-    pub(crate) fn validate_curve_match(
-        &self,
-        disc: &DiscountCurve,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<()> {
-        let snapshot = serde_json::to_value(disc)
-            .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
-        if as_of != self.as_of || snapshot != self.curve_snapshot {
-            return Err(finstack_quant_core::Error::Validation(
-                "prepared Hull-White model valuation date or curve content differs from the pricing request"
-                    .into(),
-            ));
-        }
-        Ok(())
-    }
-
     pub(crate) fn validate_horizon(&self, horizon: f64) -> finstack_quant_core::Result<()> {
-        if horizon > self.tree.time_at_step(self.tree.num_steps()) + 1e-9 {
+        if horizon > self.tree.time_at_step(self.tree.num_steps())? {
             return Err(finstack_quant_core::Error::Validation(
                 "prepared Hull-White model horizon does not cover contractual cashflows".into(),
             ));
@@ -122,6 +98,37 @@ impl PreparedHullWhiteModel {
     pub(crate) fn tree(&self) -> &Arc<HullWhiteTree> {
         &self.tree
     }
+}
+
+// Resolve the owner's maximum interval once. Recalibration on a frozen
+// grid passes the realized knots directly to HullWhiteTree::calibrate_grid.
+fn bermudan_tree_grid(
+    horizon: f64,
+    steps: usize,
+    mandatory: &[f64],
+) -> finstack_quant_core::Result<TimeGrid> {
+    use finstack_quant_core::Error;
+    // Bound both the event grid and the refined grid, including their widths.
+    let bound = steps as u128 + mandatory.len() as u128 + 2;
+    if steps == 0 || bound * 4 * size_of::<f64>() as u128 > MAX_WORKSPACE_BYTES as u128 {
+        return Err(Error::Validation("invalid Bermudan tree grid size".into()));
+    }
+    let events = TimeGrid::uniform_with_required_times(horizon, 1, mandatory)?;
+    let max_dt = horizon / steps as f64;
+    if max_dt <= 0.0 {
+        return Err(Error::Validation("Bermudan step size underflowed".into()));
+    }
+    let mut knots = Vec::with_capacity(bound as usize);
+    knots.push(0.0);
+    for segment in events.get_times().windows(2) {
+        let width = segment[1] - segment[0];
+        let n = (width / max_dt).ceil() as usize;
+        for i in 1..n {
+            knots.push(width.mul_add(i as f64 / n as f64, segment[0]));
+        }
+        knots.push(segment[1]);
+    }
+    TimeGrid::from_times(knots)
 }
 
 /// Pricer for Bermudan swaptions using Hull-White tree or LSMC.
@@ -319,7 +326,7 @@ impl BermudanSwaptionPricer {
         market: &MarketContext,
     ) -> std::result::Result<HullWhiteCalibrationParams, PricingError> {
         resolve_hw1f_params(
-            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+            swaption.get_discount_curve_id().as_str(),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             &format!("BermudanSwaption {}", swaption.id),
@@ -360,17 +367,17 @@ impl BermudanSwaptionPricer {
         let (pv, used_cached_model) = if let Some(ref cached_tree) = self.config.prepared_model {
             let cached_config = cached_tree.tree.config();
             let resolved = resolve_hw1f_params(
-                Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+                swaption.get_discount_curve_id().as_str(),
                 &swaption.instrument_pricing_overrides.model_config,
                 Some(HullWhiteCalibrationParams::new(
                     cached_config.kappa,
-                    cached_config.sigma,
+                    cached_config.get_sigma()?,
                 )?),
                 &format!("BermudanSwaption {}", swaption.id),
                 market,
             )?;
             if resolved.kappa.to_bits() != cached_config.kappa.to_bits()
-                || resolved.sigma.to_bits() != cached_config.sigma.to_bits()
+                || resolved.sigma.to_bits() != cached_config.get_sigma()?.to_bits()
                 || swaption
                     .instrument_pricing_overrides
                     .model_config
@@ -393,39 +400,32 @@ impl BermudanSwaptionPricer {
             // Thread exercise dates into the tree grid so Bermudan exercise
             // decisions land exactly on grid points.
             let tree_steps = self.effective_tree_steps(swaption);
-            let mut mandatory_times = exercise_times;
-            let horizon = if let Some(template) = &self.risk_template {
-                let elapsed =
-                    finstack_quant_models::rates::clock::model_time(template.as_of, as_of);
-                // Date-derived times are already rebuilt above. Subtracting elapsed
-                // from these same dates can insert a spurious adjacent floating-point knot.
-                let original_exercises = swaption.exercise_times(template.as_of)?;
-                let original_maturity = swaption.time_to_maturity(template.as_of)?;
-                mandatory_times.extend(
-                    template
-                        .tree
-                        .time_grid()
-                        .iter()
-                        .filter(|&&time| {
-                            time.to_bits() != original_maturity.to_bits()
-                                && !original_exercises.contains(&time)
-                        })
-                        .map(|time| time - elapsed)
-                        .filter(|time| *time > 0.0),
-                );
-                mandatory_times.iter().copied().fold(ttm, f64::max)
+            // Same-origin risk freezes the exact grid. A date roll rebuilds
+            // the event times from the contractual schedule on the new origin.
+            let model = if let Some(template) = self
+                .risk_template
+                .as_ref()
+                .filter(|t| t.tree.get_origin() == as_of)
+            {
+                let grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(
+                    template.tree.time_grid().to_vec(),
+                )?;
+                let discount = ModelDiscountCurve::new(disc.as_ref(), as_of)?;
+                let config = HullWhiteTreeConfig::new(hw_params.kappa, hw_params.sigma, tree_steps);
+                let tree = HullWhiteTree::calibrate_grid(config, &discount, grid, &exercise_times)?;
+                PreparedHullWhiteModel {
+                    tree: Arc::new(tree),
+                }
             } else {
-                ttm
+                PreparedHullWhiteModel::prepare(
+                    hw_params,
+                    tree_steps,
+                    disc.as_ref(),
+                    as_of,
+                    ttm,
+                    &exercise_times,
+                )?
             };
-            let model = PreparedHullWhiteModel::prepare(
-                hw_params,
-                tree_steps,
-                disc.as_ref(),
-                as_of,
-                horizon,
-                &mandatory_times,
-            )?;
-
             let valuator =
                 BermudanSwaptionTreeValuator::new(swaption, &model, disc.as_ref(), as_of).map_err(
                     |e| {
@@ -514,17 +514,7 @@ impl BermudanSwaptionPricer {
             .effective_dates()
             .into_iter()
             .filter(|date| *date > as_of)
-            .map(|date| {
-                HwSwaptionCashflows::new(
-                    &swaption.underlying_fixed_leg,
-                    &swaption.underlying_float_leg,
-                    date,
-                    as_of,
-                    swaption.settlement,
-                    CashSettlementMethod::CollateralizedCashPrice,
-                    false,
-                )
-            })
+            .map(|date| HwSwaptionCashflows::bermudan(swaption, date, as_of))
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
         let terms = HwExerciseTerms {
             strike: swaption.strike_f64()?,
@@ -535,7 +525,7 @@ impl BermudanSwaptionPricer {
         // Build exercise-aligned time grid
         let (time_grid, exercise_indices) = self.config.lsmc_grid(&valid_exercise_times, ttm)?;
 
-        let forward = Hw1fTermForward::new(hw_params, disc.as_ref(), as_of)?;
+        let forward = Hw1fTermForward::new(hw_params.try_into()?, disc.as_ref(), as_of)?;
 
         // Precompute affine bond reconstruction coefficients (ln A(t, T), B(t, T))
         // and delayed-coupon adjustments once per exercise date instead of on
@@ -580,13 +570,13 @@ impl BermudanSwaptionPricer {
             lsmc_pricer = lsmc_pricer.with_cash_dates(exercise_indices.iter().copied().zip(dates));
         }
 
-        let basis = PolynomialBasis::new(self.config.mc.basis_degree)?;
+        let basis = PolynomialDegree::try_from(self.config.mc.basis_degree)?;
 
         let estimate = lsmc_pricer.price_bermudan_with_grid(
             exercise_value,
             &time_grid,
             &exercise_indices,
-            &basis,
+            basis,
             swaption.notional.currency(),
         )?;
 
@@ -650,11 +640,11 @@ impl Pricer for BermudanSwaptionPricer {
         let fallback = cached
             .map(|model| {
                 let cfg = model.tree.config();
-                HullWhiteCalibrationParams::new(cfg.kappa, cfg.sigma)
+                HullWhiteCalibrationParams::new(cfg.kappa, cfg.get_sigma()?)
             })
             .transpose()?;
         let params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+            swaption.get_discount_curve_id().as_str(),
             &swaption.instrument_pricing_overrides.model_config,
             fallback,
             &format!("BermudanSwaption {}", swaption.id),
@@ -914,6 +904,16 @@ mod lsmc_diagnostics_tests {
     use time::macros::date;
 
     #[test]
+    fn tree_resolution_bounds_each_interval_between_exact_events() {
+        // With an eight-month maximum, the first year and the last
+        // year each need two half-year intervals.
+        let grid = bermudan_tree_grid(2.0, 3, &[1.0]).expect("grid");
+        assert_eq!(grid.get_times(), &[0.0, 0.5, 1.0, 1.5, 2.0]);
+        assert!(bermudan_tree_grid(2.0, usize::MAX, &[1.0]).is_err());
+        assert!(bermudan_tree_grid(2.0, 3, &[2.1]).is_err());
+    }
+
+    #[test]
     fn capture_bermudan_exercise_today_is_one_aggregate_decision() {
         use finstack_quant_models::capture::{
             CaptureRequest, PathRequest, TreeWindow, with_capture,
@@ -1132,7 +1132,8 @@ mod lsmc_diagnostics_tests {
                 assert_eq!(payment.component, "cash_settlement");
                 assert_eq!(payment.amount.currency(), swaption.notional.currency());
                 assert!(
-                    (payment.amount.amount() - path.settlement.expect("settlement")).abs() < 1e-8
+                    (payment.amount.amount() - path.settlement.expect("settlement").amount()).abs()
+                        < 1e-8
                 );
                 assert!(payment.discount_factor.expect("bank discount") > 0.0);
                 assert!(path.pv.is_finite() && path.pv > 0.0);

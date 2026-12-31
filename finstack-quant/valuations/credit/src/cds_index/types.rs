@@ -38,15 +38,15 @@ pub enum IndexPricing {
 }
 
 /// Constituent in a CDS index with weight and credit parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CdsIndexConstituent {
     /// Credit configuration for the issuer (includes hazard curve id and recovery)
     pub credit: CreditParams,
     /// Weight of the issuer in the index notional (e.g., 1/125.0 for CDX IG)
     pub weight: f64,
-    /// Whether the constituent has defaulted. Defaulted names are excluded from the
-    /// premium leg but their settled protection payment is already reflected in `index_factor`.
+    /// A defaulted name has no future contingent exposure. Its confirmed
+    /// credit event belongs in the dated index settlement state.
     /// Per O'Kane (2008) Ch. 7: "On default, the protection payment is settled and the
     /// name is removed from the index. The index factor adjusts to reflect the reduced notional."
     #[serde(default)]
@@ -59,6 +59,11 @@ impl CdsIndexConstituent {
     /// Common case for new trades: `defaulted` defaults to `false`. Mark
     /// names as defaulted explicitly via the struct literal when modeling
     /// post-default state.
+    ///
+    /// # Arguments
+    ///
+    /// * `credit` - Original member identity, hazard curve and recovery fraction.
+    /// * `weight` - Original share of inception notional in [0, 1].
     pub fn active(credit: CreditParams, weight: f64) -> Self {
         Self {
             credit,
@@ -82,6 +87,7 @@ impl CdsIndexConstituent {
 #[derive(
     Clone,
     Debug,
+    PartialEq,
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
@@ -131,6 +137,11 @@ pub struct CdsIndex {
     #[serde(default)]
     #[builder(default)]
     pub num_constituents: Option<u32>,
+    /// Confirmed exposure and cash state at valuation close for this series
+    /// and version. Required when a factor has fallen or a name has exited.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settlement: Option<super::CdsIndexSettlement>,
     /// Contractual upfront payment `(payment date, amount)` on the index
     /// notional. A positive amount is paid by the protection buyer to the
     /// seller; a negative amount by the seller to the buyer. It is
@@ -283,6 +294,7 @@ impl CdsIndex {
             pricing: IndexPricing::SingleCurve,
             constituents: Vec::new(),
             num_constituents: preset.num_constituents,
+            settlement: None,
             upfront: None,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -300,6 +312,10 @@ impl CdsIndex {
     /// Use this for custom or off-series indices whose membership count is
     /// not carried by a standard preset. Required for jump-to-default and
     /// other per-name analytics when `constituents` is empty.
+    ///
+    /// # Arguments
+    ///
+    /// * `num_constituents` - Positive original member count, before any defaults.
     pub fn with_num_constituents(mut self, num_constituents: u32) -> Self {
         self.num_constituents = Some(num_constituents);
         self
@@ -310,8 +326,13 @@ impl CdsIndex {
     /// Defaults to 1.0. Set to less than 1.0 when modeling an index after
     /// one or more constituents have defaulted; pair with `defaulted=true`
     /// on the corresponding `CdsIndexConstituent`s. Validation occurs at
-    /// pricing time and rejects `index_factor` values that exceed
-    /// `1 − Σ defaulted weights`.
+    /// pricing time. In named mode this must equal the live original weight
+    /// and does not scale constituent exposures again.
+    ///
+    /// # Arguments
+    ///
+    /// * `factor` - Surviving fraction of original notional in [0, 1]. A reduced
+    ///   factor requires dated settlement state when valued.
     pub fn with_index_factor(mut self, factor: f64) -> Self {
         self.index_factor = factor;
         self
@@ -331,33 +352,23 @@ impl CdsIndex {
                 self.id, self.index_factor
             )));
         }
-        if !self.notional.amount().is_finite() || self.notional.amount() == 0.0 {
+        if !self.notional.amount().is_finite() || self.notional.amount() <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CDS Index '{}' notional must be finite and non-zero, got {}",
+                "CDS Index '{}' notional must be finite and positive, got {}",
                 self.id,
                 self.notional.amount()
             )));
         }
+        if self.index_name.trim().is_empty() || self.series == 0 || self.version == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "CDS Index requires a family, positive series and version".into(),
+            ));
+        }
         if self.pricing == IndexPricing::Constituents {
-            if self.constituents.is_empty() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CDS Index '{}' has pricing=Constituents but no constituents supplied",
-                    self.id
-                )));
-            }
-            for (i, constituent) in self.constituents.iter().enumerate() {
-                if !constituent.weight.is_finite() || constituent.weight <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "CDS Index '{}' constituent #{} ('{}') has invalid weight {} \
-                         (must be finite and > 0)",
-                        self.id,
-                        i + 1,
-                        constituent.credit.credit_curve_id,
-                        constituent.weight
-                    )));
-                }
-                crate::legs::validate_positive_lgd_recovery(constituent.credit.recovery_rate)?;
-            }
+            super::pricer::checked_roster(self)?;
+        }
+        if let Some(state) = &self.settlement {
+            state.validate(self)?;
         }
         if let Some(margin_spec) = &self.margin_spec {
             margin_spec.validate_for_credit()?;
@@ -379,15 +390,25 @@ impl CdsIndex {
     ///
     /// The synthetic CDS notional reflects `notional × index_factor`, i.e.
     /// the surviving notional. Standard spot trades share the single-name
-    /// coupon, default and cash settlement schedule.
+    /// coupon, default and cash settlement schedule. A depleted index has
+    /// no positive-notional synthetic contract. Price its confirmed cash
+    /// directly on the index.
     pub fn to_synthetic_cds(&self) -> finstack_quant_core::Result<CreditDefaultSwap> {
-        Ok(CreditDefaultSwap {
+        let mut cds = self.coupon_contract();
+        cds.notional = Money::new(
+            self.notional.amount() * self.index_factor,
+            self.notional.currency(),
+        )?;
+        cds.validate()?;
+        Ok(cds)
+    }
+
+    /// Original terms for resolving coupon dates even after all names exit.
+    pub(super) fn coupon_contract(&self) -> CreditDefaultSwap {
+        CreditDefaultSwap {
             id: self.id.to_owned(),
             include_valuation_date_cashflows: self.include_valuation_date_cashflows,
-            notional: Money::new(
-                self.notional.amount() * self.index_factor,
-                self.notional.currency(),
-            )?,
+            notional: self.notional,
             side: self.side,
             convention: self.convention,
             premium_leg: self.premium_leg.clone(),
@@ -401,11 +422,14 @@ impl CdsIndex {
             protection_effective_date: None,
             margin_spec: self.margin_spec.clone(),
             attributes: self.attributes.clone(),
-        })
+        }
     }
 
     /// Distinct credit curve identifiers consumed under the current pricing mode.
     pub(crate) fn credit_curve_ids(&self) -> Vec<CurveId> {
+        if self.index_factor == 0.0 {
+            return Vec::new();
+        }
         match self.pricing {
             IndexPricing::SingleCurve => vec![self.protection_leg.credit_curve_id.clone()],
             IndexPricing::Constituents => {
@@ -413,7 +437,7 @@ impl CdsIndex {
                 for constituent in self
                     .constituents
                     .iter()
-                    .filter(|constituent| !constituent.defaulted)
+                    .filter(|constituent| !constituent.defaulted && constituent.weight > 0.0)
                 {
                     let curve_id = &constituent.credit.credit_curve_id;
                     if !curve_ids.contains(curve_id) {
@@ -426,6 +450,11 @@ impl CdsIndex {
     }
 
     /// Configure explicit constituents with custom weights.
+    ///
+    /// # Arguments
+    ///
+    /// * `constituents` - Entire original series, including any exited names.
+    ///   Inception weights must sum to one and member identifiers must be unique.
     pub fn with_constituents(mut self, constituents: Vec<CdsIndexConstituent>) -> Self {
         if constituents.is_empty() {
             self.constituents.clear();
@@ -439,6 +468,18 @@ impl CdsIndex {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CdsIndex {
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        self.booked_period_cash(curves, start_date, end_date, base_currency)
+            .map(Some)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.include_valuation_date_cashflows
     }
@@ -473,6 +514,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for CdsIndex {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         self.npv(curves, as_of)
+    }
+
+    fn base_value_raw(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        self.npv_raw(curves, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        Ok((self.npv_raw(curves, as_of)?, self.notional.currency()))
     }
 
     fn valuation_details(

@@ -36,7 +36,8 @@ test('constant tenors have null scores and PCA restores only a valid decompositi
       [0, 0.002],
       [-0.001, 0],
     ],
-    [1.0, 5.0]
+    [1.0, 5.0],
+    'indexed'
   );
   const saved = JSON.parse(pca.toJson());
   const prefix = pca.truncated(1);
@@ -60,13 +61,14 @@ test('PCA orients the largest tenor loading positively and checks small score di
       [-0.001, 0.002],
       [0, 0],
     ],
-    [1.0, 5.0]
+    [1.0, 5.0],
+    'indexed'
   );
   const [first, second] = pca.scenario([1]);
   assert.ok(Math.abs(first + 0.001) < 1e-16);
   assert.ok(Math.abs(second - 0.002) < 1e-16);
   const saved = JSON.parse(pca.toJson());
-  saved.scores[0].splice(3, 3, 1e-17, -1e-17, 0);
+  saved.spectrum.left[0] = [1e-17, -1e-17, 0];
   assert.throws(() => YieldPca.fromJson(saved), /uncorrelated/);
   pca.free();
 });
@@ -76,7 +78,19 @@ test('small correlated scores and nonfinite PCA yields cannot escape validation'
   const state = {
     tenors: [1, 2, 3],
     loadings: [[1, 0, 0, 0, 1, 0, 0, 0, 1], 3, 3],
-    scores: [[1, -1, 0, 0, 0, 0, 1e-8, -1e-8, 0, 0, 5e-9, -5e-9], 4, 3],
+    spectrum: {
+      exponent: 1,
+      singular_values: [0.7071067811865476, 7.071067811865476e-9, 3.535533905932738e-9],
+      left: [
+        [
+          0.7071067811865476, -0.7071067811865476, 0.0, 0.0, 0.0, 0.0, 0.7071067811865476,
+          -0.7071067811865476, 0.0, 0.0, 0.7071067811865476, -0.7071067811865476,
+        ],
+        4,
+        3,
+      ],
+    },
+    cadence: 'indexed',
     mean_origin: [[0, 0, 0], 3, null],
     mean_offset: [[0, 0, 0], 3, null],
   };
@@ -86,10 +100,17 @@ test('small correlated scores and nonfinite PCA yields cannot escape validation'
       [-2, 0],
       [2, 0],
     ],
-    [1.0, 5.0]
+    [1.0, 5.0],
+    'indexed'
   );
   const computation = (e) => e.kind === 'computation';
   assert.equal(pca.componentsForThreshold(0), 0);
+  assert.deepEqual(pca.reconstruct(0), [
+    [0, 0],
+    [0, 0],
+  ]);
+  assert.deepEqual(pca.truncated(0).scores, [[], []]);
+  assert.throws(() => pca.applyScenario([1, 6], [0, 0], []), /tenor grid/);
   for (const threshold of [-1, 1.1, NaN, Infinity]) {
     assert.throws(
       () => pca.componentsForThreshold(threshold),
@@ -97,7 +118,7 @@ test('small correlated scores and nonfinite PCA yields cannot escape validation'
     );
   }
   assert.throws(() => pca.scenario([1e308]), computation);
-  assert.throws(() => pca.applyScenario([1e308, 0], [4e307]), computation);
+  assert.throws(() => pca.applyScenario([1.0, 5.0], [1e308, 0], [4e307]), computation);
   pca.free();
 });
 
@@ -142,14 +163,14 @@ test('VAR needs six dates, distinguishes intercept from mean and admits singular
     [-1.9374046339778317, -1.8192228636303938, -1.507288669728676, -1.272819128040787],
     [-0.22794050845496966, -0.2936789349181237, -0.24070064890648354, -0.1360744860080424],
   ];
-  const unfitted = new DieboldLi();
+  const unfitted = new DieboldLi(0.7308);
   const short = new YieldPanel(tenors, yields.slice(0, 5));
   const extracted = unfitted.extractFactors(short);
   const tooShort = (err) => err.kind === 'validation' && /at least 6/.test(err.message);
-  assert.throws(() => extracted.fitVar(), tooShort);
-  assert.throws(() => unfitted.fit(short), tooShort);
+  assert.throws(() => extracted.fitVar('indexed'), tooShort);
+  assert.throws(() => unfitted.fit(short, 'indexed'), tooShort);
   const panel = new YieldPanel(tenors, yields);
-  const model = unfitted.fit(panel);
+  const model = unfitted.fit(panel, 'indexed');
   const mean = Array.from(model.longRunMean);
   const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-12);
   const intercept = Array.from(model.intercept);
@@ -167,4 +188,25 @@ test('VAR needs six dates, distinguishes intercept from mean and admits singular
   snapshot.dynamics.phi = [[1, 0, 0, 0, 0.5, 0, 0, 0, 0.5], 3, 3];
   assert.throws(() => DieboldLi.fromJson(snapshot), /strictly stable/);
   for (const handle of [model, panel, extracted, short, unfitted]) handle.free();
+});
+
+test('sample volatility remains usable when absolute variance underflows', () => {
+  const pca = facade.models.rates.dtsm.YieldPca.fitYieldChanges(
+    [
+      [1e-200, 0],
+      [-1e-200, 0],
+    ],
+    [1, 5],
+    'indexed'
+  );
+  // Record 28. The two opposite changes have sample volatility sqrt(2) * 1e-200.
+  assert.equal(pca.numComponents, 1);
+  assert.throws(
+    () => pca.eigenvalues,
+    (e) => e.kind === 'computation'
+  );
+  const [first, second] = pca.scenario([1]);
+  assert.ok(Math.abs(first - 1.414213562373095e-200) < 1e-214);
+  assert.equal(second, 0);
+  pca.free();
 });

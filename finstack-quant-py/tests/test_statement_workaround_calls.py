@@ -42,7 +42,7 @@ def test_from_dataframe_currency_imports_money_and_ohlson_scores_it() -> None:
     assert set(long.loc[long.node_id == "total_assets", "currency"]) == {"USD"}
     score = sa.score_statement(results, "2025", sa.CreditScoringModel.ohlson_o(100.0))
     assert score.score == pytest.approx(-2.03589186472764, abs=1e-12)
-    assert score.implied_pd == pytest.approx(0.11548571055142277, abs=1e-12)
+    assert score.model_probability == pytest.approx(0.11548571055142277, abs=1e-12)
 
 
 def test_from_dataframe_without_currency_stays_scalar_and_ohlson_refuses_it() -> None:

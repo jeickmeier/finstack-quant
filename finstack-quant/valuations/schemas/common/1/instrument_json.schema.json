@@ -1360,7 +1360,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional stochastic recovery model for `price_stochastic`:\n`MarketCorrelated` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at the supplied flat recovery."
+          "description": "Optional stochastic recovery model for `price_stochastic`:\n`LogisticNormal` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at the supplied flat recovery."
         },
         "term_out": {
           "anyOf": [
@@ -1422,12 +1422,25 @@
                   "description": "Volatility of log-jump size.",
                   "format": "double",
                   "type": "number"
+                },
+                "max_terms": {
+                  "description": "Maximum conditional normal components, from 1 through 1,000,000.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omitted_mass_budget": {
+                  "description": "Maximum omitted Poisson probability, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
                 }
               },
               "required": [
                 "jump_intensity",
                 "jump_mean",
-                "jump_vol"
+                "jump_vol",
+                "omitted_mass_budget",
+                "max_terms"
               ],
               "type": "object"
             }
@@ -1537,6 +1550,17 @@
             }
           ],
           "description": "Original (cut-off) pool balance the deal's cumulative-loss triggers,\nclean-up call factor and cumulative-loss/timing default curves are\nstated against. `None` reconstructs it as the current balance plus\n`cumulative_defaults`, `cumulative_prepayments` and\n`cumulative_scheduled_amortization` (see\n[`Self::original_balance_or_reconstructed`]); supply it when those\ntallies are incomplete. Target curves require an explicit positive balance.\nCurrent collateral may exceed it following par build."
+        },
+        "rating_factor_table": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RatingFactorTable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Selected dimensionless rating-factor snapshot for performing collateral.\nA missing selection leaves optional WARF unavailable."
         },
         "reinvestment_period": {
           "anyOf": [
@@ -2154,6 +2178,59 @@
         }
       ]
     },
+    "AtHitPayment": {
+      "description": "Evidence for the cash earned at an observed qualifying barrier hit.\nOnly complete payment and a fully outstanding amount are represented.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The entire contractual amount remains due.",
+          "properties": {
+            "due_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Confirmed cash date, including any separately established lag."
+            },
+            "hit_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Eligible first hit, on the contract calendar."
+            },
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "hit_date",
+            "due_date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Payment or another complete discharge is confirmed.",
+          "properties": {
+            "discharge_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective settlement or discharge date."
+            },
+            "hit_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Eligible first hit, on the contract calendar."
+            },
+            "status": {
+              "const": "discharged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "hit_date",
+            "discharge_date"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Attributes": {
       "additionalProperties": false,
       "description": "User-defined tags and key-value metadata for instrument classification.\n\nTags are a sorted set of labels. Metadata is a sorted string-to-string map.\nBoth fields are public so callers can insert, remove, and iterate entries\ndirectly. [`Attributes::add_tag`] and [`Attributes::set_meta`] are the\nin-place writers; [`Attributes::with_tag`] and [`Attributes::with_meta`]\nreturn the bag for construction chains.\n\n[`Attributes::matches_selector`] accepts three forms:\n\n- `\"*\"` matches every attribute set\n- `\"tag:<name>\"` matches when that tag is present\n- `\"meta:<key>=<value>\"` matches an exact metadata entry\n\nAny other selector text returns `false`.\n\n# Examples\n\n```\nuse finstack_quant_core::types::Attributes;\n\nlet attrs = Attributes::new()\n    .with_tag(\"energy\")\n    .with_meta(\"region\", \"NA\");\nassert!(attrs.has_tag(\"energy\"));\nassert_eq!(attrs.get_meta(\"region\"), Some(\"NA\"));\nassert!(attrs.matches_selector(\"meta:region=NA\"));\nassert!(!attrs.matches_selector(\"sector:energy\"));\n```",
@@ -2176,6 +2253,69 @@
       },
       "type": "object"
     },
+    "AutocallRow": {
+      "additionalProperties": false,
+      "description": "One contractual fixing, with a common payment date for earned coupon\nand called principal. Observation-only rows omit the date.",
+      "properties": {
+        "call": {
+          "description": "Inclusive decimal call threshold as a ratio of the strike-set level.\nUse 0.7 for 70%. None disables calling.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "coupon": {
+          "description": "Inclusive decimal coupon threshold ratio and signed fraction of principal.\nNone leaves the memory balance untouched until call or maturity.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "coupon_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Evidence for the earned coupon when payment is due."
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Discrete fixing date. Also used for downside monitoring."
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual payment date, from fixing through maturity, inclusive."
+        }
+      },
+      "required": [
+        "date"
+      ],
+      "type": "object"
+    },
     "Autocallable": {
       "additionalProperties": false,
       "description": "Autocallable structured product instrument.",
@@ -2183,35 +2323,6 @@
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and grouping"
-        },
-        "autocall_barriers": {
-          "description": "Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%).\n\nEach barrier corresponds to the observation date at the same index.\nIf spot ≥ barrier × initial_spot on the observation date, the product autocalls.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "cap_level": {
-          "description": "Positive cap on the final spot divided by the initial spot, applied before\nparticipation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.",
-          "format": "double",
-          "type": "number"
-        },
-        "coupon_barriers": {
-          "description": "Coupon barriers as ratios of initial spot.\n\nCoupon eligibility is independent of the autocall barrier. Each entry\ncorresponds to the observation date at the same index.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "coupons": {
-          "description": "Coupon return amounts for each observation date.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
@@ -2236,14 +2347,9 @@
           "$ref": "#/$defs/DateWire",
           "description": "Explicit terminal expiry date for the structure."
         },
-        "final_barrier": {
-          "description": "Final barrier level for final payoff determination",
-          "format": "double",
-          "type": "number"
-        },
         "final_payoff_type": {
           "$ref": "#/$defs/FinalPayoffType",
-          "description": "Type of final payoff (capital protection, participation, knock-in put)"
+          "description": "Redemption rule if the note is never called. Trigger ratios use\nthe exact shortest decimal spelling of the supplied numeric term."
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -2251,7 +2357,7 @@
         },
         "initial_level": {
           "default": null,
-          "description": "Initial (strike-set) underlying level S_0 used as the reference for\nbarrier and payoff ratios.\n\n`None` (the default) uses the spot at the valuation date, which is only\ncorrect for a new trade priced on its strike-set date. **Required for\nseasoned trades** (any observation date on or before `as_of`): pricing\nerrors if past observation dates exist without it.",
+          "description": "Initial (strike-set) underlying level S_0 used as the reference for\nbarrier and payoff ratios.\n\nRequired after inception, including before the first observation.",
           "format": "double",
           "type": [
             "number",
@@ -2263,7 +2369,6 @@
           "description": "Instrument-owned pricing inputs."
         },
         "memory_coupons": {
-          "default": false,
           "description": "Memory (\"Phoenix\") coupon feature.\n\nWhen enabled, a coupon whose coupon barrier is missed accrues until a\nlater observation meets its coupon barrier. The current and all accrued\ncoupons are then paid on that observation's payment date. Coupon\neligibility remains independent of autocall eligibility.",
           "type": "boolean"
         },
@@ -2275,10 +2380,10 @@
           "$ref": "#/$defs/Money",
           "description": "Notional amount"
         },
-        "observation_dates": {
-          "description": "Observation dates for autocall and coupon checks.\n\nBarriers are monitored **discretely** at these exact dates only.\nThe Monte Carlo time grid is constructed to include these dates precisely.",
+        "observations": {
+          "description": "Strictly increasing discrete observation rows, including the final fixing.",
           "items": {
-            "$ref": "#/$defs/DateWire"
+            "$ref": "#/$defs/AutocallRow"
           },
           "type": "array"
         },
@@ -2301,12 +2406,16 @@
           },
           "type": "array"
         },
-        "payment_dates": {
-          "description": "Contractual payment dates for coupons and early redemption.\n\nEach entry corresponds to `observation_dates` at the same index.",
-          "items": {
-            "$ref": "#/$defs/DateWire"
-          },
-          "type": "array"
+        "principal_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Disposition of the called or maturity principal once payment is due."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -2315,6 +2424,17 @@
         "spot_id": {
           "$ref": "#/$defs/Id",
           "description": "Spot price identifier for underlying asset"
+        },
+        "strike_setting_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inception date, strictly before every observation. On this date\nonly, an omitted initial level selects the current spot."
         },
         "underlying_ticker": {
           "description": "Underlying asset ticker symbol",
@@ -2328,15 +2448,10 @@
       "required": [
         "id",
         "underlying_ticker",
-        "observation_dates",
-        "payment_dates",
+        "observations",
         "expiry",
-        "autocall_barriers",
-        "coupon_barriers",
-        "coupons",
-        "final_barrier",
+        "memory_coupons",
         "final_payoff_type",
-        "cap_level",
         "notional",
         "day_count",
         "discount_curve_id",
@@ -2444,6 +2559,17 @@
       "additionalProperties": false,
       "description": "Barrier option with a total trade rebate and explicit contractual monitoring.\nContinuous monitoring uses closed-form pricing by default. Discrete monitoring\nobserves only the supplied dates and uses Monte Carlo by default.",
       "properties": {
+        "at_hit_payment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AtHitPayment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dated evidence for nonzero at-hit cash earned by an observed hit."
+        },
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and grouping"
@@ -2511,8 +2637,19 @@
           },
           "description": "Contractual monitoring: continuous or an explicit, strictly increasing\nset of observation dates no later than expiry. Discrete pricing does not\ninterpolate hits between those dates."
         },
+        "monitoring_start_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First eligible continuous observation date. An absent date requires\nprior state evidence. Discrete eligibility follows the schedule."
+        },
         "observed_barrier_breached": {
-          "description": "Processed monitoring history before the current spot observation.\n\nA recorded hit activates a knock-in or ends a knock-out. The latter\nassumes any at-hit rebate has settled. An unpaid at-hit receivable\nmust be tracked separately. An at-expiry rebate remains due.\nSupply history after a past discrete observation and at expiry.\nContinuous monitoring has no start date on this contract. Supply\nknown history explicitly for a seasoned continuous position.",
+          "description": "Processed breach history. A prior hit does not establish payment.",
           "type": [
             "boolean",
             "null"
@@ -2547,7 +2684,7 @@
               "type": "null"
             }
           ],
-          "description": "Payment timing of the rebate. Required exactly when `rebate` is set.\n\nFor a knock-out, `at_hit` pays the rebate at the first qualifying hit\nand `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is\nonly determined at expiry, so it must be `at_expiry`; `at_hit` is\nrejected. The analytical pricer values at-hit knock-out rebates via\nthe discounted first-passage closed form; Monte Carlo applies at-hit\ntiming via `with_rebate_at_hit`."
+          "description": "Payment timing of the rebate. Required exactly when `rebate` is set.\n\nFor a knock-out, `at_hit` pays the rebate at the first qualifying hit\nand `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is\nonly determined at expiry and must use `at_expiry`. The analytical\npricer discounts first-passage cash. Monte Carlo samples the payment\ncurve at simulation knots for the hit-time discount."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -3845,6 +3982,40 @@
         }
       ]
     },
+    "CalibrationSnapshot": {
+      "additionalProperties": false,
+      "description": "Caller-selected immutable calibration identity and intended use.",
+      "properties": {
+        "applicability": {
+          "description": "Population, purpose and restrictions on use.",
+          "type": "string"
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective date of this version."
+        },
+        "id": {
+          "description": "Scale or table identifier, trimmed and normalized to ASCII lowercase on admission.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Citation or provenance of the supplied data.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Explicit source revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "source",
+        "effective_date",
+        "applicability"
+      ],
+      "type": "object"
+    },
     "CallAssumption": {
       "additionalProperties": false,
       "description": "Assumed optional redemption on a date at a price.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_valuations_structured_credit::structured_credit::{\n    CallAssumption, CallScope,\n};\nuse time::Month;\n\nlet date = Date::from_calendar_date(2027, Month::January, 15).unwrap();\nlet call = CallAssumption::new(date, 100.0);\nassert_eq!(call.scope, CallScope::Deal);\n```",
@@ -4241,7 +4412,7 @@
         "vol_type": {
           "$ref": "#/$defs/CapFloorVolType",
           "default": "auto",
-          "description": "Volatility type convention (lognormal/Black or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices.\n\n- `Auto` (default): follow source convention and displacement metadata.\n- `Lognormal`: Black model, with the source displacement if present;\n  shifted forward and strike must both be positive.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors."
+          "description": "Volatility type convention (lognormal/Black or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices.\n\n- `Auto` (default): follow source convention and displacement metadata.\n- `Lognormal` requires unshifted Black quotes.\n- `ShiftedLognormal` requires the exact configured displacement and\n  positive shifted forward and strike.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors."
         }
       },
       "required": [
@@ -4280,7 +4451,7 @@
         },
         {
           "const": "auto",
-          "description": "Follow the volatility source's own convention metadata.\n\nThe surface's quote type (and displacement, if any) selects Black,\nshifted Black or Bachelier for each caplet/floorlet; no quote is\nconverted between conventions. A source without convention metadata\nis rejected. A lognormal quote requires a positive (shifted) forward\nand strike and returns an error otherwise; it is not repriced with a\nnormal model. Explicit `Lognormal`, `ShiftedLognormal`, and `Normal`\noverride the source convention.",
+          "description": "Follow the volatility source's own convention metadata.\n\nThe surface's quote type (and displacement, if any) selects Black,\nshifted Black or Bachelier for each caplet/floorlet; no quote is\nconverted between conventions. A source without convention metadata\nis rejected. A lognormal quote requires a positive (shifted) forward\nand strike and returns an error otherwise; it is not repriced with a\nnormal model. An explicit convention must match the active source.",
           "type": "string"
         }
       ]
@@ -4957,6 +5128,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "settlement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsIndexSettlement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Confirmed exposure and cash state at valuation close for this series\nand version. Required when a factor has fallen or a name has exited."
+        },
         "side": {
           "$ref": "#/$defs/PayReceive",
           "description": "Protection buyer/seller perspective"
@@ -5017,7 +5199,7 @@
         },
         "defaulted": {
           "default": false,
-          "description": "Whether the constituent has defaulted. Defaulted names are excluded from the\npremium leg but their settled protection payment is already reflected in `index_factor`.\nPer O'Kane (2008) Ch. 7: \"On default, the protection payment is settled and the\nname is removed from the index. The index factor adjusts to reflect the reduced notional.\"",
+          "description": "A defaulted name has no future contingent exposure. Its confirmed\ncredit event belongs in the dated index settlement state.\nPer O'Kane (2008) Ch. 7: \"On default, the protection payment is settled and the\nname is removed from the index. The index factor adjusts to reflect the reduced notional.\"",
           "type": "boolean"
         },
         "weight": {
@@ -5032,9 +5214,49 @@
       ],
       "type": "object"
     },
+    "CdsIndexSettlement": {
+      "additionalProperties": false,
+      "description": "Resolved obligations and effective exposure on the attached series and version.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Valuation close for the instrument's factor, roster and obligations."
+        },
+        "earned": {
+          "description": "Eligible earned coupons as payment date and signed buyer cash.\nProvide a zero amount to confirm no entitlement on an eligible date.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/DateWire"
+              },
+              {
+                "$ref": "#/$defs/Money"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "events": {
+          "description": "All named exits, or the confirmed events on an aggregate index.\nEmpty in aggregate mode explicitly confirms no unpaid event cash.",
+          "items": {
+            "$ref": "#/$defs/IndexEvent"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "as_of",
+        "events",
+        "earned"
+      ],
+      "type": "object"
+    },
     "CdsOption": {
       "additionalProperties": false,
-      "description": "Credit option instrument (option on CDS spread or clean index price)\n\nThe public pricing surface supports European options with cash or\nphysical settlement. Before expiry, cash- and physical-settled options\ncarry the same cash-equivalent model NPV and route through the same\nquadrature; the clean payoff excludes accrued because the same underlying\naccrued appears on both sides before exercise and cancels. A physical\nexercise cashflow at settlement is dirty (includes accrued at exercise\nsettlement), and this pricer does not create or deliver a live underlying\nCDS position — valuation at or after a physical exercise boundary fails\nexplicitly. Non-European exercise is rejected at pricing time so\ndeserialized instruments cannot silently fall through to an unsupported\nengine.",
+      "description": "Credit option instrument (option on CDS spread or clean index price)\n\nThe public pricing surface supports European options with cash or\nphysical settlement. Both use the same live cash-equivalent quadrature.\nAt expiry and later the holder must provide a confirmed outcome. The\nphysical exercise cash includes accrued and the delivered trade remains\nin the option value until transfer. The pricer never infers a fixing.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -5082,7 +5304,7 @@
         },
         "index_factor": {
           "default": 1.0,
-          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `(0, 1]`. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor at inception.",
+          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `[0, 1]`. Zero requires a non-knockout index. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor at inception.",
           "format": "double",
           "type": "number"
         },
@@ -5115,6 +5337,17 @@
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (Call = right to buy protection, Put = right to sell protection)"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsOptionOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Confirmed exercise, delivery or earlier default replacing live pricing."
         },
         "protection_start_convention": {
           "$ref": "#/$defs/ProtectionStartConvention",
@@ -5208,6 +5441,163 @@
       ],
       "type": "object"
     },
+    "CdsOptionOutcome": {
+      "description": "Authoritative exercise or earlier default status for a CDS option.\nCash is signed to the holder and still owed on the contractual exercise\npayment date. Use settled or transferred status after rights leave the option.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Expired without exercise.",
+          "properties": {
+            "status": {
+              "const": "expired",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exercise cash was paid in full.",
+          "properties": {
+            "status": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Delivery and related rights are now booked outside this option.",
+          "properties": {
+            "status": {
+              "const": "transferred",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed earlier default terminated a single-name option.",
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective date of the covered credit event."
+            },
+            "status": {
+              "const": "knocked_out",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Front-end cash following a confirmed single-name default.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Actual signed holder entitlement in the notional currency."
+            },
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective date of the covered credit event."
+            },
+            "status": {
+              "const": "default_cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "effective",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exercised cash settlement.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Actual signed holder entitlement in the notional currency."
+            },
+            "status": {
+              "const": "cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Physical exercise with single-name delivery still held by the option.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed holder exercise cash in the notional currency."
+            },
+            "cds": {
+              "$ref": "#/$defs/CreditDefaultSwap",
+              "description": "Delivered trade, excluding separate option exercise cash."
+            },
+            "status": {
+              "const": "delivery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "cds",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Physical exercise with index delivery still held by the option.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed holder exercise cash in the notional currency."
+            },
+            "index": {
+              "$ref": "#/$defs/CdsIndex",
+              "description": "Delivered index, excluding separate option exercise cash."
+            },
+            "status": {
+              "const": "index_delivery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "index",
+            "amount"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "CdsOptionSpreadModel": {
       "description": "Mapping from lognormal exercise spreads to clean index or CDS values.\nBoth models resolve the legal strike and forward from dated CDS legs.",
       "oneOf": [
@@ -5256,7 +5646,7 @@
     },
     "CdsTranche": {
       "additionalProperties": false,
-      "description": "CDS Tranche instrument definition (boilerplate)",
+      "description": "Synthetic credit-index tranche with explicit coverage, coupon and settlement terms.",
       "properties": {
         "attach_pct": {
           "description": "Attachment point in percent (e.g., 0.0 for equity)",
@@ -5266,22 +5656,6 @@
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and tagging"
-        },
-        "business_day_convention": {
-          "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
-          "description": "Business day convention"
-        },
-        "calendar_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional holiday calendar id"
         },
         "copula": {
           "$ref": "#/$defs/TrancheCopula",
@@ -5301,15 +5675,7 @@
         },
         "credit_index_id": {
           "$ref": "#/$defs/Id",
-          "description": "Credit index identifier for survival/loss modeling (placeholder)"
-        },
-        "date_regime": {
-          "$ref": "#/$defs/CdsDateRegime",
-          "description": "Contractual date regime of the coupon schedule (record\nCALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of Mar,\nJun, Sep, Dec) from an on-roll accrual start, or a `bespoke` schedule\nfrom `frequency` and `stub`. Required; there is no default regime."
-        },
-        "day_count": {
-          "$ref": "#/$defs/DayCount",
-          "description": "Day count (typically Act/360)"
+          "description": "Credit index identifier for pool composition, marginal defaults and base correlation."
         },
         "detach_pct": {
           "description": "Detachment point in percent (e.g., 3.0 for 0-3% tranche)",
@@ -5320,9 +5686,9 @@
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier (by quote currency)"
         },
-        "frequency": {
-          "$ref": "#/$defs/Tenor",
-          "description": "Payment frequency (typically quarterly)"
+        "first_covered_day": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First civil day on which the contract covers loss."
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -5359,6 +5725,10 @@
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "schedule": {
+          "$ref": "#/$defs/TrancheSchedule",
+          "description": "Explicit premium schedule, including the original accrual anchor."
+        },
         "series": {
           "description": "Series number (e.g., 37)",
           "format": "uint16",
@@ -5366,26 +5736,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "settlement": {
+          "$ref": "#/$defs/TrancheSettlement",
+          "description": "Protection payment, quote, entitlement and numerical terms."
+        },
         "side": {
           "$ref": "#/$defs/PayReceive",
           "description": "Tranche side, as on CDS and CdsIndex: `pay` buys protection (pays the\nrunning premium), `receive` sells protection (receives the premium)."
-        },
-        "start_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional effective date for schedule anchoring (if None, uses as_of date)"
-        },
-        "stub": {
-          "$ref": "#/$defs/StubKind",
-          "default": "short_front",
-          "description": "Stub convention of a bespoke coupon schedule; the standard regime owns\nits own stub. Defaults to `short_front`."
         },
         "upfront": {
           "default": null,
@@ -5416,14 +5773,14 @@
         "notional",
         "maturity",
         "coupon_bp",
-        "frequency",
-        "day_count",
+        "schedule",
+        "first_covered_day",
+        "settlement",
         "discount_curve_id",
         "credit_index_id",
         "side",
         "credit_events",
         "copula",
-        "date_regime",
         "attributes"
       ],
       "type": "object"
@@ -5548,7 +5905,7 @@
         },
         "initial_level": {
           "default": null,
-          "description": "Strike-set underlying level anchoring the first period's return.\n\n`None` (the default) uses the spot at the valuation date, which is only\ncorrect for a new trade priced on its strike-set date. **Required for\nseasoned trades** (any reset date strictly before `as_of`): pricing\nerrors otherwise. Do not duplicate the strike-set date inside\n`reset_dates` when providing this — reset dates are period-end\nobservations.",
+          "description": "Strike-set underlying level anchoring the first period's return.\n\nRequired after inception, including before the first period end.\nOnly an explicit strike-setting event today can establish this level\nfrom the live spot.",
           "format": "double",
           "type": [
             "number",
@@ -5579,7 +5936,7 @@
         },
         "past_fixings": {
           "default": [],
-          "description": "Observed underlying fixings for seasoned trades (date, level pairs).\n\nEvery reset date strictly before the valuation date must have a\nmatching fixing here; pricing errors otherwise. Locked-in period\nreturns are computed deterministically from these fixings (with local\ncap/floor applied) and only the remaining future periods are simulated.",
+          "description": "Observed underlying fixings for seasoned trades (date, level pairs).\n\nEvery period end on or before the valuation date must have a\nmatching fixing here; pricing errors otherwise. Locked-in period\nreturns are computed deterministically from these fixings (with local\ncap/floor applied) and only the remaining future periods are simulated.",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -5596,10 +5953,20 @@
           },
           "type": "array"
         },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Evidence for the option payment. Required on and after its due date."
+        },
         "payoff_type": {
           "$ref": "#/$defs/CliquetPayoffType",
-          "default": "additive",
-          "description": "Payoff aggregation type (default: Additive)"
+          "description": "Contractual aggregation of locked period returns."
         },
         "reset_dates": {
           "description": "Reset dates for periodic return locking",
@@ -5615,6 +5982,17 @@
         "spot_id": {
           "$ref": "#/$defs/Id",
           "description": "Spot price identifier"
+        },
+        "strike_setting_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inception fixing date. This event precedes every period end and\ncontributes no return. Required when the initial level is absent."
         },
         "underlying_ticker": {
           "description": "Underlying asset ticker symbol",
@@ -5639,7 +6017,8 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "attributes"
+        "attributes",
+        "payoff_type"
       ],
       "type": "object"
     },
@@ -8387,6 +8766,13 @@
               },
               "type": "array"
             },
+            "psd_tolerance": {
+              "description": "Explicit PSD pivot tolerance in [0, 1) for unit-diagonal coefficients.",
+              "exclusiveMaximum": 1.0,
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
             "structure": {
               "const": "matrix",
               "type": "string"
@@ -8395,7 +8781,8 @@
           "required": [
             "structure",
             "correlations",
-            "labels"
+            "labels",
+            "psd_tolerance"
           ],
           "type": "object"
         }
@@ -11248,6 +11635,7 @@
           "description": "`R(t) = R_0 * (N_0 / N(t))^alpha`, `alpha in (0, 1]` -- softened decline.",
           "properties": {
             "inverse_power": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power exponent (`alpha`).",
@@ -11271,6 +11659,7 @@
           "description": "`R(t) = max(floor, R_0 * (N_0 / N(t)))`.",
           "properties": {
             "floored_inverse": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -11294,6 +11683,7 @@
           "description": "`R(t) = clamp(R_0 * (1 - beta * (N(t)/N_0 - 1)), floor, R_0)`.",
           "properties": {
             "linear_decline": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -11325,9 +11715,13 @@
       "description": "Specification for dynamic (notional-dependent) recovery rate.\n\nModels the relationship between the accreted notional and the recovery\nrate in default. As PIK accrual increases the notional relative to the\noriginal base, recovery declines according to the chosen [`DynamicRecoveryModel`].\nDeserialization enforces the same parameter invariants as the constructors.",
       "properties": {
         "base_notional": {
+          "default": null,
           "description": "Base (reference) notional `N_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "base_recovery": {
           "description": "Base (reference) recovery rate `R_0`.",
@@ -11341,7 +11735,6 @@
       },
       "required": [
         "base_recovery",
-        "base_notional",
         "model"
       ],
       "type": "object"
@@ -11439,14 +11832,22 @@
       "description": "Specification for endogenous (leverage-dependent) hazard rate.\n\nModels the relationship between a firm's leverage and its instantaneous\nhazard rate, allowing PIK accretion to change the hazard through the\nupdated debt balance.\nDeserialization validates the parameters and rejects incomplete or\ninconsistent tabular calibrations before they can be evaluated.",
       "properties": {
         "base_hazard_rate": {
+          "default": null,
           "description": "Base (reference) hazard rate `lambda_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "base_leverage": {
+          "default": null,
           "description": "Base (reference) leverage level `L_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "leverage_hazard_map": {
           "$ref": "#/$defs/LeverageHazardMap",
@@ -11454,8 +11855,6 @@
         }
       },
       "required": [
-        "base_hazard_rate",
-        "base_leverage",
         "leverage_hazard_map"
       ],
       "type": "object"
@@ -11844,7 +12243,7 @@
         },
         "discrete_dividends": {
           "default": [],
-          "description": "Optional discrete dividend schedule for more accurate pricing.\n\nEach entry is (ex-date, dividend_amount). When provided, the escrowed\ndividend model is used: the spot price is adjusted by subtracting the\nPV of future dividends before option pricing.\n\n# Escrowed Dividend Model\n\nThe adjusted spot is:\n```text\nS* = S - Σ D_i × DF(t_i)\n```\nwhere D_i is each dividend amount and DF(t_i) is the discount factor\nto the ex-date. The adjusted spot S* is then used in Black-Scholes\nwith zero dividend yield.\n\n# Reference\n\n- Haug, Haug, Lewis (2003). \"Back to Basics: a new approach to the\n  discrete dividend problem\"",
+          "description": "Optional discrete dividend schedule for more accurate pricing.\n\nPositive per-share cash amounts in increasing ex-date order.\nThis dated pair represents payment on the ex date. Spot at the\nvaluation date and the expiry payoff both use the ex phase.\n\nEuropean Black subtracts the present value of future cash through\nexpiry from spot and uses zero yield for that cash approximation.\nAmerican and Bermudan trees keep every supplied future amount in\nthe reserve, through the later of expiry and the final ex date.\nCash after expiry remains in terminal spot and reduces the\neffective Leisen–Reimer strike. Yield is residual to these amounts.\n\n# Reference\n\n- Haug, Haug, Lewis (2003). \"Back to Basics: a new approach to the\n  discrete dividend problem\"",
           "items": {
             "maxItems": 2,
             "minItems": 2,
@@ -11870,7 +12269,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional continuous dividend yield identifier.\n\nThe dividend yield should be a unitless scalar representing the annualized\ncontinuous dividend yield (e.g., 0.02 for 2%). This is used in the BSM model\nas the `q` parameter: `d1 = (ln(S/K) + (r - q + σ²/2)T) / (σ√T)`.\n\n# Semantics by value\n\n- **`Some(id)`** — the lookup MUST succeed. A missing market scalar\n  (or a non-unitless type) returns a hard error rather than silently\n  defaulting to zero, preventing market-data configuration errors\n  from quietly distorting P&L.\n- **`None`** — there is *no implicit default curve*. The pricer treats\n  the underlying as having **zero continuous dividend yield**. This is\n  correct for non-dividend-paying single stocks; for index options\n  (typically ~2% yield) callers should set `div_yield_id` explicitly.\n\nIf `discrete_dividends` is non-empty, an escrowed-dividend adjustment\nis applied to spot and `q` is set to 0 internally regardless of\n`div_yield_id`."
+          "description": "Optional continuous dividend yield identifier.\n\nThe dividend yield should be a unitless scalar representing the annualized\ncontinuous dividend yield (e.g., 0.02 for 2%). This is used in the BSM model\nas the `q` parameter: `d1 = (ln(S/K) + (r - q + σ²/2)T) / (σ√T)`.\n\n# Semantics by value\n\n- **`Some(id)`** — the lookup MUST succeed. A missing market scalar\n  (or a non-unitless type) returns a hard error rather than silently\n  defaulting to zero, preventing market-data configuration errors\n  from quietly distorting P&L.\n- **`None`** — there is *no implicit default curve*. The pricer treats\n  the underlying as having **zero continuous dividend yield**. This is\n  correct for non-dividend-paying single stocks; for index options\n  (typically ~2% yield) callers should set `div_yield_id` explicitly.\n\nWith live cash distributions, American and Bermudan lattices require\nthis yield to exclude the scheduled cash. European Black pricing uses\nthe discounted-cash adjustment and sets the yield to zero."
         },
         "exercise": {
           "anyOf": [
@@ -12610,6 +13009,11 @@
             "capital_protection": {
               "additionalProperties": false,
               "properties": {
+                "cap_level": {
+                  "description": "Maximum final performance ratio applied before participation.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "floor": {
                   "description": "Minimum return floor (e.g., 1.0 for 100% protection)",
                   "format": "double",
@@ -12623,7 +13027,8 @@
               },
               "required": [
                 "floor",
-                "participation_rate"
+                "participation_rate",
+                "cap_level"
               ],
               "type": "object"
             }
@@ -12640,6 +13045,11 @@
             "participation": {
               "additionalProperties": false,
               "properties": {
+                "cap_level": {
+                  "description": "Maximum final performance ratio applied before participation.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "participation_rate": {
                   "description": "Decimal multiplier on the capped upside (1.0 = 100% participation).",
                   "format": "double",
@@ -12647,7 +13057,8 @@
                 }
               },
               "required": [
-                "participation_rate"
+                "participation_rate",
+                "cap_level"
               ],
               "type": "object"
             }
@@ -12664,6 +13075,11 @@
             "knock_in_put": {
               "additionalProperties": false,
               "properties": {
+                "final_barrier": {
+                  "description": "Inclusive discrete knock-in threshold as a multiple of the initial spot.",
+                  "format": "double",
+                  "type": "number"
+                },
                 "strike_ratio": {
                   "description": "Put strike as a ratio of the initial level (`1.0` = 100%, the same\nunits as `final_barrier`); the put loss is\n`max(strike_ratio - S_T / S_0, 0)`.",
                   "format": "double",
@@ -12671,7 +13087,8 @@
                 }
               },
               "required": [
-                "strike_ratio"
+                "strike_ratio",
+                "final_barrier"
               ],
               "type": "object"
             }
@@ -14028,6 +14445,17 @@
       "additionalProperties": false,
       "description": "FX barrier option instrument.",
       "properties": {
+        "at_hit_payment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AtHitPayment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dated evidence for nonzero at-hit cash earned by an observed hit."
+        },
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and grouping"
@@ -14108,7 +14536,7 @@
           "description": "Notional amount in foreign currency"
         },
         "observed_barrier_breached": {
-          "description": "Processed barrier-monitoring state through the valuation date.\n\n`Some(true)` records a breach whose at-hit rebate has already settled,\nincluding a hit processed on the valuation date. That rebate is not a\nremaining claim at expiry. An at-expiry rebate remains due on expiry.\n`Some(false)` records no breach in the processed monitoring history.\nHistorical monitoring must be supplied explicitly for seasoned and\nexpired contracts. Same-day unpaid at-hit claims require a separate\ncash receivable; this boolean does not represent pending settlement.",
+          "description": "Processed breach history. A prior hit does not establish payment.",
           "type": [
             "boolean",
             "null"
@@ -14142,7 +14570,7 @@
               "type": "null"
             }
           ],
-          "description": "Payment timing of the rebate. Required exactly when `rebate` is set.\n\nFor a knock-out, `at_hit` pays the rebate at the first qualifying hit\nand `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is\nonly determined at expiry, so it must be `at_expiry`; `at_hit` is\nrejected. The analytical pricer values at-hit knock-out rebates via\nthe discounted first-passage closed form; Monte Carlo applies at-hit\ntiming via `with_rebate_at_hit`."
+          "description": "Payment timing of the rebate. Required exactly when `rebate` is set.\n\nFor a knock-out, `at_hit` pays the rebate at the first qualifying hit\nand `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is\nonly determined at expiry and must use `at_expiry`. The analytical\npricer discounts first-passage cash. Monte Carlo samples the payment\ncurve at simulation knots for the hit-time discount."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -14930,6 +15358,17 @@
       "additionalProperties": false,
       "description": "FX touch option (American binary option).\n\nTouch options pay a fixed amount if the spot rate touches a barrier\nlevel at any time before expiry:\n- One-touch: pays if barrier is touched\n- No-touch: pays if barrier is NOT touched\n\n# Pricing\n\nUses closed-form pricing for continuous monitoring (Rubinstein & Reiner 1991):\n\n**Down-and-in one-touch (S > H, pay at expiry)**:\n```text\nP = e^{-r_d T} × [(S/H)^{-(μ+λ)} × N(η·z) + (S/H)^{-(μ-λ)} × N(η·z')]\n```\n\nwhere:\n- μ = (r_d - r_f - σ²/2) / σ²\n- λ = sqrt(μ² + 2r_d/σ²)\n- z = ln(H/S)/(σ√T) + λσ√T\n- z' = ln(H/S)/(σ√T) - λσ√T\n- η = +1 for down barrier, -1 for up barrier\n\n**No-touch**: P_no_touch = e^{-r_d T} × payout - P_one_touch\n\n# References\n\n- Rubinstein, M., & Reiner, E. (1991). \"Unscrambling the Binary Code.\"\n  *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`\n- Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`",
       "properties": {
+        "at_hit_payment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AtHitPayment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Dated evidence for nonzero at-hit cash earned by an observed hit."
+        },
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and grouping"
@@ -14988,7 +15427,7 @@
           "description": "First date on which barrier monitoring is active. When set, a live\nvaluation after this date requires `observed_barrier_breached`."
         },
         "observed_barrier_breached": {
-          "description": "Processed touch state required after monitoring starts and at expiry.\n\n`Some(true)` means the barrier was touched during the option life,\n`Some(false)` means it was observed not to have touched, and `None`\nmeans the historical touch state is unavailable.\n\nA recorded touch assumes at-hit cash has settled. Track any unpaid\nat-hit receivable separately. A one-touch paid at expiry retains\nits payout after a recorded hit.",
+          "description": "Processed breach history. A prior hit does not establish payment.",
           "type": [
             "boolean",
             "null"
@@ -15364,6 +15803,109 @@
         "share"
       ],
       "type": "object"
+    },
+    "IndexEvent": {
+      "additionalProperties": false,
+      "description": "One confirmed exit with its unique event identity.",
+      "properties": {
+        "cash": {
+          "$ref": "#/$defs/IndexEventCash",
+          "description": "Actual settlement state. All monetary amounts use buyer cash signs."
+        },
+        "effective": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective exit date no later than valuation close."
+        },
+        "id": {
+          "description": "Stable nonempty credit-event identifier within this series.",
+          "type": "string"
+        },
+        "reference_entity": {
+          "description": "Exited original member, required for a named roster.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "effective",
+        "cash"
+      ],
+      "type": "object"
+    },
+    "IndexEventCash": {
+      "description": "Confirmed legal settlement for one index credit event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Already settled. No remaining entitlement.",
+          "properties": {
+            "status": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed net obligation with no component breakdown.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed cash received by the protection buyer."
+            },
+            "due": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Contractual payment date."
+            },
+            "status": {
+              "const": "net",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "due",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Separately identified components paid on the same date.",
+          "properties": {
+            "accrued": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed accrued premium, negative when the buyer pays."
+            },
+            "due": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Contractual payment date."
+            },
+            "protection": {
+              "$ref": "#/$defs/Money",
+              "description": "Protection payment received by the buyer."
+            },
+            "status": {
+              "const": "components",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "due",
+            "protection",
+            "accrued"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "IndexPricing": {
       "description": "Pricing mode for CDS indices.",
@@ -16212,12 +16754,13 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nTwo calibration modes, selected by `hw1f_sigma`:\n- `hw1f_sigma > 0` (stochastic): the pricer fits a time-dependent θ(t)\n  to the facility's discount curve and reads the initial short rate\n  from that curve; the supplied `initial`/`theta` are ignored.\n- `hw1f_sigma == 0` (deterministic parity mode): the supplied constant\n  `initial` and `theta` are used verbatim, with no curve fitting.\n\nConsequently the σ → 0 limit of the stochastic mode does **not**\nconverge to the σ = 0 branch unless the supplied `initial`/`theta`\nare themselves curve-consistent. When running a volatility ladder\ndown to zero, keep σ strictly positive for curve-fitted dynamics.",
+          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nThe discount curve determines the initial rate and fitted shift,\nincluding the deterministic zero-volatility limit.",
           "properties": {
             "hull_white_1f": {
+              "additionalProperties": false,
               "properties": {
                 "hw1f_mean_reversion": {
-                  "description": "Hull-White 1F mean reversion speed κ, per year.",
+                  "description": "Hull-White 1F mean reversion speed κ per year. Zero selects the Ho–Lee limit.",
                   "format": "double",
                   "type": "number"
                 },
@@ -16225,23 +16768,11 @@
                   "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
                   "format": "double",
                   "type": "number"
-                },
-                "initial": {
-                  "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
-                  "format": "double",
-                  "type": "number"
-                },
-                "theta": {
-                  "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
-                  "format": "double",
-                  "type": "number"
                 }
               },
               "required": [
                 "hw1f_mean_reversion",
-                "hw1f_sigma",
-                "initial",
-                "theta"
+                "hw1f_sigma"
               ],
               "type": "object"
             }
@@ -16462,6 +16993,7 @@
           "description": "`lambda(t) = lambda_0 * (L(t) / L_0)^beta`",
           "properties": {
             "power_law": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power-law exponent (`beta`).",
@@ -16485,6 +17017,7 @@
           "description": "`lambda(t) = lambda_0 * exp(beta * (L(t) - L_0))`",
           "properties": {
             "exponential": {
+              "additionalProperties": false,
               "properties": {
                 "sensitivity": {
                   "description": "Exponential sensitivity (`beta`).",
@@ -16508,6 +17041,7 @@
           "description": "Tabular: linear interpolation from empirical calibration.",
           "properties": {
             "tabular": {
+              "additionalProperties": false,
               "properties": {
                 "hazard_points": {
                   "description": "Corresponding hazard rates at each breakpoint.",
@@ -16816,7 +17350,7 @@
     },
     "LookbackOption": {
       "additionalProperties": false,
-      "description": "Lookback option instrument.\n\n# Monitoring Convention\n\nThis instrument uses **continuous monitoring** for analytical pricing. Real-world\nlookback options are typically monitored discretely (daily closes). The continuous\nformulas provide an upper bound; for accurate discrete pricing, use Monte Carlo.\n\nSee module-level documentation for details on discrete monitoring adjustments.\n\n# Observed Extrema\n\nFor seasoned options (where some monitoring has already occurred), provide:\n- `observed_min`: Minimum spot observed so far (for floating calls / fixed puts)\n- `observed_max`: Maximum spot observed so far (for floating puts / fixed calls)\n\nIf not provided, the current spot is used as the starting extremum.",
+      "description": "Lookback option instrument.\n\n# Monitoring Convention\n\nThis instrument uses **continuous monitoring** for analytical pricing. Real-world\nlookback options are typically monitored discretely (daily closes). The continuous\nformulas provide an upper bound; for accurate discrete pricing, use Monte Carlo.\n\nSee module-level documentation for details on discrete monitoring adjustments.\n\n# Observed Extrema\n\nFor seasoned options (where some monitoring has already occurred), provide:\n- `observed_min`: Minimum spot observed so far (for floating calls / fixed puts)\n- `observed_max`: Maximum spot observed so far (for floating puts / fixed calls)\n\nWithout elapsed history, continuous pricing requires `monitoring_start`\nequal to the valuation date. Discrete eligibility comes from the schedule.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -16879,6 +17413,17 @@
             "type": "continuous"
           },
           "description": "Contractual monitoring of the path extremum.\n\n`continuous` (default) prices with the Goldman-Sosin-Gatto closed form.\n`discrete` observes the extremum only on the strictly increasing\n`observation_dates` (no later than expiry) and prices by Monte Carlo."
+        },
+        "monitoring_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Date of the first continuous observation. An absent date requires\nan observed prior extremum. Discrete monitoring uses its own schedule."
         },
         "observed_max": {
           "description": "Observed maximum underlying level since inception, in the same quote\nunits as `strike` (required for Floating Put / Fixed Call once seasoned).",
@@ -17080,7 +17625,7 @@
       "description": "Market conditions that affect prepayment behavior.",
       "properties": {
         "refi_rate": {
-          "description": "Finite annual decimal refinancing rate for Richard-Roll incentives; may be negative.",
+          "description": "Finite annual decimal refinancing rate for RefinancingBurnout incentives; may be negative.",
           "format": "double",
           "type": "number"
         }
@@ -17263,7 +17808,7 @@
               "type": "null"
             }
           ],
-          "description": "Interest rate process specification (for floating rates).\n\nIf None, assumes fixed rate (no stochastic dynamics)."
+          "description": "Interest rate process specification (for floating rates).\n\nIf absent, floating facilities use deterministic index forwards."
         },
         "util_credit_corr": {
           "default": null,
@@ -17445,7 +17990,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))`, which hard-clamps\nthe result to `[0, base_recovery]`. The clamp introduces a small kink\nin recovery as a function of the accreted notional; paths far into\nthe clamped region all contribute the same (floored/capped) recovery.\nNo smoothed (e.g. logistic) recovery rule is applied."
+          "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))` with the selected\nbase plateau and contractual floor. A failed evaluation rejects pricing."
         },
         "endogenous_hazard": {
           "anyOf": [
@@ -17663,6 +18208,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -17740,7 +18295,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -17764,7 +18319,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -17842,7 +18397,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -17859,6 +18414,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -18006,6 +18586,54 @@
           "type": "object"
         }
       ]
+    },
+    "MonthlyControls": {
+      "additionalProperties": false,
+      "description": "Normal-factor quadrature controls for a monthly default or prepayment expectation.",
+      "properties": {
+        "cutoff": {
+          "description": "Positive symmetric limit in standard deviations.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_depth": {
+          "description": "Maximum adaptive bisection depth per interval.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_evaluations": {
+          "description": "Total callback cap across all intervals.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "description": "Gauss–Legendre nodes per panel, one of 2, 4, 8 or 16.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_budget": {
+          "description": "Maximum omitted two-sided probability in (0,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "Positive absolute error-estimator budget in monthly probability units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cutoff",
+        "tail_budget",
+        "order",
+        "tolerance",
+        "max_depth",
+        "max_evaluations"
+      ],
+      "type": "object"
     },
     "Ndf": {
       "additionalProperties": false,
@@ -18330,6 +18958,13 @@
           "type": "object"
         }
       ]
+    },
+    "OpenUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the open interval `(0, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
     },
     "Opening": {
       "additionalProperties": false,
@@ -19034,6 +19669,21 @@
             "incentive_fee"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
         }
       ]
     },
@@ -20397,6 +21047,52 @@
       ],
       "type": "object"
     },
+    "ProtectionSettlement": {
+      "description": "Rule applied to each modeled loss day, independently of coupon dates.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Pay at that civil close even on a holiday.",
+          "properties": {
+            "type": {
+              "const": "civil_day",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Count business days strictly after default on the stated calendar.",
+          "properties": {
+            "calendar_id": {
+              "description": "Registered settlement calendar identifier.",
+              "type": "string"
+            },
+            "lag": {
+              "description": "Positive number of business days.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "business_days",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "lag",
+            "calendar_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ProtectionStartConvention": {
       "description": "Accrual-start convention for the synthetic underlying CDS used by CDSO.",
       "oneOf": [
@@ -20823,6 +21519,17 @@
           "default": null,
           "description": "Optional payment date (defaults to last observation date)"
         },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Evidence for the single coupon. Required on and after its due date."
+        },
         "quanto": {
           "anyOf": [
             {
@@ -21119,6 +21826,59 @@
           "type": "object"
         }
       ]
+    },
+    "RatingFactorRow": {
+      "additionalProperties": false,
+      "description": "One supplied source-to-canonical mapping and dimensionless factor.",
+      "properties": {
+        "factor": {
+          "description": "Finite nonnegative factor, in the selected methodology's units.",
+          "format": "double",
+          "type": "number"
+        },
+        "rating": {
+          "$ref": "#/$defs/CreditRating",
+          "description": "Rated, non-default grade."
+        },
+        "source_symbol": {
+          "description": "Source symbol mapped explicitly to the canonical rating.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_symbol",
+        "rating",
+        "factor"
+      ],
+      "type": "object"
+    },
+    "RatingFactorTable": {
+      "additionalProperties": false,
+      "description": "Ordered factors for one explicitly selected methodology.",
+      "properties": {
+        "methodology": {
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/RatingFactorRow"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/CalibrationSnapshot"
+        },
+        "units": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot",
+        "methodology",
+        "units",
+        "rows"
+      ],
+      "type": "object"
     },
     "RealEstateAsset": {
       "additionalProperties": false,
@@ -21739,7 +22499,7 @@
       "description": "Immutable, validated assumptions with exactly one primary credit input."
     },
     "RecoverySpec": {
-      "description": "Recovery model specification for configuration and serialization.\n\nAllows recovery model selection without constructing the full model.",
+      "description": "An explicitly selected common recovery law.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -21761,33 +22521,47 @@
         {
           "additionalProperties": false,
           "properties": {
-            "factor_correlation": {
-              "$ref": "#/$defs/CorrelationWire",
-              "description": "Systematic standard-normal loading in [-1, 1]; positive means low recovery in stress."
+            "center": {
+              "$ref": "#/$defs/OpenUnitIntervalF64Wire"
             },
-            "mean_recovery": {
-              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
-              "description": "Zero-total-shock recovery location in [0, 1], not the unconditional mean."
+            "logit_scale": {
+              "$ref": "#/$defs/PositiveF64Wire"
             },
-            "recovery_volatility": {
-              "description": "Local shock scale in [0, 0.5], not realized recovery standard deviation.",
-              "format": "double",
-              "maximum": 0.5,
-              "minimum": 0.0,
-              "type": "number"
+            "systematic_loading": {
+              "$ref": "#/$defs/CorrelationWire"
             },
             "type": {
-              "const": "market_correlated",
+              "const": "logistic_normal",
               "type": "string"
             }
           },
           "required": [
             "type",
-            "mean_recovery",
-            "recovery_volatility",
-            "factor_correlation"
+            "center",
+            "logit_scale",
+            "systematic_loading"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "RegimeInitialization": {
+      "description": "Initial regime immediately before the first simulated month.",
+      "oneOf": [
+        {
+          "const": "age_only",
+          "description": "Start Low at origination and use the chain's age distribution without survivor information.",
+          "type": "string"
+        },
+        {
+          "const": "known_low",
+          "description": "A previously observed Low regime at the supplied completed age.",
+          "type": "string"
+        },
+        {
+          "const": "known_high",
+          "description": "A previously observed High regime at the supplied positive completed age.",
+          "type": "string"
         }
       ]
     },
@@ -22735,9 +23509,9 @@
         }
       ]
     },
-    "SabrParameters": {
+    "SabrParameterData": {
       "additionalProperties": false,
-      "description": "Parameters of a SABR backbone, with an optional signed rate displacement.",
+      "description": "Data-only SABR parameters for one volatility-cube node.\n\nThis type records calibrated market data. SABR evaluation, interpolation,\ncalibration, and convention conversion are owned by\n`finstack-quant-models`.",
       "properties": {
         "alpha": {
           "description": "Initial volatility level, strictly positive.",
@@ -22781,6 +23555,10 @@
         "nu"
       ],
       "type": "object"
+    },
+    "SabrParameters": {
+      "$ref": "#/$defs/SabrParameterData",
+      "description": "A checked SABR backbone with optional signed displacement."
     },
     "ScalarTimeSeries": {
       "additionalProperties": false,
@@ -23582,88 +24360,76 @@
         },
         {
           "additionalProperties": false,
-          "description": "Intensity process (Cox model) for default.\n\nMean-reverting intensity with factor loading.",
+          "description": "Compensated lognormal annual intensity driven by a product factor.",
           "properties": {
             "base_hazard": {
-              "description": "Finite nonnegative intensity per year, with no probability upper bound.",
+              "description": "Nonnegative base intensity in inverse years.",
               "format": "double",
               "minimum": 0.0,
               "type": "number"
             },
-            "correlation": {
-              "default": 0.2,
-              "description": "Asset correlation",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "description": "Loading (β) on the systematic factor, clamped to [-1, 1]",
+            "log_loading": {
+              "description": "Signed log-intensity response to a one-sigma adverse factor move.",
               "format": "double",
               "type": "number"
             },
             "mean_reversion": {
-              "description": "Mean reversion speed",
+              "description": "Stationary product factor reversion in inverse years. Zero selects persistence.",
               "format": "double",
+              "minimum": 0.0,
               "type": "number"
             },
             "model": {
-              "const": "intensity_process",
+              "const": "lognormal_intensity",
               "type": "string"
-            },
-            "volatility": {
-              "description": "Intensity volatility",
-              "format": "double",
-              "type": "number"
             }
           },
           "required": [
             "model",
             "base_hazard",
-            "factor_loading",
-            "mean_reversion",
-            "volatility"
+            "log_loading",
+            "mean_reversion"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Factor-correlated CDR model.\n\nSimple model that shocks base CDR by systematic factor.",
+          "description": "Multiplicative shock to a conditional monthly default curve.",
           "properties": {
             "base_spec": {
               "$ref": "#/$defs/DefaultModelSpec",
-              "description": "Base deterministic default specification"
+              "description": "Conditional CDR assumption, excluding original-balance targets."
             },
-            "cdr_volatility": {
-              "description": "CDR volatility",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "description": "Factor loading",
+            "log_loading": {
+              "description": "Signed log-rate loading. Positive values increase default at low factors.",
               "format": "double",
               "type": "number"
             },
             "model": {
               "const": "factor_correlated",
               "type": "string"
+            },
+            "monthly_cap": {
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Explicit maximum monthly conditional default probability."
             }
           },
           "required": [
             "model",
             "base_spec",
-            "factor_loading",
-            "cdr_volatility"
+            "log_loading",
+            "monthly_cap"
           ],
           "type": "object"
         }
       ]
     },
     "StochasticPrepaySpec": {
-      "description": "Stochastic prepayment model specification.\n\nAllows prepayment model selection and configuration without\nconstructing the full model, enabling serialization and deferred construction.",
+      "description": "Product-owned prepayment scenario applied once per model month.",
       "oneOf": [
         {
           "$ref": "#/$defs/PrepaymentModelSpec",
-          "description": "Use deterministic prepayment model (no stochastic component).",
+          "description": "Apply the unshocked cashflow curve.",
           "properties": {
             "model": {
               "const": "deterministic",
@@ -23677,19 +24443,14 @@
         },
         {
           "additionalProperties": false,
-          "description": "Factor-correlated prepayment model.\n\nSimple stochastic model that shocks base CPR by systematic factor.",
+          "description": "Shock the annual CPR before conversion to monthly mortality.",
           "properties": {
             "base_spec": {
               "$ref": "#/$defs/PrepaymentModelSpec",
-              "description": "Base deterministic prepayment specification"
+              "description": "Conditional CPR curve. ABS count benchmarks cannot be shocked."
             },
-            "cpr_volatility": {
-              "description": "CPR volatility (typical: 0.15-0.30)",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "description": "Factor loading (typical: 0.3-0.5)",
+            "log_loading": {
+              "description": "Signed log-CPR response to a one-sigma common factor move.",
               "format": "double",
               "type": "number"
             },
@@ -23701,48 +24462,61 @@
           "required": [
             "model",
             "base_spec",
-            "factor_loading",
-            "cpr_volatility"
+            "log_loading"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Richard-Roll prepayment model for RMBS.\n\nFull stochastic model with refinancing incentive, seasoning and\nburnout.",
+          "description": "Rate-sensitive refinancing with feedback against baseline monthly speed.",
           "properties": {
             "base_cpr": {
-              "description": "Base CPR at full seasoning",
+              "description": "Full-season annual CPR in [0,1].",
               "format": "double",
               "type": "number"
+            },
+            "baseline_controls": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MonthlyControls"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for a nonzero stochastic burnout baseline. Bounds all\nGaussian integration work for one monthly baseline calculation."
             },
             "burnout_rate": {
-              "description": "Burnout decay rate",
+              "description": "Monthly feedback coefficient in [0,1].",
               "format": "double",
               "type": "number"
             },
-            "cpr_volatility": {
-              "default": 0.2,
-              "description": "CPR volatility",
+            "initial_burnout": {
+              "description": "Remaining prepayment propensity in [0,1] at the start of the first simulation month.",
               "format": "double",
               "type": "number"
             },
-            "factor_loading": {
-              "default": 0.4,
-              "description": "Factor loading for correlation",
+            "log_loading": {
+              "description": "Signed log-CPR response to a one-sigma common factor move.",
               "format": "double",
               "type": "number"
             },
             "model": {
-              "const": "richard_roll",
+              "const": "refinancing_burnout",
               "type": "string"
             },
             "pool_coupon": {
-              "description": "AssetPool weighted average coupon",
+              "description": "Annual decimal weighted average coupon.",
               "format": "double",
               "type": "number"
             },
             "refi_sensitivity": {
-              "description": "Refinancing sensitivity (gamma)",
+              "description": "Nonnegative amplitude of the refinancing response.",
+              "format": "double",
+              "type": "number"
+            },
+            "refi_slope": {
+              "description": "Nonnegative arctangent slope per unit decimal rate.",
               "format": "double",
               "type": "number"
             }
@@ -23751,34 +24525,34 @@
             "model",
             "base_cpr",
             "refi_sensitivity",
+            "refi_slope",
             "pool_coupon",
-            "burnout_rate"
+            "burnout_rate",
+            "initial_burnout",
+            "log_loading"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Regime-switching prepayment model.\n\nTwo-state Markov model, initially in the low regime at origination.\nEvery simulated month transitions before computing its monthly rate.\nLatent transition draws are independent of the systematic CPR shock.",
+          "description": "Low-origin two-state model with monthly transitions before each observation.",
           "properties": {
-            "cpr_volatility": {
-              "default": 0.2,
-              "description": "CPR volatility for systematic prepayment shocks.",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "default": 0.4,
-              "description": "Factor loading for systematic prepayment shocks.",
-              "format": "double",
-              "type": "number"
-            },
             "high_cpr": {
-              "description": "CPR in high prepayment regime",
+              "description": "Upper annual CPR in [low_cpr,1].",
+              "format": "double",
+              "type": "number"
+            },
+            "initialization": {
+              "$ref": "#/$defs/RegimeInitialization",
+              "description": "Observed prior regime or explicit age-only initialization from Low."
+            },
+            "log_loading": {
+              "description": "Signed log-CPR response to a one-sigma common factor move.",
               "format": "double",
               "type": "number"
             },
             "low_cpr": {
-              "description": "CPR in low prepayment regime",
+              "description": "Lower annual CPR in [0,1].",
               "format": "double",
               "type": "number"
             },
@@ -23787,22 +24561,24 @@
               "type": "string"
             },
             "transition_down": {
-              "description": "Transition probability: high -> low (per month)",
+              "description": "Monthly probability of switching from high to low.",
               "format": "double",
               "type": "number"
             },
             "transition_up": {
-              "description": "Transition probability: low -> high (per month)",
+              "description": "Monthly probability of switching from low to high.",
               "format": "double",
               "type": "number"
             }
           },
           "required": [
             "model",
+            "initialization",
             "low_cpr",
             "high_cpr",
             "transition_up",
-            "transition_down"
+            "transition_down",
+            "log_loading"
           ],
           "type": "object"
         }
@@ -24057,7 +24833,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional market conditions; required for routes consuming `refi_rate`\n(Richard-Roll stochastic prepayment)."
+          "description": "Optional market conditions; required for routes consuming `refi_rate`\n(RefinancingBurnout stochastic prepayment)."
         },
         "maturity": {
           "$ref": "#/$defs/DateWire",
@@ -24136,7 +24912,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional stochastic recovery model for `price_stochastic`:\n`MarketCorrelated` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at the supplied flat recovery."
+          "description": "Optional stochastic recovery model for `price_stochastic`:\n`LogisticNormal` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at the supplied flat recovery."
         },
         "tranche_draws": {
           "description": "Scheduled lender draws on notes after closing, ascending by date\n([`TrancheDraw`]); empty for a fully funded structure.",
@@ -24360,7 +25136,7 @@
         },
         "vol_model": {
           "$ref": "#/$defs/VolatilityModel",
-          "description": "Volatility model (Black or Normal)"
+          "description": "Explicit annual quote family. Shifted Black uses the active source displacement."
         },
         "vol_surface_id": {
           "$ref": "#/$defs/Id",
@@ -25003,7 +25779,7 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {
@@ -25229,6 +26005,213 @@
       ],
       "type": "object"
     },
+    "TrancheClaim": {
+      "additionalProperties": false,
+      "description": "Confirmed entitlement with an authenticated payment state.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Exact full obligation, positive when received by the protection buyer."
+        },
+        "due": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual due date, including any confirmed resolution of overdue cash."
+        },
+        "id": {
+          "description": "Nonempty identifier unique among components and net settlements.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TrancheClaimKind",
+          "description": "Reference to the coupon, event, upfront or replaced components."
+        },
+        "payment": {
+          "$ref": "#/$defs/TranchePayment",
+          "description": "Payment state at the confirmed close."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "due",
+        "amount",
+        "payment"
+      ],
+      "type": "object"
+    },
+    "TrancheClaimKind": {
+      "description": "Origin of a confirmed cash obligation. Effective event dates identify\nthe corresponding recognized close in the trade's credit history.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Replaces the earned coupon of one completed or exhausted period.",
+          "properties": {
+            "period_start": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive first accrual date of the original coupon slice."
+            },
+            "type": {
+              "const": "earned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "period_start"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Replaces the separately booked upfront. Its buyer cash sign is reversed\nrelative to a positive buyer-paid contractual upfront.",
+          "properties": {
+            "type": {
+              "const": "upfront",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Actual protection receipt after a recognized credit event.",
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Date the principal loss became effective at close."
+            },
+            "occurrence": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Covered date on which the event occurred."
+            },
+            "type": {
+              "const": "protection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "occurrence",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed event adjustment separate from the original earned coupon.",
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Recognition close of the underlying event."
+            },
+            "occurrence": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Covered event date."
+            },
+            "period_start": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive start of the coupon being adjusted, including an earlier period."
+            },
+            "type": {
+              "const": "rebate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "period_start",
+            "occurrence",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One legal net settlement replaces the listed unpaid component balances.",
+          "properties": {
+            "components": {
+              "description": "At least two distinct IDs of non-net components on this trade.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "net",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "components"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheClaims": {
+      "description": "Explicit entitlement election for completed coupon periods, premium earned\nthrough exhaustion, and actual event or upfront cash. Live premium remains\non the prospective projection until the period ends or exposure is exhausted.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "All earned cash and upfront settled. No other confirmed claims remain.",
+          "properties": {
+            "type": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Earned coupons and upfront settle as scheduled. Earlier dates have\nbeen paid in full and there is no separate event cash.",
+          "properties": {
+            "type": {
+              "const": "scheduled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Scheduled state with specific replacements and additional event cash.",
+          "properties": {
+            "as_of": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Close at which all supplied balances and event history are authoritative."
+            },
+            "rows": {
+              "description": "Full list of adjustments. Other coupons and upfront settle as scheduled.",
+              "items": {
+                "$ref": "#/$defs/TrancheClaim"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "confirmed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "as_of",
+            "rows"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "TrancheCopula": {
       "description": "Explicit source of the copula used by a tranche and its risk calculations.",
       "oneOf": [
@@ -25330,6 +26313,143 @@
       ],
       "type": "object"
     },
+    "TrancheLimits": {
+      "additionalProperties": false,
+      "description": "Limits for one complete dated loss and recovery projection.",
+      "properties": {
+        "grid_step": {
+          "description": "Positive adjacent rounding step in original-pool fractions.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_depth": {
+          "description": "Positive adaptive bisection depth.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_factor_evaluations": {
+          "description": "Aggregate number of factor evaluations across all dates and legs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_state_visits": {
+          "description": "Aggregate number of finite-pool visits across dates and legs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "normalized_tolerance": {
+          "description": "Positive tolerance per loss or recovery fraction of original tranche notional.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "normalized_tolerance",
+        "max_depth",
+        "max_factor_evaluations",
+        "max_state_visits",
+        "grid_step"
+      ],
+      "type": "object"
+    },
+    "TranchePayment": {
+      "description": "Payment state of one contractual component or a net settlement.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The whole amount remains payable.",
+          "properties": {
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "No remaining entitlement.",
+          "properties": {
+            "status": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The signed booked portion and authoritative remainder must sum exactly to the obligation.",
+          "properties": {
+            "paid": {
+              "$ref": "#/$defs/Money",
+              "description": "Aggregate amount already exchanged, in signed buyer cash."
+            },
+            "status": {
+              "const": "partial",
+              "type": "string"
+            },
+            "unpaid": {
+              "$ref": "#/$defs/Money",
+              "description": "Remaining obligation due on the supplied date, in signed buyer cash."
+            }
+          },
+          "required": [
+            "status",
+            "paid",
+            "unpaid"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheQuoteBasis": {
+      "description": "Residual running-quote basis. Economic value always uses earned premium.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Full coupon PV without an accrued rebate.",
+          "properties": {
+            "type": {
+              "const": "dirty",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove elapsed premium at the authored settlement date.",
+          "properties": {
+            "settlement": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Date on which the quoted upfront exchanges."
+            },
+            "type": {
+              "const": "clean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "settlement"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "TrancheReadvance": {
       "additionalProperties": false,
       "description": "Re-advance one note each revolving period up to its commitment and the\nborrowing base (`coverage_rules.borrowing_base` on the live collateral):\nthe draw is `max(0, min(commitment, borrowing base) − balance)`.",
@@ -25348,6 +26468,57 @@
         "commitment"
       ],
       "type": "object"
+    },
+    "TrancheSchedule": {
+      "description": "Authored premium dates, independent of trade, valuation and quote settlement.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Quarterly twentieth ACT/360 with Following payments.",
+          "properties": {
+            "calendar_id": {
+              "description": "Explicit registered Following payment calendar.",
+              "type": "string"
+            },
+            "first_accrual_day": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive original accrual anchor."
+            },
+            "type": {
+              "const": "quarterly",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "first_accrual_day",
+            "calendar_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Contiguous fully authored coupons.",
+          "properties": {
+            "slices": {
+              "description": "Positive slices ending at maturity plus one day exclusive.",
+              "items": {
+                "$ref": "#/$defs/TrancheSlice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "bespoke",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "slices"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "TrancheSeniority": {
       "description": "Tranche seniority levels",
@@ -25373,6 +26544,74 @@
           "type": "string"
         }
       ]
+    },
+    "TrancheSettlement": {
+      "additionalProperties": false,
+      "description": "Contractual settlement elections, confirmed claims and numerical limits.",
+      "properties": {
+        "claims": {
+          "$ref": "#/$defs/TrancheClaims",
+          "description": "Explicit earned and confirmed payment state."
+        },
+        "include_today": {
+          "description": "Include eligible unpaid same-day cash at unit discount.",
+          "type": "boolean"
+        },
+        "limits": {
+          "$ref": "#/$defs/TrancheLimits",
+          "description": "Bounded projection controls."
+        },
+        "protection": {
+          "$ref": "#/$defs/ProtectionSettlement",
+          "description": "Payment convention for modeled protection."
+        },
+        "quote": {
+          "$ref": "#/$defs/TrancheQuoteBasis",
+          "description": "Basis of the residual running quote."
+        }
+      },
+      "required": [
+        "protection",
+        "include_today",
+        "quote",
+        "claims",
+        "limits"
+      ],
+      "type": "object"
+    },
+    "TrancheSlice": {
+      "additionalProperties": false,
+      "description": "One contractual coupon slice, retaining its original day-count inputs.",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/DayCountContextState",
+          "description": "Complete coupon day-count context, including original stub references."
+        },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "description": "Convention for daily cumulative accrual."
+        },
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Exclusive accrual endpoint."
+        },
+        "payment": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual payment date, on or after the last accrual day."
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First accrual day, inclusive."
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "payment",
+        "day_count",
+        "context"
+      ],
+      "type": "object"
     },
     "TrancheStructure": {
       "additionalProperties": false,
@@ -26057,11 +27296,16 @@
       "type": "object"
     },
     "VolatilityModel": {
-      "description": "Volatility convention (Black lognormal or Bachelier normal) used to price\na swaption. Wire values: `black`, `normal`.",
+      "description": "Swaption quote convention. Both Black families use Black76 pricing.",
       "oneOf": [
         {
           "const": "black",
-          "description": "Black (lognormal).",
+          "description": "Unshifted Black. A displaced Black quote is incompatible.",
+          "type": "string"
+        },
+        {
+          "const": "shifted_black",
+          "description": "Shifted Black. Take the actual signed displacement from the selected\nsource or expressly supplied SABR parameters, including explicit zero.",
           "type": "string"
         },
         {

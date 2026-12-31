@@ -13,7 +13,7 @@ import pytest
 from finstack_quant import reporting
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.money import Money
-from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
+from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel, ToggleExerciseModel
 from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import (
     Bond,
@@ -247,7 +247,12 @@ def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
     bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
     runs = {
         assets: bond.price_merton_mc(
-            MertonMcConfig(MertonModel(assets, 0.25, 80.0, 0.04), 0.4)
+            MertonMcConfig(
+                MertonModel(
+                    assets, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+                ),
+                0.4,
+            )
             .steps_per_year(4)
             .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
             .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),

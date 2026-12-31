@@ -14,7 +14,7 @@ fn reference_transition_matrix() -> TransitionMatrix {
         .into_iter()
         .map(String::from)
         .collect();
-    let scale = RatingScale::custom(labels, None).unwrap();
+    let scale = RatingScale::custom(labels, Some("D")).unwrap();
 
     #[rustfmt::skip]
     let data: Vec<f64> = vec![
@@ -33,7 +33,13 @@ fn reference_transition_matrix() -> TransitionMatrix {
 #[test]
 fn credit_workflow_maps_migration_and_loss_modules_together() {
     let annual = reference_transition_matrix();
-    let generator = GeneratorMatrix::from_transition_matrix(&annual, None).unwrap();
+    let generator = GeneratorMatrix::from_transition_matrix(
+        &annual,
+        finstack_quant_models::credit::migration::FitMode::DiagonalAdjustment,
+        1e-2,
+        1e-2,
+    )
+    .unwrap();
     let half_year = project(&generator, 0.5).unwrap();
 
     // Propagate all surviving rating states across both half-year periods.
@@ -54,9 +60,9 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
     assert!((pd_1y - 0.002_999_998_502_420_716).abs() < 1e-10);
     assert!(pd_1y > pd_half, "one-year PD must exceed the half-year PD");
 
-    let mapped = MasterScale::default_calibration()
+    let mapped = serde_json::from_str::<MasterScale>(include_str!("../data/pd_scale.json"))
         .unwrap()
-        .map_pd(pd_1y)
+        .map_pd(pd_1y, "corporate_1y_default_ttc")
         .unwrap();
     assert_eq!(mapped.grade, "BBB");
     assert_eq!(mapped.central_pd, 0.002);
@@ -66,14 +72,14 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
         .ead()
         .expect("exposure");
     let workout = WorkoutLgd::builder()
-        .collateral(CollateralPiece::new(WorkoutCollateralType::RealEstate, 75.0, 0.30).unwrap())
+        .collateral(CollateralPiece::new(1, WorkoutCollateralType::RealEstate, 75.0, 0.30).unwrap())
         .workout_years(2.0)
         .discount_rate(0.06)
         .costs(WorkoutCosts::new(0.04, 0.03).unwrap())
         .build()
         .unwrap();
     let base_lgd = workout.evaluate(ead).unwrap().lgd;
-    let downturn_lgd = DownturnLgd::regulatory_floor(0.08, 0.25)
+    let downturn_lgd = DownturnLgd::add_on_and_floor(0.08, 0.25)
         .unwrap()
         .adjust(base_lgd)
         .unwrap();
@@ -85,12 +91,16 @@ fn credit_workflow_maps_migration_and_loss_modules_together() {
 }
 
 #[test]
-fn migration_empirical_matrix_is_reproducible_for_same_seed() {
-    let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
+fn migration_simulated_transition_matrix_is_reproducible_for_same_seed() {
+    let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], Some("D")).unwrap();
     let generator = GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0]).unwrap();
     let simulator = MigrationSimulator::new(generator, 1.0).unwrap();
-    let first = simulator.empirical_matrix(1_000, 12345).unwrap();
-    let second = simulator.empirical_matrix(1_000, 12345).unwrap();
+    let first = simulator
+        .simulated_transition_matrix(1_000, 12345, 0, 1000000)
+        .unwrap();
+    let second = simulator
+        .simulated_transition_matrix(1_000, 12345, 0, 1000000)
+        .unwrap();
 
     for i in 0..first.n_states() {
         for j in 0..first.n_states() {
@@ -162,7 +172,7 @@ fn nonfinite_credit_inputs_cannot_be_serialized_as_missing_values() {
             id: "loan".into(),
             notional: 10.0,
             default_probability: 0.5,
-            lgd: 0.5,
+            lgd: Some(0.5),
             factor_loadings: vec![0.1, bad],
         };
         assert!(serde_json::to_string(&credit).is_err());
@@ -182,7 +192,7 @@ fn nonfinite_credit_inputs_cannot_be_serialized_as_missing_values() {
         assert!(serde_json::to_string(&grade).is_err());
         let ratios = ZmijewskiInput {
             net_income_to_total_assets: bad,
-            total_liabilities_to_total_assets: 0.5,
+            total_debt_to_total_assets: 0.5,
             current_assets_to_current_liabilities: 1.0,
         };
         assert!(serde_json::to_string(&ratios).is_err());

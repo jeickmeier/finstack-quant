@@ -121,6 +121,8 @@ fn create_barrier_option() -> BarrierOption {
         option_type: OptionType::Call,
         barrier_type: BarrierType::DownAndOut,
         expiry: as_of() + time::Duration::days(365),
+        monitoring_start_date: Some(as_of()),
+        at_hit_payment: None,
         observed_barrier_breached: None,
         quantity: 100.0,
         currency: Currency::USD,

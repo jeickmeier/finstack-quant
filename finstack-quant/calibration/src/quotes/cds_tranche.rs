@@ -27,12 +27,21 @@ use serde::{Deserialize, Serialize};
 /// ```rust
 /// use finstack_quant_calibration::quotes::CdsTrancheQuote;
 /// use finstack_quant_calibration::quotes::QuoteId;
+/// use finstack_quant_valuations_credit::cds_tranche::{TrancheSchedule, TrancheTerms, TrancheSettlement};
 /// use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 /// use finstack_quant_core::dates::Date;
 /// use finstack_quant_core::currency::Currency;
 ///
 /// # fn example() -> finstack_quant_core::Result<()> {
 /// let quote = CdsTrancheQuote {
+///     schedule: TrancheSchedule::Quarterly {
+///         first_accrual_day: time::macros::date!(2025-03-20),
+///         calendar_id: "nyse".into(),
+///     },
+///     terms: TrancheTerms {
+///         first_covered_day: time::macros::date!(2025-03-20),
+///         settlement: TrancheSettlement::same_day(),
+///     },
 ///     fit_tolerance: 1e-3,
 ///     upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
 ///     settlement_date: time::macros::date!(2025-03-26),
@@ -55,7 +64,7 @@ use serde::{Deserialize, Serialize};
 /// # }
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, remote = "Self")]
 pub struct CdsTrancheQuote {
     /// Unique identifier.
     pub id: QuoteId,
@@ -72,7 +81,11 @@ pub struct CdsTrancheQuote {
     /// e.g. 0.07 for 7%. Both shortest decimals must fit Decimal and remain distinct in percent.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub detachment: f64,
-    /// Maturity date.
+    /// Authored original premium anchor and calendar, or explicit coupon slices.
+    pub schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule,
+    /// First covered civil day, protection settlement, claims and loss controls.
+    pub terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms,
+    /// Unadjusted final day of coverage and premium accrual.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: finstack_quant_core::dates::Date,
     /// Upfront payment as a decimal fraction of tranche notional (e.g., -0.025 for -2.5%).
@@ -81,17 +94,24 @@ pub struct CdsTrancheQuote {
     /// Maximum accepted absolute repricing error as a fraction of original tranche notional.
     pub fit_tolerance: f64,
     /// Whether the signed upfront is clean or actual buyer settlement cash.
+    /// A clean upfront requires subtracting accrued premium through valuation close.
+    /// This field is independent of the residual running quote basis on the terms.
     pub upfront_basis: super::CdsUpfrontBasis,
     /// Contractual buyer cash settlement date for this quote.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub settlement_date: finstack_quant_core::dates::Date,
     /// Recognized credit events as of the quote close, in original pool units.
     pub credit_events: Vec<finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent>,
-    /// Contractual running coupon of the tranche, in basis points.
+    /// Finite signed contractual running coupon in basis points, including zero.
     pub coupon_bp: f64,
     /// Convention key (currency + doc clause).
     pub convention: CdsConventionKey,
 }
+
+finstack_quant_valuations_core::validate_on_deserialize!(
+    CdsTrancheQuote,
+    CdsTrancheQuote::validate
+);
 
 impl CdsTrancheQuote {
     /// Get the unique identifier of the quote.
@@ -105,12 +125,21 @@ impl CdsTrancheQuote {
     /// ```rust
     /// use finstack_quant_calibration::quotes::CdsTrancheQuote;
     /// use finstack_quant_calibration::quotes::QuoteId;
+    /// use finstack_quant_valuations_credit::cds_tranche::{TrancheSchedule, TrancheTerms, TrancheSettlement};
     /// use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
     /// use finstack_quant_core::dates::Date;
     /// use finstack_quant_core::currency::Currency;
     ///
     /// # fn example() -> finstack_quant_core::Result<()> {
     /// let quote = CdsTrancheQuote {
+    ///     schedule: TrancheSchedule::Quarterly {
+    ///         first_accrual_day: time::macros::date!(2025-03-20),
+    ///         calendar_id: "nyse".into(),
+    ///     },
+    ///     terms: TrancheTerms {
+    ///         first_covered_day: time::macros::date!(2025-03-20),
+    ///         settlement: TrancheSettlement::same_day(),
+    ///     },
     ///     fit_tolerance: 1e-3,
     ///     upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
     ///     settlement_date: time::macros::date!(2025-03-26),
@@ -138,7 +167,8 @@ impl CdsTrancheQuote {
         &self.id
     }
 
-    /// Validate attachment/detachment, running spread, and decimal upfront bounds.
+    /// Validate the tranche interval, signed coupon, upfront, premium dates,
+    /// coverage, settlement calendar and numerical controls before pricing.
     pub fn validate(&self) -> Result<()> {
         self.validated_interval().map(|_| ())
     }
@@ -166,7 +196,10 @@ impl CdsTrancheQuote {
                 self.upfront_fraction
             )
         })?;
-        validate_f64_positive(self.coupon_bp, "coupon_bp")?;
+        validate_f64_finite(self.coupon_bp, "coupon_bp")?;
+        self.schedule
+            .validate(self.terms.first_covered_day, self.maturity)?;
+        self.terms.settlement.validate_controls()?;
         let attachment = f64_to_decimal(self.attachment)?;
         let detachment = f64_to_decimal(self.detachment)?;
         let interval = TrancheInterval::from_decimal_fractions(attachment, detachment)?;

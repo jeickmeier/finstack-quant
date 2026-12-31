@@ -11,11 +11,9 @@
 //! variates, and cross-path averaging with Student-t 95% CIs based on at least
 //! two independent pricing estimators.
 //!
-//! At every step the pricer also accumulates the pathwise money-market
-//! numeraire `B(t) = exp(∫₀ᵗ r ds)` jointly with the exact Gaussian endpoint and exposes it
-//! to payoffs through `StateKey::BankAccount`. Payoffs must discount
-//! simulated cashflows with this pathwise factor — not the deterministic
-//! time-0 curve DF, which would drop the payoff/numeraire correlation.
+//! At every step the pricer accumulates the integrated rate `∫₀ᵗ r ds`
+//! jointly with the Gaussian endpoint. Payoffs apply [`discount_cash`] at
+//! payment using `StateKey::LogBankAccount` to preserve their correlation.
 
 use crate::capture::{CapturedPath, PathRecorder, path_request, publish};
 use crate::monte_carlo::estimate::IndependentEstimatorAccumulator;
@@ -26,12 +24,59 @@ use crate::monte_carlo::traits::{
     PathState, Payoff, PayoffCapture, RandomStream, StateKey, settlement_amount,
 };
 use crate::rates::hw1f::FittedHullWhite;
-use crate::rates::hw1f::config::{Hw1fMcConfig, SampleSplit};
+use crate::rates::hw1f::config::{Hw1fSampling, SampleSplit};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::math::{MAX_WORKSPACE_BYTES, scale_mul_exp};
 use finstack_quant_core::{Error, Result};
 use std::sync::atomic::AtomicUsize;
+
+/// Discount signed cash over a path interval without materializing either bank endpoint.
+///
+/// # Arguments
+///
+/// * `amount` - Finite signed payment in currency units at the interval end.
+/// * `log_bank` - Integrated annual decimal short rate between the valuation
+///   and payment nodes in model years. A negative value increases magnitude.
+///
+/// # Errors
+///
+/// Returns an error for nonfinite inputs or a nonzero complete discounted
+/// amount outside the finite nonzero binary64 range.
+pub fn discount_cash(amount: f64, log_bank: f64) -> Result<f64> {
+    if amount == 0.0 && log_bank.is_finite() {
+        return Ok(amount);
+    }
+    Ok(scale_mul_exp(amount.abs(), -log_bank)?.copysign(amount))
+}
+
+/// Accumulate the decision interval separately. Differencing cumulative
+/// logs would erase increments after a large common prefix.
+#[derive(Default)]
+pub(super) struct PathBank {
+    origin: NeumaierAccumulator,
+    interval: NeumaierAccumulator,
+}
+
+impl PathBank {
+    fn advance(&mut self, increment: f64) -> Result<()> {
+        self.origin.add(increment)?;
+        self.interval.add(increment)
+    }
+
+    pub(super) fn log(&self) -> Result<f64> {
+        self.origin.get_total()
+    }
+
+    pub(super) fn interval(&self) -> Result<f64> {
+        self.interval.get_total()
+    }
+
+    pub(super) fn reset_interval(&mut self) {
+        self.interval = NeumaierAccumulator::new();
+    }
+}
 
 /// HW1F Monte Carlo pricer for path-dependent rate exotics without exercise.
 ///
@@ -49,7 +94,7 @@ pub struct Hw1fMcPricer {
     /// Extra sampling knots in model years. These do not trigger payoff events.
     pub sampling_times: Vec<f64>,
     /// Runtime Monte Carlo configuration (paths, seed and pairing).
-    pub config: Hw1fMcConfig,
+    pub config: Hw1fSampling,
     /// Currency for the returned PV estimate.
     pub currency: Currency,
 }
@@ -68,7 +113,7 @@ impl Hw1fMcPricer {
     ///
     /// Returns a validation error if events are absent, unordered or outside
     /// the positive horizon, if fewer than two independent pricing
-    /// estimators remain after any split-sample partition, or if the internal
+    /// estimators are requested, or if the internal
     /// time grid cannot be built.
     pub fn price<F, P>(
         &self,
@@ -80,12 +125,7 @@ impl Hw1fMcPricer {
         P: Payoff + 'static,
     {
         let _capture_scope = crate::capture::enter_direct_price(capture);
-        let pricing_estimators = if self.config.oos_lsmc {
-            self.config.num_paths / 2
-        } else {
-            self.config.num_paths
-        };
-        if pricing_estimators < 2 {
+        if self.config.num_paths < 2 {
             return Err(finstack_quant_core::Error::Validation(
                 "HW1F Monte Carlo pricing requires at least 2 independent pricing estimators"
                     .into(),
@@ -114,6 +154,7 @@ impl Hw1fMcPricer {
         Hw1fPaths {
             model: &self.model,
             grid: &grid,
+            event_exercise: &[],
             event_step_indices: &event_step_indices,
             config: &self.config,
         }
@@ -141,7 +182,7 @@ impl Hw1fMcPricer {
 }
 
 pub(super) fn rate_recorder(
-    config: &Hw1fMcConfig,
+    config: &Hw1fSampling,
     currency: Currency,
     grid: &TimeGrid,
     model: &str,
@@ -151,11 +192,7 @@ pub(super) fn rate_recorder(
     let Some(request) = request.or_else(path_request) else {
         return Ok(None);
     };
-    let estimators = if config.oos_lsmc {
-        config.num_paths / 2
-    } else {
-        config.num_paths
-    };
+    let estimators = config.num_paths;
     let legs = estimators * config.split().multiplicity;
     request.storage_bytes_for_run(legs, grid.get_num_steps(), 2, false, config.antithetic)?;
     let mut recorder = PathRecorder::new(
@@ -168,16 +205,15 @@ pub(super) fn rate_recorder(
     let data = recorder.dataset_mut();
     data.factors[0].unit = "annual_decimal".into();
     data.factors[1].unit = "ratio".into();
-    data.parameters.insert(
-        "training_groups".into(),
-        (training + config.num_paths - estimators) as f64,
-    );
+    data.parameters
+        .insert("training_groups".into(), training as f64);
     data.run = Some(rate_run(config, grid));
     Ok(Some(recorder))
 }
 
-fn rate_run(config: &Hw1fMcConfig, grid: &TimeGrid) -> RunMetadata {
+fn rate_run(config: &Hw1fSampling, grid: &TimeGrid) -> RunMetadata {
     RunMetadata {
+        times: grid.get_times().to_vec(),
         seed: Some(config.seed),
         use_parallel: false,
         antithetic: config.antithetic,
@@ -188,7 +224,7 @@ fn rate_run(config: &Hw1fMcConfig, grid: &TimeGrid) -> RunMetadata {
 
 pub(super) fn rate_result(
     estimate: MoneyEstimate,
-    config: &Hw1fMcConfig,
+    config: &Hw1fSampling,
     grid: &TimeGrid,
     recorder: Option<PathRecorder>,
     explicit: bool,
@@ -215,8 +251,10 @@ pub(super) struct Hw1fPaths<'a> {
     pub(super) grid: &'a TimeGrid,
     /// Grid step at which each event fires, in event order.
     pub(super) event_step_indices: &'a [usize],
+    /// Exercise slot by event for issuer decisions. Empty on plain paths.
+    pub(super) event_exercise: &'a [Option<usize>],
     /// Path count, seed and antithetic setting.
-    pub(super) config: &'a Hw1fMcConfig,
+    pub(super) config: &'a Hw1fSampling,
 }
 
 /// A single live pricing leg. Projection failures never change a policy decision.
@@ -229,17 +267,28 @@ pub(super) struct RateTrace<'a> {
 impl RateTrace<'_> {
     pub(super) fn write(
         &mut self,
-        bank: f64,
+        log_bank: f64,
         project: impl FnOnce(&mut PayoffCapture<'_>) -> Result<()>,
     ) {
         if !self.recorder.includes(self.path.path_id) {
             return;
         }
+        let discount = if self.recorder.request().cashflows {
+            match discount_cash(1.0, log_bank) {
+                Ok(df) => Some(df),
+                Err(error) => {
+                    self.recorder.fail(error.to_string());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let mut writer = PayoffCapture::new(
             &mut self.path,
             self.recorder.request(),
             &self.remaining,
-            Some(bank.recip()),
+            discount,
         );
         if let Err(error) = project(&mut writer) {
             self.recorder.fail(error.to_string());
@@ -259,7 +308,7 @@ impl Hw1fPaths<'_> {
     ///
     /// Each raw path `path_id` draws from a fresh `substream(path_id)` per
     /// leg; the antithetic leg negates the shocks. The integrated bank
-    /// account and short rate are exposed through `StateKey::BankAccount` and
+    /// log and requested short rate are exposed through `StateKey::LogBankAccount` and
     /// `StateKey::ShortRate`. `on_event(path_cursor, event_idx, payoff, r,
     /// bank)` runs after each `payoff.on_event`; `on_path_end(path_cursor,
     /// payoff)` runs after the last step. `path_cursor` counts simulated legs
@@ -269,58 +318,56 @@ impl Hw1fPaths<'_> {
         payoff_factory: F,
         streams: std::ops::Range<usize>,
         mut recorder: Option<&mut PathRecorder>,
-        mut on_event: impl FnMut(usize, usize, &P, f64, f64, Option<&mut RateTrace<'_>>) -> Result<bool>,
+        mut on_event: impl FnMut(
+            usize,
+            usize,
+            &P,
+            Option<f64>,
+            &mut PathBank,
+            Option<&mut RateTrace<'_>>,
+        ) -> Result<bool>,
         mut on_path_end: impl FnMut(usize, &P) -> Result<f64>,
     ) -> Result<()>
     where
         F: Fn() -> P,
         P: Payoff,
     {
-        let initial_rate = if self.event_step_indices.first() == Some(&0) {
-            Some(self.model.get_initial_rate()?)
-        } else {
-            None
-        };
-        let initial_rate = match (initial_rate, recorder.as_mut()) {
-            (None, Some(r)) if r.request().states || r.request().payoffs => {
-                match self.model.get_initial_rate() {
-                    Ok(x) => Some(x),
-                    Err(e) => {
-                        r.fail(e.to_string());
-                        None
-                    }
-                }
-            }
-            (rate, _) => rate,
-        };
         if let Some(rec) = recorder.as_mut() {
             self.model.record_parameters(rec.dataset_mut());
         }
-        let prepared = self.model.prepare_grid(self.grid)?;
-        let base_rng = PhiloxRng::new(self.config.seed);
+        let prepared = self.model.integrated_steps(self.grid)?;
+        let curve = self.model.model_curve()?;
+        let mut shifts = Vec::new();
+        shifts
+            .try_reserve_exact(prepared.len() + 1)
+            .map_err(|_| Error::Internal("Unable to allocate Hull-White rate shifts".into()))?;
+        shifts.resize(prepared.len() + 1, None);
+        let base_rng = PhiloxRng::with_stream(self.config.seed, 0);
 
         // Every leg consumes the same interval coefficients and base shocks;
         // reuse shock storage and PathState across all simulated legs.
-        let mut shocks = vec![0.0_f64; 2 * prepared.len()];
+        let mut shocks = Vec::new();
+        shocks
+            .try_reserve_exact(2 * prepared.len())
+            .map_err(|_| Error::Internal("Unable to allocate Hull-White shocks".into()))?;
+        shocks.resize(2 * prepared.len(), 0.0);
         let mut state = PathState::new(0, 0.0);
 
         let multiplicity = self.config.split().multiplicity;
         let mut path_cursor = streams.start * multiplicity;
-        let mut priced = 0;
+        let first_path = path_cursor;
         for path_id in streams {
             let mut rng = base_rng.substream(path_id as u64);
             rng.fill_std_normals(&mut shocks)?;
             for anti in 0..multiplicity {
                 let sign = if anti == 1 { -1.0 } else { 1.0 };
                 let mut x = 0.0;
-                let mut log_bank = 0.0_f64;
+                let mut bank = PathBank::default();
                 let mut payoff = payoff_factory();
                 payoff.reset();
-                state.reset(0, 0.0);
 
-                let mut trace = if self.config.split().is_price(path_cursor) {
-                    let id = priced;
-                    priced += 1;
+                let mut trace = {
+                    let id = path_cursor - first_path;
                     recorder
                         .as_deref_mut()
                         .filter(|r| r.includes(id))
@@ -344,66 +391,93 @@ impl Hw1fPaths<'_> {
                                 path,
                                 remaining,
                             };
-                            leg.write(1.0, |writer| {
+                            leg.write(0.0, |writer| {
                                 writer.outcome("simulation_path_id", path_cursor as f64)
                             });
                             Some(leg)
                         })
-                } else {
-                    None
                 };
                 let mut terminated = false;
                 let mut next_event = 0usize;
                 for node in 0..=prepared.len() {
-                    let r = if node == 0 {
-                        let Some(rate) = initial_rate else { continue };
-                        rate
-                    } else {
+                    if node > 0 {
                         let step = node - 1;
                         let interval = &prepared[step];
                         let z0 = sign * shocks[2 * step];
                         let z1 = sign * shocks[2 * step + 1];
                         let (next, increment) = interval.advance(x, z0, z1)?;
                         x = next;
-                        log_bank += increment;
+                        bank.advance(increment)?;
                         if self.event_step_indices.get(next_event) != Some(&node)
                             && !trace.as_ref().is_some_and(RateTrace::records_points)
                         {
                             continue;
                         }
-                        interval.short_rate(x)
-                    };
-                    let bank = log_bank.exp();
-                    if self.event_step_indices.get(next_event) == Some(&node)
-                        && (!bank.is_finite() || bank <= 0.0 || !r.is_finite())
-                    {
-                        return Err(finstack_quant_core::Error::Internal(
-                            "Hull–White event short rate or bank account out of range".into(),
-                        ));
                     }
+                    let log_bank = bank.log()?;
+                    let mut short_rate = || -> Result<f64> {
+                        let shift = if let Some(value) = shifts[node] {
+                            value
+                        } else {
+                            let value = if node == 0 {
+                                self.model.get_initial_rate()?
+                            } else {
+                                prepared[node - 1].shift(&curve, self.grid.get_time(node)?)?
+                            };
+                            shifts[node] = Some(value);
+                            value
+                        };
+                        let rate = x + shift;
+                        if !rate.is_finite() {
+                            return Err(Error::Internal(
+                                "Hull-White short rate out of range".into(),
+                            ));
+                        }
+                        Ok(rate)
+                    };
 
-                    while self.event_step_indices.get(next_event) == Some(&node) {
-                        state.set_step_time(node, self.grid.get_time(node)?);
-                        state.set(StateKey::ShortRate, r);
-                        state.set(StateKey::BankAccount, bank);
+                    while !terminated && self.event_step_indices.get(next_event) == Some(&node) {
+                        let time = self.grid.get_time(node)?;
+                        state.reset(node, time);
+                        state.set(StateKey::CenteredRate, x);
+                        let r = if payoff.observes_short_rate()
+                            || self
+                                .event_exercise
+                                .get(next_event)
+                                .is_some_and(Option::is_some)
+                        {
+                            let r = short_rate()?;
+                            state.set(StateKey::ShortRate, r);
+                            Some(r)
+                        } else {
+                            None
+                        };
+                        state.set(StateKey::LogBankAccount, log_bank);
                         payoff.on_event(&mut state)?;
-                        if !terminated
-                            && let Some(leg) = &mut trace
+                        if state.step != node
+                            || state.time.to_bits() != time.to_bits()
+                            || state.get(StateKey::CenteredRate) != Some(x)
+                            || state.get(StateKey::ShortRate) != r
+                            || state.get(StateKey::LogBankAccount) != Some(log_bank)
+                        {
+                            return Err(Error::Validation(
+                                "payoff changed Hull-White model observations".into(),
+                            ));
+                        }
+                        if let Some(leg) = &mut trace
                             && leg.path.termination_step.is_none()
                         {
                             let currency = leg.recorder.dataset_mut().currency;
-                            leg.write(bank, |writer| payoff.capture(&state, currency, writer));
+                            leg.write(log_bank, |writer| payoff.capture(&state, currency, writer));
                         }
-                        if !terminated {
-                            terminated = on_event(
-                                path_cursor,
-                                next_event,
-                                &payoff,
-                                r,
-                                bank,
-                                trace.as_mut(),
-                            )?;
-                        }
+                        terminated = on_event(
+                            path_cursor,
+                            next_event,
+                            &payoff,
+                            r,
+                            &mut bank,
+                            trace.as_mut(),
+                        )?;
                         next_event += 1;
                     }
                     if let Some(leg) = &mut trace
@@ -417,17 +491,26 @@ impl Hw1fPaths<'_> {
                                         leg.recorder.fail(error.to_string());
                                         None
                                     })
-                                    .or(leg.path.settlement)
+                                    .or_else(|| leg.path.settlement.map(|v| v.amount()))
                             } else {
                                 None
                             };
-                            let coordinates = [r, bank];
-                            let raw = if leg.recorder.request().states {
-                                &coordinates[..]
+                            let time = self.grid.get_time(node)?;
+                            if leg.recorder.request().states {
+                                let account = log_bank.exp();
+                                match short_rate() {
+                                    Ok(rate) if account.is_finite() && account > 0.0 => {
+                                        leg.path.point(time, &[rate, account], snapshot);
+                                    }
+                                    Ok(_) => leg.recorder.fail(
+                                        "Hull-White captured bank outside positive finite range"
+                                            .into(),
+                                    ),
+                                    Err(error) => leg.recorder.fail(error.to_string()),
+                                }
                             } else {
-                                &[]
-                            };
-                            leg.path.point(self.grid.get_time(node)?, raw, snapshot);
+                                leg.path.point(time, &[], snapshot);
+                            }
                         }
                         // A fixing alone does not end exposure. Keep observations through
                         // the payment node, then continue the pricing simulation unaltered.
@@ -436,6 +519,9 @@ impl Hw1fPaths<'_> {
                         {
                             leg.path.termination_step = Some(node);
                         }
+                    }
+                    if terminated {
+                        break;
                     }
                 }
 
@@ -512,7 +598,7 @@ fn grid_storage(events: usize, sampling: usize) -> u128 {
 }
 
 pub(super) fn check_run_storage(
-    config: &Hw1fMcConfig,
+    config: &Hw1fSampling,
     horizon: f64,
     events: usize,
     sampling: usize,
@@ -527,7 +613,11 @@ pub(super) fn check_run_storage(
     }
     let intervals = events as u128 + sampling as u128 + 1;
     let bytes = grid_storage(events, sampling)
-        + intervals * (size_of::<super::FittedHullWhiteStep>() + 2 * size_of::<f64>()) as u128;
+        + size_of::<Option<f64>>() as u128
+        + intervals
+            * (size_of::<super::fitted::Transition>()
+                + size_of::<Option<f64>>()
+                + 2 * size_of::<f64>()) as u128;
     bytes
         .checked_add(extra_bytes)
         .filter(|&total| total <= MAX_WORKSPACE_BYTES as u128)
@@ -609,9 +699,14 @@ mod tests {
     struct EventRecorder {
         observations: Vec<PathState>,
         settlement: Money,
+        observe_rate: bool,
     }
 
     impl Payoff for EventRecorder {
+        fn observes_short_rate(&self) -> bool {
+            self.observe_rate
+        }
+
         fn on_event(&mut self, state: &mut PathState) -> Result<()> {
             self.observations.push(state.clone());
             Ok(())
@@ -630,7 +725,84 @@ mod tests {
         EventRecorder {
             observations: Vec::new(),
             settlement: Money::from((1_i64, Currency::USD)),
+            observe_rate: true,
         }
+    }
+
+    #[test]
+    fn complete_cash_range_is_independent_of_bank_and_discount_range() {
+        // Offline 95-digit decimal exponentials applied to the exact
+        // binary64 cash inputs. Allow two units in the last place.
+        let small = discount_cash(1e308, 800.0).unwrap();
+        let large = discount_cash(-1e-300, -800.0).unwrap();
+        assert!(
+            small
+                .to_bits()
+                .abs_diff(3.667_874_584_177_687e-40_f64.to_bits())
+                <= 2
+        );
+        assert!(
+            large
+                .to_bits()
+                .abs_diff((-2.726_374_572_112_566_8e47_f64).to_bits())
+                <= 2
+        );
+        assert!(discount_cash(1.0, 800.0).is_err());
+        assert!(discount_cash(-1.0, -800.0).is_err());
+        assert_eq!(discount_cash(0.0, -800.0).unwrap(), 0.0);
+        assert!(discount_cash(0.0, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn decision_interval_survives_a_large_shared_prefix() {
+        let mut bank = PathBank::default();
+        bank.advance(1e17).unwrap();
+        bank.reset_interval();
+        bank.advance(0.03125).unwrap();
+        assert_eq!(bank.log().unwrap(), 1e17);
+        assert_eq!(bank.interval().unwrap(), 0.03125);
+        bank.advance(-1e17).unwrap();
+        assert_eq!(bank.log().unwrap(), 0.03125);
+    }
+
+    #[test]
+    fn payment_only_driver_preserves_log_bank_when_account_overflows() {
+        // Ho-Lee over one year at sigma=120 gives integrated shift
+        // 2400 and noise SD sqrt(4800). Even the full 52-bit midpoint
+        // Box-Muller radius (<9) puts this bank beyond binary64 range.
+        let model = test_model(0.0, 120.0, 1.0);
+        let grid = TimeGrid::uniform(1.0, 1).unwrap();
+        let driver = Hw1fPaths {
+            model: &model,
+            grid: &grid,
+            event_exercise: &[],
+            event_step_indices: &[1],
+            config: &Hw1fSampling {
+                num_paths: 2,
+                antithetic: true,
+                seed: 0,
+            },
+        };
+        driver
+            .simulate(
+                || EventRecorder {
+                    observe_rate: false,
+                    ..recorder()
+                },
+                0..2,
+                None,
+                |_, _, payoff, rate, _, _| {
+                    let state = &payoff.observations[0];
+                    assert_eq!(rate, None);
+                    assert_eq!(state.get(StateKey::ShortRate), None);
+                    assert!(state.get(StateKey::CenteredRate).unwrap().is_finite());
+                    assert!(state.get(StateKey::LogBankAccount).unwrap() > 1700.0);
+                    assert_eq!(state.get(StateKey::BankAccount), None);
+                    Ok(false)
+                },
+                |_, _| Ok(0.0),
+            )
+            .unwrap();
     }
 
     #[derive(serde::Deserialize)]
@@ -670,17 +842,16 @@ mod tests {
                     (false, &[0, 2, 4, 6][..]),
                     (true, &[0, 1, 2, 3, 4, 5, 6, 7][..]),
                 ] {
-                    for oos_lsmc in [false, true] {
-                        let config = Hw1fMcConfig {
+                    {
+                        let config = Hw1fSampling {
                             num_paths: 4,
                             seed: case.seed,
                             antithetic,
-                            oos_lsmc,
-                            ..Default::default()
                         };
                         let driver = Hw1fPaths {
                             model: &model,
                             grid,
+                            event_exercise: &[],
                             event_step_indices: event_steps,
                             config: &config,
                         };
@@ -701,8 +872,15 @@ mod tests {
                                         case.paths[references[path]][step - 1];
                                     assert_eq!(state.step, step);
                                     assert_eq!(state.time, case.grid[step]);
+                                    let rate = rate.expect("recorded short rate");
                                     assert_eq!(state.get(StateKey::ShortRate), Some(rate));
-                                    assert_eq!(state.get(StateKey::BankAccount), Some(bank));
+                                    assert_eq!(
+                                        state.get(StateKey::LogBankAccount),
+                                        Some(bank.log()?)
+                                    );
+                                    let bank = state
+                                        .get(StateKey::BankAccount)
+                                        .expect("finite reference bank");
                                     assert!(
                                         (rate - expected_rate).abs() < 2e-12,
                                         "path={path} step={step} rate={rate}"
@@ -793,22 +971,16 @@ mod tests {
 
     #[test]
     fn singleton_hw1f_run_is_rejected_before_simulation() {
-        for (num_paths, antithetic, oos_lsmc) in [
-            (0, false, false),
-            (1, false, false),
-            (1, true, false),
-            (3, true, true),
-        ] {
+        for (num_paths, antithetic) in [(0, false), (1, false), (1, true)] {
             let pricer = Hw1fMcPricer {
                 model: test_model(0.05, 0.01, 0.7408182206817179),
                 terminal_time: 1.0,
                 sampling_times: Vec::new(),
                 event_times: vec![1.0],
-                config: Hw1fMcConfig {
+                config: Hw1fSampling {
                     num_paths,
                     antithetic,
-                    oos_lsmc,
-                    ..Default::default()
+                    seed: 42,
                 },
                 currency: Currency::USD,
             };
@@ -830,7 +1002,11 @@ mod tests {
             terminal_time: 1.0,
             sampling_times: Vec::new(),
             event_times: vec![1.0],
-            config: Hw1fMcConfig::default(),
+            config: Hw1fSampling {
+                num_paths: 10_000,
+                seed: 42,
+                antithetic: true,
+            },
             currency: Currency::USD,
         };
         let est = pricer
@@ -865,7 +1041,11 @@ mod tests {
 
     #[test]
     fn workspace_limit_includes_grid_and_interval_preparation() {
-        let config = Hw1fMcConfig::default();
+        let config = Hw1fSampling {
+            num_paths: 10_000,
+            seed: 42,
+            antithetic: true,
+        };
         let bytes = check_run_storage(&config, 1.0, 1, 1, 0).unwrap();
         let limit = MAX_WORKSPACE_BYTES as u128;
         assert_eq!(limit, 512_000_000);
@@ -885,11 +1065,12 @@ mod tests {
         let driver = Hw1fPaths {
             model: &model,
             grid: &grid,
+            event_exercise: &[],
             event_step_indices: &indices,
-            config: &Hw1fMcConfig {
+            config: &Hw1fSampling {
                 num_paths: 2,
                 antithetic: false,
-                ..Default::default()
+                seed: 42,
             },
         };
         driver

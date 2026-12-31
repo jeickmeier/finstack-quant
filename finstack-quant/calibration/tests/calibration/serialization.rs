@@ -170,6 +170,14 @@ fn step_params_v2_roundtrip_for_all_variants() {
     let _ = roundtrip_json(&inflation);
 
     let vol_surface = StepParams::VolSurface(VolSurfaceParams {
+        sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        },
+        sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
         vol_surface_id: "SPX-VOL".to_string(),
         base_date,
         underlying_ticker: "SPX".to_string(),
@@ -184,6 +192,14 @@ fn step_params_v2_roundtrip_for_all_variants() {
     let _ = roundtrip_json(&vol_surface);
 
     let swaption_vol = StepParams::SwaptionVol(SwaptionVolParams {
+        sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        },
+        sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
         vol_surface_id: "USD-SWPT".to_string(),
         base_date,
         discount_curve_id: "USD-OIS".into(),
@@ -198,7 +214,6 @@ fn step_params_v2_roundtrip_for_all_variants() {
         swap_index: Some("USD-SOFR-3M".into()),
         vol_tolerance: None,
         sabr_extrapolation: SurfaceExtrapolationPolicy::Clamp,
-        allow_sabr_missing_bucket_fallback: false,
     });
     let _ = roundtrip_json(&swaption_vol);
 
@@ -213,7 +228,6 @@ fn step_params_v2_roundtrip_for_all_variants() {
         discount_curve_id: "USD-OIS".into(),
         currency,
         notional: 1.0,
-        date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
     });
     let _ = roundtrip_json(&base_corr);
 }
@@ -294,7 +308,13 @@ fn equity_surface_steps_require_explicit_tail_and_svi_quote_cap() {
         let mut wire = serde_json::json!({
             "kind": kind, "base_date": "2025-01-02", "underlying_ticker": "SPX",
         });
+        if kind == "vol_surface" {
+            wire["sabr_controls"] = serde_json::json!({"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]});
+            wire["sabr_mode"] = "free".into();
+            wire["beta"] = 0.5.into();
+        }
         if kind == "svi_surface" {
+            wire["fit_controls"] = serde_json::json!({"seed":{"a":0.04,"b":0.1,"rho":0.0,"m":0.0,"sigma":0.1},"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":300,"density_points":[-2.0,-1.0,-0.5,-0.3,-0.1,0.0,0.1,0.3,0.5,1.0,2.0],"density_tolerance":1e-10});
             wire["slice_vol_tolerance"] = 0.005.into();
         }
         let missing_tail = serde_json::from_value::<StepParams>(wire.clone()).expect_err("tail");
@@ -317,7 +337,7 @@ fn equity_surface_steps_require_explicit_tail_and_svi_quote_cap() {
 
 #[test]
 fn test_svi_surface_step_params_serde() {
-    let json = r#"{"kind":"svi_surface","slice_vol_tolerance":0.005,"expiry_extrapolation":"error","id":"svi","quote_set":"vols","vol_surface_id":"EQ_SPX","base_date":"2024-01-02","underlying_ticker":"SPX"}"#;
+    let json = r#"{"kind":"svi_surface","slice_vol_tolerance":0.005,"fit_controls":{"seed":{"a":0.04,"b":0.1,"rho":0.0,"m":0.0,"sigma":0.1},"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":300,"density_points":[-2.0,-1.0,-0.5,-0.3,-0.1,0.0,0.1,0.3,0.5,1.0,2.0],"density_tolerance":1e-10},"expiry_extrapolation":"error","id":"svi","quote_set":"vols","vol_surface_id":"EQ_SPX","base_date":"2024-01-02","underlying_ticker":"SPX"}"#;
     let step: CalibrationStep = serde_json::from_str(json).expect("should deserialize");
     assert!(matches!(step.params, StepParams::SviSurface(_)));
 
@@ -326,6 +346,15 @@ fn test_svi_surface_step_params_serde() {
     let svi = StepParams::SviSurface(SviSurfaceParams {
         expiry_extrapolation: FittedExpiryExtrapolation::Error,
         slice_vol_tolerance: 0.005,
+        fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+            seed: finstack_quant_models::volatility::svi::SviParams::new(0.04, 0.1, 0., 0., 0.1)
+                .expect("interior seed"),
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 300,
+            density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+            density_tolerance: 1e-10,
+        },
         vol_surface_id: "EQ_SPX".to_string(),
         base_date,
         underlying_ticker: "SPX".to_string(),
@@ -366,6 +395,15 @@ fn cds_upfront_quote_rejects_running_spread_bp() {
 // schema-rejection-test: CdsTrancheQuote `running_spread_bp`
 fn cds_tranche_quote_rejects_running_spread_bp() {
     let quote = CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2025 - 03 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2025 - 03 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: time::macros::date!(2025 - 03 - 26),
@@ -385,6 +423,25 @@ fn cds_tranche_quote_rejects_running_spread_bp() {
         },
     };
     let mut json = serde_json::to_value(&quote).expect("serialize");
+    for missing in ["schedule", "terms"] {
+        let mut invalid = json.clone();
+        invalid.as_object_mut().expect("quote").remove(missing);
+        assert!(serde_json::from_value::<CdsTrancheQuote>(invalid).is_err());
+    }
+    for date in ["2025-03-19", "2029-06-21"] {
+        let mut invalid = json.clone();
+        invalid["terms"]["first_covered_day"] = serde_json::json!(date);
+        assert!(serde_json::from_value::<CdsTrancheQuote>(invalid).is_err());
+    }
+    let mut invalid = json.clone();
+    invalid["terms"]["settlement"]["limits"]["max_factor_evaluations"] = serde_json::json!(0);
+    assert!(serde_json::from_value::<CdsTrancheQuote>(invalid).is_err());
+    for coupon in [0.0_f64, -50.0] {
+        let mut signed = json.clone();
+        signed["coupon_bp"] = serde_json::json!(coupon);
+        let parsed = serde_json::from_value::<CdsTrancheQuote>(signed).expect("signed coupon");
+        assert_eq!(parsed.coupon_bp.to_bits(), coupon.to_bits());
+    }
     let object = json.as_object_mut().expect("object");
     let coupon = object.remove("coupon_bp").expect("coupon_bp present");
     object.insert("running_spread_bp".to_string(), coupon);
@@ -407,10 +464,12 @@ fn base_correlation_params_reject_use_imm_dates() {
         discount_curve_id: "USD-OIS".into(),
         currency: Currency::USD,
         notional: 1.0,
-        date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
     };
     let mut json = serde_json::to_value(&params).expect("serialize");
-    assert_eq!(json["date_regime"], "standard");
+    assert!(json.get("date_regime").is_none());
+    let mut stale = json.clone();
+    stale["date_regime"] = serde_json::json!("standard");
+    assert!(serde_json::from_value::<BaseCorrelationParams>(stale).is_err());
     json.as_object_mut()
         .expect("object")
         .insert("use_imm_dates".to_string(), serde_json::json!(true));

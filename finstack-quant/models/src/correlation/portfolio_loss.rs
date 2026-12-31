@@ -15,7 +15,7 @@ use crate::monte_carlo::seed::derive_stream_id;
 use crate::monte_carlo::traits::RandomStream;
 use finstack_quant_core::math::stats::exact::{rational, rational_sqrt, rational_to_f64, sum};
 use finstack_quant_core::math::stats::split_dyadic_product;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::summation::{NeumaierAccumulator, scaled_dot_pairs};
 use finstack_quant_core::types::TrancheInterval;
 use finstack_quant_core::validation::{validate_f64_non_negative, validate_f64_unit_interval};
 use finstack_quant_core::{Error, Result};
@@ -39,8 +39,9 @@ pub struct CreditExposure {
     pub notional: f64,
     /// Unconditional default probability in `[0, 1]`.
     pub default_probability: f64,
-    /// Loss given default in `[0, 1]`.
-    pub lgd: f64,
+    /// Fixed loss given default in `[0, 1]`. Omit for a shared recovery law.
+    #[schemars(skip_serializing_if = "Option::is_none")]
+    pub lgd: Option<f64>,
     /// Systematic-factor loadings `β`; the squared norm must not exceed one.
     pub factor_loadings: Vec<f64>,
 }
@@ -60,7 +61,7 @@ impl CreditExposure {
     ///   currency.
     /// * `default_probability` - Unconditional default probability over the
     ///   simulation horizon, a decimal in `[0, 1]`.
-    /// * `lgd` - Loss given default, a decimal fraction in `[0, 1]`.
+    /// * `lgd` - Fixed decimal severity in `[0, 1]`, or `None` for a common recovery model.
     /// * `asset_correlation` - Pairwise asset correlation `ρ` with every other
     ///   name on the same factor, a decimal in `[0, 1]`.
     ///
@@ -73,7 +74,7 @@ impl CreditExposure {
         id: impl Into<String>,
         notional: f64,
         default_probability: f64,
-        lgd: f64,
+        lgd: Option<f64>,
         asset_correlation: f64,
     ) -> Result<Self> {
         validate_f64_unit_interval(asset_correlation, "asset_correlation")?;
@@ -93,14 +94,16 @@ struct CreditExposureWire {
     id: String,
     notional: f64,
     default_probability: f64,
-    lgd: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lgd: Option<f64>,
     factor_loadings: Vec<f64>,
 }
 
 crate::credit::input::finite_credit_input!(
     CreditExposure,
     CreditExposureWire,
-    [notional, default_probability, lgd],
+    [notional, default_probability],
+    lgd,
     factor_loadings
 );
 
@@ -154,45 +157,36 @@ crate::credit::input::finite_credit_input!(
 ///
 /// # Wire format
 ///
-/// Deserialization is routed through [`PortfolioLossResult::from_losses`]
-/// via a private raw wire struct: the losses and confidence are validated
-/// and the aggregates are recomputed, and a payload whose aggregates
-/// disagree with its losses is rejected. The serialized field set is
-/// unchanged.
+/// The snapshot contains ordered losses and confidence only. Restoration
+/// recomputes every aggregate through [`Self::from_losses`].
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "RawPortfolioLossResult")]
 pub struct PortfolioLossResult {
     /// Loss for each path in ascending path-index order.
-    pub losses: Vec<f64>,
-    /// Arithmetic mean path loss.
-    pub expected_loss: f64,
-    /// Loss-positive nearest-rank VaR at the configured confidence.
-    pub var: f64,
-    /// Probability-weighted mean of the worst `1 - confidence` share of losses.
-    pub expected_shortfall: f64,
-    /// Loss-positive confidence used for [`Self::var`] and
-    /// [`Self::expected_shortfall`], in `(0, 1)`.
-    pub confidence: f64,
-}
-
-/// Unvalidated wire representation of a [`PortfolioLossResult`].
-///
-/// Exists solely so `#[serde(try_from = ...)]` can funnel deserialization
-/// through [`PortfolioLossResult::from_losses`]. Field names and types mirror
-/// [`PortfolioLossResult`] exactly, so the JSON representation is identical.
-#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
-#[schemars(rename = "PortfolioLossResult")]
-struct RawPortfolioLossResult {
-    /// Loss for each path in ascending path-index order.
     losses: Vec<f64>,
     /// Arithmetic mean path loss.
+    #[serde(skip_serializing)]
     expected_loss: f64,
     /// Loss-positive nearest-rank VaR at the configured confidence.
+    #[serde(skip_serializing)]
     var: f64,
     /// Probability-weighted mean of the worst `1 - confidence` share of losses.
+    #[serde(skip_serializing)]
     expected_shortfall: f64,
-    /// Loss-positive confidence used for `var` and `expected_shortfall`, in
-    /// `(0, 1)`.
+    /// Loss-positive confidence used for [`Self::var`] and
+    /// [`Self::expected_shortfall`], in `(0, 1)`.
+    confidence: f64,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "PortfolioLossResult")]
+#[serde(deny_unknown_fields)]
+struct RawPortfolioLossResult {
+    /// Ordered nonnegative path losses, in one common unit.
+    #[schemars(length(min = 1, max = 1000000))]
+    losses: Vec<f64>,
+    /// Exact binary64 probability defining the empirical tail.
+    #[schemars(extend("exclusiveMinimum" = 0.0, "exclusiveMaximum" = 1.0))]
     confidence: f64,
 }
 
@@ -200,16 +194,7 @@ impl TryFrom<RawPortfolioLossResult> for PortfolioLossResult {
     type Error = Error;
 
     fn try_from(raw: RawPortfolioLossResult) -> Result<Self> {
-        let result = Self::from_losses(raw.losses, raw.confidence)?;
-        let carried = (raw.expected_loss, raw.var, raw.expected_shortfall);
-        let rebuilt = (result.expected_loss, result.var, result.expected_shortfall);
-        if carried != rebuilt {
-            return Err(invalid_input(format!(
-                "portfolio loss aggregates (expected_loss, var, expected_shortfall) = \
-                 {carried:?} do not match the losses, which give {rebuilt:?}"
-            )));
-        }
-        Ok(result)
+        Self::from_losses(raw.losses, raw.confidence)
     }
 }
 
@@ -227,7 +212,7 @@ impl TryFrom<RawPortfolioLossResult> for PortfolioLossResult {
 ///   Derivatives*. Wiley Finance. Chapter 15 ("Modelling Tranches"), which
 ///   defines the tranche loss function
 ///   `min(max(L - A, 0), D - A) / (D - A)` used here. `docs/REFERENCES.md#o-kane-2008`
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 pub struct TrancheLossStatistics {
     /// Tranche attachment point as a fraction of pool notional, in `[0, 1)`.
     pub attachment: f64,
@@ -287,6 +272,31 @@ impl TrancheLossStatistics {
 }
 
 impl PortfolioLossResult {
+    /// Nonnegative observations in original path order, in the caller’s loss unit.
+    pub fn get_losses(&self) -> &[f64] {
+        &self.losses
+    }
+
+    /// Arithmetic mean of the immutable sample in loss units.
+    pub fn get_expected_loss(&self) -> f64 {
+        self.expected_loss
+    }
+
+    /// Loss-positive inverse empirical CDF at the stored confidence.
+    pub fn get_var(&self) -> f64 {
+        self.var
+    }
+
+    /// Loss-positive upper-tail mean with exact fractional mass at the cutoff.
+    pub fn get_expected_shortfall(&self) -> f64 {
+        self.expected_shortfall
+    }
+
+    /// Decimal confidence in the open unit interval used for both tail statistics.
+    pub fn get_confidence(&self) -> f64 {
+        self.confidence
+    }
+
     /// Export the portfolio loss summary metrics as a single-row table.
     ///
     /// # Errors
@@ -349,6 +359,15 @@ impl PortfolioLossResult {
         let expected_shortfall =
             rational_to_f64(&tail.mean(sum(&sorted[tail.rank..])?, &rational(var)?))?;
 
+        if expected_shortfall < var
+            || expected_loss < sorted[0]
+            || expected_shortfall > sorted[sorted.len() - 1]
+            || expected_loss > sorted[sorted.len() - 1]
+        {
+            return Err(Error::Internal(
+                "portfolio loss statistics outside sample support".into(),
+            ));
+        }
         Ok(Self {
             losses,
             expected_loss,
@@ -586,7 +605,7 @@ fn sorted_losses(losses: &[f64], confidence: f64) -> Result<Vec<f64>> {
 ///   at most one. A unit norm leaves no idiosyncratic default shock.
 /// * `config` - Copula, confidence, path count, random seed, and simulation
 ///   policy; its seed produces deterministic path-indexed streams.
-/// * `recovery` - Optional common recovery specification sampled for each name.
+/// * `recovery` - Common recovery sampled per name. When selected, omit every fixed LGD.
 ///   Supply the zero-based factor coordinate for stochastic recovery with nonzero
 ///   systematic loading. `None` uses each exposure's stored `lgd`.
 pub fn simulate_portfolio_loss(
@@ -655,7 +674,7 @@ impl<'a> ValidatedSimulation<'a> {
         let factor_count = exposures
             .first()
             .map_or(0, |exposure| exposure.factor_loadings.len());
-        let systematic_recovery = matches!(recovery, Some(RecoveryModel::Correlated(model)) if model.uses_systematic_factor());
+        let systematic_recovery = recovery.is_some_and(RecoveryModel::uses_systematic_factor);
         match (systematic_recovery, config.recovery_factor_index) {
             (true, None) => {
                 return Err(invalid_input(
@@ -690,6 +709,12 @@ impl<'a> ValidatedSimulation<'a> {
         })?;
         for exposure in exposures {
             let residual_loading = validate_exposure(exposure, factor_count)?;
+            if exposure.lgd.is_some() == recovery.is_some() {
+                return Err(invalid_input(format!(
+                    "exposure '{}' requires exactly one severity source: fixed lgd or common recovery",
+                    exposure.id
+                )));
+            }
             names.push(PreparedName {
                 exposure,
                 threshold: config
@@ -766,7 +791,7 @@ impl<'a> ValidatedSimulation<'a> {
         let draw = |id| path_stream(seed, id, path_index);
         let sqrt_mixing = if let Some(copula) = &self.mixing {
             copula
-                .sample_mixing(draw(self.mixing_stream).next_u01())?
+                .sample_mixing(draw(self.mixing_stream).next_u01()?)?
                 .sqrt()
         } else {
             1.0
@@ -794,21 +819,35 @@ impl<'a> ValidatedSimulation<'a> {
                 continue;
             }
             if exposure.default_probability < 1.0 {
-                let mut latent = NeumaierAccumulator::new();
-                for (&loading, &z) in exposure.factor_loadings.iter().zip(factors.iter()) {
-                    latent.add(loading * z)?;
-                }
-                if name.residual_loading != 0.0 {
-                    latent.add(
-                        name.residual_loading * draw(name.default_stream).next_std_normal()?,
-                    )?;
-                }
-                if latent.get_total()? > name.threshold * sqrt_mixing {
+                let residual = if name.residual_loading == 0.0 {
+                    0.0
+                } else {
+                    draw(name.default_stream).next_std_normal()?
+                };
+                // Include the Student threshold and residual in the same
+                // checked affine reduction, so individually rounded products
+                // cannot turn a strict excess into a threshold tie.
+                let projection = exposure
+                    .factor_loadings
+                    .iter()
+                    .copied()
+                    .zip(factors.iter().copied())
+                    .chain([
+                        (name.residual_loading, residual),
+                        (-name.threshold, sqrt_mixing),
+                    ]);
+                let excess = scaled_dot_pairs(projection).map_err(|err| {
+                    Error::Internal(format!(
+                        "portfolio default for '{}' at path {path_index}: {err}",
+                        exposure.id
+                    ))
+                })?;
+                if excess > 0.0 {
                     continue;
                 }
             }
             let amount = match recovery {
-                Some(RecoveryModel::Correlated(model)) => {
+                Some(model) => {
                     let residual = if model.has_idiosyncratic_dispersion() {
                         draw(name.recovery_stream).next_std_normal()?
                     } else {
@@ -816,10 +855,12 @@ impl<'a> ValidatedSimulation<'a> {
                     };
                     model.sample_loss_amount(exposure.notional, recovery_factor, residual)
                 }
-                Some(model @ RecoveryModel::Constant { .. }) => {
-                    super::recovery::spec::fixed_loss_amount(exposure.notional, model.lgd())
-                }
-                None => super::recovery::spec::fixed_loss_amount(exposure.notional, exposure.lgd),
+                None => super::recovery::spec::fixed_loss_amount(
+                    exposure.notional,
+                    exposure
+                        .lgd
+                        .ok_or_else(|| invalid_input("missing fixed lgd"))?,
+                ),
             }
             .map_err(|error| {
                 invalid_input(format!(
@@ -841,7 +882,9 @@ fn validate_exposure(exposure: &CreditExposure, factor_count: usize) -> Result<f
     }
     validate_f64_non_negative(exposure.notional, "notional")?;
     validate_f64_unit_interval(exposure.default_probability, "default_probability")?;
-    validate_f64_unit_interval(exposure.lgd, "lgd")?;
+    if let Some(lgd) = exposure.lgd {
+        validate_f64_unit_interval(lgd, "lgd")?;
+    }
     if factor_count == 0 || exposure.factor_loadings.len() != factor_count {
         return Err(invalid_input(format!(
             "credit exposure '{}' requires a common positive factor loading dimension",
@@ -950,7 +993,7 @@ mod tests {
             id: "unit".to_owned(),
             notional: 1.0,
             default_probability: 0.5,
-            lgd: 1.0,
+            lgd: Some(1.0),
             factor_loadings: vec![0.5; 4],
         };
         assert_eq!(validate_exposure(&name, 4).unwrap(), 0.0);
@@ -976,7 +1019,7 @@ mod tests {
             ),
         ] {
             assert_eq!(derive_stream_id("A", role), id);
-            assert_eq!(path_stream(42, id, 1).next_u01(), u);
+            assert_eq!(path_stream(42, id, 1).next_u01().unwrap(), u);
             assert!((path_stream(42, id, 1).next_std_normal().unwrap() - normal).abs() < 1e-14);
         }
     }
@@ -989,7 +1032,7 @@ mod tests {
             id: id.to_owned(),
             notional: 1.0,
             default_probability: 0.25,
-            lgd: 1.0,
+            lgd: Some(1.0),
             factor_loadings: vec![0.0],
         };
         let mut exposures = [name("a"), name("b")];
@@ -1041,21 +1084,21 @@ mod tests {
                 id: "a".to_string(),
                 notional: 100.0,
                 default_probability: 0.02,
-                lgd: 0.6,
+                lgd: Some(0.6),
                 factor_loadings: vec![0.35, 0.10],
             },
             CreditExposure {
                 id: "b".to_string(),
                 notional: 80.0,
                 default_probability: 0.08,
-                lgd: 0.5,
+                lgd: Some(0.5),
                 factor_loadings: vec![0.20, 0.25],
             },
             CreditExposure {
                 id: "c".to_string(),
                 notional: 120.0,
                 default_probability: 0.04,
-                lgd: 0.7,
+                lgd: Some(0.7),
                 factor_loadings: vec![0.30, -0.15],
             },
         ];

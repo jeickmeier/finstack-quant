@@ -21,15 +21,17 @@
 //! at once; `recovery01::<curve>` is the part from one issuer curve. Exited
 //! issuers are not shocked.
 
+use super::risk::{Estimate, endpoint};
+use crate::cds::metrics::recovery01::recovery_stencil;
 use crate::cds_tranche::CdsTranche;
+use crate::cds_tranche::pricing::BaseProjection;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{CreditIndexData, HazardCurve};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::cs01::require_hazard_replay;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
-    RECOVERY_BUMP, RecoveryReplayTerms, rebootstrap_hazard_at_recovery, recovery01_fd,
+    RecoveryReplayTerms, rebootstrap_hazard_at_recovery,
 };
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use std::collections::BTreeMap;
@@ -47,9 +49,13 @@ fn market_with_recovery(
     new_recovery: f64,
 ) -> Result<MarketContext> {
     let mut market = context.curves.as_ref().clone();
-    let terms = RecoveryReplayTerms::on_discount_curve(tranche.discount_curve_id.clone());
     let label = format!("CDS tranche '{}' Recovery01", tranche.id);
     require_hazard_replay(original_index.index_credit_curve(), &label)?;
+    let terms = RecoveryReplayTerms::on_discount_curve(
+        context
+            .recalibration_provider("recovery01")?
+            .get_hazard_discount_curve_id(original_index.index_credit_curve())?,
+    );
     let recalibrated = rebootstrap_hazard_at_recovery(
         context,
         &context.curves,
@@ -94,22 +100,6 @@ fn issuer_curves(index: &CreditIndexData, tranche: &CdsTranche) -> BTreeMap<Curv
     groups
 }
 
-/// Whether every recovery in `groups` can move by `shift` and stay in `[0, 1)`.
-fn can_shift(index: &CreditIndexData, groups: &[&IssuerCurve], shift: f64) -> Result<bool> {
-    let fits = |recovery: f64| (0.0..1.0).contains(&(recovery + shift));
-    for group in groups {
-        if !fits(group.curve.recovery_rate()) {
-            return Ok(false);
-        }
-        for issuer in &group.issuers {
-            if !fits(index.get_issuer_recovery(issuer)?) {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
-}
-
 /// Build a market with the recovery of every issuer in `groups` moved by
 /// `shift` and each of their curves re-bootstrapped to its quotes.
 fn market_with_issuer_shift(
@@ -119,7 +109,6 @@ fn market_with_issuer_shift(
     groups: &[&IssuerCurve],
     shift: f64,
 ) -> Result<MarketContext> {
-    let terms = RecoveryReplayTerms::on_discount_curve(tranche.discount_curve_id.clone());
     let label = format!("CDS tranche '{}' Recovery01", tranche.id);
     let mut market = context.curves.as_ref().clone();
     let mut members = index
@@ -128,6 +117,11 @@ fn market_with_issuer_shift(
         .ok_or_else(|| Error::Validation("expected named credit pool".into()))?;
     for group in groups {
         require_hazard_replay(group.curve.as_ref(), &label)?;
+        let terms = RecoveryReplayTerms::on_discount_curve(
+            context
+                .recalibration_provider("recovery01")?
+                .get_hazard_discount_curve_id(&group.curve)?,
+        );
         let recalibrated = rebootstrap_hazard_at_recovery(
             context,
             &context.curves,
@@ -149,50 +143,104 @@ fn market_with_issuer_shift(
     market.insert_credit_index(&tranche.credit_index_id, bumped_index)
 }
 
-/// PV change for a +0.01 recovery move of every issuer in `groups`: central
-/// where both moves keep each recovery in range, one-sided at a bound.
+fn recovery_risk(
+    context: &MetricContext,
+    tranche: &CdsTranche,
+    recoveries: impl IntoIterator<Item = f64>,
+    bump: impl Fn(f64) -> Result<MarketContext>,
+) -> Result<Estimate> {
+    let Some((up, down, width)) = recovery_stencil(recoveries)? else {
+        return Estimate::bounded(0.0, 0.0, 0.0);
+    };
+    let seed = context.ext::<BaseProjection>();
+    let value = |shift| {
+        if shift == 0.0
+            && let Some(base) = seed
+        {
+            let report = &base.0;
+            return Estimate::scenario(
+                tranche,
+                report.raw_pv,
+                report.projection_allowance + report.arithmetic_allowance,
+            );
+        }
+        let market;
+        let source = if shift == 0.0 {
+            context.curves.as_ref()
+        } else {
+            market = bump(shift)?;
+            &market
+        };
+        endpoint(
+            tranche,
+            source,
+            context.as_of,
+            &context.clone_pricer_dispatch(),
+            seed,
+        )
+    };
+    value(up)?.difference(value(down)?, width)
+}
+
 fn issuer_recovery01(
     context: &MetricContext,
     tranche: &CdsTranche,
     index: &CreditIndexData,
     groups: &[&IssuerCurve],
-) -> Result<f64> {
-    let pv_at = |shift: f64| -> Result<f64> {
-        let market = market_with_issuer_shift(context, tranche, index, groups, shift)?;
-        Ok(tranche.value(&market, context.as_of)?.amount())
-    };
-    let base = context.base_value.amount();
-    let up = can_shift(index, groups, RECOVERY_BUMP)?;
-    let down = can_shift(index, groups, -RECOVERY_BUMP)?;
-    match (up, down) {
-        (true, true) => Ok((pv_at(RECOVERY_BUMP)? - pv_at(-RECOVERY_BUMP)?) / 2.0),
-        (true, false) => Ok(pv_at(RECOVERY_BUMP)? - base),
-        (false, true) => Ok(base - pv_at(-RECOVERY_BUMP)?),
-        (false, false) => Err(Error::Validation(format!(
-            "CDS tranche '{}' Recovery01: issuer recoveries span both bounds, so no common 0.01 move exists",
-            tranche.id
-        ))),
-    }
+) -> Result<Estimate> {
+    recovery_risk(
+        context,
+        tranche,
+        groups.iter().map(|g| g.curve.recovery_rate()),
+        |shift| market_with_issuer_shift(context, tranche, index, groups, shift),
+    )
 }
 
 impl MetricCalculator for Recovery01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche = context.instrument_as::<CdsTranche>()?.clone();
+        if super::residual_ended(&tranche, context.as_of)? {
+            return Ok(Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::Recovery01));
+        }
         let original_index =
             crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
-                .resolve_index(&tranche, &context.curves)?;
+                .resolve_index(&tranche, &context.curves, context.as_of)?;
         if let Some(base_recovery) = original_index.recovery_rate() {
-            return recovery01_fd(base_recovery, context.base_value.amount(), |recovery| {
-                let bumped =
-                    market_with_recovery(context, &tranche, original_index.as_ref(), recovery)?;
-                Ok(tranche.value(&bumped, context.as_of)?.amount())
-            });
+            let hazard = original_index.index_credit_curve();
+            crate::cds::pricing::validate_hazard_terms(
+                tranche.notional.currency(),
+                base_recovery,
+                hazard,
+            )?;
+            let risk = recovery_risk(context, &tranche, [base_recovery], |shift| {
+                market_with_recovery(
+                    context,
+                    &tranche,
+                    original_index.as_ref(),
+                    base_recovery + shift,
+                )
+            })?;
+            let key = MetricId::composite(&MetricId::Recovery01, &[hazard.id().as_str()]);
+            let value = risk.publish(context, &key);
+            context.computed.insert(key, value);
+            return Ok(risk.publish(context, &MetricId::Recovery01));
         }
 
         let groups = issuer_curves(original_index.as_ref(), &tranche);
+        for group in groups.values() {
+            for issuer in &group.issuers {
+                crate::cds::pricing::validate_hazard_terms(
+                    tranche.notional.currency(),
+                    original_index.get_issuer_recovery(issuer)?,
+                    &group.curve,
+                )?;
+            }
+        }
         let all: Vec<&IssuerCurve> = groups.values().collect();
         if all.is_empty() {
-            return Ok(0.0);
+            return Err(Error::Validation(
+                "live recovery risk requires a surviving issuer".into(),
+            ));
         }
         let total = issuer_recovery01(context, &tranche, original_index.as_ref(), &all)?;
         let components = groups
@@ -209,8 +257,11 @@ impl MetricCalculator for Recovery01Calculator {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
-        context.computed.extend(components);
-        Ok(total)
+        for (key, risk) in components {
+            let value = risk.publish(context, &key);
+            context.computed.insert(key, value);
+        }
+        Ok(total.publish(context, &MetricId::Recovery01))
     }
 }
 

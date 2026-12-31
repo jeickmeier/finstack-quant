@@ -99,7 +99,20 @@ impl PathEstimates {
     }
 
     fn finish(self) -> Result<(Estimate, Estimate)> {
-        Ok((self.pv.finish_estimate()?, self.cost.finish_estimate()?))
+        let finish = |stats: IndependentEstimatorAccumulator, component: &str| {
+            stats.finish_estimate().map_err(|error| match error {
+                finstack_quant_core::Error::Validation(reason) => {
+                    finstack_quant_core::Error::Validation(format!(
+                        "revolving credit {component}: {reason}"
+                    ))
+                }
+                other => other,
+            })
+        };
+        Ok((
+            finish(self.pv, "PV")?,
+            finish(self.cost, "draw option cost")?,
+        ))
     }
 }
 

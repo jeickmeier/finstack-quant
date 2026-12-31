@@ -1,48 +1,8 @@
-//! Cheyette + rough stochastic volatility model for interest rates.
-//!
-//! The Cheyette framework (1-factor Markovian HJM) tracks the short rate via a
-//! two-dimensional Markov state (x, y) with the instantaneous forward rate
-//! f(0, t) as a deterministic shift.  This module augments that framework with
-//! rough stochastic volatility, where the rate diffusion coefficient σ(t) is
-//! driven by a Volterra fractional Brownian motion as in the rBergomi paradigm.
-//!
-//! # Stochastic Differential Equations
-//!
-//! ```text
-//! r(t) = x(t) + φ(t)
-//! dx(t) = [y(t) − κ·x(t)] dt + σ(t)·dW(t)
-//! dy(t) = [σ(t)² − 2κ·y(t)] dt
-//!
-//! σ(t)  = σ₀(t) · exp(½·η·W̃_H(t) − ¼·η²·t^{2H})
-//! ```
-//!
-//! The vol-of-vol convention follows rBergomi **variance-lognormal**
-//! semantics: the instantaneous variance `V(t) = σ(t)²
-//! = σ₀(t)²·exp(η·W̃_H(t) − ½·η²·t^{2H})` is lognormal with full
-//! compensation, so `E[σ²(t)] = σ₀²(t)` for every `t` and `η` is directly
-//! comparable to the rBergomi vol-of-vol. (The previous σ-lognormal
-//! convention `σ = σ₀·exp(η·W̃ − ½η²t^{2H})` compensated the *vol* level
-//! instead, inflating `E[σ²]` by `exp(η²·t^{2H})` — ≈22× at η=1.5, t=5y,
-//! H=0.1.)
-//!
-//! where:
-//! - **x(t)**: Rate state variable (deviation from initial forward curve)
-//! - **y(t)**: Accumulated variance state variable
-//! - **φ(t) = f(0, t)**: Instantaneous forward rate from the initial curve
-//! - **σ₀(t)**: Base (deterministic) volatility term structure
-//! - **W̃_H(t)**: Volterra fBM with Hurst exponent H ∈ (0, 0.5)
-//! - **η**: Vol-of-vol scaling
-//! - **ρ**: Correlation between rate BM W and vol fBM W̃_H
-//! - **κ**: Mean reversion speed for the short rate
-//!
-//! # Design Notes
-//!
-//! Because σ(t) depends on the entire fBM path history, the standard
-//! `drift`/`diffusion` interface cannot express the non-Markovian volatility
-//! dynamics.  Accordingly, `drift` and `diffusion` are implemented as formal
-//! no-ops — the actual dynamics are handled entirely by the dedicated
-//! [`CheyetteRoughEuler`](super::super::discretization::cheyette_rough::CheyetteRoughEuler)
-//! discretization, which tracks the accumulated Volterra integral internally.
+//! Rough Cheyette paths carry the raw state [x,y] and project the
+//! instantaneous short rate as x + phi(t). The frozen-amplitude scheme
+//! compensates squared volatility with the sampled variance of the RL
+//! driver. The supplied shift defines a scenario, without a bond fit or
+//! any automatic discounting.
 //!
 //! # References
 //!

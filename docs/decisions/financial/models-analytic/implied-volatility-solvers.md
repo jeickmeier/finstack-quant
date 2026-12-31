@@ -2,15 +2,15 @@
 
 **Decision status:** Accepted — complete explicit model/controls, bounded inverse and paired premium acceptance package, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation remains open for the source scope and actual product/calibration/host/UI consumers below.
+**Implementation status:** Implemented on 2026-12-30 for the four-model bounded inverse and paired final premium checks.
 
-**Validation status:** Production evidence inspected/located, not executed. Independent bounded references and read-only numerical, financial, primary-source and consumer reviews are reported below; they do not certify production inversion, a complete product or universal volatility accuracy.
+**Validation status:** The 2026-12-30 models run passed all 117 `closed_form` cases and 11 `option_contract` integration cases. These scoped results establish neither whole-workspace nor product calibration qualification.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Observed scope and input domain
 
-Positive expiry and finite nonnegative premium; Black requires positive forward/strike, normal finite forward/strike. Adapters accept discounted spot or forward prices.
+Positive expiry and finite nonnegative premium; Black requires positive forward/strike, normal finite forward/strike. The premium is discounted for spot and in unit coordinates for forward models.
 
 ## Accepted decision: explicit bounded model inversion and paired premium acceptance
 
@@ -227,8 +227,7 @@ retain exercise, settlement, quote construction and calibration acceptance.
     EVERY final gate/exit. Compare independent prices/inverses with explicit
     total-standard-deviation versus annual-volatility conversion. Primary
     implementations support coordinates/conditioning, not inheritance of
-    external caps/epsilon shortcuts. Production, strict state/host/UI and
-    complete product/calibration qualification remain pending. Numerical
+    external caps/epsilon shortcuts. Numerical
     success certifies neither quote suitability nor an arbitrage-free smile.
 
 ## Independent bounded reference checks
@@ -263,57 +262,21 @@ imports, checked:
 These exact/series references qualify particular mathematical distinctions,
 not the production solver, host behavior or domain-wide accuracy.
 
-## Observed choice and rationale
-
-Price inversion uses parity to move to the OTM side, an analytical seed, bracketing/bisection, then Halley refinement with Newton fallback. The implementation is not a generic unlimited implied-vol solver.
-
-## Observed algorithm
-
-Check intrinsic bounds; raw Black returns zero at intrinsic and rejects prices at its finite upper bound. Raw normal returns zero within machine-epsilon scaled intrinsic. Transform ITM premium to OTM by subtracting intrinsic. Black seed blends √(2π/T) premium/F with √(2|ln(F/K)|/T), weight=min(5|ln(F/K)|,1). Normal seed is premium√(2π/T). Double the upper bracket up to 64 times, then 20 bisections. Perform up to four Halley steps σ−2fv/(2v²−f volga); use Newton when denominator is too small, stop when vega underflows or step<1e−14. Clamp iterates. Reprice and require residual≤max(target×1e−8,scale×1e−14).
-
-## Observed selection and controls
-
-Vol floor=1e−16; Black ceiling=10; normal ceiling=10 max(|F|,|K|,1). BS adapter maps price to Black with discounted S and K; Black76 adapter uses dfF and dfK, avoiding dividing by tiny df. Those adapters require strictly positive premium above discounted intrinsic, so they reject the zero-IV solution raw solvers accept. Failures return explicit conversion/validation errors.
-
-## Observed conventions
-
-Time is years; returned Black IV is decimal annual volatility, normal IV in underlying units/√year. Adapters preserve price scaling; the normal scale floor is 1e−10.
-
-## Observed limitations, failure and fallback
-
-Ceilings can reject valid very-high-volatility inputs. Bracket expansion has a fixed work budget, and final residual—not termination alone—governs acceptance. Near intrinsic a zero-volatility answer is convention-dependent and differs between entry points.
-
-## Alternatives and tradeoffs
-
-The observed hybrid has small fixed work but inconsistent boundary policies,
-unit-dependent caps and no uniform IV-accuracy guarantee. The accepted method reuses
-the accepted core solver with explicit controls and financial acceptance;
-a new specialized rational solver, public tuning framework and fallback family
-are not selected. Stable OTM geometry can preserve information still in the
-inputs, but cannot recover premium information already rounded away.
-
 ## Implementation and validation evidence
 
-[implied.rs](../../../../finstack-quant/models/src/volatility/implied.rs) and [implied_vol.rs](../../../../finstack-quant/models/src/closed_form/implied_vol.rs). `solver_only_returns_ok_for_genuinely_converged_solutions` reprices accepted inversions and `sub_intrinsic_prices_are_rejected` checks bounds. [vol_models_quantlib_tests.rs](../../../../goldens/rust/tests/models/volatility.rs) uses external premiums plus IV round trips; round trips primarily test inversion consistency. References: [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900). No canonical reference for this precise hybrid/seed/ceiling policy was established.
+[The inverse](../../../../finstack-quant/models/src/closed_form/implied_vol.rs)
+validates five explicit controls and solves directly on annual volatility
+with the shared bracketed Brent routine. Near a rounded discounted cap the
+spot branch compares the original level and quote in log coordinates.
+The returned volatility must pass separate original-price and out-of-the-money
+replays. [Composite dispatch](../../../../finstack-quant/models/src/closed_form/calculation.rs)
+additionally requests the whole Greek bundle. The solver alone needs no vega.
 
-Observed constants and epsilon/intrinsic/OTM branches are in implied.rs; existing
-adapters reject intrinsic equality and use rounded discounted coordinates.
-[The shared calculator](../../../../finstack-quant/models/src/closed_form/calculation.rs)
-has three model variants and an ImpliedVol request containing only price today. Actual callers
-include [SABR smile repair](../../../../finstack-quant/models/src/volatility/sabr/smile.rs),
-[LMM calibration](../../../../finstack-quant/calibration/src/lmm.rs),
-[Rough Heston](../../../../finstack-quant/models/src/volatility/rough_heston.rs)
-and [FX premium inversion](../../../../finstack-quant/valuations/fx/src/fx_option/pricer.rs).
-[Equity's product inverse](../../../../finstack-quant/valuations/equity/src/equity_option/types.rs)
-and [Hull–White cap inversion](../../../../finstack-quant/calibration/src/hull_white/pricing.rs)
-illustrate distinct owned repricers, not automatic scalar-model replacements.
-[Core error classification](../../../../finstack-quant/core/src/error/mod.rs)
-and [Python mapping](../../../../finstack-quant-py/src/errors.rs) determine actual
-exception categories. Primary formula/inverse-coordinate comparisons are in
-[the reference register](../../../REFERENCES.md#implied-volatility-inversion-and-conditioning).
-No production tests, builds or generators were run for this documentation review.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[Independent quote inversions](../../../../finstack-quant/models/src/closed_form/tests/implied_vol.rs)
+include translated normal quotes and a discounted cap that rounds to the
+supplied premium. [Endpoint tests](../../../../finstack-quant/models/src/closed_form/tests/mod.rs)
+distinguish bracket admission from premium tolerance.
+[Range and state tests](../../../../finstack-quant/models/tests/models/option_contract.rs)
+cover explicit work limits, tiny and near-cap quotes and strict control restore.
+These checks do not imply a bound on volatility error at low vega.
+See [inversion and conditioning](../../../REFERENCES.md#implied-volatility-inversion-and-conditioning).

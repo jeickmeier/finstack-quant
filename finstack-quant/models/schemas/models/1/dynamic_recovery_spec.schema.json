@@ -18,6 +18,7 @@
           "description": "`R(t) = R_0 * (N_0 / N(t))^alpha`, `alpha in (0, 1]` -- softened decline.",
           "properties": {
             "inverse_power": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power exponent (`alpha`).",
@@ -41,6 +42,7 @@
           "description": "`R(t) = max(floor, R_0 * (N_0 / N(t)))`.",
           "properties": {
             "floored_inverse": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -64,6 +66,7 @@
           "description": "`R(t) = clamp(R_0 * (1 - beta * (N(t)/N_0 - 1)), floor, R_0)`.",
           "properties": {
             "linear_decline": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -104,9 +107,13 @@
   ],
   "properties": {
     "base_notional": {
+      "default": null,
       "description": "Base (reference) notional `N_0`.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "base_recovery": {
       "description": "Base (reference) recovery rate `R_0`.",
@@ -120,7 +127,6 @@
   },
   "required": [
     "base_recovery",
-    "base_notional",
     "model"
   ],
   "title": "DynamicRecoverySpec",

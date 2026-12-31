@@ -3,8 +3,8 @@
 use crate::irs::{InterestRateSwap, resolve_fixed_leg, resolve_float_leg};
 use crate::{FixedLegSpec, FloatLegSpec};
 use crate::{
-    vol_resolution::ResolvedVolatility, vol_resolution::VolatilityRequest,
-    vol_resolution::resolve_volatility,
+    vol_resolution::QuoteSelection, vol_resolution::ResolvedVolatility,
+    vol_resolution::VolatilityRequest, vol_resolution::resolve_volatility,
 };
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
@@ -71,7 +71,7 @@ pub struct Swaption {
     /// - `IsdaParPar`: Legacy par-par annuity from the discount curve
     /// - `ZeroCoupon`: Single discount to swap maturity
     pub cash_settlement_method: CashSettlementMethod,
-    /// Volatility model (Black or Normal)
+    /// Explicit annual quote family. Shifted Black uses the active source displacement.
     pub vol_model: VolatilityModel,
     /// Volatility source ID for option pricing. A dated SABR cube needs an
     /// ACT/365F expiry clock anchored at the valuation date.
@@ -286,9 +286,6 @@ impl Swaption {
 
         self.underlying_fixed_leg.validate()?;
         self.underlying_float_leg.validate()?;
-        if let Some(parameters) = &self.sabr_params {
-            parameters.validate()?;
-        }
         if self.underlying_fixed_leg.start != self.underlying_float_leg.start
             || self.underlying_fixed_leg.end != self.underlying_float_leg.end
         {
@@ -525,43 +522,27 @@ impl Swaption {
         Money::from_model_value(pv, self.notional.currency())
     }
 
-    /// Black quote for an explicit relative volatility, carrying the SABR
-    /// displacement (when configured) as a shifted-lognormal convention.
-    fn black_quote(
-        &self,
-        market: &MarketContext,
-        volatility: f64,
-        time_to_expiry: f64,
-    ) -> Result<ResolvedVolatility> {
-        let mut overrides = self.instrument_pricing_overrides.market_quotes.clone();
-        overrides.implied_volatility = Some(validate_sigma(volatility)?);
-        let convention = self
-            .sabr_params
-            .as_ref()
-            .and_then(|p| p.shift)
-            .map_or(VolatilityConvention::Lognormal, |shift| {
-                VolatilityConvention::ShiftedLognormal { shift }
-            });
-        resolve_volatility(
-            &overrides,
-            market,
-            self.vol_surface_id.as_str(),
-            VolatilityRequest {
-                expiry: time_to_expiry,
-                tenor: self.underlying_tenor_years()?,
-                strike: self.strike_f64()?,
-                convention: Some(convention),
-                clamp: true,
-                required_cube_clock: None,
-            },
-        )
+    /// A scalar or authored smile must carry its own shift. It cannot
+    /// borrow a shift from an otherwise unused same-ID market source.
+    fn authored_convention(&self) -> Result<VolatilityConvention> {
+        let shift = self.sabr_params.as_ref().and_then(SabrParameters::shift);
+        match (self.vol_model, shift) {
+            (VolatilityModel::Normal, _) => Ok(VolatilityConvention::Normal),
+            (VolatilityModel::Black, None) => Ok(VolatilityConvention::Lognormal),
+            (VolatilityModel::ShiftedBlack, Some(shift)) => {
+                Ok(VolatilityConvention::ShiftedLognormal { shift })
+            }
+            _ => Err(finstack_quant_core::Error::Validation(
+                "swaption Black quote family and authored displacement disagree".into(),
+            )),
+        }
     }
 
-    /// Black PV using the configured SABR/cube displacement on both rates.
+    /// Black PV in the elected Black family. Shifted Black requires the authored SABR displacement.
     ///
     /// # Arguments
     ///
-    /// * `market` - Projection and discount curves; a present SABR cube supplies its model displacement.
+    /// * `market` - Projection and discount curves. Explicit volatility bypasses market volatility sources.
     /// * `volatility` - Finite non-negative relative volatility as a decimal per square-root year.
     /// * `as_of` - Valuation date; past expiry has no remaining option value.
     ///
@@ -580,7 +561,16 @@ impl Swaption {
         let expiry = self
             .quote_clock(as_of, VolatilityModel::Black)?
             .expiry_time(self.expiry)?;
-        let quote = self.black_quote(market, volatility, expiry)?;
+        // The explicit Black pricer can also be called on a Normal ticket.
+        // Only a shifted election can use an authored displacement.
+        let convention = match self.vol_model {
+            VolatilityModel::Normal => VolatilityConvention::Lognormal,
+            VolatilityModel::Black | VolatilityModel::ShiftedBlack => self.authored_convention()?,
+        };
+        let quote = ResolvedVolatility {
+            sigma: validate_sigma(volatility)?,
+            convention,
+        };
         self.price_resolved_quote(market, quote, as_of, expiry)
     }
 
@@ -936,57 +926,45 @@ impl Swaption {
         time_to_expiry: f64,
         required_cube_clock: Option<VolatilityClock>,
     ) -> Result<ResolvedVolatility> {
-        let convention = match self.vol_model {
-            VolatilityModel::Normal => VolatilityConvention::Normal,
-            VolatilityModel::Black => self
-                .sabr_params
-                .as_ref()
-                .and_then(|p| p.shift)
-                .map_or(VolatilityConvention::Lognormal, |shift| {
-                    VolatilityConvention::ShiftedLognormal { shift }
-                }),
-        };
         let strike = self.strike_f64()?;
-        if self
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility
-            .is_none()
-            && let Some(params) = &self.sabr_params
-        {
-            let sigma = match self.vol_model {
-                VolatilityModel::Normal => {
-                    params.implied_vol_normal(forward, strike, time_to_expiry)?
-                }
-                VolatilityModel::Black => {
-                    params.implied_vol_lognormal(forward, strike, time_to_expiry)?
-                }
-            };
-            let quote = ResolvedVolatility {
+        let overrides = &self.instrument_pricing_overrides.market_quotes;
+        let quote = if let Some(sigma) = overrides.implied_volatility {
+            ResolvedVolatility {
+                sigma: validate_sigma(sigma)?,
+                convention: self.authored_convention()?,
+            }
+        } else if let Some(params) = &self.sabr_params {
+            let convention = self.authored_convention()?;
+            let sigma = params.implied_vol(forward, strike, time_to_expiry, convention)?;
+            ResolvedVolatility {
                 sigma: validate_sigma(sigma)?,
                 convention,
+            }
+        } else {
+            let convention = match self.vol_model {
+                VolatilityModel::Normal => QuoteSelection::Exact(VolatilityConvention::Normal),
+                VolatilityModel::Black => QuoteSelection::Exact(VolatilityConvention::Lognormal),
+                VolatilityModel::ShiftedBlack => QuoteSelection::ShiftedBlack,
             };
-            quote.model_rates(forward, strike)?;
-            return Ok(quote);
-        }
-        let quote = resolve_volatility(
-            &self.instrument_pricing_overrides.market_quotes,
-            curves,
-            self.vol_surface_id.as_str(),
-            VolatilityRequest {
-                expiry: time_to_expiry,
-                tenor: self.underlying_tenor_years()?,
-                strike,
-                convention: Some(convention),
-                clamp: !matches!(
-                    self.instrument_pricing_overrides
-                        .model_config
-                        .vol_surface_extrapolation,
-                    VolSurfaceExtrapolation::Error
-                ),
-                required_cube_clock,
-            },
-        )?;
+            resolve_volatility(
+                overrides,
+                curves,
+                self.vol_surface_id.as_str(),
+                VolatilityRequest {
+                    expiry: time_to_expiry,
+                    tenor: Some(self.underlying_tenor_years()?),
+                    strike,
+                    convention,
+                    clamp: !matches!(
+                        self.instrument_pricing_overrides
+                            .model_config
+                            .vol_surface_extrapolation,
+                        VolSurfaceExtrapolation::Error
+                    ),
+                    required_cube_clock,
+                },
+            )?
+        };
         quote.model_rates(forward, strike)?;
         Ok(quote)
     }
@@ -1119,7 +1097,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
         match self.vol_model {
-            VolatilityModel::Black => finstack_quant_valuations_core::pricer::ModelKey::Black76,
+            VolatilityModel::Black | VolatilityModel::ShiftedBlack => {
+                finstack_quant_valuations_core::pricer::ModelKey::Black76
+            }
             VolatilityModel::Normal => finstack_quant_valuations_core::pricer::ModelKey::Normal,
         }
     }

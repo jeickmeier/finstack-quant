@@ -3,12 +3,10 @@
 Each case computes one result through the Python binding and compares it with
 ``tests/data/models_wasm_parity.json``. The WASM facade test
 ``finstack-quant-wasm/tests/facade/models_parity.test.mjs`` computes the same
-cases through the JavaScript binding and compares with the same file, so both
-hosts are pinned to one set of Rust results.
-
-Regenerate the file after an intended numerical change with::
-
-    UPDATE_MODELS_PARITY=1 uv run --no-sync pytest finstack-quant-py/tests/test_models_wasm_parity.py
+cases through the JavaScript binding and compares with the same file.
+When a financial convention changes, update the affected rows from independent
+references prepared outside the tests. The seeded simulation references in
+``models_pins.json`` document the sampling law and numerical budgets.
 """
 
 from __future__ import annotations
@@ -18,7 +16,6 @@ from datetime import date
 from itertools import pairwise
 import json
 import math
-import os
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +50,7 @@ from finstack_quant.models.credit import (
 )
 from finstack_quant.models.factor import credit as factor_credit, risk as factor_risk
 from finstack_quant.models.rates import dtsm, hull_white
+from tests.models.credit_snapshots import BASIS, FACTOR_TABLE, SCALE_A, SCALE_B, SOURCE
 
 ROOT = Path(__file__).parents[2]
 PARITY = Path(__file__).parent / "data" / "models_wasm_parity.json"
@@ -79,12 +77,16 @@ ROUGH_BERGOMI = {
 PATH_SPECS = {
     "gbm": {
         "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
+        "scheme": "exact",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [100.0],
         **PATH_GRID,
     },
     "local_vol": {
         "process": {
             "type": "local_vol",
+            "boundary": "flat",
             "r": 0.04,
             "q": 0.01,
             "surface": {
@@ -94,6 +96,9 @@ PATH_SPECS = {
                 "local_vols": [0.30, 0.22, 0.18, 0.26, 0.20, 0.17],
             },
         },
+        "scheme": "log_euler",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [100.0],
         **PATH_GRID,
     },
@@ -108,6 +113,8 @@ PATH_SPECS = {
             "rho": -0.7,
             "v0": 0.03,
         },
+        "scheme": "qe_m",
+        "use_parallel": False,
         "initial_state": [100.0],
         "antithetic": True,
         **PATH_GRID,
@@ -120,6 +127,9 @@ PATH_SPECS = {
             "theta_curve": [0.05],
             "theta_times": [0.0],
         },
+        "scheme": "exact",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [0.02],
         **PATH_GRID,
     },
@@ -127,9 +137,12 @@ PATH_SPECS = {
         "process": {
             "type": "multi_gbm",
             "assets": [{"r": 0.04, "q": 0.01, "sigma": 0.25}, {"r": 0.04, "q": 0.03, "sigma": 0.15}],
+            "pivot_tolerance": 0.0,
             "correlation": [1.0, 0.6, 0.6, 1.0],
         },
-        "scheme": "milstein",
+        "scheme": "exact",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [100.0, 50.0],
         **PATH_GRID,
     },
@@ -140,6 +153,9 @@ PATH_SPECS = {
             "shift_curve": [0.01, 0.02],
             "shift_times": [0.0, 0.5],
         },
+        "scheme": "qe",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [0.04],
         "time_grid": {"type": "times", "times": [0.0, 0.25, 0.5, 1.0]},
         "num_paths": 3,
@@ -147,14 +163,10 @@ PATH_SPECS = {
     },
     "rough_bergomi": {
         "process": ROUGH_BERGOMI,
+        "scheme": "rough_bergomi_euler",
+        "use_parallel": False,
         "initial_state": [100.0],
         "antithetic": True,
-        **PATH_GRID,
-    },
-    "rough_bergomi_cholesky": {
-        "process": ROUGH_BERGOMI,
-        "initial_state": [100.0],
-        "fbm": {"type": "cholesky"},
         **PATH_GRID,
     },
 }
@@ -239,7 +251,7 @@ LME_STEPS = [
 ]
 # The same workout model and scoring inputs are in `models_parity.test.mjs`.
 WORKOUT = {
-    "collateral": [{"collateral_type": "real_estate", "book_value": 800_000.0, "haircut": 0.3}],
+    "collateral": [{"id": 1, "collateral_type": "real_estate", "book_value": 800_000.0, "haircut": 0.3}],
     "costs": {"direct_cost_rate": 0.05, "indirect_cost_rate": 0.03},
     "workout_years": 2.0,
     "discount_rate": 0.05,
@@ -277,7 +289,7 @@ OHLSON = {
 }
 ZMIJEWSKI = {
     "net_income_to_total_assets": 0.05,
-    "total_liabilities_to_total_assets": 0.6,
+    "total_debt_to_total_assets": 0.6,
     "current_assets_to_current_liabilities": 1.5,
 }
 EXPOSURES = [
@@ -320,7 +332,7 @@ CAP_PERIODS = [(0.25, 0.25, 0.5, 0.5, 0.25), (0.5, 0.5, 0.75, 0.75, 0.25), (0.75
 
 
 def _merton() -> MertonModel:
-    return MertonModel(*MERTON)
+    return MertonModel(*MERTON, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
 
 
 def _state() -> CreditState:
@@ -328,7 +340,7 @@ def _state() -> CreditState:
 
 
 def _scale() -> migration.RatingScale:
-    return migration.RatingScale.custom(["A", "B", "D"])
+    return migration.RatingScale.custom(["A", "B", "D"], "D")
 
 
 def _generator() -> migration.GeneratorMatrix:
@@ -336,7 +348,7 @@ def _generator() -> migration.GeneratorMatrix:
 
 
 def _master_scale() -> pd_models.MasterScale:
-    return pd_models.MasterScale([pd_models.MasterScaleGrade(*grade) for grade in GRADES])
+    return pd_models.MasterScale(SOURCE, BASIS, [pd_models.MasterScaleGrade(*grade) for grade in GRADES])
 
 
 def _profile() -> liquidity.LiquidityProfile:
@@ -416,22 +428,47 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
         "merton.spreads": lambda: [
             model().implied_spread(5.0, 0.4),
             model().debt_spread(5.0),
-            model().cds_par_spread(5.0, 0.4),
+            model().cds_proxy_spread(5.0, 0.4, 20, "terminal_proxy"),
         ],
         "merton.implied_equity": lambda: list(model().implied_equity(1.0)),
         "merton.kmv_default_point": lambda: MertonModel.kmv_default_point(40.0, 60.0),
         "merton.hazard_curve_sp": lambda: (
-            model().to_hazard_curve("ACME", date(2025, 1, 15), [1.0, 3.0, 5.0], 0.4, "act_365f").sp(5.0)
+            model()
+            .to_hazard_curve(
+                "ACME", date(2025, 1, 15), [1.0, 3.0, 5.0], 0.4, "act_365f", {"survival_basis": "terminal_proxy"}
+            )[0]
+            .sp(5.0)
         ),
-        "merton.simulate_paths": lambda: list(model().simulate_paths(2, 4, 1.0, 7, True).asset_values),
+        "merton.simulate_paths": lambda: list(model().simulate_paths(2, 4, 1.0, 7, 0, True).asset_values),
         "merton.from_equity": lambda: [
-            MertonModel.from_equity(30.0, 0.6, 80.0, 0.05, 0.0, 1.0).asset_value,
-            MertonModel.from_equity(30.0, 0.6, 80.0, 0.05, 0.0, 1.0).asset_vol,
+            MertonModel.from_equity(
+                30.0, 0.6, 80.0, 0.05, 0.0, 1.0, {"max_iterations": 100, "value_rel_tol": 1e-11, "vol_rel_tol": 1e-11}
+            )[0].asset_value,
+            MertonModel.from_equity(
+                30.0, 0.6, 80.0, 0.05, 0.0, 1.0, {"max_iterations": 100, "value_rel_tol": 1e-11, "vol_rel_tol": 1e-11}
+            )[0].asset_vol,
         ],
-        "merton.from_cds_spread": lambda: (
-            MertonModel.from_cds_spread(250.0, 0.4, 80.0, 0.05, 5.0, 100.0, 0.0).asset_vol
+        "merton.from_cds_proxy_spread": lambda: (
+            MertonModel.from_cds_proxy_spread({
+                "quote_bp": 250.0,
+                "quote_tolerance_bp": 1e-08,
+                "debt_barrier": 80.0,
+                "asset_value": 100.0,
+                "recovery": 0.4,
+                "risk_free_rate": 0.05,
+                "payout_rate": 0.0,
+                "maturity": 5.0,
+                "intervals": 20,
+                "bracket": [0.15, 0.4],
+                "vol_tolerance": 1e-13,
+                "max_iterations": 100,
+            })[0].asset_vol
         ),
-        "merton.from_target_pd": lambda: MertonModel.from_target_pd(100.0, 0.25, 0.05, 0.03, 0.05, 1.0).debt_barrier,
+        "merton.from_target_pd": lambda: (
+            MertonModel.from_target_pd(
+                100.0, 0.25, 0.05, 0.03, 0.05, 1.0, {"measure": "risk_neutral", "log_tail_tolerance": 1e-11}
+            )[0].debt_barrier
+        ),
         "merton.credit_grades": lambda: MertonModel.credit_grades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5).default_probability(
             5.0
         ),
@@ -451,7 +488,7 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
             0.05,
             0.0,
             MertonBarrierType.terminal(),
-            AssetDynamics.jump_diffusion(0.5, -0.05, 0.1),
+            AssetDynamics.jump_diffusion(0.5, -0.05, 0.1, 1e-16, 1_000_000),
         ).default_probability(1.0),
         "dynamic_recovery.recovery_at_notional": lambda: [
             DynamicRecoverySpec.constant(0.4).recovery_at_notional(250.0),
@@ -490,9 +527,9 @@ def _merton_cases() -> dict[str, Callable[[], Any]]:
             ),
         ],
         "rating_factors": lambda: [
-            RatingFactorTable.from_registry_id("moodys_standard").get_factor("B2"),
-            RatingFactorTable.default_calibration().get_factor("Baa3"),
-            RatingFactorTable.default_calibration().default_factor,
+            RatingFactorTable.from_json(FACTOR_TABLE).get_factor("B2"),
+            RatingFactorTable.from_json(FACTOR_TABLE).get_factor("Baa3"),
+            RatingFactorTable.from_json(FACTOR_TABLE).rating_from_warf(485.0),
         ],
         "liability_management.exchange_offer": lambda: json.loads(
             liability_management.analyze_exchange_offer(
@@ -517,8 +554,8 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
     workout = lambda: (  # noqa: E731
         lgd.WorkoutLgd
         .builder()
-        .collateral(lgd.CollateralPiece("real_estate", 800_000.0, 0.3))
-        .collateral_pieces([lgd.CollateralPiece("cash", 50_000.0, 0.0)])
+        .collateral(lgd.CollateralPiece(1, "real_estate", 800_000.0, 0.3))
+        .collateral_pieces([lgd.CollateralPiece(2, "cash", 50_000.0, 0.0)])
         .workout_years(2.0)
         .discount_rate(0.05)
         .costs(lgd.WorkoutCosts(0.05, 0.03))
@@ -536,28 +573,28 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             lgd.BetaRecovery(0.4, 0.2).quantile(0.95),
         ],
         "lgd.beta_recovery_samples": lambda: [
-            list(beta().sample_seeded(4, 42)),
-            list(lgd.BetaRecovery(0.4, 0.2).sample_seeded(4, 42)),
+            list(beta().sample_seeded(4, 42, 0)),
+            list(lgd.BetaRecovery(0.4, 0.2).sample_seeded(4, 42, 0)),
         ],
         "lgd.seniority_calibration_ids": lgd.seniority_calibration_ids,
         "lgd.seniority_recovery_stats": lambda: [
-            lgd.seniority_recovery_stats("senior_unsecured", "moodys_recovery_1982_2023").mean,
-            lgd.seniority_recovery_stats("senior_unsecured", "moodys_recovery_1982_2023").std_dev,
-            lgd.seniority_recovery_stats("senior_secured", "sp_recovery_historical").mean,
+            lgd.seniority_recovery_stats("senior_unsecured", "illustrative_recovery_a_v1").mean,
+            lgd.seniority_recovery_stats("senior_unsecured", "illustrative_recovery_a_v1").std_dev,
+            lgd.seniority_recovery_stats("senior_secured", "illustrative_recovery_b_v1").mean,
         ],
         "lgd.workout": lambda: [
             _json(workout().evaluate(1_000_000.0)),
             workout().evaluate(1_000_000.0).net_recovery,
             _json(lgd.WorkoutLgd.from_json(json.dumps(WORKOUT)).evaluate(1_000_000.0)),
-            lgd.WorkoutCosts.standard().total_rate,
+            lgd.WorkoutCosts(0.05, 0.03).total_rate,
         ],
         "lgd.downturn": lambda: [
             lgd.DownturnLgd.stressed(0.15, 0.3, 0.999).adjust(0.35),
-            lgd.DownturnLgd.regulatory_floor(0.08, 0.1).adjust(0.35),
+            lgd.DownturnLgd.add_on_and_floor(0.08, 0.1).adjust(0.35),
             lgd.DownturnLgd.stressed(0.15, 0.3, 0.999).adjust(0.35),
-            lgd.DownturnLgd.regulatory_floor(0.08, 0.1).adjust(0.35),
-            lgd.DownturnLgd.default_calibration().adjust(0.2),
-            lgd.DownturnLgd.from_registry_id("basel_unsecured").adjust(0.2),
+            lgd.DownturnLgd.add_on_and_floor(0.08, 0.1).adjust(0.35),
+            lgd.DownturnLgd.add_on_and_floor(0.08, 0.10).adjust(0.2),
+            lgd.DownturnLgd.add_on_and_floor(0.05, 0.25).adjust(0.2),
         ],
         "lgd.ead": lambda: [
             lgd.EadCalculator(600.0, 400.0, 0.75).ead,
@@ -575,11 +612,10 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             pd_models.central_tendency([0.01, 0.02, 0.015]),
         ],
         "pd.master_scale": lambda: [
-            _json(_master_scale().map_pd(0.02)),
-            list(_master_scale().map_pds([0.5, 0.001, 0.05]).to_pandas()["grade"]),
-            _master_scale().map_score(scoring.zmijewski_score(scoring.ZmijewskiInput(**ZMIJEWSKI))).grade,
-            pd_models.MasterScale.default_calibration().n_grades,
-            pd_models.MasterScale.from_registry_id("moodys_assumptions").n_grades,
+            _json(_master_scale().map_pd(0.02, BASIS)),
+            list(_master_scale().map_pds([0.5, 0.001, 0.05], BASIS).to_pandas()["grade"]),
+            pd_models.MasterScale.from_json(SCALE_A).n_grades,
+            pd_models.MasterScale.from_json(SCALE_B).n_grades,
         ],
         "scoring": lambda: [
             _json(scoring.altman_z_score(scoring.AltmanZScoreInput(**ALTMAN_Z))),
@@ -588,8 +624,8 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             _json(scoring.altman_em_score(scoring.AltmanZDoublePrimeInput(**ALTMAN_Z_DOUBLE_PRIME))),
             _json(scoring.ohlson_o_score(scoring.OhlsonOScoreInput(**OHLSON))),
             _json(scoring.zmijewski_score(scoring.ZmijewskiInput(**ZMIJEWSKI))),
-            _json(scoring.credit_score_report({"model": "zmijewski_score", "input": ZMIJEWSKI})),
-            _json(scoring.credit_score_report({"model": "altman_z_score", "input": ALTMAN_Z})),
+            _json(scoring.credit_score({"model": "zmijewski_score", "input": ZMIJEWSKI})),
+            _json(scoring.credit_score({"model": "altman_z_score", "input": ALTMAN_Z})),
         ],
         "entity_recovery": lambda: _json(entity_recovery.entity_recovery(RECOVERY_STRUCTURE)),
         "lme_recovery": lambda: _json(lme_recovery.lme_recovery(RECOVERY_STRUCTURE, LME_STEPS)),
@@ -598,8 +634,8 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             migration.RatingScale.notched().n_states,
             migration.RatingScale.standard_with_nr().labels(),
             migration.RatingScale.standard().index_of("BBB"),
-            migration.RatingScale.standard().warf("B"),
-            migration.RatingScale.standard().rating_from_warf(610.0),
+            RatingFactorTable.from_json(FACTOR_TABLE).get_factor("B"),
+            RatingFactorTable.from_json(FACTOR_TABLE).rating_from_warf(610.0),
             _scale().default_state(),
         ],
         "migration.transition_matrix": lambda: [
@@ -613,14 +649,14 @@ def _credit_cases() -> dict[str, Callable[[], Any]]:
             _generator().exit_rate("A"),
             _generator().intensity("A", "B"),
             migration.project(_generator(), 2.0).to_rows(),
-            migration.GeneratorMatrix.from_transition_matrix(matrix()).to_rows(),
+            migration.GeneratorMatrix.from_transition_matrix(matrix(), "diagonal_adjustment", 1e-2, 1e-2).to_rows(),
         ],
         "migration.simulate": lambda: [
-            simulator().simulate(0, 50, 7).default_rate,
-            len(simulator().simulate(0, 50, 7)),
-            [list(event) for event in simulator().simulate(0, 50, 7).paths[0].transitions()],
-            simulator().simulate(0, 50, 7).paths[3].label_at(5.0),
-            simulator().empirical_matrix(200, 7).to_rows(),
+            simulator().simulate(0, 50, 7, 0, 10000).default_frequency,
+            len(simulator().simulate(0, 50, 7, 0, 10000)),
+            [list(event) for event in simulator().simulate(0, 50, 7, 0, 10000).paths[0].transitions()],
+            simulator().simulate(0, 50, 7, 0, 10000).paths[3].label_at(5.0),
+            simulator().simulated_transition_matrix(200, 7, 0, 10000).to_rows(),
         ],
     }
 
@@ -635,17 +671,17 @@ def _correlation_cases() -> dict[str, Callable[[], Any]]:
     pair = lambda: correlation.CorrelatedBernoulli(0.1, 0.2, 0.3)  # noqa: E731
     return {
         "correlation.recovery": lambda: [
-            correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4).build().expected_recovery,
+            correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 0.4).build().expected_recovery,
             *[
-                correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4).build().conditional_recovery(z)
+                correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 0.4).build().conditional_recovery(z)
                 for z in [-2.0, 0.0, 2.0]
             ],
             *[
-                correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4).build().sample_recovery(z, e)
+                correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 0.4).build().sample_recovery(z, e)
                 for z, e in [(-2.0, 1.0), (0.0, 0.0), (2.0, -0.5)]
             ],
-            correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.0).build().has_idiosyncratic_dispersion,
-            correlation.RecoverySpec.market_correlated(0.4, 0.25, 1.0).build().has_idiosyncratic_dispersion,
+            correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 0.0).build().has_idiosyncratic_dispersion,
+            correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 1.0).build().has_idiosyncratic_dispersion,
         ],
         "correlation.bernoulli": lambda: [
             list(pair().get_joint()),
@@ -657,33 +693,48 @@ def _correlation_cases() -> dict[str, Callable[[], Any]]:
         "correlation.latent": lambda: [
             list(correlation.LatentFactorSpec.two_factor(0.2, 0.25, -0.3).build().correlation_matrix),
             list(correlation.LatentFactorSpec.two_factor(0.2, 0.25, -0.3).build().volatilities),
-            correlation.LatentFactorSpec.two_factor(0.2, 0.25, -0.3).build().diagonal_factor_contribution(1, 0.5),
-            correlation.LatentFactorSpec.single_factor(0.25, 0.1).build().model_name,
-            correlation.LatentTwoFactor.rmbs_standard().cholesky_l11,
-            correlation.LatentTwoFactor.clo_standard().correlation,
-            correlation.LatentTwoFactor(0.2, 0.25, -0.3).cholesky_l10,
-            correlation.LatentSingleFactor(0.25, 0.1).volatility,
             list(
-                correlation.LatentMultiFactor(2, [0.2, 0.3], [1.0, 0.5, 0.5, 1.0]).generate_correlated_factors([
+                correlation.LatentFactorSpec.two_factor(0.2, 0.25, -0.3).build().generate_correlated_factors([0.0, 0.5])
+            ),
+            correlation.LatentFactorSpec.single_factor(0.25).build().model_name,
+            correlation.LatentTwoFactor(0.20, 0.25, -0.30).cholesky_l11,
+            correlation.LatentTwoFactor(0.15, 0.30, -0.20).correlation,
+            correlation.LatentTwoFactor(0.2, 0.25, -0.3).cholesky_l10,
+            correlation.LatentSingleFactor(0.25).volatility,
+            list(
+                correlation.LatentMultiFactor(
+                    ["A", "B"], 1e-10, [0.2, 0.3], [1.0, 0.5, 0.5, 1.0]
+                ).generate_correlated_factors([
                     1.0,
                     -1.0,
                 ])
             ),
-            list(correlation.LatentMultiFactor.uncorrelated(2, [0.2, 0.3]).correlation_matrix),
+            list(correlation.LatentMultiFactor.uncorrelated(["A", "B"], 1e-10, [0.2, 0.3]).correlation_matrix),
+            list(
+                correlation.LatentFactorSpec
+                .two_factor(0.2, 0.25, -0.3)
+                .build()
+                .generate_correlated_factors([1.0, -1.0])
+            ),
         ],
         "correlation.cholesky_psd": lambda: correlation.cholesky_psd([1.0, 0.5, 0.5, 1.0], 2, 0.0),
         "correlation.simulate_portfolio_loss": lambda: [
             loss(correlation.simulate_portfolio_loss(exposures(), config())),
             loss(
                 correlation.simulate_portfolio_loss(
-                    exposures(), config(0), correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4)
+                    [
+                        correlation.CreditExposure(name, amount, pd, None, beta)
+                        for name, amount, pd, _, beta in EXPOSURES
+                    ],
+                    config(0),
+                    correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 0.4),
                 )
             ),
             correlation.MAX_PORTFOLIO_LOSS_PATHS,
         ],
         "correlation.spec_json": lambda: [
             _json(correlation.CopulaSpec.student_t(5.0)),
-            _json(correlation.RecoverySpec.market_correlated(0.4, 0.25, 0.4)),
+            _json(correlation.RecoverySpec.logistic_normal(0.4, 1.0416666666666667, 0.4)),
         ],
     }
 
@@ -766,8 +817,8 @@ def _liquidity_cases() -> dict[str, Callable[[], Any]]:
 
 
 def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
-    european = lambda: monte_carlo.EuropeanPricer(2000, 42, False)  # noqa: E731
-    asian = lambda: monte_carlo.PathDependentPricer(2000, 42, False)  # noqa: E731
+    european = lambda: monte_carlo.EuropeanPricer(2000, 42, False, False)  # noqa: E731
+    asian = lambda: monte_carlo.PathDependentPricer(2000, 42, False, False)  # noqa: E731
     lsmc = monte_carlo.LsmcPricer({
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 20},
         "exercise_at_start": True,
@@ -798,13 +849,13 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
     }
     return {
         "monte_carlo.european": lambda: [
-            _money(european().price_gbm(_gbm("call"), grid).estimate),
+            _money(european().price_gbm(_gbm("call"), grid, currency="USD").estimate),
             _money(european().price_gbm(_gbm("put"), {**grid, "num_steps": 16}, "EUR").estimate),
         ],
         "monte_carlo.gbm_capture": lambda: _numeric_amounts(
             json.loads(
                 monte_carlo
-                .EuropeanPricer(10, 42, False)
+                .EuropeanPricer(10, 42, False, False)
                 .price_gbm(
                     _gbm("call"),
                     {**grid, "num_steps": 3},
@@ -815,11 +866,11 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             )
         ),
         "monte_carlo.asian": lambda: [
-            _money(asian().price_asian(_gbm("call"), settings).estimate),
-            _money(asian().price_asian(_gbm("put"), settings).estimate),
+            _money(asian().price_asian(_gbm("call"), settings, currency="USD").estimate),
+            _money(asian().price_asian(_gbm("put"), settings, currency="USD").estimate),
         ],
         "monte_carlo.lrm_greeks": lambda: [
-            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings).to_json())),
+            _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("call"), settings, "USD").to_json())),
             _numeric_amounts(json.loads(asian().price_with_lrm_greeks(_gbm("put"), settings, "EUR").to_json())),
         ],
         "monte_carlo.lsmc": lambda: [
@@ -844,7 +895,9 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller(),
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
-        "monte_carlo.relative_stderr": european().price_gbm(_gbm("call"), grid).estimate.relative_stderr,
+        "monte_carlo.relative_stderr": european()
+        .price_gbm(_gbm("call"), grid, currency="USD")
+        .estimate.relative_stderr,
     }
 
 
@@ -858,8 +911,8 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
         interp="monotone_convex",
         extrapolation="extend",
     )
-    model = lambda: dtsm.DieboldLi().fit(_panel())  # noqa: E731
-    pca = lambda: dtsm.YieldPca.fit(_panel())  # noqa: E731
+    model = lambda: dtsm.DieboldLi(0.7308).fit(_panel(), "indexed")  # noqa: E731
+    pca = lambda: dtsm.YieldPca.fit(_panel(), "indexed")  # noqa: E731
     return {
         "hull_white.params": lambda: [
             params().get_sigma(3.0),
@@ -869,10 +922,12 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             hull_white.HullWhiteParams(0.05, 0.01).state_variance(2.0),
         ],
         "hull_white.functions": lambda: [
-            hull_white.hw1f_convexity_adjustment(0.05, 0.01, 1.0, 1.25),
+            hull_white.hw1f_convexity_adjustment(params(), 0.0, 1.0, 1.25, 0.25, 0.06),
             hull_white.HullWhiteParams(0.05, 0.01).bond_vol(0.0, 1.0, 5.0),
             hull_white.hw1f_zcb_option_price(0.95, 0.80, 0.84, 0.02, True),
-            hull_white.hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25),
+            hull_white.hw1f_caplet_forward_rate_normal_vol(
+                params(), (1.0, 1.0, 1.25, 1.25, 0.25), (1.01, 1.0, 0.96), 1e-14, 1e-12
+            ),
             hull_white.hw1f_cap_floor_price(
                 hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, True, curve(0.03), curve(0.03)
             ),
@@ -891,7 +946,7 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             model().phi,
             list(model().long_run_mean),
             model().factors.r_squared_avg,
-            dtsm.DieboldLi().extract_factors(_panel()).factors.r_squared_avg,
+            dtsm.DieboldLi(0.7308).extract_factors(_panel()).factors.r_squared_avg,
             list(model().forecast(2).yields),
         ],
         "dtsm.yield_pca": lambda: [
@@ -899,18 +954,27 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             list(pca().eigenvalues),
             pca().components_for_threshold(0.9),
             list(pca().scenario([1.0])),
-            list(pca().apply_scenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).truncated(2).eigenvalues),
-            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).scenario([1.0, 0.0])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).cumulative_variance),
+            list(pca().apply_scenario(TENORS, [0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS, "indexed").truncated(2).eigenvalues),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS, "indexed").scenario([1.0, 0.0])),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS, "indexed").cumulative_variance),
         ],
     }
 
 
 def _volatility_cases() -> dict[str, Callable[[], Any]]:
     svi = lambda: volatility.SviParams(*SVI)  # noqa: E731
-    tenor_slice = lambda: volatility.materialize_cube_tenor_slice(_cube(), 5.0, [0.02, 0.03, 0.04], "lognormal", "vol")  # noqa: E731
-    expiry_slice = lambda: volatility.materialize_cube_expiry_slice(_cube(), 1.0, [0.02, 0.03, 0.04], "lognormal")  # noqa: E731
+
+    def tenor_slice() -> Any:
+        return volatility.materialize_cube_tenor_slice(
+            _cube(), 5.0, [0.02, 0.03, 0.04], "black_lognormal", "vol", "SABR-TENOR"
+        )
+
+    def expiry_slice() -> Any:
+        return volatility.materialize_cube_expiry_slice(
+            _cube(), 1.0, [0.02, 0.03, 0.04], "black_lognormal", "vol", "SABR-EXPIRY"
+        )
+
     grid_slice = lambda: VolCubeExpirySlice(  # noqa: E731
         "GRID", 1.0, [2.0, 5.0], [0.02, 0.03, 0.04], [0.3, 0.25, 0.27, 0.28, 0.24, 0.26], quote_type="black_lognormal"
     )
@@ -926,7 +990,7 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
         )
 
     greeks = lambda: models.bs_greeks(_gbm("call"))  # noqa: E731
-    smile = lambda: volatility.SabrSmile(volatility.SabrParameters(0.2, 1.0, 0.3, -0.2), 100.0, 1.5, "black_lognormal")  # noqa: E731
+    smile = lambda: volatility.SabrSmile(volatility.SabrParameters(0.2, 1.0, 0.3, -0.2), 100.0, 1.5, "lognormal")  # noqa: E731
     implied = lambda: VolSurface(  # noqa: E731
         "SKEW",
         LV_EXPIRIES,
@@ -936,14 +1000,14 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    local_vol = lambda: volatility.LocalVolSurface.from_implied_vol(implied(), LV_FORWARDS, "flat")  # noqa: E731
+    local_vol = lambda: volatility.LocalVolSurface.from_implied_vol(implied(), LV_FORWARDS, "flat", None, None)  # noqa: E731
     return {
         "volatility.local_vol": lambda: [
             json.loads(local_vol().to_json()),
-            local_vol().value(0.75, 95.0),
-            local_vol().value(5.0, 60.0),
+            local_vol().value(0.75, 95.0, "flat"),
+            local_vol().value(5.0, 60.0, "flat"),
             json.loads(
-                volatility.LocalVolSurface.from_implied_vol_smoothed(implied(), LV_FORWARDS, 10.0, "flat").to_json()
+                volatility.LocalVolSurface.from_implied_vol(implied(), LV_FORWARDS, "flat", None, 10.0).to_json()
             ),
         ],
         "volatility.svi": lambda: [
@@ -972,9 +1036,19 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
         ),
         "volatility.cube_slices": lambda: [
             _surface_vols(tenor_slice()),
-            _surface_vols(volatility.materialize_cube_tenor_slice(_cube(), 5.0, [0.02, 0.03, 0.04], "normal", "vol")),
-            _surface_vols(volatility.materialize_cube_expiry_slice(_cube(), 1.0, [0.02, 0.03, 0.04], "lognormal")),
-            _surface_vols(volatility.materialize_cube_expiry_slice(_cube(), 1.0, [0.02, 0.03, 0.04], "normal")),
+            _surface_vols(
+                volatility.materialize_cube_tenor_slice(_cube(), 5.0, [0.02, 0.03, 0.04], "normal", "vol", "SABR-TENOR")
+            ),
+            _surface_vols(
+                volatility.materialize_cube_expiry_slice(
+                    _cube(), 1.0, [0.02, 0.03, 0.04], "black_lognormal", "vol", "SABR-EXPIRY"
+                )
+            ),
+            _surface_vols(
+                volatility.materialize_cube_expiry_slice(
+                    _cube(), 1.0, [0.02, 0.03, 0.04], "normal", "vol", "SABR-EXPIRY"
+                )
+            ),
             volatility.get_surface_vol(tenor_slice(), 1.5, 0.025),
             volatility.get_surface_vol_clamped(tenor_slice(), 9.0, 0.5),
         ],
@@ -988,9 +1062,7 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
         ],
         "volatility.fx_delta_surface": lambda: _surface_vols(
             volatility.materialize_fx_delta_surface(
-                fx(),
-                [1.10 * math.exp(0.01 * 0.5), 1.10 * math.exp(0.01 * 1.0)],
-                "vol",
+                fx(), [1.10 * math.exp(0.01 * 0.5), 1.10 * math.exp(0.01 * 1.0)], "vol", "FX-STRIKES", 1e-3
             )
         ),
         "volatility.sabr_smile": lambda: [smile().forward, smile().time_to_expiry],
@@ -1000,7 +1072,7 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
 
 def _analytic_cases() -> dict[str, Callable[[], Any]]:
     """Closed-form, COS and SVI kernels (audit finding F128)."""
-    smile = [volatility.SviParams(*SVI).implied_vol(math.log(strike / 100.0), 1.0) for strike in STRIKES]
+    smile = [0.44222722492530303, 0.3837703227118691, 0.3464101615137755, 0.33670467074483046, 0.3450810915063144]
     return {
         "closed_form.forward_greeks": lambda: [
             _json(models.black76_greeks(0.03, 0.035, 0.25, 2.0, True)),
@@ -1037,29 +1109,27 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 {
                     "spot": 100.0,
                     "strike": 105.0,
-                    "rate": 0.04,
-                    "dividend_yield": 0.02,
+                    "payment_df": 0.9417645335842487,
+                    "foreign_log_carry": -0.015,
+                    "fx_volatility": 0.1,
+                    "correlation": -0.3,
                     "volatility": 0.25,
-                    "time_to_expiry": 1.5,
+                    "time": 1.5,
                     "option_type": "call",
                 },
-                0.01,
-                0.1,
-                -0.3,
             ),
             models.quanto_option_price(
                 {
                     "spot": 100.0,
                     "strike": 105.0,
-                    "rate": 0.04,
-                    "dividend_yield": 0.02,
+                    "payment_df": 0.9417645335842487,
+                    "foreign_log_carry": -0.015,
+                    "fx_volatility": 0.1,
+                    "correlation": -0.3,
                     "volatility": 0.25,
-                    "time_to_expiry": 1.5,
+                    "time": 1.5,
                     "option_type": "put",
                 },
-                0.01,
-                0.1,
-                -0.3,
             ),
         ],
         "fourier.heston": lambda: [
@@ -1153,7 +1223,21 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
                 0.2, {"shifted_lognormal": {"shift": 0.02}}, "normal", 0.03, 2.0, 1e-12, 1e-9
             ),
         ],
-        "volatility.calibrate_svi": lambda: _json(volatility.calibrate_svi(STRIKES, smile, 100.0, 1.0, 0.001)),
+        "volatility.calibrate_svi": lambda: volatility.calibrate_svi(
+            STRIKES,
+            smile,
+            100.0,
+            1.0,
+            0.001,
+            {
+                "seed": {"a": 0.04, "b": 0.1, "rho": 0.0, "m": 0.0, "sigma": 0.1},
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 300,
+                "density_points": [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+                "density_tolerance": 1e-10,
+            },
+        )["parameters"],
     }
 
 
@@ -1202,9 +1286,6 @@ def _assert_close(actual: Any, expected: Any, where: str) -> None:
 
 
 def test_fixture_file_lists_exactly_these_cases() -> None:
-    if os.environ.get("UPDATE_MODELS_PARITY") == "1":
-        results = {name: _plain(compute()) for name, compute in sorted(CASES.items())}
-        PARITY.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
     assert sorted(json.loads(PARITY.read_text())) == sorted(CASES)
 
 
@@ -1236,10 +1317,9 @@ def test_bs_batch_pairs_strided_axes_and_broadcasts_scalar() -> None:
         bs_price_many(market, spots, 115.0),
         [bs_price({**market, "spot": s, "strike": 115.0}) for s in spots],
     )
-    rows = bs_greeks_many(market, spots, strikes, theta_days_per_year=360.0)
+    rows = bs_greeks_many(market, spots, strikes)
     assert [row.to_json() for row in rows] == [
-        bs_greeks({**market, "spot": s, "strike": k}, theta_days_per_year=360.0).to_json()
-        for s, k in zip(spots, strikes, strict=True)
+        bs_greeks({**market, "spot": s, "strike": k}).to_json() for s, k in zip(spots, strikes, strict=True)
     ]
     with pytest.raises(ValueError, match="equal lengths"):
         bs_price_many(market, spots, strikes[:2])
@@ -1300,7 +1380,21 @@ def test_boolean_control_cannot_set_a_budget_threshold() -> None:
 
 def test_direct_svi_requires_a_nonnegative_quote_error_budget() -> None:
     with pytest.raises(ValueError, match="maximum annual volatility error"):
-        volatility.calibrate_svi(STRIKES, LV_SMILE, 100.0, 1.0, -0.01)
+        volatility.calibrate_svi(
+            STRIKES,
+            LV_SMILE,
+            100.0,
+            1.0,
+            -0.01,
+            {
+                "seed": {"a": 0.04, "b": 0.1, "rho": 0.0, "m": 0.0, "sigma": 0.1},
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 300,
+                "density_points": [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+                "density_tolerance": 1e-10,
+            },
+        )
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])

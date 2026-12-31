@@ -1,8 +1,10 @@
 use std::f64::consts::LN_2;
 
-use finstack_quant_core::math::special_functions::{ln_gamma, log_norm_cdf, norm_cdf};
-use finstack_quant_core::math::stable_positive_log_ratio;
+use finstack_quant_core::math::special_functions::{ln_gamma, log_norm_cdf};
 use finstack_quant_core::math::summation::log_add_exp;
+use finstack_quant_core::math::{
+    distributions::gamma_log_tails, scaled::ScaledFloat, stable_positive_log_ratio,
+};
 use finstack_quant_core::{Error, Result};
 
 use super::{AssetDynamics, MertonBarrierType, MertonModel};
@@ -22,14 +24,23 @@ pub(super) fn scaled_log_normal_tail(z: f64) -> Result<f64> {
     Ok(LOG_DENSITY_AT_ZERO - (z + tail).ln())
 }
 
-fn checked_probability(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value.clamp(0.0, 1.0))
-    } else {
-        Err(Error::Internal(
-            "non-finite Merton default probability".into(),
-        ))
+// Keep the smaller tail and restore its complement without renormalizing
+// the captured Poisson mass.
+pub(super) fn complementary_tails(log_pd: f64, log_survival: f64) -> Result<(f64, f64)> {
+    if log_pd.is_nan() || log_survival.is_nan() || log_pd.min(log_survival) > 0.0 {
+        return Err(Error::Computation(
+            "unresolved Merton probability tails".into(),
+        ));
     }
+    if log_pd <= log_survival {
+        Ok((log_pd, (-log_pd.exp()).ln_1p()))
+    } else {
+        Ok(((-log_survival.exp()).ln_1p(), log_survival))
+    }
+}
+
+pub(super) fn log_weight(weight: ScaledFloat) -> f64 {
+    f64::from(weight.exponent()).mul_add(LN_2, weight.significand().ln())
 }
 
 impl MertonModel {
@@ -40,6 +51,7 @@ impl MertonModel {
                 jump_intensity,
                 jump_mean,
                 jump_vol,
+                ..
             } if jump_intensity > 0.0 && (jump_mean != 0.0 || jump_vol != 0.0) => {
                 Some((jump_intensity, jump_mean, jump_vol))
             }
@@ -47,23 +59,10 @@ impl MertonModel {
         }
     }
 
-    /// Diffusion log-drift of `ln(V_t)` for a caller-supplied total asset
-    /// return.
-    ///
-    /// `total_return` is `r` under the risk-neutral measure and the expected
-    /// physical asset return `mu` under the real-world measure. Under
-    /// jump-diffusion the Poisson compensator `-lambda * kappa` is subtracted
-    /// so that `E[V_T] = V_0 * exp((total_return - q) * T)` in both measures.
-    #[inline]
+    // Compensate jumps on the integrated count scale, separately from the
+    // diffusion drift. Forming lambda * kappa first may overflow for short steps.
     pub(super) fn log_drift(&self, total_return: f64) -> Result<f64> {
-        let base = total_return - self.payout_rate - 0.5 * self.asset_vol * self.asset_vol;
-        let drift = match self.active_jumps() {
-            Some((intensity, mean, vol)) => {
-                let kappa = (mean + 0.5 * vol * vol).exp_m1();
-                base - intensity * kappa
-            }
-            None => base,
-        };
+        let drift = total_return - self.payout_rate - 0.5 * self.asset_vol * self.asset_vol;
         if !drift.is_finite() {
             return Err(Error::Validation(
                 "Merton compensated log drift is not representable".into(),
@@ -72,67 +71,128 @@ impl MertonModel {
         Ok(drift)
     }
 
-    /// Poisson-mixture decomposition of `ln(V_T / V_0)` at the terminal date.
+    /// Resolve the smallest admissible Poisson mixture for terminal jump pricing.
     ///
-    /// Returns `(weight, mean, standard deviation)` triples such that, conditional on
-    /// component `n`, `ln(V_T/V_0) ~ Normal(mean_n, std_dev_n²)`. Geometric
-    /// Brownian motion yields the single component
-    /// `(1, mu*T, sigma*sqrt(T))`; Merton (1976) jump-diffusion yields the
-    /// Poisson mixture `w_n = e^{-lambda T}(lambda T)^n / n!` with
-    /// `mean_n = mu*T + n*mu_J` and `std_dev_n² = sigma^2*T + n*sigma_J^2`.
+    /// Returns the retained component count and natural logarithm of the omitted
+    /// probability, or `None` for inactive jumps and time zero. The omitted
+    /// probability bounds the absolute truncation error of a bounded unit payoff.
     ///
-    /// The series is truncated once the remaining Poisson mass is
-    /// negligible, so the weights sum to 1 within `f64` precision.
-    pub(super) fn terminal_log_components(
-        &self,
-        log_drift: f64,
-        horizon: f64,
-    ) -> Result<Vec<(f64, f64, f64)>> {
-        let diffusion = self.diffusion_width(horizon)?;
-        let Some((jump_intensity, jump_mean, jump_vol)) = self.active_jumps() else {
-            return Ok(vec![(1.0, log_drift * horizon, diffusion)]);
-        };
-
-        let lambda_t = jump_intensity * horizon;
-        if lambda_t == 0.0 {
-            return Ok(vec![(1.0, log_drift * horizon, diffusion)]);
-        }
-        // Poisson tail beyond mean + 10 standard deviations carries less than
-        // 1e-15 of the mass, which is below the accuracy of `norm_cdf`.
-        let n_max = (lambda_t + 10.0 * lambda_t.sqrt()).ceil().max(20.0) as usize;
-        let count = n_max
-            .checked_add(1)
-            .ok_or_else(|| Error::Internal("Poisson mixture exceeds capacity".into()))?;
-        if count > 1_000_000 {
+    /// # Arguments
+    ///
+    /// * `horizon` - Nonnegative finite model horizon in years.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid horizons, unrepresentable intensity, exhausted work
+    /// budgets or an unresolved tail.
+    pub fn jump_truncation(&self, horizon: f64) -> Result<Option<(usize, f64)>> {
+        if !horizon.is_finite() || horizon < 0.0 {
             return Err(Error::Validation(
-                "Merton Poisson mixture exceeds the 1000000-term limit".into(),
+                "jump horizon must be finite and non-negative".into(),
             ));
         }
+        let AssetDynamics::JumpDiffusion {
+            jump_intensity,
+            omitted_mass_budget,
+            max_terms,
+            ..
+        } = self.dynamics
+        else {
+            return Ok(None);
+        };
+        if horizon == 0.0 || self.active_jumps().is_none() {
+            return Ok(None);
+        }
+        let theta = jump_intensity * horizon;
+        if !theta.is_finite() || theta == 0.0 {
+            return Err(Error::Validation(
+                "unrepresentable integrated jump intensity".into(),
+            ));
+        }
+        let target = omitted_mass_budget.ln();
+        // P(N >= n) = P(n, theta), the lower regularized gamma probability.
+        // Probe within the caller's work limit, even if 1 - budget rounds to 1.
+        let mut lo = 1;
+        let mut hi = max_terms;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if gamma_log_tails(mid as f64, theta)?.0 <= target {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        let log_tail = gamma_log_tails(lo as f64, theta)?.0;
+        if !log_tail.is_finite() || log_tail > target {
+            return Err(Error::Validation(
+                "jump mixture max_terms does not resolve the omitted_mass_budget".into(),
+            ));
+        }
+        Ok(Some((lo, log_tail)))
+    }
+
+    // Conditional scaled weights, log returns and widths by count.
+    // The scaled recurrence preserves remote weights through underflow.
+    pub(super) fn terminal_log_components(
+        &self,
+        total_return: f64,
+        horizon: f64,
+    ) -> Result<Vec<(ScaledFloat, f64, f64)>> {
+        let diffusion = self.diffusion_width(horizon)?;
+        let Some((jump_intensity, jump_mean, jump_vol)) = self.active_jumps() else {
+            return Ok(vec![(
+                ScaledFloat::new(1.0),
+                self.log_drift(total_return)? * horizon,
+                diffusion,
+            )]);
+        };
+        let (count, _) = self
+            .jump_truncation(horizon)?
+            .ok_or_else(|| Error::Validation("jump mixture requires positive time".into()))?;
+        let theta = jump_intensity * horizon;
+        let kappa = (jump_mean + 0.5 * jump_vol * jump_vol).exp_m1();
+        let base = self.log_drift(total_return)?;
+        let location = base.mul_add(horizon, -theta * kappa);
+        if !location.is_finite() {
+            return Err(Error::Validation(
+                "Merton compensated log drift is not representable".into(),
+            ));
+        }
+        let mode = (theta.floor() as usize).min(count - 1);
         let mut components = Vec::new();
         components
             .try_reserve_exact(count)
             .map_err(|err| Error::Internal(format!("Poisson mixture allocation failed: {err}")))?;
-        for n in 0..=n_max {
-            components.push((
-                0.0,
-                log_drift.mul_add(horizon, n as f64 * jump_mean),
-                diffusion.hypot(jump_vol * (n as f64).sqrt()),
-            ));
-        }
-        // Start at the mode: exp(-lambda_t) underflows at about 746,
-        // even though probabilities near the mean are still substantial.
-        // ln Γ(mode + 1) = ln(mode!) gives a finite mode probability, anchoring
-        // both recurrence directions without building large factorials.
-        let mode = lambda_t.floor() as usize;
-        let mode_log_weight =
-            -lambda_t + mode as f64 * lambda_t.ln() - ln_gamma(mode as f64 + 1.0)?;
-        components[mode].0 = mode_log_weight.exp();
+        let mut push = |n: usize, weight: ScaledFloat| -> Result<()> {
+            let mean = (n as f64).mul_add(jump_mean, location);
+            let width = diffusion.hypot(jump_vol * (n as f64).sqrt());
+            if weight.is_zero() || weight.to_f64()? > 1.0 || !mean.is_finite() || !width.is_finite()
+            {
+                return Err(Error::Computation(
+                    "unresolved jump mixture component".into(),
+                ));
+            }
+            components.push((weight, mean, width));
+            Ok(())
+        };
+        let anchor = if mode == 0 {
+            -theta
+        } else {
+            (mode as f64).mul_add(theta.ln(), -theta) - ln_gamma(mode as f64 + 1.0)?
+        };
+        let anchor = ScaledFloat::new(anchor.exp());
+        push(mode, anchor)?;
+        let mut weight = anchor;
         for n in (1..=mode).rev() {
-            components[n - 1].0 = components[n].0 * n as f64 / lambda_t;
+            weight = weight.mul_scaled(ScaledFloat::new(n as f64 / theta));
+            push(n - 1, weight)?;
         }
-        for n in (mode + 1)..=n_max {
-            components[n].0 = components[n - 1].0 * lambda_t / n as f64;
+        weight = anchor;
+        for n in mode + 1..count {
+            weight = weight.mul_scaled(ScaledFloat::new(theta / n as f64));
+            push(n, weight)?;
         }
+        components[..=mode].reverse();
         Ok(components)
     }
 
@@ -220,64 +280,90 @@ impl MertonModel {
         Ok(((-log_survival.exp()).ln_1p(), log_survival))
     }
 
-    /// Terminal-barrier default probability for a given diffusion log-drift.
-    fn terminal_pd(&self, log_drift: f64, horizon: f64) -> Result<f64> {
-        let log_moneyness = self.log_moneyness()?;
-        self.terminal_log_components(log_drift, horizon)?
-            .into_iter()
-            .map(|(weight, mean, width)| Ok(weight * norm_cdf(-(log_moneyness + mean) / width)?))
-            .sum::<Result<f64>>()
-            .and_then(checked_probability)
+    /// Log default and survival under the pricing or native CreditGrades law.
+    pub(super) fn log_tails(&self, horizon: f64) -> Result<(f64, f64)> {
+        if let AssetDynamics::CreditGrades {
+            barrier_uncertainty,
+            ..
+        } = self.dynamics
+        {
+            return self.credit_grades_log_tails(horizon, barrier_uncertainty);
+        }
+        self.tails_with_return(self.risk_free_rate, horizon)
     }
 
-    /// Black-Cox first-passage default probability for a given diffusion
-    /// log-drift and barrier growth rate.
-    fn first_passage_pd(
-        &self,
-        log_drift: f64,
-        barrier_growth_rate: f64,
-        horizon: f64,
-    ) -> Result<f64> {
-        let sigma = self.asset_vol;
-        let sigma_sqrt_t = self.diffusion_width(horizon)?;
-
-        // Reduce to a flat barrier at 0: the distance process
-        // X_t = ln(V_t / (B e^{g t})) is BM with drift nu = mu - g started at
-        // x0 = ln(V/B). The growing barrier shifts the *drift*, not the
-        // starting distance.
-        let nu = log_drift - barrier_growth_rate;
-        let x0 = self.log_moneyness()?;
-        if x0 <= 0.0 {
-            return Ok(1.0);
+    pub(super) fn tails_with_return(&self, total_return: f64, horizon: f64) -> Result<(f64, f64)> {
+        if !horizon.is_finite() || horizon < 0.0 {
+            return Err(Error::Validation(
+                "default probability horizon must be finite and non-negative".into(),
+            ));
         }
-
-        let d_plus = (x0 + nu * horizon) / sigma_sqrt_t;
-        let d_minus = (x0 - nu * horizon) / sigma_sqrt_t;
-
-        // Black-Cox reflection term `exp(-2*nu*x0/sigma^2) * N(-d_minus)`.
-        // The exponential prefactor can offset an underflowing Gaussian
-        // tail, leaving a material probability. Evaluate the normal tail
-        // directly in log space; taking ln(norm_cdf(...)) has already lost
-        // that probability when the CDF rounds to zero.
-        let exponent = -2.0 * nu / (sigma * sigma);
-        let reflection_term = (exponent * x0 + log_norm_cdf(-d_minus)?).exp();
-
-        let pd = norm_cdf(-d_plus)? + reflection_term;
-        checked_probability(pd)
-    }
-
-    /// Default probability for a given diffusion log-drift, dispatching on
-    /// the barrier type. Not valid for `CreditGrades` dynamics, which are
-    /// driftless and carry their own survival function.
-    fn pd_from_log_drift(&self, log_drift: f64, horizon: f64) -> Result<f64> {
-        if horizon <= 0.0 {
-            return Ok(0.0);
+        if horizon == 0.0
+            || (self.asset_value <= self.debt_barrier
+                && matches!(self.barrier_type, MertonBarrierType::FirstPassage { .. }))
+        {
+            return Ok(if self.asset_value <= self.debt_barrier {
+                (0.0, f64::NEG_INFINITY)
+            } else {
+                (f64::NEG_INFINITY, 0.0)
+            });
         }
+        let x = self.log_moneyness()?;
+        let drift = self.log_drift(total_return)?;
         match self.barrier_type {
-            MertonBarrierType::Terminal => self.terminal_pd(log_drift, horizon),
+            MertonBarrierType::Terminal => {
+                if self.active_jumps().is_none() {
+                    let d = drift.mul_add(horizon, x) / self.diffusion_width(horizon)?;
+                    return Ok((log_norm_cdf(-d)?, log_norm_cdf(d)?));
+                }
+                let mut log_pd = f64::NEG_INFINITY;
+                let mut log_survival = f64::NEG_INFINITY;
+                for (weight, mean, width) in self.terminal_log_components(total_return, horizon)? {
+                    let w = log_weight(weight);
+                    let d = (x + mean) / width;
+                    log_pd = log_add_exp(log_pd, w + log_norm_cdf(-d)?);
+                    log_survival = log_add_exp(log_survival, w + log_norm_cdf(d)?);
+                }
+                complementary_tails(log_pd, log_survival)
+            }
             MertonBarrierType::FirstPassage {
                 barrier_growth_rate,
-            } => self.first_passage_pd(log_drift, barrier_growth_rate, horizon),
+            } => {
+                let nu = drift - barrier_growth_rate;
+                let width = self.diffusion_width(horizon)?;
+                let a = nu.mul_add(horizon, x) / width;
+                let c = (-nu).mul_add(horizon, x) / width;
+                let density_log = -0.5 * a * a;
+                let reflection = if c >= 0.0 {
+                    density_log + scaled_log_normal_tail(c)?
+                } else {
+                    // Here nu is positive, so the multiplier cannot overflow.
+                    let exponent = -2.0 * (nu / self.asset_vol) * (x / self.asset_vol);
+                    exponent + log_norm_cdf(-c)?
+                };
+                let pd = log_add_exp(log_norm_cdf(-a)?, reflection);
+                if pd <= -LN_2 {
+                    return Ok((pd, (-pd.exp()).ln_1p()));
+                }
+                // The scaled representation also avoids subtracting two
+                // rounded quadratic exponents in a small survival tail.
+                let (common, first, second) = if a < 0.0 {
+                    (
+                        density_log,
+                        scaled_log_normal_tail(-a)?,
+                        scaled_log_normal_tail(c)?,
+                    )
+                } else {
+                    (0.0, log_norm_cdf(a)?, reflection)
+                };
+                let survival = common + first + (-(second - first).exp_m1()).ln();
+                if !survival.is_finite() || survival >= 0.0 {
+                    return Err(Error::Computation(
+                        "first passage survival log difference is unresolved".into(),
+                    ));
+                }
+                Ok(((-survival.exp()).ln_1p(), survival))
+            }
         }
     }
 
@@ -286,9 +372,6 @@ impl MertonModel {
     /// DD = (ln(V/B) + (r - q - sigma^2/2) * T) / (sigma * sqrt(T))
     ///
     /// A higher DD indicates a lower probability of default.
-    /// Returns `f64::INFINITY` when `horizon <= 0` (no time = infinite DD,
-    /// yielding PD = N(-∞) = 0).
-    ///
     /// # Measure
     ///
     /// This is the **risk-neutral (Q-measure)** `d2`, driven by the risk-free
@@ -300,17 +383,11 @@ impl MertonModel {
     ///
     /// # Dynamics
     ///
-    /// DD is a pure-diffusion statistic. Under `JumpDiffusion` the drift
-    /// includes the Poisson compensator, so `N(-DD)` is the zero-jump term of
-    /// the default probability rather than the default probability itself;
-    /// call [`Self::default_probability`] for that. Under `CreditGrades` the
-    /// survival law is driftless and does not factor through DD at all, so
-    /// `N(-DD)` again differs from [`Self::default_probability`].
+    /// Distance requires a terminal GBM law and positive horizon.
     ///
     /// # Arguments
     ///
-    /// * `horizon` - Time horizon T in years from the valuation date; a
-    ///   non-positive horizon returns `+∞`
+    /// * `horizon` - Positive finite terminal GBM horizon in years
     ///
     /// # Errors
     ///
@@ -320,13 +397,18 @@ impl MertonModel {
     }
 
     fn distance(&self, total_return: f64, horizon: f64) -> Result<f64> {
-        if !horizon.is_finite() {
-            return Err(Error::Validation("distance horizon must be finite".into()));
+        if !horizon.is_finite()
+            || horizon <= 0.0
+            || !matches!(self.barrier_type, MertonBarrierType::Terminal)
+            || !matches!(self.dynamics, AssetDynamics::GeometricBrownian)
+        {
+            return Err(Error::Validation(
+                "distance requires terminal GBM drift and a finite positive horizon".into(),
+            ));
         }
-        if horizon <= 0.0 {
-            return Ok(f64::INFINITY);
-        }
-        let distance = (self.log_moneyness()? + self.log_drift(total_return)? * horizon)
+        let distance = self
+            .log_drift(total_return)?
+            .mul_add(horizon, self.log_moneyness()?)
             / self.diffusion_width(horizon)?;
         finstack_quant_core::validation::require_finite_f64(distance, "Merton distance to default")
     }
@@ -349,8 +431,7 @@ impl MertonModel {
     ///   assets `mu`, continuously compounded and expressed as a decimal
     ///   fraction (`0.09` is 9% per annum). This replaces the risk-free rate
     ///   in the drift; the model's `payout_rate` is still subtracted.
-    /// * `horizon` - Time horizon T in years from the valuation date; a
-    ///   non-positive horizon returns `+∞`
+    /// * `horizon` - Positive finite terminal GBM horizon in years
     ///
     /// # Errors
     ///
@@ -410,39 +491,23 @@ impl MertonModel {
     ///   PD = N(-(x0 + nu*T) / (sigma*sqrt(T)))
     ///      + exp(-2*nu*x0 / sigma^2) * N((-x0 + nu*T) / (sigma*sqrt(T)))
     ///
-    ///   The first-passage result is clamped to `[0, 1]` to absorb
-    ///   floating-point overshoot when the drift is strongly negative.
     /// - **`CreditGrades`**: the driftless Finger et al. (2002) approximation
     ///   retains its origin default mass. At zero barrier uncertainty it
     ///   reduces to flat first passage, counting initial touch or breach.
     ///
     /// # Arguments
     ///
-    /// * `horizon` - Elapsed model years. CreditGrades requires a finite
-    ///   non-negative horizon and evaluates its native law at zero. Other
-    ///   dynamics return zero for a non-positive finite horizon.
+    /// * `horizon` - Finite nonnegative model years. Zero tests the initial
+    ///   barrier or retains native CreditGrades origin default mass.
     ///
     /// # Errors
     ///
     /// Returns an error for a non-finite horizon, an undefined Gaussian variate,
-    /// an active jump mixture exceeding one million terms, or a structural
+    /// an active jump mixture exceeding the caller’s term budget, or a structural
     /// probability outside the finite numerical range. CreditGrades also
     /// rejects negative horizons and unresolved probability tails.
     pub fn default_probability(&self, horizon: f64) -> Result<f64> {
-        if !horizon.is_finite() {
-            return Err(Error::Validation(
-                "default probability horizon must be finite".into(),
-            ));
-        }
-        if let AssetDynamics::CreditGrades {
-            barrier_uncertainty,
-            ..
-        } = self.dynamics
-        {
-            let (log_pd, _) = self.credit_grades_log_tails(horizon, barrier_uncertainty)?;
-            return Ok(log_pd.exp());
-        }
-        self.pd_from_log_drift(self.log_drift(self.risk_free_rate)?, horizon)
+        Ok(self.log_tails(horizon)?.0.exp())
     }
 
     /// Cumulative default probabilities over a grid of horizons.
@@ -466,17 +531,13 @@ impl MertonModel {
             .collect()
     }
 
-    /// Physical-measure default probability (theoretical EDF) over the given
+    /// Physical-measure model probability over the given
     /// horizon.
     ///
     /// Identical dispatch to [`Self::default_probability`], with the firm's
     /// expected physical asset return substituted for the risk-free rate.
-    /// This is the "theoretical EDF" of the Moody's KMV framework: the
-    /// real-world probability that the asset value ends below (or, with a
-    /// first-passage barrier, ever touches) the default point. Moody's
-    /// published EDF applies a further proprietary empirical mapping from
-    /// distance-to-default to observed default frequency, which is not
-    /// reproduced here.
+    /// For a physical jump query the model must be constructed with
+    /// physical jump parameters. No empirical EDF mapping is applied.
     ///
     /// # Arguments
     ///
@@ -485,8 +546,7 @@ impl MertonModel {
     ///   fraction (`0.09` is 9% per annum). Replaces the risk-free rate in
     ///   the drift; the model's `payout_rate` is still subtracted, and under
     ///   `JumpDiffusion` the Poisson compensator still applies.
-    /// * `horizon` - Time horizon T in years from the valuation date; a
-    ///   non-positive horizon returns 0
+    /// * `horizon` - Finite nonnegative model horizon in years
     ///
     /// # Errors
     ///
@@ -495,12 +555,7 @@ impl MertonModel {
     /// Numerically unresolved probabilities return a computation error.
     pub fn default_probability_with_drift(&self, asset_drift: f64, horizon: f64) -> Result<f64> {
         self.check_drift_supported(asset_drift, "default_probability_with_drift")?;
-        if !horizon.is_finite() {
-            return Err(Error::Validation(
-                "default probability horizon must be finite".into(),
-            ));
-        }
-        self.pd_from_log_drift(self.log_drift(asset_drift)?, horizon)
+        Ok(self.tails_with_return(asset_drift, horizon)?.0.exp())
     }
 
     /// Moody's KMV default point: short-term debt plus half of long-term
@@ -524,7 +579,7 @@ impl MertonModel {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if either input is non-finite or
-    /// negative, or if the resulting default point is zero (a firm with no
+    /// negative, or if the resulting default point is not finite and positive (a firm with no
     /// liabilities has no default point).
     pub fn kmv_default_point(short_term_debt: f64, long_term_debt: f64) -> Result<f64> {
         if !(short_term_debt.is_finite() && short_term_debt >= 0.0) {
@@ -540,9 +595,9 @@ impl MertonModel {
             )));
         }
         let default_point = 0.5f64.mul_add(long_term_debt, short_term_debt);
-        if default_point <= 0.0 {
+        if !default_point.is_finite() || default_point <= 0.0 {
             return Err(Error::Validation(
-                "kmv_default_point: short_term_debt + 0.5 * long_term_debt must be > 0; \
+                "kmv_default_point: short_term_debt + 0.5 * long_term_debt must be finite and > 0; \
                  a firm with no liabilities has no default point"
                     .to_string(),
             ));

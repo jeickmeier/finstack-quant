@@ -162,13 +162,13 @@ fn piecewise_cap_floor_bootstrap_rejects_missing_live_fixing_horizon() {
 #[test]
 fn b_function_properties() {
     let p = HullWhiteCalibrationParams::new(0.1, 0.01).expect("valid");
-    let b = hw_b(p.kappa, 0.0, 1.0);
+    let b = hw_b(p.kappa, 0.0, 1.0).unwrap();
     // B(0, 1) = (1 − e^{−0.1}) / 0.1 ≈ 0.9516
     assert!((b - 0.9516).abs() < 0.001);
 
     // B should be positive and increasing in (t2 − t1)
-    let b_short = hw_b(p.kappa, 0.0, 0.5);
-    let b_long = hw_b(p.kappa, 0.0, 2.0);
+    let b_short = hw_b(p.kappa, 0.0, 0.5).unwrap();
+    let b_long = hw_b(p.kappa, 0.0, 2.0).unwrap();
     assert!(b_short < b);
     assert!(b < b_long);
 }
@@ -788,72 +788,30 @@ fn infer_hw_initial_guess_lognormal_vol_seed_uses_forward_rate() {
     );
 }
 
-/// M2.17: the HW futures convexity adjustment must equal the Ho-Lee
-/// low-rate limit `½σ²T₁(2T₂−T₁)` at κ = 0 and approach it continuously.
-/// Nonzero κ retains its analytical mean-reversion correction.
+/// Independent 90-digit Kirikos-Novak references for a 6% futures quote.
 #[test]
 fn convexity_adjustment_ho_lee_limit() {
-    let sigma = 0.01;
-    let t1 = 5.0;
-    let t2 = 5.25;
-    let ho_lee = 0.001375;
-
-    let ca_zero = hw1f_convexity_adjustment(0.0, sigma, t1, t2);
-    assert!(
-        (ca_zero - ho_lee).abs() < 1e-15,
-        "κ=0 must equal ½σ²T₁(2T₂−T₁): got {ca_zero}, want {ho_lee}"
-    );
-
-    // B(κ,u) = u - κu²/2 + O(κ²). Expanding the full futures
-    // convexity expression gives this nonzero first derivative at κ=0;
-    // κ=1e-12 therefore differs from the limit by 7.0625e-15 here.
-    let kappa = 1e-12;
-    let ca_tiny = hw1f_convexity_adjustment(kappa, sigma, t1, t2);
-    let first_order = 0.0013749999999929375;
-    assert!((ca_tiny - first_order).abs() < 1e-18);
-
-    // Continuity through small positive mean reversion.
-    let ca_small = hw1f_convexity_adjustment(1e-6, sigma, t1, t2);
-    assert!(
-        (ca_small - ho_lee).abs() / ho_lee < 1e-4,
-        "full formula at κ=1e-6 must approach the Ho-Lee limit: \
-         got {ca_small}, want {ho_lee}"
-    );
+    for (kappa, expected, tol) in [
+        (0.0, 0.0013953851544362165, 1e-15),
+        (1e-12, 0.0013953851544290506, 1e-18),
+        (1e-6, 0.0013953779884840162, 1e-15),
+        (0.03, 0.001198596618361021, 1e-15),
+    ] {
+        let model = HullWhiteParams::constant(kappa, 0.01).unwrap();
+        let bias = hw1f_convexity_adjustment(&model, 0.0, 5.0, 5.25, 0.25, 0.06).unwrap();
+        assert!((bias - expected).abs() < tol);
+    }
 }
 
-/// M2.17: at realistic parameters (κ=0.03, σ=0.01, T₁=5y eurodollar) the
-/// adjustment is ~11–13bp; the previous formula `½σ²B(0,T₁)B(T₁,T₂)`
-/// gave ~0.58bp (≈20× understated) because it dropped the `½σ²T₁²` term.
-#[test]
-fn convexity_adjustment_magnitude_at_realistic_params() {
-    let kappa = 0.03;
-    let sigma = 0.01;
-    let t1 = 5.0;
-    let t2 = 5.25;
-
-    let ca = hw1f_convexity_adjustment(kappa, sigma, t1, t2);
-    // Below the Ho-Lee bound (mean reversion damps the adjustment)…
-    let ho_lee = 0.001375;
-    assert!(
-        ca < ho_lee,
-        "κ>0 must damp the adjustment: {ca} vs {ho_lee}"
-    );
-    // …but on the same order, not 20× smaller.
-    assert!(
-        (1.0e-3..1.35e-3).contains(&ca),
-        "expected ~11–13bp adjustment, got {ca}"
-    );
-
-    // Integrated HW Gaussian covariance for 5y x 3m at 3% mean reversion.
-    assert!((ca - 0.0011810577128487903).abs() < 1e-15);
-}
-
-/// Degenerate inputs return zero adjustment.
 #[test]
 fn convexity_adjustment_degenerate_inputs() {
-    assert_eq!(hw1f_convexity_adjustment(0.03, 0.01, 0.0, 0.25), 0.0);
-    assert_eq!(hw1f_convexity_adjustment(0.03, 0.01, 5.0, 5.0), 0.0);
-    assert_eq!(hw1f_convexity_adjustment(0.03, 0.01, 5.0, 4.0), 0.0);
+    let model = HullWhiteParams::constant(0.03, 0.01).unwrap();
+    assert_eq!(
+        hw1f_convexity_adjustment(&model, 0.0, 0.0, 0.25, 0.25, 0.06).unwrap(),
+        0.0
+    );
+    assert!(hw1f_convexity_adjustment(&model, 0.0, 5.0, 5.0, 0.25, 0.06).is_err());
+    assert!(hw1f_convexity_adjustment(&model, 0.0, 5.0, 4.0, 0.25, 0.06).is_err());
 }
 
 /// Reject invalid quotes before they can contaminate a calibration residual.

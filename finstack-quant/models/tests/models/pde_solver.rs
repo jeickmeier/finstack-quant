@@ -3,45 +3,16 @@ use finstack_quant_models::pde::{
     BlackScholesPde, BoundaryCondition, Grid1D, PdeProblem1D, Solver1D,
 };
 
-/// Exact bit patterns of European Black-Scholes solves, captured before
-/// the `TimeStepper` trait was replaced by the concrete `ThetaStepper`.
-/// macOS and the Linux libm on GitHub Actions each have one pattern.
-/// Early exercise left the pin when American solves moved to BDF2 with an
-/// implicit penalty; `american_put_converges_at_second_order` checks them
-/// against a converged reference instead.
-#[rustfmt::skip]
-const STEPPER_PIN: &[u64] = &[
-    0x3ff6366c68d18b32, 0x40214f8aac72c01d, 0x403b59e51713de88,
-    0x3ff6368a75152363, 0x40214f6d22c78c23, 0x403b59e36da8294e,
-    0x3ff6364e6aeb48be, 0x40214fa833a2fb3e, 0x403b59e6c14e546a,
-    0x3ff63c7044a0ef64, 0x402149d7a22afdd8, 0x403b599778831b07,
-    0x4032dfb90db5bc62, 0x401aed9809ee3a5c, 0x3ff2a510a996730b,
-    0x4032dfbc0823a8f8, 0x401aed60e80f2e7f, 0x3ff2a5038ed17b84,
-    0x4032dfb6142da772, 0x401aedcf26d76b42, 0x3ff2a51dd148423a,
-    0x4032e04f34f7e9a7, 0x401ae2f32d9ff928, 0x3ff2a2cb7e7d85fb,
-];
-
-/// Linux libm (GitHub Actions) twin of `STEPPER_PIN`.
-#[rustfmt::skip]
-const LINUX_STEPPER_PIN: &[u64] = &[
-    0x3ff6366c68d18b48, 0x40214f8aac72c029, 0x403b59e51713de90,
-    0x3ff6368a75152376, 0x40214f6d22c78c2d, 0x403b59e36da82955,
-    0x3ff6364e6aeb48d6, 0x40214fa833a2fb48, 0x403b59e6c14e5470,
-    0x3ff63c7044a0ef75, 0x402149d7a22afdd6, 0x403b599778831b14,
-    0x4032dfb90db5bc8c, 0x401aed9809ee3a7e, 0x3ff2a510a9967317,
-    0x4032dfbc0823a91f, 0x401aed60e80f2ea6, 0x3ff2a5038ed17b91,
-    0x4032dfb6142da79b, 0x401aedcf26d76b66, 0x3ff2a51dd1484248,
-    0x4032e04f34f7e9de, 0x401ae2f32d9ff954, 0x3ff2a2cb7e7d8604,
-];
-
-fn stepper_pin_values() -> Vec<u64> {
+/// Fixed independent Black premiums qualify prices. A second solve checks
+/// bitwise repeatability on the same architecture and mathematical library.
+fn stepper_prices() -> Vec<u64> {
     let maturity = 1.0;
     let n_time = 100;
     let grid = Grid1D::sinh_concentrated(3.912023005428146, 5.298317366548036, 101, 0.0, 0.15)
         .expect("valid grid");
     let mut out = Vec::new();
-    // QuantLib 1.43 BlackCalculator at S=80, 100 and 125. The exact
-    // replay pins below separately cover reproducibility across refactors.
+    // QuantLib 1.43 BlackCalculator at S=80, 100 and 125. Each of the four
+    // time schemes is checked against the same external price.
     for (is_call, prices) in [
         (
             true,
@@ -52,18 +23,12 @@ fn stepper_pin_values() -> Vec<u64> {
             [18.87247945111876, 6.7309176491633105, 1.1630147061502163],
         ),
     ] {
-        let pde = BlackScholesPde {
-            sigma: 0.2,
-            rate: 0.05,
-            dividend: 0.03,
-            strike: 100.0,
-            is_call,
-        };
+        let pde = BlackScholesPde::new(0.2, 0.05, 0.03, 100.0, is_call).expect("valid model");
         for scheme in 0..4 {
             let builder = Solver1D::builder().grid(grid.clone());
             let builder = match scheme {
-                0 => builder.rannacher(2, n_time),
-                1 => builder.rannacher(4, n_time),
+                0 => builder.damped_crank_nicolson(2, n_time),
+                1 => builder.damped_crank_nicolson(4, n_time),
                 2 => builder.crank_nicolson(n_time),
                 _ => builder.implicit(n_time),
             };
@@ -76,7 +41,7 @@ fn stepper_pin_values() -> Vec<u64> {
                 .into_iter()
                 .zip(prices)
             {
-                let price = solution.interpolate(log_spot);
+                let price = solution.interpolate(log_spot).expect("within domain");
                 // 2.5 cents on a 100 strike covers interpolation and the
                 // first-order time error of the 100-step implicit scheme.
                 assert!((price - target).abs() < 0.025);
@@ -131,18 +96,88 @@ fn bermudan_rights_are_unique_exact_receiving_knots_and_expiry_belongs_to_the_pa
         ] {
             assert!(solve(rejected, 5.0).is_err());
         }
-        assert_eq!(solve(vec![0.5], 1.0).unwrap().values[1], 3.0);
-        assert_eq!(solve(vec![0.0], 5.0).unwrap().values[1], 5.0);
+        assert_eq!(solve(vec![0.5], 1.0).unwrap().get_values()[1], 3.0);
+        assert_eq!(solve(vec![0.0], 5.0).unwrap().get_values()[1], 5.0);
+        // Continuation is identically three. The tie at the middle knot
+        // keeps continuation between two strict exercise regions.
+        use finstack_quant_models::pde::ExerciseBracket;
+        let timeline =
+            finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![0., 0.125, 1.])
+                .unwrap();
+        let result = Solver1D::builder()
+            .grid(Grid1D::uniform(0., 1., 5).unwrap())
+            .implicit(2)
+            .bermudan(vec![4., 3., 5.], vec![0.125])
+            .build()
+            .unwrap()
+            .solve_on_grid(&Stationary(homogeneous), &timeline)
+            .unwrap();
+        assert_eq!(
+            result.get_exercise_brackets(),
+            &[
+                ExerciseBracket {
+                    time: 0.125,
+                    lower: 0.25,
+                    upper: 0.5,
+                    exercise_lower: true
+                },
+                ExerciseBracket {
+                    time: 0.125,
+                    lower: 0.5,
+                    upper: 0.75,
+                    exercise_lower: false
+                },
+            ]
+        );
+        assert_eq!(result.get_values(), &[0., 4., 3., 5., 0.]);
+
+        // Repeated bisection of the last owner interval [1/8,1] puts
+        // its first receiving knot at 25/32. Only this knot has a strict
+        // exercise region. All later comparisons retain ties.
+        let american = Solver1D::builder()
+            .grid(Grid1D::uniform(0., 1., 5).unwrap())
+            .damped_crank_nicolson(1, 2)
+            .american(vec![4., 3., 5.])
+            .build()
+            .unwrap();
+        let result = american
+            .solve_on_grid(&Stationary(homogeneous), &timeline)
+            .unwrap();
+        assert_eq!(result.get_values(), &[0., 4., 3., 5., 0.]);
+        assert_eq!(
+            result.get_exercise_brackets(),
+            &[
+                ExerciseBracket {
+                    time: 0.78125,
+                    lower: 0.25,
+                    upper: 0.5,
+                    exercise_lower: true
+                },
+                ExerciseBracket {
+                    time: 0.78125,
+                    lower: 0.5,
+                    upper: 0.75,
+                    exercise_lower: false
+                },
+            ]
+        );
+        let collapsed = finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![
+            0.,
+            f64::from_bits(1),
+            1.,
+        ])
+        .unwrap();
+        assert!(
+            american
+                .solve_on_grid(&Stationary(homogeneous), &collapsed)
+                .is_err()
+        );
     }
 }
 
 #[test]
-fn stepper_bit_pin() {
-    let values = stepper_pin_values();
-    assert!(
-        values.as_slice() == STEPPER_PIN || values.as_slice() == LINUX_STEPPER_PIN,
-        "PDE stepper moved off the macOS and Linux libm pins:\n{values:#x?}"
-    );
+fn stepper_prices_replay_and_match_quantlib() {
+    assert_eq!(stepper_prices(), stepper_prices());
 }
 
 struct LinearBoundaryDiffusion;
@@ -180,7 +215,7 @@ fn linear_boundaries_preserve_affine_profile_on_nonuniform_grid() {
     for ((&x, &actual), expected) in grid
         .points()
         .iter()
-        .zip(&solution.values)
+        .zip(solution.get_values())
         .zip([2.0, 2.3, 3.2, 3.95, 5.0])
     {
         assert!(
@@ -191,17 +226,14 @@ fn linear_boundaries_preserve_affine_profile_on_nonuniform_grid() {
 }
 
 #[test]
-fn linear_boundaries_preserve_constant_with_one_interior_node() {
+fn linear_boundaries_reject_missing_second_interior_node() {
     let grid = Grid1D::from_points(vec![0.0, 0.3, 1.0]).expect("valid grid");
     let solver = Solver1D::builder()
         .grid(grid)
         .implicit(10)
         .build()
         .expect("solver");
-    let solution = solver.solve(&LinearBoundaryDiffusion, 0.1).expect("solve");
-    for actual in solution.values {
-        assert!((actual - 2.9).abs() < 1e-10);
-    }
+    assert!(solver.solve(&LinearBoundaryDiffusion, 0.1).is_err());
 }
 
 /// Heat equation: u_t = u_xx on [0, pi]
@@ -284,7 +316,7 @@ fn solver_heat_equation_cn() {
 
     let x = std::f64::consts::FRAC_PI_2;
     let exact = 0.6065306597126334;
-    let computed = solution.interpolate(x);
+    let computed = solution.interpolate(x).expect("within domain");
     let error = (computed - exact).abs();
     assert!(error < 1e-4, "CN solver error: {error:.6e}");
 }
@@ -324,23 +356,11 @@ fn solver_builder_rejects_invalid_exercise_payoff_shape_and_values() {
     ));
 }
 
-/// W-08: American put with Rannacher + penalty — pricing must agree closely
-/// with the fully-implicit solver.
-///
-/// Background: `ThetaStepper::rannacher` uses implicit steps at the start then
-/// Crank-Nicolson, and the American penalty sits inside every implicit
-/// solve, so the constraint holds at each new time level.  On a
-/// well-resolved grid both schemes produce the same price; any residual
-/// differences are below the discretisation error.  This test asserts that:
-///   1. Both Rannacher and Implicit produce a finite, positive price.
-///   2. The prices agree to within 0.5% (spatial discretisation dominates).
-///   3. The Rannacher price is within 1% of the analytical American put
-///      lower bound (intrinsic value = max(K-S, 0)).
-///
-/// These conditions would be violated if CN oscillations materially
-/// corrupted the price.
+/// W-08. Both damped Crank-Nicolson and fully implicit projected
+/// American solves must match the independent QuantLib price and
+/// agree within the stated discretisation error.
 #[test]
-fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error() {
+fn w08_damped_crank_nicolson_american_put_price_matches_implicit_within_discretisation_error() {
     let sigma = 0.20_f64;
     let rate = 0.05_f64;
     let strike = 100.0_f64;
@@ -353,29 +373,25 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
     let n_time = 100_usize;
     let grid = Grid1D::sinh_concentrated(x_min, x_max, n_space, 0.0, 0.15).expect("valid grid");
 
-    let pde = BlackScholesPde {
-        sigma,
-        rate,
-        dividend: 0.0,
-        strike,
-        is_call: false,
-    };
+    let pde = BlackScholesPde::new(sigma, rate, 0.0, strike, false).expect("valid model");
 
     let payoff: Vec<f64> = grid.points()[1..n_space - 1]
         .iter()
         .map(|&x| pde.terminal_condition(x))
         .collect();
 
-    let rannacher_solver = Solver1D::builder()
+    let damped_crank_nicolson_solver = Solver1D::builder()
         .grid(grid.clone())
-        .rannacher(2, n_time)
+        .damped_crank_nicolson(2, n_time)
         .american(payoff.clone())
         .build()
-        .expect("valid rannacher solver");
-    let rannacher_sol = rannacher_solver
+        .expect("valid damped_crank_nicolson solver");
+    let damped_crank_nicolson_sol = damped_crank_nicolson_solver
         .solve(&pde, maturity)
-        .expect("rannacher solve");
-    let rannacher_price = rannacher_sol.interpolate(log_spot);
+        .expect("damped_crank_nicolson solve");
+    let damped_crank_nicolson_price = damped_crank_nicolson_sol
+        .interpolate(log_spot)
+        .expect("within domain");
 
     let implicit_solver = Solver1D::builder()
         .grid(grid)
@@ -386,11 +402,11 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
     let implicit_sol = implicit_solver
         .solve(&pde, maturity)
         .expect("implicit solve");
-    let implicit_price = implicit_sol.interpolate(log_spot);
+    let implicit_price = implicit_sol.interpolate(log_spot).expect("within domain");
 
     assert!(
-        rannacher_price.is_finite() && rannacher_price > 0.0,
-        "Rannacher price must be finite and positive, got {rannacher_price}"
+        damped_crank_nicolson_price.is_finite() && damped_crank_nicolson_price > 0.0,
+        "Damped Crank-Nicolson price must be finite and positive, got {damped_crank_nicolson_price}"
     );
     assert!(
         implicit_price.is_finite() && implicit_price > 0.0,
@@ -400,19 +416,19 @@ fn w08_rannacher_american_put_price_matches_implicit_within_discretisation_error
     // QuantLib 1.43 QdFpAmericanEngine for this one-year put, checked
     // against a 2000x2000 finite-difference grid. Both schemes use the
     // same 0.5% coarse-grid budget as their pairwise comparison below.
-    for price in [rannacher_price, implicit_price] {
+    for price in [damped_crank_nicolson_price, implicit_price] {
         assert!((price / 6.0903664682123395 - 1.0).abs() < 0.005);
     }
     let intrinsic = 0.0;
     assert!(
-        rannacher_price >= intrinsic - 1e-6,
-        "Rannacher price {rannacher_price:.4} must be >= intrinsic {intrinsic:.4}"
+        damped_crank_nicolson_price >= intrinsic - 1e-6,
+        "Damped Crank-Nicolson price {damped_crank_nicolson_price:.4} must be >= intrinsic {intrinsic:.4}"
     );
 
-    let rel_diff = (rannacher_price - implicit_price).abs() / implicit_price;
+    let rel_diff = (damped_crank_nicolson_price - implicit_price).abs() / implicit_price;
     assert!(
         rel_diff < 0.005,
-        "Rannacher ({rannacher_price:.4}) and Implicit ({implicit_price:.4}) prices diverge \
+        "Damped Crank-Nicolson ({damped_crank_nicolson_price:.4}) and Implicit ({implicit_price:.4}) prices diverge \
          by {:.2}% — exceeds 0.5% discretisation budget. \
          This may indicate CN oscillation from post-exercise kink.",
         rel_diff * 100.0
@@ -456,14 +472,14 @@ fn solver_rejects_invalid_maturity_and_zero_steps() {
         .expect("builder");
     assert!(oversized.solve(&HeatSin, 1.0).is_err());
 
-    let graded = Solver1D::builder()
+    let oversized_american = Solver1D::builder()
         .grid(grid.clone())
         .crank_nicolson(64_000_000)
         .american(vec![0.0; grid.n_interior()])
         .build()
         .expect("builder");
     assert!(matches!(
-        graded.solve(&HeatSin, 1.0),
+        oversized_american.solve(&HeatSin, 1.0),
         Err(Error::Validation(_))
     ));
 
@@ -571,8 +587,8 @@ fn neumann_preserves_linear_profile_on_nonuniform_grid() {
         4.80214779504034,
         5.0,
     ];
-    assert_eq!(solution.values.len(), profile.len());
-    for ((&x, &v), expected) in grid.points().iter().zip(&solution.values).zip(profile) {
+    assert_eq!(solution.get_values().len(), profile.len());
+    for ((&x, &v), expected) in grid.points().iter().zip(solution.get_values()).zip(profile) {
         assert!(
             (v - expected).abs() < 1e-8,
             "linear profile not preserved at x={x}: got {v}, want {expected}"
@@ -595,14 +611,9 @@ impl PdeProblem1D for TimeVaryingDirichlet1D {
         -0.05
     }
     fn terminal_condition(&self, x: f64) -> f64 {
-        BlackScholesPde {
-            sigma: 0.2,
-            rate: 0.05,
-            dividend: 0.0,
-            strike: 100.0,
-            is_call: false,
-        }
-        .terminal_condition(x)
+        BlackScholesPde::new(0.2, 0.05, 0.0, 100.0, false)
+            .expect("valid model")
+            .terminal_condition(x)
     }
     fn lower_boundary(&self, t: f64) -> BoundaryCondition {
         // Prescribed time-varying Dirichlet data for the cache test.
@@ -688,9 +699,14 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_1d() {
         4.042199185275515e-05,
         0.0,
     ];
-    assert_eq!(cached.values.len(), profile.len());
-    assert_eq!(uncached.values.len(), profile.len());
-    for ((a, b), target) in cached.values.iter().zip(&uncached.values).zip(profile) {
+    assert_eq!(cached.get_values().len(), profile.len());
+    assert_eq!(uncached.get_values().len(), profile.len());
+    for ((a, b), target) in cached
+        .get_values()
+        .iter()
+        .zip(uncached.get_values())
+        .zip(profile)
+    {
         assert!((a - target).abs() < 1e-10);
         assert!((b - target).abs() < 1e-10);
         assert!((a - b).abs() < 1e-14, "cached {a} != uncached {b}");
@@ -705,33 +721,28 @@ fn atm_american_put(space: usize, steps: usize) -> f64 {
     let ln_k = 4.605170185988092;
     let grid = Grid1D::sinh_concentrated(3.585170185988092, 5.625170185988091, space, ln_k, 0.1)
         .expect("valid grid");
-    let pde = BlackScholesPde {
-        sigma,
-        rate,
-        dividend,
-        strike,
-        is_call: false,
-    };
+    let pde = BlackScholesPde::new(sigma, rate, dividend, strike, false).expect("valid model");
     let payoff = grid.points()[1..grid.n() - 1]
         .iter()
         .map(|&x| pde.terminal_condition(x))
         .collect();
     Solver1D::builder()
         .grid(grid)
-        .rannacher(4, steps)
+        .damped_crank_nicolson(4, steps)
         .american(payoff)
         .build()
         .expect("valid American solver")
         .solve(&pde, maturity)
         .expect("American solve")
         .interpolate(ln_k)
+        .expect("within domain")
 }
 
 /// QuantLib 1.43 `QdFpAmericanEngine`, high-precision scheme, for
 /// [`atm_american_put`]'s contract.
 const ATM_AMERICAN_PUT_REFERENCE: f64 = 7.018037180517479;
 
-/// The American march is second order: refining space and time together
+/// The extrapolated American march is second order here. Refining space and time together
 /// cuts the error by about four. Projecting onto the payoff after each
 /// Crank-Nicolson step instead was first order (error 4.7e-3 at 200 by
 /// 100, halving per refinement).
@@ -762,4 +773,59 @@ fn american_put_converges_at_second_order() {
 fn american_put_is_robust_to_fine_space_and_coarse_time() {
     let error = (atm_american_put(3200, 100) - ATM_AMERICAN_PUT_REFERENCE).abs();
     assert!(error < 5e-4, "fine-space coarse-time error {error}");
+}
+
+#[test]
+fn dated_put_and_non_dividend_call_match_independent_prices() {
+    // MODELS-NUMERICAL-015 two-date lognormal quadrature and European
+    // premium. The non-dividend American call has the same Black price
+    // as the European call (QuantLib 1.43, one year, five percent).
+    let log_strike = 4.605_170_185_988_092;
+    let grid = Grid1D::sinh_concentrated(
+        3.405_170_185_988_092,
+        5.805_170_185_988_092,
+        801,
+        log_strike,
+        0.1,
+    )
+    .expect("axis");
+    for (is_call, rate, t, expected, early) in [
+        (false, 0.1, 0.25, 2.826_359_796_27, 2.949_740_969_76),
+        (
+            true,
+            0.05,
+            1.,
+            10.450_583_572_185_577,
+            10.450_583_572_185_577,
+        ),
+    ] {
+        let model = BlackScholesPde::new(0.2, rate, 0., 100., is_call).expect("model");
+        let payoff = grid.points()[1..grid.n() - 1]
+            .iter()
+            .map(|&x| model.terminal_condition(x))
+            .collect();
+        let builder = || {
+            Solver1D::builder()
+                .grid(grid.clone())
+                .damped_crank_nicolson(4, 400)
+        };
+        let exercised = if is_call {
+            builder().american(payoff)
+        } else {
+            builder().bermudan(payoff, vec![0.125])
+        };
+        for (b, reference) in [(builder(), expected), (exercised, early)] {
+            let price = b
+                .build()
+                .expect("solver")
+                .solve(&model, t)
+                .expect("price")
+                .interpolate(log_strike)
+                .expect("at strike");
+            assert!(
+                (price - reference).abs() < 5e-4,
+                "price={price}, reference={reference}"
+            );
+        }
+    }
 }

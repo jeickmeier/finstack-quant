@@ -20,7 +20,7 @@ use merton::{PyAssetDynamics, PyBarrierType, PyMertonReport, merton_report};
 use paths::PySimulatedPaths;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
-use rating::PyRatingFactorTable;
+pub(crate) use rating::PyRatingFactorTable;
 pub(crate) use recovery_hazard::{PyDynamicRecoverySpec, PyEndogenousHazardSpec};
 use toggle::PyCreditState;
 pub(crate) use toggle::PyToggleExerciseModel;

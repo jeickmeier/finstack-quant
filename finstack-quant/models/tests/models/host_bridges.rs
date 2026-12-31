@@ -6,13 +6,13 @@
 use finstack_quant_core::ErrorKind;
 use finstack_quant_models::correlation::LatentMultiFactor;
 use finstack_quant_models::credit::migration::{
-    GeneratorMatrix, MigrationSimulator, RatingScale, TransitionMatrix, default_rate,
+    GeneratorMatrix, MigrationSimulator, RatingScale, TransitionMatrix, default_frequency,
 };
 use finstack_quant_models::credit::pd::{MasterScale, MasterScaleGrade};
 use finstack_quant_models::credit::scoring::{AltmanZScoreInput, altman_z_score};
 
 fn three_state_scale() -> RatingScale {
-    RatingScale::custom(vec!["A".into(), "B".into(), "D".into()], None).expect("valid scale")
+    RatingScale::custom(vec!["A".into(), "B".into(), "D".into()], Some("D")).expect("valid scale")
 }
 
 fn three_state_generator() -> GeneratorMatrix {
@@ -41,59 +41,84 @@ fn transition_matrix_checked_index_lookup_and_rows() {
 #[test]
 fn seeded_migration_simulation_is_reproducible() {
     let simulator = MigrationSimulator::new(three_state_generator(), 5.0).expect("valid horizon");
-    let first = simulator.simulate(0, 200, 7).expect("valid state");
-    let second = simulator.simulate(0, 200, 7).expect("valid state");
+    let first = simulator
+        .simulate(0, 200, 7, 0, 1000000)
+        .expect("valid state");
+    let second = simulator
+        .simulate(0, 200, 7, 0, 1000000)
+        .expect("valid state");
     assert_eq!(
         serde_json::to_string(&first).expect("serialize"),
         serde_json::to_string(&second).expect("serialize")
     );
 
-    let rate = default_rate(&first);
+    let rate = default_frequency(&first).unwrap().unwrap();
     assert!(rate > 0.0 && rate < 1.0, "default rate {rate}");
-    assert_eq!(default_rate(&[]), 0.0);
+    assert_eq!(default_frequency(&[]).unwrap(), None);
 
     let empirical = simulator
-        .empirical_matrix(500, 7)
+        .simulated_transition_matrix(500, 7, 0, 1000000)
         .expect("positive path count");
     let again = simulator
-        .empirical_matrix(500, 7)
+        .simulated_transition_matrix(500, 7, 0, 1000000)
         .expect("positive path count");
     assert_eq!(empirical.to_rows(), again.to_rows());
-    assert!(simulator.empirical_matrix(0, 7).is_err());
-    assert!(simulator.simulate(9, 1, 7).is_err());
+    assert!(
+        simulator
+            .simulated_transition_matrix(0, 7, 0, 1000000)
+            .is_err()
+    );
+    assert!(simulator.simulate(9, 1, 7, 0, 1000000).is_err());
 }
 
 #[test]
 fn master_scale_maps_batches_in_order_and_rejects_bad_pds() {
-    let scale = MasterScale::new(vec![
-        MasterScaleGrade {
-            label: "A".into(),
-            upper_pd: 0.01,
-            central_pd: 0.005,
+    let scale = MasterScale::new(
+        finstack_quant_models::credit::CalibrationSnapshot {
+            id: "test".into(),
+            source: "Illustrative inputs".into(),
+            version: "1".into(),
+            effective_date: time::macros::date!(2026 - 11 - 11),
+            applicability: "Synthetic corporate credits".into(),
         },
-        MasterScaleGrade {
-            label: "B".into(),
-            upper_pd: 0.10,
-            central_pd: 0.04,
-        },
-        MasterScaleGrade {
-            label: "C".into(),
-            upper_pd: 1.0,
-            central_pd: 0.30,
-        },
-    ])
+        "corporate_1y_default_ttc".into(),
+        vec![
+            MasterScaleGrade {
+                label: "A".into(),
+                upper_pd: 0.01,
+                central_pd: 0.005,
+            },
+            MasterScaleGrade {
+                label: "B".into(),
+                upper_pd: 0.10,
+                central_pd: 0.04,
+            },
+            MasterScaleGrade {
+                label: "C".into(),
+                upper_pd: 1.0,
+                central_pd: 0.30,
+            },
+        ],
+    )
     .expect("valid scale");
 
     let grades: Vec<String> = scale
-        .map_pds(&[0.5, 0.001, 0.05])
+        .map_pds(&[0.5, 0.001, 0.05], "corporate_1y_default_ttc")
         .expect("valid pds")
         .into_iter()
         .map(|result| result.grade)
         .collect();
     assert_eq!(grades, ["C", "A", "B"]);
-    assert!(scale.map_pds(&[]).expect("empty batch").is_empty());
+    assert!(
+        scale
+            .map_pds(&[], "corporate_1y_default_ttc")
+            .expect("empty batch")
+            .is_empty()
+    );
 
-    let err = scale.map_pds(&[0.01, 5.0]).expect_err("5.0 is not a PD");
+    let err = scale
+        .map_pds(&[0.01, 5.0], "corporate_1y_default_ttc")
+        .expect_err("5.0 is not a PD");
     assert_eq!(err.kind(), ErrorKind::Validation);
     assert!(err.to_string().contains("outside [0, 1]"), "{err}");
 
@@ -110,7 +135,9 @@ fn master_scale_maps_batches_in_order_and_rejects_bad_pds() {
 
 #[test]
 fn latent_multi_factor_rejects_a_draw_vector_of_the_wrong_length() {
-    let model = LatentMultiFactor::uncorrelated(2, vec![0.2, 0.3]).expect("valid factors");
+    let model =
+        LatentMultiFactor::uncorrelated(vec!["A".into(), "B".into()], 1e-10, vec![0.2, 0.3])
+            .expect("valid factors");
     assert_eq!(
         model
             .generate_correlated_factors(&[1.0, -1.0])

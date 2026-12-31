@@ -223,7 +223,19 @@ impl MertonTrace<'_> {
             return;
         }
         if matches!(kind, "default" | "bridge_default" | "redemption") {
-            self.path.settlement = cash.map(|(amount, _)| amount);
+            self.path.settlement = match cash
+                .map(|(amount, _)| {
+                    Money::from_model_value(amount, self.recorder.dataset_mut().currency)
+                })
+                .transpose()
+            {
+                Ok(settlement) => settlement,
+                Err(error) => {
+                    self.failed = true;
+                    self.recorder.fail(error.to_string());
+                    return;
+                }
+            };
             if self
                 .recorder
                 .dataset_mut()
@@ -384,9 +396,9 @@ impl ToggleAmounts {
                     m.asset_vol(),
                     debt,
                     m.risk_free_rate(),
-                    Some(m.payout_rate()),
-                    Some(MertonBarrierType::Terminal),
-                    None,
+                    m.payout_rate(),
+                    MertonBarrierType::Terminal,
+                    finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
                 )?;
                 feature(
                     CreditStateVariable::DistanceToDefault,
@@ -647,6 +659,7 @@ impl MertonMcEngine {
                 ("payout_rate".into(), config.merton.payout_rate()),
             ]);
             data.run = Some(RunMetadata {
+                times: grid.get_times().to_vec(),
                 seed: Some(run.seed),
                 use_parallel: false,
                 antithetic: run.antithetic,
@@ -906,9 +919,9 @@ impl MertonMcEngine {
             .config
             .dynamic_recovery
             .as_ref()
-            .map_or(env.config.recovery_rate, |dr| {
+            .map_or(Ok(env.config.recovery_rate), |dr| {
                 dr.recovery_at_notional(event.n_current)
-            });
+            })?;
         let recovery_cashflow = recovery_rate * event.n_current;
         let df = Self::df_at_time(
             env.config.cashflow_dfs.as_deref(),
@@ -988,9 +1001,9 @@ impl MertonMcEngine {
             leg.recovery_rate = config
                 .dynamic_recovery
                 .as_ref()
-                .map_or(config.recovery_rate, |dr| {
+                .map_or(Ok(config.recovery_rate), |dr| {
                     dr.recovery_at_notional(n_current)
-                });
+                })?;
             leg.pv = leg.recovery_rate * n_current;
             if let Some(mut tr) = trace {
                 tr.event(0, 0.0, "default", leg.recovery_rate, Some((leg.pv, 1.0)));

@@ -18,6 +18,7 @@ fn price(
     market: &MarketContext,
     as_of: Date,
     method: AveragingMethod,
+    selected: ModelKey,
 ) -> Result<ValuationResult, PricingError> {
     let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
     let error = |e| PricingError::from_core(e, PricingErrorContext::from_instrument(asian));
@@ -27,7 +28,7 @@ fn price(
             asian.id, asian.averaging_method
         ))));
     }
-    let value = match fixed_value(asian, market, as_of).map_err(error)? {
+    let value = match fixed_value(asian, market, as_of, selected).map_err(error)? {
         Some(value) => value,
         None => {
             let (_, params) = live_inputs(asian, market, as_of).map_err(error)?;
@@ -59,7 +60,13 @@ impl Pricer for AsianOptionAnalyticalGeometricPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
-        price(instrument, market, as_of, AveragingMethod::Geometric)
+        price(
+            instrument,
+            market,
+            as_of,
+            AveragingMethod::Geometric,
+            self.key().model,
+        )
     }
 }
 
@@ -84,6 +91,12 @@ impl Pricer for AsianOptionSemiAnalyticalTwPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
-        price(instrument, market, as_of, AveragingMethod::Arithmetic)
+        price(
+            instrument,
+            market,
+            as_of,
+            AveragingMethod::Arithmetic,
+            self.key().model,
+        )
     }
 }

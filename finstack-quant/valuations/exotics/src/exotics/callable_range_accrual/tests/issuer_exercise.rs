@@ -39,7 +39,8 @@ fn issuer_lsmc_prices_four_exercise_dates_and_a_discounted_first_call() {
             num_paths: 10_000,
             seed: 7,
             ..Default::default()
-        },
+        }
+        .sampling(),
         currency: Currency::USD,
     };
     let maturity = time::macros::date!(2028 - 12 - 31);

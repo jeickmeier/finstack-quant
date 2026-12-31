@@ -53,16 +53,13 @@
 //! - **Cap/floor market**: Often quoted in lognormal (Black vol)
 //! - **Historical**: Calculate from rate time series
 
-mod bdt;
 mod black_karasinski;
 mod config;
-mod ho_lee;
+mod fit;
 mod pricing;
 mod tree;
 
-pub use config::{
-    DEFAULT_CURVE_FIT_TOLERANCE_BP, DEFAULT_NORMAL_VOL, ShortRateModel, ShortRateTreeConfig,
-};
+pub use config::{DEFAULT_CURVE_FIT_TOLERANCE_BP, ShortRateModel, ShortRateTreeConfig};
 pub use tree::{ShortRateTree, TreeCalibrationResult};
 
 #[cfg(test)]

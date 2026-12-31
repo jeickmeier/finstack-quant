@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-09: Copula thresholds, factor conditioning and numerical integration
 
 - Decision status: **Accepted — complete checked copula laws and latent factors package, 2026-11-12**.
-- Implementation status: Current behavior observed in the source below. The accepted contract requires Rust, host and product reconciliation.
-- Validation status: Independent distribution, quadrature and factor-coordinate examples evaluated. Production, host and product qualification remain pending.
+- Implementation status: The checked model kernels, fixed quadrature, static factor transforms and corresponding host and product inputs were updated on 2026-12-30. See [implementation evidence](#implementation-evidence).
+- Validation status: All 36 latent-factor integration tests and 51 copula unit tests passed in the shared Rust run, including the fixed quadrature and clipping regressions. Host parity and portfolio-level qualification remain separate.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -193,6 +193,38 @@
     removing implicit dispatch paths. [Tranche model selection](0031-tranche-loss-model-selection.md),
     [tranche loss](17-tranche-loss-distribution.md), [tranche risk](19-tranche-risk.md).
 
+## Implementation evidence
+
+The [conditional law](../../../../finstack-quant/models/src/correlation/copula/spec.rs)
+prepares the correlation and marginal once per conditional curve. Empty grids
+and wrong or nonfinite coordinates fail. A prepared event uses the same
+inclusive threshold as a conditional probability. The fixed rule integrates
+one or two samples per callback with an explicit cap on traversed nodes.
+It uses sorted normal axes, the independently prepared
+[Student-t mixing rule](../../../../finstack-quant/models/src/correlation/copula/student_t.rs)
+and separate checked weighted sums. The [loading calibration](../../../../finstack-quant/models/src/correlation/copula/random_factor_loading.rs)
+uses the smaller moment and checks its log residual. Both distances to the
+clipping boundaries determine whether a residual draw is needed.
+
+[Latent transforms](../../../../finstack-quant/models/src/correlation/latent_factor.rs)
+validate the whole vector including zero-scaled coordinates. A paired draw
+receives credit then the prepayment residual. It reports prepayment then
+credit, aligned to the named scales. An authored matrix supplies its ordered
+labels and PSD tolerance. [Structured-credit preparation](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs)
+keeps the annual persistence input at its product owner. The [Python](../../../../finstack-quant-py/src/bindings/models/correlation/latent.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/models/correlation/latent.rs)
+handles expose the same whole-vector and standardized variance operations.
+
+[Factor tests](../../../../finstack-quant/models/tests/models/latent_factor.rs)
+include the pivoted three-name reference, signed endpoints, distinct scales
+and restored labels. [Copula tests](../../../../finstack-quant/models/src/correlation/copula/tests.rs)
+cover callback budgets and failures, the fixed Student-t and Gaussian
+quadrature examples, near-unit loading and residual availability. A fixed
+expectation alone cannot qualify discontinuity handling or the product's
+loss error budget. Product-level checks belong to [pool defaults](07-pool-defaults.md),
+[portfolio loss](10-portfolio-loss-and-correlated-recovery.md) and
+[tranche valuation](17-tranche-loss-distribution.md).
+
 ## Observed behavior
 
 - Generic selection defaults to Gaussian. Raw conditionals can replace
@@ -252,8 +284,3 @@ Owners: [Copula implementations](../../../../finstack-quant/models/src/correlati
 - Production qualification still requires range, calibrated tails,
   integration and factor work limits, seeded paths and host wire checks,
   and independent tranche and portfolio error studies.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

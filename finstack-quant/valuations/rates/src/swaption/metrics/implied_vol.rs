@@ -37,7 +37,7 @@ impl MetricCalculator for ImpliedVolCalculator {
             VolatilityModel::Normal => {
                 option.price_normal(context.curves.as_ref(), sigma, context.as_of)
             }
-            VolatilityModel::Black => {
+            VolatilityModel::Black | VolatilityModel::ShiftedBlack => {
                 option.price_black(context.curves.as_ref(), sigma, context.as_of)
             }
         };
@@ -46,7 +46,7 @@ impl MetricCalculator for ImpliedVolCalculator {
         let objective = |sigma: f64| price(sigma).map(|pv| (pv.amount() - target) / notional);
         let upper = match option.vol_model {
             VolatilityModel::Normal => 1.0,
-            VolatilityModel::Black => 5.0,
+            VolatilityModel::Black | VolatilityModel::ShiftedBlack => 5.0,
         };
         let sigma = BrentSolver::new(1e-12, 100)?.solve_in_bracket(objective, 0.0, upper)?;
         let residual = price(sigma)?.amount() - target;

@@ -2,7 +2,7 @@
 //!
 //! Exposes the product-independent Hull-White one-factor parameter set and
 //! the closed-form scalar kernels (convexity adjustment, bond-price
-//! volatility, zero-coupon bond options, caplet normal-vol proxy, cap/floor
+//! volatility, zero-coupon bond options, ATM caplet Normal quote, cap/floor
 //! pricing). Quote preparation and fitting live in `finstack_quant.calibration`.
 
 use crate::bindings::core::market_data::curves::PyDiscountCurve;
@@ -97,7 +97,7 @@ impl PyHullWhiteParams {
 serde_repr!(PyHullWhiteParams, "HullWhiteParams");
 
 py_getters!(PyHullWhiteParams("HullWhiteParams", module = "finstack_quant.models.rates.hull_white") |s| {
-    kappa -> f64 = s.inner.kappa;
+    kappa -> f64 = s.inner.kappa();
 });
 
 wire_methods!(
@@ -109,9 +109,24 @@ wire_methods!(
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_convexity_adjustment")]
 #[pyfunction]
-#[pyo3(text_signature = "(kappa, sigma, t_settle, t_end)")]
-fn hw1f_convexity_adjustment(kappa: f64, sigma: f64, t_settle: f64, t_end: f64) -> f64 {
-    hull_white::hw1f_convexity_adjustment(kappa, sigma, t_settle, t_end)
+#[pyo3(text_signature = "(params, valuation_time, t_settle, t_end, accrual, futures_rate)")]
+fn hw1f_convexity_adjustment(
+    params: &PyHullWhiteParams,
+    valuation_time: f64,
+    t_settle: f64,
+    t_end: f64,
+    accrual: f64,
+    futures_rate: f64,
+) -> PyResult<f64> {
+    hull_white::hw1f_convexity_adjustment(
+        &params.inner,
+        valuation_time,
+        t_settle,
+        t_end,
+        accrual,
+        futures_rate,
+    )
+    .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_zcb_option_price")]
@@ -130,15 +145,33 @@ fn hw1f_zcb_option_price(
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_caplet_forward_rate_normal_vol")]
 #[pyfunction]
-#[pyo3(text_signature = "(kappa, sigma, t_fix, accrual)")]
+#[pyo3(text_signature = "(params, period, factors, price_abs_tol, price_rel_tol)")]
 fn hw1f_caplet_forward_rate_normal_vol(
-    kappa: f64,
-    sigma: f64,
-    t_fix: f64,
-    accrual: f64,
+    params: &PyHullWhiteParams,
+    period: (f64, f64, f64, f64, f64),
+    factors: (f64, f64, f64),
+    price_abs_tol: f64,
+    price_rel_tol: f64,
 ) -> PyResult<f64> {
-    hull_white::hw1f_caplet_forward_rate_normal_vol(kappa, sigma, t_fix, accrual)
-        .map_err(core_to_py)
+    let (t_fix, t_start, t_end, t_pay, accrual) = period;
+    let (pf_start, pf_end, pd_pay) = factors;
+    let period = hull_white::TermCapletPeriod {
+        t_fix,
+        t_start,
+        t_end,
+        t_pay,
+        accrual,
+        pf_start,
+        pf_end,
+        pd_pay,
+    };
+    hull_white::hw1f_caplet_forward_rate_normal_vol(
+        &params.inner,
+        &period,
+        price_abs_tol,
+        price_rel_tol,
+    )
+    .map_err(core_to_py)
 }
 
 #[doc = pydoc!("finstack_quant.models.rates.hull_white", "hw1f_cap_floor_price")]

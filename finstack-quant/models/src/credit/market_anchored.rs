@@ -1,50 +1,10 @@
 //! Market-anchored credit-volatility conversions.
 //!
-//! Credit volatility is quoted one way and consumed another. Index CDS-option
-//! markets quote a **fractional** (relative, lognormal) forward-spread
-//! volatility — `0.35` meaning 35% of the spread level. The models here need
-//! **absolute** parameters: the two-factor callable lattice takes an additive
-//! hazard-rate volatility in decimal hazard points per √year, and the
-//! revolving-credit CIR process takes a square-root diffusion coefficient.
-//! Feeding `0.35` straight into either is roughly an order of magnitude wrong.
-//!
-//! This module owns that conversion so the callable lattice and the
-//! revolving-credit Monte Carlo path derive their parameters from one place.
-//!
-//! # The credit triangle
-//!
-//! All conversions rest on the standard first-order approximation relating a
-//! par CDS spread to a flat hazard rate and recovery,
-//!
-//! ```text
-//! s ≈ (1 − R) · λ
-//! ```
-//!
-//! which follows from equating the protection and premium legs under a flat
-//! hazard and ignoring discounting within the accrual period (O'Kane 2008,
-//! §5.4). Differentiating at fixed recovery gives the volatility mapping: a
-//! proportional move in the spread is a proportional move in the hazard, so
-//!
-//! ```text
-//! σ_s,abs = σ_fractional · s_ref
-//! σ_λ     = σ_fractional · λ_ref = σ_s,abs / (1 − R)
-//! ```
-//!
-//! Recovery cancels from the hazard volatility exactly as it cancels from the
-//! level relation — which is why the hazard vol can be recovered from a spread
-//! vol without knowing recovery, provided the same triangle is used on both
-//! sides.
-//!
-//! # Scope and limitations
-//!
-//! This is an explicit **first-order local** mapping, evaluated at one
-//! reference hazard over one horizon. It is not a calibration: feeding the
-//! resulting `σ_λ` into the callable lattice will not exactly reprice the
-//! index option it came from. Term structure of credit volatility, skew, and
-//! issuer/index beta are all out of scope — applying an index-derived
-//! fractional vol to a single name is a **caller** decision, made explicit by
-//! passing the target curve's own reference hazard.
-//!
+//! Match a supplied annual decimal spread's local fractional volatility
+//! to the diffusion coefficient of a square-root spread process. The caller
+//! owns the reference spread, its source curve and any approximate credit
+//! triangle conversion. This operation supplies no quote calibration.
+
 //! # References
 //!
 //! - O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit
@@ -53,68 +13,6 @@
 //!   Practice*, 2nd ed. Springer, ch. 22 (CIR intensity dynamics). `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`
 
 use finstack_quant_core::{Error, Result};
-
-/// Conditional average hazard rate over `[start, end]` implied by two survival
-/// probabilities.
-///
-/// ```text
-/// λ̄ = −ln(SP(end) / SP(start)) / (end − start)
-/// ```
-///
-/// This is the flat hazard that reproduces the conditional survival across the
-/// window, which is the level a horizon-referenced volatility mapping should
-/// be anchored at.
-///
-/// # Arguments
-///
-/// * `survival_start` - survival probability at the window start, `> 0`
-/// * `survival_end` - survival probability at the window end, `> 0`
-/// * `horizon_years` - window length in years, `> 0`
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] when either survival probability is
-/// non-finite or non-positive, the horizon is non-finite or non-positive, or
-/// survival increases across the window (a non-monotonic curve).
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_models::credit::market_anchored::conditional_average_hazard;
-///
-/// // 3% flat hazard over five years.
-/// let sp_start = 0.970_445_533_548_508_2;
-/// let sp_end = 0.835_270_211_411_272;
-/// let lambda = conditional_average_hazard(sp_start, sp_end, 5.0)?;
-/// assert!((lambda - 0.03).abs() < 1e-12);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-pub fn conditional_average_hazard(
-    survival_start: f64,
-    survival_end: f64,
-    horizon_years: f64,
-) -> Result<f64> {
-    if !horizon_years.is_finite() || horizon_years <= 0.0 {
-        return Err(Error::Validation(format!(
-            "credit-volatility horizon must be finite and positive, got {horizon_years}"
-        )));
-    }
-    for (label, sp) in [("start", survival_start), ("end", survival_end)] {
-        if !sp.is_finite() || sp <= 0.0 {
-            return Err(Error::Validation(format!(
-                "survival probability at window {label} must be finite and \
-                 positive, got {sp}"
-            )));
-        }
-    }
-    if survival_end > survival_start {
-        return Err(Error::Validation(format!(
-            "survival must not increase across the window: start={survival_start}, \
-             end={survival_end}; the hazard curve is non-monotonic"
-        )));
-    }
-    Ok((-(survival_end / survival_start).ln() / horizon_years).max(0.0))
-}
 
 /// CIR square-root diffusion coefficient for a spread process anchored at
 /// `reference_spread`: `σ_CIR = σ_fractional · √s_ref`.
@@ -131,11 +29,19 @@ pub fn conditional_average_hazard(
 /// # Errors
 ///
 /// Returns [`Error::Validation`] for a non-finite or negative volatility or
-/// reference spread.
+/// reference spread, or a computation error for an unrepresentable coefficient.
 pub fn cir_diffusion_coefficient(fractional_vol: f64, reference_spread: f64) -> Result<f64> {
     validate_volatility(fractional_vol)?;
     validate_level("reference spread", reference_spread)?;
-    Ok(fractional_vol * reference_spread.sqrt())
+    let coefficient = fractional_vol * reference_spread.sqrt();
+    if !coefficient.is_finite()
+        || (coefficient == 0.0 && fractional_vol > 0.0 && reference_spread > 0.0)
+    {
+        return Err(Error::Internal(
+            "CIR diffusion coefficient outside binary64 range".into(),
+        ));
+    }
+    Ok(coefficient)
 }
 
 fn validate_volatility(vol: f64) -> Result<()> {
@@ -161,15 +67,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn conditional_average_hazard_recovers_a_flat_hazard() {
-        let lambda = 0.037_f64;
-        let sp_start = 0.928_671_693_841_287_2;
-        let sp_end = 0.771_823_023_043_703_4;
-        let recovered = conditional_average_hazard(sp_start, sp_end, 5.0).expect("hazard");
-        assert!((recovered - lambda).abs() < 1e-12, "got {recovered}");
-    }
-
-    #[test]
     fn cir_diffusion_matches_local_lognormal_vol_at_anchor() {
         let fractional = 0.35_f64;
         let ref_spread = 0.018;
@@ -179,22 +76,9 @@ mod tests {
 
     #[test]
     fn invalid_inputs_fail_explicitly() {
-        assert!(
-            conditional_average_hazard(1.0, 0.9, 0.0).is_err(),
-            "zero horizon"
-        );
-        assert!(
-            conditional_average_hazard(1.0, 0.9, -1.0).is_err(),
-            "negative horizon"
-        );
-        assert!(
-            conditional_average_hazard(0.0, 0.9, 5.0).is_err(),
-            "zero survival"
-        );
-        assert!(
-            conditional_average_hazard(0.9, 0.95, 5.0).is_err(),
-            "increasing survival is a non-monotonic curve"
-        );
+        assert!(cir_diffusion_coefficient(f64::MAX, 4.0).is_err());
+        assert!(cir_diffusion_coefficient(f64::from_bits(1), 0.01).is_err());
+        assert_eq!(cir_diffusion_coefficient(0.35, 0.0).unwrap(), 0.0);
         assert!(
             cir_diffusion_coefficient(-0.1, 0.03).is_err(),
             "negative volatility"

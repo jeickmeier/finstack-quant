@@ -2,7 +2,7 @@
 //!
 //! The Merton-Vasicek single-factor model provides the standard framework
 //! for converting between Point-in-Time (PiT) and Through-the-Cycle (TtC)
-//! PD estimates, as mandated by Basel II IRB.
+//! PD estimates for a common one-year event and measure.
 //!
 //! # References
 //!
@@ -33,16 +33,12 @@ use finstack_quant_core::{Error, Result};
 /// - BCBS (2006). "International Convergence of Capital Measurement and
 ///   Capital Standards: A Revised Framework (Basel II)." Section 272. `docs/REFERENCES.md#basel-ii-2006`
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PdCycleParams {
-    /// Asset correlation rho in (0, 1).
-    ///
-    /// Basel II uses rho in [0.12, 0.24] for corporates.
+    /// Fraction of latent variance attributed to the systematic factor, in [0, 1).
     pub asset_correlation: f64,
-    /// Systematic risk factor (cycle index).
-    ///
-    /// - z = 0 corresponds to average conditions (PiT == TtC).
-    /// - z < 0 corresponds to downturn (stressed PiT > TtC).
-    /// - z > 0 corresponds to benign conditions (PiT < TtC).
+    /// Finite standardized systematic factor. Zero gives the median conditional
+    /// probability. Increasing the factor lowers PIT for positive correlation.
     pub cycle_index: f64,
 }
 
@@ -53,31 +49,17 @@ pub struct PdCycleParams {
 /// # Arguments
 ///
 /// * `pd_ttc` - Through-the-cycle one-year probability of default as a decimal
-///   fraction strictly between `0.0` and `1.0`.
+///   fraction in the closed unit interval.
 /// * `params` - Asset-correlation and systematic-cycle inputs for the
 ///   Merton-Vasicek single-factor transformation.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Validation`] if `pd_ttc` or `params.asset_correlation` is
-/// outside `(0, 1)`, or if `params.cycle_index` (or the transformed variate)
-/// is non-finite.
+/// outside its domain, or the factor is non-finite. Returns [`Error::Computation`]
+/// if an interior result cannot be represented.
 pub fn ttc_to_pit(pd_ttc: f64, params: &PdCycleParams) -> Result<f64> {
-    validate_pd(pd_ttc)?;
-    validate_correlation(params.asset_correlation)?;
-    validate_cycle_index(params.cycle_index)?;
-
-    let rho = params.asset_correlation;
-    let z = params.cycle_index;
-
-    let inv_ttc = standard_normal_inv_cdf(pd_ttc)
-        .map_err(|_| Error::Validation(format!("PD value {pd_ttc} is outside (0, 1)")))?;
-    let sqrt_rho = rho.sqrt();
-    let sqrt_one_minus_rho = (1.0 - rho).sqrt();
-
-    let variate = (inv_ttc - sqrt_rho * z) / sqrt_one_minus_rho;
-    norm_cdf(variate)
-        .map_err(|_| Error::Validation(format!("non-finite value encountered: {variate}")))
+    transform(pd_ttc, params, false)
 }
 
 /// Convert a Point-in-Time PD to a Through-the-Cycle PD.
@@ -87,40 +69,57 @@ pub fn ttc_to_pit(pd_ttc: f64, params: &PdCycleParams) -> Result<f64> {
 /// # Arguments
 ///
 /// * `pd_pit` - Point-in-time one-year probability of default as a decimal
-///   fraction strictly between `0.0` and `1.0`.
+///   fraction in the closed unit interval.
 /// * `params` - Asset-correlation and systematic-cycle inputs for the
 ///   Merton-Vasicek single-factor transformation.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Validation`] if `pd_pit` or `params.asset_correlation` is
-/// outside `(0, 1)`, or if `params.cycle_index` (or the transformed variate)
-/// is non-finite.
+/// outside its domain, or the factor is non-finite. Returns [`Error::Computation`]
+/// if an interior result cannot be represented.
 pub fn pit_to_ttc(pd_pit: f64, params: &PdCycleParams) -> Result<f64> {
-    validate_pd(pd_pit)?;
-    validate_correlation(params.asset_correlation)?;
-    validate_cycle_index(params.cycle_index)?;
-
-    let rho = params.asset_correlation;
-    let z = params.cycle_index;
-
-    let inv_pit = standard_normal_inv_cdf(pd_pit)
-        .map_err(|_| Error::Validation(format!("PD value {pd_pit} is outside (0, 1)")))?;
-    let sqrt_rho = rho.sqrt();
-    let sqrt_one_minus_rho = (1.0 - rho).sqrt();
-
-    let variate = inv_pit * sqrt_one_minus_rho + sqrt_rho * z;
-    norm_cdf(variate)
-        .map_err(|_| Error::Validation(format!("non-finite value encountered: {variate}")))
+    transform(pd_pit, params, true)
 }
 
-fn validate_cycle_index(cycle_index: f64) -> Result<()> {
-    if !cycle_index.is_finite() {
+fn transform(pd: f64, params: &PdCycleParams, inverse: bool) -> Result<f64> {
+    let rho = params.asset_correlation;
+    let z = params.cycle_index;
+    if !(0.0..=1.0).contains(&pd) {
         return Err(Error::Validation(format!(
-            "non-finite value encountered: {cycle_index}"
+            "PD value {pd} is outside [0, 1]"
         )));
     }
-    Ok(())
+    if !(0.0..1.0).contains(&rho) {
+        return Err(Error::Validation(format!(
+            "asset correlation {rho} is outside [0, 1)"
+        )));
+    }
+    if !z.is_finite() {
+        return Err(Error::Validation(format!("non-finite cycle index: {z}")));
+    }
+    if rho == 0.0 || pd == 0.0 || pd.to_bits() == 1.0f64.to_bits() {
+        return Ok(pd);
+    }
+    let failure = || {
+        Error::Computation(format!(
+            "Gaussian PD transform cannot resolve an interior probability for PD {pd}, rho {rho}, z {z}"
+        ))
+    };
+    let q = standard_normal_inv_cdf(pd).map_err(|_| failure())?;
+    let common = rho.sqrt();
+    let residual = (1.0 - rho).sqrt();
+    let variate = if inverse {
+        common.mul_add(z, q * residual)
+    } else {
+        (-common).mul_add(z, q) / residual
+    };
+    let result = norm_cdf(variate).map_err(|_| failure())?;
+    if result > 0.0 && result < 1.0 {
+        Ok(result)
+    } else {
+        Err(failure())
+    }
 }
 
 /// Calibrate the central tendency (long-run average PD) from observed
@@ -154,28 +153,16 @@ pub fn central_tendency(annual_default_rates: &[f64]) -> Result<f64> {
         }
     }
 
-    let n = annual_default_rates.len() as f64;
-    let sum: f64 = annual_default_rates.iter().sum();
-
-    Ok(sum / n)
-}
-
-fn validate_pd(pd: f64) -> Result<()> {
-    if pd <= 0.0 || pd >= 1.0 || !pd.is_finite() {
-        Err(Error::Validation(format!(
-            "PD value {pd} is outside (0, 1)"
-        )))
-    } else {
-        Ok(())
+    let mean = finstack_quant_core::math::stats::mean(annual_default_rates)?
+        .ok_or_else(|| Error::Validation("empty input: expected annual rates".into()))?;
+    if (mean == 0.0 || mean.to_bits() == 1.0f64.to_bits())
+        && annual_default_rates
+            .iter()
+            .any(|&rate| rate.partial_cmp(&mean) != Some(std::cmp::Ordering::Equal))
+    {
+        return Err(Error::Computation(
+            "interior equal-year PD rounded to an endpoint".into(),
+        ));
     }
-}
-
-fn validate_correlation(rho: f64) -> Result<()> {
-    if rho <= 0.0 || rho >= 1.0 || !rho.is_finite() {
-        Err(Error::Validation(format!(
-            "asset correlation {rho} is outside (0, 1)"
-        )))
-    } else {
-        Ok(())
-    }
+    Ok(mean)
 }

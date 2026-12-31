@@ -30,8 +30,11 @@ Import path:
 | `ProtectionStartConvention` | `Spot` (default) or `Forward`. |
 
 Use `CdsOption::effective_spread_model()` to inspect the resolved convention.
-Call `implied_vol(curves, as_of, target_price, initial_guess)` for volatility
-inversion and `Instrument::price_with_metrics` for the Greeks.
+Call `implied_vol(curves, as_of, target_price, premium_tolerance, initial_guess)` for volatility
+inversion. Both premium inputs are Money in the notional currency. The total
+premium must be nonnegative and the absolute tolerance strictly positive.
+Expiry and flat payoffs do not identify a volatility. Use
+`Instrument::price_with_metrics` for the Greeks.
 
 ## Strike and settlement conventions
 
@@ -42,7 +45,10 @@ inversion and `Instrument::price_with_metrics` for the Greeks.
   non-knockout index.
 - Both index strike types require the original `strike_index_factor` and
   the running coupon. The current `index_factor` scales the surviving CDS.
-  Confirmed losses belong to the original notional.
+  Confirmed unpaid losses belong to the original notional. A fully depleted
+  non-knockout index has no forward diffusion. Only the positive part of
+  the signed confirmed loss less strike cash remains, discounted at the
+  model's exercise payment date.
 
 ### Model conversion of a spread strike
 
@@ -153,12 +159,15 @@ excludes accrued, because the same underlying accrued appears on both sides
 before exercise and cancels; a physical exercise cashflow at settlement is dirty
 and includes accrued at exercise settlement.
 
-This pricer values the **pre-expiry option only**. It does not create or deliver
-a live underlying CDS position, and valuation at or after a physical exercise
-lifecycle boundary fails explicitly rather than returning a misleading cash
-number. Manual exercise state, partial exercise and post-expiry settlement
-lifecycle are out of scope. Exercise is European by construction: the
-instrument has no exercise-style field.
+At expiry and later, provide a confirmed `CdsOptionOutcome`. An expired
+unexercised option, a settled claim and a transferred delivery have zero
+remaining value. Unpaid signed holder cash is discounted to its exercise
+payment date, including the full amount on that date. An overdue unresolved
+claim is an error. Physical delivery before transfer carries the delivered
+CDS or index and any distinct exercise cash. The delivered product must
+exclude an upfront already reported as exercise cash. Earlier confirmed
+single-name defaults use `KnockedOut` or `DefaultCash` as applicable.
+Partial exercise is outside the European contract.
 
 ## Volatility
 
@@ -223,17 +232,17 @@ let option = CdsOption::builder()
 | Metric | `dated` | `cdx_market` |
 |---|---|---|
 | `Delta` | Option PV change divided by clean delivered forward PV change under identical central quote shocks. | Derivative of option PV with respect to loss-adjusted forward PV. |
-| `Gamma` | Change in the matched hedge ratio across ±5 bp par quote shifts. | Change in delta across ±5 bp moves of the quoted spot index spread. |
+| `Gamma` | Unavailable for dated conversion. Use `SpreadGamma` for par-quote curvature. | Change in delta across ±5 bp moves of the quoted spot index spread. |
+| `SpreadGamma` | Central PV curvature under parallel par-quote shocks in currency per decimal spread squared. | Same parallel par-quote experiment under CDX conversion. |
 | `Vega` | Currency per 0.01 of annual spread volatility, central within [0, 5] and one-sided at the boundary. | Currency change for a +0.01 volatility move, using the backward difference at the upper boundary. |
 | `Theta` | One fewer ACT/365F day of diffusion with a refitted mean. | Shorten diffusion by 1/365.25 model years and unwind the expiry discount over the same fraction. |
 | `Cs01` | Central currency change per bp of credit quotes. | Currency change for a +1 bp shift in equivalent par spreads. |
 | `Dv01` | Central currency change per bp of rates with credit quotes held fixed. | Currency change for a +1 bp benchmark shift at fixed equivalent par spreads. |
 | `ParSpread` | Clean surviving forward in bp, `10,000 P/A`. | Forward in bp including expected front-end and confirmed unpaid losses. |
-| `ImpliedVol` | Annual decimal volatility implied by the holder premium. | Same inversion using the CDX state and diffusion clock. |
 | `JumpToDefault` | Single name: `−PV` for a knockout option or a receiver; `(1 − R) N` discounted from exercise settlement, less PV, for a non-knockout payer. Index: reprice with one name defaulted (factor `−1/N`, confirmed loss `+(1 − R)/N`, `N = num_constituents`, required) less PV. | Same index state change under the CDX state. |
 
 The table gives the default bumps. A replayable credit calibration is
-required for CS01 in both modes and for delta and gamma in dated mode.
+required for CS01 and spread gamma in both modes and for delta in dated mode.
 For CDX parallel DV01, divide the upward change by the configured
 step in bp. Shift the calibration quotes on a fitted rate curve or
 the rates directly on a curve without a calibration recipe.

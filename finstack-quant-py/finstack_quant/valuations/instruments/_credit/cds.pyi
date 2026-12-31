@@ -313,7 +313,7 @@ class CreditDefaultSwap(_FactoryOnly):
             required:
 
             - ``id`` (str): unique instrument identifier for the trade.
-            - ``notional`` (Money | dict): protection notional, a ``Money`` or its wire dict ``{"amount": "1000000", "currency": "USD"}``; its currency is the premium and protection currency.
+            - ``notional`` (Money | dict): strictly positive protection notional, a ``Money`` or its wire dict ``{"amount": "1000000", "currency": "USD"}``; its currency is the premium and protection currency.
             - ``side`` (str): ``"pay"`` buys protection, ``"receive"`` sells it.
             - ``include_valuation_date_cashflows`` (bool): True when same-day premium and upfront are still owed.
             - ``start`` (datetime.date | str): ISO 8601 date: premium accrual start (typically the last
@@ -372,7 +372,7 @@ class CreditDefaultSwap(_FactoryOnly):
     @property
     def notional(self) -> Money:
         """
-        Notional amount of protection.
+        Strictly positive notional amount of protection.
 
         Returns
         -------
@@ -680,7 +680,7 @@ class CreditDefaultSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Money
-            Notional amount of protection.
+            Strictly positive notional amount of protection.
 
         Returns
         -------

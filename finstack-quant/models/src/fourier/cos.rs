@@ -72,12 +72,16 @@ impl CosConfig {
 /// * `market` - Positive spot and strike, finite annual continuous rates, nonnegative decimal volatility and expiry in years, and payoff side.
 /// * `config` - Initial search geometry and required absolute discounted premium tolerance.
 pub fn bs_cos_price(market: &OptionMarketParams, config: &CosConfig) -> Result<f64> {
-    market.validate_allow_zero_vol()?;
+    market.validate()?;
     let variance = super::law::diffusion_variance(market.volatility, market.time_to_expiry)?;
     price(&market.contract(), config, &Law::Gaussian { variance })
 }
 
 /// Price a Merton jump-diffusion European option by bounded Fourier inversion.
+///
+/// The normalized log return includes both the Brownian Itô drift
+/// `-sigma² T/2` and the Poisson compensator
+/// `-lambda T expm1(mu_jump + sigma_jump²/2)`.
 ///
 /// # Arguments
 /// * `contract` - Spot and strike, annual continuous rates, expiry in years, and payoff side.
@@ -169,24 +173,14 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
             .intrinsic(contract.spot, contract.strike));
     }
     let call = contract.option_type == OptionType::Call;
-    let log_strike_over_forward = if law.deterministic() {
-        -crate::closed_form::deterministic_log_moneyness(
-            contract.spot,
-            contract.strike,
-            contract.rate,
-            contract.dividend_yield,
-            t,
-        )
-        .ok_or_else(|| numerical("COS deterministic geometry is unresolved"))?
-    } else {
-        let relative = (contract.strike - contract.spot) / contract.spot;
-        let log_ratio = if relative.abs() < 0.5 {
-            relative.ln_1p()
-        } else {
-            contract.strike.ln() - contract.spot.ln()
-        };
-        log_ratio - (contract.rate - contract.dividend_yield) * t
-    };
+    let log_strike_over_forward = -crate::closed_form::deterministic_log_moneyness(
+        contract.spot,
+        contract.strike,
+        contract.rate,
+        contract.dividend_yield,
+        t,
+    )
+    .ok_or_else(|| numerical("COS payoff geometry is unresolved"))?;
     let (kink, base, rate) = if call {
         (
             -log_strike_over_forward,
@@ -223,28 +217,22 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
     if tau <= 0.0 {
         return Err(numerical("COS normalized tolerance is unrepresentable"));
     }
-    let (center, variance, fourth) = law.cumulants();
+    let (center, variance, fourth) = law.cumulants()?;
     if ![center, variance, fourth].iter().all(|v| v.is_finite()) || variance <= 0.0 || fourth < 0.0
     {
         return Err(numerical("COS stochastic cumulants are unrepresentable"));
     }
     let mut probe = 1.0 / variance.sqrt();
-    let mut admitted = false;
+    let mut admitted = None;
     for _ in 0..64 {
-        if law.moment_domain(probe) {
-            admitted = true;
+        admitted = law.centered_moment_bounds(probe)?;
+        if admitted.is_some() {
             break;
         }
         probe *= 0.5;
     }
-    if !admitted {
-        return Err(numerical("COS could not admit a two-sided moment probe"));
-    }
-    let log_plus = law.centered_log_moment(probe);
-    let log_minus = law.centered_log_moment(-probe);
-    if !log_plus.is_finite() || !log_minus.is_finite() {
-        return Err(numerical("COS centered log moment is unrepresentable"));
-    }
+    let (log_plus, log_minus) =
+        admitted.ok_or_else(|| numerical("COS could not admit a two-sided moment probe"))?;
     let mut half_width = config.initial_l * (variance + fourth.sqrt()).sqrt();
     let mut window_error = f64::INFINITY;
     let relative_kink = kink - center;
@@ -275,9 +263,9 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
     }
     let mut n = config.initial_terms;
     let series_error = loop {
-        let attenuation = -law.log_envelope((3.0 * n as f64 / width).next_down());
+        let attenuation = law.attenuation_lower((3.0 * n as f64 / width).next_down());
         let upper = attenuation_bound(attenuation - slack * (1.0 + attenuation.abs()));
-        let error = (4.0 * width * upper / (9.0 * (n - 1) as f64)).next_up();
+        let error = ((4.0 * width * upper).next_up() / (9.0 * (n - 1) as f64)).next_up();
         if error <= tau / 4.0 {
             break error;
         }
@@ -392,7 +380,8 @@ fn price(contract: &OptionContractParams, config: &CosConfig, law: &Law) -> Resu
         }
     }
     let value = sum.get_total()?;
-    let error = window_error + series_error + slack * mass.get_total()?;
+    let error =
+        ((window_error + series_error).next_up() + (slack * mass.get_total()?).next_up()).next_up();
     if !value.is_finite() || error > tau || error >= value || value < intrinsic || value > 1.0 {
         return Err(convergence(
             "unresolved COS premium or payoff bounds",
@@ -740,6 +729,25 @@ mod tests {
     }
 
     #[test]
+    fn atomic_merton_exhausts_the_spectral_budget() {
+        // MODELS-ANALYTIC-10. The cash window qualifies at L=20. Its
+        // no-diffusion envelope leaves a tail above 1e-4 at the term cap.
+        let cfg = CosConfig::new(32, 20.0, 1e-8).unwrap();
+        let c = OptionContractParams {
+            spot: 1.0,
+            option_type: OptionType::Put,
+            ..market(1.0, 1.0)
+        };
+        let result = merton_jump_cos_price(&c, 0.0, -1.0, 0.0, 0.04, &cfg);
+        assert!(matches!(
+            result,
+            Err(finstack_quant_core::Error::Input(InputError::SolverConvergenceFailed {
+                iterations: MAX_TERMS, reason, residual, ..
+            })) if reason.contains("series") && residual > 1e-4
+        ));
+    }
+
+    #[test]
     fn short_dated_merton_refuses_unresolved_window() {
         let config = CosConfig::new(128, 10.0, 1e-8).unwrap();
         for k in [101.0, 102.0] {
@@ -758,6 +766,17 @@ mod tests {
                 ))
             ));
         }
+    }
+
+    #[test]
+    fn variance_gamma_expiry_checks_the_original_martingale_sign() {
+        let config = CosConfig::new(32, 10.0, 1e-8).unwrap();
+        let input = market(99.0, 0.0);
+        assert_eq!(
+            vg_cos_price(&input, 1.0, 0.5_f64.next_down(), 1.0, &config).unwrap(),
+            1.0
+        );
+        assert!(vg_cos_price(&input, 1.0, 0.5, 1.0, &config).is_err());
     }
 
     #[test]

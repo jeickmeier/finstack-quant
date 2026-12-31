@@ -6,7 +6,7 @@ Examples:
 >>> from finstack_quant.core.market_data import SabrParameterData, VolCube
 >>> from finstack_quant.models.volatility import materialize_cube_expiry_slice
 >>> cube = VolCube("Swaptions", [1.0], [5.0], [SabrParameterData(0.03, 0.5, 0.4, -0.2)], [0.03])
->>> grid = materialize_cube_expiry_slice(cube, 1.0, [0.02, 0.03, 0.04], "normal")
+>>> grid = materialize_cube_expiry_slice(cube, 1.0, [0.02, 0.03, 0.04], "normal", "vol", "SABR-EXPIRY")
 >>> ax = Figure().subplots()
 >>> grid.plot(ax=ax) is ax
 True

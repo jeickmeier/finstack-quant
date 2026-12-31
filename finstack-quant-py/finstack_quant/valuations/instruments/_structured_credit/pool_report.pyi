@@ -400,17 +400,15 @@ class PoolReport(_FactoryOnly):
     @property
     def warf(self) -> float | None:
         """
-        Moody's weighted-average rating factor of the performing collateral.
-
-        Weighted by balance over the performing rows only: defaulted and
-        non-positive-balance rows are out of numerator and denominator. An
-        unrated asset takes the Moody's table factor for ``NR``.
+        Read the performing collateral's weighted-average rating factor.
 
         Returns
         -------
         float | None
-            The rating factor, as the ``clo_warf`` metric reports it; ``None``
-            when no performing balance remains, where that metric reports ``0.0``.
+            Dimensionless factors weighted by positive performing par.
+            Returns ``None`` for empty, unrated or incompletely covered
+            populations and for pools without a selected rating-factor table.
+            Requesting ``clo_warf`` in those cases produces a validation error.
 
         Notes
         -----
@@ -455,8 +453,8 @@ class PoolReport(_FactoryOnly):
         """
         Balance per ``PoolAsset.rating`` wire form.
 
-        An asset with no rating is in the ``None`` row, not in an explicit
-        ``"NR"`` row, although :attr:`warf` weights both with the ``NR`` factor.
+        Absent ratings use the ``None`` row. Explicit unrated status uses
+        the ``"NR"`` row. Both leave WARF unavailable on performing par.
 
         Returns
         -------
@@ -499,8 +497,8 @@ def pool_report(pool: AssetPool, as_of: datetime.date | str) -> PoolReport:
     Raises
     ------
     ValueError
-        If ``as_of`` is not a date, the pool cannot be normalized, an asset is
-        not in the pool's base currency, or a rating has no Moody's factor.
+        If ``as_of`` is not a date, the pool cannot be normalized or an
+        asset is outside the pool's base currency.
 
     Examples
     --------

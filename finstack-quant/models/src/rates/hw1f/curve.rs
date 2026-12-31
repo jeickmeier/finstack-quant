@@ -1,96 +1,81 @@
 //! Conditional bond and coupon-rate reconstruction on the fitted discount curve.
 
 use crate::rates::clock::ModelDiscountCurve;
-use crate::rates::hull_white::{HullWhiteCalibrationParams, HullWhiteParams, hw_b};
+use crate::rates::hull_white::{HullWhiteParams, hw_b};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
 
-/// Per-event HW1F bond-reconstruction coefficients for a coupon period.
-///
-/// Precomputed once per coupon/observation event; the payoff turns a simulated
-/// short rate `r(t)` into the period simple forward with a single `exp`.
+/// Either a literal known fixing or an affine log accumulation prepared
+/// for the actual index interval and a particular discount curve.
 #[derive(Debug, Clone, Copy)]
-pub struct PeriodForwardCoeffs {
-    /// `B(t, t+τ) = (1 − e^{−κτ}) / κ`.
-    b: f64,
-    /// `ln A(t, t+τ)` for the HW1F affine bond price.
-    ln_a: f64,
-    /// Accrual fraction τ of the coupon period (years).
-    tau: f64,
-    /// Deterministic projection-basis spread over the discount-curve forward.
-    spread: f64,
+pub struct PeriodForwardCoeffs(Fixing);
+
+#[derive(Debug, Clone, Copy)]
+enum Fixing {
+    Known(f64),
+    Live {
+        loading: f64,
+        forward: f64,
+        log_gross: f64,
+        tau: f64,
+    },
 }
 
 impl PeriodForwardCoeffs {
-    /// Reconstruct the period simple forward rate from a simulated short rate.
-    ///
-    /// ```text
-    /// L = (1/P(t,t+τ) − 1) / τ,   P(t,t+τ) = A·exp(−B·r)
-    ///   = (exp(B·r − ln A) − 1) / τ
-    /// ```
+    /// Reconstruct an annual decimal simple fixing, preserving the positive gross boundary.
     ///
     /// # Arguments
     ///
-    /// * `short_rate` - Simulated instantaneous short rate at the period start,
-    ///   expressed as a decimal annual rate.
-    #[inline]
-    #[must_use]
-    pub fn simple_forward(&self, short_rate: f64) -> f64 {
-        if self.tau <= 0.0 {
-            return 0.0;
-        }
-        let inv_p = (self.b * short_rate - self.ln_a).exp();
-        (inv_p - 1.0) / self.tau + self.spread
-    }
-
-    /// Zero-coupon bond price `P(t, t+τ) = A·exp(−B·r)` implied by a
-    /// simulated short rate, i.e. the path discount factor over the period.
-    ///
-    /// # Arguments
-    ///
-    /// * `short_rate` - Simulated instantaneous short rate at the period
-    ///   start, as a decimal annual rate.
-    #[inline]
-    #[must_use]
-    pub fn discount_factor(&self, short_rate: f64) -> f64 {
-        (self.ln_a - self.b * short_rate).exp()
-    }
-
-    /// Degenerate coefficients that reproduce a *fixed* simple forward `rate`
-    /// over an accrual `tau`, independent of the short rate (`B = 0`).
-    ///
-    /// Used for a supplied deterministic fixing and for payoff-mechanics tests.
-    /// Required curves for stochastic reconstruction must be resolved separately.
-    ///
-    /// # Arguments
-    ///
-    /// * `rate` - Supplied annual decimal simple rate held fixed on every path.
-    /// * `tau` - Coupon accrual year fraction; a non-positive value makes
-    ///   [`Self::simple_forward`] return zero.
-    #[must_use]
-    pub fn from_flat_rate(rate: f64, tau: f64) -> Self {
-        // simple_forward(r) = (exp(0·r − ln_a) − 1)/τ = (exp(−ln_a) − 1)/τ.
-        // Set exp(−ln_a) = 1 + rate·τ ⇒ ln_a = −ln(1 + rate·τ).
-        let one_plus = (1.0 + rate * tau).max(f64::MIN_POSITIVE);
-        Self {
-            b: 0.0,
-            ln_a: -one_plus.ln(),
-            tau,
-            spread: 0.0,
+    /// * `short_rate` - Finite instantaneous annual decimal rate on this path at fixing.
+    ///   Ignored for a literal known fixing.
+    pub fn simple_forward(&self, short_rate: f64) -> Result<f64> {
+        match self.0 {
+            Fixing::Known(rate) => Ok(rate),
+            Fixing::Live {
+                loading,
+                forward,
+                log_gross,
+                tau,
+            } => {
+                if !short_rate.is_finite() {
+                    return Err(Error::Validation("nonfinite fixing short rate".into()));
+                }
+                simple_rate(loading.mul_add(short_rate - forward, log_gross), tau)
+            }
         }
     }
 
-    /// Add a deterministic projection-basis spread to the reconstructed rate.
+    /// Retain an observed fixing directly, without constructing a synthetic discount bond.
     ///
     /// # Arguments
     ///
-    /// * `spread` - Annual decimal spread added to the simple forward on every simulated path.
-    #[must_use]
-    pub fn with_additive_spread(mut self, spread: f64) -> Self {
-        self.spread = spread;
-        self
+    /// * `rate` - Finite signed annual decimal index rate.
+    pub fn known(rate: f64) -> Result<Self> {
+        if !rate.is_finite() {
+            return Err(Error::Validation("nonfinite known term fixing".into()));
+        }
+        Ok(Self(Fixing::Known(rate)))
     }
+}
+
+fn simple_rate(log_gross: f64, tau: f64) -> Result<f64> {
+    let growth = log_gross.exp_m1();
+    let rate = if growth.is_finite() {
+        growth / tau
+    } else {
+        (log_gross - tau.ln()).exp() - 1.0 / tau
+    };
+    if !rate.is_finite()
+        || growth <= -1.0
+        || rate.mul_add(tau, 1.0) <= 0.0
+        || (rate == 0.0 && log_gross != 0.0)
+    {
+        return Err(Error::Internal(
+            "Hull-White curve forward is non-finite or outside the positive gross domain".into(),
+        ));
+    }
+    Ok(rate)
 }
 
 /// Builds HW1F term-forward reconstructions from the calibrated process and the
@@ -111,7 +96,7 @@ impl<'a> Hw1fTermForward<'a> {
     /// # Arguments
     ///
     /// * `hw_params` - Mean reversion per model year and absolute short-rate
-    ///   volatility per square-root model year used for affine reconstruction.
+    ///   volatility schedule per square-root model year used for affine reconstruction.
     /// * `discount_curve` - Borrowed curve whose base date and day count are
     ///   mapped to the ACT/365F model clock; the borrow is retained by this object.
     /// * `as_of` - Valuation date defining model time zero and the normalization anchor.
@@ -120,59 +105,128 @@ impl<'a> Hw1fTermForward<'a> {
     ///
     /// Returns an error if the curve cannot be re-based to `as_of`.
     pub fn new(
-        hw_params: HullWhiteCalibrationParams,
+        hw_params: HullWhiteParams,
         discount_curve: &'a dyn Discounting,
         as_of: Date,
     ) -> Result<Self> {
         let discount_curve = ModelDiscountCurve::new(discount_curve, as_of)?;
         Ok(Self {
-            params: hw_params.try_into()?,
+            params: hw_params,
             discount_curve,
         })
     }
 
-    /// Compute the reconstruction coefficients for a coupon period that *fixes*
-    /// at `fixing_t` (years from `as_of`), spans `model_tau` years on the
-    /// ACT/365F model clock, and *accrues* for `accrual_tau` years.
-    ///
-    /// The bond price is `P(fixing_t, fixing_t + model_tau)` on the ACT/365F
-    /// model clock, while the simple forward divides `(1/P − 1)` by
-    /// `accrual_tau` under the index day count.
+    /// Prepare an in-advance single-curve observation whose fixing is at index start.
     ///
     /// # Arguments
     ///
-    /// * `fixing_t` - Finite coupon fixing time in ACT/365F years from `as_of`;
-    ///   negative values are clamped to 0.
-    /// * `model_tau` - Finite bond maturity span in ACT/365F years from the
-    ///   fixing date to the index end date; non-positive values are clamped to 0.
-    /// * `accrual_tau` - Finite contractual accrual year fraction used as the
-    ///   simple-forward denominator under the index day count; a non-positive
-    ///   value makes [`PeriodForwardCoeffs::simple_forward`] return zero.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for invalid times or discount factors, or a
-    /// computation error for a non-finite bond-reconstruction coefficient.
+    /// * `fixing_t` - Nonnegative fixing and effective time in ACT/365F years.
+    /// * `maturity` - Actual index maturity in ACT/365F years, strictly after fixing.
+    /// * `accrual_tau` - Positive contractual index accrual under the index day count.
     pub fn period_coeffs(
         &self,
         fixing_t: f64,
-        model_tau: f64,
+        maturity: f64,
         accrual_tau: f64,
     ) -> Result<PeriodForwardCoeffs> {
-        if !fixing_t.is_finite() || !model_tau.is_finite() || !accrual_tau.is_finite() {
+        let gross = self.discount_curve.log_ratio(fixing_t, maturity)?;
+        self.prepare(fixing_t, fixing_t, maturity, accrual_tau, gross)
+    }
+
+    /// Prepare a live term fixing using a multiplicative basis on gross accumulation.
+    ///
+    /// # Arguments
+    ///
+    /// * `fixing` - Nonnegative observation time on the ACT/365F model clock.
+    /// * `start` - Actual index effective time on that clock, at or after fixing.
+    /// * `end` - Actual index maturity in model years, strictly after start.
+    /// * `accrual` - Positive contractual index year fraction, independent of coupon accrual.
+    /// * `projection` - Positive inception projection factors at index start and end,
+    ///   admitted by the index curve on its own date clock.
+    pub fn projected_period(
+        &self,
+        fixing: f64,
+        start: f64,
+        end: f64,
+        accrual: f64,
+        projection: (f64, f64),
+    ) -> Result<PeriodForwardCoeffs> {
+        let gross =
+            finstack_quant_core::math::stable_positive_log_ratio(projection.0, projection.1)?;
+        self.prepare(fixing, start, end, accrual, gross)
+    }
+
+    fn prepare(
+        &self,
+        fixing: f64,
+        start: f64,
+        end: f64,
+        tau: f64,
+        gross: f64,
+    ) -> Result<PeriodForwardCoeffs> {
+        if ![fixing, start, end, tau].iter().all(|t| t.is_finite())
+            || fixing < 0.0
+            || start < fixing
+            || end <= start
+            || tau <= 0.0
+        {
             return Err(Error::Validation(
-                "Hull-White fixing time, model tenor, and accrual must be finite".into(),
+                "invalid Hull-White fixing, index interval or accrual".into(),
             ));
         }
-        let t = fixing_t.max(0.0);
-        let big_t = t + model_tau.max(0.0);
-        let (ln_a, b) = self.bond_coeffs(t, big_t)?;
-        Ok(PeriodForwardCoeffs {
-            b,
-            ln_a,
-            tau: accrual_tau,
-            spread: 0.0,
-        })
+        let k = self.params.kappa;
+        let loading = (-k * (start - fixing)).exp() * hw_b(k, start, end)?;
+        let forward = self.discount_curve.instantaneous_forward(fixing)?;
+        let sum = hw_b(k, fixing, start)? + hw_b(k, fixing, end)?;
+        let log_gross = (0.5 * loading * sum).mul_add(self.params.state_variance(fixing)?, gross);
+        if loading <= 0.0 || !log_gross.is_finite() || !forward.is_finite() {
+            return Err(Error::Internal(
+                "non-finite fitted Hull–White term coefficient or lost loading".into(),
+            ));
+        }
+        Ok(PeriodForwardCoeffs(Fixing::Live {
+            loading,
+            forward,
+            log_gross,
+            tau,
+        }))
+    }
+
+    /// Conditional discount bond price per unit face on the original short-rate coordinate.
+    ///
+    /// # Arguments
+    ///
+    /// * `t` - Nonnegative observation in ACT/365F model years.
+    /// * `maturity` - Bond payment time in model years at or after observation.
+    /// * `short_rate` - Finite observed instantaneous annual decimal rate.
+    pub fn bond_price(&self, t: f64, maturity: f64, short_rate: f64) -> Result<f64> {
+        if !short_rate.is_finite()
+            || !t.is_finite()
+            || t < 0.0
+            || !maturity.is_finite()
+            || maturity < t
+        {
+            return Err(Error::Validation(
+                "invalid Hull-White bond observation or maturity".into(),
+            ));
+        }
+        let ratio = self.discount_curve.log_ratio(maturity, t)?;
+        if maturity - t == 0.0 {
+            return Ok(1.0);
+        }
+        let q = self.params.bond_vol(0.0, t, maturity)?;
+        let price = hw_b(self.params.kappa, t, maturity)?
+            .mul_add(
+                self.discount_curve.instantaneous_forward(t)? - short_rate,
+                ratio - 0.5 * q * q,
+            )
+            .exp();
+        if !price.is_finite() || price <= 0.0 {
+            return Err(Error::Internal(
+                "conditional bond outside numerical range".into(),
+            ));
+        }
+        Ok(price)
     }
 
     /// Compute the affine coefficients `(ln A, B)` of the conditional zero-coupon bond
@@ -188,12 +242,17 @@ impl<'a> Hw1fTermForward<'a> {
                 "Hull–White bond requires finite times with 0 ≤ observation ≤ maturity".into(),
             ));
         }
-        let b = hw_b(self.params.kappa, t, maturity);
+        let b = hw_b(self.params.kappa, t, maturity)?;
         // P(t,T) = D(T)/D(t) exp[B(f0(t)-r(t)) - B² Var(x_t)/2].
-        let state_variance = self.params.state_variance(t)?;
-        let ln_a = self.discount_curve.get_df(maturity)?.ln() - self.discount_curve.get_df(t)?.ln()
-            + b * self.discount_curve.instantaneous_forward(t)?
-            - 0.5 * b * b * state_variance;
+        let ratio = self.discount_curve.log_ratio(maturity, t)?;
+        if maturity - t == 0.0 {
+            return Ok((0.0, 0.0));
+        }
+        let q = self.params.bond_vol(0.0, t, maturity)?;
+        let ln_a = b.mul_add(
+            self.discount_curve.instantaneous_forward(t)?,
+            ratio - 0.5 * q * q,
+        );
         if !ln_a.is_finite() {
             return Err(Error::Internal(
                 "non-finite fitted Hull–White bond coefficient".into(),
@@ -207,13 +266,11 @@ impl<'a> Hw1fTermForward<'a> {
     /// annualized by `accrual_tau` on the same re-based curve as
     /// [`Self::period_coeffs`].
     ///
-    /// This is the rate the reconstruction returns in expectation, so a
-    /// projection-curve basis must be measured against it.
+    /// This is the payment-at-end expectation under the end-forward measure.
     ///
     /// # Arguments
     ///
-    /// * `fixing_t` - Finite fixing time in ACT/365F years from `as_of`; negative
-    ///   values are clamped to 0.
+    /// * `fixing_t` - Finite nonnegative fixing time in ACT/365F years from `as_of`.
     /// * `model_tau` - Positive finite bond maturity span in ACT/365F years from
     ///   the fixing date to the index end date.
     /// * `accrual_tau` - Positive finite contractual accrual year fraction used
@@ -235,16 +292,11 @@ impl<'a> Hw1fTermForward<'a> {
                     .into(),
             ));
         }
-        let t = fixing_t.max(0.0);
-        let forward =
-            (self.discount_curve.get_df(t)? / self.discount_curve.get_df(t + model_tau)? - 1.0)
-                / accrual_tau;
-        if !forward.is_finite() {
-            return Err(Error::Internal(
-                "Hull-White curve forward is non-finite".into(),
-            ));
+        let end = fixing_t + model_tau;
+        if end <= fixing_t {
+            return Err(Error::Validation("nonpositive index time span".into()));
         }
-        Ok(forward)
+        simple_rate(self.discount_curve.log_ratio(fixing_t, end)?, accrual_tau)
     }
 }
 
@@ -279,7 +331,7 @@ mod tests {
     #[test]
     fn period_coefficients_propagate_post_anchor_curve_failures() {
         let as_of = date(2025, Month::January, 1);
-        let hw = HullWhiteCalibrationParams::new(0.1, 0.01).expect("HW parameters");
+        let hw = HullWhiteParams::constant(0.1, 0.01).expect("HW parameters");
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0] {
             assert!(
                 DiscountCurve::builder("INVALID")
@@ -300,8 +352,9 @@ mod tests {
                 .knots([(0.0, 1.0), end])
                 .build()
                 .expect("bounded curve");
-            let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
-            assert!(reconstruction.period_coeffs(1.0, 0.5, 0.5).is_err());
+            let reconstruction =
+                Hw1fTermForward::new(hw.clone(), &curve, as_of).expect("valid anchor");
+            assert!(reconstruction.period_coeffs(1.0, 1.5, 0.5).is_err());
             assert!(reconstruction.curve_forward(1.0, 0.5, 0.5).is_err());
         }
     }
@@ -314,7 +367,7 @@ mod tests {
         use crate::test_discounting::InvalidAfter;
         let as_of = date(2025, Month::January, 1);
         let flat = flat_curve(as_of);
-        let hw = HullWhiteCalibrationParams::new(0.1, 0.01).expect("HW parameters");
+        let hw = HullWhiteParams::constant(0.1, 0.01).expect("HW parameters");
         let model_clock_guard = |result: &finstack_quant_core::Result<f64>| {
             matches!(result, Err(Error::Validation(msg))
                 if msg.contains("invalid model discount factor at t="))
@@ -330,8 +383,11 @@ mod tests {
                 };
                 let clock = ModelDiscountCurve::new(&curve, as_of).expect("valid anchor");
                 assert!(model_clock_guard(&clock.get_df(1.5)));
-                let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
-                let coefficients = reconstruction.period_coeffs(1.0, 0.5, 0.5).map(|c| c.ln_a);
+                let reconstruction =
+                    Hw1fTermForward::new(hw.clone(), &curve, as_of).expect("valid anchor");
+                let coefficients = reconstruction
+                    .period_coeffs(1.0, 1.5, 0.5)
+                    .and_then(|c| c.simple_forward(0.03));
                 assert!(
                     model_clock_guard(&coefficients),
                     "invalid={invalid} valid_until={valid_until}: {coefficients:?}"
@@ -353,7 +409,7 @@ mod tests {
         use crate::test_discounting::InvalidAfter;
         let as_of = date(2025, Month::January, 1);
         let flat = flat_curve(as_of);
-        let hw = HullWhiteCalibrationParams::new(0.1, 0.01).expect("HW parameters");
+        let hw = HullWhiteParams::constant(0.1, 0.01).expect("HW parameters");
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let curve = InvalidAfter {
                 curve: &flat,
@@ -361,11 +417,14 @@ mod tests {
                 df: None,
                 forward: Some(invalid),
             };
-            let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("valid anchor");
-            let failed = reconstruction.period_coeffs(1.0, 0.5, 0.5).map(|c| c.ln_a);
+            let reconstruction =
+                Hw1fTermForward::new(hw.clone(), &curve, as_of).expect("valid anchor");
+            let failed = reconstruction
+                .period_coeffs(1.0, 1.5, 0.5)
+                .and_then(|c| c.simple_forward(0.03));
             assert!(
                 matches!(&failed, Err(Error::Internal(msg))
-                    if msg.contains("non-finite fitted Hull–White bond coefficient")),
+                    if msg.contains("non-finite fitted Hull–White term coefficient")),
                 "forward={invalid}: {failed:?}"
             );
         }
@@ -387,30 +446,15 @@ mod tests {
     }
 
     #[test]
-    fn period_coefficients_keep_finite_negative_fixing_and_zero_tenor_policy() {
+    fn period_coefficients_reject_negative_fixings_and_empty_periods() {
         let as_of = date(2025, Month::January, 1);
         let curve = flat_curve(as_of);
-        let hw = HullWhiteCalibrationParams {
-            kappa: 0.0,
-            sigma: 0.01,
-        };
+        let hw = HullWhiteParams::constant(0.0, 0.01).unwrap();
         let reconstruction = Hw1fTermForward::new(hw, &curve, as_of).expect("Ho-Lee limit");
-        let negative = reconstruction
-            .period_coeffs(-1.0, 0.5, 0.5)
-            .expect("clamped fixing");
-        let zero = reconstruction
-            .period_coeffs(0.0, 0.5, 0.5)
-            .expect("zero fixing");
-        for coefficients in [negative, zero] {
-            assert!((coefficients.simple_forward(0.03) - 0.030226129231437956).abs() < 1e-14);
-        }
-        assert_eq!(
-            reconstruction
-                .period_coeffs(1.0, 0.0, 0.0)
-                .expect("zero tenor")
-                .simple_forward(0.03),
-            0.0
-        );
+        assert!(reconstruction.period_coeffs(-1.0, 0.5, 0.5).is_err());
+        assert!(reconstruction.period_coeffs(1.0, 1.0, 0.5).is_err());
+        let zero = reconstruction.period_coeffs(0.0, 0.5, 0.5).unwrap();
+        assert!((zero.simple_forward(0.03).unwrap() - 0.030226129231437956).abs() < 1e-14);
         assert!(reconstruction.period_coeffs(f64::NAN, 0.5, 0.5).is_err());
         assert!(reconstruction.period_coeffs(1.0, f64::NAN, 0.5).is_err());
         assert!(reconstruction.period_coeffs(1.0, 0.5, f64::NAN).is_err());
@@ -422,10 +466,10 @@ mod tests {
     fn term_forward_on_flat_curve_includes_state_convexity() {
         let as_of = date(2025, Month::January, 1);
         let curve = flat_curve(as_of);
-        let hw = HullWhiteCalibrationParams::new(0.15, 0.01).expect("hw");
+        let hw = HullWhiteParams::constant(0.15, 0.01).expect("hw");
         let recon = Hw1fTermForward::new(hw, &curve, as_of).expect("recon");
         let coeffs = recon
-            .period_coeffs(1.0, 0.5, 0.5)
+            .period_coeffs(1.0, 1.5, 0.5)
             .expect("six month accrual");
         // Offline conditional Gaussian integration of the bank account and corresponding
         // half-year simple rates on a 3% FlatForward. Allow binary64 rounding.
@@ -436,8 +480,8 @@ mod tests {
             (0.03, 0.9851020652622833, 0.030246479553872607),
             (0.06, 0.9709684278015703, 0.05979920946381734),
         ] {
-            assert!((coeffs.discount_factor(rate) - bond).abs() < 1e-13);
-            assert!((coeffs.simple_forward(rate) - simple).abs() < 1e-13);
+            assert!((recon.bond_price(1.0, 1.5, rate).unwrap() - bond).abs() < 1e-13);
+            assert!((coeffs.simple_forward(rate).unwrap() - simple).abs() < 1e-13);
         }
     }
 
@@ -445,12 +489,12 @@ mod tests {
     fn term_forward_separates_model_clock_from_accrual_day_count() {
         let as_of = date(2025, Month::January, 1);
         let curve = flat_curve(as_of);
-        let hw = HullWhiteCalibrationParams::new(0.15, 0.01).expect("hw");
+        let hw = HullWhiteParams::constant(0.15, 0.01).expect("hw");
         let recon = Hw1fTermForward::new(hw, &curve, as_of).expect("recon");
         let model_tau = 184.0 / 365.0;
         let accrual_tau = 184.0 / 360.0;
         let coeffs = recon
-            .period_coeffs(1.0, model_tau, accrual_tau)
+            .period_coeffs(1.0, 1.5041095890410958, accrual_tau)
             .expect("split clock coeffs");
         let curve_forward = recon
             .curve_forward(1.0, model_tau, accrual_tau)
@@ -458,19 +502,41 @@ mod tests {
         // Independently computed on the 3% ACT/365F log-linear knots [1, 5] for
         // P(1, 1 + 184/365) with simple-forward denominator 184/360.
         assert!((curve_forward - 0.029813915067248627).abs() < 1e-14);
-        assert!((coeffs.discount_factor(0.03) - 0.9849804649521529).abs() < 1e-14);
-        assert!((coeffs.simple_forward(0.03) - 0.029834141770691644).abs() < 1e-14);
+        assert!(
+            (recon.bond_price(1.0, 1.5041095890410958, 0.03).unwrap() - 0.9849804649521529).abs()
+                < 1e-14
+        );
+        assert!((coeffs.simple_forward(0.03).unwrap() - 0.029834141770691644).abs() < 1e-14);
     }
 
     #[test]
-    fn term_forward_zero_tau_is_zero() {
+    fn lagged_term_fixing_uses_multiplicative_basis_and_contractual_accrual() {
         let as_of = date(2025, Month::January, 1);
         let curve = flat_curve(as_of);
-        let hw = HullWhiteCalibrationParams::new(0.15, 0.01).expect("hw");
-        let recon = Hw1fTermForward::new(hw, &curve, as_of).expect("recon");
-        let coeffs = recon
-            .period_coeffs(1.0, 0.0, 0.0)
-            .expect("valid curve coefficients");
-        assert!((coeffs.simple_forward(0.05)).abs() < 1e-12);
+        let hw = HullWhiteParams::constant(0.07, 0.025).unwrap();
+        let recon = Hw1fTermForward::new(hw, &curve, as_of).unwrap();
+        // Record 24, independent conditional bond ratio with two-day fixing lag.
+        let projection = recon
+            .projected_period(
+                2.0,
+                2.0054794520547947,
+                2.254794520547945,
+                0.25277777777777777,
+                (1.0088472222222222, 1.0),
+            )
+            .unwrap();
+        let rate = projection.simple_forward(0.041088473894012364).unwrap();
+        assert!((rate - 0.046087477245).abs() < 1e-12);
+        assert!(projection.simple_forward(f64::NAN).is_err());
+        assert!(projection.simple_forward(-1e3).is_err());
+        assert!(recon.period_coeffs(1.0, 1.5, 0.0).is_err());
+        assert!(PeriodForwardCoeffs::known(f64::INFINITY).is_err());
+        assert_eq!(
+            PeriodForwardCoeffs::known(-2.0)
+                .unwrap()
+                .simple_forward(0.0)
+                .unwrap(),
+            -2.0
+        );
     }
 }

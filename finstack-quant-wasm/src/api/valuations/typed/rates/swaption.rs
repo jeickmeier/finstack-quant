@@ -44,7 +44,7 @@ getters!(JsSwaption, "Swaption", |i| {
         /// @returns `"collateralized_cash_price"`, `"par_yield"`, `"isda_par_par"` or `"zero_coupon"`.
         cash_settlement_method as cashSettlementMethod: "generated.valuations.Swaption['cash_settlement_method']" => json(i.cash_settlement_method),
         /// Volatility model.
-        /// @returns `"black"` or `"normal"`.
+        /// @returns `"black"` (unshifted), `"shifted_black"` or `"normal"`.
         vol_model as volModel: "generated.valuations.Swaption['vol_model']" => json(i.vol_model),
         /// Volatility surface identifier.
         /// @returns Surface id looked up in the market context.
@@ -148,7 +148,7 @@ setters!(JsSwaptionBuilder, "SwaptionBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         cash_settlement_method as cashSettlementMethod: "generated.valuations.Swaption['cash_settlement_method']" => js_wire,
         /// Set the volatility model used for pricing.
-        /// @param value - Volatility model used for pricing (serde string).
+        /// @param value - Unshifted or shifted relative Black volatility or absolute normal volatility. Shifted Black uses the signed source displacement. A shifted scalar requires a displacement in the authored SABR parameters.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         vol_model as volModel: "generated.valuations.Swaption['vol_model']" => js_wire,

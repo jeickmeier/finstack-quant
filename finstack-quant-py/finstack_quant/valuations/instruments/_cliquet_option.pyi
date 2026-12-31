@@ -475,13 +475,29 @@ class CliquetOption(_FactoryOnly):
         ...
 
     @property
+    def strike_setting_date(self) -> date | None:
+        """Read the inception fixing date, excluded from period returns.
+
+        Returns
+        -------
+        date | None
+            Date before every period end, or None for an already fixed level.
+
+        Raises
+        ------
+        ValueError
+            If the date cannot be represented in Python.
+        """
+        ...
+
+    @property
     def initial_level(self) -> float | None:
         """Read the contract's initial level.
 
         Returns
         -------
         float | None
-            Strike-set underlying level anchoring the first period's return. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any reset date strictly before as_of): pricing errors otherwise. Do not duplicate the strike-set date inside reset_dates when providing this — reset dates are period-end observations.
+            Positive initial level in spot units. Omit only on the explicit strike-setting date to use the live spot.
 
         Notes
         -----
@@ -496,7 +512,7 @@ class CliquetOption(_FactoryOnly):
         Returns
         -------
         list[tuple[date, float]]
-            Observed underlying fixings for seasoned trades (date, level pairs). Every reset date strictly before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
+            Observed underlying fixings for seasoned trades (date, level pairs). Every period end on or before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
 
         Notes
         -----
@@ -511,11 +527,27 @@ class CliquetOption(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str
-            Payoff aggregation type (default: Additive)
+            Required aggregation mode, additive or multiplicative
 
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read settlement evidence for the cliquet payment.
+
+        Returns
+        -------
+        str | None
+            Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+
+        Raises
+        ------
+        ValueError
+            If serialization of the recorded evidence fails.
         """
         ...
 
@@ -828,13 +860,35 @@ class CliquetOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def strike_setting_date(self, value: date | str | None) -> CliquetOptionBuilder:
+        """Set the inception fixing date, excluded from period returns.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO date before every period end. Only an already fixed level permits None.
+
+        Returns
+        -------
+        CliquetOptionBuilder
+            Builder with the contractual date recorded.
+
+        Raises
+        ------
+        ValueError
+            If the date is invalid.
+        RuntimeError
+            If the builder has already been consumed.
+        """
+        ...
+
     def initial_level(self, value: float | None) -> CliquetOptionBuilder:
         """Set the contract's initial level.
 
         Parameters
         ----------
         value : float | None
-            Strike-set underlying level anchoring the first period's return. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any reset date strictly before as_of): pricing errors otherwise. Do not duplicate the strike-set date inside reset_dates when providing this — reset dates are period-end observations.
+            Positive initial level in spot units. Omit only on the explicit strike-setting date to use the live spot.
 
         Returns
         -------
@@ -854,7 +908,7 @@ class CliquetOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[tuple[date | str, float]]
-            Observed underlying fixings for seasoned trades (date, level pairs). Every reset date strictly before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
+            Observed underlying fixings for seasoned trades (date, level pairs). Every period end on or before the valuation date must have a matching fixing here; pricing errors otherwise. Locked-in period returns are computed deterministically from these fixings (with local cap/floor applied) and only the remaining future periods are simulated.
 
         Returns
         -------
@@ -874,7 +928,7 @@ class CliquetOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str
-            Payoff aggregation type (default: Additive)
+            Required aggregation mode, additive or multiplicative
 
         Returns
         -------
@@ -885,6 +939,26 @@ class CliquetOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> CliquetOptionBuilder:
+        """Set settlement evidence for the cliquet payment.
+
+        Parameters
+        ----------
+        value : str | None
+            Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+
+        Returns
+        -------
+        CliquetOptionBuilder
+            Active builder carrying the settlement evidence.
+
+        Raises
+        ------
+        ValueError
+            If a status is unknown or the builder has already been consumed.
         """
         ...
 

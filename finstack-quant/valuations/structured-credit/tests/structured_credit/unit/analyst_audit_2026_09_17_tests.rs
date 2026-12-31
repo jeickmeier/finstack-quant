@@ -1344,6 +1344,7 @@ fn tranche_cs01_uses_the_explicit_note_quote_in_summary_and_registry() {
 #[test]
 fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk() {
     let mut deal = two_tranche_clo();
+    deal.pool.rating_factor_table = Some(crate::structured_credit::rating_factors());
     deal.pool.assets[0].rating = Some(CreditRating::B);
     deal.pool.assets[0].spread_bp = Some(325.0);
     let settlement = d(2024, 5, 15);
@@ -1370,7 +1371,7 @@ fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk()
             PricingOptions::default(),
         )
         .expect("parent pool");
-    // Moody's B rating factor from credit_assumptions.v1.json.
+    // B factor from the explicitly selected synthetic snapshot.
     for priced in [&result, &parent] {
         assert_eq!(priced.get_measures()[&MetricId::CloWas], 325.0);
         assert_eq!(priced.get_measures()[&MetricId::CloWarf], 2_720.0);

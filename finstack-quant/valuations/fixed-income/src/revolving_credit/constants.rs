@@ -7,10 +7,6 @@
 /// Used when comparing time points or interpolation boundaries.
 pub const INTERPOLATION_TOLERANCE: f64 = 1e-10;
 
-/// Minimum spread value for CIR process stability.
-/// Ensures spreads don't go to exactly zero, which would cause numerical issues.
-pub const MIN_CIR_SPREAD: f64 = 1e-8;
-
 /// Maximum allowed recovery rate (inclusive).
 pub const MAX_RECOVERY_RATE: f64 = 1.0;
 

@@ -37,17 +37,6 @@ use serde::{Deserialize, Serialize};
 
 use super::types::{FactorTimeSeries, YieldForecast, YieldPanel, validate_tenors};
 
-/// Default Diebold-Li decay parameter, expressed for tenors **in years** (the
-/// workspace-wide tenor convention; see the `dtsm` module examples).
-///
-/// Diebold & Li (2006) use `λ = 0.0609` for maturities in **months**, which
-/// maximizes the curvature loading at ≈30 months. Because `λ·τ` is
-/// dimensionless, the years-equivalent is `12 × 0.0609 = 0.7308`, placing the
-/// curvature peak at the same ≈2.45-year (≈30-month) maturity. Using the raw
-/// months value with year tenors would mis-place the peak at ≈30 **years** and
-/// distort the level/slope/curvature decomposition.
-const DEFAULT_LAMBDA: f64 = 0.7308;
-
 /// Diebold-Li (2006) dynamic Nelson-Siegel model.
 ///
 /// See module-level documentation for model details.
@@ -60,6 +49,8 @@ pub struct DieboldLi {
     factors: Option<FactorTimeSeries>,
     /// Stable affine VAR dynamics, available after fitting the factor history.
     dynamics: Option<Dynamics>,
+    /// Observation interval of the fitted transition.
+    cadence: Option<String>,
     /// Tenor grid from the input panel.
     tenors: Vec<f64>,
 }
@@ -77,6 +68,8 @@ struct RawDieboldLi {
     factors: Option<FactorTimeSeries>,
     /// Stable affine VAR dynamics, available after fitting the factor history.
     dynamics: Option<Dynamics>,
+    /// Observation interval of the fitted transition.
+    cadence: Option<String>,
     /// Tenor grid from the input panel.
     tenors: Vec<f64>,
 }
@@ -85,7 +78,12 @@ impl TryFrom<RawDieboldLi> for DieboldLi {
     type Error = finstack_quant_core::Error;
 
     fn try_from(raw: RawDieboldLi) -> finstack_quant_core::Result<Self> {
-        let mut model = Self::new(Some(raw.lambda))?;
+        let mut model = Self::new(raw.lambda)?;
+        if raw.dynamics.is_some() != raw.cadence.is_some() {
+            return Err(Error::Validation(
+                "Diebold-Li cadence must accompany dynamics".into(),
+            ));
+        };
         if let Some(factors) = &raw.factors {
             factors.validate()?;
             validate_tenors(&raw.tenors)?;
@@ -96,6 +94,13 @@ impl TryFrom<RawDieboldLi> for DieboldLi {
             }
             Design::new(ns_loading_matrix(raw.lambda, &raw.tenors))?;
             if let Some(dynamics) = &raw.dynamics {
+                if let Some(cadence) = &raw.cadence {
+                    super::types::check_cadence(
+                        cadence,
+                        factors.dates.as_deref(),
+                        factors.num_dates(),
+                    )?;
+                }
                 dynamics.validate_restored(&factors.factors)?;
             }
         } else if !raw.tenors.is_empty() || raw.dynamics.is_some() {
@@ -105,6 +110,7 @@ impl TryFrom<RawDieboldLi> for DieboldLi {
         }
         model.factors = raw.factors;
         model.dynamics = raw.dynamics;
+        model.cadence = raw.cadence;
         model.tenors = raw.tenors;
         Ok(model)
     }
@@ -115,18 +121,14 @@ impl DieboldLi {
     ///
     /// # Arguments
     ///
-    /// * `lambda` - Decay parameter for tenors **in years**. Must be finite
-    ///   and strictly positive. Pass a months-scaled lambda only if you also
-    ///   supply tenors in months. `None` uses the default `0.7308`, the
-    ///   years-equivalent of Diebold-Li's canonical `0.0609` months value
-    ///   (curvature loading peaks at ≈2.45 years ≈ 30 months).
+    /// * `lambda` - Finite positive decay in inverse maturity years. The
+    ///   published monthly 0.0609 corresponds to 0.7308 in these units.
     ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when `lambda` is non-finite or
     /// not strictly positive.
-    pub fn new(lambda: Option<f64>) -> finstack_quant_core::Result<Self> {
-        let lambda = lambda.unwrap_or(DEFAULT_LAMBDA);
+    pub fn new(lambda: f64) -> finstack_quant_core::Result<Self> {
         if !lambda.is_finite() || lambda <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Lambda must be positive and finite, got {lambda}"
@@ -136,6 +138,7 @@ impl DieboldLi {
             lambda,
             factors: None,
             dynamics: None,
+            cadence: None,
             tenors: Vec::new(),
         })
     }
@@ -194,6 +197,7 @@ impl DieboldLi {
         history.validate()?;
         self.factors = Some(history);
         self.dynamics = None;
+        self.cadence = None;
 
         Ok(self)
     }
@@ -207,14 +211,17 @@ impl DieboldLi {
     ///
     /// * `panel` - Yield panel (rows = dates, columns = tenors in years) of
     ///   continuously compounded zero rates in decimal units.
+    /// * `cadence` - Equal steps declared as `indexed` for undated rows. Dated
+    ///   observations require a Gregorian period kind (daily, weekly, monthly,
+    ///   quarterly, semi_annual, annual) or `business:<calendar-id>`.
     ///
     /// # Errors
     ///
     /// Propagates the validation errors of [`Self::extract_factors`] (fewer
     /// than three tenors, singular loading matrix) and [`Self::fit_var`]
     /// (fewer than six observations, rank deficiency or unstable dynamics).
-    pub fn fit(self, panel: &YieldPanel) -> finstack_quant_core::Result<Self> {
-        self.extract_factors(panel)?.fit_var()
+    pub fn fit(self, panel: &YieldPanel, cadence: &str) -> finstack_quant_core::Result<Self> {
+        self.extract_factors(panel)?.fit_var(cadence)
     }
 
     /// Fit the one-step affine VAR(1) to an extracted factor history.
@@ -223,14 +230,22 @@ impl DieboldLi {
     /// With T dates, the T−1 transitions leave T−5 residual degrees of freedom.
     /// Singular innovation covariance is valid.
     ///
+    /// # Arguments
+    ///
+    /// * `cadence` - Equal steps declared as `indexed` for undated rows. Dated
+    ///   observations require a Gregorian period kind (daily, weekly, monthly,
+    ///   quarterly, semi_annual, annual) or `business:<calendar-id>`.
+    ///
     /// # Errors
     ///
     /// Rejects missing factors, fewer than six dates, rank deficiency, unstable
     /// transitions or numerical failures in the regression or innovation root.
-    pub fn fit_var(mut self) -> finstack_quant_core::Result<Self> {
+    pub fn fit_var(mut self, cadence: &str) -> finstack_quant_core::Result<Self> {
         let history = self.factors.as_ref().ok_or_else(|| {
             Error::Validation("Factors not extracted -- call extract_factors first".into())
         })?;
+        super::types::check_cadence(cadence, history.dates.as_deref(), history.num_dates())?;
+        self.cadence = Some(cadence.into());
         self.dynamics = Some(Dynamics::fit(&history.factors)?);
         Ok(self)
     }
@@ -535,7 +550,7 @@ mod tests {
             let panel =
                 YieldPanel::from_rows(vec![1.0, 2.0, 4.0, 8.0], vec![first.clone(), second], None)
                     .unwrap();
-            let model = DieboldLi::new(Some(std::f64::consts::LN_2))
+            let model = DieboldLi::new(std::f64::consts::LN_2)
                 .unwrap()
                 .extract_factors(&panel)
                 .unwrap();
@@ -553,23 +568,23 @@ mod tests {
     }
 
     #[test]
-    fn new_default_lambda() {
-        let model = DieboldLi::new(None).unwrap();
-        // Years-convention default (12 × Diebold-Li's 0.0609 months value).
+    fn new_annual_decay() {
+        let model = DieboldLi::new(0.7308).unwrap();
+        // Annualized example (12 × Diebold-Li's 0.0609 months value).
         assert!((model.lambda() - 0.7308).abs() < 1e-10);
     }
 
     #[test]
     fn new_custom_lambda() {
-        let model = DieboldLi::new(Some(0.05)).unwrap();
+        let model = DieboldLi::new(0.05).unwrap();
         assert!((model.lambda() - 0.05).abs() < 1e-10);
     }
 
     #[test]
     fn new_rejects_invalid_lambda() {
-        assert!(DieboldLi::new(Some(0.0)).is_err());
-        assert!(DieboldLi::new(Some(-0.1)).is_err());
-        assert!(DieboldLi::new(Some(f64::NAN)).is_err());
+        assert!(DieboldLi::new(0.0).is_err());
+        assert!(DieboldLi::new(-0.1).is_err());
+        assert!(DieboldLi::new(f64::NAN).is_err());
     }
 
     fn dated_panel() -> YieldPanel {
@@ -592,12 +607,15 @@ mod tests {
     #[test]
     fn fit_matches_extract_then_fit_var_and_keeps_dates() {
         let panel = dated_panel();
-        let fitted = DieboldLi::new(None).unwrap().fit(&panel).unwrap();
-        let stepwise = DieboldLi::new(None)
+        let fitted = DieboldLi::new(0.7308)
+            .unwrap()
+            .fit(&panel, "daily")
+            .unwrap();
+        let stepwise = DieboldLi::new(0.7308)
             .unwrap()
             .extract_factors(&panel)
             .unwrap()
-            .fit_var()
+            .fit_var("daily")
             .unwrap();
         assert_eq!(fitted.phi(), stepwise.phi());
         assert_eq!(fitted.tenors(), panel.tenors.as_slice());
@@ -610,7 +628,10 @@ mod tests {
     #[test]
     fn extracting_new_factors_invalidates_previous_var_fit() {
         let panel = dated_panel();
-        let fitted = DieboldLi::new(None).unwrap().fit(&panel).unwrap();
+        let fitted = DieboldLi::new(0.7308)
+            .unwrap()
+            .fit(&panel, "daily")
+            .unwrap();
         assert!(fitted.forecast(1).is_ok());
         let extracted = fitted.extract_factors(&panel).unwrap();
         assert!(extracted.factors().is_some());
@@ -619,7 +640,7 @@ mod tests {
         assert!(extracted.phi().is_none());
         assert!(extracted.q_cov().unwrap().is_none());
         assert!(extracted.forecast(1).is_err());
-        assert!(extracted.fit_var().unwrap().forecast(1).is_ok());
+        assert!(extracted.fit_var("daily").unwrap().forecast(1).is_ok());
     }
 
     #[test]
@@ -634,7 +655,7 @@ mod tests {
         ];
         let rows = panel_inputs(include_str!("fixtures/clean.csv"));
         let panel = YieldPanel::from_rows(tenors, rows, None).unwrap();
-        let model = DieboldLi::new(Some(lambda))
+        let model = DieboldLi::new(lambda)
             .unwrap()
             .extract_factors(&panel)
             .unwrap();
@@ -675,13 +696,13 @@ mod tests {
     fn extract_factors_too_few_tenors() {
         let data = DMatrix::from_row_slice(3, 2, &[0.01, 0.02, 0.01, 0.02, 0.01, 0.02]);
         let panel = YieldPanel::new(data, vec![1.0, 2.0], None).unwrap();
-        let model = DieboldLi::new(None).unwrap();
+        let model = DieboldLi::new(0.7308).unwrap();
         assert!(model.extract_factors(&panel).is_err());
     }
 
     #[test]
     fn loading_matrix_shape_and_level() {
-        let model = DieboldLi::new(None).unwrap();
+        let model = DieboldLi::new(0.7308).unwrap();
         let tenors = standard_tenors();
         let panel = {
             YieldPanel::from_rows(
@@ -713,7 +734,10 @@ mod tests {
     #[test]
     fn var_fit_and_forecast_basic() {
         let panel = dated_panel();
-        let model = DieboldLi::new(None).unwrap().fit(&panel).unwrap();
+        let model = DieboldLi::new(0.7308)
+            .unwrap()
+            .fit(&panel, "daily")
+            .unwrap();
         let mean = model.long_run_mean().unwrap().unwrap();
         let transition = model.phi().unwrap();
         let intercept = model.intercept().unwrap();
@@ -797,11 +821,11 @@ mod tests {
             None,
         )
         .unwrap();
-        let model = DieboldLi::new(Some(lambda))
+        let model = DieboldLi::new(lambda)
             .unwrap()
             .extract_factors(&panel)
             .unwrap()
-            .fit_var()
+            .fit_var("indexed")
             .unwrap();
         assert!(model.forecast(0).is_err());
     }
@@ -820,7 +844,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let model = DieboldLi::new(None)
+        let model = DieboldLi::new(0.7308)
             .unwrap()
             .extract_factors(&panel)
             .unwrap();
@@ -830,7 +854,7 @@ mod tests {
 
     #[test]
     fn nelson_siegel_yields_matches_closed_form() {
-        let lambda = DEFAULT_LAMBDA;
+        let lambda = 0.7308;
         let tenors = standard_tenors();
         let (b0, b1, b2) = (0.06, -0.02, 0.01);
 
@@ -857,7 +881,7 @@ mod tests {
     #[test]
     fn nelson_siegel_yields_endpoint_limits() {
         let (b0, b1, b2) = (0.06, -0.02, 0.01);
-        let ys = nelson_siegel_yields(DEFAULT_LAMBDA, [b0, b1, b2], &[0.0, 200.0]).unwrap();
+        let ys = nelson_siegel_yields(0.7308, [b0, b1, b2], &[0.0, 200.0]).unwrap();
         // tau -> 0: slope loading 1, curvature loading 0.
         assert!((ys[0] - 0.04).abs() < 1e-12);
         // The 200-year point still has a small residual slope loading.
@@ -868,7 +892,7 @@ mod tests {
     fn nelson_siegel_yields_curvature_peak_is_tenor_convention_consistent() {
         // With the years-convention default the curvature loading peaks at
         // ≈2.45 years (the ≈30-month peak of Diebold & Li's months lambda).
-        let peak = nelson_siegel_yields(DEFAULT_LAMBDA, [0.0, 0.0, 1.0], &[2.45]).unwrap()[0];
+        let peak = nelson_siegel_yields(0.7308, [0.0, 0.0, 1.0], &[2.45]).unwrap()[0];
         assert!((peak - 0.298_425_313_984_801_1).abs() < 1e-12);
         for (tau, target) in [0.5, 1.0, 5.0, 10.0].into_iter().zip([
             0.143_740_994_843_109_1,
@@ -876,7 +900,7 @@ mod tests {
             0.240_700_648_906_483_54,
             0.136_074_486_008_042_4,
         ]) {
-            let other = nelson_siegel_yields(DEFAULT_LAMBDA, [0.0, 0.0, 1.0], &[tau]).unwrap()[0];
+            let other = nelson_siegel_yields(0.7308, [0.0, 0.0, 1.0], &[tau]).unwrap()[0];
             assert!((other - target).abs() < 1e-12);
             assert!(
                 other < peak,
@@ -890,14 +914,14 @@ mod tests {
         assert!(nelson_siegel_yields(0.0, [0.06, 0.0, 0.0], &[1.0]).is_err());
         assert!(nelson_siegel_yields(-0.5, [0.06, 0.0, 0.0], &[1.0]).is_err());
         assert!(nelson_siegel_yields(f64::NAN, [0.06, 0.0, 0.0], &[1.0]).is_err());
-        assert!(nelson_siegel_yields(DEFAULT_LAMBDA, [f64::NAN, 0.0, 0.0], &[1.0]).is_err());
-        assert!(nelson_siegel_yields(DEFAULT_LAMBDA, [0.06, 0.0, 0.0], &[-1.0]).is_err());
-        assert!(nelson_siegel_yields(DEFAULT_LAMBDA, [0.06, 0.0, 0.0], &[f64::INFINITY]).is_err());
+        assert!(nelson_siegel_yields(0.7308, [f64::NAN, 0.0, 0.0], &[1.0]).is_err());
+        assert!(nelson_siegel_yields(0.7308, [0.06, 0.0, 0.0], &[-1.0]).is_err());
+        assert!(nelson_siegel_yields(0.7308, [0.06, 0.0, 0.0], &[f64::INFINITY]).is_err());
     }
 
     #[test]
     fn nelson_siegel_yields_empty_tenors_is_empty() {
-        let ys = nelson_siegel_yields(DEFAULT_LAMBDA, [0.06, -0.02, 0.01], &[]).unwrap();
+        let ys = nelson_siegel_yields(0.7308, [0.06, -0.02, 0.01], &[]).unwrap();
         assert!(ys.is_empty());
     }
 }

@@ -10,8 +10,8 @@
 > with the same `finite` / `no_capacity` split.
 
 - Decision status: **Accepted — complete checked liquidity and execution estimates package, 2026-11-12**.
-- Implementation status: Current behavior observed below. The accepted contract requires Rust, host and example reconciliation.
-- Validation status: Source, selected tests and primary references inspected. Independent arithmetic examples evaluated. Production, host and empirical qualification remain pending.
+- Implementation status: Checked estimators, explicit execution inputs and spread scenarios reconciled, including return-based VaR before monetary rounding.
+- Validation status: The scoped Rust models run passed the liquidity tests, including the monetary rounding regression.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -193,7 +193,21 @@
    regulatory classification retain their existing owners. Qualify
    market data and empirical calibration separately from the math.
 
-## Observed behavior
+## Implementation reconciliation
+
+[Liquidity](../../../../finstack-quant/models/src/liquidity/mod.rs)
+separates quote, turnover and volume units. It scores the delivered
+inventory intervals and distinguishes absent estimates, zero and
+no liquidation capacity. [Spread stress](../../../../finstack-quant/models/src/liquidity/lvar.rs)
+now preserves the exact return-based currency loss through both the
+subtraction and the ratio. A boundary test uses a loss and a spread
+cost of 1.5 least subnormal units each. Each displayed amount rounds
+to two units, the combined loss is three units and the ratio is two.
+[Further tests](../../../../finstack-quant/models/src/liquidity/tests.rs)
+cover data alignment, timing, coefficient domains and scaled arithmetic.
+Execution assumptions and empirical calibration remain caller-owned.
+
+## Historical observations at the source revision
 
 ### Choice and rationale
 
@@ -291,8 +305,3 @@ gamma and eta labels. These source checks did not execute product tests.
 - These are independent formula and boundary examples. Implementation
   accuracy, host parity, empirical fit and scenario usefulness remain
   to be qualified.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

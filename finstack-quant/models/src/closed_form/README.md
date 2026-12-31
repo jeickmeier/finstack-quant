@@ -67,8 +67,8 @@ d₂ = d₁ - σ√T
 |------|------------------|
 | `bs_price` | `(&OptionMarketParams) -> Result<f64>` |
 | `bs_price_many` | `(market, spots, strikes) -> Result<Vec<f64>>` |
-| `bs_greeks` | `(&OptionMarketParams, theta_days_per_year) -> Result<Option<BsGreeks>>` |
-| `bs_greeks_many` | `(market, spots, strikes, theta_days_per_year) -> Result<Vec<Option<BsGreeks>>>` |
+| `bs_greeks` | `(&OptionMarketParams) -> Result<Option<BsGreeks>>` |
+| `bs_greeks_many` | `(market, spots, strikes) -> Result<Vec<Option<BsGreeks>>>` |
 | `vanilla_expiry_payoff` | `(spot, strike, OptionType) -> Result<f64>` |
 | `checked_closed_form_value` | `(value, what) -> Result<f64>` — the shared finiteness guard |
 
@@ -80,7 +80,7 @@ are strictly positive, that delta and domestic rho have matching nonzero
 signs and that foreign rho has the opposite sign. The true delta bound
 `|Δ| ≤ e^{−qT}` can exceed one under negative carry.
 
-Both Greek entry points reject nonfinite or nonpositive `theta_days_per_year`.
+Both Greek entry points return annual theta and raw decimal derivatives.
 
 References: Black & Scholes (1973); Merton (1973); Garman & Kohlhagen (1983).
 
@@ -141,49 +141,37 @@ Kemna & Vorst (1990) and Turnbull & Wakeman (1991).
 
 ## Barrier options (`barrier/pricing.rs`)
 
-Reiner-Rubinstein continuous-monitoring formulas via the reflection principle,
-with `λ = (r - q + σ²/2) / σ²`.
+Build a checked `BarrierParams::new(spot, barrier, time, rate, div_yield, vol)?`.
+Monitoring includes both endpoints. Rates are continuously compounded annual
+decimals, volatility is an annual decimal and time is in model years.
 
-| Item | Notes |
-|------|-------|
-| `barrier_price` | `(&BarrierParams, BarrierType, OptionType) -> f64`; all eight up/down, in/out, call/put variants |
-| `barrier_touch_probability` | `(spot, barrier, time, rate, div_yield, vol, is_up) -> f64` |
-| `barrier_rebate` | explicit `PayoutTiming::{AtHit, AtExpiry}` |
+| Operation | Result |
+| --- | --- |
+| `barrier_price(&params, strike, kind, side)?` | Discounted European premium without rebate |
+| `barrier_touch_probability(&params, direction)?` | Hit probability |
+| `barrier_cash(&params, direction, cash, amount)?` | Discounted conditional payment in cash units |
 
-`BarrierType` is `finstack_quant_core::types::BarrierType`, not a type defined
-here. `BarrierParams` groups `spot`/`strike`/`barrier`/`time`/`rate`/
-`div_yield`/`vol`; `BarrierParams::with_df` is the discount-factor-first
-constructor and returns `Result` — it rejects a non-positive or non-finite `df`
-rather than coercing it to `rate = 0.0`. There are no `*_df` function variants
-for barriers.
-
-Knock-out rebates paid at the hit have value
-`rebate · E[e^{-r·τ} 1{τ≤T}]`. When the closed-form discriminant is negative,
-the implementation uses quadrature. Knock-in no-hit rebates settle at expiry.
-Requesting `AtHit` for a knock-in returns `NaN`.
-
-For zero volatility the price, hit probability and rebates share a comparison
-of cumulative drift with log barrier distance. Near a tie, rational bounds
-resolve the comparison or the formula returns `NaN`. The checked pricing
-wrapper reports this as a validation error. At expiry, realized barrier
-settlement requires the path history held by the instrument.
-
-**Discrete monitoring.** These formulas assume continuous monitoring and
-underestimate discretely monitored barriers. Apply the Broadie-Glasserman-Kou
-(1997) shift `H_adj = H · exp(±0.5826·σ·√Δt)` at the caller; it is not applied
-inside this module.
+`BarrierCash` selects `HitAtHit`, `HitAtExpiry` or `NoHitAtExpiry`.
+The first-passage calculation retains both probability tails for cash pricing
+and uses bounded adaptive Simpson integration for a negative discriminant.
+A dated owner supplies history, settlement evidence and the flat path law.
+Discrete monitoring is a separate model.
 
 References: Reiner & Rubinstein (1991); Merton (1973); Broadie, Glasserman &
 Kou (1997); Gobet (2000); Fusai & Recchioni (2007); Haug (2007) ch. 4.
 
 ## Lookback options (`lookback.rs`)
 
-| Item | Payoff | Trailing argument |
-|------|--------|-------------------|
-| `fixed_strike_lookback_call` | `max(S_max - K, 0)` | `spot_max` |
-| `fixed_strike_lookback_put` | `max(K - S_min, 0)` | `spot_min` |
-| `floating_strike_lookback_call` | `S_T - S_min` | `spot_min` (no `strike` argument) |
-| `floating_strike_lookback_put` | `S_max - S_T` | `spot_max` (no `strike` argument) |
+Pass a `LookbackPriceParams` to `lookback_option_price`. Supply annual net
+carry and the payment discount separately. Include current spot in the
+observed extremum. The strike field is required even when null.
+
+| Strike | Side | Payoff | Extremum |
+| --- | --- | --- | --- |
+| Positive | Call | `max(S_max - K, 0)` | Maximum |
+| Positive | Put | `max(K - S_min, 0)` | Minimum |
+| Null | Call | `S_T - S_min` | Minimum |
+| Null | Put | `S_max - S_T` | Maximum |
 
 Floating-strike call (Goldman, Sosin & Gatto 1979; Haug 2007 ch. 6), with
 `b = r - q`:
@@ -208,16 +196,14 @@ Vorst (1997); Haug (2007) ch. 6.
 ## Quanto options (`quanto.rs`)
 
 ```text
-μ_quanto = (r_for - q) - ρ·σ_S·σ_X
-F_adj    = S · exp(μ_quanto · T)
-C        = e^(-r_dom·T) · [F_adj·N(d₁) - K·N(d₂)]
+F_adj = S · exp(foreign_log_carry - ρ·σ_S·σ_X·T)
+C     = payment_df · [F_adj·N(d₁) - K·N(d₂)]
 ```
 
-`quanto_option_price(market, rate_foreign, vol_fx, correlation)` takes the
-domestic rate, asset dividend yield and asset volatility in `market`.
-Correlation is with the FX quote in domestic currency per foreign unit.
-The return value is discounted at the domestic rate. The product applies
-the contractual FX conversion and quantity once.
+`quanto_option_price(&params)` takes a `QuantoPriceParams` with integrated
+foreign net carry through fixing, a payout currency discount factor and
+annual decimal volatilities. Correlation is with payout currency per
+asset currency. The product applies fixed conversion and quantity once.
 
 References: Garman & Kohlhagen (1983); Derman, Karasinski & Wecker (1990);
 Brigo & Mercurio (2006) §13.16.
@@ -267,19 +253,18 @@ The price on an inverse is the original target.
 
 ## Exotic pricing entry points
 
-Python and WASM call the checked Rust functions below. Barrier and lookback
-selectors share their parsing in `dispatch.rs`.
+Python and WASM call the checked Rust functions below. Barrier selectors are parsed in `dispatch.rs`.
 
 - `barrier_option_price(market, barrier, direction, knock)`
 - `asian_option_price(params)`
-- `lookback_option_price(market, extremum, strike_type)`
-- `quanto_option_price(market, rate_foreign, vol_fx, correlation)`
+- `lookback_option_price(params)`
+- `quanto_option_price(params)`
 
 | Function | Selectors |
 |----------|-----------|
 | `barrier_option_price` | `direction ∈ {"up","down"}`, `knock ∈ {"in","out"}` |
 | `asian_option_price` | Required `averaging` field, either `"arithmetic"` or `"geometric"` |
-| `lookback_option_price` | `strike_type ∈ {"fixed","floating"}`; hosts default to `DEFAULT_LOOKBACK_STRIKE_TYPE` (`"fixed"`) |
+| `lookback_option_price` | Positive fixed strike or explicit null for floating |
 | `quanto_option_price` | call/put only |
 
 ## Checked forward-measure entry points (`forward.rs`)
@@ -296,9 +281,9 @@ volatility. The displacement is fixed in a shifted Black derivative.
 |------------|-------|
 | Compounding | Continuous throughout (`exp(-r·t)`) |
 | Dividends | Continuous yield `q`; also used as the foreign rate for FX |
-| Vega | Black-Scholes vega per percentage point of volatility (0.01 absolute change) |
-| Rho | Black-Scholes rho per percentage point of domestic or foreign rate (0.01 absolute change) |
-| Theta | Per day; divide the annualized value by `theta_days_per_year` (365 calendar, 252 business) |
+| Vega | Black-Scholes vega per 1.0 change in decimal volatility |
+| Rho | Black-Scholes rho per 1.0 change in the domestic or foreign decimal rate |
+| Theta | Per model year, holding the supplied rates and volatility fixed |
 | Time | Year fractions; day-count basis is the caller's choice |
 | Scaling | Per unit of underlying — never multiplied by contract size |
 | Rates | Decimals (`0.05` = 5%), never basis points |
@@ -318,7 +303,7 @@ use finstack_quant_models::closed_form::{
 
 let (spot, strike, r, q, vol, t) = (100.0, 100.0, 0.05, 0.02, 0.20, 1.0);
 
-// Vanilla price and Greeks on a 365-day theta basis.
+// Vanilla price and Greeks in native model units.
 let market = OptionMarketParams {
     spot,
     strike,
@@ -329,21 +314,20 @@ let market = OptionMarketParams {
     option_type: OptionType::Call,
 };
 let price = bs_price(&market)?;
-let greeks = bs_greeks(&market, 365.0)?;
+let greeks = bs_greeks(&market)?;
 assert!(greeks.is_some_and(|g| g.is_valid()));
 
 // Invert the same price back to the input vol.
 let model = OptionModel::BlackScholes {
     spot, strike, rate: r, div_yield: q, expiry: t, is_call: true,
-    theta_days_per_year: None,
 };
 let controls = IvControls::new(5.0, 1e-13, 120, 0.0, 1e-9)?;
 let iv = implied_vol(&model, price, &controls)?;
 assert!((iv - vol).abs() < 1e-8);
 
 // Knock-out barrier below spot: worth strictly less than the vanilla.
-let params = BarrierParams::new(spot, strike, 90.0, t, r, q, vol);
-let ko = barrier_price(&params, BarrierType::DownAndOut, OptionType::Call);
+let params = BarrierParams::new(spot, 90.0, t, r, q, vol)?;
+let ko = barrier_price(&params, strike, BarrierType::DownAndOut, OptionType::Call)?;
 assert!(ko < price);
 
 // Heston with a model-selected frequency cutoff.
@@ -356,8 +340,7 @@ assert!(heston > 0.0 && heston < spot);
 ## Binding exposure
 
 Both hosts (Python `finstack_quant.models`, WASM `models` namespace) bind
-`bs_price`, `bs_price_many`, `vanilla_expiry_payoff`, `bs_greeks_many`, `delta_hedge`, `bs_greeks` (default
-`DEFAULT_THETA_DAYS_PER_YEAR`), `implied_vol`,
+`bs_price`, `bs_price_many`, `vanilla_expiry_payoff`, `bs_greeks_many`, `delta_hedge`, `bs_greeks`, `implied_vol`,
 `black76_price`, `black76_greeks`, `bachelier_price`, `bachelier_greeks`,
 `black_shifted_price`, `black_shifted_greeks`, `barrier_option_price`,
 `asian_option_price`, `lookback_option_price`, `quanto_option_price` and
@@ -366,6 +349,8 @@ Rust signature takes `&OptionMarketParams` takes its serde form as one
 `market` dict / object (`option_type` `"call"` or `"put"`), `heston_price`
 takes `OptionContractParams` and `HestonParams`, and `asian_option_price`
 takes a single `AsianPriceParams` request including its discrete schedule.
+Lookbacks and quantos take `LookbackPriceParams` and `QuantoPriceParams` respectively.
+Each prepared request accepts an object or JSON text.
 
 ## Verification
 

@@ -79,7 +79,7 @@ test('allocateWeights distinguishes an invalid matrix from exhausted sweeps', ()
 const { lgd } = models.credit;
 const workout = (years, rate) =>
   lgd.WorkoutLgd.builder()
-    .collateral({ collateral_type: 'real_estate', book_value: 80, haircut: 0.3 })
+    .collateral({ id: 1, collateral_type: 'real_estate', book_value: 80, haircut: 0.3 })
     .workoutYears(years)
     .discountRate(rate)
     .costs(new lgd.WorkoutCosts(0.05, 0.03))
@@ -104,7 +104,8 @@ test('workout discount admits the minimum subnormal and rejects lost growth or z
   assert.equal(workout(1074, 1).evaluate(100).net_recovery, 2.37e-322);
   assert.throws(
     () => workout(1200, 1).evaluate(100),
-    (error) => error.kind === 'computation' && /df_from_rate.*underflowed/.test(error.message)
+    (error) =>
+      error.kind === 'computation' && /discounted workout proceeds underflowed/.test(error.message)
   );
   assert.throws(
     () => workout(2, 0.05).evaluate(0),
@@ -167,16 +168,13 @@ function pool(hazard, loading) {
     stochastic_prepay_spec: {
       model: 'factor_correlated',
       base_spec: { curve: 'constant', cpr: 0.2 },
-      factor_loading: loading,
-      cpr_volatility: 1,
+      log_loading: loading,
     },
     stochastic_default_spec: {
-      model: 'intensity_process',
+      model: 'lognormal_intensity',
       base_hazard: hazard,
-      factor_loading: loading,
-      volatility: 1,
+      log_loading: loading,
       mean_reversion: 0,
-      correlation: 0,
     },
   });
   Object.assign(spec.pool.assets[0], { maturity, rate: 0 });

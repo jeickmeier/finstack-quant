@@ -67,6 +67,9 @@ py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "f
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
+    monitoring_start(value: Option<&Bound<'_, PyAny>>) {
+        let value=crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.monitoring_start_opt(value);
     expiry_fixing(value: Option<f64>) => |b| b.expiry_fixing_opt(value);
     quantity(value: f64) => |b| b.quantity(value);
     currency(value: &Bound<'_, PyAny>) {
@@ -101,5 +104,6 @@ py_py_getters!(PyLookbackOption("LookbackOption", module = "finstack_quant.valua
     strike -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.strike);
     lookback_type -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.lookback_type);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    monitoring_start -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.monitoring_start);
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);
 });

@@ -9,7 +9,16 @@ use finstack_quant_models::credit::{
 #[test]
 fn merton_reserves_exact_coordinates_across_a_geometric_growth_boundary() {
     use finstack_quant_core::currency::Currency;
-    let model = MertonModel::new(200., 1e-8, 100., 0.03, None, None, None).unwrap();
+    let model = MertonModel::new(
+        200.,
+        1e-8,
+        100.,
+        0.03,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .unwrap();
     let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(32);
     let mut run = MertonMcRun {
         capture: None,
@@ -76,7 +85,16 @@ fn merton_admits_sparse_records_before_allocating_the_grid() {
 fn merton_coupon_before_a_terminal_default_survives_a_coarse_grid() {
     // At the six-month coupon V = 120 exp(-0.1) > 100, at maturity V < 100.
     // The first coupon must not be extinguished by a later terminal default.
-    let model = MertonModel::new(120.0, 1e-8, 100.0, -0.2, None, None, None).unwrap();
+    let model = MertonModel::new(
+        120.0,
+        1e-8,
+        100.0,
+        -0.2,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .unwrap();
     let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
     let run = MertonMcRun {
         capture: Some((
@@ -113,11 +131,11 @@ fn merton_keeps_the_actual_discount_factor_on_an_off_coupon_default() {
         1e-8,
         100.0,
         -0.2,
-        None,
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        None,
+        },
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
     )
     .unwrap();
     let config = MertonMcConfig::new(model, 0.4)
@@ -317,9 +335,9 @@ fn physical_leg_tail_and_dispersion_stay_separate_from_antithetic_group_error() 
         0.2,
         100.0,
         0.02,
-        None,
-        Some(MertonBarrierType::Terminal),
-        None,
+        0.0,
+        MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
     )
     .expect("model");
     let config = MertonMcConfig::new(model, 0.4)
@@ -345,11 +363,11 @@ fn test_merton() -> MertonModel {
         0.25,
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        Some(AssetDynamics::GeometricBrownian),
+        },
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid merton")
 }
@@ -496,7 +514,16 @@ fn coupon_schedule_handles_stub_and_aligned_maturities() {
 
 #[test]
 fn synthetic_coupon_is_due_when_maturity_exceeds_one_period_by_one_ulp() {
-    let model = MertonModel::new(1e9, 1e-8, 100.0, 0.0, None, None, None).unwrap();
+    let model = MertonModel::new(
+        1e9,
+        1e-8,
+        100.0,
+        0.0,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .unwrap();
     let config = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
     let run = MertonMcRun {
         capture: None,
@@ -550,11 +577,11 @@ fn stub_maturity_mc_matches_risk_free_pv_without_default_risk() {
         // negligible asset vol: deterministic paths
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        Some(AssetDynamics::GeometricBrownian),
+        },
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid merton");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
@@ -795,8 +822,16 @@ fn merton_checks_origin_and_terminal_touches_before_coupon_elections() {
             0.0,
         ),
     ] {
-        let model =
-            MertonModel::new(100.0, 1e-20, 100.0, growth, None, Some(barrier), None).unwrap();
+        let model = MertonModel::new(
+            100.0,
+            1e-20,
+            100.0,
+            growth,
+            0.0,
+            barrier,
+            finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+        )
+        .unwrap();
         let config = MertonMcConfig::new(model, 0.4)
             .unwrap()
             .steps_per_year(1)
@@ -818,7 +853,16 @@ fn merton_rejects_overflow_before_reporting_survival() {
         seed: 42,
         antithetic: false,
     };
-    let model = MertonModel::new(100.0, 0.2, 80.0, 1000.0, None, None, None).unwrap();
+    let model = MertonModel::new(
+        100.0,
+        0.2,
+        80.0,
+        1000.0,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .unwrap();
     let cfg = MertonMcConfig::new(model, 0.4).unwrap().steps_per_year(1);
     assert!(MertonMcEngine::price(100.0, 0.1, 1.0, 1, &cfg, &run, 0.0).is_err());
     let cfg = MertonMcConfig::new(test_merton(), 0.4)
@@ -915,7 +959,16 @@ fn active_toggle_requires_a_rule_and_its_selected_inputs() {
 
 fn solvent_toggle_config(rule: ToggleExerciseModel) -> MertonMcConfig {
     MertonMcConfig::new(
-        MertonModel::new(1000.0, 0.01, 1.0, 0.0, None, None, None).expect("solvent"),
+        MertonModel::new(
+            1000.0,
+            0.01,
+            1.0,
+            0.0,
+            0.0,
+            finstack_quant_models::credit::MertonBarrierType::Terminal,
+            finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+        )
+        .expect("solvent"),
         0.4,
     )
     .expect("model")
@@ -1108,8 +1161,16 @@ fn brownian_bridge_is_deterministic() {
 
 #[test]
 fn terminal_barrier_only_defaults_at_maturity() {
-    let merton_terminal =
-        MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
+    let merton_terminal = MertonModel::new(
+        200.0,
+        0.25,
+        100.0,
+        0.04,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .expect("valid");
     let config = MertonMcConfig::new(merton_terminal, 0.40).expect("0.40 recovery should be valid");
     let config_run = MertonMcRun {
         capture: None,
@@ -1145,13 +1206,15 @@ fn non_gbm_dynamics_rejected() {
         0.25,
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::Terminal),
-        Some(AssetDynamics::JumpDiffusion {
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::JumpDiffusion {
             jump_intensity: 0.5,
             jump_mean: -0.05,
             jump_vol: 0.10,
-        }),
+            omitted_mass_budget: 1e-16,
+            max_terms: 1_000_000,
+        },
     )
     .expect("valid");
     let config = MertonMcConfig::new(merton_jd, 0.40).expect("0.40 recovery should be valid");
@@ -1319,11 +1382,11 @@ fn effective_spread_zero_for_default_free_bond_on_term_structure_basis() {
         1e-8,
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        Some(AssetDynamics::GeometricBrownian),
+        },
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid merton");
     let steep_dfs = steep_cashflow_dfs();

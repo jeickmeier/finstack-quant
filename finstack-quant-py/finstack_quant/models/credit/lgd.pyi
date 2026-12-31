@@ -194,7 +194,7 @@ class BetaRecovery:
         """
         ...
 
-    def sample_seeded(self, n_samples: int, seed: int) -> list[float]:
+    def sample_seeded(self, n_samples: int, seed: int, stream: int) -> list[float]:
         """
         Draw recovery rates with a deterministic PCG64 RNG.
 
@@ -203,7 +203,9 @@ class BetaRecovery:
         n_samples : int
             Number of draws.
         seed : int
-            RNG seed; the same seed yields the same sequence.
+            Unsigned 64-bit PCG seed.
+        stream : int
+            Unsigned 64-bit PCG stream. Replay requires both inputs.
 
         Returns
         -------
@@ -369,13 +371,14 @@ class CollateralPiece:
     Examples
     --------
     >>> from finstack_quant.models.credit import lgd
-    >>> lgd.CollateralPiece("real_estate", 80.0, 0.3).liquidation_value
+    >>> lgd.CollateralPiece(1, "real_estate", 80.0, 0.3).liquidation_value
     56.0
 
     """
 
     def __init__(
         self,
+        id: int,
         collateral_type: Literal[
             "cash",
             "securities",
@@ -394,6 +397,8 @@ class CollateralPiece:
 
         Parameters
         ----------
+        id : int
+            Unsigned 32-bit identifier unique within this workout.
         collateral_type : str
             One of ``cash``, ``securities``, ``receivables``, ``inventory``, ``equipment``, ``real_estate``, ``intellectual_property``, ``other``.
         book_value : float
@@ -406,6 +411,22 @@ class CollateralPiece:
         ValueError
             For an unknown type, a negative value, or a haircut outside
             ``[0, 1]``.
+        """
+        ...
+
+    @property
+    def id(self) -> int:
+        """
+        Identifier of this collateral piece.
+
+        Returns
+        -------
+        int
+            Unsigned identifier unique within the workout.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
         """
         ...
 
@@ -493,7 +514,7 @@ class CollateralPiece:
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> value = lgd.CollateralPiece("cash", 10.0, 0.0)
+        >>> value = lgd.CollateralPiece(2, "cash", 10.0, 0.0)
         >>> lgd.CollateralPiece.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -598,30 +619,6 @@ class WorkoutCosts:
         """
         ...
 
-    @staticmethod
-    def standard() -> WorkoutCosts:
-        """
-        Registry-default workout costs.
-
-        Returns
-        -------
-        WorkoutCosts
-            Default direct / indirect rates from the embedded registry.
-
-        Raises
-        ------
-        ValueError
-            If the embedded credit registry is invalid.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import lgd
-        >>> costs = lgd.WorkoutCosts.standard()
-        >>> (costs.direct_cost_rate, costs.indirect_cost_rate, costs.total_rate)
-        (0.05, 0.03, 0.08)
-        """
-        ...
-
     @property
     def direct_cost_rate(self) -> float:
         """
@@ -662,9 +659,10 @@ class WorkoutCosts:
         float
             ``direct_cost_rate + indirect_cost_rate``.
 
-        Notes
-        -----
-        This accessor does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        RuntimeError
+            If adding the two rates would overflow.
         """
         ...
     @staticmethod
@@ -751,7 +749,7 @@ class WorkoutLgdResult(_FactoryOnly):
     --------
     >>> from finstack_quant.models.credit import lgd
     >>> model = lgd.WorkoutLgd.from_json(
-    ...     '{"collateral": [{"collateral_type": "real_estate", "book_value": 80.0, "haircut": 0.3}],'
+    ...     '{"collateral": [{"id": 1, "collateral_type": "real_estate", "book_value": 80.0, "haircut": 0.3}],'
     ...     ' "costs": {"direct_cost_rate": 0.05, "indirect_cost_rate": 0.03},'
     ...     ' "workout_years": 2.0, "discount_rate": 0.05}'
     ... )
@@ -760,6 +758,22 @@ class WorkoutLgdResult(_FactoryOnly):
     >>> assert abs(result.recovery_rate - 0.43537414965986393) < 1e-12
 
     """
+
+    @property
+    def signed_proceeds(self) -> float:
+        """
+        Present collateral proceeds less resolution costs before flooring.
+
+        Returns
+        -------
+        float
+            Signed amount on the supplied EAD basis.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
+        """
+        ...
 
     @property
     def net_recovery(self) -> float:
@@ -830,8 +844,17 @@ class WorkoutLgdResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> piece = lgd.CollateralPiece("cash", 50.0, 0.0)
-        >>> value = lgd.WorkoutLgd.builder().collateral(piece).costs(lgd.WorkoutCosts.zero()).build().evaluate(100.0)
+        >>> piece = lgd.CollateralPiece(2, "cash", 50.0, 0.0)
+        >>> value = (
+        ...     lgd.WorkoutLgd
+        ...     .builder()
+        ...     .workout_years(2.0)
+        ...     .discount_rate(0.05)
+        ...     .collateral(piece)
+        ...     .costs(lgd.WorkoutCosts.zero())
+        ...     .build()
+        ...     .evaluate(100.0)
+        ... )
         >>> lgd.WorkoutLgdResult.from_json(value.to_json()) == value
         True
         """
@@ -874,7 +897,7 @@ class WorkoutLgdResult(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Single-row table with ``net_recovery``, ``lgd``, and ``recovery_rate``.
+            Single-row table with ``signed_proceeds``, ``net_recovery``, ``lgd``, and ``recovery_rate``.
 
         Raises
         ------
@@ -889,7 +912,7 @@ class WorkoutLgdResult(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Single-row frame with ``net_recovery``, ``lgd``, and ``recovery_rate``.
+            Single-row frame with ``signed_proceeds``, ``net_recovery``, ``lgd``, and ``recovery_rate``.
 
         Raises
         ------
@@ -906,7 +929,7 @@ class WorkoutLgdResult(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Single-row frame with ``net_recovery``, ``lgd``, and ``recovery_rate``.
+            Single-row frame with ``signed_proceeds``, ``net_recovery``, ``lgd``, and ``recovery_rate``.
 
         Raises
         ------
@@ -923,7 +946,7 @@ class WorkoutLgdResult(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Single-row table with ``net_recovery``, ``lgd``, and ``recovery_rate``.
+            Single-row table with ``signed_proceeds``, ``net_recovery``, ``lgd``, and ``recovery_rate``.
 
         Raises
         ------
@@ -956,9 +979,9 @@ class WorkoutLgd(_FactoryOnly):
     """
     Workout (collateral-waterfall) LGD model built via ``WorkoutLgd.builder()``.
 
-    ``net_recovery = (min(sum liquidation values, EAD) - costs * EAD) * DF``
-    and ``lgd = 1 - clamp(net_recovery / EAD, 0, 1)`` where ``DF``
-    discounts over the workout horizon (Basel workout-LGD methodology).
+    Signed proceeds discount capped collateral less costs at resolution.
+    Net recovery floors this amount at zero. Recovery rate is the direct
+    quotient of net recovery and EAD, and LGD is its complement.
 
     Examples
     --------
@@ -966,7 +989,7 @@ class WorkoutLgd(_FactoryOnly):
     >>> model = (
     ...     lgd.WorkoutLgd
     ...     .builder()
-    ...     .collateral(lgd.CollateralPiece("cash", 50.0, 0.0))
+    ...     .collateral(lgd.CollateralPiece(2, "cash", 50.0, 0.0))
     ...     .workout_years(0.0)
     ...     .discount_rate(0.0)
     ...     .costs(lgd.WorkoutCosts.zero())
@@ -985,7 +1008,7 @@ class WorkoutLgd(_FactoryOnly):
         Returns
         -------
         WorkoutLgdBuilder
-            Empty builder; unset fields fall back to registry defaults.
+            Empty builder requiring explicit costs, duration and discount rate.
 
         Notes
         -----
@@ -994,7 +1017,10 @@ class WorkoutLgd(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> isinstance(lgd.WorkoutLgd.builder().build(), lgd.WorkoutLgd)
+        >>> isinstance(
+        ...     lgd.WorkoutLgd.builder().workout_years(2.0).discount_rate(0.05).costs(lgd.WorkoutCosts.zero()).build(),
+        ...     lgd.WorkoutLgd,
+        ... )
         True
         """
         ...
@@ -1011,12 +1037,14 @@ class WorkoutLgd(_FactoryOnly):
         Returns
         -------
         WorkoutLgdResult
-            Consistent ``net_recovery`` / ``lgd`` / ``recovery_rate``.
+            Signed proceeds, bounded recovery amount, LGD and recovery rate.
 
         Raises
         ------
         ValueError
             If ``ead`` is non-finite or non-positive.
+        RuntimeError
+            If a required discounted amount cannot be represented.
         RuntimeError
             If the workout discount factor cannot be represented.
         """
@@ -1088,7 +1116,7 @@ class WorkoutLgd(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Table with ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
+            Table with ``id``, ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
 
         Raises
         ------
@@ -1103,7 +1131,7 @@ class WorkoutLgd(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Frame with ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
+            Frame with ``id``, ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
 
         Raises
         ------
@@ -1120,7 +1148,7 @@ class WorkoutLgd(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Frame with ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
+            Frame with ``id``, ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
 
         Raises
         ------
@@ -1137,7 +1165,7 @@ class WorkoutLgd(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Table with ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
+            Table with ``id``, ``collateral_type``, ``book_value``, and ``haircut``; one row per piece.
 
         Raises
         ------
@@ -1175,7 +1203,9 @@ class WorkoutLgd(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> value = lgd.WorkoutLgd.builder().build()
+        >>> value = (
+        ...     lgd.WorkoutLgd.builder().workout_years(2.0).discount_rate(0.05).costs(lgd.WorkoutCosts.zero()).build()
+        ... )
         >>> lgd.WorkoutLgd.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -1231,14 +1261,13 @@ class WorkoutLgdBuilder(_FactoryOnly):
     """
     Fluent builder for :class:`WorkoutLgd`; obtain via ``WorkoutLgd.builder()``.
 
-    Unset ``workout_years`` / ``discount_rate`` / ``costs`` fall back to
-    the embedded registry defaults at :meth:`build`.
+    Supply ``workout_years``, ``discount_rate`` and ``costs`` before :meth:`build`.
 
     Examples
     --------
     >>> from finstack_quant.models.credit import lgd
     >>> builder = lgd.WorkoutLgd.builder().workout_years(2.0).discount_rate(0.05)
-    >>> builder.build().workout_years
+    >>> builder.costs(lgd.WorkoutCosts.zero()).build().workout_years
     2.0
 
     """
@@ -1360,19 +1389,19 @@ class WorkoutLgdBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``workout_years`` or ``discount_rate`` is negative or
-            non-finite, or the builder was already consumed.
+            If controls are missing, duration or rate is negative or non-finite,
+            collateral IDs repeat, or the builder was already consumed.
         """
         ...
 
 class DownturnLgd(_FactoryOnly):
     """
-    Downturn LGD adjuster (stressed approximation or regulatory floor).
+    Downturn LGD adjuster (stressed approximation or scenario floor).
 
     Examples
     --------
     >>> from finstack_quant.models.credit import lgd
-    >>> lgd.DownturnLgd.regulatory_floor(0.05, 0.25).adjust(0.10)
+    >>> lgd.DownturnLgd.add_on_and_floor(0.05, 0.25).adjust(0.10)
     0.25
 
     """
@@ -1386,11 +1415,11 @@ class DownturnLgd(_FactoryOnly):
         Parameters
         ----------
         asset_correlation : float
-            Asset correlation ``rho`` in ``(0, 1)``; Basel 0.12-0.24.
+            Asset correlation ``rho`` in ``[0, 1]``.
         lgd_sensitivity : float
-            LGD sensitivity to the systematic factor (>= 0); typical 0.3-0.5.
+            Finite nonnegative LGD sensitivity to the systematic factor.
         stress_quantile : float
-            Downturn quantile in ``(0, 1)``, e.g. ``0.999``.
+            Downturn quantile in ``[0.5, 1)``, e.g. ``0.999``.
 
         Returns
         -------
@@ -1411,22 +1440,21 @@ class DownturnLgd(_FactoryOnly):
         ...
 
     @staticmethod
-    def regulatory_floor(add_on: float, floor: float) -> DownturnLgd:
+    def add_on_and_floor(add_on: float, floor: float) -> DownturnLgd:
         """
-        Regulatory floor: ``max(LGD_base + add_on, floor)``.
+        Scenario LGD is ``min(1, max(LGD_base + add_on, floor))``.
 
         Parameters
         ----------
         add_on : float
-            Flat add-on (>= 0); typical 0.05-0.10.
+            Flat increment over base LGD in ``[0, 1]``.
         floor : float
-            Absolute floor in ``[0, 1]``; typical 0.10 secured / 0.25
-            unsecured.
+            Absolute LGD floor in ``[0, 1]``.
 
         Returns
         -------
         DownturnLgd
-            Adjuster with ``method == "regulatory_floor"``.
+            Adjuster with ``method == "add_on_and_floor"``.
 
         Raises
         ------
@@ -1436,61 +1464,8 @@ class DownturnLgd(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> lgd.DownturnLgd.regulatory_floor(0.05, 0.25).adjust(0.30)
+        >>> lgd.DownturnLgd.add_on_and_floor(0.05, 0.25).adjust(0.30)
         0.35
-        """
-        ...
-
-    @staticmethod
-    def from_registry_id(id: str) -> DownturnLgd:
-        """
-        Load a regulatory-floor preset by id from the embedded registry.
-
-        Parameters
-        ----------
-        id : str
-            Registry preset identifier (e.g. ``"basel_unsecured"``).
-
-        Returns
-        -------
-        DownturnLgd
-            The preset adjuster.
-
-        Raises
-        ------
-        KeyError
-            If ``id`` is unknown.
-        ValueError
-            If the preset uses an unsupported method.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import lgd
-        >>> lgd.DownturnLgd.from_registry_id("basel_unsecured").method
-        'regulatory_floor'
-        """
-        ...
-
-    @staticmethod
-    def default_calibration() -> DownturnLgd:
-        """
-        Load the calibration selected by the embedded registry's default ID.
-
-        Returns
-        -------
-        DownturnLgd
-            Validated calibration selected by the current registry data.
-
-        Raises
-        ------
-        ValueError
-            If the embedded registry or its configured default is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit.lgd import DownturnLgd
-        >>> isinstance(DownturnLgd.default_calibration(), DownturnLgd)
-        True
         """
         ...
 
@@ -1518,12 +1493,12 @@ class DownturnLgd(_FactoryOnly):
     @property
     def method(self) -> str:
         """
-        Canonical method name: ``"stressed_approximation"`` or ``"regulatory_floor"``.
+        Canonical method name: ``"stressed_approximation"`` or ``"add_on_and_floor"``.
 
         Returns
         -------
         str
-            Canonical method name: ``"stressed_approximation"`` or ``"regulatory_floor"``.
+            Canonical method name: ``"stressed_approximation"`` or ``"add_on_and_floor"``.
 
         Notes
         -----
@@ -1569,7 +1544,7 @@ class DownturnLgd(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> value = lgd.DownturnLgd.regulatory_floor(0.05, 0.25)
+        >>> value = lgd.DownturnLgd.add_on_and_floor(0.05, 0.25)
         >>> lgd.DownturnLgd.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -1832,13 +1807,12 @@ def seniority_calibration_ids() -> list[str]:
     Seniority recovery calibration IDs held by the embedded credit registry.
 
     Each ID is accepted unchanged as the ``calibration_id`` of
-    :func:`seniority_recovery_stats`. The registry's default calibration comes
-    first, followed by the others in registry order.
+    :func:`seniority_recovery_stats`. Authored order implies no default.
 
     Returns
     -------
     list[str]
-        Exact calibration IDs, default first.
+        Exact scenario IDs in authored order.
 
     Raises
     ------
@@ -1849,7 +1823,7 @@ def seniority_calibration_ids() -> list[str]:
     --------
     >>> from finstack_quant.models.credit import lgd
     >>> lgd.seniority_calibration_ids()
-    ['moodys_recovery_1982_2023', 'sp_recovery_historical']
+    ['illustrative_recovery_a_v1', 'illustrative_recovery_b_v1']
 
     """
     ...
@@ -1875,8 +1849,8 @@ def seniority_recovery_stats(
         ``senior_secured``, ``senior_unsecured``, ``subordinated``,
         ``junior_subordinated``.
     calibration_id : str
-        Exact registry methodology ID, such as ``"moodys_recovery_1982_2023"``
-        or ``"sp_recovery_historical"``. Aliases are rejected.
+        Exact registry methodology ID, such as ``"illustrative_recovery_a_v1"``
+        or ``"illustrative_recovery_b_v1"``. Aliases are rejected.
 
     Returns
     -------
@@ -1894,7 +1868,7 @@ def seniority_recovery_stats(
     Examples
     --------
     >>> from finstack_quant.models.credit import lgd
-    >>> lgd.seniority_recovery_stats("senior_secured", "moodys_recovery_1982_2023").mean
+    >>> lgd.seniority_recovery_stats("senior_secured", "illustrative_recovery_a_v1").mean
     0.52
 
     """

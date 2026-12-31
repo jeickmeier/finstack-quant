@@ -10,6 +10,7 @@ use finstack_quant_models::{
         CaptureBudget, CapturedCashflow, CapturedPath, PathRecorder, PricingEvent, path_request,
         publish,
     },
+    monte_carlo::pricer::polynomial::StandardizedPolynomialPolicy,
     monte_carlo::results::RunMetadata,
     rates::hw1f::{Hw1fMcConfig, SampleSplit},
 };
@@ -22,21 +23,21 @@ pub(super) struct Settlement {
     pub cash: Option<(Date, f64)>,
 }
 
-struct Policy {
+struct Policy<const N: usize> {
     step: usize,
-    coefficients: Option<Vec<f64>>,
+    coefficients: Option<StandardizedPolynomialPolicy<N>>,
 }
 
-pub(super) struct SwaptionCapture {
+pub(super) struct SwaptionCapture<const N: usize> {
     pub(super) recorder: PathRecorder,
     split: SampleSplit,
-    policies: Vec<Policy>,
+    policies: Vec<Policy<N>>,
     currency: Currency,
     scratch: CaptureBudget,
     owner_bytes: usize,
 }
 
-impl SwaptionCapture {
+impl<const N: usize> SwaptionCapture<N> {
     pub(super) fn new(
         config: &Hw1fMcConfig,
         currency: Currency,
@@ -85,6 +86,7 @@ impl SwaptionCapture {
         data.parameters
             .insert("basis_degree".into(), config.basis_degree as f64);
         data.run = Some(RunMetadata {
+            times: grid.get_times().to_vec(),
             seed: Some(config.seed),
             use_parallel: false,
             antithetic: config.antithetic,
@@ -127,14 +129,18 @@ impl SwaptionCapture {
 
     // A skipped regression is itself a pricing decision. A scalar-only
     // export never needs regression coefficients or an event buffer.
-    pub(super) fn freeze(&mut self, step: usize, coefficients: Option<Vec<f64>>) {
+    pub(super) fn freeze(
+        &mut self,
+        step: usize,
+        coefficients: Option<StandardizedPolynomialPolicy<N>>,
+    ) {
         if !self.recorder.request().events {
             return;
         }
-        let bytes = size_of::<Policy>()
+        let bytes = size_of::<Policy<N>>()
             + coefficients
                 .as_ref()
-                .map_or(0, |v| v.capacity() * size_of::<f64>());
+                .map_or(0, StandardizedPolynomialPolicy::heap_bytes);
         if let Err(error) = self.scratch.charge(bytes) {
             self.recorder.fail(error.to_string());
             return;
@@ -154,18 +160,22 @@ impl SwaptionCapture {
         scale: f64,
         settlement: impl Fn(usize) -> Result<Settlement>,
         states: impl Fn(usize, &mut CapturedPath, usize),
-        mut alternatives: impl FnMut(usize, usize, Option<&[f64]>) -> Result<(Option<f64>, Option<f64>)>,
+        mut alternatives: impl FnMut(
+            usize,
+            usize,
+            Option<&StandardizedPolynomialPolicy<N>>,
+        ) -> Result<(Option<f64>, Option<f64>)>,
     ) {
         let m = self.split.multiplicity;
         let request = *self.recorder.request();
         let policy_bytes = self.policies.iter().fold(
-            self.owner_bytes + self.policies.capacity() * size_of::<Policy>(),
+            self.owner_bytes + self.policies.capacity() * size_of::<Policy<N>>(),
             |bytes, policy| {
                 bytes
                     + policy
                         .coefficients
                         .as_ref()
-                        .map_or(0, |v| v.capacity() * size_of::<f64>())
+                        .map_or(0, StandardizedPolynomialPolicy::heap_bytes)
             },
         );
         'paths: for (physical, &value) in values.iter().enumerate() {
@@ -218,19 +228,19 @@ impl SwaptionCapture {
                     .fail("Unable to allocate swaption capture events".into());
                 break;
             }
-            path.settlement = Some(amount);
+            let payment = match Money::from_model_value(amount, self.currency) {
+                Ok(payment) => payment,
+                Err(error) => {
+                    self.recorder.fail(error.to_string());
+                    break;
+                }
+            };
+            path.settlement = Some(payment);
             if amount > 0.0 {
                 path.outcomes.insert("exercise_time".into(), last_time);
                 if request.cashflows
                     && let Some((date, discount)) = cash
                 {
-                    let payment = match Money::from_model_value(amount, self.currency) {
-                        Ok(payment) => payment,
-                        Err(error) => {
-                            self.recorder.fail(error.to_string());
-                            break;
-                        }
-                    };
                     path.cashflows.push(CapturedCashflow {
                         step: last,
                         time: last_time,
@@ -255,7 +265,7 @@ impl SwaptionCapture {
                         }
                     };
                     let (exercise, continuation) =
-                        match alternatives(physical, step, policy.coefficients.as_deref()) {
+                        match alternatives(physical, step, policy.coefficients.as_ref()) {
                             Ok(values) => values,
                             Err(error) => {
                                 self.recorder.fail(error.to_string());

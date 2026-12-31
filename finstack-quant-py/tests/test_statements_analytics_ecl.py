@@ -469,7 +469,7 @@ def test_compute_ecl_config_selects_the_lgd_methodology() -> None:
     assert ttc.lgd_type == "through_the_cycle"
     assert compute_ecl(exposure, schedule, "stage2", ttc).ecl == pytest.approx(10.0, abs=1e-12)
 
-    floor = DownturnLgd.regulatory_floor(0.1, 0.0)
+    floor = DownturnLgd.add_on_and_floor(0.1, 0.0)
     downturn = EclConfig(bucket_width_years=0.25, lgd_type="downturn", downturn_lgd=floor)
     assert downturn.downturn_lgd is not None
     assert downturn.downturn_lgd.adjust(0.4) == pytest.approx(0.5)

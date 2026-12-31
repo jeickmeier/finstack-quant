@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-04: Structural default, asset calibration, survival export and simulation
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: CreditGrades origin and tails, continuous-export admission, and both zero-coupon spread calculations are implemented. Remaining parts of the full accepted package are tracked separately.
-- Validation status: Fixed independent scalar and boundary references cover the retained CreditGrades and spread cases. They do not qualify empirical forecasts or CDS instrument pricing.
+- Implementation status: **Implemented** for the structural model, equity and probability fits, explicit survival export and CDS proxy, zero-coupon debt, path replay and report.
+- Validation status: Fixed scalar, tail, truncation, calibration, and replay references cover the cases below. Empirical forecasts, contractual CDS pricing and general precision guarantees remain outside this evidence.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -223,7 +223,7 @@
     trigger. Bond cash flows, default monitoring and CDS quote valuation
     retain their own owners. [PD and scale decisions](02-pd-scales-and-rating-data.md).
 
-## Observed behavior
+## Observed behavior at the audited revision
 
 - Nonpositive horizons yield zero PD or infinite distance. First-passage
   arithmetic can turn NaN into zero PD. Terminal jumps sum through
@@ -256,7 +256,68 @@
 
 ## Evidence
 
-Owners: [Merton module implementations](../../../../finstack-quant/models/src/credit/merton). [default_probability.rs](../../../../finstack-quant/models/src/credit/merton/default_probability.rs) includes first_passage_growing_barrier_matches_black_cox_1976 formula comparison and jump_diffusion_pd_matches_monte_carlo; [calibration.rs](../../../../finstack-quant/models/src/credit/merton/calibration.rs) includes equity/CDS roundtrips; [simulation.rs](../../../../finstack-quant/models/src/credit/merton/simulation.rs) includes GBM/jump mean and seed reproducibility cases; roundtrips and simulation comparisons establish internal consistency only. References: [Merton 1974](../../../REFERENCES.md#merton-1974), [CreditGrades](../../../REFERENCES.md#finger-2002-creditgrades), [KMV](../../../REFERENCES.md#crosbie-bohn-2003-kmv).
+The 2026-12-30 models run passed 79 `credit::merton` unit cases and 33 `merton_default_probability` integration cases. These counts refer only to the selected cases.
+
+### Structural survival and CDS proxy (2026-12-30)
+
+[Hazard export](../../../../finstack-quant/models/src/credit/merton/hazard_curve.rs)
+uses the caller's ordered tenors, day-count convention and calendar context,
+returns the raw origin PD and rejects unsupported survival bases. Conditional
+CreditGrades hazards difference consecutive raw log survivals so the origin
+atom is excluded. [Proxy legs](../../../../finstack-quant/models/src/credit/merton/spreads.rs)
+use the original adjacent widths on the selected ACT/365F grid. The
+[bounded volatility fit](../../../../finstack-quant/models/src/credit/merton/calibration.rs)
+returns a signed repricing residual in bp. The two local roots below and the
+CreditGrades origin example are exercised as fixed numerical references.
+The [golden cases](../../../../goldens/rust/tests/models/merton.rs) use the
+original QuantLib midpoint targets, with explicit terms and no contractual
+CDS valuation claim.
+
+### Terminal equity and target-PD fits (2026-12-30)
+
+[Equity calibration](../../../../finstack-quant/models/src/credit/merton/equity.rs)
+uses checked Black–Scholes calls and deltas. Both relative residuals are
+measured after updating the asset state. The [report](../../../../finstack-quant/models/src/credit/merton/report.rs)
+records the accepted iteration count and errors for an equity source.
+Target-PD inversion returns its chosen measure and the absolute residual on
+the smaller log tail. Fixed references cover the physical and pricing
+barriers below, the upper survival tail, and a small equity value evaluated
+offline with a 75-digit Gaussian series. An independent fixed-point sequence
+for the shared report inputs gives relative price and volatility errors near
+`3.98e-11` and `4.03e-10` on attempt three. A joint `1e-10` budget rejects
+that candidate. The fourth attempt has errors near `9.75e-14` and `9.85e-13`.
+[Python](../../../../finstack-quant-py/tests/models/test_merton_model.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/models_credit_merton.test.mjs)
+exercise the retained pricing rate and exhaustion at the earlier attempt.
+
+### Structural probabilities, replay and reporting (2026-12-30)
+
+[Probability and tail evaluation](../../../../finstack-quant/models/src/credit/merton/default_probability.rs)
+uses stable log ratios, reflected Gaussian tails, explicit time-zero rules
+and the caller's jump mass and term limits. The [integration cases](../../../../finstack-quant/models/tests/models/merton_default_probability.rs)
+include initial touch, an underflowing normal reflection, and an active
+Poisson(1) example. A probability budget of 0.1 retains three terms.
+An independent 80-digit decimal evaluation gives log omitted probability
+`−2.5219682600313998`. Offline conditional normal CDFs give the unscaled
+three-term PD `0.14443285595395364`. A two-term limit fails. The
+[component controls](../../../../finstack-quant/models/src/credit/merton/tests/default_probability.rs)
+use budgets chosen between adjacent high-precision tails to preserve the
+3,305 published weights across intensities 700, 746 and 1,000.
+[Debt and recovery spreads](../../../../finstack-quant/models/src/credit/merton/spreads.rs)
+use complementary loss and price tails, including the same unnormalized
+jump weights for terminal debt.
+
+[Asset simulation](../../../../finstack-quant/models/src/credit/merton/simulation.rs)
+checks the grid, storage and paired draws. Independent PCG64 draws with
+seed 42 and stream 7, followed by an 80-digit Poisson inversion, give
+counts 2 and 3 for the paired five-year example. The conditional aggregate
+mark law gives terminal assets `80.00684790901306` and `166.02649657426097`.
+[Reporting](../../../../finstack-quant/models/src/credit/merton/report.rs)
+preserves the source, basis, diagnostics and first failed horizon for an
+unavailable measure. A [shared report fixture](../../../../finstack-quant-py/tests/fixtures/merton_report_parity_expected.json)
+checks the first-passage rejection of terminal distance across both hosts.
+The [bond PIK engine](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs)
+uses the checked terminal GBM distance feature for its elected trigger.
 
 ### Independent review evidence
 
@@ -295,8 +356,3 @@ Owners: [Merton module implementations](../../../../finstack-quant/models/src/cr
   formulas and counterexamples. Qualification still requires tail and
   solver stress cases, contractual quote comparisons, fixed-stream and
   statistical path evidence, host/state tests and empirical suitability.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

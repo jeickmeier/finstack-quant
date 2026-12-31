@@ -51,9 +51,7 @@ pub(crate) struct HwSigmaVegaCalculator;
 impl MetricCalculator for HwSigmaVegaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         use crate::HW_SIGMA_BUMP;
-        use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-            Hw1fParamFamily, resolve_hw1f_params,
-        };
+        use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
         if context.pricing_model()
             != Some(finstack_quant_valuations_core::pricer::ModelKey::HullWhite1F)
         {
@@ -63,7 +61,7 @@ impl MetricCalculator for HwSigmaVegaCalculator {
         }
         let option: &Swaption = context.instrument_as()?;
         let params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption(option.get_discount_curve_id().as_str()),
+            option.get_discount_curve_id().as_str(),
             &option.instrument_pricing_overrides.model_config,
             None,
             "swaption sigma vega",

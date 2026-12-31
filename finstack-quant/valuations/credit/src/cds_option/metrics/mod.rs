@@ -9,7 +9,6 @@
 //! - CS01 (equivalent running par spread sensitivity)
 //! - DV01 (swap-curve quote sensitivity; canonical IR sensitivity)
 //! - ParSpread (delivered forward in bp, including front-end loss in CDX market mode)
-//! - Implied Volatility
 //! - Recovery01, jump to default
 
 pub(crate) mod delta;

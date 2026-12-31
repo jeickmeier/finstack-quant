@@ -13,7 +13,7 @@ from finstack_quant.models.credit import migration
 
 
 def test_project_two_state_generator() -> None:
-    scale = migration.RatingScale.custom(["AAA", "D"])
+    scale = migration.RatingScale.custom(["AAA", "D"], "D")
     gen = migration.GeneratorMatrix(scale, [-0.01, 0.01, 0.0, 0.0])
 
     projected = migration.project(gen, 5.0)
@@ -26,20 +26,20 @@ def test_project_two_state_generator() -> None:
 
 def test_scale_and_matrix_validation_errors() -> None:
     with pytest.raises(Exception, match=r"Insufficient|states|State"):
-        migration.RatingScale.custom(["AAA"])
+        migration.RatingScale.custom(["AAA"], None)
 
-    scale = migration.RatingScale.custom(["AAA", "D"])
+    scale = migration.RatingScale.custom(["AAA", "D"], "D")
     with pytest.raises(ValueError, match="data must contain 2 x 2 values"):
         migration.TransitionMatrix(scale, [1.0, 0.0, 0.0], 1.0)
 
 
 def test_seeded_simulation_is_deterministic() -> None:
-    scale = migration.RatingScale.custom(["AAA", "D"])
+    scale = migration.RatingScale.custom(["AAA", "D"], "D")
     gen = migration.GeneratorMatrix(scale, [-0.25, 0.25, 0.0, 0.0])
     sim = migration.MigrationSimulator(gen, 3.0)
 
-    paths_a = sim.simulate(0, 8, 42)
-    paths_b = sim.simulate(0, 8, 42)
+    paths_a = sim.simulate(0, 8, 42, 0, 10000)
+    paths_b = sim.simulate(0, 8, 42, 0, 10000)
 
     assert [p.transitions() for p in paths_a] == [p.transitions() for p in paths_b]
     assert all(p.label_at(0.0) == "AAA" for p in paths_a)
@@ -54,12 +54,12 @@ def test_seeded_simulation_is_deterministic() -> None:
     assert migration.RatingPaths.from_json(paths_a.to_json()).to_pandas().equals(frame)
 
 
-def test_empirical_matrix_shape() -> None:
-    scale = migration.RatingScale.custom(["AAA", "D"])
+def test_simulated_transition_matrix_shape() -> None:
+    scale = migration.RatingScale.custom(["AAA", "D"], "D")
     gen = migration.GeneratorMatrix(scale, [-0.05, 0.05, 0.0, 0.0])
     sim = migration.MigrationSimulator(gen, 1.0)
 
-    matrix = sim.empirical_matrix(20, 7)
+    matrix = sim.simulated_transition_matrix(20, 7, 0, 10000)
 
     assert matrix.n_states == 2
     assert len(matrix.to_rows()) == 2
@@ -69,7 +69,7 @@ def test_empirical_matrix_shape() -> None:
 def test_matrices_accept_nested_rows_and_export_labelled_frames() -> None:
     import pickle
 
-    scale = migration.RatingScale.custom(["A", "D"])
+    scale = migration.RatingScale.custom(["A", "D"], "D")
     nested = migration.TransitionMatrix(scale, [[0.9, 0.1], [0.0, 1.0]], 1.0)
     flat = migration.TransitionMatrix(scale, [0.9, 0.1, 0.0, 1.0], 1.0)
     assert nested.to_rows() == flat.to_rows()
@@ -80,7 +80,7 @@ def test_matrices_accept_nested_rows_and_export_labelled_frames() -> None:
     frame = nested.to_pandas()
     assert list(frame.index) == ["A", "D"] == list(frame.columns)
     assert frame.loc["A", "D"] == pytest.approx(0.1)
-    rebuilt = migration.TransitionMatrix.from_dataframe(frame, 1.0)
+    rebuilt = migration.TransitionMatrix.from_dataframe(frame, 1.0, scale)
     assert rebuilt.to_rows() == nested.to_rows()
 
     two_year = nested.compose(nested)
@@ -95,8 +95,13 @@ def test_matrices_accept_nested_rows_and_export_labelled_frames() -> None:
     assert gen.scale == scale
     assert list(gen.to_pandas().columns) == ["A", "D"]
     assert pickle.loads(pickle.dumps(gen)).to_rows() == gen.to_rows()  # noqa: S301 - trusted in-process round trip
-    tol = migration.GeneratorMatrix.from_transition_matrix(nested, 1e-6)
-    assert tol.round_trip_error <= 1e-6
+    tol = migration.GeneratorMatrix.from_transition_matrix(nested, "strict_principal", 1e-6, 1e-6)
+    assert tol.residual is not None
+    assert tol.residual <= 1e-6
+    assert tol.mode == "strict_principal"
+    assert tol.max_correction == 1e-6
+    assert tol.max_residual == 1e-6
+    assert migration.GeneratorMatrix.from_json(tol.to_json()).mode is None
 
     sim = migration.MigrationSimulator(gen, 2.0)
     assert sim.generator.to_rows() == gen.to_rows()
@@ -112,46 +117,51 @@ def test_rating_scale_helpers_and_round_trip() -> None:
     with pytest.raises(KeyError):
         scale.index_of_required("Z")
     assert migration.RatingScale.from_json(scale.to_json()) == scale
-    assert repr(scale) == "RatingScale(default_state=1, index_map={<3 fields>}, labels=[<3 items>])"
+    assert scale.default_state() == 1
+    no_default = migration.RatingScale.custom(["A", "D"], None)
+    assert no_default.default_state() is None
+    assert migration.RatingScale.from_json(no_default.to_json()).default_state() is None
+    with pytest.raises(ValueError, match="default_label"):
+        migration.RatingScale.from_json('{"labels":["A","D"]}')
 
 
 def test_simulation_validation_maps_to_python_errors() -> None:
-    scale = migration.RatingScale.custom(["AAA", "D"])
+    scale = migration.RatingScale.custom(["AAA", "D"], "D")
     gen = migration.GeneratorMatrix(scale, [-0.05, 0.05, 0.0, 0.0])
     sim = migration.MigrationSimulator(gen, 1.0)
 
     with pytest.raises(Exception, match=r"state index|out of range"):
-        sim.simulate(2, 1, 7)
-    with pytest.raises(Exception, match=r"paths per state|positive"):
-        sim.empirical_matrix(0, 7)
+        sim.simulate(2, 1, 7, 0, 10000)
+    with pytest.raises(Exception, match="positive"):
+        sim.simulated_transition_matrix(0, 7, 0, 10000)
 
 
 def test_labeled_transition_matrix_validates_label_order_in_rust() -> None:
     labels = ["A", "B", "D"]
     rows = [[0.90, 0.08, 0.02], [0.10, 0.80, 0.10], [0.0, 0.0, 1.0]]
-    inferred = migration.TransitionMatrix.from_labeled(labels, labels, rows, 1.0)
-    scale = migration.RatingScale.custom(labels)
+    scale = migration.RatingScale.custom(labels, "D")
     explicit = migration.TransitionMatrix.from_labeled(labels, labels, rows, 1.0, scale)
-    assert inferred.to_rows() == explicit.to_rows() == rows
-    assert inferred.probability("A", "B") == 0.08
-    assert inferred.scale.labels() == labels
-    assert inferred.scale.default_state() == 2
+    assert explicit.to_rows() == rows
+    assert explicit.probability("A", "B") == 0.08
+    assert explicit.scale.labels() == labels
+    assert explicit.scale.default_state() == 2
     permuted = ["B", "A", "D"]
     with pytest.raises(ValueError, match="scale mismatch"):
-        migration.TransitionMatrix.from_labeled(labels, permuted, rows, 1.0)
+        migration.TransitionMatrix.from_labeled(labels, permuted, rows, 1.0, scale)
     with pytest.raises(ValueError, match="scale mismatch"):
         migration.TransitionMatrix.from_labeled(permuted, permuted, rows, 1.0, scale)
     with pytest.raises(ValueError, match="scale mismatch"):
         migration.TransitionMatrix.from_labeled(["A", "D"], ["A", "D"], [[0.9, 0.1], [0, 1]], 1.0, scale)
     duplicate = ["A", "A", "D"]
-    with pytest.raises(ValueError, match="duplicate"):
-        migration.TransitionMatrix.from_labeled(duplicate, duplicate, rows, 1.0)
+    with pytest.raises(ValueError, match="scale mismatch"):
+        migration.TransitionMatrix.from_labeled(duplicate, duplicate, rows, 1.0, scale)
 
 
 LABELS = ["BBB", "B", "D"]
 # Row- and column-ordered as LABELS. P(BBB defaults) = 0.0018, P(B defaults) = 0.04.
 TRANSITION = [[0.9482, 0.05, 0.0018], [0.06, 0.90, 0.04], [0.0, 0.0, 1.0]]
-GENERATOR = [[-0.06, 0.05, 0.01], [0.04, -0.10, 0.06], [0.0, 0.0, 0.0]]
+# Exact negative compensated sum of the represented off-diagonal intensities.
+GENERATOR = [[-0.060000000000000005, 0.05, 0.01], [0.04, -0.10, 0.06], [0.0, 0.0, 0.0]]
 # Alphabetical order, the order ``DataFrame.pivot`` returns.
 ALPHABETICAL = ["B", "BBB", "D"]
 
@@ -178,10 +188,10 @@ def _arrow(values: list[list[float]], order: list[str]) -> pa.Table:
 
 @pytest.mark.parametrize("frame", [_pandas, _pandas_columns_only, _pandas_rows_only, _polars, _arrow])
 def test_matrix_constructors_check_the_labels_of_a_frame(frame: Callable[..., Any]) -> None:
-    scale = migration.RatingScale.custom(LABELS)
+    scale = migration.RatingScale.custom(LABELS, "D")
     constructors = [
         (TRANSITION, lambda data: migration.TransitionMatrix(scale, data, 1.0)),
-        (TRANSITION, lambda data: migration.TransitionMatrix.from_labeled(LABELS, LABELS, data, 1.0)),
+        (TRANSITION, lambda data: migration.TransitionMatrix.from_labeled(LABELS, LABELS, data, 1.0, scale)),
         (GENERATOR, lambda data: migration.GeneratorMatrix(scale, data)),
     ]
     for values, build in constructors:
@@ -199,12 +209,12 @@ def test_matrix_constructors_check_the_labels_of_a_frame(frame: Callable[..., An
     ],
 )
 def test_a_frame_without_labels_is_read_by_position(frame: object) -> None:
-    scale = migration.RatingScale.custom(LABELS)
+    scale = migration.RatingScale.custom(LABELS, "D")
     assert migration.TransitionMatrix(scale, frame, 1.0).to_rows() == TRANSITION
 
 
 def test_default_positions_do_not_hide_a_reordered_numeric_scale() -> None:
-    scale = migration.RatingScale.custom(["1", "0"])
+    scale = migration.RatingScale.custom(["1", "0"], "0")
     ordered = pd.DataFrame([[0.9, 0.1], [0.0, 1.0]], index=[1, 0], columns=[1, 0])
     assert migration.TransitionMatrix(scale, ordered, 1.0).probability("1", "0") == 0.1
     with pytest.raises(ValueError, match="data rows are labelled"):
@@ -217,13 +227,13 @@ def test_dataframe_transition_matrix_cannot_relabel_an_explicit_scale() -> None:
     permuted = ["B", "A", "D"]
     rows = [[0.90, 0.08, 0.02], [0.10, 0.80, 0.10], [0.0, 0.0, 1.0]]
     frame = pd.DataFrame(rows, index=permuted, columns=permuted)
-    scale = migration.RatingScale.custom(labels)
+    scale = migration.RatingScale.custom(labels, "D")
     with pytest.raises(ValueError, match="scale mismatch"):
         migration.TransitionMatrix.from_dataframe(frame, 1.0, scale)
-    inferred = migration.TransitionMatrix.from_dataframe(frame, 1.0)
-    assert inferred.scale.labels() == permuted
-    assert inferred.to_rows() == rows
-    assert inferred.probability("B", "A") == 0.08
+    explicit = migration.TransitionMatrix.from_dataframe(frame, 1.0, migration.RatingScale.custom(permuted, "D"))
+    assert explicit.scale.labels() == permuted
+    assert explicit.to_rows() == rows
+    assert explicit.probability("B", "A") == 0.08
     frame.columns = labels
     with pytest.raises(ValueError, match="scale mismatch"):
-        migration.TransitionMatrix.from_dataframe(frame, 1.0)
+        migration.TransitionMatrix.from_dataframe(frame, 1.0, scale)

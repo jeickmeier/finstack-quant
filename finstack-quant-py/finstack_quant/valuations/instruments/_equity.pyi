@@ -368,9 +368,9 @@ class EquityOption(_FactoryOnly):
         """
         Black-Scholes inputs for one unit of this option, resolved from the market as the Black pricer reads them.
 
-        Spot is net of the present value of discrete dividends before expiry
-        when the option has any; the dividend yield is the continuous yield of
-        the option's dividend source; rate and volatility come from the
+        European Black uses spot net of live cash dividends. Early exercise
+        uses quoted spot and residual continuous yield alongside the option's
+        same-day cash schedule. Rate and volatility come from the
         option's discount curve and volatility surface (or a quoted override)
         at the model time to expiry on the option's day count.
 
@@ -1070,7 +1070,7 @@ class EquityOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[tuple[datetime.date | datetime.datetime | pd.Timestamp | str, float]]
-            Positive ``(ex_date, dividend_amount)`` pairs in strictly increasing date order. European pricing uses escrowed spot adjustment; tree pricing restores remaining dividend value at exercise nodes.
+            Positive ``(ex_date, dividend_amount)`` pairs in strictly increasing date order. Cash is paid on the ex-date. European Black uses escrowed spot. Tree pricing reserves all supplied future cash through the last ex-date, including cash after expiry, and retains the continuous yield net of that schedule.
 
         Returns
         -------

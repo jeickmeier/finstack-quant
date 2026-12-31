@@ -263,6 +263,7 @@ export type {
   RoughHestonControls,
   RoundingMode,
   RunProvenance,
+  SabrParameterData,
   SabrParameters,
   ScalarTimeSeries,
   ScenarioPricingOverrides,

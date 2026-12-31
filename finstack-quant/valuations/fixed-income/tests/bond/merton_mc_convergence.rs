@@ -24,11 +24,11 @@ fn base_merton() -> MertonModel {
         0.25,
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        Some(AssetDynamics::GeometricBrownian),
+        },
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid merton model")
 }
@@ -40,11 +40,11 @@ fn merton_with_vol(vol: f64) -> MertonModel {
         vol,
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        Some(AssetDynamics::GeometricBrownian),
+        },
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid merton model")
 }
@@ -56,11 +56,11 @@ fn merton_with_asset_value(asset_value: f64) -> MertonModel {
         0.25,
         100.0,
         0.04,
-        Some(0.0),
-        Some(MertonBarrierType::FirstPassage {
+        0.0,
+        MertonBarrierType::FirstPassage {
             barrier_growth_rate: 0.0,
-        }),
-        Some(AssetDynamics::GeometricBrownian),
+        },
+        AssetDynamics::GeometricBrownian,
     )
     .expect("valid merton model")
 }

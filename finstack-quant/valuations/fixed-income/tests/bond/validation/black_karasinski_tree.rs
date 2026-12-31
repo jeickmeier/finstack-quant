@@ -115,42 +115,100 @@ fn bdt_callable_price_and_oas_are_unchanged() {
     assert!((oas - 0.009_404_135_382_120_336).abs() < 1e-10, "{oas}");
 }
 
-/// As κ → 0 the trinomial Black-Karasinski lattice tends to the binomial
-/// Black-Derman-Toy one. The trinomial-versus-binomial discretization residual
-/// left at small κ shrinks with the step count, so this test prices on
-/// `CONVERGENCE_STEPS` nominal steps (the exercise-alignment search then picks
-/// the final count) to keep that residual below the gaps it compares.
-/// Measured at σ = 20%:
-///
-/// | κ | price − BDT (relative) | OAS − BDT |
-/// |---|------------------------|-----------|
-/// | 1e-2 | 1.40e-4 | 0.907 bp |
-/// | 1e-3 | 1.28e-5 | 0.090 bp |
-/// | 1e-4 | 7.97e-7 | 0.006 bp |
-///
-/// The bounds below are those of the 200-step version of this test, which
-/// measured 2.45e-6 and 0.012 bp at κ = 1e-4.
+const CONVERGENCE_STEPS: usize = 800;
+
+// Offline NumPy controls on ACT/365F. Fit each median by Newton iteration
+// on the Simple discounted state-price sum. Roll the discounted cash and
+// the corrected par cap at Jan 3, 2028. The 103 clean solve uses Jan 2,
+// 2025 as origin and 1/360 of annual coupon accrued. The exercise alignment
+// search gives 932 and 802 intervals at the 800-step request and 233 and
+// 366 at the 200-step request for price and quote respectively.
+// The final payment rolls from Jan 1 to Jan 2, 2032. Its extra day
+// uses the dated forward at -ln(0.82)/7 with the same spread basis
+// as the quote, including the semiannual conversion.
 #[test]
-fn black_karasinski_callable_converges_to_bdt_as_mean_reversion_vanishes() {
-    const CONVERGENCE_STEPS: usize = 800;
-    let (bdt_price, bdt_oas) = price_and_oas(&callable_bond(
+fn fine_bk_grid_preserves_zero_spread_prices_and_rejects_unresolved_periodic_shifts() {
+    let market = market();
+    let (price, oas) = price_and_oas(&callable_bond(
         100.0,
         bdt_config_with_steps(CONVERGENCE_STEPS),
     ));
+    assert!((price - 1_060_113.115_280_586).abs() < 1e-6, "{price}");
+    assert!((oas - 0.009_570_944_611_011_024).abs() < 1e-10, "{oas}");
+    for (kappa, expected) in [
+        (0.01, 1_060_262.197_188_184),
+        (0.001, 1_060_126.731_707_572_7),
+        (0.0001, 1_060_112.272_627_890_8),
+    ] {
+        let bond = callable_bond(100., bk_config_with_steps(kappa, CONVERGENCE_STEPS));
+        let mut unquoted = bond.clone();
+        unquoted.instrument_pricing_overrides.market_quotes = Default::default();
+        let price = unquoted.value(&market, AS_OF).expect("tree price").amount();
+        assert!((price - expected).abs() < 1e-6, "κ = {kappa}, {price}");
 
-    let gaps: Vec<(f64, f64)> = [1e-2, 1e-3, 1e-4]
-        .into_iter()
-        .map(|kappa| {
-            let (price, oas) = price_and_oas(&callable_bond(
-                100.0,
-                bk_config_with_steps(kappa, CONVERGENCE_STEPS),
-            ));
-            (
-                ((price - bdt_price) / bdt_price).abs(),
-                ((oas - bdt_oas) * 1e4).abs(),
-            )
-        })
-        .collect();
+        // At the final departing upper nodes the independent annual
+        // continuous rates are 2006.734, 2006.116 and 2006.051. The
+        // semiannual shift is below one binary64 subnormal unit even at
+        // 100% OAS. The prior zero-shift substitution is retired by
+        // CORE-NUMERICS-01 §7 and MODELS-NUMERICAL-003 §6.
+        let error = bond
+            .price_with_metrics(&market, AS_OF, &[MetricId::Oas], PricingOptions::default())
+            .expect_err("every required callback shift must be representable");
+        assert!(
+            error.to_string().contains("periodic shift out of range"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn semiannual_oas_converges_on_the_original_200_step_request() {
+    let (_, bdt) = price_and_oas(&callable_bond(100., bdt_config()));
+    assert!((bdt - 0.009_571_362_636_698_787).abs() < 1e-10, "{bdt}");
+    let mut last_gap = f64::INFINITY;
+    for (kappa, expected) in [
+        (0.01, 0.009_662_845_373_565_715),
+        (0.001, 0.009_580_054_699_905_758),
+        (0.0001, 0.009_571_498_856_548_568),
+    ] {
+        let (_, oas) = price_and_oas(&callable_bond(100., bk_config(kappa)));
+        assert!((oas - expected).abs() < 1e-10, "κ = {kappa}, {oas}");
+        let gap = (oas - bdt).abs();
+        assert!(gap < last_gap, "κ = {kappa}, OAS gap = {gap}");
+        last_gap = gap;
+    }
+    assert!(last_gap < 0.000_002_5, "gap exceeds 0.025 bp");
+}
+
+/// At σ = 20%, test the original price and OAS convergence bounds
+/// on the same 800-step request with an independently qualified
+/// continuous OAS. Both endpoints use the Simple money-market base.
+#[test]
+fn black_karasinski_callable_converges_to_bdt_as_mean_reversion_vanishes() {
+    let continuous = |mut config: serde_json::Value| {
+        config["oas_quote_compounding"] = "continuous".into();
+        price_and_oas(&callable_bond(100.0, config))
+    };
+    let (bdt_price, bdt_oas) = continuous(bdt_config_with_steps(CONVERGENCE_STEPS));
+    assert!(
+        (bdt_oas - 0.009_403_735_175_721_517).abs() < 1e-10,
+        "{bdt_oas}"
+    );
+    let gaps: Vec<(f64, f64)> = [
+        (0.01, 0.009_494_578_051_150_249),
+        (0.001, 0.009_412_761_505_176_365),
+        (0.0001, 0.009_404_307_339_495_967),
+    ]
+    .into_iter()
+    .map(|(kappa, expected)| {
+        let (price, oas) = continuous(bk_config_with_steps(kappa, CONVERGENCE_STEPS));
+        assert!((oas - expected).abs() < 1e-10, "κ = {kappa}, {oas}");
+        (
+            ((price - bdt_price) / bdt_price).abs(),
+            ((oas - bdt_oas) * 1e4).abs(),
+        )
+    })
+    .collect();
     for pair in gaps.windows(2) {
         assert!(
             pair[1].0 < pair[0].0 && pair[1].1 < pair[0].1,

@@ -1,6 +1,5 @@
 //! Vanilla swaption pricer implementation.
 
-use crate::VolatilityModel;
 use crate::swaption::{GreekInputs, Swaption};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -46,14 +45,7 @@ impl Pricer for SimpleSwaptionBlackPricer {
             InstrumentType::Swaption,
         )?;
 
-        price_swaption(
-            swaption,
-            market,
-            as_of,
-            ModelKey::Black76,
-            VolatilityModel::Black,
-            metrics,
-        )
+        price_swaption(swaption, market, as_of, ModelKey::Black76, metrics)
     }
 
     fn price_raw_dyn(
@@ -67,14 +59,7 @@ impl Pricer for SimpleSwaptionBlackPricer {
             InstrumentType::Swaption,
         )?;
 
-        price_swaption_raw(
-            swaption,
-            market,
-            as_of,
-            ModelKey::Black76,
-            VolatilityModel::Black,
-        )
-        .map(|(pv, _)| pv)
+        price_swaption_raw(swaption, market, as_of, ModelKey::Black76).map(|(pv, _)| pv)
     }
 }
 
@@ -107,14 +92,7 @@ impl Pricer for SimpleSwaptionNormalPricer {
             InstrumentType::Swaption,
         )?;
 
-        price_swaption(
-            swaption,
-            market,
-            as_of,
-            ModelKey::Normal,
-            VolatilityModel::Normal,
-            metrics,
-        )
+        price_swaption(swaption, market, as_of, ModelKey::Normal, metrics)
     }
 
     fn price_raw_dyn(
@@ -128,14 +106,7 @@ impl Pricer for SimpleSwaptionNormalPricer {
             InstrumentType::Swaption,
         )?;
 
-        price_swaption_raw(
-            swaption,
-            market,
-            as_of,
-            ModelKey::Normal,
-            VolatilityModel::Normal,
-        )
-        .map(|(pv, _)| pv)
+        price_swaption_raw(swaption, market, as_of, ModelKey::Normal).map(|(pv, _)| pv)
     }
 }
 
@@ -144,11 +115,10 @@ fn price_swaption(
     market: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
     model: ModelKey,
-    expected_vol_model: VolatilityModel,
     metrics: &[MetricId],
 ) -> std::result::Result<ValuationResult, PricingError> {
     let context = PricingErrorContext::from_instrument(swaption).model(model);
-    let (pv_raw, inputs) = price_swaption_raw(swaption, market, as_of, model, expected_vol_model)?;
+    let (pv_raw, inputs) = price_swaption_raw(swaption, market, as_of, model)?;
     let pv =
         finstack_quant_core::money::Money::from_model_value(pv_raw, swaption.notional.currency())
             .map_err(|error| PricingError::from_core(error, context))?;
@@ -168,10 +138,9 @@ fn price_swaption_raw(
     market: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
     model: ModelKey,
-    expected_vol_model: VolatilityModel,
 ) -> std::result::Result<(f64, Option<GreekInputs>), PricingError> {
     let context = PricingErrorContext::from_instrument(swaption).model(model);
-    if swaption.vol_model != expected_vol_model {
+    if swaption.default_model() != model {
         return Err(PricingError::invalid_input_with_context(
             format!(
                 "swaption volatility model `{}` is incompatible with requested pricing model `{model}`",
@@ -214,6 +183,7 @@ mod tests {
     use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 
     use super::*;
+    use crate::VolatilityModel;
     use date_support::date;
     use discount_forward_curve_support::flat_discount_with_tenor;
     use finstack_quant_models::volatility::sabr::SabrParameters;
@@ -231,13 +201,8 @@ mod tests {
         let mut normal = black.clone();
         normal.vol_model = VolatilityModel::Normal;
         let mut sabr = black.clone();
-        sabr.sabr_params = Some(SabrParameters {
-            alpha: 0.20,
-            beta: 0.5,
-            rho: -0.3,
-            nu: 0.4,
-            shift: None,
-        });
+        sabr.sabr_params =
+            Some(SabrParameters::new(0.20, 0.5, 0.4, -0.3, None).expect("valid SABR parameters"));
         let market = MarketContext::new()
             .insert(flat_discount_with_tenor(
                 black.get_discount_curve_id().as_str(),
@@ -387,7 +352,7 @@ mod tests {
         use finstack_quant_models::volatility::VolatilityConvention;
 
         let as_of = date(2025, 1, 1);
-        let swaption = Swaption::example().expect("swaption");
+        let mut swaption = Swaption::example().expect("swaption");
         let discount =
             flat_discount_with_tenor(swaption.get_discount_curve_id().as_str(), as_of, 0.03, 10.0);
         let market = MarketContext::new()
@@ -404,6 +369,8 @@ mod tests {
         )
         .expect("cube");
         let missing = market.clone().insert_vol_cube(cube.clone());
+        assert!(swaption.resolve_volatility(&missing, 0.03, 2.0).is_err());
+        swaption.vol_model = VolatilityModel::ShiftedBlack;
         assert!(
             swaption
                 .resolve_volatility(&missing, 0.03, 2.0)
@@ -493,6 +460,9 @@ mod tests {
             let mut scalar = swaption.clone();
             scalar.instrument_pricing_overrides =
                 InstrumentPricingOverrides::default().with_implied_volatility(0.2);
+            // Scalar quotes may not borrow a displacement from inactive market data.
+            assert!(scalar.value_raw(&rejected, as_of).is_err());
+            scalar.sabr_params = Some(SabrParameters::from(node));
             assert!(scalar.value_raw(&rejected, as_of).is_ok());
             let after_expiry = swaption.expiry.next_day().expect("next day");
             assert_eq!(

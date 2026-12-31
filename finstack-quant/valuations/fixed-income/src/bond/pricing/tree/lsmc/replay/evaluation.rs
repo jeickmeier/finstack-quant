@@ -74,8 +74,8 @@ impl ReplayTemplate {
         Ok(DecisionSnapshot {
             step,
             features: [
-                factor.short_rate,
-                factor.hazard_rate,
+                factor.rate_factor,
+                factor.hazard_factor,
                 state.outstanding,
                 locked_coupon,
                 accrued.0,
@@ -425,7 +425,7 @@ impl ReplayTemplate {
                                     ))
                                 })?;
                                 policy.predict(&[
-                                    factor.short_rate,
+                                    factor.rate_factor,
                                     0.0,
                                     outstanding,
                                     locked_coupon,

@@ -13,8 +13,8 @@ use finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteO
 
 /// Build a curve-consistent cumulative drift schedule for `GbmProcess::with_drift_schedule`.
 ///
-/// Uses `disc_curve` directly at each step `t_k = k * t / num_steps` rather than
-/// taking a flat rate `r`, rescaling so the terminal cumulative rate equals `r * t`
+/// Uses `disc_curve` directly at each stored simulation knot,
+/// rescaling so the terminal cumulative rate equals `r * t`
 /// for consistency with date-based discounting.
 ///
 /// # Arguments
@@ -23,8 +23,7 @@ use finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteO
 /// * `as_of` - Valuation date anchoring step `t_k = 0`.
 /// * `r` - Effective continuously-compounded terminal risk-free rate consistent with `df(t)`.
 /// * `q` - Continuous dividend yield / foreign carry rate.
-/// * `t` - Option expiry time in years from `as_of`.
-/// * `num_steps` - Number of Monte Carlo time steps (at least 1).
+/// * `grid` - Actual model knots in years from `as_of` through expiry.
 ///
 /// # Errors
 ///
@@ -35,10 +34,9 @@ pub(crate) fn build_gbm_drift_schedule(
     as_of: Date,
     r: f64,
     q: f64,
-    t: f64,
-    num_steps: usize,
+    grid: &finstack_quant_core::math::time_grid::TimeGrid,
 ) -> Result<DriftSchedule> {
-    let knots = num_steps.max(1);
+    let t = grid.get_t_max();
     let as_of_curve_time = disc_curve.day_count().signed_year_fraction(
         disc_curve.base_date(),
         as_of,
@@ -57,19 +55,17 @@ pub(crate) fn build_gbm_drift_schedule(
         1.0
     };
 
-    let mut times = Vec::with_capacity(knots + 1);
-    let mut cumulative = Vec::with_capacity(knots + 1);
-    for k in 0..=knots {
-        let tk = t * (k as f64) / (knots as f64);
+    let times = grid.get_times();
+    let mut cumulative = Vec::with_capacity(times.len());
+    for &tk in times {
         let rate_cum = if tk > 0.0 {
             -(disc_curve.df(as_of_curve_time + tk)? / as_of_df).ln() * scale
         } else {
             0.0
         };
-        times.push(tk);
         cumulative.push(rate_cum - q * tk);
     }
-    DriftSchedule::new(times, cumulative)
+    DriftSchedule::new(times.to_vec(), cumulative)
 }
 
 /// Black-Scholes inputs with discount factor (DF-first approach).

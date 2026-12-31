@@ -40,7 +40,62 @@ const EXPECTED_FAILURES: &[(&str, &str, &str)] = &[(
     "theta horizon reaches physical delivery",
 )];
 
+// CREDIT-15 requires authoritative exercise status at and after expiry.
+// These opening tickets supply no outcome. Settlement dates in the terms
+// specify when an exercised trade would pay, not whether it was exercised.
+// The one-month rolls precede each legal expiry, the six-month rolls follow it.
+const MISSING_EXERCISE: &str =
+    "CDS option at expiry requires confirmed exercise and settlement state";
+
+fn unresolved_exercise(name: &str, as_of: &str, instrument: &Value) -> bool {
+    let Some(file) = name
+        .strip_prefix("pricing/bloomberg/cds_option/")
+        .or_else(|| name.strip_prefix("pricing/quantlib/cds_option/"))
+    else {
+        return false;
+    };
+    let (opening, expiry, payment) = match file {
+        "cdx_ig_46_payer_atm_jun26.json" => ("2026-05-07", "2026-06-17", Some("2026-06-23")),
+        "cdx_ig_47_01_payer_67_1961bp_jan27.json"
+        | "cdx_ig_47_02_receiver_67_1961bp_jan27.json"
+        | "cdx_ig_47_18_receiver_100bp_jan27.json"
+        | "cdx_ig_47_19_payer_100bp_jan27.json" => ("2026-12-16", "2027-01-17", Some("2027-01-21")),
+        "cdx_ig_47_03_receiver_67_1961bp_mar27.json"
+        | "cdx_ig_47_04_payer_67_2033bp_mar27.json"
+        | "cdx_ig_47_05_payer_100bp_mar27.json"
+        | "cdx_ig_47_06_receiver_100bp_mar27.json"
+        | "cdx_ig_47_10_receiver_atm_mar27.json"
+        | "cdx_ig_47_17_payer_atm_mar27.json"
+        | "cdx_ig_47_20_receiver_atm_mar27.json"
+        | "cdx_ig_47_21_receiver_atm_mar27.json"
+        | "cdx_hy_47_01_receiver_99_8950px_mar27.json"
+        | "cdx_hy_47_02_receiver_99_8950px_mar27.json"
+        | "cdx_hy_47_03_receiver_105_0924px_mar27.json"
+        | "cdx_hy_47_07_receiver_atm_mar27.json"
+        | "cdx_hy_47_08_payer_atm_mar27.json"
+        | "cdx_hy_47_09_payer_100px_mar27.json"
+        | "cdx_hy_47_10_receiver_100px_mar27.json" => {
+            ("2026-12-16", "2027-03-17", Some("2027-03-22"))
+        }
+        "cds_option_quantlib_single_name_front_end_protection.json" => {
+            ("2026-01-05", "2026-06-22", None)
+        }
+        _ => return false,
+    };
+    let spec = &instrument["instrument"]["spec"];
+    assert_eq!(as_of, opening, "{name}");
+    assert_eq!(spec["expiry"], expiry, "{name}");
+    assert_eq!(spec["settlement"], "cash", "{name}");
+    assert_eq!(spec["exercise_settlement_date"].as_str(), payment, "{name}");
+    assert!(
+        spec["outcome"].is_null(),
+        "review recorded exercise in {name}"
+    );
+    true
+}
+
 struct Case {
+    unresolved_exercise: bool,
     name: String,
     instrument: String,
     market: MarketContext,
@@ -86,6 +141,11 @@ fn cases(source: &str) -> Vec<Case> {
                 }
             }
             Case {
+                unresolved_exercise: unresolved_exercise(
+                    &name,
+                    &fixture.metadata.valuation_date,
+                    &pricing.instrument,
+                ),
                 market,
                 instrument: pricing.instrument.to_string(),
                 as_of: fixture.metadata.valuation_date.clone(),
@@ -144,7 +204,10 @@ fn check(source: &str, horizons: &[Horizon]) {
             let expected = EXPECTED_FAILURES
                 .iter()
                 .find(|(fixture, at, _)| fixture == name && *at == label)
-                .map(|(_, _, reason)| *reason);
+                .map(|(_, _, reason)| *reason)
+                .or_else(|| {
+                    (case.unresolved_exercise && label == "6M").then_some(MISSING_EXERCISE)
+                });
             match theta(case, horizon) {
                 Ok(value) => {
                     report.push(format!("{name}\t{label}\tok\t{value}\n"));
@@ -197,8 +260,18 @@ fn theta_is_finite_bloomberg_goldens() {
 }
 
 #[test]
-fn theta_is_finite_published_goldens() {
-    check("published", &HORIZONS);
+fn theta_is_finite_1d_published_goldens() {
+    check("published", &HORIZONS[..1]);
+}
+
+#[test]
+fn theta_is_finite_1m_published_goldens() {
+    check("published", &HORIZONS[1..2]);
+}
+
+#[test]
+fn theta_is_finite_6m_published_goldens() {
+    check("published", &HORIZONS[2..]);
 }
 
 #[test]

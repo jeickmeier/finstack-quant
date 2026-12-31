@@ -81,6 +81,12 @@ py_builder_setters!(PyBarrierOptionBuilder("BarrierOptionBuilder", module = "fin
     } => |b| b.expiry(value);
     expiry_fixing(value: Option<f64>) => |b| b.expiry_fixing_opt(value);
     observed_barrier_breached(value: Option<bool>) => |b| b.observed_barrier_breached_opt(value);
+    monitoring_start_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.monitoring_start_date_opt(value);
+    at_hit_payment(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "at_hit_payment")?;
+    } => |b| b.at_hit_payment_opt(value);
     quantity(value: f64) => |b| b.quantity(value);
     currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
@@ -109,6 +115,8 @@ py_builder_setters!(PyBarrierOptionBuilder("BarrierOptionBuilder", module = "fin
 });
 
 py_py_getters!(PyBarrierOption("BarrierOption", module = "finstack_quant.valuations.instruments._barrier_option") |s, py, 'py| {
+    monitoring_start_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py,s.inner.monitoring_start_date);
+    at_hit_payment -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py,&s.inner.at_hit_payment);
     rebate_timing -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.rebate_timing);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);

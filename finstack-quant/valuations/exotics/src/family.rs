@@ -91,14 +91,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     registry.register(
         crate::commodity::commodity_spot_option::pricer::CommoditySpotOptionMcPricer::new(
             crate::commodity::commodity_spot_option::CommodityMcParams {
-                params: finstack_quant_models::monte_carlo::process::schwartz_smith::SchwartzSmithParams {
-                    kappa: 1.0,
-                    sigma_x: 0.3,
-                    sigma_y: 0.15,
-                    rho_xy: 0.3,
-                    mu_y: 0.0,
-                    lambda_x: 0.0,
-                },
+                params: finstack_quant_models::monte_carlo::process::schwartz_smith::SchwartzSmithParams::new(1.0, 0.3, 0.0, 0.15, 0.3, 0.0)?,
                 num_paths: 100_000,
                 num_steps: 252,
                 seed: None,

@@ -1,7 +1,7 @@
 //! Breakeven spread widening over built-in instruments.
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -80,8 +80,6 @@ fn linear_targets_require_their_signed_quote_exposure() {
 /// through real production instruments, asserted against fixed regression pins.
 #[test]
 fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
-    use finstack_quant_cashflows::builder::ScheduleParams;
-    use finstack_quant_core::dates::StubKind;
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::term_structures::{
         BaseCorrelationCurve, CreditIndexData, HazardCurve, PriceCurve, PriceCurveKind,
@@ -89,9 +87,8 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     use finstack_quant_core::types::CurveId;
-    use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
     use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-        CdsTranche, CdsTrancheParams,
+        CdsTranche, CdsTrancheParams, TrancheSchedule, TrancheSettlement, TrancheTerms,
     };
     use finstack_quant_valuations::instruments::equity::dcf_equity::DiscountedCashFlow;
     use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
@@ -239,6 +236,15 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 .expect("bc"),
         );
         let index = CreditIndexData::builder()
+            .numeric_tranche(
+                42,
+                1,
+                date!(2030 - 01 - 01),
+                as_of,
+                finstack_quant_models::correlation::CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("Gaussian copula fingerprint"),
+            )
             .homogeneous(125, 0.40)
             .index_credit_curve(Arc::clone(&hz))
             .base_correlation_curve(Arc::clone(&bc))
@@ -261,22 +267,17 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
             500.0,
         )
         .expect("params");
-        let sched = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-            stub: StubKind::ShortBack,
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("weekends_only".into()),
-            grid: finstack_quant_core::dates::GridMode::Natural,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-        })
-        .expect("valid schedule conventions");
         let mut tranche = CdsTranche::new(
             "CDX_IG42_3_7_5Y",
             &params,
-            &sched,
-            CdsDateRegime::Standard,
+            TrancheSchedule::Quarterly {
+                first_accrual_day: date!(2024 - 12 - 20),
+                calendar_id: "weekends_only".into(),
+            },
+            TrancheTerms {
+                first_covered_day: date!(2024 - 12 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             CurveId::from("USD-OIS"),
             CurveId::from("CDX.NA.IG.42"),
             PayReceive::Receive,
@@ -295,9 +296,16 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("BaseCorrelation breakeven");
-        assert!((res.get_measures()[&MetricId::CarryTotal] - 1_184.307_002).abs() < 0.05);
-        assert!((res.get_measures()[&MetricId::Correlation01] - 19_146.947_188).abs() < 0.1);
-        assert!((res.get_measures()[&MetricId::Breakeven] - (-0.061_853_568)).abs() < 1e-5);
+        // Independent SciPy binomial tails integrated over [-10, 10] with
+        // 192, 256 and 384 Legendre nodes. Daily opening ACT/360 balances
+        // and loss payments give USD -496944.541920 on Jan 1. Conditioning
+        // hazard survival and discount factors on Jan 2 gives -495760.159888.
+        // No authenticated cash settles over the roll. At correlations
+        // shifted by -/+ 0.01 the opening PVs are -515978.271900 and
+        // -477705.439606. Linear breakeven is in correlation points.
+        assert!((res.get_measures()[&MetricId::CarryTotal] - 1_184.382_032).abs() < 0.05);
+        assert!((res.get_measures()[&MetricId::Correlation01] - 19_136.416_147).abs() < 0.1);
+        assert!((res.get_measures()[&MetricId::Breakeven] - (-0.061_891_528)).abs() < 1e-5);
     }
 
     // 5. Wacc -> DiscountedCashFlow::example

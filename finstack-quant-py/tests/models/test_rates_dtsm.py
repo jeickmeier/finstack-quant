@@ -70,7 +70,7 @@ def test_constant_fit_scores_and_pca_restore() -> None:
     del state["r_squared_avg"]
     with pytest.raises(ValueError, match="r_squared_avg"):
         FactorTimeSeries.from_json(json.dumps(state))
-    fit = YieldPca.fit(YieldPanel(TENORS, YIELDS))
+    fit = YieldPca.fit(YieldPanel(TENORS, YIELDS), "indexed")
     saved = json.loads(fit.to_json())
     assert "eigenvalues" not in saved
     saved["loadings"][0][0] = 2.0
@@ -79,10 +79,10 @@ def test_constant_fit_scores_and_pca_restore() -> None:
 
 
 def test_pca_shock_orientation_and_centered_rank_on_restore() -> None:
-    fit = YieldPca.fit_yield_changes([[0.001, -0.002], [-0.001, 0.002], [0.0, 0.0]], [1.0, 5.0])
+    fit = YieldPca.fit_yield_changes([[0.001, -0.002], [-0.001, 0.002], [0.0, 0.0]], [1.0, 5.0], "indexed")
     assert fit.scenario([1.0]) == pytest.approx([-0.001, 0.002])
     assert YieldPca.from_json(fit.to_json()).scenario([1.0]) == fit.scenario([1.0])
-    short = YieldPca.fit_yield_changes([[0.001, 0.0005], [-0.01, -0.001]], [1.0, 5.0])
+    short = YieldPca.fit_yield_changes([[0.001, 0.0005], [-0.01, -0.001]], [1.0, 5.0], "indexed")
     assert short.components_for_threshold(1.0) == 1
     view = json.loads(short.truncated(1).to_json())
     view["total_variance"] *= 2.0
@@ -93,9 +93,9 @@ def test_pca_shock_orientation_and_centered_rank_on_restore() -> None:
 
 @pytest.mark.parametrize("small", [[1e-17, -1e-17] * 2, [1e-17] * 4])
 def test_pca_rejects_small_dependent_or_uncentered_scores(small: list[float]) -> None:
-    fit = YieldPca.fit_yield_changes([[0.001, 0.0], [-0.001, 0.0]] * 2, [1.0, 5.0])
+    fit = YieldPca.fit_yield_changes([[0.001, 0.0], [-0.001, 0.0]] * 2, [1.0, 5.0], "indexed")
     saved = json.loads(fit.to_json())
-    saved["scores"][0][4:] = small
+    saved["spectrum"]["left"][0] = small
     with pytest.raises(ValueError, match="uncorrelated"):
         YieldPca.from_json(json.dumps(saved))
 
@@ -104,13 +104,35 @@ def test_pca_small_correlated_axes_and_scenario_overflow() -> None:
     saved = {
         "tenors": [1.0, 2.0, 3.0],
         "loadings": [np.eye(3).ravel().tolist(), 3, 3],
-        "scores": [[1, -1, 0, 0, 0, 0, 1e-8, -1e-8, 0, 0, 5e-9, -5e-9], 4, 3],
+        "spectrum": {
+            "exponent": 1,
+            "singular_values": [0.7071067811865476, 7.071067811865476e-9, 3.535533905932738e-9],
+            "left": [
+                [
+                    0.7071067811865476,
+                    -0.7071067811865476,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.7071067811865476,
+                    -0.7071067811865476,
+                    0.0,
+                    0.0,
+                    0.7071067811865476,
+                    -0.7071067811865476,
+                ],
+                4,
+                3,
+            ],
+        },
+        "cadence": "indexed",
         "mean_origin": [[0, 0, 0], 3, None],
         "mean_offset": [[0, 0, 0], 3, None],
     }
     with pytest.raises(ValueError, match="uncorrelated"):
         YieldPca.from_json(json.dumps(saved))
-    pca = YieldPca.fit_yield_changes([[-2.0, 0.0], [2.0, 0.0]], [1.0, 5.0])
+    pca = YieldPca.fit_yield_changes([[-2.0, 0.0], [2.0, 0.0]], [1.0, 5.0], "indexed")
     assert pca.components_for_threshold(0.0) == 0
     for invalid in (-1.0, 1.1, np.nan, np.inf):
         with pytest.raises(ValueError, match="threshold"):
@@ -118,12 +140,12 @@ def test_pca_small_correlated_axes_and_scenario_overflow() -> None:
     with pytest.raises(RuntimeError, match="scenario"):
         pca.scenario([1e308])
     with pytest.raises(RuntimeError, match="scenario"):
-        pca.apply_scenario([1e308, 0.0], [4e307])
+        pca.apply_scenario([1.0, 5.0], [1e308, 0.0], [4e307])
 
 
 def test_diebold_li_typed_pipeline() -> None:
     panel = YieldPanel(TENORS, YIELDS, DATES)
-    model = DieboldLi().fit(panel)
+    model = DieboldLi(0.7308).fit(panel, "daily")
     assert model.lambda_ == pytest.approx(0.7308)
     assert model.phi is not None
     assert len(model.phi) == 3
@@ -138,21 +160,21 @@ def test_diebold_li_typed_pipeline() -> None:
     assert forecast.to_pandas().columns.tolist() == ["tenor", "yield", "lower_95", "upper_95"]
     assert DieboldLi.from_json(model.to_json()).forecast(2).yields == forecast.yields
     with pytest.raises(ValueError, match="fit_var"):
-        DieboldLi().extract_factors(panel).forecast(1)
+        DieboldLi(0.7308).extract_factors(panel).forecast(1)
     with pytest.raises(ValueError, match=r"Lambda must be positive"):
         DieboldLi(-1.0)
 
 
 def test_var_requires_residual_degrees_of_freedom_and_stability() -> None:
     short = YieldPanel(TENORS, YIELDS[:5], DATES[:5])
-    extracted = DieboldLi().extract_factors(short)
+    extracted = DieboldLi(0.7308).extract_factors(short)
     assert extracted.factors is not None
     with pytest.raises(ValueError, match="at least 6"):
-        extracted.fit_var()
+        extracted.fit_var("daily")
     with pytest.raises(ValueError, match="at least 6"):
-        DieboldLi().fit(short)
+        DieboldLi(0.7308).fit(short, "daily")
     with pytest.raises(ValueError, match="strictly stable"):
-        DieboldLi().fit(YieldPanel(TENORS, UNSTABLE_YIELDS, DATES))
+        DieboldLi(0.7308).fit(YieldPanel(TENORS, UNSTABLE_YIELDS, DATES), "daily")
 
 
 def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
@@ -171,7 +193,7 @@ def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
     for row, expected in zip(rows, yields, strict=True):
         assert nelson_siegel_yields(0.7308, row, TENORS) == pytest.approx(expected, abs=1e-14)
     panel = YieldPanel(TENORS, yields)
-    model = DieboldLi().fit(panel)
+    model = DieboldLi(0.7308).fit(panel, "indexed")
     assert model.intercept is not None
     assert model.long_run_mean is not None
     assert model.phi is not None
@@ -187,7 +209,7 @@ def test_var_intercept_stationary_mean_and_rank_one_innovation() -> None:
 
 def test_yield_pca_view_from_yield_changes() -> None:
     panel = YieldPanel(TENORS, YIELDS)
-    view = YieldPca.fit_yield_changes(panel.yield_changes(), TENORS).truncated(2)
+    view = YieldPca.fit_yield_changes(panel.yield_changes(), TENORS, "indexed").truncated(2)
     assert isinstance(view, YieldPcaView)
     assert view.tenors == TENORS
     assert view.num_components == 2
@@ -196,11 +218,11 @@ def test_yield_pca_view_from_yield_changes() -> None:
 
 def test_yield_pca_typed_api() -> None:
     panel = YieldPanel(TENORS, YIELDS)
-    pca = YieldPca.fit(panel)
+    pca = YieldPca.fit(panel, "indexed")
     assert pca.tenors == TENORS
     assert pca.to_pandas().columns.tolist()[:2] == ["PC1", "PC2"]
     assert len(pca.scenario([2.0])) == 4
-    assert pca.apply_scenario(YIELDS[-1], [0.0]) == pytest.approx(YIELDS[-1])
+    assert pca.apply_scenario(TENORS, YIELDS[-1], [0.0]) == pytest.approx(YIELDS[-1])
     view = pca.truncated(1)
     assert view.explained_variance_ratio == pca.variance_explained[:1]
     # Sample covariance trace across the four columns of five yield changes.
@@ -209,12 +231,18 @@ def test_yield_pca_typed_api() -> None:
     altered["eigenvalues"][0] = 0.0
     with pytest.raises(ValueError, match="diagnostics"):
         YieldPcaView.from_json(json.dumps(altered))
+    with pytest.raises(ValueError, match="tenor grid"):
+        pca.apply_scenario([1.0, 2.0, 5.0, 11.0], YIELDS[-1], [0.0])
+    empty = pca.truncated(0)
+    assert empty.num_components == 0
+    assert empty.scores == [[], [], [], [], []]
+    assert YieldPcaView.from_json(empty.to_json()) == empty
     with pytest.raises(ValueError, match=r"n_components must be in"):
-        pca.truncated(0)
+        pca.truncated(5)
 
 
 def test_reextracting_factors_clears_stale_var_state() -> None:
-    original = DieboldLi().fit(YieldPanel(TENORS, YIELDS))
+    original = DieboldLi(0.7308).fit(YieldPanel(TENORS, YIELDS), "indexed")
     replacement_yields = [
         [0.032, 0.035, 0.042, 0.043],
         [0.030, 0.037, 0.040, 0.047],
@@ -246,3 +274,25 @@ def test_yield_panel_tenor_labels_and_numpy_axes() -> None:
     np.testing.assert_array_equal(panel.to_numpy(), yields)
     with pytest.raises((TypeError, ValueError)):
         YieldPanel.from_dataframe(frame.set_axis(["invalid", "2025-01-02", "2025-01-03"]))
+
+
+def test_cadence_is_explicit_and_dated_pca_preserves_endpoints() -> None:
+    panel = YieldPanel(TENORS, YIELDS, DATES)
+    for cadence in ("indexed", "monthly"):
+        with pytest.raises(ValueError, match="cadence"):
+            DieboldLi(0.7308).fit(panel, cadence)
+        with pytest.raises(ValueError, match="cadence"):
+            YieldPca.fit(panel, cadence)
+    fit = YieldPca.fit(panel, "daily")
+    view = fit.truncated(1)
+    assert json.loads(view.to_json())["dates"] == json.loads(fit.to_json())["dates"]
+    assert json.loads(view.to_json())["cadence"] == "daily"
+
+
+def test_yield_pca_shock_survives_variance_underflow() -> None:
+    # Record 28: the sample standard deviation of two opposites is sqrt(2) times the magnitude.
+    fit = YieldPca.fit_yield_changes([[1e-200, 0.0], [-1e-200, 0.0]], [1.0, 5.0], "indexed")
+    assert fit.num_components == 1
+    with pytest.raises(RuntimeError):
+        _ = fit.eigenvalues
+    assert fit.scenario([1.0]) == pytest.approx([1.414213562373095e-200, 0.0], abs=1e-214, rel=0.0)

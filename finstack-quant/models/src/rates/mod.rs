@@ -8,4 +8,5 @@
 pub mod clock;
 pub mod dtsm;
 pub mod hull_white;
+mod hull_white_payments;
 pub mod hw1f;

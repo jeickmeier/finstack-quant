@@ -8,48 +8,76 @@ use finstack_quant_core::{Error, Result};
 
 use super::*;
 
-// The marginal regression tolerance is 1e-8 cash per 100 cash of exposure.
-const DISCOUNT_FIT_BP: f64 = 1e-6;
-const SURVIVAL_FIT_BP: f64 = 1e-6;
+use super::tree::Axis;
+use finstack_quant_core::math::probability::{CorrelatedBernoulli, correlation_bounds};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+impl Axis {
+    fn prepare(
+        sigma: f64,
+        kappa: f64,
+        h: f64,
+        steps: usize,
+        minimum: f64,
+        factor: &str,
+    ) -> Result<Self> {
+        if sigma == 0.0 {
+            return Ok(Self::default());
+        }
+        let x = kappa * h;
+        let decrement = -(-x).exp_m1();
+        let integrated = if x == 0.0 {
+            h
+        } else if x > 350.0 {
+            0.5 / kappa
+        } else {
+            h * (-(-2.0 * x).exp_m1() / (2.0 * x))
+        };
+        let shift = 2.0 * (sigma * integrated.sqrt());
+        if !shift.is_finite() || shift <= 0.0 || !(shift * steps as f64).is_finite() {
+            return Err(fit_error(factor, 0, "OU node spacing is not representable"));
+        }
+        let mut axis = Self {
+            decrement,
+            shift,
+            retention: None,
+        };
+        // A row's probabilities are monotone in storage order. The minimum
+        // of 4p(1-p) occurs at an endpoint even after rounding the weights.
+        for step in 0..steps {
+            for node in [0, step] {
+                let p = axis.up(step, node);
+                let retention = 4.0 * p * (1.0 - p);
+                if !(p > 0.0 && p < 1.0 && retention >= minimum) {
+                    return Err(fit_error(
+                        factor,
+                        step,
+                        format_args!(
+                            "unsupported binary law at node {node}, up probability {p}, variance retention {retention}, minimum {minimum}"
+                        ),
+                    ));
+                }
+                if axis
+                    .retention
+                    .is_none_or(|old| retention < old.min_retention)
+                {
+                    axis.retention = Some(VarianceRetention {
+                        min_retention: retention,
+                        worst_step: step,
+                        worst_node: node,
+                    });
+                }
+            }
+        }
+        Ok(axis)
+    }
+}
 const BRENT_MAX_UPDATES: usize = 100;
 const BRENT_RELATIVE_COORDINATE_TOLERANCE: f64 = 1e-12;
 
 impl RatesCreditTree {
-    /// Scan one calibrated factor's lattice for conditional-variance loss.
-    ///
-    /// Visits exactly the `(step, node)` pairs the backward induction visits
-    /// (`step in 0..steps`, matching [`Self::scan_correlation_feasibility`] and
-    /// `price_with_node_coupons`), evaluating the same per-node marginal
-    /// probability pricing uses. Without mean reversion (`scale == 0`) every
-    /// `p` is exactly ½ and retention is uniformly `1.0`, so the scan is
-    /// skipped.
-    pub(super) fn variance_retention(
-        &self,
-        levels: &[FactorRow],
-        reference: f64,
-        scale: f64,
-    ) -> VarianceRetention {
-        let mut out = VarianceRetention::default();
-        if scale == 0.0 {
-            return out;
-        }
-        for (step, row) in levels.iter().enumerate().take(self.config.steps) {
-            for x in row.values() {
-                let p = Self::up_prob_from_scale(x, reference, scale);
-                let retention = 4.0 * p * (1.0 - p);
-                out.total_nodes += 1;
-                if p <= 0.0 || p >= 1.0 {
-                    out.clamped_nodes += 1;
-                }
-                if retention < out.min_retention {
-                    out.min_retention = retention;
-                    out.worst_step = step;
-                }
-            }
-        }
-        out
-    }
-
     /// Node hazard actually used by calibration and pricing.
     ///
     /// The additive-normal factor can go negative on a wide lattice; a
@@ -108,8 +136,7 @@ impl RatesCreditTree {
         }
         for (step, pair) in targets.times.windows(2).enumerate() {
             let expected = horizon * ((step + 1) as f64 / steps as f64);
-            let tolerance = (8.0 * f64::EPSILON * expected).max(dt * 1e-10);
-            if !pair[1].is_finite() || pair[1] <= pair[0] || (pair[1] - expected).abs() > tolerance
+            if !pair[1].is_finite() || pair[1] <= pair[0] || pair[1].to_bits() != expected.to_bits()
             {
                 return Err(Error::Validation(format!(
                     "rates-credit calibration requires an evenly spaced, strictly increasing \
@@ -164,29 +191,32 @@ impl RatesCreditTree {
                 )));
             }
         }
-        if !self.config.correlation.is_finite() || !(-1.0..=1.0).contains(&self.config.correlation)
+        let c = &self.config;
+        if (c.rate_vol > 0.0 && c.hazard_vol > 0.0) != c.correlation.is_some() {
+            return Err(Error::Validation(
+                "rates-credit correlation is required exactly when both factors are stochastic"
+                    .into(),
+            ));
+        }
+        if !(c.min_retention > 0.0
+            && c.min_retention <= 1.0
+            && (0.0..=1.0).contains(&c.max_floor_mass)
+            && c.discount_tolerance_bp > 0.0
+            && c.discount_tolerance_bp.is_finite()
+            && c.survival_tolerance_bp > 0.0
+            && c.survival_tolerance_bp < 10000.0)
         {
-            return Err(Error::Validation(format!(
-                "rates-credit correlation must be finite and in [-1, 1], got {}",
-                self.config.correlation
-            )));
+            return Err(Error::Validation(
+                "invalid rates-credit retention, floor or fit controls".into(),
+            ));
         }
-
-        for (name, kappa) in [
-            ("rate_mean_reversion", self.config.rate_mean_reversion),
-            ("hazard_mean_reversion", self.config.hazard_mean_reversion),
-        ] {
-            if kappa > KAPPA_MAX {
-                return Err(Error::Validation(format!(
-                    "{name} = {kappa:.4} exceeds the binomial-lattice limit \
-                     (KAPPA_MAX = {KAPPA_MAX}). At this speed the conditional variance of \
-                     the factor collapses to a fraction of its intended value, which \
-                     degrades option-value accuracy for callable bonds and term loans. \
-                     Use HullWhiteTree for mean reversion above this threshold."
-                )));
-            }
+        let active = usize::from(c.rate_vol > 0.0) + usize::from(c.hazard_vol > 0.0);
+        let work = (steps as u128) * (2 + (steps as u128 - 1) * active as u128) / 2;
+        if work > 100_000_000 || steps > 1_000_000 {
+            return Err(Error::Validation(
+                "rates-credit marginal work exceeds allocation limit".into(),
+            ));
         }
-
         cumulative_hazard
             .get_total()
             .map_err(|err| fit_error("hazard", steps - 1, err))?;
@@ -221,15 +251,23 @@ impl RatesCreditTree {
         candidate.calibration_times = targets.times.clone();
 
         let log_discounts: Vec<_> = targets.discount_factors.iter().map(|d| d.ln()).collect();
-        candidate.rate_ref = -log_discounts[1] / dt;
-        candidate.hazard_ref = targets.integrated_hazards[0] / dt;
-        candidate.rate_prob_scale =
-            Self::prob_scale(self.config.rate_mean_reversion, self.config.rate_vol, dt);
-        candidate.hazard_prob_scale = Self::prob_scale(
-            self.config.hazard_mean_reversion,
-            self.config.hazard_vol,
+        let c = &self.config;
+        candidate.rate_axis = Axis::prepare(
+            c.rate_vol,
+            c.rate_mean_reversion,
             dt,
-        );
+            c.steps,
+            c.min_retention,
+            "rate",
+        )?;
+        candidate.hazard_axis = Axis::prepare(
+            c.hazard_vol,
+            c.hazard_mean_reversion,
+            dt,
+            c.steps,
+            c.min_retention,
+            "hazard",
+        )?;
         candidate.calibrated_rates = candidate.fit_rates(&log_discounts, dt)?;
         candidate.calibrated_hazards = candidate.fit_hazards(&targets.integrated_hazards, dt)?;
         let (fit, saturation) =
@@ -237,194 +275,55 @@ impl RatesCreditTree {
         candidate.fit = Some(Box::new(fit));
         candidate.hazard_floor_saturation = saturation;
 
-        candidate.validate_correlation_feasibility()?;
+        candidate.correlation_range = candidate.scan_correlation_feasibility()?;
+        candidate.cache_radius =
+            if candidate.rate_axis.decrement == 0.0 && candidate.hazard_axis.decrement == 0.0 {
+                0
+            } else {
+                self.config.steps.min(96)
+            };
+        candidate.laws = (0..(candidate.cache_radius * 2 + 1).pow(2))
+            .map(|_| std::sync::OnceLock::new())
+            .collect();
+        candidate.model_id = NEXT_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| Error::Internal("rates-credit model identifiers exhausted".into()))?;
 
-        candidate.rate_terms = node_terms_table(&candidate.calibrated_rates, |step, rate| {
-            candidate.rate_node_terms(step, rate, dt)
+        candidate.rate_terms = node_terms_table(&candidate.calibrated_rates, |step, node, rate| {
+            candidate.rate_node_terms(step, node, rate, dt)
         });
-        candidate.hazard_terms = node_terms_table(&candidate.calibrated_hazards, |step, hazard| {
-            candidate.hazard_node_terms(step, hazard, dt)
-        });
+        candidate.hazard_terms =
+            node_terms_table(&candidate.calibrated_hazards, |step, node, hazard| {
+                candidate.hazard_node_terms(step, node, hazard, dt)
+            });
 
         *self = candidate;
         Ok(())
     }
 
-    /// Verify the configured correlation is attainable at every node pair.
-    ///
-    /// Two Bernoulli marginals admit a correlation only inside their Fréchet
-    /// bounds. With both mean reversions zero every marginal is exactly ½ and
-    /// the whole range `[-1, 1]` is attainable, so the scan is skipped. Mean
-    /// reversion skews the corner nodes' marginals away from ½ and shrinks the
-    /// attainable interval sharply: with both speeds at [`KAPPA_MAX`] over a
-    /// five-year lattice the feasible `|ρ|` measures about `0.12`
-    /// (σ_r = 0.012, σ_λ = 0.05, 40 steps). The exact bound depends on the
-    /// volatilities and step count as well — the skew scales like
-    /// `κ·(x − x_ref)·√Δt / (2σ)` — so callers should read it from
-    /// [`Self::max_feasible_correlation`] rather than assume a fixed number.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] naming the offending step and node pair,
-    /// their marginal probabilities, and the largest `|ρ|` feasible across the
-    /// whole lattice.
-    pub(super) fn validate_correlation_feasibility(&self) -> Result<()> {
-        let rho = self.config.correlation;
-        if rho == 0.0 {
-            return Ok(());
-        }
-        // Without mean reversion every marginal is ½ and any |ρ| ≤ 1 is
-        // attainable, so there is nothing to scan.
-        if self.config.rate_mean_reversion == 0.0 && self.config.hazard_mean_reversion == 0.0 {
-            return Ok(());
-        }
-
-        let (lattice_lo, lattice_hi, worst) = self.scan_correlation_feasibility(Some(rho));
-        let Some((step, i, j, p_r, p_h, node_lo, node_hi)) = worst else {
-            return Ok(());
+    fn scan_correlation_feasibility(&self) -> Result<Option<(f64, f64)>> {
+        let Some(rho) = self.config.correlation else {
+            return Ok(None);
         };
-        let max_feasible_abs = lattice_lo.abs().min(lattice_hi.abs()).max(0.0);
-        Err(Error::Validation(format!(
-            "rate_credit_correlation = {rho:.4} is not attainable on this lattice. \
-             At step {step}, rate node {i} / hazard node {j}, the marginal \
-             up-probabilities are p_r = {p_r:.4} and p_h = {p_h:.4}, whose Fréchet \
-             bounds admit only ρ ∈ [{node_lo:.4}, {node_hi:.4}]. Across the whole \
-             lattice the attainable interval is [{lattice_lo:.4}, {lattice_hi:.4}], \
-             so the largest usable |ρ| is {max_feasible_abs:.4}. Mean reversion is \
-             what narrows this: it skews the corner nodes' marginals away from ½. \
-             Reduce |ρ|, or reduce the mean-reversion speeds \
-             (rate κ = {kappa_r}, hazard κ = {kappa_h}).",
-            kappa_r = self.config.rate_mean_reversion,
-            kappa_h = self.config.hazard_mean_reversion,
-        )))
-    }
-
-    /// Non-degenerate minimum and maximum marginal up-probabilities in a row.
-    ///
-    /// Degenerate marginals carry no correlation and therefore impose no
-    /// Fréchet constraint. The returned indices preserve a useful diagnostic
-    /// node when an extrema pair rejects the requested correlation.
-    pub(super) fn marginal_probability_extrema(
-        row: FactorRow,
-        reference: f64,
-        scale: f64,
-    ) -> Option<((usize, f64), (usize, f64))> {
-        let mut minimum: Option<(usize, f64)> = None;
-        let mut maximum: Option<(usize, f64)> = None;
-        for (index, level) in row.values().enumerate() {
-            let probability = Self::up_prob_from_scale(level, reference, scale);
-            if probability <= 0.0 || probability >= 1.0 {
-                continue;
-            }
-            if minimum.is_none_or(|(_, current)| probability < current) {
-                minimum = Some((index, probability));
-            }
-            if maximum.is_none_or(|(_, current)| probability > current) {
-                maximum = Some((index, probability));
-            }
-        }
-        minimum.zip(maximum)
-    }
-
-    /// Lattice-wide Fréchet-admissible correlation interval.
-    ///
-    /// For Bernoulli marginals, the upper correlation bound decreases with
-    /// the absolute distance between their logits, so a cross-extrema pair is
-    /// binding. The lower bound is least negative at either the joint minima
-    /// or the joint maxima. Checking all four combinations of the two
-    /// marginal extrema is therefore exactly equivalent to the Cartesian
-    /// node-pair scan, while reducing a `steps`-row scan from cubic to
-    /// quadratic work.
-    ///
-    /// Returns the intersection over those binding pairs together with one
-    /// pair (if any) at which `probe` falls outside the admissible interval.
-    #[allow(clippy::type_complexity)]
-    pub(super) fn scan_correlation_feasibility(
-        &self,
-        probe: Option<f64>,
-    ) -> (f64, f64, Option<(usize, usize, usize, f64, f64, f64, f64)>) {
-        let mut lattice_lo = -1.0_f64;
-        let mut lattice_hi = 1.0_f64;
-        let mut worst = None;
-
+        let (mut lo, mut hi) = (-1.0_f64, 1.0_f64);
         for step in 0..self.config.steps {
-            let Some((rate_min, rate_max)) = Self::marginal_probability_extrema(
-                self.calibrated_rates[step],
-                self.rate_ref,
-                self.rate_prob_scale,
-            ) else {
-                continue;
-            };
-            let Some((hazard_min, hazard_max)) = Self::marginal_probability_extrema(
-                self.calibrated_hazards[step],
-                self.hazard_ref,
-                self.hazard_prob_scale,
-            ) else {
-                continue;
-            };
-
-            for (i, p_r) in [rate_min, rate_max] {
-                for (j, p_h) in [hazard_min, hazard_max] {
-                    let Some((node_lo, node_hi)) = Self::node_correlation_range(p_r, p_h) else {
-                        continue;
-                    };
-                    lattice_lo = lattice_lo.max(node_lo);
-                    lattice_hi = lattice_hi.min(node_hi);
-                    if probe.is_some_and(|rho| rho < node_lo || rho > node_hi) {
-                        worst.get_or_insert((step, i, j, p_r, p_h, node_lo, node_hi));
-                    }
+            for i in [0, step] {
+                for j in [0, step] {
+                    let (p, q) = (self.rate_axis.up(step, i), self.hazard_axis.up(step, j));
+                    let (lower, upper) = correlation_bounds(p, q)?.ok_or_else(|| {
+                        fit_error("correlation", step, "missing stochastic bounds")
+                    })?;
+                    CorrelatedBernoulli::new(p,q,Some(rho)).map_err(|err|fit_error("correlation",step,format_args!("infeasible correlation {rho} at ({i},{j}), attainable [{lower},{upper}]: {err}")))?;
+                    lo = lo.max(lower);
+                    hi = hi.min(upper);
                 }
             }
         }
-        (lattice_lo, lattice_hi, worst)
-    }
-
-    /// Fréchet-admissible correlation interval for two Bernoulli marginals.
-    ///
-    /// With `±1` coding the joint law is pinned by the single joint-up
-    /// probability `a = P(up, up)`, which must satisfy
-    /// `max(0, p_r + p_h − 1) ≤ a ≤ min(p_r, p_h)`, and the realized
-    /// correlation is `ρ = (a − p_r·p_h) / √(var_r·var_h)`. Mapping the bounds
-    /// on `a` through that relation gives the attainable `ρ` interval.
-    ///
-    /// Returns `None` when either marginal is degenerate (`p = 0` or `1`):
-    /// that factor does not move at the node, so no correlation is
-    /// expressible and the joint is the independent product.
-    #[inline]
-    pub(super) fn node_correlation_range(p_r: f64, p_h: f64) -> Option<(f64, f64)> {
-        let var_r = p_r * (1.0 - p_r);
-        let var_h = p_h * (1.0 - p_h);
-        let denom = (var_r * var_h).sqrt();
-        if denom.is_nan() || denom <= 0.0 {
-            return None;
-        }
-        let a_lo = (p_r + p_h - 1.0).max(0.0);
-        let a_hi = p_r.min(p_h);
-        Some(((a_lo - p_r * p_h) / denom, (a_hi - p_r * p_h) / denom))
-    }
-
-    /// Precomputed probability slope `-kappa * sqrt(dt) / (2 * sigma)`.
-    #[inline]
-    pub(super) fn prob_scale(kappa: f64, sigma: f64, dt: f64) -> f64 {
-        if kappa <= 0.0 || dt <= 0.0 {
-            0.0
-        } else {
-            -kappa * dt.sqrt() / (2.0 * sigma.max(1e-12))
-        }
-    }
-
-    /// Evaluate moment-matched up-probability using a precomputed [`Self::prob_scale`].
-    #[inline]
-    pub(super) fn up_prob_from_scale(x: f64, x_ref: f64, scale: f64) -> f64 {
-        if scale == 0.0 {
-            0.5
-        } else {
-            (0.5 + (x - x_ref) * scale).clamp(0.0, 1.0)
-        }
+        Ok(Some((lo, hi)))
     }
 
     fn fit_rates(&self, targets: &[f64], dt: f64) -> Result<Vec<FactorRow>> {
-        let shift = node_shift(self.config.rate_vol, dt, "discount")?;
+        let shift = self.rate_axis.shift;
         let mut rows = Vec::with_capacity(targets.len());
         let mut weights = MarginalWeights::new(targets.len(), shift);
         let mut log_discount = NeumaierAccumulator::default();
@@ -433,40 +332,48 @@ impl RatesCreditTree {
                 anchor: 0.0,
                 anchor_node: 0,
                 shift,
-                nodes: step + 1,
+                nodes: self.rate_axis.width(step),
             };
             let log_base = weights.log_average(zero_anchor, |rate| -rate * dt);
             let row = FactorRow {
                 anchor: (log_base + (log_discount.get_total()? - target)) / dt,
                 ..zero_anchor
             };
-            log_discount.add(weights.advance(row, dt, step, false, |rate| {
-                self.rate_node_terms(step, rate, dt)
+            log_discount.add(weights.advance(row, dt, step, false, |node, rate| {
+                self.rate_node_terms(step, node, rate, dt)
             })?)?;
             rows.push(row);
         }
-        append_terminal(&mut rows, false)?;
+        append_terminal(&mut rows, self.rate_axis)?;
         Ok(rows)
     }
 
     fn fit_hazards(&self, targets: &[f64], dt: f64) -> Result<Vec<FactorRow>> {
-        let shift = node_shift(self.config.hazard_vol, dt, "hazard")?;
+        let shift = self.hazard_axis.shift;
         let mut rows = Vec::with_capacity(targets.len() + 1);
         let mut weights = MarginalWeights::new(targets.len() + 1, shift);
         for (step, &target) in targets.iter().enumerate() {
             let mut row = FactorRow {
                 anchor: 0.0,
-                anchor_node: step,
+                anchor_node: self.hazard_axis.width(step) - 1,
                 shift,
-                nodes: step + 1,
+                nodes: self.hazard_axis.width(step),
             };
-            row.anchor = solve_hazard_top(&weights, row, dt, target, step, BRENT_MAX_UPDATES)?;
-            weights.advance(row, dt, step, true, |hazard| {
-                self.hazard_node_terms(step, hazard, dt)
+            row.anchor = solve_hazard_top(
+                &weights,
+                row,
+                dt,
+                target,
+                step,
+                BRENT_MAX_UPDATES,
+                self.config.survival_tolerance_bp,
+            )?;
+            weights.advance(row, dt, step, true, |node, hazard| {
+                self.hazard_node_terms(step, node, hazard, dt)
             })?;
             rows.push(row);
         }
-        append_terminal(&mut rows, true)?;
+        append_terminal(&mut rows, self.hazard_axis)?;
         Ok(rows)
     }
 
@@ -491,8 +398,8 @@ impl RatesCreditTree {
         for (step, &target_hazard) in hazards.iter().enumerate() {
             let rate_row = self.calibrated_rates[step];
             let local_discount_log =
-                discount_weights.advance(rate_row, dt, step, false, |rate| {
-                    self.rate_node_terms(step, rate, dt)
+                discount_weights.advance(rate_row, dt, step, false, |node, rate| {
+                    self.rate_node_terms(step, node, rate, dt)
                 })?;
             discount_log.add(local_discount_log)?;
             let target_local_log = discounts[step + 1] - discounts[step];
@@ -500,14 +407,14 @@ impl RatesCreditTree {
                 "local discount",
                 step,
                 relative_bp(local_discount_log - target_local_log),
-                DISCOUNT_FIT_BP,
+                self.config.discount_tolerance_bp,
                 &mut largest_local_discount,
             )?;
             check_residual(
                 "cumulative discount",
                 step + 1,
                 relative_bp(discount_log.get_total()? - discounts[step + 1]),
-                DISCOUNT_FIT_BP,
+                self.config.discount_tolerance_bp,
                 &mut largest_discount,
             )?;
 
@@ -517,18 +424,28 @@ impl RatesCreditTree {
                 "local hazard",
                 step,
                 hazard_error_bp(fitted_hazard, target_hazard),
-                SURVIVAL_FIT_BP,
+                self.config.survival_tolerance_bp,
                 &mut largest_local_hazard,
             )?;
             saturation.zero_loss_steps += usize::from(target_hazard == 0.0);
             let (at_floor, below_floor) = survival_weights.floor_mass(hazard_row);
+            if target_hazard > 0.0
+                && hazard_row.shift > 0.0
+                && at_floor > self.config.max_floor_mass
+            {
+                return Err(fit_error(
+                    "hazard",
+                    step,
+                    "zero intensity mass exceeds the admitted maximum",
+                ));
+            }
             if at_floor > saturation.max_mass_at_floor {
                 saturation.max_mass_at_floor = at_floor;
                 saturation.worst_step = step;
             }
             saturation.max_mass_below_floor = saturation.max_mass_below_floor.max(below_floor);
-            survival_weights.advance(hazard_row, dt, step, true, |hazard| {
-                self.hazard_node_terms(step, hazard, dt)
+            survival_weights.advance(hazard_row, dt, step, true, |node, hazard| {
+                self.hazard_node_terms(step, node, hazard, dt)
             })?;
             // Accumulate differences rather than subtracting two rounded tail logs.
             survival_log_error.add(target_hazard - fitted_hazard)?;
@@ -536,7 +453,7 @@ impl RatesCreditTree {
                 "cumulative survival",
                 step + 1,
                 relative_bp(survival_log_error.get_total()?),
-                SURVIVAL_FIT_BP,
+                self.config.survival_tolerance_bp,
                 &mut largest_survival,
             )?;
         }
@@ -599,31 +516,18 @@ fn check_residual(
     Ok(())
 }
 
-fn node_shift(sigma: f64, dt: f64, factor: &str) -> Result<f64> {
-    let shift = 2.0 * (sigma * dt.sqrt());
-    if !shift.is_finite() || (sigma > 0.0 && shift == 0.0) {
-        return Err(fit_error(factor, 0, "node spacing is not representable"));
-    }
-    Ok(shift)
-}
-
-fn append_terminal(rows: &mut Vec<FactorRow>, hazard: bool) -> Result<()> {
+fn append_terminal(rows: &mut Vec<FactorRow>, axis: Axis) -> Result<()> {
     let step = rows.len();
-    let last = rows[step - 1];
-    let terminal = FactorRow {
-        anchor: last.anchor + if hazard { 0.5 } else { -0.5 } * last.shift,
-        anchor_node: if hazard { step } else { 0 },
-        nodes: step + 1,
-        ..last
-    };
-    if !terminal.value_unchecked(0).is_finite() || !terminal.value_unchecked(step).is_finite() {
-        return Err(fit_error(
-            if hazard { "hazard" } else { "discount" },
-            step,
-            "terminal levels are not finite",
-        ));
+    let anchor = axis.centered(step, 0);
+    if !anchor.is_finite() {
+        return Err(fit_error("terminal", step, "non-finite centered factor"));
     }
-    rows.push(terminal);
+    rows.push(FactorRow {
+        anchor,
+        anchor_node: 0,
+        nodes: axis.width(step),
+        shift: axis.shift,
+    });
     Ok(())
 }
 
@@ -686,7 +590,7 @@ impl MarginalWeights {
         dt: f64,
         step: usize,
         hazard: bool,
-        terms: impl Fn(f64) -> NodeTerms,
+        terms: impl Fn(usize, f64) -> NodeTerms,
     ) -> Result<f64> {
         let factor = if hazard { "hazard" } else { "discount" };
         let mut scale = f64::NEG_INFINITY;
@@ -694,13 +598,17 @@ impl MarginalWeights {
         self.up_probs.clear();
         for (node, &weight) in self.current.iter().enumerate() {
             let level = row.value_unchecked(node);
-            let terms = terms(level);
+            let terms = terms(node, level);
+            // Credit propagates the integrated intensity directly, preserving
+            // tiny default probabilities. Discounting consumes the stored
+            // factor, so replay must include its binary64 rounding.
             let exponent = if hazard {
                 -terms.level * dt
             } else {
                 terms.decay_to_next.ln()
             };
-            if !level.is_finite()
+            if (!hazard && (!terms.decay_to_next.is_finite() || terms.decay_to_next <= 0.0))
+                || !level.is_finite()
                 || !exponent.is_finite()
                 || !(0.0..=1.0).contains(&terms.up_prob)
                 || (hazard && terms.level > 0.0 && exponent == 0.0)
@@ -810,6 +718,7 @@ fn solve_hazard_top(
     target: f64,
     step: usize,
     max_updates: usize,
+    tolerance_bp: f64,
 ) -> Result<f64> {
     if target == 0.0 {
         return Ok(0.0);
@@ -837,7 +746,7 @@ fn solve_hazard_top(
         let top_only = -(-log_loss_to_top.exp()).ln_1p() / dt;
         if top_only >= average && top_only < distance {
             let fitted = local_hazard(weights, with_top(top_only), dt, step)?;
-            if top_only <= row.shift && hazard_error_bp(fitted, target) <= SURVIVAL_FIT_BP {
+            if top_only <= row.shift && hazard_error_bp(fitted, target) <= tolerance_bp {
                 return Ok(top_only);
             }
             if fitted > target {
@@ -868,7 +777,7 @@ fn solve_hazard_top(
     };
     let lower_value = local_hazard(weights, with_top(average), dt, step)?;
     if lower_value >= target {
-        if hazard_error_bp(lower_value, target) <= SURVIVAL_FIT_BP {
+        if hazard_error_bp(lower_value, target) <= tolerance_bp {
             return Ok(average);
         }
         return Err(fit_error(
@@ -911,7 +820,7 @@ mod tests {
             shift: 0.2,
             nodes: 3,
         };
-        let error = solve_hazard_top(&weights, row, 1.0, 0.15, 2, 1)
+        let error = solve_hazard_top(&weights, row, 1.0, 0.15, 2, 1, 1e-6)
             .expect_err("one Brent update cannot fit the interior root");
         assert!(error.to_string().contains("max iterations"), "{error}");
     }

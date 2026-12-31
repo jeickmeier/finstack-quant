@@ -9,7 +9,7 @@
       "global_cap": 0.2,
       "global_floor": 0.0,
       "id": "CLIQ-SPX-QTR",
-      "initial_level": null,
+      "initial_level": 4500.0,
       "local_cap": 0.05,
       "local_floor": 0.0,
       "notional": {

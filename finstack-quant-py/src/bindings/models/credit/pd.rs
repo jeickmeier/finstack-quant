@@ -11,7 +11,6 @@ use finstack_quant_models::credit::pd::{
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
-use super::scoring::PyScoringResult;
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.models.credit.pd", "pit_to_ttc")]
@@ -99,14 +98,9 @@ pub struct PyMasterScaleResult {
     inner: MasterScaleResult,
 }
 
-impl PyMasterScaleResult {
-    pub(super) fn from_inner(inner: MasterScaleResult) -> Self {
-        Self { inner }
-    }
-}
-
 py_getters!(PyMasterScaleResult("MasterScaleResult", module = "finstack_quant.models.credit.pd") |s| {
     grade -> &str = &s.inner.grade;
+    scale -> PyMasterScale = PyMasterScale { inner:s.inner.scale.clone() };
     central_pd -> f64 = s.inner.central_pd;
     input_pd -> f64 = s.inner.input_pd;
     grade_index -> usize = s.inner.grade_index;
@@ -142,53 +136,32 @@ pub struct PyMasterScale {
 impl PyMasterScale {
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.__init__")]
     #[new]
-    #[pyo3(text_signature = "(grades)")]
-    fn new(grades: Vec<PyMasterScaleGrade>) -> PyResult<Self> {
+    #[pyo3(text_signature = "(snapshot, probability_basis, grades)")]
+    fn new(
+        snapshot: &Bound<'_, PyAny>,
+        probability_basis: String,
+        grades: Vec<PyMasterScaleGrade>,
+    ) -> PyResult<Self> {
+        let source =
+            crate::bindings::json_bridge::py_to_serde(snapshot.py(), snapshot, "snapshot")?;
         let grades = grades.into_iter().map(|g| g.inner).collect();
-        MasterScale::new(grades)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.default_calibration")]
-    #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn default_calibration() -> PyResult<Self> {
-        MasterScale::default_calibration()
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.from_registry_id")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(scale_id)")]
-    fn from_registry_id(scale_id: &str) -> PyResult<Self> {
-        MasterScale::from_registry_id(scale_id)
+        MasterScale::new(source, probability_basis, grades)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.map_pd")]
-    #[pyo3(text_signature = "($self, pd)")]
-    fn map_pd(&self, pd: f64) -> PyResult<PyMasterScaleResult> {
-        let result = self.inner.map_pd(pd).map_err(core_to_py)?;
+    #[pyo3(text_signature = "($self, pd, basis)")]
+    fn map_pd(&self, pd: f64, basis: &str) -> PyResult<PyMasterScaleResult> {
+        let result = self.inner.map_pd(pd, basis).map_err(core_to_py)?;
         Ok(PyMasterScaleResult { inner: result })
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.map_pds")]
-    #[pyo3(text_signature = "($self, pds)")]
-    fn map_pds(&self, pds: Vec<f64>) -> PyResult<PyArrowTable> {
-        let rows = self.inner.map_pds(&pds).map_err(core_to_py)?;
+    #[pyo3(text_signature = "($self, pds, basis)")]
+    fn map_pds(&self, pds: Vec<f64>, basis: &str) -> PyResult<PyArrowTable> {
+        let rows = self.inner.map_pds(&pds, basis).map_err(core_to_py)?;
         PyArrowTable::from_envelope(&MasterScaleResult::table_from_rows(&rows).map_err(core_to_py)?)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.map_score")]
-    #[pyo3(text_signature = "($self, result)")]
-    fn map_score(&self, result: &PyScoringResult) -> PyResult<PyMasterScaleResult> {
-        self.inner
-            .map_score(&result.inner)
-            .map(|inner| PyMasterScaleResult { inner })
-            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.pd", "MasterScale.__len__")]
@@ -201,6 +174,8 @@ serde_repr!(PyMasterScale, "MasterScale");
 
 py_getters!(PyMasterScale("MasterScale", module = "finstack_quant.models.credit.pd") |s| {
     n_grades -> usize = s.inner.n_grades();
+    snapshot_id -> String = s.inner.get_snapshot_id().to_owned();
+    probability_basis -> String = s.inner.probability_basis().to_owned();
     grades -> Vec<PyMasterScaleGrade> = s
         .inner
         .grades()

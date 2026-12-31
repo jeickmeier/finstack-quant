@@ -86,6 +86,9 @@ def test_path_statistics_report_running_lows_and_quantiles() -> None:
     # gone below zero; the running low is the last value.
     paths = simulate_paths({
         "process": {"type": "brownian", "mu": -1.0, "sigma": 0.0},
+        "scheme": "exact",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [0.5],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 2},
         "num_paths": 4,
@@ -150,7 +153,8 @@ def test_merton_path_statistics_share_the_path_table() -> None:
 
     # Two fixed paths 100 -> 110 and 100 -> 90: terminal mean 100, running low 90.
     paths = SimulatedPaths.from_json(
-        '{"times": [0.0, 1.0], "asset_values": [100.0, 110.0, 100.0, 90.0], "num_paths": 2, "num_steps": 1}'
+        '{"times": [0.0, 1.0], "asset_values": [100.0, 110.0, 100.0, 90.0], "num_paths": 2, "num_steps": 1,'
+        '"seed":"42","stream":"7","antithetic":false}'
     )
     stats = paths.statistics(quantiles=[0.5]).to_pandas()
     assert stats["factor"].tolist() == ["asset_value", "asset_value"]

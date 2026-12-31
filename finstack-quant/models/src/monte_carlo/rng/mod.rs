@@ -49,10 +49,8 @@
 //! - [`finstack_quant_core::math::random::SobolRng`]: Low-discrepancy sequence for quasi-Monte Carlo
 //! - Brownian-bridge path construction over Sobol draws: enabled with
 //!   [`crate::monte_carlo::pricer::path_dependent::SobolConstruction::BrownianBridge`]
-//! - [`fbm`]: True fractional-Brownian-motion increment generators
-//!   (exact Cholesky and windowed conditional-Gaussian recursion)
-//! - [`volterra`]: Riemann-Liouville Volterra process increment generator for
-//!   the rough Bergomi model (Bennedsen-Lunde-Pakkanen hybrid scheme)
+//! - [`fbm`]: Stationary fractional Brownian increments by chronological Cholesky.
+//! - [`volterra`]: Actual-grid RL levels and sampled variances.
 //!
 //! # References
 //!

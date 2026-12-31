@@ -69,9 +69,9 @@ fn with_parameter(
         asset_vol,
         debt_barrier,
         base.risk_free_rate(),
-        Some(base.payout_rate()),
-        Some(barrier_type),
-        Some(dynamics),
+        base.payout_rate(),
+        barrier_type,
+        dynamics,
     )
 }
 

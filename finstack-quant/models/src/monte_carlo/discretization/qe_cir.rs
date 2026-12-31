@@ -1,6 +1,6 @@
 //! Quadratic-Exponential (QE) scheme for CIR process.
 //!
-//! The QE scheme (Andersen, 2008) ensures positive variance while maintaining
+//! The QE scheme (Andersen, 2008) ensures nonnegative variance while maintaining
 //! accuracy for the square-root diffusion process.
 //!
 //! This is extracted from the Heston QE implementation and can be reused
@@ -14,31 +14,6 @@ use super::qe_common::{QeStepConstants, qe_regime_from_constants};
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 #[derive(Debug, Clone, Copy)]
-struct PreparedCirParams {
-    kappa: f64,
-    theta: f64,
-    sigma: f64,
-}
-
-impl PreparedCirParams {
-    #[inline]
-    fn from_params(params: &CirParams) -> Self {
-        Self {
-            kappa: params.kappa,
-            theta: params.theta,
-            sigma: params.sigma,
-        }
-    }
-
-    #[inline]
-    fn matches(self, params: &CirParams) -> bool {
-        self.kappa.to_bits() == params.kappa.to_bits()
-            && self.theta.to_bits() == params.theta.to_bits()
-            && self.sigma.to_bits() == params.sigma.to_bits()
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
 struct PreparedCirStep {
     t: f64,
     dt: f64,
@@ -47,50 +22,43 @@ struct PreparedCirStep {
 
 /// QE discretization for CIR process.
 ///
-/// Handles the square-root diffusion while ensuring positivity.
+/// Handles the square-root diffusion while preserving nonnegativity.
 ///
 /// # Algorithm
 ///
 /// For variance:
 /// - Compute ψ = s²/m² (scaled variance)
-/// - If ψ ≤ ψ_c: use power/gamma approximation
+/// - If ψ ≤ ψ_c: use a squared shifted normal
 /// - If ψ > ψ_c: use exponential/uniform mixture
 #[derive(Debug, Clone)]
 pub struct QeCir {
-    /// Critical value for ψ (default 1.5)
-    psi_c: f64,
     /// CIR parameters for which `prepared_steps` were computed.
-    prepared_params: Option<PreparedCirParams>,
+    prepared_params: Option<CirParams>,
     /// Per-step precomputed QE constants indexed by `StepInterval::index`.
     prepared_steps: Vec<PreparedCirStep>,
 }
 
 impl QeCir {
+    pub(in crate::monte_carlo) const STEP_BYTES: usize = size_of::<PreparedCirStep>();
+
     /// Create a new QE CIR discretization.
     pub fn new() -> Self {
         Self {
-            psi_c: 1.5,
             prepared_params: None,
             prepared_steps: Vec::new(),
         }
     }
 
-    /// Create with custom ψ_c threshold.
-    ///
-    /// Andersen (2008, §3.2.4) requires ψ_c ∈ \[1, 2\]; see
-    /// [`super::qe_heston::QeHeston::with_psi_c`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when `psi_c` is not in
-    /// \[1, 2\].
-    pub fn with_psi_c(psi_c: f64) -> finstack_quant_core::Result<Self> {
-        super::qe_common::validate_psi_c(psi_c)?;
-        Ok(Self {
-            psi_c,
-            prepared_params: None,
-            prepared_steps: Vec::new(),
-        })
+    fn check_step(t: f64, dt: f64, x: &[f64], z: &[f64]) -> finstack_quant_core::Result<()> {
+        if x.len() != 1 || z.len() != 1 {
+            return Err(finstack_quant_core::InputError::DimensionMismatch.into());
+        }
+        if !t.is_finite() || t < 0.0 || !dt.is_finite() || dt <= 0.0 || !(t + dt).is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid CIR QE interval".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn prepare_params(&mut self, params: &CirParams, grid: &TimeGrid) {
@@ -106,10 +74,15 @@ impl QeCir {
             .map(|(&t, &dt)| PreparedCirStep {
                 t,
                 dt,
-                qe: QeStepConstants::new(params.kappa, params.theta, params.sigma, dt),
+                qe: QeStepConstants::new(
+                    params.get_kappa(),
+                    params.get_theta(),
+                    params.get_sigma(),
+                    dt,
+                ),
             })
             .collect();
-        self.prepared_params = Some(PreparedCirParams::from_params(params));
+        self.prepared_params = Some(params.clone());
     }
 }
 
@@ -120,6 +93,12 @@ impl Default for QeCir {
 }
 
 impl Discretization<CirProcess> for QeCir {
+    fn preparation_bytes(&self, _process: &CirProcess, steps: usize) -> usize {
+        steps.saturating_mul(Self::STEP_BYTES)
+    }
+    fn scheme_id(&self) -> &'static str {
+        "qe_cir"
+    }
     fn prepare(&mut self, process: &CirProcess, time_grid: &TimeGrid) {
         self.prepare_params(process.params(), time_grid);
     }
@@ -134,12 +113,13 @@ impl Discretization<CirProcess> for QeCir {
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
         let params = process.params();
-        if self.prepared_params.is_some_and(|p| p.matches(params))
+        if self.prepared_params.as_ref() == Some(params)
             && let Some(&c) = self.prepared_steps.get(interval.index)
             && c.t.to_bits() == interval.t.to_bits()
             && c.dt.to_bits() == interval.dt.to_bits()
         {
-            x[0] = qe_regime_from_constants(x[0], params.sigma, interval.dt, self.psi_c, c.qe)
+            Self::check_step(interval.t, interval.dt, x, z)?;
+            x[0] = qe_regime_from_constants(x[0], params.get_sigma(), interval.dt, 1.5, c.qe)?
                 .sample(z[0])?;
             return Ok(());
         }
@@ -150,15 +130,21 @@ impl Discretization<CirProcess> for QeCir {
     fn step(
         &self,
         process: &CirProcess,
-        _t: f64,
+        t: f64,
         dt: f64,
         x: &mut [f64],
         z: &[f64],
         _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
+        Self::check_step(t, dt, x, z)?;
         let params = process.params();
-        let c = QeStepConstants::new(params.kappa, params.theta, params.sigma, dt);
-        x[0] = qe_regime_from_constants(x[0], params.sigma, dt, self.psi_c, c).sample(z[0])?;
+        let c = QeStepConstants::new(
+            params.get_kappa(),
+            params.get_theta(),
+            params.get_sigma(),
+            dt,
+        );
+        x[0] = qe_regime_from_constants(x[0], params.get_sigma(), dt, 1.5, c)?.sample(z[0])?;
         Ok(())
     }
 
@@ -170,6 +156,12 @@ impl Discretization<CirProcess> for QeCir {
 // The CIR++ state is the unshifted CIR factor, so its transition is the base
 // CIR transition; the deterministic shift φ(t) never enters the step.
 impl Discretization<CirPlusPlusProcess> for QeCir {
+    fn preparation_bytes(&self, _process: &CirPlusPlusProcess, steps: usize) -> usize {
+        steps.saturating_mul(Self::STEP_BYTES)
+    }
+    fn scheme_id(&self) -> &'static str {
+        "qe_cir"
+    }
     fn prepare(&mut self, process: &CirPlusPlusProcess, time_grid: &TimeGrid) {
         self.prepare_params(process.cir().params(), time_grid);
     }
@@ -279,8 +271,8 @@ mod tests {
         let proc_b = CirProcess::new(CirParams::new(0.8, 0.05, 0.25).unwrap());
         let proc_pp = CirPlusPlusProcess::new(
             CirProcess::new(CirParams::new(0.5, 0.04, 0.15).unwrap()),
-            vec![0.0, 1.0],
             vec![0.01, 0.02],
+            vec![0.0, 1.0],
         )
         .expect("valid cir++");
         let grid = TimeGrid::uniform(1.0, 52).expect("uniform 52-step grid");

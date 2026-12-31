@@ -9,14 +9,15 @@ use finstack_quant_models::correlation::{
 #[test]
 fn checked_constructors_preserve_zero_and_large_factor_inputs() {
     for volatility in [0.0, 0.001, 3.0] {
-        let model = LatentSingleFactor::new(volatility, 20.0).expect("valid factors");
+        let model = LatentSingleFactor::new(volatility).expect("valid factors");
         assert_eq!(model.volatility(), volatility);
-        assert_eq!(model.mean_reversion(), 20.0);
-        let spec = LatentFactorSpec::single_factor(volatility, 20.0).expect("valid spec");
+
+        let spec = LatentFactorSpec::single_factor(volatility).expect("valid spec");
         let json = serde_json::to_value(&spec).expect("wire");
         let restored: LatentFactorSpec = serde_json::from_value(json).expect("valid wire");
         assert_eq!(restored, spec);
-        let model = LatentMultiFactor::uncorrelated(1, vec![volatility]).expect("valid multi");
+        let model = LatentMultiFactor::uncorrelated(vec!["A".into()], 1e-10, vec![volatility])
+            .expect("valid multi");
         assert_eq!(model.volatilities(), &[volatility]);
     }
     for correlation in [-1.0, 1.0] {
@@ -25,17 +26,19 @@ fn checked_constructors_preserve_zero_and_large_factor_inputs() {
         assert_eq!(model.prepay_vol(), 0.0);
         assert_eq!(model.credit_vol(), 3.0);
         let model = LatentFactorKind::Two(model);
-        assert_eq!(model.diagonal_factor_contribution(0, 2.0), 0.0);
-        assert_eq!(model.diagonal_factor_contribution(1, 9.0), 0.0);
+        assert_eq!(
+            model.generate_correlated_factors(&[2., 9.]).unwrap(),
+            [0., 6.]
+        );
+        assert!(model.generate_correlated_factors(&[2., f64::NAN]).is_err());
     }
 }
 
 #[test]
 fn invalid_factor_inputs_fail_constructors_specs_and_wire() {
     for bad in [-0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(LatentSingleFactor::new(bad, 0.0).is_err());
-        assert!(LatentSingleFactor::new(0.0, bad).is_err());
-        assert!(LatentFactorSpec::single_factor(bad, 0.0).is_err());
+        assert!(LatentSingleFactor::new(bad).is_err());
+        assert!(LatentFactorSpec::single_factor(bad).is_err());
         assert!(LatentTwoFactor::new(bad, 0.2, 0.0).is_err());
         assert!(LatentFactorSpec::two_factor(0.2, bad, 0.0).is_err());
     }
@@ -51,28 +54,26 @@ fn invalid_factor_inputs_fail_constructors_specs_and_wire() {
     ] {
         assert!(serde_json::from_value::<LatentFactorSpec>(wire).is_err());
     }
-    assert!(LatentMultiFactor::uncorrelated(0, vec![]).is_err());
+    assert!(LatentMultiFactor::uncorrelated(vec![], 1e-10, vec![]).is_err());
     assert!(
         LatentMultiFactor::new(
-            2,
+            vec!["A".into(), "B".into()],
+            1e-10,
             vec![0.1, 0.2],
             vec![1.0, 1.0000000001, 1.0000000001, 1.0]
         )
         .is_err()
     );
     assert!(
-        LatentFactorSpec::SingleFactor {
-            volatility: -0.1,
-            mean_reversion: 0.0
-        }
-        .build()
-        .is_err()
+        LatentFactorSpec::SingleFactor { volatility: -0.1 }
+            .build()
+            .is_err()
     );
 }
 
 #[test]
 fn test_single_factor_creation() {
-    let model = LatentSingleFactor::new(0.25, 0.1).expect("valid model inputs");
+    let model = LatentSingleFactor::new(0.25).expect("valid model inputs");
     let kind = LatentFactorKind::Single(model.clone());
     assert_eq!(kind.num_factors(), 1);
     assert!((model.volatility() - 0.25).abs() < 1e-10);
@@ -89,42 +90,51 @@ fn test_two_factor_creation() {
 }
 
 #[test]
-fn test_diagonal_factor_contribution_single_factor() {
-    let kind =
-        LatentFactorKind::Single(LatentSingleFactor::new(1.0, 0.0).expect("valid model inputs"));
+fn test_whole_vector_single_factor() {
+    let kind = LatentFactorKind::Single(LatentSingleFactor::new(1.0).expect("valid model inputs"));
 
-    let factor = kind.diagonal_factor_contribution(0, 1.5);
+    let factor = kind.generate_correlated_factors(&[1.5]).unwrap()[0];
     assert!((factor - 1.5).abs() < 1e-10);
 }
 
 #[test]
-fn test_diagonal_factor_contribution_two_factor_credit_uses_diagonal_loading() {
-    // Regression: the diagonal credit contribution must include the L[1,1]
-    // Cholesky factor √(1 − ρ²). Previously this returned z · credit_vol,
-    // double-counting the systematic component when combined with the
-    // correlated draw path.
-    let rho: f64 = -0.30;
-    let credit_vol: f64 = 0.30;
-    let kind = LatentFactorKind::Two(
-        LatentTwoFactor::new(0.20, credit_vol, rho).expect("valid model inputs"),
-    );
-
-    let z = 2.0;
-    let expected = 0.572_363_520_850_167_4;
-    let factor = kind.diagonal_factor_contribution(1, z);
-    assert!(
-        (factor - expected).abs() < 1e-10,
-        "diagonal credit contribution: expected {expected}, got {factor}"
-    );
+fn credit_first_pair_preserves_signed_endpoints_and_distinct_scales() {
+    for (rho, expected) in [(-1., [-6., 10.]), (1., [6., 10.]), (0., [12., 10.])] {
+        let kind = LatentFactorSpec::two_factor(3., 5., rho)
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(kind.factor_names(), ["Prepayment", "Credit"]);
+        assert_eq!(
+            kind.generate_correlated_factors(&[2., 4.]).unwrap(),
+            expected
+        );
+    }
+    let kind = LatentFactorSpec::two_factor(1., 1., 0.5)
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(kind.systematic_variance(&[1., 2.]).unwrap(), 7.);
+    assert!(kind.generate_correlated_factors(&[2.]).is_err());
 }
 
 #[test]
-fn test_diagonal_factor_contribution_two_factor_prepay_unchanged() {
-    // Prepayment is factor 0; L[0,0] = 1 so the contribution is z · vol.
-    let kind =
-        LatentFactorKind::Two(LatentTwoFactor::new(0.20, 0.30, -0.30).expect("valid model inputs"));
-    let factor = kind.diagonal_factor_contribution(0, 1.5);
-    assert!((factor - 0.30).abs() < 1e-10);
+fn authored_factors_preserve_original_innovation_order() {
+    // CREDIT-09 fixed pivoted reference, order 1,3,2.
+    let model = LatentMultiFactor::new(
+        vec!["A".into(), "B".into(), "C".into()],
+        1e-10,
+        vec![1.; 3],
+        vec![1., 0.9, 0.1, 0.9, 1., 0.2, 0.1, 0.2, 1.],
+    )
+    .unwrap();
+    let draw = model.generate_correlated_factors(&[0., 1., 0.]).unwrap();
+    assert_eq!(draw[0], 0.);
+    assert!((draw[1] - 0.4216370214).abs() < 1e-10);
+    assert_eq!(draw[2], 0.);
+    assert!(
+        LatentMultiFactor::uncorrelated(vec!["A".into(), "A".into()], 1e-10, vec![1., 2.]).is_err()
+    );
 }
 
 #[test]
@@ -142,7 +152,7 @@ fn test_two_factor_correlation_matrix() {
 
 #[test]
 fn test_factor_spec_build() {
-    let spec = LatentFactorSpec::single_factor(0.25, 0.1).expect("valid model inputs");
+    let spec = LatentFactorSpec::single_factor(0.25).expect("valid model inputs");
     let model = spec.build().expect("single-factor spec should build");
     assert_eq!(model.num_factors(), 1);
     assert!(matches!(model, LatentFactorKind::Single(_)));
@@ -154,14 +164,16 @@ fn test_factor_spec_build() {
 }
 
 #[test]
-fn test_standard_calibrations() {
-    let rmbs = LatentTwoFactor::rmbs_standard().expect("valid model inputs");
-    assert_eq!(LatentFactorKind::Two(rmbs.clone()).num_factors(), 2);
-    assert_eq!(rmbs.correlation(), -0.30);
-
-    let clo = LatentTwoFactor::clo_standard().expect("valid model inputs");
-    assert_eq!(LatentFactorKind::Two(clo.clone()).num_factors(), 2);
-    assert_eq!(clo.correlation(), -0.20);
+fn authored_matrix_restores_labels_and_rejects_missing_tolerance() {
+    let wire = serde_json::json!({"type":"multi_factor","labels":["A","B"],"psd_tolerance":1e-10,"volatilities":[1.0,1.0],"correlations":[1.0,0.0,0.0,1.0]});
+    let model = serde_json::from_value::<LatentFactorSpec>(wire.clone())
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(model.factor_names(), ["A", "B"]);
+    let mut incomplete = wire;
+    incomplete.as_object_mut().unwrap().remove("psd_tolerance");
+    assert!(serde_json::from_value::<LatentFactorSpec>(incomplete).is_err());
 }
 
 #[test]
@@ -343,7 +355,9 @@ fn test_cholesky_pivoted_factor_in_original_order() {
 
 #[test]
 fn latent_draws_fail_on_bad_input_and_on_each_overflow_stage() {
-    let independent = LatentMultiFactor::uncorrelated(2, vec![0.0, 2.0]).unwrap();
+    let independent =
+        LatentMultiFactor::uncorrelated(vec!["A".into(), "B".into()], 1e-10, vec![0.0, 2.0])
+            .unwrap();
     assert_eq!(
         independent
             .generate_correlated_factors(&[1.0, 1.0])
@@ -362,7 +376,13 @@ fn latent_draws_fail_on_bad_input_and_on_each_overflow_stage() {
             .generate_correlated_factors(&[1.0, f64::MAX])
             .is_err()
     );
-    let joint = LatentMultiFactor::new(2, vec![1.0, 0.0], vec![1.0, 0.5, 0.5, 1.0]).unwrap();
+    let joint = LatentMultiFactor::new(
+        vec!["A".into(), "B".into()],
+        1e-10,
+        vec![1.0, 0.0],
+        vec![1.0, 0.5, 0.5, 1.0],
+    )
+    .unwrap();
     assert!(joint.generate_correlated_factors(&[f64::MAX; 2]).is_err());
 }
 
@@ -370,7 +390,7 @@ fn latent_draws_fail_on_bad_input_and_on_each_overflow_stage() {
 fn test_multi_factor_valid_matrix() {
     let corr = vec![1.0, 0.5, 0.5, 1.0];
     let vols = vec![0.2, 0.3];
-    let model = LatentMultiFactor::new(2, vols, corr)
+    let model = LatentMultiFactor::new(vec!["A".into(), "B".into()], 1e-10, vols, corr)
         .expect("valid 2x2 correlation matrix should create model");
 
     assert_eq!(LatentFactorKind::Multi(model.clone()).num_factors(), 2);
@@ -381,7 +401,13 @@ fn test_multi_factor_valid_matrix() {
 fn multi_factor_generates_rank_deficient_draws() {
     let rho = -0.5;
     let matrix = vec![1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0];
-    let model = LatentMultiFactor::new(3, vec![1.0; 3], matrix).unwrap();
+    let model = LatentMultiFactor::new(
+        vec!["A".into(), "B".into(), "C".into()],
+        1e-10,
+        vec![1.0; 3],
+        matrix,
+    )
+    .unwrap();
     let draws = model
         .generate_correlated_factors(&[1.0, -0.5, 2.0])
         .unwrap();
@@ -401,7 +427,7 @@ fn test_multi_factor_invalid_matrix_returns_error() {
     // Invalid matrix (not symmetric)
     let corr = vec![1.0, 0.5, 0.3, 1.0];
     let vols = vec![0.2, 0.3];
-    let err = LatentMultiFactor::new(2, vols, corr)
+    let err = LatentMultiFactor::new(vec!["A".into(), "B".into()], 1e-10, vols, corr)
         .expect_err("invalid matrices should no longer silently fall back");
 
     assert!(matches!(
@@ -417,7 +443,7 @@ fn test_multi_factor_volatility_length_mismatch_returns_error() {
     // config-driven workflows can fail loudly.
     let corr = vec![1.0, 0.5, 0.5, 1.0];
     let wrong_vols = vec![0.2, 0.3, 0.4]; // len 3, but num_factors = 2
-    let err = LatentMultiFactor::new(2, wrong_vols, corr)
+    let err = LatentMultiFactor::new(vec!["A".into(), "B".into()], 1e-10, wrong_vols, corr)
         .expect_err("mismatched vol length should be reported");
 
     assert!(matches!(
@@ -432,7 +458,12 @@ fn test_multi_factor_volatility_length_mismatch_returns_error() {
 #[test]
 fn test_multi_factor_uncorrelated() {
     let model = LatentFactorKind::Multi(
-        LatentMultiFactor::uncorrelated(3, vec![0.1, 0.2, 0.3]).expect("valid factors"),
+        LatentMultiFactor::uncorrelated(
+            vec!["A".into(), "B".into(), "C".into()],
+            1e-10,
+            vec![0.1, 0.2, 0.3],
+        )
+        .expect("valid factors"),
     );
 
     assert_eq!(model.num_factors(), 3);
@@ -447,8 +478,8 @@ fn test_multi_factor_uncorrelated() {
 fn test_generate_correlated_factors() {
     let corr = vec![1.0, 0.6, 0.6, 1.0];
     let vols = vec![1.0, 1.0]; // Unit volatilities for easy verification
-    let model =
-        LatentMultiFactor::new(2, vols, corr).expect("correlated model should create successfully");
+    let model = LatentMultiFactor::new(vec!["A".into(), "B".into()], 1e-10, vols, corr)
+        .expect("correlated model should create successfully");
 
     let factors = model.cholesky_factor().get_factor();
     assert_eq!(factors.len(), 4);
@@ -480,7 +511,7 @@ fn test_generate_correlated_factors() {
 fn test_generate_correlated_factors_with_volatility() {
     let corr = vec![1.0, 0.0, 0.0, 1.0]; // Identity
     let vols = vec![0.2, 0.3];
-    let model = LatentMultiFactor::new(2, vols, corr)
+    let model = LatentMultiFactor::new(vec!["A".into(), "B".into()], 1e-10, vols, corr)
         .expect("identity correlation model should create successfully");
 
     let factors = model
@@ -494,11 +525,18 @@ fn test_generate_correlated_factors_with_volatility() {
 
 #[test]
 fn checked_multi_factor_inputs() {
-    assert!(LatentMultiFactor::uncorrelated(2, vec![0.2]).is_err());
+    assert!(
+        LatentMultiFactor::uncorrelated(vec!["A".into(), "B".into()], 1e-10, vec![0.2]).is_err()
+    );
     for bad in [-0.1, f64::NAN, f64::INFINITY] {
-        assert!(LatentMultiFactor::uncorrelated(2, vec![0.2, bad]).is_err());
+        assert!(
+            LatentMultiFactor::uncorrelated(vec!["A".into(), "B".into()], 1e-10, vec![0.2, bad])
+                .is_err()
+        );
     }
-    let model = LatentMultiFactor::uncorrelated(2, vec![0.2, 0.3]).expect("valid factors");
+    let model =
+        LatentMultiFactor::uncorrelated(vec!["A".into(), "B".into()], 1e-10, vec![0.2, 0.3])
+            .expect("valid factors");
     assert!(model.generate_correlated_factors(&[1.0]).is_err());
     assert_eq!(
         model
@@ -509,29 +547,24 @@ fn checked_multi_factor_inputs() {
 }
 
 #[test]
-fn test_diagonal_factor_contribution_multi_factor_uses_cholesky_diagonal() {
+fn test_whole_vector_multi_factor_uses_cholesky_diagonal() {
     let corr = vec![1.0, 0.6, 0.6, 1.0];
-    let model = LatentMultiFactor::new(2, vec![0.2, 0.3], corr)
+    let model = LatentMultiFactor::new(vec!["A".into(), "B".into()], 1e-10, vec![0.2, 0.3], corr)
         .expect("correlated model should create successfully");
 
     assert!((model.cholesky_factor().get_factor()[3] - 0.8).abs() < 1e-12);
-    let factor = LatentFactorKind::Multi(model).diagonal_factor_contribution(1, 2.0);
+    let factor = LatentFactorKind::Multi(model)
+        .generate_correlated_factors(&[0., 2.])
+        .unwrap()[1];
     let expected = 0.48;
     assert!((factor - expected).abs() < 1e-10);
 }
 
 #[test]
-fn clo_credit_loadings_scale_the_cholesky_row_by_root_correlation() {
-    // CLO-standard factor correlation -0.20: L10 = -0.2, L11 = sqrt(0.96).
-    // At asset correlation 0.25 the scale is 0.5, so the loadings are
-    // -0.1 and sqrt(0.96) / 2 = 0.48989794855663561963945681494118 (exact decimal expansion).
-    let clo = LatentTwoFactor::clo_standard().expect("valid model inputs");
-    let loadings = clo.credit_loadings(0.25).expect("valid correlation");
-    assert!((loadings[0] - (-0.1)).abs() <= 1e-15, "{loadings:?}");
-    assert!(
-        (loadings[1] - 0.489_897_948_556_635_6).abs() <= 1e-15,
-        "{loadings:?}"
-    );
+fn credit_loadings_use_the_first_innovation() {
+    let clo = LatentTwoFactor::new(0.15, 0.3, -0.2).unwrap();
+    // At 25% correlation the first, credit, innovation has loading one half.
+    assert_eq!(clo.credit_loadings(0.25).unwrap(), [0.5, 0.]);
     assert_eq!(
         clo.credit_loadings(0.0).expect("zero correlation"),
         [0.0, 0.0]
@@ -539,4 +572,19 @@ fn clo_credit_loadings_scale_the_cholesky_row_by_root_correlation() {
     for invalid in [-0.01, 1.01, f64::NAN] {
         assert!(clo.credit_loadings(invalid).is_err(), "{invalid} accepted");
     }
+}
+
+#[test]
+fn second_row_is_the_prepayment_projection_on_the_two_innovations() {
+    // With correlation -0.2, half-unit axis probes give -0.1 and
+    // sqrt(0.96)/2 = 0.48989794855663561963945681494118 on the standardized
+    // second Cholesky row. The row belongs to prepayment in credit-first order.
+    let law = LatentFactorSpec::two_factor(1., 1., -0.2)
+        .unwrap()
+        .build()
+        .unwrap();
+    let first = law.generate_correlated_factors(&[0.5, 0.]).unwrap();
+    let second = law.generate_correlated_factors(&[0., 0.5]).unwrap();
+    assert!((first[0] - (-0.1)).abs() <= 1e-15);
+    assert!((second[0] - 0.489_897_948_556_635_6).abs() <= 1e-15);
 }

@@ -2,16 +2,15 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Implemented on 2026-12-30 for direct ATM conversion and separate absolute and relative replay gates.
 
-**Validation status:** Source and actual caller paths inspected. Independent scalar and high-precision examples support the proposed distinctions. Production and host qualification remain pending.
+**Validation status:** The 2026-12-30 models run passed all 117 `closed_form` cases and 11 `option_contract` integration cases. These scoped results establish neither whole-workspace nor product calibration qualification.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked price-equivalent ATM volatility conversion
 
-All 23 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 23 decisions were accepted on **2026-11-10**.
 
 1. **Convert the original at-the-forward option.** Set the same
    original K=F on both sides and use one positive expiry on the
@@ -205,53 +204,25 @@ and independent complete-path qualification remain open.
 | F=T=1, source Normal sigma is the binary64 value of sqrt(2 pi) and then its next larger neighbor | Ordinary division by the same rounded constant gives 1 in the first case. High-precision comparisons put the first price below the cap and the next one above it. |
 | F=2¹⁰⁰⁰, T=1, source Black sigma 150 and target shift 2⁻¹⁰⁷⁴ | The positive complementary probability is approximately 2⁻²⁰⁷⁴. It rounds to zero in binary64, so the selected upper inverse returns a range error. |
 
-These are independent formula and range checks. Production conversion
-and host qualification remain pending.
+These are independent formula and range checks.
 
-## Observed implementation and evidence
+## Implementation and validation evidence
 
-### Scope and input domain
+[The converter](../../../../finstack-quant/models/src/volatility/convert.rs)
+requires both premium controls, compatible original forward domains and
+positive time even for identities. Exact represented sums and scaled products
+preserve small level differences. Black inversion uses the smaller of the
+premium and cap gap. A vanishing upper probability fails. The returned
+annual volatility is replayed with both controls on the selected component.
+The small-argument approximation carries an omitted-term bound, so a rounded
+linear equality cannot establish an exact replay under zero absolute tolerance.
 
-Positive finite volatility and finite forward, Normal/Lognormal/ShiftedLognormal conventions. Lognormal effective forwards must be positive; shifts finite.
-
-### Choice and rationale
-
-Price equivalence at K=F is solved with core Brent rather than applying σN≈FσLN as the answer. That approximation only initializes the solver.
-
-### Algorithm
-
-Validate vol, negative time, forward and shifts; exactly zero time returns input vol before convention-domain checks. Identical conventions (or shifts within1e−12) return unchanged. Price an ATM call under source model; solve target ATM call−source price=0 with σ floor1e−16. Seed scales vol by F or F+shift, using ratio for changing displacements; bad guess falls back to max(|vol|+1e−6,1e−6). Use default Brent settings and return finite positive solution; solver failure becomes VolatilityConversionFailed with residual at guess.
-
-### Selection and controls
-
-Explicit source/target convention; no market-data lookup or OTM conversion. Core Brent owns bracketing/tolerance controls (not caller-configurable here). Same-convention shortcut bypasses numerical pricing.
-
-### Conventions
-
-Normal annual volatility uses forward units/√year; lognormal is dimensionless/√year. Shared ATM price is undiscounted; common annuity would cancel. Shift unit matches forward.
-
-### Limitations, failure and fallback
-
-Time validation only checks time<0, not finiteness: NaN/infinite time can pass same-convention shortcut. Zero time returns unchanged even when cross-convention units differ, because price alone cannot identify vol. No final independent residual threshold is applied beyond the solver’s success contract.
-
-### Alternatives and tradeoffs
-
-First-order scale conversion is cheaper but not price-equivalent at larger variance; explicit Black/normal IV solvers exist elsewhere but this API chooses Brent.
-
-### Implementation and validation evidence
-
-[convert.rs](../../../../finstack-quant/models/src/volatility/convert.rs). Inline round-trip and representative-ATM-price tests compare the same pricing kernels, with negative-forward/insufficient-shift rejection. References: [Brent](../../../REFERENCES.md#brent-1973), [Black](../../../REFERENCES.md#black-1976), [Bachelier](../../../REFERENCES.md#bachelier-1900).
-
-The Python and WASM functions delegate directly to the Rust converter.
-The short-rate tree documentation illustrates explicit caller conversion.
-FX delta-neutral straddle uses its separately defined strike under the
-accepted FX smile record. See the
-[Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs),
-[WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility.rs),
-[short-rate tree documentation](../../../../finstack-quant/models/src/trees/short_rate_tree/mod.rs)
-and [FX smile record](fx-delta-smiles.md#accepted-decision-for-checked-fx-delta-smiles-and-strike-materialization).
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[Conversion tests](../../../../finstack-quant/models/src/volatility/tests/convert.rs)
+cover independent premiums, incompatible domains, unresolved replay and a
+complementary probability below binary64 range.
+[Boundary tests](../../../../finstack-quant/models/tests/models/option_contract.rs)
+cover tiny shifts, signed cap changes and the neighbors of the normal cap.
+[Python](../../../../finstack-quant-py/src/bindings/models/volatility.rs) and
+[WASM](../../../../finstack-quant-wasm/src/api/models/volatility/implied_svi.rs) call the
+same Rust function. The [short-rate tree example](../../../../finstack-quant/models/src/trees/short_rate_tree/mod.rs)
+uses explicit controls. FX delta-neutral ATM retains its own strike convention.

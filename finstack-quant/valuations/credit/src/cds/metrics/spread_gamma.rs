@@ -75,8 +75,12 @@ impl MetricCalculator for SpreadGammaCalculator {
         // expansion ΔPV ≈ CS01·Δb + ½·CS-Gamma·Δs² uses consistent shocks.
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
 
-        if bump_bp.abs() <= 1e-10 {
-            return Ok(0.0);
+        let bump_decimal = bump_bp / BASIS_POINTS_PER_UNIT;
+        let width_squared = bump_decimal * bump_decimal;
+        if !width_squared.is_finite() || width_squared == 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "unrepresentable CDS spread gamma step".into(),
+            ));
         }
 
         with_prepared_cds_risk_context::<CreditDefaultSwap>(
@@ -129,8 +133,12 @@ impl MetricCalculator for SpreadGammaCalculator {
                 // (dividing by the DECIMAL bump squared — 1bp bump ⇒ divisor 1e-8).
                 // CS-Gamma = (PV(s+Δ) + PV(s-Δ) - 2·PV(s)) / Δ²
                 // where Δ is in decimal (1bp = 0.0001).
-                let bump_decimal = bump_bp / BASIS_POINTS_PER_UNIT;
-                let spread_gamma = (pv_up + pv_dn - 2.0 * pv_0) / (bump_decimal * bump_decimal);
+                let spread_gamma = ((pv_up - pv_0) + (pv_dn - pv_0)) / width_squared;
+                if !spread_gamma.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "nonfinite CDS spread gamma".into(),
+                    ));
+                }
                 Ok(spread_gamma)
             },
         )

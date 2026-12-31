@@ -490,7 +490,9 @@ class _VolSurfaceParamsFields(TypedDict):
     base_date: date | str
     underlying_ticker: str
     discount_curve_id: NotRequired[str | None]
-    beta: NotRequired[float]
+    sabr_controls: dict[str, object]
+    sabr_mode: str | dict[str, object]
+    beta: float
     target_expiries: NotRequired[Sequence[float]]
     target_strikes: NotRequired[Sequence[float]]
     spot_override: NotRequired[float | None]
@@ -505,6 +507,15 @@ class VolSurfaceParams:
     >>> import json
     >>> from finstack_quant.calibration import VolSurfaceParams
     >>> params = VolSurfaceParams(
+    ...     sabr_controls={
+    ...         "residual_tolerance": 1e-12,
+    ...         "step_tolerance": 1e-12,
+    ...         "max_iterations": 2000,
+    ...         "nu_bounds": [0.001, 2.0],
+    ...         "rho_bounds": [-0.99, 0.99],
+    ...     },
+    ...     sabr_mode="free",
+    ...     beta=0.5,
     ...     vol_surface_id="AAPL-VOL",
     ...     base_date="2026-05-08",
     ...     underlying_ticker="AAPL",
@@ -524,6 +535,8 @@ class VolSurfaceParams:
             `base_date` specifies base date for the surface.
             `underlying_ticker` specifies identifier for the underlying instrument.
             `discount_curve_id` specifies discount curve ID.
+            `sabr_controls` supplies the physical bounds, positive LM step and residual thresholds and attempt budget.
+            `sabr_mode` selects free alpha or an explicitly bracketed observed ATM pin.
             `beta` specifies sABR Beta parameter.
             `target_expiries` specifies target expiries for calibration.
             `target_strikes` specifies target strikes for calibration.
@@ -576,7 +589,7 @@ class VolSurfaceParams:
         --------
         >>> from finstack_quant.calibration import VolSurfaceParams
         >>> parsed = VolSurfaceParams.from_json(
-        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-VOL","expiry_extrapolation":"error"}'
+        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","sabr_controls":{"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]},"sabr_mode":"free","beta":0.5,"vol_surface_id":"AAPL-VOL","expiry_extrapolation":"error"}'
         ... )
         >>> isinstance(parsed, VolSurfaceParams)
         True
@@ -606,8 +619,10 @@ class _SwaptionVolParamsFields(TypedDict):
     discount_curve_id: str
     forward_id: NotRequired[str | None]
     currency: Currency | str
-    vol_convention: NotRequired[str]
-    sabr_beta: NotRequired[float]
+    sabr_controls: dict[str, object]
+    sabr_mode: str | dict[str, object]
+    vol_convention: str | dict[str, object]
+    sabr_beta: float
     target_expiries: NotRequired[Sequence[float]]
     target_tenors: NotRequired[Sequence[float]]
     calendar_id: NotRequired[str | None]
@@ -615,7 +630,6 @@ class _SwaptionVolParamsFields(TypedDict):
     swap_index: NotRequired[str | None]
     vol_tolerance: NotRequired[float | None]
     sabr_extrapolation: NotRequired[str]
-    allow_sabr_missing_bucket_fallback: NotRequired[bool]
 
 class SwaptionVolParams:
     """Immutable parameters for swaption vol calibration.
@@ -625,6 +639,16 @@ class SwaptionVolParams:
     >>> import json
     >>> from finstack_quant.calibration import SwaptionVolParams
     >>> params = SwaptionVolParams(
+    ...     sabr_controls={
+    ...         "residual_tolerance": 1e-12,
+    ...         "step_tolerance": 1e-12,
+    ...         "max_iterations": 2000,
+    ...         "nu_bounds": [0.001, 2.0],
+    ...         "rho_bounds": [-0.99, 0.99],
+    ...     },
+    ...     sabr_mode="free",
+    ...     sabr_beta=0.5,
+    ...     vol_convention="lognormal",
     ...     vol_surface_id="SWPT",
     ...     base_date="2026-05-08",
     ...     currency="USD",
@@ -646,6 +670,8 @@ class SwaptionVolParams:
             `forward_id` specifies optional forward curve identifier (if different from discount curve).
             `currency` specifies currency for the swaption surface.
             `vol_convention` specifies volatility quoting convention (normal or lognormal).
+            `sabr_controls` supplies the physical bounds, positive LM step and residual thresholds and attempt budget.
+            `sabr_mode` selects free alpha or an explicitly bracketed observed ATM pin.
             `sabr_beta` specifies sABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).
             `target_expiries` specifies target option expiry times in ACT/365F years from `base_date`, independent of the fixed-leg coupon day-count convention.
             `target_tenors` specifies target tenor times (in years) for the surface grid.
@@ -654,7 +680,6 @@ class SwaptionVolParams:
             `swap_index` specifies optional floating index identifier used to resolve market swap conventions. Swaption forward/par rate calculations require swap schedule conventions (fixed frequency, day count, calendar, BDC) that are now indexed off a rate index conventions registry. If omitted, individual swaption quotes must provide `float_leg_conventions.index`.
             `vol_tolerance` specifies maximum absolute error of any fitted volatility quote; defaults to 0.0015. This is distinct from `plan.settings.tolerance` (solver tolerance). For swaption-vol calibration, success should reflect whether the fitted smile residuals are within a market-appropriate tolerance (e.g., 10–20 normal vol bp), not machine epsilon. Normal quotes use decimal rate per square-root year; Black quotes use dimensionless annual volatility. Errors are never scaled by vega.
             `sabr_extrapolation` specifies extrapolation policy used when interpolating SABR parameters across the expiry–tenor grid for target points that do not have a directly calibrated bucket.
-            `allow_sabr_missing_bucket_fallback` specifies allow deterministic fallbacks when SABR grid corners are missing during interpolation. If `false` (default), missing corner buckets are treated as an error instead of silently substituting a nearby bucket.
 
         Raises
         ------
@@ -701,7 +726,7 @@ class SwaptionVolParams:
         --------
         >>> from finstack_quant.calibration import SwaptionVolParams
         >>> parsed = SwaptionVolParams.from_json(
-        ...     '{"base_date":"2026-05-08","currency":"USD","discount_curve_id":"USD-OIS","vol_surface_id":"SWPT"}'
+        ...     '{"base_date":"2026-05-08","currency":"USD","discount_curve_id":"USD-OIS","sabr_controls":{"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]},"sabr_mode":"free","sabr_beta":0.5,"vol_convention":"lognormal","vol_surface_id":"SWPT"}'
         ... )
         >>> isinstance(parsed, SwaptionVolParams)
         True
@@ -736,7 +761,6 @@ class _BaseCorrelationParamsFields(TypedDict):
     discount_curve_id: str
     currency: Currency | str
     notional: NotRequired[float]
-    date_regime: str
 
 class BaseCorrelationParams:
     """Immutable parameters for base correlation calibration.
@@ -755,7 +779,6 @@ class BaseCorrelationParams:
     ...     base_date="2026-05-08",
     ...     currency="USD",
     ...     discount_curve_id="USD-OIS",
-    ...     date_regime="bespoke",
     ... )
     >>> json.loads(params.to_json())["index_id"]
     'CDX.NA.IG'
@@ -776,7 +799,6 @@ class BaseCorrelationParams:
             `discount_curve_id` specifies discount curve identifier for pricing.
             `currency` specifies currency used for synthetic tranche pricing.
             `notional` is the positive original pool amount in the pool currency, defaulting to one. Each tranche receives this amount times its exact fractional width.
-            `date_regime` specifies contractual date regime of the synthetic tranches: `standard` CDS roll dates (20th of Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention frequency and stub. Required; there is no default regime.
 
         Raises
         ------
@@ -823,7 +845,7 @@ class BaseCorrelationParams:
         --------
         >>> from finstack_quant.calibration import BaseCorrelationParams
         >>> parsed = BaseCorrelationParams.from_json(
-        ...     '{"base_date":"2026-05-08","currency":"USD","date_regime":"bespoke","discount_curve_id":"USD-OIS","index_id":"CDX.NA.IG","curve_id":"CDX-42-V1-2031","maturity":"2031-05-08","index_version":1,"series":42,"copula":{"type":"gaussian"}}'
+        ...     '{"base_date":"2026-05-08","currency":"USD","discount_curve_id":"USD-OIS","index_id":"CDX.NA.IG","curve_id":"CDX-42-V1-2031","maturity":"2031-05-08","index_version":1,"series":42,"copula":{"type":"gaussian"}}'
         ... )
         >>> isinstance(parsed, BaseCorrelationParams)
         True
@@ -851,7 +873,6 @@ class _StudentTParamsFields(TypedDict):
     fit_id: str
     base_date: date | str
     notional: float
-    date_regime: str
     tranche_instrument_id: str
     discount_curve_id: str
     initial_df: NotRequired[float]
@@ -869,7 +890,6 @@ class StudentTParams:
     ...     fit_id="TRANCHE-1-DF",
     ...     base_date="2026-05-08",
     ...     notional=1.0,
-    ...     date_regime="bespoke",
     ...     tranche_instrument_id="TRANCHE-1",
     ...     correlation=0.3,
     ...     discount_curve_id="USD-OIS",
@@ -886,7 +906,6 @@ class StudentTParams:
         fields : _StudentTParamsFields
             `base_date` specifies the valuation close for all target quotes.
             `notional` specifies the positive original pool notional.
-            `date_regime` selects standard quarterly CDS roll dates or a bespoke schedule.
             `fit_id` identifies this fitted Student-t dependence parameter in the final market.
             `tranche_instrument_id` specifies identifier for the reference tranche instrument.
             `discount_curve_id` identifies the discount curve for coupon and protection cashflows.
@@ -939,7 +958,7 @@ class StudentTParams:
         --------
         >>> from finstack_quant.calibration import StudentTParams
         >>> parsed = StudentTParams.from_json(
-        ...     '{"base_date":"2026-05-08","notional":1,"date_regime":"bespoke","fit_id":"TRANCHE-1-DF","discount_curve_id":"USD-OIS","correlation":0.3,"tranche_instrument_id":"TRANCHE-1"}'
+        ...     '{"base_date":"2026-05-08","notional":1,"fit_id":"TRANCHE-1-DF","discount_curve_id":"USD-OIS","correlation":0.3,"tranche_instrument_id":"TRANCHE-1"}'
         ... )
         >>> isinstance(parsed, StudentTParams)
         True
@@ -1197,6 +1216,7 @@ class _SviSurfaceParamsFields(TypedDict):
     spot_override: NotRequired[float | None]
     dividend_yield_override: NotRequired[float | None]
     expiry_extrapolation: Literal["error", "flat_total_variance"]
+    fit_controls: dict[str, object]
     slice_vol_tolerance: float
 
 class SviSurfaceParams:
@@ -1211,6 +1231,14 @@ class SviSurfaceParams:
     ...     base_date="2026-05-08",
     ...     underlying_ticker="AAPL",
     ...     expiry_extrapolation="error",
+    ...     fit_controls={
+    ...         "seed": {"a": 0.04, "b": 0.1, "rho": 0.0, "m": 0.0, "sigma": 0.1},
+    ...         "residual_tolerance": 1e-12,
+    ...         "step_tolerance": 1e-12,
+    ...         "max_iterations": 300,
+    ...         "density_points": [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+    ...         "density_tolerance": 1e-10,
+    ...     },
     ...     slice_vol_tolerance=0.001,
     ... )
     >>> json.loads(params.to_json())["vol_surface_id"]
@@ -1279,7 +1307,7 @@ class SviSurfaceParams:
         --------
         >>> from finstack_quant.calibration import SviSurfaceParams
         >>> parsed = SviSurfaceParams.from_json(
-        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-SVI","expiry_extrapolation":"error","slice_vol_tolerance":0.001}'
+        ...     '{"base_date":"2026-05-08","underlying_ticker":"AAPL","vol_surface_id":"AAPL-SVI","expiry_extrapolation":"error","fit_controls":{"seed":{"a":0.04,"b":0.1,"rho":0.0,"m":0.0,"sigma":0.1},"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":300,"density_points":[-2.0,-1.0,-0.5,-0.3,-0.1,0.0,0.1,0.3,0.5,1.0,2.0],"density_tolerance":1e-10},"slice_vol_tolerance":0.001}'
         ... )
         >>> isinstance(parsed, SviSurfaceParams)
         True

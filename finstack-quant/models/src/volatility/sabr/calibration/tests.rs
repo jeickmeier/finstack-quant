@@ -1,26 +1,85 @@
 //! Calibration quotes use the independent Decimal exact-CEV expansion.
 //! Fit checks compare directly with quoted annual volatilities.
 use super::super::parameters::SabrParameters;
-use super::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
-use super::fit::normalized_quote_weights;
-use super::multi_start::{
-    compute_sabr_jacobian, sabr_termination_is_acceptable, select_sabr_start,
+use super::calibrator::{
+    SabrCalibrationOutcome, SabrCalibrationRequest, SabrCalibrator, SabrFitControls, SabrFitMode,
 };
+use super::fit::normalized_quote_weights;
+use super::multi_start::{axis, compute_sabr_jacobian, free_parameters};
+use crate::volatility::VolatilityConvention;
 use finstack_quant_core::Error;
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_core::math::solver_multi::LmSolution;
+use finstack_quant_core::math::scaled::ScaledFloat as Scale;
+
+#[test]
+fn sabr_preconditioned_starts_preserve_physical_quartiles() {
+    let starts = axis([0.0, 1.0]).expect("open unit interval");
+    for (actual, expected) in starts.into_iter().zip([0.25, 0.5, 0.75]) {
+        assert!((actual - expected).abs() <= f64::EPSILON);
+    }
+    assert!(axis([1.0, 1.0_f64.next_up()]).is_err());
+}
+
+#[test]
+fn sabr_flat_normal_smile_fits_without_rounding_to_the_lower_nu_bound() {
+    // Constant annual normal quotes have zero vol of vol. With nu strictly
+    // positive the fit may approach the boundary but cannot use it.
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls");
+    let fit = calibrator
+        .calibrate(&SabrCalibrationRequest {
+            forward: 0.03,
+            strikes: vec![0.02, 0.025, 0.03, 0.035, 0.04],
+            market_vols: vec![0.01; 5],
+            time_to_expiry: 1.0,
+            beta: 0.0,
+            convention: VolatilityConvention::Normal,
+            shift: None,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1e-6,
+            companion_quotes: vec![],
+        })
+        .expect("interior fit within the native quote tolerance");
+    assert!(fit.parameters.nu() > 0.001 && fit.parameters.nu() < 2.0);
+    assert!(fit.parameters.rho().abs() < 0.99);
+    assert!(fit.max_abs_quote_error <= 1e-6);
+}
 
 #[test]
 fn sabr_rejects_repeated_original_strikes() {
     for (shift, quote_type) in [
-        (None, VolQuoteType::BlackLognormal),
-        (Some(1.0), VolQuoteType::ShiftedBlackLognormal),
+        (None, VolatilityConvention::Lognormal),
+        (
+            Some(1.0),
+            VolatilityConvention::ShiftedLognormal { shift: 1.0 },
+        ),
     ] {
-        let error = SabrCalibrator::new()
-            .with_shift(shift)
-            .unwrap()
-            .calibrate(0.02, &[0.01, 0.01, 0.03], &[0.2; 3], 1.0, 1.0, quote_type)
-            .expect_err("two inputs represent the same strike");
+        let error = SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        })
+        .expect("fit controls")
+        .calibrate(&SabrCalibrationRequest {
+            forward: 0.02,
+            strikes: [0.01, 0.01, 0.03].to_vec(),
+            market_vols: [0.2; 3].to_vec(),
+            time_to_expiry: 1.0,
+            beta: 1.0,
+            convention: quote_type,
+            shift,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1e-4,
+            companion_quotes: vec![],
+        })
+        .expect_err("two inputs represent the same strike");
         assert!(error.to_string().contains("distinct"), "{error}");
     }
 }
@@ -28,14 +87,14 @@ fn sabr_rejects_repeated_original_strikes() {
 #[test]
 fn sabr_shifted_vega_weights_keep_the_original_strike_gap() {
     let shift = 18_014_398_509_481_984.0;
-    let template = SabrParameters::shifted_lognormal(0.25, 0.0, 0.0, shift).unwrap();
+    let template = SabrParameters::new(0.25, 1.0, 0.0, 0.0, Some(shift)).unwrap();
     let weights = normalized_quote_weights(
         1.0,
         &[0.0, 1.0, 2.0],
         &[0.25; 3],
         4.930_380_657_631_324e-32,
         &template,
-        VolQuoteType::ShiftedBlackLognormal,
+        VolatilityConvention::ShiftedLognormal { shift },
     )
     .unwrap();
     // Independent 100-digit shifted Black vegas normalized by their sum.
@@ -45,14 +104,14 @@ fn sabr_shifted_vega_weights_keep_the_original_strike_gap() {
         2.688_829_520_449_687_5,
         2.094_062_536_071_726_7,
     ]) {
-        assert!((weight - expected).abs() <= 5e-14);
+        assert!((weight.checked_value().unwrap() - expected).abs() <= 5e-14);
     }
 }
 
 #[test]
 fn sabr_replays_shifted_calibration_with_colliding_rounded_levels() {
     let shift = Some(1.0);
-    let convention = VolQuoteType::ShiftedBlackLognormal;
+    let convention = VolatilityConvention::ShiftedLognormal { shift: 1.0 };
     let strikes = [0.0, 5.551115123125783e-17, 0.02, 0.1, 0.4];
     // Independent 90-digit Decimal with alpha=.05, beta=.5, nu=.4, rho=-.2.
     let quotes = [
@@ -63,12 +122,36 @@ fn sabr_replays_shifted_calibration_with_colliding_rounded_levels() {
         0.06763343613985331,
     ];
     for pinned in [false, true] {
-        let fit = SabrCalibrator::high_precision()
-            .with_atm_pinning(pinned)
-            .with_shift(shift)
-            .unwrap()
-            .calibrate(0.02, &strikes, &quotes, 1.0, 0.5, convention)
-            .unwrap();
+        let fit = SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        })
+        .expect("fit controls")
+        .calibrate(&SabrCalibrationRequest {
+            forward: 0.02,
+            strikes: strikes.to_vec(),
+            market_vols: quotes.to_vec(),
+            time_to_expiry: 1.0,
+            beta: 0.5,
+            convention,
+            shift,
+            mode: if pinned {
+                SabrFitMode::Pinned {
+                    alpha_bracket: [1e-10, 1.0],
+                    alpha_tolerance: 1e-15,
+                    max_updates: 150,
+                    quote_tolerance: 1e-12,
+                }
+            } else {
+                SabrFitMode::Free
+            },
+            max_abs_quote_error: 1e-8,
+            companion_quotes: vec![],
+        })
+        .unwrap();
         assert_eq!(fit.parameters.shift(), shift);
         for (strike, expected) in strikes.into_iter().zip(quotes) {
             let vol = fit
@@ -81,7 +164,7 @@ fn sabr_replays_shifted_calibration_with_colliding_rounded_levels() {
 }
 
 #[test]
-fn test_sabr_atm_pinning_interpolates_when_grid_lacks_forward() {
+fn test_sabr_atm_pinning_rejects_missing_observed_forward() {
     let forward = 100.0;
     let expiry = 1.0;
     let strikes = [90.0, 98.0, 102.0, 110.0];
@@ -92,118 +175,34 @@ fn test_sabr_atm_pinning_interpolates_when_grid_lacks_forward() {
         0.01957488455885052,
         0.022045394565382903,
     ];
-    // Interpolation supplies an approximate ATM target, so pinning it perturbs
-    // the original exact smile. Require explicit acceptance of that quote error.
     assert!(
-        SabrCalibrator::new()
-            .with_atm_pinning(true)
-            .calibrate(
-                forward,
-                &strikes,
-                &market_vols,
-                expiry,
-                0.5,
-                VolQuoteType::BlackLognormal
-            )
-            .is_err()
+        SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99]
+        })
+        .expect("fit controls")
+        .calibrate(&SabrCalibrationRequest {
+            forward,
+            strikes: strikes.to_vec(),
+            market_vols: market_vols.to_vec(),
+            time_to_expiry: expiry,
+            beta: 0.5,
+            convention: VolatilityConvention::Lognormal,
+            shift: None,
+            mode: SabrFitMode::Pinned {
+                alpha_bracket: [1e-10, 1.0],
+                alpha_tolerance: 1e-15,
+                max_updates: 150,
+                quote_tolerance: 1e-12
+            },
+            max_abs_quote_error: 1e-4,
+            companion_quotes: vec![]
+        })
+        .is_err()
     );
-    let calibrated_atm = SabrCalibrator::new()
-        .find_atm_vol(forward, &strikes, &market_vols)
-        .expect("interpolated ATM quote");
-    // Independently interpolated total variance between strikes 98 and 102.
-    assert!((calibrated_atm - 0.020426861766573212).abs() < 1e-14);
-}
-
-use finstack_quant_core::math::solver_multi::{LmStats, LmTerminationReason};
-
-#[test]
-fn sabr_acceptance_requires_finite_residual_within_tolerance() {
-    let tolerance = 1.0e-4;
-    assert!(!sabr_termination_is_acceptable(
-        LmTerminationReason::ConvergedResidualNorm,
-        1.0e-3,
-        tolerance
-    ));
-    assert!(!sabr_termination_is_acceptable(
-        LmTerminationReason::ConvergedResidualNorm,
-        f64::NAN,
-        tolerance
-    ));
-    assert!(sabr_termination_is_acceptable(
-        LmTerminationReason::ConvergedResidualNorm,
-        1.0e-5,
-        tolerance
-    ));
-    assert!(sabr_termination_is_acceptable(
-        LmTerminationReason::StepTooSmall,
-        1.0e-5,
-        tolerance
-    ));
-    assert!(!sabr_termination_is_acceptable(
-        LmTerminationReason::MaxIterations,
-        1.0e-5,
-        tolerance
-    ));
-    assert!(!sabr_termination_is_acceptable(
-        LmTerminationReason::DampingLimit,
-        1.0e-5,
-        tolerance
-    ));
-}
-
-#[test]
-fn deterministic_runner_filters_before_selection_and_retains_rejections() {
-    // Input records exercise selection only. End-to-end tests below use
-    // the production optimizer and all nine deterministic starts.
-    let rejected = LmSolution {
-        params: vec![0.02, 0.15, -0.6],
-        stats: LmStats {
-            iterations: 2,
-            accepted_steps: 2,
-            residual_evals: 3,
-            jacobian_evals: 2,
-            termination_reason: LmTerminationReason::MaxIterations,
-            final_residual_norm: 1e-2,
-            last_step_norm: Some(0.0),
-            last_lambda: Some(1.0),
-        },
-    };
-    let accepted = LmSolution {
-        params: vec![0.02, 0.4, 0.0],
-        stats: LmStats {
-            iterations: 3,
-            accepted_steps: 3,
-            residual_evals: 4,
-            jacobian_evals: 3,
-            termination_reason: LmTerminationReason::ConvergedResidualNorm,
-            final_residual_norm: 1e-5,
-            last_step_norm: Some(0.0),
-            last_lambda: Some(1.0),
-        },
-    };
-    let result = select_sabr_start(
-        [
-            ([0.02, 0.15, -0.6], (Ok(rejected), 3)),
-            ([0.02, 0.4, 0.0], (Ok(accepted), 4)),
-        ],
-        1e-4,
-        "SABR",
-        0.5,
-        |s| s.params.as_slice().try_into().ok(),
-    )
-    .unwrap();
-    assert_eq!(result.outcome.winning_start, [0.02, 0.4, 0.0]);
-    assert_eq!(result.outcome.residual_evaluations, 7);
-    assert_eq!(result.outcome.parameters.alpha, 0.02);
-    assert_eq!(result.outcome.parameters.nu, 0.4);
-    assert_eq!(result.outcome.parameters.rho, 0.0);
-    assert_eq!(result.rejected.rejected_starts, 1);
-    assert_eq!(result.rejected.solver_failures, 0);
-    assert!(matches!(
-        result.rejected.best_rejected,
-        Some((score, LmTerminationReason::MaxIterations, 2))
-            if score == 1.0e-2
-    ));
 }
 
 #[test]
@@ -215,22 +214,31 @@ fn sabr_jacobian_matches_transformed_residuals() {
         serde_json::from_str(include_str!("../../tests/sabr_jacobians.json")).unwrap();
     assert_eq!(rows.len(), 12);
     for (beta, coordinates, expected) in rows {
-        let template = SabrParameters::new(0.3, beta, 0.5, 0.0).unwrap();
+        let template = SabrParameters::new(0.3, beta, 0.5, 0.0, None).unwrap();
         let convention = if beta == 0.0 {
-            VolQuoteType::Normal
+            VolatilityConvention::Normal
         } else {
-            VolQuoteType::BlackLognormal
+            VolatilityConvention::Lognormal
         };
         let strikes = [0.005, 0.009999999, 0.01, 0.010000001, 0.02].map(|k| {
             super::super::expansion::PreparedSabrStrike::new(&template, 0.01, k, 2.0, convention)
                 .unwrap()
         });
         let mut jacobian = [0.0; 15];
+        let controls = SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        };
+        let p = free_parameters(&template, 1., controls, &coordinates).unwrap();
         let result = compute_sabr_jacobian(
             &strikes,
-            &[0.25, 0.5, 1.0, 0.5, 0.25],
-            &template,
-            &coordinates,
+            &[0.25, 0.5, 1.0, 0.5, 0.25].map(Scale::new),
+            &p,
+            controls,
+            None,
             &mut jacobian,
         );
         match expected {
@@ -262,23 +270,47 @@ fn prepared_sabr_fits_match_independent_quotes_and_report_work() {
     assert_eq!(panels.len(), 6);
     for (beta, alpha, shift, forward, observations, off_grid) in panels {
         let quote_type = if beta == 0.0 {
-            VolQuoteType::Normal
-        } else if shift.is_some() {
-            VolQuoteType::ShiftedBlackLognormal
+            VolatilityConvention::Normal
+        } else if let Some(shift) = shift {
+            VolatilityConvention::ShiftedLognormal { shift }
         } else {
-            VolQuoteType::BlackLognormal
+            VolatilityConvention::Lognormal
         };
         let (strikes, quotes): (Vec<_>, Vec<_>) = observations.into_iter().unzip();
         assert_eq!(strikes.len(), 9);
         assert_eq!(off_grid.len(), 41);
         for pinned in [false, true] {
-            let calibrator = SabrCalibrator::new()
-                .with_atm_pinning(pinned)
-                .with_shift(shift)
-                .unwrap();
+            let calibrator = SabrCalibrator::new(SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            })
+            .expect("fit controls");
             let calibrate = || {
                 calibrator
-                    .calibrate(forward, &strikes, &quotes, 2.0, beta, quote_type)
+                    .calibrate(&SabrCalibrationRequest {
+                        forward,
+                        strikes: strikes.to_vec(),
+                        market_vols: quotes.to_vec(),
+                        time_to_expiry: 2.0,
+                        beta,
+                        convention: quote_type,
+                        shift,
+                        mode: if pinned {
+                            SabrFitMode::Pinned {
+                                alpha_bracket: [1e-10, 1.0],
+                                alpha_tolerance: 1e-15,
+                                max_updates: 150,
+                                quote_tolerance: 1e-12,
+                            }
+                        } else {
+                            SabrFitMode::Free
+                        },
+                        max_abs_quote_error: 1e-4,
+                        companion_quotes: vec![],
+                    })
                     .unwrap()
             };
             let fit = calibrate();
@@ -289,18 +321,19 @@ fn prepared_sabr_fits_match_independent_quotes_and_report_work() {
             );
             assert!(fit.winning_iterations > 0 && fit.winning_iterations <= 2000);
             assert!(
-                fit.total_iterations >= fit.winning_iterations && fit.total_iterations <= 18000
+                fit.total_iterations
+                    .is_none_or(|n| n >= fit.winning_iterations && n <= 18000)
             );
             assert!(fit.residual_evaluations >= 9);
             assert_eq!(fit.parameters.shift(), shift);
-            assert_eq!(fit.parameters.beta, beta);
-            assert!(fit.parameters_at_bounds.is_empty());
-            assert!((fit.parameters.alpha - alpha).abs() < 1e-6);
-            assert!((fit.parameters.nu - 0.5).abs() < 1e-6);
-            assert!((fit.parameters.rho + 0.3).abs() < 1e-6);
+            assert_eq!(fit.parameters.beta(), beta);
+            assert!(fit.winning_index < 9);
+            assert!((fit.parameters.alpha() - alpha).abs() < 1e-6);
+            assert!((fit.parameters.nu() - 0.5).abs() < 1e-6);
+            assert!((fit.parameters.rho() + 0.3).abs() < 1e-6);
             assert_eq!(fit.quote_errors.len(), 9);
-            assert!(fit.max_relative_quote_error <= 1e-8);
-            let mut max_relative_error = 0.0_f64;
+            assert!(fit.max_abs_quote_error <= 1e-8);
+
             for ((&strike, &quote), &error) in strikes.iter().zip(&quotes).zip(&fit.quote_errors) {
                 let actual = fit
                     .parameters
@@ -311,10 +344,7 @@ fn prepared_sabr_fits_match_independent_quotes_and_report_work() {
                 // The reported signed error is exactly the fitted smile's
                 // own volatility less the observed quote.
                 assert_eq!(error, actual - quote, "signed error at K={strike}");
-                max_relative_error = max_relative_error.max(error.abs() / quote);
             }
-            // The reported maximum is the largest reported relative error.
-            assert_eq!(fit.max_relative_quote_error, max_relative_error);
             for &(strike, expected) in &off_grid {
                 let actual = fit
                     .parameters
@@ -324,49 +354,6 @@ fn prepared_sabr_fits_match_independent_quotes_and_report_work() {
             }
         }
     }
-}
-
-#[test]
-fn deterministic_runner_counts_failed_rejected_and_tied_attempts() {
-    // The 999 internal residuals distinguish solver statistics from
-    // actual objective invocations. The incomplete parameter vector
-    // cannot be reconstructed and the accepted scores tie.
-    let converged = |params: Vec<f64>| LmSolution {
-        params,
-        stats: LmStats {
-            iterations: 2,
-            accepted_steps: 2,
-            residual_evals: 999,
-            jacobian_evals: 1,
-            termination_reason: LmTerminationReason::ConvergedResidualNorm,
-            final_residual_norm: 1e-5,
-            last_step_norm: Some(0.0),
-            last_lambda: Some(1.0),
-        },
-    };
-    let attempts = [
-        (
-            [0.02, 0.15, -0.6],
-            (Err(Error::Validation("solver failure".into())), 5),
-        ),
-        ([0.02, 0.4, 0.0], (Ok(converged(vec![0.02, 0.4, 0.0])), 6)),
-        ([0.02, 0.9, 0.6], (Ok(converged(vec![0.02, 0.9])), 9)),
-        ([0.02, 0.4, 0.6], (Ok(converged(vec![0.02, 0.4, 0.6])), 12)),
-    ];
-    let result = select_sabr_start(attempts, 1e-4, "SABR", 0.5, |s| {
-        s.params.as_slice().try_into().ok()
-    })
-    .unwrap();
-    assert_eq!(result.outcome.residual_evaluations, 32);
-    assert_eq!(
-        result.outcome.winning_start,
-        [0.02, 0.4, 0.0],
-        "strict score ties retain first"
-    );
-    assert_eq!(result.outcome.total_iterations, 6);
-    assert_eq!(result.outcome.winning_iterations, 2);
-    assert_eq!(result.rejected.solver_failures, 1);
-    assert_eq!(result.rejected.rejected_starts, 1);
 }
 
 #[test]
@@ -383,31 +370,50 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
         0.10959626938874582,
         0.11187419041115026,
     ];
-    let calibrator = SabrCalibrator::new().with_tolerance(1.0e-8);
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls");
     let calibrate_free = || {
         calibrator
-            .calibrate(
+            .calibrate(&SabrCalibrationRequest {
                 forward,
-                &strikes,
-                &market_vols,
+                strikes: strikes.to_vec(),
+                market_vols: market_vols.to_vec(),
                 time_to_expiry,
                 beta,
-                VolQuoteType::BlackLognormal,
-            )
+                convention: VolatilityConvention::Lognormal,
+                shift: None,
+                mode: SabrFitMode::Free,
+                max_abs_quote_error: 1.0e-8,
+                companion_quotes: vec![],
+            })
             .expect("free-alpha calibration")
     };
     let calibrate_pinned = || {
         calibrator
             .clone()
-            .with_atm_pinning(true)
-            .calibrate(
+            .calibrate(&SabrCalibrationRequest {
                 forward,
-                &strikes,
-                &market_vols,
+                strikes: strikes.to_vec(),
+                market_vols: market_vols.to_vec(),
                 time_to_expiry,
                 beta,
-                VolQuoteType::BlackLognormal,
-            )
+                convention: VolatilityConvention::Lognormal,
+                shift: None,
+                mode: SabrFitMode::Pinned {
+                    alpha_bracket: [1e-10, 1.0],
+                    alpha_tolerance: 1e-15,
+                    max_updates: 150,
+                    quote_tolerance: 1e-12,
+                },
+                max_abs_quote_error: 1.0e-8,
+                companion_quotes: vec![],
+            })
             .expect("ATM-pinned calibration")
     };
     let free_first = calibrate_free();
@@ -416,16 +422,16 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
     let pinned_second = calibrate_pinned();
 
     let assert_repeatable = |first: &SabrCalibrationOutcome, second: &SabrCalibrationOutcome| {
-        assert_eq!(first.parameters.alpha, second.parameters.alpha);
-        assert_eq!(first.parameters.beta, second.parameters.beta);
-        assert_eq!(first.parameters.nu, second.parameters.nu);
-        assert_eq!(first.parameters.rho, second.parameters.rho);
-        assert_eq!(first.parameters.shift, second.parameters.shift);
+        assert_eq!(first.parameters.alpha(), second.parameters.alpha());
+        assert_eq!(first.parameters.beta(), second.parameters.beta());
+        assert_eq!(first.parameters.nu(), second.parameters.nu());
+        assert_eq!(first.parameters.rho(), second.parameters.rho());
+        assert_eq!(first.parameters.shift(), second.parameters.shift());
         assert_eq!(first.total_iterations, second.total_iterations);
         assert_eq!(first.winning_iterations, second.winning_iterations);
         assert_eq!(first.residual_evaluations, second.residual_evaluations);
         assert_eq!(first.winning_start, second.winning_start);
-        assert_eq!(first.parameters_at_bounds, second.parameters_at_bounds);
+        assert_eq!(first.rejections, second.rejections);
     };
     assert_repeatable(&free_first, &free_second);
     assert_repeatable(&pinned_first, &pinned_second);
@@ -433,7 +439,7 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
     // Reprice every original observation, including the pinned ATM strike.
     for outcome in [&free_first, &pinned_first] {
         assert_eq!(outcome.quote_errors.len(), strikes.len());
-        let mut max_relative_error = 0.0_f64;
+
         for ((&strike, &quote), &reported) in
             strikes.iter().zip(&market_vols).zip(&outcome.quote_errors)
         {
@@ -443,7 +449,7 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
                     forward,
                     strike,
                     time_to_expiry,
-                    VolQuoteType::BlackLognormal,
+                    VolatilityConvention::Lognormal,
                 )
                 .unwrap();
             assert!((actual - quote).abs() <= 1e-8 * quote);
@@ -451,33 +457,30 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
             // The reported signed error is exactly the fitted smile's own
             // volatility less the observed quote.
             assert_eq!(reported, actual - quote, "signed error at K={strike}");
-            max_relative_error = max_relative_error.max(reported.abs() / quote);
         }
-        assert!(outcome.max_relative_quote_error <= 1e-8);
-        // The reported maximum is the largest reported relative error.
-        assert_eq!(outcome.max_relative_quote_error, max_relative_error);
-        // Leading ATM alpha, with nu and rho on the nine-start lattice.
-        assert!((outcome.winning_start[0] - 0.020397606856586134).abs() <= 1e-15);
-        assert!([0.15, 0.4, 0.9].contains(&outcome.winning_start[1]));
-        assert!([-0.6, 0.0, 0.6].contains(&outcome.winning_start[2]));
-        assert_eq!(outcome.parameters.beta, beta);
-        assert_eq!(outcome.parameters.shift, None);
-        assert!(outcome.parameters_at_bounds.is_empty());
-        assert!((outcome.parameters.alpha - 0.02).abs() <= 2e-6);
-        assert!((outcome.parameters.nu - 0.4).abs() <= 5e-4);
-        assert!((outcome.parameters.rho + 0.3).abs() <= 2e-4);
+        assert!(outcome.max_abs_quote_error <= 1e-8);
+        if matches!(outcome.request.mode, SabrFitMode::Free) {
+            assert!((outcome.winning_start[0] - 0.020397606856586134).abs() <= 1e-15);
+        } else {
+            assert!(outcome.pin_solves > 0);
+        }
+        assert!(outcome.winning_index < 9);
+        assert!(outcome.winning_start[1] > 0.001 && outcome.winning_start[1] < 2.);
+        assert!(outcome.winning_start[2] > -0.99 && outcome.winning_start[2] < 0.99);
+        assert_eq!(outcome.parameters.beta(), beta);
+        assert_eq!(outcome.parameters.shift(), None);
+
+        assert!((outcome.parameters.alpha() - 0.02).abs() <= 2e-6);
+        assert!((outcome.parameters.nu() - 0.4).abs() <= 5e-4);
+        assert!((outcome.parameters.rho() + 0.3).abs() <= 2e-4);
     }
-    let atm_vol = calibrator
-        .find_atm_vol(forward, &strikes, &market_vols)
-        .unwrap();
-    assert!((atm_vol - market_vols[2]).abs() < 1e-14);
     let pinned_atm = pinned_first
         .parameters
         .implied_vol(
             forward,
             forward,
             time_to_expiry,
-            VolQuoteType::BlackLognormal,
+            VolatilityConvention::Lognormal,
         )
         .expect("pinned ATM volatility");
     assert!((pinned_atm - market_vols[2]).abs() <= 1e-8);
@@ -485,46 +488,181 @@ fn free_and_atm_pinned_multi_start_outputs_are_repeatable_and_fit() {
 
 #[test]
 fn free_alpha_path_reports_rejected_stalled_starts() {
-    let calibrator = SabrCalibrator::new()
-        .with_tolerance(1.0e-12)
-        .with_max_iterations(1);
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 1,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls");
     let error = calibrator
-        .calibrate(
-            0.03,
-            &[0.02, 0.025, 0.03, 0.035, 0.04],
-            &[0.02, 0.015, 0.01, 0.015, 0.02],
-            5.0,
-            0.0,
-            VolQuoteType::BlackLognormal,
-        )
+        .calibrate(&SabrCalibrationRequest {
+            forward: 0.03,
+            strikes: [0.02, 0.025, 0.03, 0.035, 0.04].to_vec(),
+            market_vols: [0.02, 0.015, 0.01, 0.015, 0.02].to_vec(),
+            time_to_expiry: 5.0,
+            beta: 0.0,
+            convention: VolatilityConvention::Lognormal,
+            shift: None,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1.0e-12,
+            companion_quotes: vec![],
+        })
         .expect_err("one iteration cannot accept this bounded SABR smile");
     let message = error.to_string();
 
     assert!(message.contains("no deterministic SABR start fits every quote"));
-    assert!(message.contains("relative tolerance 1.0e-12"));
-    assert!(message.contains("raise the calibrator's tolerance"));
-    assert!(message.contains("rejected_starts="));
 }
 
 #[test]
 fn atm_pinned_path_reports_rejected_stalled_starts() {
-    let calibrator = SabrCalibrator::new()
-        .with_tolerance(1.0e-12)
-        .with_max_iterations(1);
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 1,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls");
     let error = calibrator
-        .with_atm_pinning(true)
-        .calibrate(
-            0.03,
-            &[0.02, 0.025, 0.03, 0.035, 0.04],
-            &[0.02, 0.015, 0.01, 0.015, 0.02],
-            5.0,
-            0.0,
-            VolQuoteType::BlackLognormal,
-        )
+        .calibrate(&SabrCalibrationRequest {
+            forward: 0.03,
+            strikes: [0.02, 0.025, 0.03, 0.035, 0.04].to_vec(),
+            market_vols: [0.02, 0.015, 0.01, 0.015, 0.02].to_vec(),
+            time_to_expiry: 5.0,
+            beta: 0.0,
+            convention: VolatilityConvention::Lognormal,
+            shift: None,
+            mode: SabrFitMode::Pinned {
+                alpha_bracket: [1e-10, 1.0],
+                alpha_tolerance: 1e-15,
+                max_updates: 150,
+                quote_tolerance: 1e-12,
+            },
+            max_abs_quote_error: 1.0e-12,
+            companion_quotes: vec![],
+        })
         .expect_err("one iteration cannot accept this bounded ATM-pinned smile");
     let message = error.to_string();
 
-    assert!(message.contains("no deterministic ATM-pinned SABR start fits every quote"));
-    assert!(message.contains("raise the calibrator's tolerance"));
-    assert!(message.contains("rejected_starts="));
+    assert!(message.contains("no deterministic SABR start fits every quote"));
+}
+#[test]
+fn test_solve_alpha_for_atm_round_trips_target_vol() {
+    let forward = 100.0;
+    let time_to_expiry = 2.0;
+    let beta = 0.55;
+    let nu = 0.42;
+    let rho = -0.18;
+    let original_alpha = 0.28;
+
+    let target_atm = 0.03621079882590126;
+    let request = SabrCalibrationRequest {
+        forward,
+        strikes: vec![95., 100., 105.],
+        market_vols: vec![0.04, target_atm, 0.04],
+        time_to_expiry,
+        beta,
+        convention: VolatilityConvention::Lognormal,
+        shift: None,
+        mode: SabrFitMode::Pinned {
+            alpha_bracket: [1e-10, 1.0],
+            alpha_tolerance: 1e-15,
+            max_updates: 150,
+            quote_tolerance: 1e-12,
+        },
+        max_abs_quote_error: 1e-4,
+        companion_quotes: vec![],
+    };
+    let fit = super::fit::PreparedSabrFit::new(
+        &request,
+        SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        },
+    )
+    .unwrap();
+    let solved_alpha = fit.pin(nu, rho).expect("alpha solve should succeed");
+
+    let solved = SabrParameters::new(solved_alpha, beta, nu, rho, None)
+        .expect("solved params should be valid");
+    let solved_atm = solved
+        .implied_vol(
+            forward,
+            forward,
+            time_to_expiry,
+            VolatilityConvention::Lognormal,
+        )
+        .expect("ATM vol should compute");
+
+    assert!((solved_alpha - original_alpha).abs() < 1e-8);
+    assert!((solved_atm - target_atm).abs() < 1e-10);
+}
+
+#[test]
+fn complete_slice_checks_companions_and_restored_evidence() {
+    // Independent exact CEV quotes, deliberately ordered by neither strike nor volatility.
+    let request = SabrCalibrationRequest {
+        forward: 0.03,
+        strikes: vec![0.04, 0.02, 0.03, 0.025, 0.035],
+        market_vols: vec![
+            0.11187419041115026,
+            0.17149520525529774,
+            0.11776563809474161,
+            0.13924620708615837,
+            0.10959626938874582,
+        ],
+        time_to_expiry: 2.,
+        beta: 0.5,
+        convention: VolatilityConvention::Lognormal,
+        shift: None,
+        mode: SabrFitMode::Free,
+        max_abs_quote_error: 1e-8,
+        companion_quotes: vec![],
+    };
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .unwrap();
+    let outcome = calibrator.calibrate(&request).unwrap();
+    assert_eq!(outcome.request, request);
+    assert_eq!(outcome.quote_errors.len(), 5);
+    assert!(outcome.max_abs_quote_error <= 1e-8);
+    let mut wire = serde_json::to_value(&outcome).unwrap();
+    serde_json::from_value::<SabrCalibrationOutcome>(wire.clone()).unwrap();
+    wire["quote_errors"] = serde_json::json!([0.0]);
+    assert!(serde_json::from_value::<SabrCalibrationOutcome>(wire).is_err());
+
+    let inconsistent = SabrCalibrationRequest {
+        companion_quotes: vec![(0.03, 0.15)],
+        ..request
+    };
+    assert!(matches!(
+        calibrator.calibrate(&inconsistent),
+        Err(Error::Calibration { .. })
+    ));
+}
+
+#[test]
+fn pin_rejects_a_turning_atm_branch_even_with_positive_endpoints() {
+    // At beta=0.5 in Normal units the cubic term is negative, so the
+    // upper endpoint can retain positive variance on a decreasing branch.
+    let model = SabrParameters::new(1., 0.5, 0., 0., None).unwrap();
+    let atm = super::super::expansion::PreparedSabrStrike::new(
+        &model,
+        1.,
+        1.,
+        1.,
+        VolatilityConvention::Normal,
+    )
+    .unwrap();
+    assert!(atm.check_pin_branch(0.1, 4., 0., 0.).is_err());
 }

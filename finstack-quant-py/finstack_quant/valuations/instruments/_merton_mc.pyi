@@ -9,7 +9,14 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.models.credit import DynamicRecoverySpec, EndogenousHazardSpec, MertonModel, ToggleExerciseModel
+from finstack_quant.models.credit import (
+    AssetDynamics,
+    DynamicRecoverySpec,
+    EndogenousHazardSpec,
+    MertonBarrierType,
+    MertonModel,
+    ToggleExerciseModel,
+)
 
 class BarrierCrossing(_FactoryOnly):
     """
@@ -388,8 +395,11 @@ class MertonMcConfig:
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import MertonMcConfig, PikMode, PikSchedule
-    >>> from finstack_quant.models.credit import MertonModel
-    >>> config = MertonMcConfig(MertonModel(100.0, 0.25, 80.0, 0.04), 0.40).steps_per_year(24)
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+    >>> config = MertonMcConfig(
+    ...     MertonModel(100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
+    ...     0.40,
+    ... ).steps_per_year(24)
     >>> isinstance(config.pik_schedule(PikSchedule.uniform(PikMode.cash())), MertonMcConfig)
     True
     """
@@ -653,8 +663,13 @@ class MertonMcConfig:
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import MertonMcConfig
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> config = MertonMcConfig(MertonModel(100.0, 0.25, 80.0, 0.04), 0.40).steps_per_year(24)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> config = MertonMcConfig(
+        ...     MertonModel(
+        ...         100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ...     ),
+        ...     0.40,
+        ... ).steps_per_year(24)
         >>> MertonMcConfig.from_json(config.to_json()).to_json() == config.to_json()
         True
         """
@@ -719,9 +734,14 @@ class MertonMcResult(_FactoryOnly):
     ...     PikMode,
     ...     PikSchedule,
     ... )
-    >>> from finstack_quant.models.credit import MertonModel
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
     >>> config = (
-    ...     MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.40)
+    ...     MertonMcConfig(
+    ...         MertonModel(
+    ...             100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ...         ),
+    ...         0.40,
+    ...     )
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
     ...     .barrier_crossing(BarrierCrossing.DISCRETE)
     ... )
@@ -1115,9 +1135,14 @@ class PathStatistics(_FactoryOnly):
     ...     PikMode,
     ...     PikSchedule,
     ... )
-    >>> from finstack_quant.models.credit import MertonModel
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
     >>> config = (
-    ...     MertonMcConfig(MertonModel(100.0, 0.25, 60.0, 0.04), 0.40)
+    ...     MertonMcConfig(
+    ...         MertonModel(
+    ...             100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ...         ),
+    ...         0.40,
+    ...     )
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
     ...     .barrier_crossing(BarrierCrossing.DISCRETE)
     ... )

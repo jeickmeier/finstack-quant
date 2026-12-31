@@ -59,7 +59,11 @@ pub(crate) fn uniform_vol_surface_shift(
             uniform = Some(movement);
         }
     }
-    Ok(uniform.unwrap_or(0.0))
+    uniform.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "volatility source '{id}' has no comparable quote nodes"
+        ))
+    })
 }
 
 /// Resolve the same contract expiry on the two observed surface clocks.

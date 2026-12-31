@@ -39,9 +39,57 @@ fn rates_credit_tree_reproduces_disc_curve_when_hazard_is_silent() {
     });
     let targets = RatesCreditCalibrationTargets {
         times: vec![
-            0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6,
-            1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0, 3.1, 3.2, 3.3,
-            3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0,
+            0.0,
+            0.1,
+            0.2,
+            0.3,
+            0.4,
+            0.5,
+            0.6,
+            0.7000000000000001,
+            0.8,
+            0.8999999999999999,
+            1.0,
+            1.1,
+            1.2,
+            1.3,
+            1.4000000000000001,
+            1.5,
+            1.6,
+            1.7000000000000002,
+            1.7999999999999998,
+            1.9,
+            2.0,
+            2.1,
+            2.2,
+            2.3000000000000003,
+            2.4,
+            2.5,
+            2.6,
+            2.7,
+            2.8000000000000003,
+            2.9,
+            3.0,
+            3.1,
+            3.2,
+            3.3000000000000003,
+            3.4000000000000004,
+            3.5,
+            3.5999999999999996,
+            3.7,
+            3.8,
+            3.9000000000000004,
+            4.0,
+            4.1,
+            4.2,
+            4.3,
+            4.4,
+            4.5,
+            4.6000000000000005,
+            4.699999999999999,
+            4.8,
+            4.9,
+            5.0,
         ],
         discount_factors: vec![
             1.0,
@@ -161,15 +209,22 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
         recovery_rate: 0.40,
     };
     // A quarterly floating coupon resets at 0.125y. The production coupon
-    // fold discounts the increment for survival between reset and payment.
+    // fold discounts the full coupon for survival between reset and payment.
     let coupon = NodeCoupon {
         reset_step: 1,
         payment_step: 3,
         accrual: 0.25,
-        notional: 100.0,
+        notional: finstack_quant_core::money::Money::new(
+            100.0,
+            finstack_quant_core::currency::Currency::USD,
+        )
+        .expect("USD principal"),
         base_index_rate: 0.0410310093532468,
-        base_discount_forward: 0.0410310093532468,
-        timing_scale: 1.0,
+        parent: 1,
+        index_start: 1,
+        index_end: 3,
+        index_accrual: 0.25,
+        payer: false,
         params: finstack_quant_cashflows::builder::RateControls {
             spread_bp: rust_decimal::Decimal::ZERO,
             gearing: rust_decimal::Decimal::ONE,
@@ -182,17 +237,17 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
     };
     // Decimal enumeration of all 16 two-step joint paths. Only the upper
     // hazard node at step 2 has nonzero intensity (survival 0.9924929379118537).
-    // The increment plus the 5y unit has room for calibration and rollback roundoff.
+    // The full settlement plus the 5y unit has room for calibration and rollback roundoff.
     for (correlation, expected) in [
-        (-0.99, 0.7801961702610045),
-        (0.0, 0.78),
-        (0.99, 0.7798040356201659),
+        (-0.99, 1.788489282122486),
+        (0.0, 1.78829609909047),
+        (0.99, 1.7881031198491894),
     ] {
         let mut tree = RatesCreditTree::new(RatesCreditConfig {
             steps: 40,
             rate_vol: 0.012,
             hazard_vol: 0.25,
-            correlation,
+            correlation: Some(correlation),
             ..Default::default()
         });
         tree.calibrate(&targets).expect("calibrate");

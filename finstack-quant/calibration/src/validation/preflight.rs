@@ -397,7 +397,6 @@ mod tests {
             params: StepParams::StudentT(StudentTParams {
                 base_date,
                 notional: 1_000_000.0,
-                date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
                 fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
                 tranche_instrument_id: "TRANCHE-1".to_string(),
                 discount_curve_id: "USD-OIS".into(),
@@ -438,6 +437,15 @@ mod tests {
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies");
         let quotes = vec![MarketQuote::CdsTranche(CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2025 - 03 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2025 - 03 - 20),
+                settlement:
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2025 - 03 - 25),
@@ -470,7 +478,6 @@ mod tests {
             params: StepParams::StudentT(StudentTParams {
                 base_date,
                 notional: 1_000_000.0,
-                date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
                 fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
                 tranche_instrument_id: "TRANCHE-1".to_string(),
                 discount_curve_id: "USD-OIS".into(),
@@ -517,6 +524,15 @@ mod tests {
             .insert_credit_index("CDX.NA.IG", credit_index)
             .expect("credit index dependencies");
         let quotes = vec![MarketQuote::CdsTranche(CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2025 - 03 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2025 - 03 - 20),
+                settlement:
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2025 - 03 - 25),
@@ -549,6 +565,17 @@ mod tests {
             params: StepParams::SviSurface(SviSurfaceParams {
                 expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
                 slice_vol_tolerance: 0.005,
+                fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                    seed: finstack_quant_models::volatility::svi::SviParams::new(
+                        0.04, 0.1, 0., 0., 0.1,
+                    )
+                    .expect("interior seed"),
+                    residual_tolerance: 1e-12,
+                    step_tolerance: 1e-12,
+                    max_iterations: 300,
+                    density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                    density_tolerance: 1e-10,
+                },
                 vol_surface_id: "SPX-SVI".to_string(),
                 base_date,
                 underlying_ticker: "SPX".to_string(),
@@ -579,6 +606,17 @@ mod tests {
         let params = SviSurfaceParams {
             expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
             slice_vol_tolerance: 0.005,
+            fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                seed: finstack_quant_models::volatility::svi::SviParams::new(
+                    0.04, 0.1, 0., 0., 0.1,
+                )
+                .expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                density_tolerance: 1e-10,
+            },
             vol_surface_id: "SPX-SVI".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),
@@ -600,6 +638,17 @@ mod tests {
         let params = SviSurfaceParams {
             expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
             slice_vol_tolerance: 0.005,
+            fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                seed: finstack_quant_models::volatility::svi::SviParams::new(
+                    0.04, 0.1, 0., 0., 0.1,
+                )
+                .expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                density_tolerance: 1e-10,
+            },
             vol_surface_id: "SPX-SVI".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),

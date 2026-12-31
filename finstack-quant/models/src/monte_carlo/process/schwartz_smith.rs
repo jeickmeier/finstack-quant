@@ -30,105 +30,96 @@ use super::super::paths::ProcessParams;
 use super::super::traits::{StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 
-/// Schwartz-Smith process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+use super::super::discretization::schwartz_smith::Transition;
+use finstack_quant_core::{Error, Result};
+
+/// Validated coefficients under the caller's chosen measure.
+/// Neither drift identifies a measure or attests to market calibration.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "Coefficients", deny_unknown_fields)]
 pub struct SchwartzSmithParams {
-    /// Mean reversion speed for short-term deviation (κ_X)
-    pub kappa: f64,
-    /// Volatility of short-term component (σ_X)
-    pub sigma_x: f64,
-    /// Drift of long-term trend (μ_Y)
-    pub mu_y: f64,
-    /// Volatility of long-term component (σ_Y)
-    pub sigma_y: f64,
-    /// Correlation between X and Y (ρ)
-    pub rho_xy: f64,
-    /// Constant risk-premium drift shift for the short-term factor (λ_X).
-    ///
-    /// Under the risk-neutral measure the short-term factor follows
-    /// `dX = (−κ_X X − λ_X) dt + σ_X dW*` (Schwartz & Smith 2000): a constant
-    /// drift shift at unchanged κ_X. Defaults to 0 (physical measure).
-    #[serde(default)]
-    pub lambda_x: f64,
+    /// Mean reversion per model year.
+    #[schemars(range(min = 0.0))]
+    pub(crate) kappa: f64,
+    /// Short log volatility per square root of model year.
+    #[schemars(range(min = 0.0))]
+    pub(crate) sigma_x: f64,
+    /// Effective long log drift per model year.
+    pub(crate) mu_y: f64,
+    /// Long log volatility per square root of model year.
+    #[schemars(range(min = 0.0))]
+    pub(crate) sigma_y: f64,
+    /// Instantaneous Brownian correlation.
+    #[schemars(range(min = -1.0, max = 1.0))]
+    pub(crate) rho_xy: f64,
+    /// Signed constant short drift shift per model year.
+    pub(crate) lambda_x: f64,
+}
+
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Coefficients {
+    /// Mean reversion per model year.
+    #[schemars(range(min = 0.0))]
+    kappa: f64,
+    /// Short log volatility per square root of model year.
+    #[schemars(range(min = 0.0))]
+    sigma_x: f64,
+    /// Effective long log drift per model year.
+    mu_y: f64,
+    /// Long log volatility per square root of model year.
+    #[schemars(range(min = 0.0))]
+    sigma_y: f64,
+    /// Instantaneous Brownian correlation.
+    #[schemars(range(min = -1.0, max = 1.0))]
+    rho_xy: f64,
+    /// Signed constant short drift shift per model year.
+    lambda_x: f64,
+}
+
+impl TryFrom<Coefficients> for SchwartzSmithParams {
+    type Error = Error;
+    fn try_from(p: Coefficients) -> Result<Self> {
+        Self::new(p.kappa, p.sigma_x, p.mu_y, p.sigma_y, p.rho_xy, p.lambda_x)
+    }
 }
 
 impl SchwartzSmithParams {
-    /// Create new Schwartz-Smith parameters.
+    /// Construct finite two-factor coefficients in one model-year clock.
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Mean reversion speed (must be > 0)
-    /// * `sigma_x` - Short-term volatility (must be > 0)
-    /// * `mu_y` - Long-term drift (must be finite)
-    /// * `sigma_y` - Long-term volatility (must be > 0)
-    /// * `rho_xy` - Correlation between X and Y (must be in [-1, 1])
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when any positivity constraint is violated, when
-    /// `mu_y` is non-finite, or when `rho_xy` falls outside `[-1, 1]`.
+    /// * `kappa` - Nonnegative mean reversion per model year.
+    /// * `sigma_x` - Nonnegative short log volatility per square root of year.
+    /// * `mu_y` - Signed long log drift per year, already measure adjusted.
+    /// * `sigma_y` - Nonnegative long log volatility per square root of year.
+    /// * `rho_xy` - Instantaneous Brownian correlation in [-1, 1].
+    /// * `lambda_x` - Signed short log drift subtracted per year, zero under the physical convention.
     pub fn new(
         kappa: f64,
         sigma_x: f64,
         mu_y: f64,
         sigma_y: f64,
         rho_xy: f64,
-    ) -> finstack_quant_core::Result<Self> {
-        if !(kappa > 0.0 && kappa.is_finite()) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Schwartz-Smith kappa must be finite and positive, got {kappa}"
-            )));
+        lambda_x: f64,
+    ) -> Result<Self> {
+        if [kappa, sigma_x, sigma_y]
+            .iter()
+            .any(|v| !v.is_finite() || *v < 0.0)
+            || !(-1.0..=1.0).contains(&rho_xy)
+            || !mu_y.is_finite()
+            || !lambda_x.is_finite()
+        {
+            return Err(Error::Validation("Schwartz-Smith requires finite drifts, nonnegative finite speeds and volatilities, and correlation in [-1, 1]".into()));
         }
-        if !(sigma_x > 0.0 && sigma_x.is_finite()) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Schwartz-Smith sigma_x must be finite and positive, got {sigma_x}"
-            )));
-        }
-        if !mu_y.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Schwartz-Smith mu_y must be finite, got {mu_y}"
-            )));
-        }
-        if !(sigma_y > 0.0 && sigma_y.is_finite()) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Schwartz-Smith sigma_y must be finite and positive, got {sigma_y}"
-            )));
-        }
-        if !(rho_xy.is_finite() && (-1.0..=1.0).contains(&rho_xy)) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Schwartz-Smith correlation rho_xy must be finite and in [-1, 1], got {rho_xy}"
-            )));
-        }
-
         Ok(Self {
             kappa,
             sigma_x,
             mu_y,
             sigma_y,
             rho_xy,
-            lambda_x: 0.0,
+            lambda_x,
         })
-    }
-
-    /// Set the constant short-term risk-premium drift shift λ_X.
-    ///
-    /// Use this to express the Schwartz-Smith risk-neutral dynamics
-    /// `dX = (−κ_X X − λ_X) dt + σ_X dW*`. The mean-reversion speed κ_X is
-    /// unchanged under the measure change.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when `lambda_x` is not
-    /// finite.
-    pub fn with_lambda_x(mut self, lambda_x: f64) -> finstack_quant_core::Result<Self> {
-        if !lambda_x.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Schwartz-Smith lambda_x must be finite, got {lambda_x}"
-            )));
-        }
-        self.lambda_x = lambda_x;
-        Ok(self)
     }
 }
 
@@ -160,11 +151,16 @@ impl SchwartzSmithProcess {
     /// * `params` - Process parameters
     /// * `initial_x` - Initial short-term deviation X_0
     /// * `initial_y` - Initial long-term trend Y_0
-    pub fn new(params: SchwartzSmithParams, initial_x: f64, initial_y: f64) -> Self {
-        Self {
+    pub fn new(params: SchwartzSmithParams, initial_x: f64, initial_y: f64) -> Result<Self> {
+        if !initial_x.is_finite() || !initial_y.is_finite() {
+            return Err(Error::Validation(
+                "Schwartz-Smith requires two finite initial factors".into(),
+            ));
+        }
+        Ok(Self {
             params,
             initial: [initial_x, initial_y],
-        }
+        })
     }
 
     /// Create from spot price and initial state.
@@ -175,7 +171,7 @@ impl SchwartzSmithProcess {
     ///
     /// * `params` - Process parameters
     /// * `initial_spot` - Initial spot price S_0 (must be finite and positive)
-    /// * `initial_x` - Initial short-term deviation (default 0.0 if None)
+    /// * `initial_x` - Explicit finite short-term log deviation.
     ///
     /// # Errors
     ///
@@ -184,21 +180,21 @@ impl SchwartzSmithProcess {
     pub fn from_spot(
         params: SchwartzSmithParams,
         initial_spot: f64,
-        initial_x: Option<f64>,
+        initial_x: f64,
     ) -> finstack_quant_core::Result<Self> {
         if !initial_spot.is_finite() || initial_spot <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "SchwartzSmithProcess::from_spot requires finite positive initial_spot, got {initial_spot}"
             )));
         }
-        let x_0 = initial_x.unwrap_or(0.0);
-        if !x_0.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SchwartzSmithProcess::from_spot requires finite initial_x, got {x_0}"
-            )));
+        let anchor = initial_spot.ln();
+        let initial_y = anchor - initial_x;
+        if !(initial_x + initial_y).eq(&anchor) {
+            return Err(Error::Validation(
+                "Schwartz-Smith factor split loses the log spot anchor".into(),
+            ));
         }
-        let y_0 = initial_spot.ln() - x_0; // Ensure S_0 = exp(X_0 + Y_0)
-        Ok(Self::new(params, x_0, y_0))
+        Self::new(params, initial_x, initial_y)
     }
 
     /// Get parameters.
@@ -211,56 +207,97 @@ impl SchwartzSmithProcess {
         self.initial
     }
 
-    /// Compute spot price from state [X, Y].
+    /// Project checked log factors into a positive price in the supplied quote unit.
     ///
     /// # Arguments
     ///
-    /// * `state` - State slice `[X, Y]` of length 2. Returns `f64::NAN` if `state.len() != 2`.
-    pub fn spot_from_state(&self, state: &[f64]) -> f64 {
-        if state.len() != 2 {
-            return f64::NAN;
-        }
-        (state[0] + state[1]).exp()
+    /// * `state` - Exactly two finite coordinates, short log deviation then long log level.
+    pub fn spot_from_state(&self, state: &[f64]) -> Result<f64> {
+        let [x, y] = state else {
+            return Err(Error::Validation(
+                "Schwartz-Smith requires exactly two coordinates".into(),
+            ));
+        };
+        positive_exp(x + y)
     }
 
-    /// Model futures price `F(0, τ) = E[S_τ]` under these dynamics.
+    /// Undiscounted log of the conditional spot mean under the supplied drifts.
     ///
-    /// Schwartz & Smith (2000), eq. (9), adapted to this parameterization
-    /// (X mean-reverting with constant drift shift −λ_X, Y arithmetic BM on
-    /// the log price):
+    /// # Arguments
     ///
-    /// ```text
-    /// ln F(0, τ) = e^{−κτ}·X₀ + Y₀ + A(τ)
-    /// A(τ) = μ_Y·τ − (1 − e^{−κτ})·λ_X/κ
-    ///        + ½[ (1 − e^{−2κτ})·σ_X²/(2κ) + σ_Y²·τ
-    ///             + 2(1 − e^{−κτ})·ρ·σ_X·σ_Y/κ ]
-    /// ```
-    ///
-    /// When the parameters carry the risk-neutral drift (λ_X set, μ_Y = μ*),
-    /// this is the arbitrage-free futures curve and the simulated spot
-    /// satisfies `E[S_τ] = F(0, τ)` exactly under the exact discretization.
-    ///
-    /// # References
-    ///
-    /// - Schwartz, E. & Smith, J. E. (2000). "Short-Term Variations and
-    ///   Long-Term Dynamics in Commodity Prices." *Management Science*,
-    ///   46(7), 893–911 (eq. 9). `docs/REFERENCES.md#schwartz-smith-2000`
-    #[must_use]
-    pub fn futures_price(&self, tau: f64) -> f64 {
-        let p = &self.params;
-        let kappa = p.kappa;
-        // (1 − e^{−κτ})/κ via exp_m1, stable as κτ → 0.
-        let one_minus_exp_over_kappa = -(-kappa * tau).exp_m1() / kappa;
-        let exp_kappa_tau = (-kappa * tau).exp();
+    /// * `tau` - Finite nonnegative horizon in model years from the stored state.
+    pub fn log_expected_spot(&self, tau: f64) -> Result<f64> {
+        if tau == 0.0 {
+            let sum = self.initial[0] + self.initial[1];
+            if sum.is_finite() {
+                return Ok(sum);
+            }
+            return Err(Error::Validation("Schwartz-Smith log spot overflow".into()));
+        }
+        Transition::new(&self.params, tau)?.log_expected_spot(self.initial)
+    }
 
-        let var_x = p.sigma_x * p.sigma_x * (-(-2.0 * kappa * tau).exp_m1()) / (2.0 * kappa);
-        let var_y = p.sigma_y * p.sigma_y * tau;
-        let cov_xy = 2.0 * p.rho_xy * p.sigma_x * p.sigma_y * one_minus_exp_over_kappa;
+    /// Undiscounted conditional spot mean in quote units. Interpretation as a futures
+    /// price requires a qualified pricing measure. A forward also requires the
+    /// appropriate discount weighting unless rates are deterministic or independent.
+    ///
+    /// # Arguments
+    ///
+    /// * `tau` - Finite nonnegative horizon in model years from the stored state.
+    pub fn expected_spot(&self, tau: f64) -> Result<f64> {
+        positive_exp(self.log_expected_spot(tau)?)
+    }
 
-        let a_tau =
-            p.mu_y * tau - p.lambda_x * one_minus_exp_over_kappa + 0.5 * (var_x + var_y + cov_xy);
+    /// Solve the effective long drift for one terminal mean, leaving both factors
+    /// and the short drift shift unchanged. This does not fit a term structure.
+    ///
+    /// # Arguments
+    ///
+    /// * `tau` - Positive finite horizon in model years.
+    /// * `target` - Positive finite terminal spot mean in the original quote unit.
+    /// * `relative_tolerance` - Maximum absolute relative error in the reconstructed mean.
+    pub fn pin_expected_spot(
+        mut self,
+        tau: f64,
+        target: f64,
+        relative_tolerance: f64,
+    ) -> Result<Self> {
+        if !target.is_finite()
+            || target <= 0.0
+            || !tau.is_finite()
+            || tau <= 0.0
+            || !relative_tolerance.is_finite()
+            || relative_tolerance < 0.0
+        {
+            return Err(Error::Validation(
+                "invalid Schwartz-Smith terminal pin".into(),
+            ));
+        }
+        self.params.mu_y = 0.0;
+        let drift = (target.ln() - self.log_expected_spot(tau)?) / tau;
+        if !drift.is_finite() {
+            return Err(Error::Validation(
+                "unrepresentable Schwartz-Smith drift".into(),
+            ));
+        }
+        self.params.mu_y = drift;
+        if (self.expected_spot(tau)? - target).abs() / target > relative_tolerance {
+            return Err(Error::Validation(
+                "Schwartz-Smith terminal pin exceeds tolerance".into(),
+            ));
+        }
+        Ok(self)
+    }
+}
 
-        (exp_kappa_tau * self.initial[0] + self.initial[1] + a_tau).exp()
+fn positive_exp(log_price: f64) -> Result<f64> {
+    let price = log_price.exp();
+    if price.is_finite() && price > 0.0 {
+        Ok(price)
+    } else {
+        Err(Error::Validation(
+            "Schwartz-Smith spot projection out of range".into(),
+        ))
     }
 }
 
@@ -273,14 +310,23 @@ impl StochasticProcess for SchwartzSmithProcess {
         2
     }
 
-    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         // dX: -κ_X·X − λ_X (mean reversion plus constant risk-premium shift)
-        out[0] = -self.params.kappa * x[0] - self.params.lambda_x;
+        let drift = (-self.params.kappa).mul_add(x[0], -self.params.lambda_x);
+        if !drift.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "unrepresentable short drift".into(),
+            ));
+        }
+        out[0] = drift;
         // dY: μ_Y (constant drift)
         out[1] = self.params.mu_y;
+        Ok(())
     }
 
-    fn diffusion(&self, _t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+    fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         // Diffusion matrix (diagonal elements)
         // For correlated factors, the discretization will apply Cholesky
         out[0] = self.params.sigma_x;
@@ -293,13 +339,26 @@ impl StochasticProcess for SchwartzSmithProcess {
         Some(vec![1.0, rho_xy, rho_xy, 1.0])
     }
 
-    #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut super::super::traits::PathState) {
-        // For Schwartz-Smith: state is [X, Y] but spot = exp(X + Y)
-        if x.len() >= 2 {
-            let spot = (x[0] + x[1]).exp();
-            state.set(StateKey::Spot, spot);
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("exact_schwartz_smith")
+    }
+
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> Result<()> {
+        if initial_state != self.initial {
+            return Err(Error::Validation(
+                "Schwartz-Smith opening state differs from process".into(),
+            ));
         }
+        Ok(())
+    }
+
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut super::super::traits::PathState,
+    ) -> Result<()> {
+        state.set(StateKey::Spot, self.spot_from_state(x)?);
+        Ok(())
     }
 }
 
@@ -324,21 +383,65 @@ impl ProcessMetadata for SchwartzSmithProcess {
 mod tests {
     use super::*;
 
+    #[test]
+    fn historical_oil_calibration_distinguishes_pricing_from_physical_drift() {
+        // Schwartz & Smith (2000), Table 2 Enron column, 16 May 1996 state,
+        // Figures 1–2 and footnote 9. See decision MC-12 for rounding and
+        // the independent 75-digit equation (8) Gaussian integral worksheet.
+        let pricing = SchwartzSmithProcess::new(
+            SchwartzSmithParams::new(1.19, 0.158, 0.016, 0.115, 0.189, 0.05).unwrap(),
+            0.119,
+            2.857,
+        )
+        .unwrap();
+        let physical = SchwartzSmithProcess::new(
+            SchwartzSmithParams::new(1.19, 0.158, 0.03, 0.115, 0.189, 0.0).unwrap(),
+            0.119,
+            2.857,
+        )
+        .unwrap();
+        // Recover the same pricing curve with the estimated Table 2 short
+        // shift and the compensating state split prepared offline.
+        let alternate = SchwartzSmithProcess::new(
+            SchwartzSmithParams::new(1.19, 0.158, 0.016, 0.115, 0.189, 0.014).unwrap(),
+            0.14925210084033613,
+            2.826747899159664,
+        )
+        .unwrap();
+        // Published spot in USD/bbl, rounded to cents.
+        assert!((pricing.expected_spot(0.).unwrap() - 19.61).abs() < 0.005);
+        // Time in years, risk-neutral USD/bbl, physical USD/bbl. The absolute
+        // tolerance covers rounded inputs to exp and binary64 moment arithmetic.
+        for (years, quote, forecast) in [
+            (0.16666666666666666, 19.164080211549944, 19.354597940244595),
+            (0.4166666666666667, 18.66969610939689, 19.08992926070895),
+            (0.6666666666666666, 18.33191604582656, 18.934545840316517),
+            (1.0, 18.053642720968277, 18.851300016017394),
+            (1.5, 17.875276453944416, 18.904217861779767),
+            (2.0, 17.866523133011423, 19.087942877643485),
+            (3.0, 18.09072199393073, 19.653058940835763),
+            (5.0, 18.8514169934025, 21.083598179999125),
+            (7.0, 19.7161715742336, 22.679146923115006),
+            (9.0, 20.627591734888007, 24.4015206744713),
+        ] {
+            assert!((pricing.expected_spot(years).unwrap() - quote).abs() < 1e-13);
+            assert!((alternate.expected_spot(years).unwrap() - quote).abs() < 1e-13);
+            assert!((physical.expected_spot(years).unwrap() - forecast).abs() < 1e-13);
+        }
+    }
+
     /// Near-zero vols: ln F(0,τ) reduces to the deterministic
     /// e^{−κτ}X₀ + Y₀ + μτ − (1 − e^{−κτ})λ/κ.
     #[test]
     fn test_futures_price_deterministic_limit() {
         let (kappa, mu, lambda, tau) = (1.5, 0.03, 0.02, 2.0);
-        let params = SchwartzSmithParams::new(kappa, 1e-9, mu, 1e-9, 0.0)
-            .unwrap()
-            .with_lambda_x(lambda)
-            .unwrap();
+        let params = SchwartzSmithParams::new(kappa, 1e-9, mu, 1e-9, 0.0, lambda).unwrap();
         let (x0, y0) = (0.1, 4.5);
-        let process = SchwartzSmithProcess::new(params, x0, y0);
+        let process = SchwartzSmithProcess::new(params, x0, y0).unwrap();
 
         // Gaussian log-spot moment, independently evaluated at zero variance.
         let expected = 94.8511860782741;
-        let f = process.futures_price(tau);
+        let f = process.expected_spot(tau).unwrap();
         assert!(
             (f - expected).abs() < 1e-10,
             "futures {f} should match deterministic limit {expected}"
@@ -356,24 +459,19 @@ mod tests {
         use super::super::super::rng::philox::PhiloxRng;
         use finstack_quant_core::currency::Currency;
 
-        let params = SchwartzSmithParams::new(1.5, 0.30, 0.02, 0.15, -0.4)
-            .unwrap()
-            .with_lambda_x(0.05)
-            .unwrap();
-        let process = SchwartzSmithProcess::from_spot(params, 90.0, Some(0.1)).unwrap();
+        let params = SchwartzSmithParams::new(1.5, 0.30, 0.02, 0.15, -0.4, 0.05).unwrap();
+        let process = SchwartzSmithProcess::from_spot(params, 90.0, 0.1).unwrap();
         let disc = ExactSchwartzSmith::new();
 
         let t = 1.0;
         let steps = 12usize;
         let engine = McEngine::new(
-            McEngineConfig::uniform(100_000, t, steps)
-                .expect("valid engine")
-                .parallel(false),
+            McEngineConfig::uniform(100_000, t, steps, false, false).expect("valid engine"),
         );
-        let payoff = Forward::long(0.0, 1.0, steps);
+        let payoff = Forward::new(0.0, 1.0, steps).expect("valid payoff");
         let result = engine
             .price(crate::monte_carlo::engine::McPricingInputs {
-                rng: &PhiloxRng::new(7),
+                rng: &PhiloxRng::with_stream(7, 0),
                 process: &process,
                 disc: &disc,
                 initial_state: &process.initial_state(),
@@ -387,7 +485,7 @@ mod tests {
         // Analytic lognormal expectation from the OU/Brownian joint moments
         // (Python math, 1Y, X0 = .10, S0 = 90, rho = -.40).
         let futures = 84.13374886166044;
-        assert!((process.futures_price(t) - futures).abs() < 1e-10);
+        assert!((process.expected_spot(t).unwrap() - futures).abs() < 1e-10);
         let mean = result.mean.amount();
         let tol = 4.0 * result.stderr.unwrap();
         assert!(
@@ -397,9 +495,53 @@ mod tests {
     }
 
     #[test]
+    fn one_expiry_pin_matches_the_independent_two_factor_option_benchmark() {
+        use crate::monte_carlo::{
+            discretization::schwartz_smith::ExactSchwartzSmith,
+            engine::{McEngine, McEngineConfig, McPricingInputs},
+            payoff::vanilla::European,
+            rng::philox::PhiloxRng,
+        };
+        use finstack_quant_core::currency::Currency;
+        // MC-12 independent lognormal benchmark, unit quantity, one year.
+        let params = SchwartzSmithParams::new(1., 0.30, 1000., 0.15, 0.30, 0.).unwrap();
+        let process = SchwartzSmithProcess::from_spot(params, 100., 0.).unwrap();
+        assert!(process.expected_spot(1.).is_err());
+        let pinned = process.pin_expected_spot(1., 103., 1e-12).unwrap();
+        assert!((pinned.params().mu_y + 0.00967978143).abs() < 1e-10);
+        assert!((pinned.expected_spot(1.).unwrap() - 103.).abs() < 1e-10);
+        let engine = McEngine::new(McEngineConfig::uniform(100_000, 1., 1, false, false).unwrap());
+        let result = engine
+            .price(McPricingInputs {
+                rng: &PhiloxRng::with_stream(7, 0),
+                process: &pinned,
+                disc: &ExactSchwartzSmith::new(),
+                initial_state: &pinned.initial_state(),
+                payoff: &European::new(crate::types::OptionType::Call, 100., 1., 1).unwrap(),
+                currency: Currency::USD,
+                discount_factor: 0.97,
+            })
+            .unwrap()
+            .estimate;
+        // Absolute USD budget of roughly five standard errors under the
+        // independent call's truncated-lognormal second moment.
+        assert!((result.mean.amount() - 12.48293125517).abs() < 0.35);
+    }
+
+    #[test]
+    fn signed_drifts_require_explicit_premium_and_a_resolvable_spot_split() {
+        let missing_premium = r#"{"kappa":0,"sigma_x":0,"mu_y":0,"sigma_y":0,"rho_xy":1}"#;
+        assert!(serde_json::from_str::<SchwartzSmithParams>(missing_premium).is_err());
+        let p = SchwartzSmithParams::new(0., 0., 0., 0., 1., 0.).unwrap();
+        assert!(SchwartzSmithProcess::from_spot(p.clone(), 100., 1e20).is_err());
+        let process = SchwartzSmithProcess::from_spot(p, 100., 0.).unwrap();
+        assert!((process.expected_spot(1.).unwrap() - 100.).abs() < 1e-12);
+    }
+
+    #[test]
     fn test_schwartz_smith_creation() {
-        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5).unwrap();
-        let process = SchwartzSmithProcess::new(params, 0.0, 4.5);
+        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5, 0.0).unwrap();
+        let process = SchwartzSmithProcess::new(params, 0.0, 4.5).unwrap();
 
         assert_eq!(process.dim(), 2);
         assert_eq!(process.num_factors(), 2);
@@ -408,12 +550,12 @@ mod tests {
 
     #[test]
     fn test_schwartz_smith_from_spot() {
-        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5).unwrap();
+        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5, 0.0).unwrap();
         let spot_0 = 90.0;
-        let process = SchwartzSmithProcess::from_spot(params, spot_0, None).unwrap();
+        let process = SchwartzSmithProcess::from_spot(params, spot_0, 0.0).unwrap();
 
         let state = process.initial_state();
-        let computed_spot = process.spot_from_state(&state);
+        let computed_spot = process.spot_from_state(&state).unwrap();
 
         // S_0 = exp(X_0 + Y_0) = exp(0 + ln(90)) = 90
         assert!((computed_spot - spot_0).abs() < 1e-10);
@@ -421,13 +563,13 @@ mod tests {
 
     #[test]
     fn test_schwartz_smith_drift() {
-        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5).unwrap();
-        let process = SchwartzSmithProcess::new(params, 0.0, 4.5);
+        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5, 0.0).unwrap();
+        let process = SchwartzSmithProcess::new(params, 0.0, 4.5).unwrap();
 
         let x = [0.1, 4.5];
         let mut drift = [0.0; 2];
 
-        process.drift(0.0, &x, &mut drift);
+        process.drift(0.0, &x, &mut drift).expect("valid drift");
 
         // dX/dt = -2.0 * 0.1 = -0.2
         assert!((drift[0] - (-0.2)).abs() < 1e-10);
@@ -437,8 +579,8 @@ mod tests {
 
     #[test]
     fn test_schwartz_smith_diffusion() {
-        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5).unwrap();
-        let process = SchwartzSmithProcess::new(params, 0.0, 4.5);
+        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5, 0.0).unwrap();
+        let process = SchwartzSmithProcess::new(params, 0.0, 4.5).unwrap();
 
         let x = [0.1, 4.5];
         let mut diffusion = [0.0; 2];
@@ -453,11 +595,11 @@ mod tests {
 
     #[test]
     fn test_spot_from_state() {
-        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5).unwrap();
-        let process = SchwartzSmithProcess::new(params, 0.0, 4.5);
+        let params = SchwartzSmithParams::new(2.0, 0.30, 0.02, 0.15, -0.5, 0.0).unwrap();
+        let process = SchwartzSmithProcess::new(params, 0.0, 4.5).unwrap();
 
         let state = [0.0, 4.5]; // X=0, Y=ln(90)≈4.5
-        let spot = process.spot_from_state(&state);
+        let spot = process.spot_from_state(&state).unwrap();
 
         // S = exp(0 + 4.5) ≈ 90
         assert!((spot - 90.0).abs() < 1.0); // Allow small tolerance

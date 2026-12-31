@@ -6,7 +6,9 @@ Examples:
 >>> from finstack_quant.models.monte_carlo import EuropeanPricer
 >>> call = dict(spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call")
 >>> grid = {"type": "times", "times": [0.0, 0.25, 1.0]}
->>> paths = EuropeanPricer(32, 7).price_gbm(call, grid, capture={"mode": "all"}).capture.paths
+>>> paths = (
+...     EuropeanPricer(32, 7, False, False).price_gbm(call, grid, capture={"mode": "all"}, currency="USD").capture.paths
+... )
 >>> left, right = Figure().subplots(1, 2)
 >>> _ = paths.plot.state_distribution(ax=left)
 >>> _ = paths.plot.payoffs(ax=right)
@@ -51,7 +53,11 @@ class PathDatasetPlots(_ObjectPlots):
     ...     spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ... )
     >>> grid = {"type": "times", "times": [0.0, 0.25, 1.0]}
-    >>> paths = EuropeanPricer(32, 7).price_gbm(call, grid, capture={"mode": "all"}).capture.paths
+    >>> paths = (
+    ...     EuropeanPricer(32, 7, False, False)
+    ...     .price_gbm(call, grid, capture={"mode": "all"}, currency="USD")
+    ...     .capture.paths
+    ... )
     >>> len(paths.plot(count=4, ax=Figure().subplots()).lines)
     4
     """
@@ -156,7 +162,11 @@ class PathDatasetPlots(_ObjectPlots):
         ...     spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> paths = EuropeanPricer(32, 7).price_gbm(call, grid, capture={"mode": "all"}).capture.paths
+        >>> paths = (
+        ...     EuropeanPricer(32, 7, False, False)
+        ...     .price_gbm(call, grid, capture={"mode": "all"}, currency="USD")
+        ...     .capture.paths
+        ... )
         >>> len(paths.plot.terminal_distribution(bins=5, ax=Figure().subplots()).patches)
         5
         """
@@ -217,7 +227,11 @@ class PathDatasetPlots(_ObjectPlots):
         ...     spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
         ... )
         >>> grid = {"type": "times", "times": [0.0, 0.25, 1.0]}
-        >>> paths = EuropeanPricer(32, 7).price_gbm(call, grid, capture={"mode": "all"}).capture.paths
+        >>> paths = (
+        ...     EuropeanPricer(32, 7, False, False)
+        ...     .price_gbm(call, grid, capture={"mode": "all"}, currency="USD")
+        ...     .capture.paths
+        ... )
         >>> len(paths.plot.state_distribution(times=[0.25, 1.0], ax=Figure().subplots()).patches)
         2
         """
@@ -272,7 +286,17 @@ class PathDatasetPlots(_ObjectPlots):
         >>> heston = HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7)
         >>> grid = {"type": "uniform", "expiry": 1.0, "num_steps": 12}
         >>> result = price_heston(
-        ...     contract, heston, {"time_grid": grid, "num_paths": 12, "seed": "7", "capture": {"mode": "all"}}
+        ...     contract,
+        ...     heston,
+        ...     {
+        ...         "time_grid": grid,
+        ...         "num_paths": 12,
+        ...         "seed": "7",
+        ...         "currency": "USD",
+        ...         "antithetic": False,
+        ...         "use_parallel": False,
+        ...         "capture": {"mode": "all"},
+        ...     },
         ... )
         >>> len(result.capture.paths.plot.state_phase("spot", "variance", ax=Figure().subplots()).lines)
         4
@@ -324,7 +348,11 @@ class PathDatasetPlots(_ObjectPlots):
         ...     spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> paths = EuropeanPricer(32, 7).price_gbm(call, grid, capture={"mode": "all"}).capture.paths
+        >>> paths = (
+        ...     EuropeanPricer(32, 7, False, False)
+        ...     .price_gbm(call, grid, capture={"mode": "all"}, currency="USD")
+        ...     .capture.paths
+        ... )
         >>> ax = paths.plot.payoffs(ax=Figure().subplots())
         >>> len(ax.collections[0].get_offsets())
         32
@@ -395,7 +423,11 @@ class PathDatasetPlots(_ObjectPlots):
         ...     spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> paths = EuropeanPricer(32, 7).price_gbm(call, grid, capture={"mode": "all"}).capture.paths
+        >>> paths = (
+        ...     EuropeanPricer(32, 7, False, False)
+        ...     .price_gbm(call, grid, capture={"mode": "all"}, currency="USD")
+        ...     .capture.paths
+        ... )
         >>> ax = paths.plot.events(ax=Figure().subplots())
         >>> sum(len(group.get_offsets()) for group in ax.collections)
         32
@@ -475,7 +507,9 @@ class PathDatasetPlots(_ObjectPlots):
         ...     option_type="put",
         ... )
         >>> grid = dict(type="uniform", expiry=1.0, num_steps=8)
-        >>> result = EuropeanPricer(20, 42).price_gbm(market, grid, capture={"mode": "all"})
+        >>> result = EuropeanPricer(20, 42, False, False).price_gbm(
+        ...     market, grid, capture={"mode": "all"}, currency="USD"
+        ... )
         >>> ax = result.capture.paths.plot.payoff_distribution(bins=5, ax=Figure().subplots())
         >>> len(ax.patches)
         5
@@ -598,6 +632,9 @@ class PathSummaryPlots(_ObjectPlots):
     >>> from finstack_quant.models.monte_carlo import simulate_paths
     >>> paths = simulate_paths({
     ...     "process": {"type": "gbm", "r": 0.04, "q": 0.0, "sigma": 0.2},
+    ...     "scheme": "exact",
+    ...     "use_parallel": False,
+    ...     "antithetic": False,
     ...     "initial_state": [100.0],
     ...     "time_grid": {"type": "times", "times": [0.0, 0.25, 1.0]},
     ...     "num_paths": 20,
@@ -693,6 +730,9 @@ class PathSummaryPlots(_ObjectPlots):
         >>> from finstack_quant.models.monte_carlo import simulate_paths
         >>> paths = simulate_paths({
         ...     "process": {"type": "gbm", "r": 0.04, "q": 0.0, "sigma": 0.2},
+        ...     "scheme": "exact",
+        ...     "use_parallel": False,
+        ...     "antithetic": False,
         ...     "initial_state": [100.0],
         ...     "time_grid": {"type": "times", "times": [0.0, 1.0]},
         ...     "num_paths": 20,
@@ -755,6 +795,9 @@ class PathSummaryPlots(_ObjectPlots):
         >>> from finstack_quant.models.monte_carlo import simulate_paths
         >>> paths = simulate_paths({
         ...     "process": {"type": "gbm", "r": 0.04, "q": 0.0, "sigma": 0.2},
+        ...     "scheme": "exact",
+        ...     "use_parallel": False,
+        ...     "antithetic": False,
         ...     "initial_state": [100.0],
         ...     "time_grid": {"type": "times", "times": [0.0, 0.25, 1.0]},
         ...     "num_paths": 50,
@@ -809,7 +852,16 @@ class PathSummaryPlots(_ObjectPlots):
         >>> from finstack_quant.models.monte_carlo import simulate_paths
         >>> process = dict(type="heston", r=0.03, q=0.0, kappa=1.5, theta=0.04, vol_of_vol=0.2, rho=-0.6, v0=0.04)
         >>> grid = {"type": "uniform", "expiry": 1.0, "num_steps": 12}
-        >>> spec = {"process": process, "initial_state": [100.0], "num_paths": 12, "seed": "7", "time_grid": grid}
+        >>> spec = {
+        ...     "process": process,
+        ...     "scheme": "qe_m",
+        ...     "antithetic": False,
+        ...     "use_parallel": False,
+        ...     "initial_state": [100.0],
+        ...     "num_paths": 12,
+        ...     "seed": "7",
+        ...     "time_grid": grid,
+        ... }
         >>> ax = simulate_paths(spec).plot.state_phase("spot", "variance", ax=Figure().subplots())
         >>> len(ax.lines)
         4
@@ -827,8 +879,10 @@ class SimulatedPathsPlots(_ObjectPlots):
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.models.credit import MertonModel
-    >>> assets = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(4, 10, 1.0, seed=42, antithetic=False)
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+    >>> assets = MertonModel(
+    ...     100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ... ).simulate_paths(4, 10, 1.0, seed=42, stream=0, antithetic=False)
     >>> assets.plot(ax=Figure().subplots()).get_ylabel()
     'Asset value'
     """

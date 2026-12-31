@@ -75,8 +75,15 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
     4294967297,
     9007199254740992,
   ];
-  const model = new models.credit.MertonModel(100, 0.2, 80, 0.05);
-  const calibrator = new models.volatility.SabrCalibrator();
+  const model = new models.credit.MertonModel(
+    100,
+    0.2,
+    80,
+    0.05,
+    0,
+    'terminal',
+    'geometric_brownian'
+  );
   try {
     for (const count of invalidCounts) {
       assert.throws(
@@ -151,6 +158,9 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
             price({
               num_paths: count,
               seed: '42',
+              currency: 'USD',
+              antithetic: false,
+              use_parallel: false,
               time_grid: { type: 'uniform', expiry: 1, num_steps: 1 },
             }),
           invalidObjectCount('settings')
@@ -160,13 +170,22 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
             price({
               num_paths: 2,
               seed: '42',
+              currency: 'USD',
+              antithetic: false,
+              use_parallel: false,
               time_grid: { type: 'uniform', expiry: 1, num_steps: count },
             }),
           invalidObjectCount('settings')
         );
       }
-      assert.throws(() => model.simulatePaths(count, 1, 1, '42', false), invalidCount('numPaths'));
-      assert.throws(() => model.simulatePaths(2, count, 1, '42', false), invalidCount('numSteps'));
+      assert.throws(
+        () => model.simulatePaths(count, 1, 1, '42', 0, false),
+        invalidCount('numPaths')
+      );
+      assert.throws(
+        () => model.simulatePaths(2, count, 1, '42', 0, false),
+        invalidCount('numSteps')
+      );
       assert.throws(
         () =>
           models.credit.ToggleExerciseModel.equityComparison({
@@ -181,7 +200,17 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
           }),
         invalidObjectCount('params')
       );
-      assert.throws(() => calibrator.withMaxIterations(count), invalidCount('maxIterations'));
+      assert.throws(
+        () =>
+          new models.volatility.SabrCalibrator({
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: count,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+          }),
+        invalidObjectCount('controls')
+      );
     }
     const { estimate } = models.monteCarlo.priceHeston(
       {
@@ -193,13 +222,19 @@ test('models reject fractional, non-finite and wrapped counts before the WASM AB
         option_type: 'call',
       },
       { v0: 0.04, kappa: 2, theta: 0.04, vol_of_vol: 0.3, rho: -0.7 },
-      { num_paths: 2, seed: '42', time_grid: { type: 'uniform', expiry: 1, num_steps: 1 } }
+      {
+        num_paths: 2,
+        seed: '42',
+        currency: 'USD',
+        antithetic: false,
+        use_parallel: false,
+        time_grid: { type: 'uniform', expiry: 1, num_steps: 1 },
+      }
     );
     assert.equal(estimate.num_paths, 2);
     assert.ok(Number.isFinite(Number(estimate.mean.amount)));
     assert.equal(estimate.mean.currency, 'USD');
   } finally {
-    calibrator.free();
     model.free();
   }
 });
@@ -318,15 +353,59 @@ test('Cheyette consumes decimal rate amplitudes supplied by the caller', () => {
   };
   const spec = {
     process,
+    scheme: 'cheyette_rough_frozen_amplitude',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [0, 0],
     time_grid: { type: 'uniform', expiry: 1, num_steps: 2 },
     num_paths: 1,
     seed: '7',
   };
   const summary = models.monteCarlo.simulatePaths(spec);
-  assert.equal(summary.values[3], 0.0000125);
+  // Independent Philox replay with exact frozen OU integrals and a newest-cell
+  // RL draw. Allow elementary-function rounding for decimal rates.
+  const expected = [
+    0, 0, 0.0042520634729055155, 1.2314361021454926e-5, 0.004452863875280785, 5.299281127558516e-5,
+  ];
+  assert.equal(summary.values.length, expected.length);
+  expected.forEach((value, i) => assert.ok(Math.abs(summary.values[i] - value) < 1e-16));
   const variance = { interpolation: 'linear', times: [0], values: [0.04] };
   assert.throws(() =>
     models.monteCarlo.simulatePaths({ ...spec, process: { ...process, sigma_base: variance } })
+  );
+});
+
+test('rough Heston uses the opening model variance and conditional spot correction', () => {
+  const spec = {
+    process: {
+      type: 'rough_heston',
+      r: 0.05,
+      q: 0.02,
+      hurst: { h: 0.1 },
+      kappa: 2,
+      theta: 0.04,
+      v0: 0.04,
+      vol_of_vol: 0.3,
+      rho: -0.7,
+    },
+    scheme: 'rough_heston_hybrid',
+    use_parallel: false,
+    antithetic: false,
+    initial_state: [100],
+    time_grid: { type: 'uniform', expiry: 0.02, num_steps: 2 },
+    num_paths: 1,
+    seed: '42',
+  };
+  // Independent Philox replay with gamma weights and conditional QE exponential
+  // moments. Allow two cells of binary64 rounding in the spot update.
+  const expected = [
+    100, 0.04, 98.28435814479646, 0.04273439750481906, 99.07367968174916, 0.012924464499506226,
+  ];
+  const summary = models.monteCarlo.simulatePaths(spec);
+  assert.equal(summary.values.length, expected.length);
+  expected.forEach((value, i) => assert.ok(Math.abs(summary.values[i] - value) < 1e-12));
+  assert.throws(
+    () => models.monteCarlo.simulatePaths({ ...spec, initial_state: [100, 0.04] }),
+    /one initial_state value/
   );
 });

@@ -15,27 +15,33 @@
   "properties": {
     "kappa": {
       "description": "Mean reversion speed.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "rho": {
       "description": "Spot-variance correlation.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": -1.0,
       "format": "double",
       "type": "number"
     },
     "theta": {
       "description": "Long-run variance.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "v0": {
       "description": "Initial variance.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     },
     "vol_of_vol": {
       "description": "Vol-of-vol.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     }
   },

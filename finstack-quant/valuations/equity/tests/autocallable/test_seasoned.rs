@@ -11,6 +11,7 @@ use super::helpers::*;
 use finstack_quant_core::dates::Date;
 use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged;
 use finstack_quant_valuations_equity::autocallable::Autocallable;
 use time::macros::date;
 
@@ -35,6 +36,10 @@ fn seasoned_note(past_fixings: Vec<(Date, f64)>, initial_level: Option<f64>) -> 
         None,
     );
     inst.initial_level = initial_level;
+    // Each recorded fixing here exceeds the note's 70% coupon trigger.
+    for row in &mut inst.observations[..past_fixings.len()] {
+        row.coupon_status = Some(Discharged);
+    }
     inst.past_fixings = past_fixings;
     inst
 }
@@ -87,13 +92,15 @@ fn already_autocalled_note_values_to_zero() {
     );
 
     // Barrier is 100% of initial_level=100; the June fixing breached it.
-    let inst = seasoned_note(
+    let mut inst = seasoned_note(
         vec![
             (date!(2024 - 03 - 29), 95.0),
             (date!(2024 - 06 - 28), 104.0),
         ],
         Some(100.0),
     );
+    assert!(inst.value(&market, as_of).is_err());
+    inst.principal_status = Some(Discharged);
     let pv = inst.value(&market, as_of).expect("pv");
     assert_eq!(pv.amount(), 0.0);
 }
@@ -138,11 +145,10 @@ fn surviving_seasoned_note_equals_remaining_note() {
     );
 }
 
-/// Memory ("Phoenix") coupons missed at past observation dates must accrue
-/// and be released on a future autocall — a memory seasoned note is strictly
-/// more valuable than the identical non-memory note.
+/// The two earned historical coupons have been discharged. Future missed
+/// coupons can still be recovered on a later qualifying observation.
 #[test]
-fn missed_past_memory_coupons_accrue_to_future_autocall() {
+fn future_memory_survives_already_paid_historical_coupons() {
     let as_of = date!(2024 - 07 - 15);
     let market = build_market_with_day_count(
         as_of,
@@ -163,7 +169,7 @@ fn missed_past_memory_coupons_accrue_to_future_autocall() {
     let pv_non_memory = non_memory.value(&market, as_of).expect("non-memory pv");
     assert!(
         pv_memory.amount() > pv_non_memory.amount(),
-        "memory note must carry the missed past coupons: memory={} non_memory={}",
+        "memory note can recover missed future coupons: memory={} non_memory={}",
         pv_memory.amount(),
         pv_non_memory.amount()
     );
@@ -196,6 +202,7 @@ fn all_past_observations_give_deterministic_payoff() {
     // Settlement strictly after the last observation so the note is still alive.
     inst.expiry = date!(2025 - 01 - 31);
     inst.final_payoff_type = FinalPayoffType::Participation {
+        cap_level: 1.5,
         participation_rate: 1.0,
     };
 
@@ -213,7 +220,10 @@ fn all_past_observations_give_deterministic_payoff() {
     // Knock-in put variant: min past fixing 85 > 60 barrier => not knocked
     // in => principal back. Same expected value.
     let mut ki = inst.clone();
-    ki.final_payoff_type = FinalPayoffType::KnockInPut { strike_ratio: 1.0 };
+    ki.final_payoff_type = FinalPayoffType::KnockInPut {
+        final_barrier: 0.6,
+        strike_ratio: 1.0,
+    };
     let pv_ki = ki.value(&market, as_of).expect("ki pv");
     assert!(
         (pv_ki.amount() - expected).abs() / expected < 1e-3,
@@ -224,8 +234,10 @@ fn all_past_observations_give_deterministic_payoff() {
     // Knocked-in variant: barrier at 90% catches the 85 fixing; final 92
     // against strike 100 => put loss 8% of initial.
     let mut ki_hit = inst;
-    ki_hit.final_barrier = 0.9;
-    ki_hit.final_payoff_type = FinalPayoffType::KnockInPut { strike_ratio: 1.0 };
+    ki_hit.final_payoff_type = FinalPayoffType::KnockInPut {
+        final_barrier: 0.9,
+        strike_ratio: 1.0,
+    };
     let pv_hit = ki_hit.value(&market, as_of).expect("ki hit pv");
     let expected_hit = 91879.0932164057;
     assert!(

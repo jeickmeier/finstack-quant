@@ -43,6 +43,8 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
             factors=[{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}],
             simulation={
                 "process": {"type": "gbm", "r": 0.08, "q": 0.01, "sigma": 0.0},
+                "scheme": "exact",
+                "use_parallel": False,
                 "initial_state": [100.0],
                 "num_paths": 5,
                 "seed": "42",

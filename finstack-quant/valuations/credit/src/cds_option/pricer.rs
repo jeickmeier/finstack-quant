@@ -3,10 +3,10 @@
 use super::spread_quadrature;
 use crate::cds::CreditDefaultSwap;
 use crate::cds_option::CdsOption;
-use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 
@@ -17,15 +17,45 @@ pub(crate) fn npv(
     curves: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
 ) -> Result<Money> {
+    Money::from_model_value(npv_raw(option, curves, as_of)?, option.notional.currency())
+}
+
+pub(crate) fn npv_raw(
+    option: &CdsOption,
+    curves: &MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) -> Result<f64> {
+    let value = unrounded_value(option, curves, as_of)?;
+    if !value.is_finite() {
+        return Err(Error::Validation(
+            "nonfinite CDS option holder value".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn unrounded_value(
+    option: &CdsOption,
+    curves: &MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+) -> Result<f64> {
+    if let Some(outcome) = &option.outcome {
+        return outcome.value_raw(option, curves, as_of);
+    }
     ensure_valuation_not_after_expiry(option, as_of)?;
-    // At cash exercise there is no remaining spread variance to quote.
-    let sigma = if as_of == option.expiry {
-        0.0
-    } else {
-        resolve_sigma(option, curves, as_of)?
-    };
+    if option.expiry == as_of {
+        return Err(Error::Validation(
+            "CDS option at expiry requires confirmed exercise and settlement state".into(),
+        ));
+    }
+    if option.depleted() {
+        let cds = synthetic_underlying_cds(option, as_of)?;
+        let exercise = spread_quadrature::Exercise::for_risk(option, &cds, curves, as_of)?;
+        return Ok(exercise.reprice(option, &cds, curves, as_of)?.value);
+    }
+    let sigma = resolve_sigma(option, curves, as_of)?;
     let cds = synthetic_underlying_cds(option, as_of)?;
-    spread_quadrature::npv(option, &cds, curves, sigma, as_of)
+    spread_quadrature::npv_raw(option, &cds, curves, sigma, as_of)
 }
 
 /// Resolve the exercise terms once for valuation-only risk. No credit
@@ -35,8 +65,11 @@ pub(super) fn live_context(
     curves: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
 ) -> Result<Option<spread_quadrature::ForwardCdsContext>> {
+    if option.outcome.is_some() {
+        return Ok(None);
+    }
     ensure_valuation_not_after_expiry(option, as_of)?;
-    if option.expiry == as_of {
+    if option.expiry == as_of || option.depleted() {
         return Ok(None);
     }
     let sigma = resolve_sigma(option, curves, as_of)?;
@@ -56,20 +89,28 @@ pub(crate) fn forward_spread_bp(
 ) -> Result<f64> {
     ensure_valuation_not_after_expiry(option, as_of)?;
     let cds = synthetic_underlying_cds(option, as_of)?;
+    if option.depleted() {
+        return Err(Error::Validation(
+            "No forward par quote for a depleted CDS index".into(),
+        ));
+    }
     spread_quadrature::forward_par_at_expiry_bp(option, &cds, curves, as_of)
 }
 
 /// Shorten the model diffusion clock by one day and recalibrate
 /// the lognormal mean to the original settlement cash target.
 #[tracing::instrument(skip(option, curves), fields(instrument_id = %option.id, as_of = %as_of))]
-pub(crate) fn theta(
+pub(super) fn theta(
     option: &CdsOption,
     curves: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
-) -> Result<f64> {
+) -> Result<super::estimate::Estimate> {
+    if option.outcome.is_some() {
+        return Ok(Default::default());
+    }
     ensure_valuation_not_after_expiry(option, as_of)?;
-    if as_of == option.expiry {
-        return Ok(0.0);
+    if as_of == option.expiry || option.depleted() {
+        return Ok(Default::default());
     }
     let sigma = resolve_sigma(option, curves, as_of)?;
     let cds = synthetic_underlying_cds(option, as_of)?;
@@ -80,24 +121,24 @@ pub(super) fn ensure_valuation_not_after_expiry(
     option: &CdsOption,
     as_of: finstack_quant_core::dates::Date,
 ) -> Result<()> {
+    if option.outcome.is_some() {
+        return Err(Error::Validation(
+            "Resolved CDS option has no live exercise model".into(),
+        ));
+    }
     if as_of > option.expiry {
         return Err(finstack_quant_core::Error::Validation(format!(
             "CdsOption '{}' expired on {}; post-expiry valuation requires explicit exercise and settlement state",
             option.id, option.expiry
         )));
     }
-    // A physically-settled option at expiry is at its exercise lifecycle
-    // boundary: exercising delivers a CDS position this pricer does not
-    // model, so a cash-equivalent number here would be misleading. Fail
-    // explicitly instead. Cash-settled options remain valuable at expiry
-    // (t = 0 intrinsic).
+    // The physical exercise boundary requires an explicit delivery record.
     if option.settlement == finstack_quant_valuations_core::instruments::SettlementType::Physical
         && as_of >= option.expiry
     {
         return Err(finstack_quant_core::Error::Validation(format!(
             "CdsOption '{}' is physically settled and its expiry {} is at or \
-             before the valuation date; exercise/delivery lifecycle is not \
-             modelled, so a cash-equivalent value would be misleading",
+             before valuation, requiring confirmed delivery",
             option.id, option.expiry
         )));
     }
@@ -113,6 +154,7 @@ pub(crate) fn implied_vol(
     curves: &MarketContext,
     as_of: finstack_quant_core::dates::Date,
     target_price: f64,
+    premium_tolerance: f64,
     initial_guess: Option<f64>,
 ) -> Result<f64> {
     if !target_price.is_finite() || target_price < 0.0 {
@@ -121,8 +163,30 @@ pub(crate) fn implied_vol(
         )));
     }
     ensure_valuation_not_after_expiry(option, as_of)?;
+    if !premium_tolerance.is_finite() || premium_tolerance <= 0.0 {
+        return Err(Error::Validation(
+            "CDS option premium tolerance must be finite and positive".into(),
+        ));
+    }
+    if initial_guess.is_some_and(|v| !(0.0..=super::types::MAX_IMPLIED_VOL).contains(&v)) {
+        return Err(Error::Validation(
+            "CDS option initial volatility must be in [0, 5]".into(),
+        ));
+    }
+    if option.depleted() {
+        let price = npv_raw(option, curves, as_of)?;
+        return Err(Error::Validation(
+            if (price - target_price).abs() <= premium_tolerance {
+                "CDS option volatility is not identifiable for a depleted index".into()
+            } else {
+                "implied vol target outside model bounds for depleted index".into()
+            },
+        ));
+    }
     if option.expiry <= as_of {
-        return Ok(0.0);
+        return Err(Error::Validation(
+            "CDS option volatility is not identifiable at exercise".into(),
+        ));
     }
 
     let cds = synthetic_underlying_cds(option, as_of)?;
@@ -141,31 +205,97 @@ pub(crate) fn implied_vol(
         .sqrt()
         .recip()
         .min(super::types::MAX_IMPLIED_VOL);
-    let mut residual = |sigma: f64| -> Result<f64> {
+    let sensitive = context.volatility_sensitive()?;
+    let mut sample = |sigma: f64| -> Result<(f64, f64)> {
         context.sigma = sigma;
-        Ok(context.price_per_n()? * option.notional.amount() - target_price)
+        let estimate = context.estimate()?.scale(option.notional.amount())?;
+        let premium = estimate.value;
+        let allowance = estimate.allowance;
+        if !premium.is_finite() || !allowance.is_finite() {
+            return Err(Error::Validation(
+                "Non-finite CDS option premium or allowance".into(),
+            ));
+        }
+        Ok((premium - target_price, allowance))
     };
+    let outside = || {
+        Error::Validation(format!(
+            "implied vol target outside model bounds: target={target_price}"
+        ))
+    };
+    let (low, low_err) = sample(0.0)?;
+    if low > low_err || (!sensitive && low.abs() > low_err) {
+        return Err(outside());
+    }
+    if !sensitive {
+        return Err(Error::Validation(
+            "CDS option volatility is not identifiable for a flat premium".into(),
+        ));
+    }
+
     let mut lo = 0.0;
-    // Ignore caller guesses above `step` so the initial bracket stays local;
-    // the expansion loop below still steps outward up to MAX_IMPLIED_VOL.
     let mut hi = initial_guess
-        .filter(|g| *g > 0.0 && *g <= step)
+        .filter(|g| *g > 0.0 && *g < step)
         .unwrap_or(step);
-    if residual(lo)? <= 0.0 {
-        loop {
-            if residual(hi)? >= 0.0 {
-                return BrentSolver::new(1e-10, 100)?.solve_in_bracket(residual, lo, hi);
+    let candidate = loop {
+        let (high, high_err) = sample(hi)?;
+        if high > high_err {
+            if low.abs() <= low_err {
+                break 0.0;
             }
-            if hi >= super::types::MAX_IMPLIED_VOL {
-                break;
+            // Brent must never update a sign bracket from a residual
+            // whose sign is unresolved. Stop that search at the sampled
+            // coordinate and subject it to the same independent cash gate.
+            let mut overlap = None;
+            let root = BrentSolver::new(1e-10, 100)?.solve_in_bracket(
+                |sigma| {
+                    let (residual, allowance) = sample(sigma)?;
+                    if residual.abs() <= allowance {
+                        if residual.abs() + allowance <= premium_tolerance {
+                            overlap = Some(sigma);
+                        }
+                        return Err(Error::Validation(format!(
+                            "CDS option residual sign unresolved at {sigma}: {residual} ± {allowance}"
+                        )));
+                    }
+                    Ok(residual)
+                },
+                lo,
+                hi,
+            );
+            break match overlap {
+                Some(sigma) => sigma,
+                None => root?,
+            };
+        }
+        if high < -high_err {
+            if low.abs() <= low_err {
+                return Err(Error::Validation(
+                    "CDS option premium decreased below its zero-volatility value".into(),
+                ));
             }
             lo = hi;
-            hi = (hi + step).min(super::types::MAX_IMPLIED_VOL);
+        } else if low < -low_err {
+            break hi;
         }
+        if hi >= super::types::MAX_IMPLIED_VOL {
+            if high < -high_err {
+                return Err(outside());
+            }
+            return Err(Error::Validation(
+                "CDS option volatility bracket is unresolved".into(),
+            ));
+        }
+        hi = (hi + step).min(super::types::MAX_IMPLIED_VOL);
+    };
+    // Independently reprice the actual returned coordinate, including endpoints.
+    let (residual, allowance) = sample(candidate)?;
+    if residual.abs() + allowance > premium_tolerance {
+        return Err(Error::Validation(format!(
+            "CDS option implied volatility does not resolve the premium tolerance {premium_tolerance} (residual {residual}, allowance {allowance})"
+        )));
     }
-    Err(finstack_quant_core::Error::Validation(format!(
-        "implied vol target outside model bounds: target={target_price}"
-    )))
+    Ok(candidate)
 }
 
 /// Resolve the lognormal forward-spread model vol `σ` for the option under
@@ -241,7 +371,13 @@ pub fn synthetic_underlying_cds(
     // strikes require an explicit coupon.
     let coupon_bp = option.effective_coupon_bp()?;
 
-    let notional_scale = if option.underlying_is_index {
+    // On depletion only the inception strike remains. Its dated conversion
+    // is per unit of strike notional and requires no surviving hazard.
+    let notional_scale = if option.depleted() {
+        option
+            .strike_index_factor
+            .ok_or_else(|| Error::Validation("Missing CDS option strike factor".into()))?
+    } else if option.underlying_is_index {
         option.index_factor
     } else {
         1.0
@@ -313,10 +449,29 @@ mod lifecycle_tests {
             .expect_err("physical valuation at expiry must fail closed");
         assert!(err.to_string().contains("physically settled"));
 
-        // Cash settlement at expiry remains valid (t = 0 intrinsic).
-        let cash = CdsOption::example().expect("CDS option example");
-        ensure_valuation_not_after_expiry(&cash, cash.expiry)
-            .expect("cash valuation at expiry is supported");
+        let mut cash = CdsOption::example().expect("CDS option example");
+        cash.settlement = SettlementType::Cash;
+        let empty = MarketContext::new();
+        assert!(npv(&cash, &empty, cash.expiry).is_err());
+        cash.exercise_settlement_date = Some(cash.expiry + Duration::days(2));
+        cash.outcome = Some(crate::cds_option::CdsOptionOutcome::Cash {
+            amount: Money::from((5_000_i64, cash.notional.currency())),
+        });
+        let due = cash.expiry + Duration::days(2);
+        assert_eq!(
+            npv(&cash, &empty, due).expect("same-day exercise").amount(),
+            5_000.0
+        );
+        assert!(npv(&cash, &empty, due + Duration::days(1)).is_err());
+        cash.outcome = Some(crate::cds_option::CdsOptionOutcome::Settled);
+        assert_eq!(npv(&cash, &empty, due).expect("settled cash").amount(), 0.0);
+        option.outcome = Some(crate::cds_option::CdsOptionOutcome::Transferred);
+        assert_eq!(
+            npv(&option, &empty, option.expiry)
+                .expect("transferred")
+                .amount(),
+            0.0
+        );
     }
 }
 
@@ -437,12 +592,10 @@ mod settlement_and_sigma_tests {
         let err = npv(&option, &mkt, last_day).expect_err("surface starts at three months");
         assert!(err.to_string().contains("out of bounds"), "{err}");
 
-        // The roll stops at exercise, where the 100 bp receiver expires worthless.
-        let result = option
+        // A calendar roll cannot invent the exercise fixing.
+        option
             .price_with_metrics(&mkt, as_of, &[MetricId::Theta], PricingOptions::default())
-            .expect("six-month theta");
-        assert!(result.value.amount() > 0.0);
-        assert_eq!(result.metric(MetricId::Theta), Some(-result.value.amount()));
+            .expect_err("calendar roll to unresolved exercise");
     }
 
     #[test]
@@ -453,8 +606,13 @@ mod settlement_and_sigma_tests {
         option.strike_index_factor = Some(0.98);
         option.realized_loss = 0.0234;
         option.coupon_bp = Some(Decimal::new(100, 0));
-        let mkt = market(option.expiry);
-        let exercised = npv(&option, &mkt, option.expiry).expect("index exercise");
+        // Equivalent live strikes must share a volatility input.
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.35);
+        let mkt = market(as_of);
+        let exercised = npv(&option, &mkt, as_of).expect("index exercise");
         assert!(exercised.amount() > 0.0);
 
         // Equivalent contractual terms with the loss included in the clean strike.
@@ -462,11 +620,11 @@ mod settlement_and_sigma_tests {
         adjusted.strike = CdsOptionStrike::CleanPricePct(Decimal::from(110));
         adjusted.strike_index_factor = Some(0.92);
         adjusted.realized_loss = 0.0;
-        let adjusted_value = npv(&adjusted, &mkt, option.expiry).expect("adjusted exercise");
+        let adjusted_value = npv(&adjusted, &mkt, as_of).expect("adjusted exercise");
         assert!((exercised.amount() - adjusted_value.amount()).abs() < 1e-8);
 
         option.realized_loss = 0.0;
-        let no_loss = npv(&option, &mkt, option.expiry).expect("unadjusted exercise");
+        let no_loss = npv(&option, &mkt, as_of).expect("unadjusted exercise");
         assert!(no_loss.amount() < exercised.amount());
     }
 
@@ -601,7 +759,7 @@ mod settlement_and_sigma_tests {
     #[test]
     fn post_expiry_metrics_fail_closed_and_cash_at_expiry_is_zero() {
         use crate::cds_option::metrics::{
-            delta::delta_with_provider, gamma::gamma_with_provider, register::vega,
+            delta::delta_with_provider, gamma::spread_gamma_with_provider, register::vega,
         };
 
         let as_of = date!(2025 - 01 - 01);
@@ -610,30 +768,33 @@ mod settlement_and_sigma_tests {
         let physical = spread_option(as_of, SettlementType::Physical, Some(0.35));
         let after = cash.expiry + time::Duration::days(1);
 
-        // Cash-settled at expiry: Greeks and implied_vol return 0.0 cleanly.
+        // Cash-settled at expiry: no diffusion remains, so volatility cannot be identified.
         assert_eq!(
-            vega(&cash, &mkt, cash.expiry, 0.01).expect("cash vega at expiry"),
+            vega(&cash, &mkt, cash.expiry, 0.01)
+                .expect("cash vega at expiry")
+                .value,
+            0.0
+        );
+        assert!(implied_vol(&cash, &mkt, cash.expiry, 0.0, 0.01, None).is_err());
+        assert_eq!(
+            delta_with_provider(&cash, &mkt, cash.expiry, None, 1.0)
+                .expect("cash delta at expiry")
+                .value,
             0.0
         );
         assert_eq!(
-            implied_vol(&cash, &mkt, cash.expiry, 0.0, None).expect("cash iv at expiry"),
-            0.0
-        );
-        assert_eq!(
-            delta_with_provider(&cash, &mkt, cash.expiry, None, 1.0).expect("cash delta at expiry"),
-            0.0
-        );
-        assert_eq!(
-            gamma_with_provider(&cash, &mkt, cash.expiry, None, 1.0).expect("cash gamma at expiry"),
+            spread_gamma_with_provider(&cash, &mkt, cash.expiry, None, 1.0)
+                .expect("cash gamma at expiry")
+                .value,
             0.0
         );
 
         // Post-expiry fails closed across all paths; physical at expiry also fails closed.
         assert!(vega(&cash, &mkt, after, 0.01).is_err());
-        assert!(implied_vol(&cash, &mkt, after, 0.01, None).is_err());
+        assert!(implied_vol(&cash, &mkt, after, 0.01, 0.01, None).is_err());
         assert!(delta_with_provider(&cash, &mkt, after, None, 1.0).is_err());
-        assert!(gamma_with_provider(&cash, &mkt, after, None, 1.0).is_err());
+        assert!(spread_gamma_with_provider(&cash, &mkt, after, None, 1.0).is_err());
         assert!(vega(&physical, &mkt, physical.expiry, 0.01).is_err());
-        assert!(implied_vol(&physical, &mkt, physical.expiry, 0.01, None).is_err());
+        assert!(implied_vol(&physical, &mkt, physical.expiry, 0.01, 0.01, None).is_err());
     }
 }

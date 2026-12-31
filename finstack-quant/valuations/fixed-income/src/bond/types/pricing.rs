@@ -612,7 +612,6 @@ mod tests {
     use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
-    use finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX;
     use finstack_quant_valuations_core::instruments::Instrument;
     use time::macros::date;
 
@@ -930,25 +929,25 @@ mod tests {
     }
 
     #[test]
-    fn native_joint_credit_bullet_rejects_excessive_mean_reversion() {
+    fn native_joint_credit_bullet_checks_active_grid_support() {
         let (bond, market, as_of) = deterministic_credit_bond_and_market();
-        for (label, rate_mean_reversion, hazard_mean_reversion) in [
-            ("hw1f_mean_reversion", Some(KAPPA_MAX + 0.01), None),
-            ("hazard_mean_reversion", None, Some(KAPPA_MAX + 0.01)),
-        ] {
+        for rates in [true, false] {
             let mut invalid = bond.clone();
-            invalid
-                .instrument_pricing_overrides
-                .model_config
-                .hw1f_mean_reversion = rate_mean_reversion;
-            invalid
-                .instrument_pricing_overrides
-                .model_config
-                .hazard_mean_reversion = hazard_mean_reversion;
+            let model = &mut invalid.instrument_pricing_overrides.model_config;
+            if rates {
+                model.hw1f_sigma = Some(0.01);
+                model.hw1f_mean_reversion = Some(1000.0)
+            } else {
+                model.hazard_sigma = Some(0.01);
+                model.hazard_mean_reversion = Some(1000.0)
+            }
             let error = invalid
                 .value(&market, as_of)
-                .expect_err("native joint-model inference must reject excessive mean reversion");
-            assert!(error.to_string().contains(label), "{error}");
+                .expect_err("negative binary branch probability");
+            assert!(
+                error.to_string().contains("unsupported binary law"),
+                "{error}"
+            );
         }
     }
 
@@ -961,10 +960,10 @@ mod tests {
         bond.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.005);
         bond.instrument_pricing_overrides
             .model_config
-            .hw1f_mean_reversion = Some(KAPPA_MAX.min(0.05));
+            .hw1f_mean_reversion = Some(0.05);
         bond.instrument_pricing_overrides
             .model_config
-            .hazard_mean_reversion = Some(KAPPA_MAX.min(0.04));
+            .hazard_mean_reversion = Some(0.04);
         bond.instrument_pricing_overrides
             .model_config
             .rate_credit_correlation = Some(0.25);

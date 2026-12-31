@@ -4,7 +4,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_valuations_core::results::structured_credit::StructuredCreditPricingMode;
 
-use finstack_quant_models::correlation::LatentFactorSpec;
 use finstack_quant_models::correlation::RecoverySpec;
 use finstack_quant_models::credit::pool::PoolGranularity;
 use finstack_quant_models::credit::pool::StochasticDefaultSpec;
@@ -80,8 +79,8 @@ pub(crate) struct ScenarioTreeConfig {
     /// horizon.
     pub num_periods: usize,
 
-    /// Factor model specification.
-    pub factor_spec: LatentFactorSpec,
+    /// Annual speed of the systematic factor under the product clock.
+    pub factor_mean_reversion: f64,
 
     /// Stochastic prepayment model specification.
     pub prepay_spec: StochasticPrepaySpec,
@@ -99,34 +98,46 @@ pub(crate) struct ScenarioTreeConfig {
     /// months.
     pub seasoning_months: u32,
 
-    /// Asset correlation from an explicit deal
-    /// [`CorrelationStructure`](finstack_quant_models::credit::pool::CorrelationStructure).
-    ///
-    /// When `Some`, takes precedence over the copula spec's scalar. `None`
-    /// keeps the correlation on `StochasticDefaultSpec::Copula`.
-    pub asset_correlation_override: Option<f64>,
-
-    /// Prevailing market refinancing rate for the Richard-Roll incentive,
+    /// Prevailing market refinancing rate for the RefinancingBurnout incentive,
     /// sourced from `StructuredCredit::market_conditions.refi_rate`.
     /// Required only when a refinancing-sensitive prepayment model runs.
     pub market_refi_rate: Option<f64>,
 }
 
 impl ScenarioTreeConfig {
-    /// Create a scenario configuration over `num_periods` periods (at least
-    /// one) with default factor, prepayment, default and recovery specs.
-    pub(crate) fn new(num_periods: usize) -> Self {
+    /// Build the pricing horizon from the selected monthly laws and seed.
+    pub(crate) fn new(
+        num_periods: usize,
+        prepay_spec: StochasticPrepaySpec,
+        default_spec: StochasticDefaultSpec,
+        recovery_spec: RecoverySpec,
+        seed: u64,
+    ) -> Self {
         Self {
             num_periods: num_periods.max(1),
-            factor_spec: LatentFactorSpec::default(),
-            prepay_spec: StochasticPrepaySpec::default(),
-            default_spec: StochasticDefaultSpec::default(),
-            recovery_spec: RecoverySpec::default(),
-            seed: 42,
+            factor_mean_reversion: 0.0,
+            prepay_spec,
+            default_spec,
+            recovery_spec,
+            seed,
             seasoning_months: 0,
             market_refi_rate: None,
-            asset_correlation_override: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn psa_cdr_fixture(num_periods: usize) -> Self {
+        Self::new(
+            num_periods,
+            StochasticPrepaySpec::Deterministic(
+                finstack_quant_cashflows::builder::PrepaymentModelSpec::PSA_100,
+            ),
+            StochasticDefaultSpec::Deterministic(
+                finstack_quant_cashflows::builder::DefaultModelSpec::CDR_2_PERCENT,
+            ),
+            RecoverySpec::constant(0.4).expect("explicit test recovery"),
+            42,
+        )
     }
 }
 
@@ -136,8 +147,8 @@ mod scenario_tree_tests {
 
     #[test]
     fn num_periods_is_clamped_to_at_least_one() {
-        assert_eq!(ScenarioTreeConfig::new(0).num_periods, 1);
-        assert_eq!(ScenarioTreeConfig::new(5).num_periods, 5);
+        assert_eq!(ScenarioTreeConfig::psa_cdr_fixture(0).num_periods, 1);
+        assert_eq!(ScenarioTreeConfig::psa_cdr_fixture(5).num_periods, 5);
     }
 }
 
@@ -190,7 +201,7 @@ mod tests {
     fn test_config_creation() {
         let today = test_date();
         let curve = test_discount_curve();
-        let tree_config = ScenarioTreeConfig::new(12);
+        let tree_config = ScenarioTreeConfig::psa_cdr_fixture(12);
 
         let mode = StructuredCreditPricingMode::monte_carlo(1_000).expect("valid estimator count");
 

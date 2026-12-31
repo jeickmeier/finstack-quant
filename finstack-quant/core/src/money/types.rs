@@ -746,6 +746,32 @@ impl Money {
         ))
     }
 
+    /// Multiply by a decimal factor and an integer ratio, rounding once.
+    ///
+    /// Neither the full product nor the ratio has to fit in a Decimal.
+    /// The final amount uses half-even rounding at the greatest fitting scale.
+    ///
+    /// # Arguments
+    ///
+    /// * `factor` - Signed dimensionless multiplier applied before rounding.
+    /// * `numerator` - Exact number of participating units, including zero.
+    /// * `denominator` - Positive unit count defining the fraction.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a zero denominator, overflow or a nonzero result rounding to zero.
+    pub fn checked_mul_fraction(
+        self,
+        factor: rust_decimal::Decimal,
+        numerator: usize,
+        denominator: usize,
+    ) -> Result<Self, Error> {
+        Ok(Self::from_decimal(
+            super::rounding::repr_mul_fraction(self.amount, factor, numerator, denominator)?,
+            self.currency,
+        ))
+    }
+
     /// Multiply by an `f64` scalar: the named float adapter for
     /// [`Self::checked_mul`].
     ///

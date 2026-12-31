@@ -30,7 +30,12 @@ const HAZARD_ID: &str = "BORROWER-HZ";
 /// Stochastic-utilization revolver. `credit` attaches the borrower hazard
 /// curve with a market-anchored spread process so the utilization target can
 /// follow the simulated spread through `spread_sensitivity`.
-fn stochastic_revolver(volatility: f64, spread_sensitivity: f64, credit: bool) -> RevolvingCredit {
+fn stochastic_revolver(
+    theta: f64,
+    volatility: f64,
+    spread_sensitivity: f64,
+    credit: bool,
+) -> RevolvingCredit {
     let mc_config = credit.then(|| McConfig {
         correlation_matrix: None,
         credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
@@ -59,7 +64,7 @@ fn stochastic_revolver(volatility: f64, spread_sensitivity: f64, credit: bool) -
         .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(
             StochasticUtilizationSpec {
                 utilization_process: UtilizationProcess::MeanReverting {
-                    theta: 0.5,
+                    theta,
                     kappa: 1.0,
                     sigma: volatility,
                     spread_sensitivity,
@@ -78,7 +83,7 @@ fn stochastic_revolver(volatility: f64, spread_sensitivity: f64, credit: bool) -
 
 /// Fixed, floating and callable bonds, a deterministic revolver and a
 /// zero-volatility stochastic revolver, with every draw fundable.
-fn parity_deal(reserve: f64) -> StructuredCredit {
+fn zero_volatility_deal(reserve: f64, theta: f64) -> StructuredCredit {
     deal_with(DealSpec {
         collateral: InstrumentCollateral {
             bonds: vec![
@@ -88,7 +93,7 @@ fn parity_deal(reserve: f64) -> StructuredCredit {
             ],
             revolvers: vec![
                 fixed_revolver(CLOSING, date!(2027 - 01 - 15)),
-                stochastic_revolver(0.0, 0.0, false),
+                stochastic_revolver(theta, 0.0, 0.0, false),
             ],
             call_exercise: CallExercisePolicy::FirstCall,
             ..Default::default()
@@ -120,13 +125,12 @@ fn tranche_npv(result: &StochasticPricingResult, id: &str) -> f64 {
         .amount()
 }
 
-/// Zero utilization volatility, zero spread sensitivity and zero default
-/// probability reproduce the deterministic pool on every path: the Monte
-/// Carlo mean equals the deterministic deal and tranche values and the
-/// standard error is exactly zero.
+/// The independent ledger holds the USD 50m facility at USD 10m throughout.
+/// Its opening utilization and target are both 20%. With no volatility,
+/// spread sensitivity or defaults every path follows this stationary state.
 #[test]
 fn zero_volatility_paths_reproduce_the_deterministic_pool() {
-    let deal = parity_deal(60_000_000.0);
+    let deal = zero_volatility_deal(60_000_000.0, 0.20);
     let market = market_with_curves(CLOSING);
 
     let deterministic = deal.value(&market, CLOSING).expect("deterministic pv");
@@ -179,11 +183,42 @@ fn zero_volatility_paths_reproduce_the_deterministic_pool() {
     );
 }
 
+/// MC-11 retains deterministic mean reversion even without volatility.
+#[test]
+fn zero_volatility_does_not_freeze_utilization_away_from_target() {
+    let deal = zero_volatility_deal(60_000_000.0, 0.50);
+    let market = market_with_curves(CLOSING);
+    let result = deal
+        .price_stochastic_with_mode(
+            &market,
+            CLOSING,
+            StructuredCreditPricingMode::MonteCarlo {
+                num_paths: 4,
+                antithetic: false,
+            },
+            None,
+        )
+        .expect("zero-volatility pool");
+
+    // Closed-form OU drift from 2024-01-15 to the last live quarter end
+    // 2026-10-15, 1004 ACT/365F days. The USD 50m line moves from 20%
+    // towards 50% with kappa=1. Offline 60-digit Decimal evaluation gives
+    // USD 14,041,738.650116179 drawn, plus USD 5m on the fixed facility.
+    // A microdollar covers summation rounding across the eleven draws.
+    assert!(
+        (result.expected_collateral_draws.amount() - 19_041_738.650_116_18).abs() < 1e-6,
+        "expected draws {}",
+        result.expected_collateral_draws.amount()
+    );
+    assert_eq!(result.pv_std_error, 0.0);
+    assert_eq!(result.unfunded_draw_path_fraction, 0.0);
+}
+
 /// A reserve too small for the draw calendar is refused deterministically but
 /// recorded per path stochastically, and every path is affected here.
 #[test]
 fn unfunded_draws_are_recorded_per_path() {
-    let deal = parity_deal(1_000_000.0);
+    let deal = zero_volatility_deal(1_000_000.0, 0.50);
     let market = market_with_curves(CLOSING);
     let err = deal
         .value(&market, CLOSING)
@@ -220,7 +255,7 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
         let mut deal = deal_with(DealSpec {
             collateral: InstrumentCollateral {
                 bonds: vec![Bond::example().expect("fixed bond")],
-                revolvers: vec![stochastic_revolver(0.25, spread_sensitivity, true)],
+                revolvers: vec![stochastic_revolver(0.5, 0.25, spread_sensitivity, true)],
                 ..Default::default()
             },
             reserve: 40_000_000.0,
@@ -235,6 +270,10 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
             .model_config
             .structured_credit_pool_granularity =
             Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+        deal.credit_model.correlation_structure = Some(
+            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.30)
+                .expect("spread correlation"),
+        );
         deal.credit_model.stochastic_default_spec =
             Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
         deal
@@ -283,7 +322,7 @@ fn same_seed_is_bit_identical_across_thread_counts() {
     let mut deal = deal_with(DealSpec {
         collateral: InstrumentCollateral {
             bonds: vec![Bond::example_floating().expect("floating bond")],
-            revolvers: vec![stochastic_revolver(0.25, 2.0, true)],
+            revolvers: vec![stochastic_revolver(0.5, 0.25, 2.0, true)],
             ..Default::default()
         },
         reserve: 40_000_000.0,
@@ -298,6 +337,10 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         .model_config
         .structured_credit_pool_granularity =
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+    deal.credit_model.correlation_structure = Some(
+        finstack_quant_models::credit::pool::CorrelationStructure::flat(0.30)
+            .expect("spread correlation"),
+    );
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
     let market = market_with_curves(CLOSING)
@@ -359,7 +402,7 @@ fn same_seed_is_bit_identical_across_thread_counts() {
 /// squared norm for the variance correction (kappa 0.05, sigma 0.01).
 #[test]
 fn oas_solves_on_instrument_collateral() {
-    let deal = parity_deal(60_000_000.0);
+    let deal = zero_volatility_deal(60_000_000.0, 0.50);
     let market = market_with_curves(CLOSING);
     let price_pct = 100.0;
 
@@ -405,7 +448,7 @@ fn oas_solves_on_instrument_collateral() {
 /// Currency is preserved on every reported money field.
 #[test]
 fn stochastic_result_money_fields_share_the_pool_currency() {
-    let deal = parity_deal(60_000_000.0);
+    let deal = zero_volatility_deal(60_000_000.0, 0.50);
     let market = market_with_curves(CLOSING);
     let result = deal
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)

@@ -1128,13 +1128,43 @@ mod pool_report_tests {
     }
 
     #[test]
-    fn warf_weights_performing_rows_only_and_unrated_as_nr() {
-        let report = pool_report(&small_pool(), test_date()).expect("report");
-        // BB 400 @ 1350, B 300 @ 2720, unrated 100 @ NR 3650; the defaulted row
-        // at 200 is out, over a performing balance of 800.
-        let expected = 2_151.25;
-        let warf = report.warf.expect("performing balance");
-        assert!((warf - expected).abs() < 1e-9, "{warf}");
+    fn warf_requires_coverage_of_all_positive_performing_rows() {
+        let mut pool =
+            small_pool().with_rating_factor_table(crate::structured_credit::rating_factors());
+        for status in [None, Some(CreditRating::NR), Some(CreditRating::D)] {
+            pool.assets[4].rating = status;
+            assert_eq!(pool_report(&pool, test_date()).expect("report").warf, None);
+        }
+        // Equal BB and B performing balances. The defaulted CCC row is excluded.
+        pool.assets[4].rating = Some(CreditRating::B);
+        let wire = serde_json::to_string(&pool).unwrap();
+        let restored: AssetPool = serde_json::from_str(&wire).unwrap();
+        assert_eq!(
+            pool_report(&restored, test_date()).unwrap().warf,
+            Some(2035.0)
+        );
+        pool.rating_factor_table = None;
+        assert_eq!(pool_report(&pool, test_date()).unwrap().warf, None);
+    }
+
+    #[test]
+    fn warf_distinguishes_a_zero_factor_from_a_gap_in_the_selected_table() {
+        let table = serde_json::from_str(
+            r#"{
+            "snapshot":{"id":"zero","version":"1","source":"Synthetic test data",
+                        "effective_date":"2020-01-01","applicability":"Test bonds"},
+            "methodology":"Zero-factor case","units":"dimensionless",
+            "rows":[{"source_symbol":"Top","rating":"AAA","factor":0.0}]
+        }"#,
+        )
+        .unwrap();
+        let mut pool = AssetPool::new("TEST", DealType::Clo, Currency::USD)
+            .with_rating_factor_table(table)
+            .with_assets(vec![row("A", 100.0, None, None, Some(CreditRating::AAA))]);
+        assert_eq!(pool_report(&pool, test_date()).unwrap().warf, Some(0.0));
+        pool.assets
+            .push(row("B", 50.0, None, None, Some(CreditRating::BB)));
+        assert_eq!(pool_report(&pool, test_date()).unwrap().warf, None);
     }
 
     #[test]
@@ -1206,7 +1236,7 @@ mod pool_report_tests {
             assert_eq!(keys(table), [None]);
             assert_eq!(shares(table), [100.0]);
         }
-        assert_eq!(report.warf, Some(3650.0));
+        assert_eq!(report.warf, None);
     }
 
     #[test]

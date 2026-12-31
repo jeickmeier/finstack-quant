@@ -1,13 +1,14 @@
 //! Volatility evaluation over core market-data artifacts.
 
+use finstack_quant_core::math::scaled::ScaledFloat;
 use std::sync::Arc;
 
 use finstack_quant_core::{
     Error, InputError, Result,
     market_data::context::MarketContext,
     market_data::surfaces::{
-        FxDeltaVolSurface, VolCube, VolCubeExpirySlice, VolGridOpts, VolInterpolationMode,
-        VolQuoteType, VolSurface, VolSurfaceAxis,
+        FxDeltaVolSurface, VolConstruction, VolCube, VolCubeExpirySlice, VolGridOpts,
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     },
     types::CurveId,
 };
@@ -16,15 +17,25 @@ use super::convert::VolatilityConvention;
 use super::fx::get_fx_delta_vol;
 use super::sabr::SabrParameters;
 
+/// How to handle coordinates beyond a sampled volatility grid.
+#[derive(
+    Debug, Copy, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum VolBoundary {
+    /// Refuse coordinates outside the represented support.
+    Strict,
+    /// Hold the nearest boundary volatility constant.
+    Flat,
+}
+
 /// Concrete computational view over the core volatility artifacts.
 #[derive(Clone, Debug)]
 pub enum VolSource {
     /// Strike- or tenor-grid implied-volatility observations, or a flat surface.
     ///
-    /// A flat surface (`VolSurface::flat`) answers every checked lookup below
-    /// with its level, at any finite coordinate with a positive expiry; see
-    /// [`get_surface_vol`]. The out-of-grid refusals the methods document apply
-    /// to observed grids.
+    /// Flat surfaces have no sampled axes. A pricing quote still validates the
+    /// requested coordinates against its strike or tenor convention.
     Surface(Arc<VolSurface>),
     /// SABR parameter and forward nodes on an expiry-tenor grid.
     Cube(Arc<VolCube>),
@@ -34,287 +45,257 @@ pub enum VolSource {
     FxDelta(Arc<FxDeltaVolSurface>),
 }
 
-impl VolSource {
-    /// Resolve the source's quoting convention and common displacement.
-    ///
-    /// Surface metadata determines normal versus Black quotes. SABR cubes
-    /// require an explicit output selection through `get_cube_convention`.
-    /// FX delta sources contain unshifted Black quotes. Coordinates are clamped
-    /// to the source grid exactly as in clamped volatility evaluation.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Finite option expiry in years, clamped to stored pillars.
-    /// * `tenor` - Finite underlying tenor in years, clamped to cube pillars.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a SABR cube, a non-finite coordinate,
-    /// or contributing grid rows with different displacements.
-    pub fn get_convention(&self, expiry: f64, tenor: f64) -> Result<VolatilityConvention> {
-        if !expiry.is_finite() || !tenor.is_finite() {
-            return Err(Error::Validation(
-                "volatility coordinates must be finite".to_owned(),
-            ));
-        }
-        Ok(match self {
-            Self::Surface(surface) => grid_convention(
-                surface.quote_type(),
-                surface.displacements(),
-                surface.expiries(),
-                expiry,
-            )?,
-            Self::CubeExpirySlice(slice) => grid_convention(
-                slice.quote_type(),
-                slice.displacements(),
-                slice.tenors(),
-                tenor,
-            )?,
-            Self::Cube(_) => {
-                return Err(Error::Validation(
-                    "SABR cube requires an explicit output quote convention".into(),
-                ));
-            }
-            Self::FxDelta(_) => VolatilityConvention::Lognormal,
-        })
-    }
-
-    /// Resolve the actual convention for an explicitly selected SABR cube output.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Positive option expiry in years.
-    /// * `tenor` - Positive underlying tenor in years.
-    /// * `requested` - Output quote convention; an explicit shift must match the cube shift.
-    /// * `clamp` - Whether to allow flat extrapolation to the nearest cube coordinates.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for incompatible displacement, non-cube sources,
-    /// out-of-grid checked coordinates, or unsupported parameter combinations.
-    pub fn get_cube_convention(
-        &self,
+/// Coordinates in the source's own units, before or after boundary handling.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VolPoint {
+    /// Expiry-by-absolute-strike sigma surface.
+    Strike {
+        /// Positive option expiry in source years.
         expiry: f64,
+        /// Absolute strike in the underlying's quoted units.
+        strike: f64,
+    },
+    /// Expiry-by-tenor sigma matrix, with reference strike qualified by the caller.
+    Tenor {
+        /// Positive option expiry in source years.
+        expiry: f64,
+        /// Positive underlying tenor in years.
         tenor: f64,
-        requested: VolatilityConvention,
-        clamp: bool,
-    ) -> Result<VolatilityConvention> {
-        let Self::Cube(cube) = self else {
-            return Err(Error::Validation("expected a SABR cube".into()));
-        };
-        let (expiry, tenor, _) = if clamp {
-            self.clamped_coordinates(expiry, tenor, 0.0)?
-        } else {
-            (expiry, tenor, 0.0)
-        };
-        segment(cube.expiries(), expiry)?;
-        segment(cube.tenors(), tenor)?;
-        if requested == VolatilityConvention::Normal {
-            return Ok(requested);
-        }
-        let shift = cube_black_shift(cube, expiry, tenor)?;
-        if let VolatilityConvention::ShiftedLognormal {
-            shift: requested_shift,
-        } = requested
-            && shift != Some(requested_shift)
-        {
+    },
+    /// SABR cube on its own construction forwards.
+    Cube {
+        /// Positive option expiry in source years.
+        expiry: f64,
+        /// Positive underlying tenor in years.
+        tenor: f64,
+        /// Absolute strike in the construction forward's units.
+        strike: f64,
+        /// Requested output family. Shifted Black requires a common displacement.
+        output: VolQuoteType,
+    },
+    /// Sampled tenor-by-strike quotes at a fixed expiry.
+    Slice {
+        /// Must match the fixed option expiry exactly, even with flat boundaries.
+        expiry: f64,
+        /// Positive underlying tenor in years.
+        tenor: f64,
+        /// Absolute strike in the sampled grid's units.
+        strike: f64,
+    },
+    /// Forward-delta FX smile for the selected delivery.
+    FxDelta {
+        /// Positive option expiry in source years.
+        expiry: f64,
+        /// Positive domestic price per unit of foreign currency.
+        strike: f64,
+        /// Positive delivery forward in the same units and ordered pair.
+        forward: f64,
+        /// Maximum relative error in (0,1) on the smaller delta tail.
+        delta_rel_tol: f64,
+    },
+}
+
+/// One resolved annual quote. The borrowed source retains its ID, interpolation
+/// mode and any construction forwards or sampled-grid provenance.
+#[derive(Debug, Clone, Copy)]
+pub struct VolQuote<'a> {
+    /// Native annual sigma, relative for Black or absolute for normal.
+    pub sigma: f64,
+    /// Actual convention, including the exact common displacement where applicable.
+    pub convention: VolatilityConvention,
+    /// Active artifact and its namespace.
+    pub source: &'a VolSource,
+    /// Original expiry clock. Numeric sources may have no calendar basis.
+    pub expiry_clock: Option<&'a finstack_quant_core::dates::VolatilityClock>,
+    /// Coordinates requested by the pricing owner.
+    pub requested: VolPoint,
+    /// Coordinates used by the kernel after applying the boundary policy.
+    pub effective: VolPoint,
+    /// Selected policy for eligible sampled axes.
+    pub boundary: VolBoundary,
+}
+
+impl VolQuote<'_> {
+    /// Require the exact annual quote convention before using the sigma.
+    ///
+    /// # Arguments
+    ///
+    /// * `expected` - Pricing convention, including the signed additive shift
+    ///   in underlying units for a displaced Black quote.
+    pub fn require_convention(self, expected: VolatilityConvention) -> Result<Self> {
+        if self.convention != expected {
             return Err(Error::Validation(format!(
-                "requested SABR displacement {requested_shift} differs from the cube displacement {shift:?}"
+                "volatility source '{}' has convention {:?}, expected {expected:?}",
+                self.source.get_id(),
+                self.convention
             )));
         }
-        Ok(shift.map_or(VolatilityConvention::Lognormal, |shift| {
-            VolatilityConvention::ShiftedLognormal { shift }
-        }))
+        Ok(self)
     }
+}
 
-    /// Evaluate Black/lognormal volatility.
-    ///
-    /// Surface sources select `tenor` or `strike` according to their stored
-    /// secondary-axis metadata. FX-delta sources require an explicit FX forward
-    /// rate and must be queried via [`Self::get_fx_vol_clamped`].
-    /// Shifted-Black sources retain their displaced quote; callers must use
-    /// [`Self::get_convention`] (or [`Self::get_cube_convention`] for a cube)
-    /// and apply its displacement to both forward and strike when pricing. The returned number is not converted to unshifted Black.
+fn coordinate(axis: &[f64], x: f64, boundary: VolBoundary) -> Result<f64> {
+    if !x.is_finite() {
+        return Err(Error::Validation(
+            "volatility coordinates must be finite".into(),
+        ));
+    }
+    if boundary == VolBoundary::Flat {
+        Ok(x.clamp(axis[0], axis[axis.len() - 1]))
+    } else {
+        segment(axis, x)?;
+        Ok(x)
+    }
+}
+
+impl VolSource {
+    /// Resolve a source-specific observation in native annual units.
     ///
     /// # Arguments
     ///
-    /// * `expiry` - Positive option expiry in years.
-    /// * `tenor` - Underlying tenor in years (used by tenor-indexed surfaces and SABR cubes).
-    /// * `strike` - Strike in the same units as the source's forward or grid.
+    /// * `requested` - Coordinates matching the selected source and axis. A cube
+    ///   also requires the output family. FX delta quotes require the delivery forward.
+    /// * `boundary` - Refuse unsupported coordinates or hold eligible sampled
+    ///   axes flat. FX expiry and fixed-slice identity always remain strict.
     ///
     /// # Errors
     ///
-    /// Returns an input or model validation error for out-of-grid checked
-    /// coordinates, incompatible shifts, a missing FX forward, or a failed SABR expansion.
-    pub fn get_vol(&self, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
-        match self {
-            Self::Surface(surface) => {
-                require_black_quotes(surface.quote_type())?;
-                let secondary = match surface.secondary_axis() {
-                    VolSurfaceAxis::Strike => strike,
-                    VolSurfaceAxis::Tenor => tenor,
-                };
-                get_surface_vol(surface, expiry, secondary)
-            }
-            Self::CubeExpirySlice(slice) => {
-                segment(&[slice.expiry()], expiry)?;
-                require_black_quotes(slice.quote_type())?;
-                get_cube_expiry_slice_vol(slice, tenor, strike)
-            }
-            Self::Cube(cube) => {
-                get_cube_vol(cube, expiry, tenor, strike, VolatilityConvention::Lognormal)
-            }
-            Self::FxDelta(_) => Err(Error::Validation(
-                "FX delta volatility sources require an explicit FX forward; use VolSource::get_fx_vol_clamped".into(),
-            )),
-        }
-    }
-
-    /// Evaluate Black/lognormal volatility with flat coordinate extrapolation.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Positive finite option expiry in years, clamped to the stored range.
-    /// * `tenor` - Underlying tenor in years (used by tenor-indexed surfaces and SABR cubes).
-    /// * `strike` - Strike in source units; finite grid coordinates are clamped.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for incompatible quote metadata, an FX-delta source without
-    /// an explicit forward, non-finite coordinates, or an invalid SABR evaluation.
-    pub fn get_vol_clamped(&self, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
-        let (expiry, tenor, strike) = self.clamped_coordinates(expiry, tenor, strike)?;
-        self.get_vol(expiry, tenor, strike)
-    }
-
-    /// Evaluate FX Black/lognormal volatility with flat strike extrapolation and an explicit FX forward rate.
-    ///
-    /// For [`VolSource::Surface`], both expiry and strike are clamped to the stored grid bounds.
-    /// For [`VolSource::FxDelta`], strikes extrapolate flat beyond the materialized wing range while
-    /// `expiry` remains strictly bounded by `[expiries.first(), expiries.last()]`.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Positive option expiry in years; clamped to stored expiry bounds on `Surface`, or strictly bounded to the surface expiry range on `FxDelta`.
-    /// * `strike` - Positive strike in domestic-per-foreign FX units; clamped to stored strike bounds.
-    /// * `forward` - Positive FX forward rate in the same units as `strike`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for non-positive or non-finite coordinates, out-of-range `FxDelta` expiry,
-    /// non-Black or tenor-indexed surfaces, SABR cubes, or invalid FX smile wing volatilities.
-    pub fn get_fx_vol_clamped(&self, expiry: f64, strike: f64, forward: f64) -> Result<f64> {
-        if !forward.is_finite() || forward <= 0.0 {
-            return Err(InputError::NonPositiveValue.into());
-        }
-        match self {
-            Self::FxDelta(surface) => get_fx_delta_vol(surface, expiry, strike, forward),
-            Self::Surface(surface) => {
+    /// Rejects incompatible axes, unsupported coordinates, mixed quote shifts,
+    /// invalid Black domains and unresolved arithmetic.
+    pub fn quote(&self, requested: VolPoint, boundary: VolBoundary) -> Result<VolQuote<'_>> {
+        let (sigma, convention, effective, expiry_clock) = match (self, requested) {
+            (Self::Surface(surface), VolPoint::Strike { expiry, strike }) => {
                 surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-                require_black_quotes(surface.quote_type())?;
-                let (clamped_expiry, _, clamped_strike) =
-                    self.clamped_coordinates(expiry, 0.0, strike)?;
-                get_surface_vol(surface, clamped_expiry, clamped_strike)
+                let (expiry, strike) = surface_coordinates(surface, expiry, strike, boundary)?;
+                (
+                    get_surface_vol(surface, expiry, strike)?,
+                    grid_convention(
+                        surface.quote_type(),
+                        surface.displacements(),
+                        surface.expiries(),
+                        expiry,
+                    )?,
+                    VolPoint::Strike { expiry, strike },
+                    surface.expiry_clock(),
+                )
             }
-            Self::Cube(_) | Self::CubeExpirySlice(_) => Err(Error::Validation(
-                "SABR cube volatility sources require an underlying tenor; use VolSource::get_vol_clamped"
-                    .into(),
-            )),
-        }
-    }
-
-    /// Evaluate normal/Bachelier volatility.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Positive option expiry in years.
-    /// * `tenor` - Underlying tenor in years.
-    /// * `strike` - Strike in the same units as the source forward.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for Black-only FX sources, a surface not tagged as
-    /// normal, invalid coordinates, or a failed SABR expansion.
-    pub fn get_normal_vol(&self, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
-        match self {
-            Self::Surface(surface) => {
-                surface.require_quote_type(VolQuoteType::Normal)?;
-                let secondary = match surface.secondary_axis() {
-                    VolSurfaceAxis::Strike => strike,
-                    VolSurfaceAxis::Tenor => tenor,
-                };
-                get_surface_vol(surface, expiry, secondary)
+            (Self::Surface(surface), VolPoint::Tenor { expiry, tenor }) => {
+                surface.require_secondary_axis(VolSurfaceAxis::Tenor)?;
+                let (expiry, tenor) = surface_coordinates(surface, expiry, tenor, boundary)?;
+                (
+                    get_surface_vol(surface, expiry, tenor)?,
+                    grid_convention(
+                        surface.quote_type(),
+                        surface.displacements(),
+                        surface.expiries(),
+                        expiry,
+                    )?,
+                    VolPoint::Tenor { expiry, tenor },
+                    surface.expiry_clock(),
+                )
             }
-            Self::Cube(cube) => {
-                get_cube_vol(cube, expiry, tenor, strike, VolatilityConvention::Normal)
-            }
-            Self::CubeExpirySlice(slice) => {
+            (
+                Self::CubeExpirySlice(slice),
+                VolPoint::Slice {
+                    expiry,
+                    tenor,
+                    strike,
+                },
+            ) => {
                 segment(&[slice.expiry()], expiry)?;
-                if slice.quote_type() != VolQuoteType::Normal {
-                    return Err(Error::Validation(
-                        "slice does not contain normal volatility quotes".into(),
-                    ));
+                if tenor <= 0.0 {
+                    return Err(InputError::NonPositiveValue.into());
                 }
-                get_cube_expiry_slice_vol(slice, tenor, strike)
+                let tenor = coordinate(slice.tenors(), tenor, boundary)?;
+                check_strike(
+                    slice.quote_type(),
+                    slice.displacements(),
+                    slice.tenors(),
+                    tenor,
+                    strike,
+                )?;
+                let strike = coordinate(slice.strikes(), strike, boundary)?;
+                (
+                    get_cube_expiry_slice_vol(slice, tenor, strike)?,
+                    grid_convention(
+                        slice.quote_type(),
+                        slice.displacements(),
+                        slice.tenors(),
+                        tenor,
+                    )?,
+                    VolPoint::Slice {
+                        expiry,
+                        tenor,
+                        strike,
+                    },
+                    slice.expiry_clock(),
+                )
             }
-            Self::FxDelta(_) => Err(Error::Validation(
-                "FX delta volatility sources store Black/lognormal quotes".to_owned(),
-            )),
-        }
-    }
-
-    /// Evaluate normal/Bachelier volatility with flat coordinate extrapolation.
-    ///
-    /// # Arguments
-    ///
-    /// * `expiry` - Positive finite option expiry in years, clamped to the stored range.
-    /// * `tenor` - Underlying tenor in years.
-    /// * `strike` - Strike in the same units as the source forward.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a non-normal surface, FX source, non-finite inputs,
-    /// or a failed normal SABR expansion.
-    pub fn get_normal_vol_clamped(&self, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
-        let (expiry, tenor, strike) = self.clamped_coordinates(expiry, tenor, strike)?;
-        self.get_normal_vol(expiry, tenor, strike)
-    }
-
-    fn clamped_coordinates(&self, expiry: f64, tenor: f64, strike: f64) -> Result<(f64, f64, f64)> {
-        if !expiry.is_finite() || !tenor.is_finite() || !strike.is_finite() {
-            return Err(Error::Validation(
-                "volatility coordinates must be finite".to_owned(),
-            ));
-        }
-        if expiry <= 0.0
-            || (matches!(self, Self::Cube(_) | Self::CubeExpirySlice(_)) && tenor <= 0.0)
-        {
-            return Err(InputError::NonPositiveValue.into());
-        }
-        let clamp = |axis: &[f64], x: f64| x.clamp(axis[0], axis[axis.len() - 1]);
-        Ok(match self {
-            Self::Surface(surface) => {
-                let expiry = clamp(surface.expiries(), expiry);
-                match surface.secondary_axis() {
-                    VolSurfaceAxis::Strike => {
-                        (expiry, tenor, clamp(surface.secondary_values(), strike))
-                    }
-                    VolSurfaceAxis::Tenor => {
-                        (expiry, clamp(surface.secondary_values(), tenor), strike)
-                    }
+            (
+                Self::Cube(cube),
+                VolPoint::Cube {
+                    expiry,
+                    tenor,
+                    strike,
+                    output,
+                },
+            ) => {
+                if expiry <= 0.0 || tenor <= 0.0 {
+                    return Err(InputError::NonPositiveValue.into());
                 }
+                let expiry = coordinate(cube.expiries(), expiry, boundary)?;
+                let tenor = coordinate(cube.tenors(), tenor, boundary)?;
+                let (sigma, convention) = cube_quote(cube, expiry, tenor, strike, output)?;
+                (
+                    sigma,
+                    convention,
+                    VolPoint::Cube {
+                        expiry,
+                        tenor,
+                        strike,
+                        output,
+                    },
+                    cube.expiry_clock(),
+                )
             }
-            Self::Cube(cube) => (
-                clamp(cube.expiries(), expiry),
-                clamp(cube.tenors(), tenor),
-                strike,
-            ),
-            Self::CubeExpirySlice(slice) => (
-                slice.expiry(),
-                clamp(slice.tenors(), tenor),
-                clamp(slice.strikes(), strike),
-            ),
-            Self::FxDelta(_) => (expiry, tenor, strike),
+            (
+                Self::FxDelta(surface),
+                VolPoint::FxDelta {
+                    expiry,
+                    strike,
+                    forward,
+                    delta_rel_tol,
+                },
+            ) => {
+                let quote =
+                    get_fx_delta_vol(surface, expiry, strike, forward, boundary, delta_rel_tol)?;
+                (
+                    quote.sigma,
+                    VolatilityConvention::Lognormal,
+                    VolPoint::FxDelta {
+                        expiry,
+                        strike: quote.effective_strike,
+                        forward,
+                        delta_rel_tol,
+                    },
+                    surface.expiry_clock(),
+                )
+            }
+            _ => {
+                return Err(Error::Validation(format!(
+                    "coordinates {requested:?} do not match volatility source '{}'",
+                    self.get_id()
+                )));
+            }
+        };
+        Ok(VolQuote {
+            sigma,
+            convention,
+            source: self,
+            expiry_clock,
+            requested,
+            effective,
+            boundary,
         })
     }
 
@@ -329,14 +310,26 @@ impl VolSource {
     }
 }
 
-fn require_black_quotes(quote_type: VolQuoteType) -> Result<()> {
-    if quote_type == VolQuoteType::Normal {
-        Err(Error::Validation(
-            "normal volatility quotes cannot supply a Black volatility".into(),
-        ))
-    } else {
-        Ok(())
+fn surface_coordinates(
+    surface: &VolSurface,
+    expiry: f64,
+    secondary: f64,
+    boundary: VolBoundary,
+) -> Result<(f64, f64)> {
+    if !expiry.is_finite() || expiry <= 0.0 || !secondary.is_finite() {
+        return Err(Error::Validation(
+            "surface lookup requires a positive finite expiry and finite secondary coordinate"
+                .into(),
+        ));
     }
+    check_surface_query(surface, expiry, secondary)?;
+    if surface.is_flat() {
+        return Ok((expiry, secondary));
+    }
+    Ok((
+        coordinate(surface.expiries(), expiry, boundary)?,
+        coordinate(surface.secondary_values(), secondary, boundary)?,
+    ))
 }
 
 /// A stored shifted-Black quote has one displacement, including between rows.
@@ -362,7 +355,7 @@ fn grid_convention(
         VolQuoteType::Normal => VolatilityConvention::Normal,
         VolQuoteType::BlackLognormal => VolatilityConvention::Lognormal,
         VolQuoteType::ShiftedBlackLognormal => {
-            let (lo, hi, _) = segment_clamped(axis, coordinate);
+            let (lo, hi) = segment(axis, coordinate.clamp(axis[0], axis[axis.len() - 1]))?;
             let shift = active_shift(shifts, lo, hi)?.ok_or_else(|| {
                 Error::Validation("shifted Black quotes are missing displacement metadata".into())
             })?;
@@ -371,7 +364,7 @@ fn grid_convention(
     })
 }
 
-pub(super) fn segment(axis: &[f64], value: f64) -> Result<(usize, usize, f64)> {
+pub(super) fn segment(axis: &[f64], value: f64) -> Result<(usize, usize)> {
     if axis.is_empty() {
         return Err(InputError::TooFewPoints.into());
     }
@@ -387,52 +380,80 @@ pub(super) fn segment(axis: &[f64], value: f64) -> Result<(usize, usize, f64)> {
             axis[axis.len() - 1]
         )));
     }
-    if axis.len() == 1 {
-        return Ok((0, 0, 0.0));
-    }
     let upper = axis.partition_point(|node| *node <= value);
-    if upper == axis.len() {
-        let last = axis.len() - 1;
-        return Ok((last, last, 0.0));
-    }
-    #[allow(clippy::float_cmp)]
-    if upper > 0 && axis[upper - 1] == value {
-        return Ok((upper - 1, upper - 1, 0.0));
-    }
     let lower = upper - 1;
-    let (lo, hi) = (axis[lower], axis[upper]);
-    let width = hi - lo;
-    let weight = if width.is_finite() {
-        (value - lo) / width
-    } else {
-        // Opposite-signed Normal strikes can span more than f64::MAX.
-        finstack_quant_core::math::interp::Interpolator::linear_segment(
-            (lo, 0.0),
-            (hi, 1.0),
-            value,
-        )?
-    };
-    Ok((lower, upper, weight))
-}
-
-#[inline]
-pub(super) fn segment_clamped(axis: &[f64], value: f64) -> (usize, usize, f64) {
-    let clamped = value.clamp(axis[0], axis[axis.len() - 1]);
-    segment(axis, clamped).unwrap_or((0, 0, 0.0))
-}
-
-#[inline]
-pub(super) fn linear_clamped(xs: &[f64], ys: &[f64], x: f64) -> f64 {
-    if !x.is_finite() {
-        return f64::NAN;
+    if axis[lower].partial_cmp(&value) == Some(std::cmp::Ordering::Equal) {
+        return Ok((lower, lower));
     }
-    let (lo, hi, weight) = segment_clamped(xs, x);
-    ys[lo] + weight * (ys[hi] - ys[lo])
+    Ok((lower, upper))
+}
+
+/// Keep both endpoint distances in scale. In particular, the weight of the
+/// lower node can be positive even when the upper weight rounds to one.
+pub(super) fn weights(lo: f64, hi: f64, value: f64) -> [ScaledFloat; 2] {
+    let scale = ScaledFloat::new;
+    if lo.to_bits() == hi.to_bits() {
+        return [scale(1.), scale(0.)];
+    }
+    let width = scale(hi).add_scaled(scale(-lo));
+    [
+        scale(hi).add_scaled(scale(-value)).div_scaled(width),
+        scale(value).add_scaled(scale(-lo)).div_scaled(width),
+    ]
+}
+
+fn variance_weights(lo: f64, hi: f64, expiry: f64) -> [ScaledFloat; 2] {
+    let [a, b] = weights(lo, hi, expiry);
+    let time = ScaledFloat::new(expiry);
+    [
+        a.mul_scaled(ScaledFloat::new(lo)).div_scaled(time),
+        b.mul_scaled(ScaledFloat::new(hi)).div_scaled(time),
+    ]
 }
 
 #[inline]
-pub(super) fn bilinear(q00: f64, q10: f64, q01: f64, q11: f64, t: f64, u: f64) -> f64 {
-    (1.0 - t) * (1.0 - u) * q00 + t * (1.0 - u) * q10 + (1.0 - t) * u * q01 + t * u * q11
+pub(super) fn linear(xs: &[f64], ys: &[f64], x: f64, boundary: VolBoundary) -> Result<f64> {
+    let x = match boundary {
+        VolBoundary::Strict => x,
+        VolBoundary::Flat => x.clamp(xs[0], xs[xs.len() - 1]),
+    };
+    let (lo, hi) = segment(xs, x)?;
+    if lo == hi {
+        return Ok(ys[lo]);
+    }
+    finstack_quant_core::math::interp::Interpolator::linear_segment(
+        (xs[lo], ys[lo]),
+        (xs[hi], ys[hi]),
+        x,
+    )
+}
+
+pub(super) fn blend(
+    values: [f64; 4],
+    [t0, t1]: [ScaledFloat; 2],
+    [u0, u1]: [ScaledFloat; 2],
+    variance: bool,
+) -> Result<f64> {
+    if values.iter().all(|v| v.to_bits() == values[0].to_bits()) {
+        return Ok(values[0]);
+    }
+    let terms = [
+        t0.mul_scaled(u0),
+        t1.mul_scaled(u0),
+        t0.mul_scaled(u1),
+        t1.mul_scaled(u1),
+    ];
+    let mut sum = ScaledFloat::new(0.);
+    for (weight, value) in terms.into_iter().zip(values) {
+        let v = ScaledFloat::new(value);
+        let term = if variance { v.mul_scaled(v) } else { v };
+        sum = sum.add_scaled(weight.mul_scaled(term));
+    }
+    if variance {
+        sum.sqrt()?.checked_value()
+    } else {
+        sum.checked_value()
+    }
 }
 
 /// Evaluate a core surface with checked coordinates.
@@ -461,10 +482,34 @@ pub fn get_surface_vol(surface: &VolSurface, expiry: f64, strike: f64) -> Result
     if surface.is_flat() {
         return flat_surface_level(surface, expiry, strike);
     }
-    let (e0, e1, t) = segment(surface.expiries(), expiry)?;
+    let (e0, e1) = segment(surface.expiries(), expiry)?;
     active_shift(surface.displacements(), e0, e1)?;
-    let (s0, s1, u) = segment(surface.secondary_values(), strike)?;
-    interpolate_surface(surface, expiry, (e0, e1, t), (s0, s1, u))
+    let (s0, s1) = segment(surface.secondary_values(), strike)?;
+    let columns = surface.secondary_values().len();
+    let values = surface.vols();
+    let (lo, hi) = (surface.expiries()[e0], surface.expiries()[e1]);
+    let variance = surface.interpolation_mode() == VolInterpolationMode::TotalVariance;
+    let t = if variance {
+        variance_weights(lo, hi, expiry)
+    } else {
+        weights(lo, hi, expiry)
+    };
+    let u = weights(
+        surface.secondary_values()[s0],
+        surface.secondary_values()[s1],
+        strike,
+    );
+    blend(
+        [
+            values[e0 * columns + s0],
+            values[e1 * columns + s0],
+            values[e0 * columns + s1],
+            values[e1 * columns + s1],
+        ],
+        t,
+        u,
+        variance,
+    )
 }
 
 /// The level of a flat surface at any finite coordinate with a positive expiry.
@@ -486,6 +531,45 @@ fn flat_surface_level(surface: &VolSurface, expiry: f64, secondary: f64) -> Resu
         .ok_or_else(|| InputError::TooFewPoints.into())
 }
 
+fn check_strike(
+    family: VolQuoteType,
+    shifts: Option<&[f64]>,
+    axis: &[f64],
+    coordinate: f64,
+    strike: f64,
+) -> Result<()> {
+    if family == VolQuoteType::Normal {
+        return Ok(());
+    }
+    let displacement = if let Some(shifts) = shifts {
+        let (lo, hi) = segment(axis, coordinate.clamp(axis[0], axis[axis.len() - 1]))?;
+        active_shift(Some(shifts), lo, hi)?.unwrap_or(0.)
+    } else {
+        0.
+    };
+    let adjusted = strike + displacement;
+    if !adjusted.is_finite() || adjusted <= 0. {
+        return Err(Error::Validation(
+            "Black strike must be finite and positive after displacement before clamping".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn check_surface_query(surface: &VolSurface, expiry: f64, secondary: f64) -> Result<()> {
+    match surface.secondary_axis() {
+        VolSurfaceAxis::Strike => check_strike(
+            surface.quote_type(),
+            surface.displacements(),
+            surface.expiries(),
+            expiry,
+            secondary,
+        ),
+        VolSurfaceAxis::Tenor if secondary <= 0. => Err(InputError::NonPositiveValue.into()),
+        VolSurfaceAxis::Tenor => Ok(()),
+    }
+}
+
 /// Evaluate a core surface after clamping finite coordinates to its axes.
 ///
 /// # Arguments
@@ -499,19 +583,13 @@ fn flat_surface_level(surface: &VolSurface, expiry: f64, secondary: f64) -> Resu
 /// Returns a validation error for invalid coordinates, incompatible displacements
 /// or unresolved interpolation.
 pub fn get_surface_vol_clamped(surface: &VolSurface, expiry: f64, strike: f64) -> Result<f64> {
-    if !expiry.is_finite() || expiry <= 0.0 || !strike.is_finite() {
-        return Err(Error::Validation(
-            "surface lookup requires a positive finite expiry and finite secondary coordinate"
-                .into(),
-        ));
+    // A flat level has no sampled axes. Pricing quotes still check the
+    // requested strike or tenor against their convention in VolSource.
+    if surface.is_flat() {
+        return flat_surface_level(surface, expiry, strike);
     }
-    let expiries = surface.expiries();
-    let strikes = surface.secondary_values();
-    get_surface_vol(
-        surface,
-        expiry.clamp(expiries[0], expiries[expiries.len() - 1]),
-        strike.clamp(strikes[0], strikes[strikes.len() - 1]),
-    )
+    let (expiry, strike) = surface_coordinates(surface, expiry, strike, VolBoundary::Flat)?;
+    get_surface_vol(surface, expiry, strike)
 }
 
 /// Measure closing minus opening implied volatility at a fixed strike or tenor.
@@ -561,103 +639,37 @@ pub fn measure_vol_surface_shift(
             vol_surface_id.as_ref()
         )));
     }
-    let displacement = |surface: &VolSurface, expiry: f64| -> Result<Option<f64>> {
-        let Some(shifts) = surface.displacements() else {
-            return Ok(None);
-        };
-        let (lo, hi, _) = segment(surface.expiries(), expiry)?;
-        active_shift(Some(shifts), lo, hi)
+    let axis = surface_t0.secondary_axis();
+    let reference = |expiry| match axis {
+        VolSurfaceAxis::Strike => VolPoint::Strike {
+            expiry,
+            strike: secondary,
+        },
+        VolSurfaceAxis::Tenor => VolPoint::Tenor {
+            expiry,
+            tenor: secondary,
+        },
     };
-    if displacement(&surface_t0, expiry_t0)? != displacement(&surface_t1, expiry_t1)? {
-        return Err(Error::Validation(format!(
-            "incompatible volatility displacements for '{}'",
-            vol_surface_id.as_ref()
-        )));
-    }
-    Ok(get_surface_vol(&surface_t1, expiry_t1, secondary)?
-        - get_surface_vol(&surface_t0, expiry_t0, secondary)?)
-}
-
-/// Bilinear (vol or total-variance) interpolation inside one grid cell.
-///
-/// `(e0, e1, t)` and `(s0, s1, u)` are the bracketing expiry and strike
-/// indices with their interpolation weights, as returned by `segment`.
-fn interpolate_surface(
-    surface: &VolSurface,
-    expiry: f64,
-    (e0, e1, t): (usize, usize, f64),
-    (s0, s1, u): (usize, usize, f64),
-) -> Result<f64> {
-    let columns = surface.secondary_values().len();
-    let values = surface.vols();
-    let q00 = values[e0 * columns + s0];
-    let q10 = values[e1 * columns + s0];
-    let q01 = values[e0 * columns + s1];
-    let q11 = values[e1 * columns + s1];
-    match surface.interpolation_mode() {
-        VolInterpolationMode::Vol => Ok(bilinear(q00, q10, q01, q11, t, u)),
-        VolInterpolationMode::TotalVariance => {
-            let at_t0 = e0 == e1 || t.total_cmp(&0.0).is_eq();
-            let at_t1 = t.total_cmp(&1.0).is_eq();
-            let at_u0 = s0 == s1 || u.total_cmp(&0.0).is_eq();
-            let at_u1 = u.total_cmp(&1.0).is_eq();
-            if at_t0 && at_u0 {
-                return Ok(q00);
-            }
-            if at_t1 && at_u0 {
-                return Ok(q10);
-            }
-            if at_t0 && at_u1 {
-                return Ok(q01);
-            }
-            if at_t1 && at_u1 {
-                return Ok(q11);
-            }
-            let scale = q00.max(q10).max(q01).max(q11);
-            if scale == 0.0 {
-                return Ok(0.0);
-            }
-            let r00 = q00 / scale;
-            let r10 = q10 / scale;
-            let r01 = q01 / scale;
-            let r11 = q11 / scale;
-            let w0_hat = (1.0 - u) * r00 * r00 + u * r01 * r01;
-            let w1_hat = (1.0 - u) * r10 * r10 + u * r11 * r11;
-            let mean_hat = if e0 == e1 {
-                w0_hat
-            } else {
-                let x0 = surface.expiries()[e0];
-                let x1 = surface.expiries()[e1];
-                let a0 = (1.0 - t) * (x0 / expiry);
-                let ratio1 = x1 / expiry;
-                let a1 = if ratio1.is_finite() {
-                    t * ratio1
-                } else {
-                    (t * x1) / expiry
-                };
-                a0 * w0_hat + a1 * w1_hat
-            };
-            let sigma = scale * mean_hat.sqrt();
-            if !sigma.is_finite() || (mean_hat > 0.0 && sigma == 0.0) {
-                return Err(Error::Validation(format!(
-                    "vol surface '{}' produced invalid total variance at expiry {expiry}",
-                    surface.id()
-                )));
-            }
-            Ok(sigma)
-        }
-    }
+    let opening = VolSource::Surface(surface_t0);
+    let closing = VolSource::Surface(surface_t1);
+    let start = opening.quote(reference(expiry_t0), VolBoundary::Strict)?;
+    let end = closing
+        .quote(reference(expiry_t1), VolBoundary::Strict)?
+        .require_convention(start.convention)?;
+    Ok(end.sigma - start.sigma)
 }
 
 fn cube_params(cube: &VolCube, expiry: f64, tenor: f64) -> Result<(SabrParameters, f64)> {
-    let (e0, e1, t) = segment(cube.expiries(), expiry)?;
-    let (n0, n1, u) = segment(cube.tenors(), tenor)?;
+    let (e0, e1) = segment(cube.expiries(), expiry)?;
+    let (n0, n1) = segment(cube.tenors(), tenor)?;
     let columns = cube.tenors().len();
     let index = |e: usize, n: usize| e * columns + n;
     let p00 = &cube.params()[index(e0, n0)];
     if e0 == e1 && n0 == n1 {
         return Ok((SabrParameters::from(*p00), cube.forwards()[index(e0, n0)]));
     }
+    let t = weights(cube.expiries()[e0], cube.expiries()[e1], expiry);
+    let u = weights(cube.tenors()[n0], cube.tenors()[n1], tenor);
     let p10 = &cube.params()[index(e1, n0)];
     let p01 = &cube.params()[index(e0, n1)];
     let p11 = &cube.params()[index(e1, n1)];
@@ -682,7 +694,7 @@ fn cube_params(cube: &VolCube, expiry: f64, tenor: f64) -> Result<(SabrParameter
             {
                 Some(s00)
             } else {
-                Some(bilinear(s00, s10, s01, s11, t, u))
+                Some(blend([s00, s10, s01, s11], t, u, false)?)
             }
         }
         _ => {
@@ -692,53 +704,92 @@ fn cube_params(cube: &VolCube, expiry: f64, tenor: f64) -> Result<(SabrParameter
             )));
         }
     };
-    let params = SabrParameters {
-        alpha: bilinear(p00.alpha(), p10.alpha(), p01.alpha(), p11.alpha(), t, u),
+    let params = SabrParameters::new(
+        blend(
+            [p00.alpha(), p10.alpha(), p01.alpha(), p11.alpha()],
+            t,
+            u,
+            false,
+        )?,
         beta,
-        nu: bilinear(p00.nu(), p10.nu(), p01.nu(), p11.nu(), t, u),
-        rho: bilinear(p00.rho(), p10.rho(), p01.rho(), p11.rho(), t, u),
+        blend([p00.nu(), p10.nu(), p01.nu(), p11.nu()], t, u, false)?,
+        blend([p00.rho(), p10.rho(), p01.rho(), p11.rho()], t, u, false)?,
         shift,
-    };
-    params.validate()?;
-    let forward = bilinear(
-        cube.forwards()[index(e0, n0)],
-        cube.forwards()[index(e1, n0)],
-        cube.forwards()[index(e0, n1)],
-        cube.forwards()[index(e1, n1)],
+    )?;
+    let forward = blend(
+        [
+            cube.forwards()[index(e0, n0)],
+            cube.forwards()[index(e1, n0)],
+            cube.forwards()[index(e0, n1)],
+            cube.forwards()[index(e1, n1)],
+        ],
         t,
         u,
-    );
+        false,
+    )?;
     Ok((params, forward))
 }
 
-fn cube_vol(cube: &VolCube, expiry: f64, tenor: f64, strike: f64, normal: bool) -> Result<f64> {
+/// Evaluate a complete row in its stored model coordinates, then enforce
+/// the requested output family before blending any two expiry rows.
+fn cube_quote(
+    cube: &VolCube,
+    expiry: f64,
+    tenor: f64,
+    strike: f64,
+    output: VolQuoteType,
+) -> Result<(f64, VolatilityConvention)> {
     if !strike.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "strike must be finite".to_string(),
-        ));
+        return Err(Error::Validation("strike must be finite".into()));
     }
-    let (params, forward) = cube_params(cube, expiry, tenor)?;
-    if normal {
-        params.implied_vol_normal(forward, strike, expiry)
-    } else {
-        params.implied_vol_lognormal(forward, strike, expiry)
+    let row = |time| {
+        let (params, forward) = cube_params(cube, time, tenor)?;
+        let convention = match (output, params.shift()) {
+            (VolQuoteType::Normal, _) => VolatilityConvention::Normal,
+            (VolQuoteType::BlackLognormal, None) => VolatilityConvention::Lognormal,
+            (VolQuoteType::ShiftedBlackLognormal, Some(shift)) => {
+                VolatilityConvention::ShiftedLognormal { shift }
+            }
+            _ => {
+                return Err(Error::Validation(format!(
+                    "SABR cube '{}' displacement does not match {output} at expiry {time} and tenor {tenor}",
+                    cube.id()
+                )));
+            }
+        };
+        let sigma = params.implied_vol(forward, strike, time, convention)?;
+        Ok((sigma, convention))
+    };
+    if cube.interpolation_mode() != VolInterpolationMode::TotalVariance {
+        return row(expiry);
     }
-}
-
-/// Whether a cube output convention is normal; a shifted-lognormal output is
-/// not a cube quote (the cube's own shifts apply to its lognormal output).
-fn normal_output(convention: VolatilityConvention) -> Result<bool> {
-    match convention {
-        VolatilityConvention::Normal => Ok(true),
-        VolatilityConvention::Lognormal => Ok(false),
-        VolatilityConvention::ShiftedLognormal { .. } => {
-            Err(finstack_quant_core::Error::Validation(
-                "SABR cube volatilities are quoted normal or lognormal (the cube's own shifts \
-                 apply to lognormal); a shifted-lognormal output convention is not supported"
-                    .to_string(),
-            ))
-        }
+    let (e0, e1) = segment(cube.expiries(), expiry)?;
+    let t0 = cube.expiries()[e0];
+    let (v0, convention) = row(t0)?;
+    if e0 == e1 {
+        return Ok((v0, convention));
     }
+    let t1 = cube.expiries()[e1];
+    let (v1, second) = row(t1)?;
+    if convention != second {
+        return Err(Error::Validation(format!(
+            "SABR cube '{}' cannot blend Black total variances across different displacements",
+            cube.id()
+        )));
+    }
+    let sigma = blend(
+        [v0, v1, v0, v1],
+        variance_weights(t0, t1, expiry),
+        weights(strike, strike, strike),
+        true,
+    )?;
+    if !sigma.is_finite() || sigma <= 0.0 {
+        return Err(Error::Validation(format!(
+            "vol cube '{}' produced invalid total variance at expiry {expiry}",
+            cube.id()
+        )));
+    }
+    Ok((sigma, convention))
 }
 
 /// Evaluate checked SABR cube volatility in one output convention.
@@ -749,29 +800,23 @@ fn normal_output(convention: VolatilityConvention) -> Result<bool> {
 /// * `expiry` - Option expiry in years within the stored expiry axis.
 /// * `tenor` - Underlying tenor in years within the stored tenor axis.
 /// * `strike` - Strike in the same decimal-rate units as the cube forwards.
-/// * `convention` - Output quote: [`VolatilityConvention::Lognormal`] (Black,
-///   shifted by the cube's own shifts where it stores them) or
-///   [`VolatilityConvention::Normal`] (absolute, decimal rate units).
+/// * `convention` - Native annual output family. Normal uses absolute units.
+///   Black requires absent shifts. Shifted Black requires a stored displacement
+///   on every active row, equal across rows blended in total variance.
 ///
 /// # Errors
 ///
 /// Returns an input error for non-finite or out-of-grid coordinates, a
-/// validation error for a shifted-lognormal `convention`, and a validation
+/// validation error for a mismatched quote family, and a validation
 /// error when the interpolated SABR expansion is undefined.
 pub fn get_cube_vol(
     cube: &VolCube,
     expiry: f64,
     tenor: f64,
     strike: f64,
-    convention: VolatilityConvention,
+    convention: VolQuoteType,
 ) -> Result<f64> {
-    let normal = normal_output(convention)?;
-    segment(cube.expiries(), expiry)?;
-    segment(cube.tenors(), tenor)?;
-    if cube.interpolation_mode() == VolInterpolationMode::TotalVariance {
-        return cube_total_variance(cube, expiry, tenor, strike, normal);
-    }
-    cube_vol(cube, expiry, tenor, strike, normal)
+    Ok(cube_quote(cube, expiry, tenor, strike, convention)?.0)
 }
 
 /// Evaluate clamped SABR cube volatility in one output convention.
@@ -779,11 +824,12 @@ pub fn get_cube_vol(
 /// # Arguments
 ///
 /// * `cube` - Structurally validated SABR parameter and forward grid.
-/// * `expiry` - Option expiry in years; finite values are clamped to the grid.
-/// * `tenor` - Underlying tenor in years; finite values are clamped to the grid.
+/// * `expiry` - Positive option expiry in years; finite values are clamped to the grid.
+/// * `tenor` - Positive underlying tenor in years; finite values are clamped to the grid.
 /// * `strike` - Strike in the same decimal-rate units as the cube forwards.
-/// * `convention` - Output quote: [`VolatilityConvention::Lognormal`] or
-///   [`VolatilityConvention::Normal`].
+/// * `convention` - Native annual output family. Normal uses absolute units.
+///   Black requires absent shifts. Shifted Black requires a stored displacement
+///   on every active row, equal across rows blended in total variance.
 ///
 /// # Errors
 ///
@@ -793,7 +839,7 @@ pub fn get_cube_vol_clamped(
     expiry: f64,
     tenor: f64,
     strike: f64,
-    convention: VolatilityConvention,
+    convention: VolQuoteType,
 ) -> Result<f64> {
     if !expiry.is_finite() || !tenor.is_finite() || !strike.is_finite() {
         return Err(Error::Validation("SABR coordinates must be finite".into()));
@@ -813,49 +859,41 @@ pub fn get_cube_vol_clamped(
 ///
 /// # Arguments
 ///
+/// * `output_id` - Nonblank market identifier for the new sampled grid.
 /// * `cube` - Source SABR cube.
 /// * `tenor` - Underlying tenor in years within the stored cube axis.
 /// * `strikes` - Non-empty finite strike grid in the cube forward's units.
-/// * `convention` - Output quote: [`VolatilityConvention::Lognormal`] (a Black
-///   or shifted-Black surface, by the cube's shifts) or
-///   [`VolatilityConvention::Normal`] (a normal surface).
+/// * `convention` - Native annual output family. Normal uses absolute units.
+///   Black requires absent shifts. Shifted Black requires a stored displacement
+///   on every active row, equal across rows blended in total variance.
 ///
 /// * `interpolation_mode` - Output sigma-grid expiry interpolation, chosen independently of the SABR cube evaluator.
 ///
 /// # Errors
 ///
-/// Returns a validation error for a shifted-lognormal `convention`, and an
+/// Returns a validation error for an incompatible output family, and an
 /// input or structural-validation error when the requested grid cannot form a
 /// valid surface artifact.
 pub fn materialize_cube_tenor_slice(
     cube: &VolCube,
     tenor: f64,
     strikes: &[f64],
-    convention: VolatilityConvention,
+    convention: VolQuoteType,
     interpolation_mode: VolInterpolationMode,
+    output_id: &str,
 ) -> Result<VolSurface> {
-    let (values, displacements, quote_type) =
+    let (values, displacements) =
         evaluate_cube_slice_grid(cube, CubeSliceAxis::Tenor(tenor), strikes, convention)?;
-    if interpolation_mode == VolInterpolationMode::TotalVariance
-        && displacements.as_ref().is_some_and(|shifts| {
-            shifts
-                .windows(2)
-                .any(|pair| pair[0].partial_cmp(&pair[1]) != Some(std::cmp::Ordering::Equal))
-        })
-    {
-        return Err(Error::Validation(
-            "tenor slice cannot interpolate Black total variance across different displacements"
-                .into(),
-        ));
-    }
+    // Each expiry can carry its own shift. Only an actual blend between
+    // rows requires a common displacement, checked by active_shift.
     let mut surface = VolSurface::from_grid(
-        cube.id().as_str(),
+        output_id,
         cube.expiries(),
         strikes,
         &values,
         VolGridOpts {
             secondary_axis: VolSurfaceAxis::Strike,
-            quote_type,
+            quote_type: convention,
             interpolation_mode,
         },
         displacements.as_deref(),
@@ -863,7 +901,10 @@ pub fn materialize_cube_tenor_slice(
     if let Some(clock) = cube.expiry_clock() {
         surface = surface.with_expiry_clock(clock.clone());
     }
-    Ok(surface)
+    surface.with_construction(VolConstruction::Cube {
+        cube: cube.clone(),
+        tenor,
+    })
 }
 
 enum CubeSliceAxis {
@@ -875,9 +916,8 @@ fn evaluate_cube_slice_grid(
     cube: &VolCube,
     axis: CubeSliceAxis,
     strikes: &[f64],
-    convention: VolatilityConvention,
-) -> Result<(Vec<f64>, Option<Vec<f64>>, VolQuoteType)> {
-    let normal = normal_output(convention)?;
+    convention: VolQuoteType,
+) -> Result<(Vec<f64>, Option<Vec<f64>>)> {
     let (label, fixed_axis, fixed_coord, sampled_axis) = match axis {
         CubeSliceAxis::Tenor(tenor) => ("tenor", cube.tenors(), tenor, cube.expiries()),
         CubeSliceAxis::Expiry(expiry) => ("expiry", cube.expiries(), expiry, cube.tenors()),
@@ -895,71 +935,82 @@ fn evaluate_cube_slice_grid(
         CubeSliceAxis::Tenor(tenor) => (sample, tenor),
         CubeSliceAxis::Expiry(expiry) => (expiry, sample),
     };
-    let mut values = Vec::with_capacity(sampled_axis.len() * strikes.len());
+    if strikes.windows(2).any(|pair| pair[1] <= pair[0]) {
+        return Err(Error::Validation(
+            "materialized strikes must increase strictly".into(),
+        ));
+    }
+    let count = sampled_axis
+        .len()
+        .checked_mul(strikes.len())
+        .ok_or(InputError::DimensionMismatch)?;
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| Error::Validation("materialized cube exceeds allocation limits".into()))?;
+    let mut displacements = (convention == VolQuoteType::ShiftedBlackLognormal).then(Vec::new);
+    if let Some(shifts) = &mut displacements {
+        shifts.try_reserve_exact(sampled_axis.len()).map_err(|_| {
+            Error::Validation("materialized shifts exceed allocation limits".into())
+        })?;
+    }
     for &sample in sampled_axis {
         let (expiry, tenor) = coords(sample);
-        for &strike in strikes {
-            values.push(get_cube_vol(cube, expiry, tenor, strike, convention)?);
+        for (index, &strike) in strikes.iter().enumerate() {
+            let (sigma, actual) = cube_quote(cube, expiry, tenor, strike, convention)?;
+            values.push(sigma);
+            if index == 0
+                && let Some(shifts) = &mut displacements
+                && let VolatilityConvention::ShiftedLognormal { shift } = actual
+            {
+                shifts.push(shift);
+            }
         }
     }
-    let displacements = if normal {
-        None
-    } else {
-        let shifts = sampled_axis
-            .iter()
-            .map(|&sample| {
-                let (expiry, tenor) = coords(sample);
-                cube_black_shift(cube, expiry, tenor)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        materialized_displacements(shifts)?
-    };
-    let quote_type = if normal {
-        VolQuoteType::Normal
-    } else if displacements.is_some() {
-        VolQuoteType::ShiftedBlackLognormal
-    } else {
-        VolQuoteType::BlackLognormal
-    };
-    Ok((values, displacements, quote_type))
+    Ok((values, displacements))
 }
 
 /// Materialize quotes on tenor and strike axes at one fixed expiry.
 ///
 /// # Arguments
 ///
+/// * `output_id` - Nonblank market identifier for the new sampled grid.
+/// * `interpolation_mode` - Blend the sampled sigma or its variance at this fixed option expiry.
 /// * `cube` - Source SABR cube.
 /// * `expiry` - Option expiry in years within the stored cube axis.
 /// * `strikes` - Non-empty finite strike grid in the cube forward's units.
-/// * `convention` - Output quote: [`VolatilityConvention::Lognormal`] or
-///   [`VolatilityConvention::Normal`].
+/// * `convention` - Native annual output family. Normal uses absolute units.
+///   Black requires absent shifts. Shifted Black requires a stored displacement
+///   on every active row, equal across rows blended in total variance.
 ///
 /// # Errors
 ///
-/// Returns a validation error for a shifted-lognormal `convention`, and an
+/// Returns a validation error for an incompatible output family, and an
 /// input or structural-validation error when the requested grid cannot form a
 /// valid tenor-axis surface artifact.
 pub fn materialize_cube_expiry_slice(
     cube: &VolCube,
     expiry: f64,
     strikes: &[f64],
-    convention: VolatilityConvention,
+    convention: VolQuoteType,
+    interpolation_mode: VolInterpolationMode,
+    output_id: &str,
 ) -> Result<VolCubeExpirySlice> {
-    let (values, displacements, quote_type) =
+    let (values, displacements) =
         evaluate_cube_slice_grid(cube, CubeSliceAxis::Expiry(expiry), strikes, convention)?;
     let mut slice = VolCubeExpirySlice::from_grid(
-        cube.id().as_str(),
+        output_id,
         expiry,
         cube.tenors(),
         strikes,
         &values,
-        quote_type,
+        convention,
         displacements.as_deref(),
     )?;
     if let Some(clock) = cube.expiry_clock() {
         slice = slice.with_expiry_clock(clock.clone());
     }
-    Ok(slice)
+    slice.with_construction(cube.clone(), interpolation_mode)
 }
 
 /// Interpolate fixed-expiry volatility over the slice's tenor and strike axes.
@@ -978,19 +1029,22 @@ pub fn get_cube_expiry_slice_vol(
     tenor: f64,
     strike: f64,
 ) -> Result<f64> {
-    let (t0, t1, t) = segment(slice.tenors(), tenor)?;
+    let (t0, t1) = segment(slice.tenors(), tenor)?;
     active_shift(slice.displacements(), t0, t1)?;
-    let (s0, s1, u) = segment(slice.strikes(), strike)?;
+    let (s0, s1) = segment(slice.strikes(), strike)?;
     let cols = slice.strikes().len();
     let values = slice.vols();
-    Ok(bilinear(
-        values[t0 * cols + s0],
-        values[t1 * cols + s0],
-        values[t0 * cols + s1],
-        values[t1 * cols + s1],
-        t,
-        u,
-    ))
+    blend(
+        [
+            values[t0 * cols + s0],
+            values[t1 * cols + s0],
+            values[t0 * cols + s1],
+            values[t1 * cols + s1],
+        ],
+        weights(slice.tenors()[t0], slice.tenors()[t1], tenor),
+        weights(slice.strikes()[s0], slice.strikes()[s1], strike),
+        slice.interpolation_mode() == VolInterpolationMode::TotalVariance,
+    )
 }
 
 /// Interpolate fixed-expiry quotes with flat tenor and strike extrapolation.
@@ -998,7 +1052,7 @@ pub fn get_cube_expiry_slice_vol(
 /// # Arguments
 ///
 /// * `slice` - Validated fixed-expiry tenor-by-strike quote grid.
-/// * `tenor` - Underlying tenor in years; finite values are clamped to the stored axis.
+/// * `tenor` - Positive underlying tenor in years; finite values are clamped to the stored axis.
 /// * `strike` - Strike in forward-price or rate units; finite values are clamped to the stored axis.
 ///
 /// # Errors
@@ -1012,6 +1066,16 @@ pub fn get_cube_expiry_slice_vol_clamped(
     if !tenor.is_finite() || !strike.is_finite() {
         return Err(Error::Validation("slice coordinates must be finite".into()));
     }
+    if tenor <= 0. {
+        return Err(InputError::NonPositiveValue.into());
+    }
+    check_strike(
+        slice.quote_type(),
+        slice.displacements(),
+        slice.tenors(),
+        tenor,
+        strike,
+    )?;
     get_cube_expiry_slice_vol(
         slice,
         tenor.clamp(slice.tenors()[0], slice.tenors()[slice.tenors().len() - 1]),
@@ -1020,65 +1084,4 @@ pub fn get_cube_expiry_slice_vol_clamped(
             slice.strikes()[slice.strikes().len() - 1],
         ),
     )
-}
-
-fn materialized_displacements(shifts: Vec<Option<f64>>) -> Result<Option<Vec<f64>>> {
-    if shifts.iter().all(Option::is_none) {
-        return Ok(None);
-    }
-    shifts
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .map(Some)
-        .ok_or_else(|| {
-            Error::Validation(
-                "one materialized Black grid cannot mix shifted and unshifted quotes".into(),
-            )
-        })
-}
-
-fn cube_black_shift(cube: &VolCube, expiry: f64, tenor: f64) -> Result<Option<f64>> {
-    if cube.interpolation_mode() != VolInterpolationMode::TotalVariance {
-        return Ok(cube_params(cube, expiry, tenor)?.0.shift);
-    }
-    let (lo, hi, _) = segment(cube.expiries(), expiry)?;
-    let left = cube_params(cube, cube.expiries()[lo], tenor)?.0.shift;
-    if lo != hi && left != cube_params(cube, cube.expiries()[hi], tenor)?.0.shift {
-        return Err(Error::Validation(format!(
-            "SABR cube '{}' cannot blend Black total variances across different displacements",
-            cube.id()
-        )));
-    }
-    Ok(left)
-}
-
-fn cube_total_variance(
-    cube: &VolCube,
-    expiry: f64,
-    tenor: f64,
-    strike: f64,
-    normal: bool,
-) -> Result<f64> {
-    let (e0, e1, weight) = segment(cube.expiries(), expiry)?;
-    if !normal && e0 != e1 {
-        cube_black_shift(cube, expiry, tenor)?;
-    }
-    let t0 = cube.expiries()[e0];
-    let t1 = cube.expiries()[e1];
-    let v0 = cube_vol(cube, t0, tenor, strike, normal)?;
-    if e0 == e1 {
-        return Ok(v0);
-    }
-    let v1 = cube_vol(cube, t1, tenor, strike, normal)?;
-    let scale = v0.max(v1);
-    let relative_variance = (1.0 - weight) * (t0 / expiry) * (v0 / scale).powi(2)
-        + ((weight * t1) / expiry) * (v1 / scale).powi(2);
-    let volatility = scale * relative_variance.sqrt();
-    if !volatility.is_finite() || volatility <= 0.0 {
-        return Err(Error::Validation(format!(
-            "vol cube '{}' produced invalid total variance at expiry {expiry}",
-            cube.id()
-        )));
-    }
-    Ok(volatility)
 }

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-005: Black–Derman–Toy lognormal lattice and curve fitting
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Source and callers inspected. Independent rational and Decimal comparisons checked row fitting, target feasibility, range and option effects of rate clipping. Production pricing and risk qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including positive-rate feasibility, departure quotes and terminal states. Source and callers inspected. Independent rational and Decimal comparisons checked row fitting, target feasibility, range and option effects of rate clipping. Production pricing and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked BDT curve fitting
@@ -191,7 +191,7 @@ pricing, external case replay and risk were not exercised.
 
 ### Choice and domain
 
-[bdt.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/bdt.rs) represents r[n,j]=α_n exp((n−2j)σ√dt) with equal binary transition probabilities. Volatility is relative lognormal volatility, unlike Ho–Lee's absolute rate volatility. N>0, T>0, finite nonnegative σ and zero mean reversion are required by [tree.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/tree.rs). Negative-rate targets are not represented by this strictly positive construction.
+`bdt.rs` (now [fit.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/fit.rs)) represents r[n,j]=α_n exp((n−2j)σ√dt) with equal binary transition probabilities. Volatility is relative lognormal volatility, unlike Ho–Lee's absolute rate volatility. N>0, T>0, finite nonnegative σ and zero mean reversion are required by [tree.rs](../../../../finstack-quant/models/src/trees/short_rate_tree/tree.rs). Negative-rate targets are not represented by this strictly positive construction.
 
 ### Algorithm and controls
 
@@ -224,7 +224,31 @@ benchmark issue. These fixtures were located and remain unrun here.
 [IBM EUR callable case](../../../../goldens/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json),
 [BHCCN callable case](../../../../goldens/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[Shared calibration](../../../../finstack-quant/models/src/trees/short_rate_tree/fit.rs)
+brackets the log center from the forward quote and actual node offsets,
+checks positive departures and replays the fitted lattice with scaled state prices.
+The historical node clamp and synthetic final rate are retired.
+Offline NumPy bisection retained the 50 and 200 interval cases with
+all last departing quotes, including the former capped wing, and
+centered terminal log factors.
+[Tests](../../../../finstack-quant/models/src/trees/short_rate_tree/tests.rs)
+cover fixed two-step quotes, strictly decreasing targets, zero noise,
+high and low quotes, unrepresentable factors and atomic failure.
+The vendor comparisons above remain separate qualification work.
+
+The eight-step capture test passed against an independent two-year
+unit redemption of 0.9003245225862655 for a flat 5% continuous
+curve and a 25 bp continuous OAS, within 1e-10 per unit. This is a
+discount and rollback check. Exercise-value convergence remains a
+separate qualification.
+
+The [callable zero test](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/tests.rs)
+uses a two-year USD 100 redemption on two annual Simple intervals.
+The year-one issuer strike bisects the two adjacent conditional bond
+values. Integrating the crossing with the production cell convention
+adds 1/48 of their gap to each bracketing holder value. Rational
+enumeration gives USD 425/22 at issue. This control passed within USD 1e-9.
+Scaled state prices and a compensated log residual preserve near-par
+discount differences during calibration.

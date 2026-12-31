@@ -257,7 +257,13 @@ fn negative_rate_iv_round_trip_does_not_require_extreme_spreads() {
     assert!((price - target).abs() < 1e-6);
     for guess in [None, Some(4.0)] {
         let iv = contract
-            .implied_vol(&curves, as_of, target, guess)
+            .implied_vol(
+                &curves,
+                as_of,
+                Money::new(target, Currency::USD).expect("premium"),
+                Money::new(0.01, Currency::USD).expect("one cent"),
+                guess,
+            )
             .expect("IV");
         assert!((iv - 0.30).abs() < 1e-9);
     }
@@ -558,7 +564,9 @@ fn daily_theta_uses_the_instrument_diffusion_clock_through_the_last_day() {
                 PricingOptions::default(),
             )
             .expect("registered daily theta");
-        let daily = pricer::theta(&contract, &curves, as_of).expect("daily theta");
+        let daily = pricer::theta(&contract, &curves, as_of)
+            .expect("daily theta")
+            .value;
         assert!((daily - expected).abs() < THETA_TOLERANCE);
         assert!(
             (actual.metric(MetricId::Theta).expect("theta") - expected).abs() < THETA_TOLERANCE
@@ -615,6 +623,14 @@ fn theta_components_stop_at_cash_expiry() {
         .instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
+    // January 6 holder entitlement computed independently with 60-digit
+    // Decimal arithmetic and QuantLib 1.44.1 Federal Reserve dates. Closed
+    // daily exponential default and accrued-premium moments at 2% intensity,
+    // 3% ACT/365F discount, 40% recovery, three business days to payment,
+    // 100 bp ACT/360 coupons from the Dec 20 roll and the step-in rebate.
+    option.outcome = Some(crate::cds_option::CdsOptionOutcome::Cash {
+        amount: Money::new(83_926.095_742_867_66, Currency::USD).expect("confirmed cash"),
+    });
     let ids = [
         MetricId::ThetaCarry,
         MetricId::ThetaRollDown,
@@ -683,7 +699,9 @@ fn theta_does_not_advance_curves_with_as_of_shift() {
     let as_of = date!(2025 - 01 - 01);
     let market = market(as_of);
     let option = option(as_of, OptionType::Call, 100, 0.30);
-    let diffusion = pricer::theta(&option, &market, as_of).expect("daily theta");
+    let diffusion = pricer::theta(&option, &market, as_of)
+        .expect("daily theta")
+        .value;
     let calendar = calendar_theta(&option, &market, as_of);
     assert!((diffusion - DIFFUSION_THETA).abs() < THETA_TOLERANCE);
     assert!((calendar - (-343.580_470_755_463_47)).abs() < THETA_TOLERANCE);
@@ -962,7 +980,8 @@ fn dated_log_hazard_fast_path_returns_some_and_rejects_increasing_df() {
         let ctx = context_for(&contract, &pos_market, as_of);
         let fast = super::engine::try_dated_price_in_log_hazard(&ctx)
             .expect("log-hazard evaluation")
-            .expect("dated non-increasing DF option must use log-hazard fast path");
+            .expect("dated non-increasing DF option must use log-hazard fast path")
+            .value;
         let standard = ctx.price_per_n().expect("standard dated price");
         assert!(
             (fast - standard).abs() < 1e-9,
@@ -986,4 +1005,98 @@ fn dated_log_hazard_fast_path_returns_some_and_rejects_increasing_df() {
             .is_none(),
         "increasing discount factor curve must decline log-hazard fast path"
     );
+}
+
+#[test]
+fn inversion_requires_currency_and_stochastic_support() -> finstack_quant_core::Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let mut contract = option(as_of, OptionType::Call, 100, 0.30);
+    contract
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = None;
+    let curves = flat_market(as_of, 0.0, 0.0);
+    let usd = Money::new(0.0, Currency::USD)?;
+    let cent = Money::new(0.01, Currency::USD)?;
+    let eur = Money::new(0.01, Currency::EUR)?;
+    for (premium, tolerance) in [(eur, cent), (usd, eur), (usd, usd)] {
+        assert!(
+            contract
+                .implied_vol(&curves, as_of, premium, tolerance, None)
+                .is_err()
+        );
+    }
+    // No default intensity, no front-end loss, and a positive payer strike.
+    // A zero premium holds at every volatility, so zero is not an IV estimate.
+    let error = contract
+        .implied_vol(&curves, as_of, usd, cent, None)
+        .expect_err("flat premium");
+    assert!(error.to_string().contains("not identifiable"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn depleted_index_values_confirmed_loss_and_fixed_strike_without_live_inputs()
+-> finstack_quant_core::Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let curves = MarketContext::new().insert(DiscountCurve::flat(
+        "USD-OIS",
+        as_of,
+        0.0,
+        DayCount::Act365F,
+    )?)?;
+    // On USD 10m, 20% confirmed unpaid loss less 10 price points on
+    // 80% strike notional gives USD 1.2m at zero rates. Rounding budget 1e-8 USD.
+    for (side, expected) in [(OptionType::Call, 1_200_000.0), (OptionType::Put, 0.0)] {
+        let mut contract = price_strike_option(as_of, side, 90.0, 0.3);
+        contract
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = None;
+        contract.strike_index_factor = Some(0.8);
+        contract.index_factor = 0.0;
+        contract.realized_loss = 0.2;
+        for model in [CdsOptionSpreadModel::Dated, CdsOptionSpreadModel::CdxMarket] {
+            contract.spread_model = Some(model);
+            let pv = contract.value(&curves, as_of)?;
+            assert!((pv.amount() - expected).abs() < 1e-8);
+            let error = contract
+                .implied_vol(&curves, as_of, pv, Money::new(0.01, Currency::USD)?, None)
+                .expect_err("no live underlying");
+            assert!(error.to_string().contains("not identifiable"), "{error}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn registered_option_reports_ambiguous_sign_for_zero_intensity_payer() {
+    let as_of = date!(2025 - 01 - 01);
+    let curves = flat_market(as_of, 0.0, 0.0);
+    let contract = option(as_of, OptionType::Call, 100, 0.30);
+    // With zero default probability the positive payer hurdle cannot be
+    // crossed for either volatility or time endpoint. The finite pricing
+    // allowances still straddle zero and cannot resolve a direction.
+    let result = contract
+        .price_with_metrics(
+            &curves,
+            as_of,
+            &[MetricId::Theta, MetricId::Vega],
+            PricingOptions::default(),
+        )
+        .expect("zero intensity risks");
+    let measures = result.get_measures();
+    for key in ["theta", "vega"] {
+        assert_eq!(measures[key], 0.0);
+        let absolute = MetricId::composite(
+            &MetricId::custom("cds_option_allowance"),
+            &["absolute", key],
+        );
+        let unresolved = MetricId::composite(
+            &MetricId::custom("cds_option_allowance"),
+            &["unresolved", key],
+        );
+        assert!(measures[&absolute] > 0.0);
+        assert_eq!(measures[&unresolved], 1.0);
+    }
 }

@@ -118,7 +118,25 @@ fn a_processed_hit_has_no_remaining_immediate_cash() {
     knock_out.observed_barrier_breached = Some(true);
     for engine in [ModelKey::FxBarrierBSContinuous, ModelKey::MonteCarloGBM] {
         knock_out.rebate_timing = Some(PayoutTiming::AtHit);
+        assert!(price(engine, &knock_out, &market).is_err());
+        knock_out.at_hit_payment = Some(
+            finstack_quant_valuations_core::instruments::AtHitPayment::Unpaid {
+                hit_date: SEASONED_START,
+                due_date: AS_OF,
+            },
+        );
+        assert_eq!(
+            price(engine, &knock_out, &MarketContext::new()).unwrap(),
+            10_000.
+        );
+        knock_out.at_hit_payment = Some(
+            finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+                hit_date: SEASONED_START,
+                discharge_date: AS_OF,
+            },
+        );
         assert_eq!(price(engine, &knock_out, &market).unwrap(), 0.0);
+        knock_out.at_hit_payment = None;
         knock_out.rebate_timing = Some(PayoutTiming::AtExpiry);
         // One year at 4% continuously compounded on USD 10,000.
         let deferred = price(engine, &knock_out, &market).unwrap();
@@ -132,7 +150,25 @@ fn a_processed_hit_has_no_remaining_immediate_cash() {
     )
     .unwrap();
     touch.observed_barrier_breached = Some(true);
+    assert!(touch.value(&market, AS_OF).is_err());
+    touch.at_hit_payment = Some(
+        finstack_quant_valuations_core::instruments::AtHitPayment::Unpaid {
+            hit_date: SEASONED_START,
+            due_date: AS_OF,
+        },
+    );
+    assert_eq!(
+        touch.value(&MarketContext::new(), AS_OF).unwrap().amount(),
+        100_000.
+    );
+    touch.at_hit_payment = Some(
+        finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+            hit_date: SEASONED_START,
+            discharge_date: AS_OF,
+        },
+    );
     assert_eq!(touch.value(&market, AS_OF).unwrap().amount(), 0.0);
+    touch.at_hit_payment = None;
     touch.payout_timing = PayoutTiming::AtExpiry;
     let deferred = touch.value(&market, AS_OF).unwrap().amount();
     assert!((deferred - 96_078.943_915_232_32).abs() < 1e-8);

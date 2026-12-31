@@ -68,6 +68,8 @@ fn down_and_out_call(expiry: Date, strike: f64, barrier: f64) -> BarrierOption {
         barrier_type: BarrierType::DownAndOut,
         expiry,
         observed_barrier_breached: None,
+        monitoring_start_date: Some(date(2024, 1, 1)),
+        at_hit_payment: None,
         expiry_fixing: None,
         quantity: 1.0,
         currency: Currency::USD,
@@ -421,7 +423,10 @@ fn model_clock_drift_is_invariant_to_curve_day_count_for_same_df() {
             seed: 42,
             steps_per_year: 50.0,
             min_steps: 50,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     };
     let option = down_and_out_call(expiry, strike, barrier);
@@ -521,7 +526,10 @@ fn mc_bridge_barrier_matches_analytical_continuous() {
             seed: 20240101,
             steps_per_year: 100.0,
             min_steps: 100,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     };
     let mc_pv = mc_pricer
@@ -583,7 +591,10 @@ fn barrier_uao_degenerate_matches_bs() {
             seed: 20240101,
             steps_per_year: 2.0, // forces num_steps = 2
             min_steps: 2,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     };
 
@@ -599,6 +610,8 @@ fn barrier_uao_degenerate_matches_bs() {
         barrier_type: BarrierType::UpAndOut,
         expiry,
         observed_barrier_breached: None,
+        monitoring_start_date: Some(as_of),
+        at_hit_payment: None,
         quantity: 1.0,
         currency: Currency::USD,
         day_count: DayCount::Act365F,
@@ -642,6 +655,7 @@ fn missing_discount_curve_surfaces_as_not_found() {
     let as_of = date(2025, 1, 2);
     let curves = market(as_of, 100.0, 0.2, 0.03, 0.0);
     let mut option = down_and_out_call(date(2026, 1, 2), 100.0, 80.0);
+    option.monitoring_start_date = Some(as_of);
     option.discount_curve_id = "MISSING_DISC".into();
     let err = option.value(&curves, as_of).expect_err("missing curve");
     assert!(

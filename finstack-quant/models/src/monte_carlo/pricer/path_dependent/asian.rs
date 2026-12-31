@@ -2,7 +2,7 @@
 
 use super::PathDependentPricer;
 use super::lrm::lrm_storage_bytes;
-use crate::monte_carlo::convenience::{pricing_grid, resolve_currency};
+use crate::monte_carlo::convenience::pricing_grid;
 use crate::monte_carlo::engine::McEngine;
 use crate::monte_carlo::greeks::lrm::LrmGreeks;
 use crate::monte_carlo::payoff::asian::{Asian, AsianFixing, AveragingMethod};
@@ -43,12 +43,16 @@ impl PathDependentPricer {
         &self,
         params: &OptionMarketParams,
         settings: &AsianMcSettings,
-        currency: Option<Currency>,
+        currency: Currency,
         score: bool,
     ) -> Result<AsianRun> {
         self.config.validate()?;
+        params.validate()?;
         if score {
-            params.validate()?;
+            finstack_quant_core::validation::validate_f64_positive(
+                params.volatility,
+                "Asian LRM volatility",
+            )?;
             self.validate_lrm_mode()?;
             if settings.fixings.is_empty() || settings.fixings.iter().any(|row| row.step == 0) {
                 return Err(Error::Validation(
@@ -56,8 +60,6 @@ impl PathDependentPricer {
                         .into(),
                 ));
             }
-        } else {
-            params.validate_allow_zero_vol()?;
         }
 
         let steps = settings.time_grid.get_num_steps();
@@ -67,7 +69,6 @@ impl PathDependentPricer {
                 "Asian fixing steps must lie on the simulation grid".into(),
             ));
         }
-        let currency = resolve_currency(currency)?;
         let discount_factor = flat_discount_factor(params.rate, params.time_to_expiry)?;
         let process = GbmProcess::new(GbmParams::new(
             params.rate,
@@ -107,6 +108,7 @@ impl PathDependentPricer {
             .len()
             .checked_mul(2 * size_of::<AsianFixing>())
             .and_then(|n| n.checked_add(size_of_val(settings.history.as_slice())))
+            .and_then(|n| n.checked_add(size_of_val(settings.history.as_slice())))
             .and_then(|n| n.checked_add(estimator_bytes))
             .ok_or_else(|| Error::Validation("Asian live storage overflow".into()))?;
         let grid = pricing_grid(
@@ -142,7 +144,7 @@ impl PathDependentPricer {
     ///   nonnegative annual decimal volatility, positive expiry in years and payoff direction.
     /// * `settings` - Required simulation grid, averaging rule, contractual fixing rows
     ///   and observed levels. At least one observation is required, including history.
-    /// * `currency` - Estimate currency. Omission selects the registry currency.
+    /// * `currency` - Estimate currency.
     ///
     /// # Errors
     ///
@@ -152,17 +154,26 @@ impl PathDependentPricer {
         &self,
         params: &OptionMarketParams,
         settings: &AsianMcSettings,
-        currency: Option<Currency>,
+        currency: Currency,
     ) -> Result<MonteCarloResult> {
         let run = self.asian_run(params, settings, currency, false)?;
-        self.price(
+        let mut result = self.price(
             &run.process,
             params.spot,
             run.grid,
             &run.payoff,
             run.currency,
             run.discount_factor,
-        )
+        )?;
+        drop(run.payoff);
+        result.replay = crate::monte_carlo::results::PricingReplay::ExactGbmAsian {
+            market: params.clone(),
+            averaging: settings.averaging,
+            fixings: settings.fixings.clone(),
+            history: settings.history.clone(),
+            settlement_date: self.settlement_date,
+        };
+        Ok(result)
     }
 
     /// Price the same Asian contract and estimate its likelihood-ratio delta and vega.
@@ -173,7 +184,7 @@ impl PathDependentPricer {
     ///   decimal volatility and strictly positive expiry in years.
     /// * `settings` - Explicit grid and observations as for [`Self::price_asian`].
     ///   Supply at least one live fixing and no step-zero rows. History stays fixed.
-    /// * `currency` - Estimate currency. Omission selects the registry currency.
+    /// * `currency` - Required settlement and reporting currency.
     ///
     /// # Errors
     ///
@@ -183,7 +194,7 @@ impl PathDependentPricer {
         &self,
         params: &OptionMarketParams,
         settings: &AsianMcSettings,
-        currency: Option<Currency>,
+        currency: Currency,
     ) -> Result<LrmGreeks> {
         let run = self.asian_run(params, settings, currency, true)?;
         self.price_with_lrm_greeks_from_payoff(

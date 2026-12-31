@@ -1,51 +1,11 @@
 {
   "schema": "finstack_quant.credit_assumptions/1",
-  "default_rating_factor_table_id": "moodys_standard",
-  "default_seniority_calibration_id": "moodys_recovery_1982_2023",
-  "default_pd_master_scale_id": "sp_assumptions",
-  "default_downturn_lgd_id": "basel_secured",
-  "default_workout_lgd_id": "standard_workout",
-  "rating_factor_tables": [
-    {
-      "id": "moodys_standard",
-      "agency": "Moody's",
-      "methodology": "IDEALIZED DEFAULT RATES",
-      "source": "Moody's Approach to Rating Collateralized Loan Obligations",
-      "source_version": "2024-09",
-      "effective_date": "2024-09-01",
-      "default_factor": 3650.0,
-      "factors": [
-        { "rating": "AAA", "factor": 1.0 },
-        { "rating": "AA+", "factor": 10.0 },
-        { "rating": "AA", "factor": 20.0 },
-        { "rating": "AA-", "factor": 40.0 },
-        { "rating": "A+", "factor": 70.0 },
-        { "rating": "A", "factor": 120.0 },
-        { "rating": "A-", "factor": 180.0 },
-        { "rating": "BBB+", "factor": 260.0 },
-        { "rating": "BBB", "factor": 360.0 },
-        { "rating": "BBB-", "factor": 610.0 },
-        { "rating": "BB+", "factor": 940.0 },
-        { "rating": "BB", "factor": 1350.0 },
-        { "rating": "BB-", "factor": 1766.0 },
-        { "rating": "B+", "factor": 2220.0 },
-        { "rating": "B", "factor": 2720.0 },
-        { "rating": "B-", "factor": 3490.0 },
-        { "rating": "CCC+", "factor": 4770.0 },
-        { "rating": "CCC", "factor": 6500.0 },
-        { "rating": "CCC-", "factor": 8070.0 },
-        { "rating": "CC", "factor": 10000.0 },
-        { "rating": "C", "factor": 10000.0 },
-        { "rating": "D", "factor": 10000.0 },
-        { "rating": "NR", "factor": 3650.0 }
-      ]
-    }
-  ],
   "seniority_calibrations": [
     {
-      "id": "moodys_recovery_1982_2023",
-      "source": "Moody's 1982-2023 (approximate)",
-      "study_period": { "start_year": 1982, "end_year": 2023 },
+      "id": "illustrative_recovery_a_v1",
+      "source": "Illustrative scenario A, version 1. No empirical observation window.",
+      "recovery_basis": "Fraction of claim principal recovered at resolution",
+      "population": "Hypothetical corporate credits with six distinct seniority classes",
       "classes": [
         { "seniority": "1st_lien_secured", "mean": 0.70, "std_dev": 0.20 },
         { "seniority": "2nd_lien_secured", "mean": 0.40, "std_dev": 0.15 },
@@ -56,57 +16,16 @@
       ]
     },
     {
-      "id": "sp_recovery_historical",
-      "source": "S&P Historical (approximate)",
+      "id": "illustrative_recovery_b_v1",
+      "source": "Illustrative scenario B, version 1. No empirical observation window.",
+      "recovery_basis": "Fraction of claim principal recovered at resolution",
+      "population": "Hypothetical corporate credits with four seniority classes",
       "classes": [
         { "seniority": "senior_secured", "mean": 0.53, "std_dev": 0.24 },
         { "seniority": "senior_unsecured", "mean": 0.36, "std_dev": 0.23 },
         { "seniority": "subordinated", "mean": 0.27, "std_dev": 0.2 },
         { "seniority": "junior_subordinated", "mean": 0.15, "std_dev": 0.13 }
       ]
-    }
-  ],
-  "pd_master_scales": [
-    {
-      "id": "sp_assumptions",
-      "source": "Finstack Quant library PD-band assumptions v1; agency-style labels only, not sourced empirical agency default rates",
-      "grades": [
-        { "label": "AAA", "upper_pd": 0.0001, "central_pd": 0.00004 },
-        { "label": "AA", "upper_pd": 0.0005, "central_pd": 0.0002 },
-        { "label": "A", "upper_pd": 0.001, "central_pd": 0.0007 },
-        { "label": "BBB", "upper_pd": 0.005, "central_pd": 0.002 },
-        { "label": "BB", "upper_pd": 0.02, "central_pd": 0.01 },
-        { "label": "B", "upper_pd": 0.07, "central_pd": 0.04 },
-        { "label": "CCC", "upper_pd": 0.25, "central_pd": 0.12 },
-        { "label": "CC/C", "upper_pd": 1.0, "central_pd": 0.4 }
-      ]
-    },
-    {
-      "id": "moodys_assumptions",
-      "source": "Finstack Quant library PD-band assumptions v1; agency-style labels only, not sourced empirical agency default rates",
-      "grades": [
-        { "label": "Aaa", "upper_pd": 0.0001, "central_pd": 0.00003 },
-        { "label": "Aa", "upper_pd": 0.0005, "central_pd": 0.0002 },
-        { "label": "A", "upper_pd": 0.001, "central_pd": 0.0007 },
-        { "label": "Baa", "upper_pd": 0.005, "central_pd": 0.002 },
-        { "label": "Ba", "upper_pd": 0.02, "central_pd": 0.01 },
-        { "label": "B", "upper_pd": 0.08, "central_pd": 0.04 },
-        { "label": "Caa", "upper_pd": 0.25, "central_pd": 0.13 },
-        { "label": "Ca/C", "upper_pd": 1.0, "central_pd": 0.45 }
-      ]
-    }
-  ],
-  "downturn_lgd_presets": [
-    { "id": "basel_secured", "method": "regulatory_floor", "add_on": 0.08, "floor": 0.1 },
-    { "id": "basel_unsecured", "method": "regulatory_floor", "add_on": 0.05, "floor": 0.25 }
-  ],
-  "workout_lgd_defaults": [
-    {
-      "id": "standard_workout",
-      "workout_years": 2.0,
-      "discount_rate": 0.05,
-      "direct_cost_rate": 0.05,
-      "indirect_cost_rate": 0.03
     }
   ]
 }

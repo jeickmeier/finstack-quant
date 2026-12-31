@@ -161,10 +161,11 @@ test('bare string returns are named or allowlisted', () => {
     // Canonical "sha256:<hex>" content hashes.
     'calibrationEnvelopeContentHash',
     'calibrationResultContentHash',
+    'CopulaSpec#fingerprint',
     'financialModelContentHash',
     // Rating label of a simulated path at a time / of a WARF factor.
     'RatingPath#labelAt',
-    'RatingScale#ratingFromWarf',
+    'RatingFactorTable#ratingFromWarf',
     // ISO-8601 dates of the underlying swap.
     'Swaption#getUnderlyingStartDate',
     'Swaption#getUnderlyingMaturity',

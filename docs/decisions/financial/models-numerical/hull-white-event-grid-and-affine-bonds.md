@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-007: Hull–White event-aligned trinomial and affine node bonds
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
-- Validation status: Source and callers inspected. Independent exact and Decimal references checked grid admission, conditional moments, curve fitting and the finite-tree versus affine bond distinction. Production pricing, external comparison and risk qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including the exact OU state-price panels, frozen grids and deterministic intervals. Source and callers inspected. Independent exact and Decimal references checked grid admission, conditional moments, curve fitting and the finite-tree versus affine bond distinction. Production pricing, external comparison and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked Hull–White event lattices and node bonds
@@ -282,7 +282,69 @@ shifted by a floating-point elapsed fraction.
 [exercise diagnostics](../../../../finstack-quant/valuations/rates/src/swaption/pricing/tree_valuator.rs),
 [prepared Bermudan model and risk](../../../../finstack-quant/valuations/rates/src/swaption/pricing/bermudan.rs)
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[Hull–White](../../../../finstack-quant/models/src/trees/hull_white_tree.rs)
+uses exact OU moments and contracts existing states on deterministic
+intervals. Frozen grids retain their literal knots. A second scaled-state
+sweep replays all maturities. Scalar and scheduled volatility are distinct
+inputs, and affine bonds share the rate model's integrated covariance.
+Callable bonds and loans use the ACT/365F source bridge. Indexed access is checked. Terminal states have no outgoing
+rate. Conditional bonds check an immutable
+[full-curve snapshot](../../../../finstack-quant/core/src/market_data/traits.rs),
+the origin and the node target, even when an unused tail pillar differs.
+The tree retains required times in their source order. Discounting
+implementations without a reproducible snapshot cannot prepare the tree.
+[State-price references](../../../../finstack-quant/models/tests/fixtures/hull_white_ou_states.json)
+supersede the Euler panels with the same four market cases and
+discount targets. An offline NumPy calculation solved the three centered
+moment equations by dense linear algebra, fitted the additive shift by
+bisection and propagated Arrow–Debreu prices by matrix multiplication.
+[Tests](../../../../finstack-quant/models/tests/models/hull_white_tree.rs)
+use the fixed vectors. Downstream instrument and cross-host risk
+qualification remain open.
+
+The [Bermudan owner](../../../../finstack-quant/valuations/rates/src/swaption/pricing/bermudan.rs)
+resolves the tree once from the exact event times and the requested
+maximum interval T/N. Each event segment uses equal subdivisions
+rounded up in count. Each distinct interior date can therefore add one
+interval, with work still bounded by the total node and byte limits.
+The 47-interval request with a 2.123-year extra knot in the
+[cached risk comparison](../../../../finstack-quant/valuations/tests/valuations/production_audit.rs)
+has 49 realized intervals. It passed the existing QuantLib finite-difference
+delta and vega controls within 3% and the 400-step expected exercise
+time control within 0.05 years. Same-origin shocks reuse these knots verbatim.
+Date rolls re-resolve the live dates. Term underliers roll their leg
+boundaries under the elected business-day conventions so zero-lag
+fixings use the matching benchmark starts. Continuous accumulation
+keeps its contractual interval and separately rolled payment. Tree,
+simulation, immediate exercise and the horizon use the same
+[cashflow owner](../../../../finstack-quant/valuations/rates/src/swaption/pricing/hw_cashflows.rs).
+
+The [shared host quote panel](../../../../finstack-quant-wasm/tests/facade/valuations_parity.json)
+uses the 2024-01-17 settlement date and payments through 2034-01-16.
+Independent exact-OU moment solves on five intervals per coupon and a
+semiannual node spread yield OAS −0.012700779312299206 at 108 clean
+and dirty USD 968315.3720622447 at 100 bp. Both built hosts passed this
+quote panel on 2026-12-30. The earlier Euler grid ended on contractual
+maturity one day before payment.
+
+The [affine price convergence test](../../../../finstack-quant/models/tests/models/production_audit.rs)
+passed on the 25, 100 and 400 interval sequence. For the one-year
+call struck at 0.83 on a five-year unit bond, κ = 0.07, σ = 0.02
+and a flat 4% continuous curve, the independent affine reference is
+0.03399944782262645. The 400-step error is below 2e-5 per unit and
+below the 25-step error. The test does not require monotone refinement.
+
+The [callable and putable bond controls](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs)
+now retain the analytical Jamshidian checks and replace Euler lattice
+controls with independent exact-OU calculations. Offline NumPy solved
+the three moment equations and formed a strip of zero-coupon bonds at
+exercise using discounted transition matrices. The corrected positive
+part was integrated against exercise-date state prices. Bisection on
+the settlement-date strip gave the quoted spread before repricing on
+the valuation date. [Vega](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/vega.rs)
+uses the same spread on both bumped strips. The five-year 5% tests
+give USD −52.46149445474249 and +1.192380943145414 per USD 1,000
+for the issuer call and holder put. Both controls, the spread solves
+and the fixed-spread vega tests passed on 2026-12-30.

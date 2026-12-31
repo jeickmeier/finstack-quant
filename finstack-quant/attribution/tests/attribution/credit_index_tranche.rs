@@ -1,18 +1,19 @@
 //! CDS tranche attribution through a credit index dependency.
 //!
-//! Independent USD controls use QuantLib 1.43 US settlement dates and SciPy
+//! Independent USD controls use QuantLib 1.44.1 US Federal Reserve settlement dates and SciPy
 //! Brent solves on 1Y, 3Y, 5Y and 7Y par CDS. Integrate accrued premium and
-//! default density with 12-point Gauss-Legendre per coupon and hazard span.
+//! default density with 12-point Gauss-Legendre per civil day.
 //! Use clean ACT/360 with a half-day default bias and T+3 accrued rebate.
 //! The 125-name Gaussian tranche uses a binomial sum conditional on the
 //! systematic factor, integrated at 192 and 256 nodes on [-10,10]. Discount
-//! quarterly running premium at payment and protection at the conditional
-//! mean default date. Both quadratures agree within USD 0.000001.
+//! quarterly ACT/360 running premium on daily opening balances at the
+//! Following payment date and protection on the civil day of erosion.
+//! Both factor quadratures agree within USD 0.000001.
 //!
 //! Opening 60 bp quotes roll to [60.0035500793, 60.0011966476,
 //! 60.0007476740, 60.0005584096] bp at January 9. The rolled tranche
-//! is worth -1055031.254666 at 30% detachment correlation and
-//! -999505.535633 at 31%. The pricing tests allow ten cents on PV for
+//! is worth -1054549.070354 at 30% detachment correlation and
+//! -999030.646592 at 31%. The pricing tests allow ten cents on PV for
 //! two capped-loss integrals with absolute error budget 1e-10 on the pool.
 //! Full credit moves retain the original one-part-per-million bound.
 //! Allow USD 0.50 across the four two-sided 1 bp key-rate differences.
@@ -32,7 +33,7 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-    CdsTranche, CdsTrancheParams,
+    CdsTranche, CdsTrancheParams, TrancheSchedule, TrancheSettlement, TrancheTerms,
 };
 use finstack_quant_valuations::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
@@ -104,6 +105,15 @@ fn market(base: Date, hazard: HazardCurve, detachment_correlation: f64) -> Marke
         .build()
         .expect("base correlation");
     let index = CreditIndexData::builder()
+        .numeric_tranche(
+            42,
+            1,
+            date!(2029 - 12 - 20),
+            base,
+            finstack_quant_models::correlation::CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("Gaussian copula fingerprint"),
+        )
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(base_correlation))
@@ -128,9 +138,17 @@ fn tranche() -> CdsTranche {
         100.0,
     )
     .expect("tranche params");
-    CdsTranche::standard(
+    CdsTranche::new(
         "CDXIG42-3X7",
         &params,
+        TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+            calendar_id: "weekends_only".into(),
+        },
+        TrancheTerms {
+            first_covered_day: time::macros::date!(2024 - 12 - 20),
+            settlement: TrancheSettlement::same_day(),
+        },
         "USD-OIS",
         INDEX_ID,
         PayReceive::Receive,
@@ -140,9 +158,9 @@ fn tranche() -> CdsTranche {
 
 const OPEN: Date = date!(2025 - 01 - 02);
 const CLOSE: Date = date!(2025 - 01 - 09);
-const PV_OPEN: f64 = -1_062_394.616_515;
-const PV_CLOSE: f64 = -1_120_057.987_438;
-const CREDIT: f64 = -65_026.732_773;
+const PV_OPEN: f64 = -1_061_909.869_348;
+const PV_CLOSE: f64 = -1_119_567.225_713;
+const CREDIT: f64 = -65_018.155_359;
 
 fn run(method: AttributionMethod, date: Date, spread_bp: f64, correlation: f64) -> PnlAttribution {
     let instrument: Arc<dyn Instrument> = Arc::new(tranche());
@@ -172,7 +190,7 @@ fn check_endpoints(pnl: &PnlAttribution, closing: f64, total: f64) {
 
 fn assert_credit(method: AttributionMethod, expected: f64, tolerance: f64) {
     let pnl = run(method, CLOSE, 62.0, 0.30);
-    check_endpoints(&pnl, PV_CLOSE, -57_663.370_924);
+    check_endpoints(&pnl, PV_CLOSE, -57_657.356_365);
     check_usd(pnl.credit_curves_pnl, expected, tolerance);
     check_usd(pnl.correlations_pnl, 0.0, 1e-6);
 }
@@ -190,25 +208,25 @@ fn waterfall_attributes_tranche_index_spread_move_to_credit() {
         62.0,
         0.30,
     );
-    check_endpoints(&pnl, PV_CLOSE, -57_663.370_924);
+    check_endpoints(&pnl, PV_CLOSE, -57_657.356_365);
     check_usd(pnl.credit_curves_pnl, CREDIT, 0.065);
     check_usd(pnl.residual, 0.0, 0.065);
 }
 
 #[test]
 fn taylor_attributes_tranche_index_spread_move_to_credit() {
-    // January 9 key rates in USD/bp: 185.622275, 203.308879, -32910.281763, 0.
+    // January 9 key rates in USD/bp: 186.137894, 204.025259, -32907.205663, 0.
     assert_credit(
         AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        -65_018.997_321,
+        -65_010.386_110,
         0.50,
     );
 }
 
 #[test]
 fn metrics_based_attributes_tranche_index_spread_move_to_credit() {
-    // January 2 key rates in USD/bp: 188.873817, 201.100559, -33028.539582, 0.
-    assert_credit(AttributionMethod::MetricsBased, -65_253.346_995, 0.50);
+    // January 2 key rates in USD/bp: 189.473236, 201.810072, -33025.462433, 0.
+    assert_credit(AttributionMethod::MetricsBased, -65_244.580_110, 0.50);
 }
 
 #[test]
@@ -216,14 +234,14 @@ fn parallel_default_cross_pairs_include_credit_correlations() {
     // January 9 at 62 bp and 31% detachment. Isolated closing-market
     // effects overlap by the interaction recorded in the four-price ledger.
     let pnl = run(AttributionMethod::Parallel, CLOSE, 62.0, 0.31);
-    check_endpoints(&pnl, -1_062_673.272_177, -278.655_662);
-    check_usd(pnl.credit_curves_pnl, -63_167.736_544, 0.06);
-    check_usd(pnl.correlations_pnl, 57_384.715_262, 0.06);
-    check_usd(pnl.cross_factor_pnl, -1_858.996_228, 0.10);
+    check_endpoints(&pnl, -1_062_189.987_434, -280.118_085);
+    check_usd(pnl.credit_curves_pnl, -63_159.340_842, 0.06);
+    check_usd(pnl.correlations_pnl, 57_377.238_279, 0.06);
+    check_usd(pnl.cross_factor_pnl, -1_858.814_518, 0.10);
     let detail = pnl
         .cross_factor_detail
         .expect("credit and correlation interaction");
-    check_usd(detail.by_pair["Credit×Correlations"], -1_858.996_228, 0.10);
+    check_usd(detail.by_pair["Credit×Correlations"], -1_858.814_518, 0.10);
     check_usd(pnl.residual, 0.0, 1e-6);
 }
 
@@ -236,8 +254,8 @@ fn taylor_buckets_correlation_move_into_correlations_pnl() {
         60.0,
         0.31,
     );
-    check_endpoints(&pnl, -1_006_668.975_509, 55_725.641_006);
-    check_usd(pnl.correlations_pnl, 55_725.641_006, 0.06);
+    check_endpoints(&pnl, -1_006_191.666_314, 55_718.203_034);
+    check_usd(pnl.correlations_pnl, 55_718.203_034, 0.06);
     check_usd(pnl.credit_curves_pnl, 0.0, 1e-6);
     check_usd(pnl.residual, 0.0, 1e-6);
 }
@@ -268,8 +286,8 @@ fn metrics_based_flags_a_correlation_move() {
         "{:?}",
         pnl.meta.notes
     );
-    check_endpoints(&pnl, -1_006_668.975_509, 55_725.641_006);
-    check_usd(pnl.residual, 55_725.641_006, 0.10);
+    check_endpoints(&pnl, -1_006_191.666_314, 55_718.203_034);
+    check_usd(pnl.residual, 55_718.203_034, 0.10);
 }
 
 /// A credit index first quoted at T₁ references a hazard curve the opening

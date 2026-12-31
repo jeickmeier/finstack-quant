@@ -1,12 +1,13 @@
 //! Transition probabilities, path sampling and conditional discount factors.
 
-use super::tree::{NodeTerms, held_node_terms, usual_band};
+use super::tree::{NodeTerms, usual_band};
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::RandomStream;
 use finstack_quant_core::math::elementary::exp;
 use finstack_quant_core::{Error, Result};
 
 use super::*;
+use finstack_quant_core::math::probability::CorrelatedBernoulli;
 
 impl RatesCreditTree {
     /// Sample one deterministic joint factor path into caller-owned storage,
@@ -38,11 +39,7 @@ impl RatesCreditTree {
             seed,
             path_index,
             antithetic,
-            RatesCreditPathCheckpoint {
-                step: 0,
-                rate_node: 0,
-                hazard_node: 0,
-            },
+            self.root_checkpoint(seed, path_index, antithetic)?,
             self.config.steps,
             output,
         )
@@ -79,74 +76,80 @@ impl RatesCreditTree {
         end_step: usize,
         output: &mut Vec<RatesCreditPathState>,
     ) -> Result<()> {
-        if checkpoint.step > end_step
+        self.calibrated_dt()?;
+        if checkpoint.model != self.model_id
+            || checkpoint.seed != seed
+            || checkpoint.path != path_index
+            || checkpoint.antithetic != antithetic
+            || checkpoint.step > end_step
             || end_step > self.config.steps
-            || checkpoint.rate_node > checkpoint.step
-            || checkpoint.hazard_node > checkpoint.step
+            || checkpoint.rate_node >= self.rate_axis.width(checkpoint.step)
+            || checkpoint.hazard_node >= self.hazard_axis.width(checkpoint.step)
         {
-            return Err(Error::Validation(format!(
-                "rates-credit path segment requires checkpoint nodes <= step and {} <= end_step <= {}; got checkpoint=({}, {}, {}), end_step={end_step}",
-                checkpoint.step,
-                self.config.steps,
-                checkpoint.step,
-                checkpoint.rate_node,
-                checkpoint.hazard_node
-            )));
-        }
-        let dt = self.calibrated_dt()?;
-        let times = self.time_grid()?;
-        let draw_offset = u64::try_from(checkpoint.step).map_err(|_| {
-            Error::Validation("rates-credit path checkpoint step exceeds Philox range".to_string())
-        })?;
-        let mut rng = PhiloxRng::with_stream_u01_offset(seed, path_index, draw_offset);
-        let mut rate_node = checkpoint.rate_node;
-        let mut hazard_node = checkpoint.hazard_node;
-        let rate_zero_vol = self.config.rate_vol == 0.0;
-        let hazard_zero_vol = self.config.hazard_vol == 0.0;
-
-        output.clear();
-        output.reserve(end_step - checkpoint.step + 1);
-
-        for (step, &time) in (checkpoint.step..end_step).zip(&times[checkpoint.step..end_step]) {
-            let r_lookup = if rate_zero_vol { 0 } else { rate_node };
-            let h_lookup = if hazard_zero_vol { 0 } else { hazard_node };
-            let rate = match self.rate_terms.get(step, r_lookup) {
-                Some(t) => t,
-                None => self.fallback_rate_terms(step, rate_node, dt),
-            };
-            let hazard = match self.hazard_terms.get(step, h_lookup) {
-                Some(t) => t,
-                None => self.fallback_hazard_terms(step, hazard_node, dt),
-            };
-            output.push(RatesCreditPathState::new(
-                step,
-                time,
-                [rate_node, hazard_node],
-                rate,
-                hazard,
+            return Err(Error::Validation(
+                "invalid rates-credit path identity, checkpoint or end step".into(),
             ));
-
-            std::hint::black_box(self.rate_terms.get(step + 1, r_lookup));
-            std::hint::black_box(self.hazard_terms.get(step + 1, h_lookup));
-            let moves = self.joint_probabilities(rate.up_prob, hazard.up_prob);
-            let u01 = rng.next_u01();
-            let draw = if antithetic { 1.0 - u01 } else { u01 };
-            let (rate_up, hazard_up) = Self::sampled_moves(moves, draw);
-            rate_node += usize::from(rate_up);
-            hazard_node += usize::from(hazard_up);
         }
+        let offset = u64::try_from(checkpoint.step)
+            .map_err(|_| Error::Validation("invalid Philox address".into()))?;
+        let mut rng = PhiloxRng::with_stream_u01_offset(seed, path_index, offset);
+        let mut position = checkpoint;
+        let count = end_step - checkpoint.step + 1;
+        output
+            .try_reserve(count.saturating_sub(output.len()))
+            .map_err(|_| Error::Validation("rates-credit path allocation failed".into()))?;
+        output.clear();
+        let result = (|| -> Result<()> {
+            loop {
+                let RatesCreditPathCheckpoint {
+                    step,
+                    rate_node,
+                    hazard_node,
+                    ..
+                } = position;
+                let mut state = self.state_at(step, rate_node, hazard_node)?;
+                state.checkpoint = Some(position);
+                output.push(state);
+                if step == end_step {
+                    break;
+                }
+                let u = rng.next_u01()?;
+                let draw = if antithetic { 1.0 - u } else { u };
+                let (r, h) = self.law(step, rate_node, hazard_node)?.sample(draw)?;
+                position.step += 1;
+                position.rate_node += usize::from(r);
+                position.hazard_node += usize::from(h);
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            output.clear()
+        }
+        result
+    }
 
-        // Terminal step `end_step` (no RNG draw or transition needed).
-        let rate = self.cached_rate_terms(end_step, rate_node, dt);
-        let hazard = self.cached_hazard_terms(end_step, hazard_node, dt);
-        output.push(RatesCreditPathState::new(
-            end_step,
-            times[end_step],
-            [rate_node, hazard_node],
-            rate,
-            hazard,
-        ));
-        Ok(())
+    /// Bind the root node to the current calibration and a Philox stream.
+    ///
+    /// # Arguments
+    /// * `seed` - Effective 64-bit key.
+    /// * `path_index` - Base path identifier shared by the two legs.
+    /// * `antithetic` - Select the reflected midpoint grid.
+    pub fn root_checkpoint(
+        &self,
+        seed: u64,
+        path_index: u64,
+        antithetic: bool,
+    ) -> Result<RatesCreditPathCheckpoint> {
+        self.calibrated_dt()?;
+        Ok(RatesCreditPathCheckpoint {
+            step: 0,
+            rate_node: 0,
+            hazard_node: 0,
+            model: self.model_id,
+            seed,
+            path: path_index,
+            antithetic,
+        })
     }
 
     /// One lattice state, with the interval weights a sampled path would carry.
@@ -154,8 +157,8 @@ impl RatesCreditTree {
     /// # Arguments
     ///
     /// * `step` - Zero-based lattice step, up to and including `config.steps`.
-    /// * `rate_node` - Rate-factor node index in `0..=step`.
-    /// * `hazard_node` - Hazard-factor node index in `0..=step`.
+    /// * `rate_node` - Rate index in `0..=step`, zero for a deterministic rate.
+    /// * `hazard_node` - Hazard index in `0..=step`, zero for a deterministic intensity.
     ///
     /// # Errors
     ///
@@ -168,18 +171,51 @@ impl RatesCreditTree {
         hazard_node: usize,
     ) -> Result<RatesCreditPathState> {
         let dt = self.calibrated_dt()?;
-        let time = self.time_grid()?[step.min(self.config.steps)];
-        let raw_rate = self.rate_at_node(step, rate_node)?;
-        let raw_hazard = self.hazard_at_node(step, hazard_node)?;
-        let rate = self.rate_node_terms(step, raw_rate, dt);
-        let hazard = self.hazard_node_terms(step, raw_hazard, dt);
-        Ok(RatesCreditPathState::new(
+        if step > self.config.steps
+            || rate_node >= self.rate_axis.width(step)
+            || hazard_node >= self.hazard_axis.width(step)
+        {
+            return Err(Error::Validation(
+                "rates-credit factor state outside prepared grid".into(),
+            ));
+        }
+        let interval = if step == self.config.steps {
+            None
+        } else {
+            let rate = self.rate_terms.get(step, rate_node).unwrap_or_else(|| {
+                self.rate_node_terms(
+                    step,
+                    rate_node,
+                    self.calibrated_rates[step].value_unchecked(rate_node),
+                    dt,
+                )
+            });
+            let hazard = self.hazard_terms.get(step, hazard_node).unwrap_or_else(|| {
+                self.hazard_node_terms(
+                    step,
+                    hazard_node,
+                    self.calibrated_hazards[step].value_unchecked(hazard_node),
+                    dt,
+                )
+            });
+            Some(RatesCreditInterval {
+                short_rate: rate.level,
+                hazard_rate: hazard.level,
+                discount_to_next: rate.decay_to_next,
+                survival_to_next: hazard.decay_to_next,
+                default_to_next: hazard.complement_to_next,
+            })
+        };
+        Ok(RatesCreditPathState {
             step,
-            time,
-            [rate_node, hazard_node],
-            rate,
-            hazard,
-        ))
+            time: self.calibration_times[step],
+            rate_node,
+            hazard_node,
+            rate_factor: self.rate_axis.centered(step, rate_node),
+            hazard_factor: self.hazard_axis.centered(step, hazard_node),
+            interval,
+            checkpoint: None,
+        })
     }
 
     /// Rate nodes of row `step` that sampled paths usually visit.
@@ -199,16 +235,18 @@ impl RatesCreditTree {
     }
 
     /// One-step rate terms of a node at short rate `rate` on row `step`.
-    pub(super) fn rate_node_terms(&self, step: usize, rate: f64, dt: f64) -> NodeTerms {
-        let up_prob = Self::up_prob_from_scale(rate, self.rate_ref, self.rate_prob_scale);
+    pub(super) fn rate_node_terms(
+        &self,
+        step: usize,
+        node: usize,
+        rate: f64,
+        dt: f64,
+    ) -> NodeTerms {
+        let up_prob = self.rate_axis.up(step, node);
         NodeTerms {
             level: rate,
             up_prob,
-            decay_to_next: if step < self.config.steps {
-                exp(-rate * dt)
-            } else {
-                1.0
-            },
+            decay_to_next: exp(-rate * dt),
             complement_to_next: 0.0,
         }
     }
@@ -217,15 +255,17 @@ impl RatesCreditTree {
     ///
     /// The up-probability reads the raw factor; survival and default read the
     /// floored hazard.
-    pub(super) fn hazard_node_terms(&self, step: usize, hazard: f64, dt: f64) -> NodeTerms {
+    pub(super) fn hazard_node_terms(
+        &self,
+        step: usize,
+        node: usize,
+        hazard: f64,
+        dt: f64,
+    ) -> NodeTerms {
         let effective = Self::effective_hazard(hazard);
         let exponent = -effective * dt;
-        let (decay_to_next, complement_to_next) = if step < self.config.steps {
-            (exponent.exp(), -exponent.exp_m1())
-        } else {
-            (1.0, 0.0)
-        };
-        let up_prob = Self::up_prob_from_scale(hazard, self.hazard_ref, self.hazard_prob_scale);
+        let (decay_to_next, complement_to_next) = (exponent.exp(), -exponent.exp_m1());
+        let up_prob = self.hazard_axis.up(step, node);
         NodeTerms {
             level: effective,
             up_prob,
@@ -234,113 +274,40 @@ impl RatesCreditTree {
         }
     }
 
-    #[cold]
-    #[inline(never)]
-    fn fallback_rate_terms(&self, step: usize, rate_node: usize, dt: f64) -> NodeTerms {
-        self.rate_node_terms(
-            step,
-            self.calibrated_rates[step].value_unchecked(rate_node),
-            dt,
-        )
+    // Equal centered coordinates across rows have identical stochastic laws.
+    // Cache only the central band, evaluating a tail node by the same constructor.
+    pub(super) fn law(&self, step: usize, i: usize, j: usize) -> Result<CorrelatedBernoulli> {
+        let key = |axis: super::tree::Axis, node: usize| {
+            if axis.decrement == 0.0 || axis.shift == 0.0 {
+                0
+            } else {
+                2 * node as isize - step as isize
+            }
+        };
+        let (r, h) = (key(self.rate_axis, i), key(self.hazard_axis, j));
+        let build = || {
+            CorrelatedBernoulli::new(
+                self.rate_axis.up(step, i),
+                self.hazard_axis.up(step, j),
+                self.config.correlation,
+            )
+            .map_err(|e| {
+                Error::Validation(format!("rates-credit transition ({step},{i},{j}): {e}"))
+            })
+        };
+        let radius = self.cache_radius as isize;
+        if r.abs() > radius || h.abs() > radius {
+            return build();
+        }
+        let index = ((r + radius) * (2 * radius + 1) + h + radius) as usize;
+        let slot = &self.laws[index];
+        if let Some(law) = slot.get() {
+            return Ok(law.clone());
+        }
+        let law = build()?;
+        Ok(slot.get_or_init(|| law).clone())
     }
 
-    #[cold]
-    #[inline(never)]
-    fn fallback_hazard_terms(&self, step: usize, hazard_node: usize, dt: f64) -> NodeTerms {
-        self.hazard_node_terms(
-            step,
-            self.calibrated_hazards[step].value_unchecked(hazard_node),
-            dt,
-        )
-    }
-
-    #[inline]
-    fn cached_rate_terms(&self, step: usize, node: usize, dt: f64) -> NodeTerms {
-        let row = self.calibrated_rates[step];
-        held_node_terms(&self.rate_terms, row, step, node)
-            .unwrap_or_else(|| self.rate_node_terms(step, row.value_unchecked(node), dt))
-    }
-
-    #[inline]
-    fn cached_hazard_terms(&self, step: usize, node: usize, dt: f64) -> NodeTerms {
-        let row = self.calibrated_hazards[step];
-        held_node_terms(&self.hazard_terms, row, step, node)
-            .unwrap_or_else(|| self.hazard_node_terms(step, row.value_unchecked(node), dt))
-    }
-
-    #[inline]
-    pub(super) fn sampled_moves(
-        (up_up, up_down, down_up, _): (f64, f64, f64, f64),
-        draw: f64,
-    ) -> (bool, bool) {
-        let up_up_cutoff = up_up;
-        let up_down_cutoff = up_up_cutoff + up_down;
-        let down_up_cutoff = up_down_cutoff + down_up;
-        let both_up = draw < up_up_cutoff;
-        let rate_up = draw < up_down_cutoff;
-        (rate_up, both_up | (!rate_up & (draw < down_up_cutoff)))
-    }
-
-    /// Couple the two marginal up-probabilities into joint cell probabilities
-    /// at the configured correlation; see [`Self::joint_moves`].
-    #[inline]
-    pub(super) fn joint_probabilities(&self, p_r: f64, p_h: f64) -> (f64, f64, f64, f64) {
-        let var_r = p_r * (1.0 - p_r);
-        let var_h = p_h * (1.0 - p_h);
-        Self::joint_moves(p_r, p_h, self.config.correlation * (var_r * var_h).sqrt())
-    }
-
-    /// Joint probabilities `(up_up, up_down, down_up, down_down)` of the two
-    /// factors' moves, the rate factor first, from each factor's
-    /// up-probability and the moves' covariance.
-    ///
-    /// The joint law of two Bernoullis has exactly one degree of freedom once
-    /// the marginals are fixed, so it is built from the single joint-up
-    /// probability
-    ///
-    /// ```text
-    /// a = P(up, up) = p_r·p_h + ρ·√(var_r·var_h)
-    /// ```
-    ///
-    /// and the remaining three cells follow by **subtraction**:
-    ///
-    /// ```text
-    /// p_ud = p_r − a,  p_du = p_h − a,  p_dd = 1 − p_r − p_h + a
-    /// ```
-    ///
-    /// Deriving them this way makes both marginals exact by construction —
-    /// `p_uu + p_ud = p_r` and `p_uu + p_du = p_h` hold identically — which is
-    /// what keeps the forward Arrow-Debreu recursion and the backward
-    /// induction exact duals, so the calibrated tree still reprices both input
-    /// curves.
-    ///
-    /// `a` is confined to the Fréchet interval
-    /// `[max(0, p_r + p_h − 1), min(p_r, p_h)]` purely as a numerical guard:
-    /// [`Self::validate_correlation_feasibility`] has already proved at
-    /// calibration time that the configured `ρ` is attainable at every node,
-    /// so in a calibrated tree the clamp only absorbs rounding, and a target
-    /// further outside is asserted against in debug builds.
-    ///
-    /// Rounding can invert the interval. With a marginal saturated at exactly
-    /// 1 the two bounds are the same number in exact arithmetic, but
-    /// `1 + p − 1` can round one ulp above `p`. The upper bound wins, since it
-    /// keeps `p_ud` and `p_du` non-negative.
-    #[inline(always)]
-    pub(super) fn joint_moves(p_r: f64, p_h: f64, covariance: f64) -> (f64, f64, f64, f64) {
-        let target = p_r * p_h + covariance;
-        let hi = p_r.min(p_h);
-        let lo = (p_r + p_h - 1.0).max(0.0).min(hi);
-        debug_assert!(
-            target >= lo - 1e-9 && target <= hi + 1e-9,
-            "calibration must have rejected an infeasible correlation before \
-             pricing: p_r={p_r}, p_h={p_h}, a={target}, bounds=[{lo}, {hi}]"
-        );
-        let a = target.max(lo).min(hi);
-        (a, p_r - a, p_h - a, 1.0 - p_r - p_h + a)
-    }
-
-    /// Tree-conditional risk-free discount factors `P(t_n → t_m | rate node)`.
-    ///
     /// For each rate node `i` at `reset_step`, returns the conditional
     /// zero-coupon price to `payment_step` implied by backward induction on
     /// the **rate-marginal** lattice using the **raw calibrated rates** —
@@ -371,37 +338,52 @@ impl RatesCreditTree {
     /// # Errors
     ///
     /// Returns an error when the tree is uncalibrated or the steps are not
-    /// strictly ordered within the lattice.
+    /// ordered within the lattice.
     pub fn conditional_discount_factors(
         &self,
         reset_step: usize,
         payment_step: usize,
     ) -> Result<Vec<f64>> {
+        self.rate_claim(reset_step, payment_step, |_, _| {})
+    }
+
+    pub(super) fn rate_claim(
+        &self,
+        reset_step: usize,
+        payment_step: usize,
+        mut visit: impl FnMut(usize, &[f64]),
+    ) -> Result<Vec<f64>> {
         let steps = self.config.steps;
         let dt = self.calibrated_dt()?;
-        if reset_step >= payment_step || payment_step > steps {
+        if reset_step > payment_step || payment_step > steps {
             return Err(Error::Validation(format!(
-                "conditional discounting requires reset_step < payment_step <= steps, \
+                "conditional discounting requires reset_step <= payment_step <= steps, \
                  got reset_step={reset_step}, payment_step={payment_step}, steps={steps}"
             )));
         }
-        // Backward induction on the rate marginal: value 1 at payment_step,
-        // discount with the raw calibrated node rate, transition with the
-        // same mean-reversion-aware probability pricing uses.
-        let mut values = vec![1.0; payment_step + 1];
-        let mut next = vec![0.0; payment_step + 1];
-        let rate_scale = self.rate_prob_scale;
+        let mut values = vec![1.0; self.rate_axis.width(payment_step)];
+        visit(payment_step, &values);
+        let mut next = vec![0.0; values.len()];
         for k in (reset_step..payment_step).rev() {
             let row = self.calibrated_rates[k];
-            for (i, slot) in next[..=k].iter_mut().enumerate() {
+            for (i, slot) in next[..row.nodes].iter_mut().enumerate() {
                 let r = row.value_unchecked(i);
-                let p_up = Self::up_prob_from_scale(r, self.rate_ref, rate_scale);
-                let df = exp(-r * dt);
-                *slot = df * (p_up * values[i + 1] + (1.0 - p_up) * values[i]);
+                let p = self.rate_axis.up(k, i);
+                let up = i + usize::from(row.shift != 0.0);
+                *slot = super::super::tree_framework::discounted_expectation(
+                    exp(-r * dt),
+                    [(p, values[up]), (1.0 - p, values[i])],
+                )?;
+                if *slot <= 0.0 {
+                    return Err(Error::Computation(
+                        "non-positive conditional discount".into(),
+                    ));
+                }
             }
             std::mem::swap(&mut values, &mut next);
+            visit(k, &values[..row.nodes]);
         }
-        values.truncate(reset_step + 1);
+        values.truncate(self.rate_axis.width(reset_step));
         Ok(values)
     }
 }

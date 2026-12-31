@@ -16,68 +16,37 @@ from typing import Any
 
 class RatingFactorTable(_FactoryOnly):
     """
-    Rating-factor table (Moody's WARF methodology) from the embedded credit registry.
+    Ordered rating factors supplied by the caller with dated provenance.
 
     Examples
     --------
     >>> from finstack_quant.models.credit import RatingFactorTable
-    >>> table = RatingFactorTable.default_calibration()
-    >>> (table.get_factor("B"), table.agency)
-    (2720.0, "Moody's")
+    >>> table = RatingFactorTable.from_json(
+    ...     '{"snapshot":{"id":"demo","version":"1","source":"Illustrative","effective_date":"2026-11-11","applicability":"Corporate"},"methodology":"Illustrative","units":"dimensionless","rows":[{"source_symbol":"B2","rating":"B","factor":2720}]}'
+    ... )
+    >>> (table.get_factor("B"), table.snapshot_id)
+    (2720.0, 'demo')
 
     """
 
-    @staticmethod
-    def default_calibration() -> RatingFactorTable:
+    def rating_from_warf(self, warf: float) -> str:
         """
-        Load the calibration selected by the embedded registry's default ID.
-
-        Returns
-        -------
-        RatingFactorTable
-            Validated calibration selected by the current registry data.
-
-        Raises
-        ------
-        ValueError
-            If the embedded registry or its configured default is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import RatingFactorTable
-        >>> isinstance(RatingFactorTable.default_calibration(), RatingFactorTable)
-        True
-        """
-        ...
-
-    @staticmethod
-    def from_registry_id(id: str) -> RatingFactorTable:
-        """
-        Load a named rating-factor table from the embedded registry.
+        Select the nearest distinct factor and return its unique canonical grade.
 
         Parameters
         ----------
-        id : str
-            Exact registry identifier of the methodology; an unknown id never
-            falls back to the default table.
+        warf : float
+            Finite dimensionless weighted average inside the observed range.
 
         Returns
         -------
-        RatingFactorTable
-            The named table.
+        str
+            Canonical rating symbol. Exact midpoints select the larger factor.
 
         Raises
         ------
-        KeyError
-            If ``id`` is unknown.
         ValueError
-            If the embedded registry is invalid.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import RatingFactorTable
-        >>> RatingFactorTable.from_registry_id("moodys_standard").agency
-        "Moody's"
+            If the input is outside the table range or the nearest factor is ambiguous.
         """
         ...
 
@@ -99,33 +68,34 @@ class RatingFactorTable(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the notch has no factor in this table or the string is not a
-            recognised rating.
+            If the rating string cannot be parsed.
+        KeyError
+            If this table has no factor for the rating.
         TypeError
             If ``rating`` is neither a string nor a ``CreditRating``.
         """
         ...
 
     @property
-    def agency(self) -> str:
+    def snapshot_id(self) -> str:
         """
-        Agency the table is sourced from (e.g. ``"moodys"``).
+        Normalized identifier of the selected dated table.
 
         Returns
         -------
         str
-            Agency label.
+            Normalized identifier of the selected dated table.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        Reading this field does not raise.
         """
         ...
 
     @property
     def methodology(self) -> str:
         """
-        Methodology label recorded in the registry for this table.
+        Methodology label supplied with this dated table.
 
         Returns
         -------
@@ -138,26 +108,10 @@ class RatingFactorTable(_FactoryOnly):
         """
         ...
 
-    @property
-    def default_factor(self) -> float:
-        """
-        Factor assigned to unrated or defaulted names.
-
-        Returns
-        -------
-        float
-            Default rating factor.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
     @staticmethod
     def from_json(json: str) -> RatingFactorTable:
         """
-        Deserialize a ``RatingFactorTable`` from its canonical JSON form.
+        Validate a dated snapshot, methodology, dimensionless units and ordered factor rows.
 
         Parameters
         ----------
@@ -178,7 +132,9 @@ class RatingFactorTable(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import RatingFactorTable
-        >>> value = RatingFactorTable.default_calibration()
+        >>> value = RatingFactorTable.from_json(
+        ...     '{"snapshot":{"id":"demo","version":"1","source":"Illustrative","effective_date":"2026-11-11","applicability":"Corporate"},"methodology":"Illustrative","units":"dimensionless","rows":[{"source_symbol":"B2","rating":"B","factor":2720}]}'
+        ... )
         >>> RatingFactorTable.from_json(value.to_json()).to_json() == value.to_json()
         True
         """

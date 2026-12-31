@@ -81,9 +81,12 @@ getters!(JsFxTouchOption, "FxTouchOption", |i| {
     /// Read the contract's vol surface id.
     /// @returns FX volatility surface ID
     vol_surface_id as volSurfaceId: "string" => json(i.vol_surface_id),
-    /// Read the contract's observed barrier breached.
-    /// @returns Observed barrier event state for expired valuations. Some(true) means the barrier was touched during the option life, Some(false) means it was observed not to have touched, and None means the historical touch state is unavailable. This is only required once the option has expired. Without it, a touched-and-reverted path cannot be distinguished from an untouched path using the terminal spot alone.
+    /// Read the processed hit state independently of payment.
+    /// @returns Prior breach history, or null before monitoring begins.
     observed_barrier_breached as observedBarrierBreached: "boolean | null" => json(i.observed_barrier_breached),
+    /// Read the dated disposition of earned at-hit cash.
+    /// @returns Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
+    at_hit_payment as atHitPayment: "NonNullable<generated.valuations.FxTouchOption['at_hit_payment']> | null" => json(i.at_hit_payment),
 });
 common_getters!(JsFxTouchOption, "FxTouchOption");
 
@@ -167,11 +170,16 @@ setters!(JsFxTouchOptionBuilder, "FxTouchOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     vol_surface_id as volSurfaceId: "string" => id,
-    /// Set the contract's observed barrier breached.
-    /// @param value - Observed barrier event state for expired valuations. Some(true) means the barrier was touched during the option life, Some(false) means it was observed not to have touched, and None means the historical touch state is unavailable. This is only required once the option has expired. Without it, a touched-and-reverted path cannot be distinguished from an untouched path using the terminal spot alone.
+    /// Set the processed hit state independently of payment.
+    /// @param value - Prior breach history, or null before monitoring begins.
     /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    /// @throws FinstackError for invalid input or a consumed builder.
     observed_barrier_breached as observedBarrierBreached: "boolean | null" => opt_bool via observed_barrier_breached_opt,
+    /// Set the dated disposition of earned at-hit cash.
+    /// @param value - Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid payment evidence or a consumed builder.
+    at_hit_payment as atHitPayment: "NonNullable<generated.valuations.FxTouchOption['at_hit_payment']> | null" => opt_wire via at_hit_payment_opt,
 });
 common_setters!(JsFxTouchOptionBuilder, "FxTouchOptionBuilder");
 

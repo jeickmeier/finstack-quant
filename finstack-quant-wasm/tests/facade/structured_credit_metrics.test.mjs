@@ -42,12 +42,10 @@ test('Cox pool pricing distinguishes annual intensities above one', () => {
     [12, 63212055.882855766],
   ]) {
     spec.stochastic_default_spec = {
-      model: 'intensity_process',
+      model: 'lognormal_intensity',
       base_hazard: baseHazard,
-      factor_loading: 0,
+      log_loading: 0,
       mean_reversion: 0,
-      volatility: 0,
-      correlation: 0,
     };
     const deal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
     try {

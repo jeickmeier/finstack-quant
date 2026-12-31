@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-03: Whole-path Sobol points, Brownian bridge and replicate uncertainty
 
 - Decision status: **Accepted — complete whole-path Sobol pricing and replicate diagnostics package, 2026-11-11**.
-- Implementation status: Existing whole-point driver observed. The accepted equal blocks, checked bridge delivery, replicate diagnostics and caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent budget, seed, bridge and replicate examples checked. Runtime, host and pricing qualification are pending.
+- Implementation status: Explicit Sobol profiles, equal dyadic blocks, chronological and standardized bridge delivery and replicate diagnostics are implemented.
+- Validation status: Selected native tests passed. Cross-host execution and broader product qualification remain separate checks.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -144,6 +144,24 @@
    [Asian payoff](17-vanilla-and-asian.md), [finite-difference Greeks](25-finite-difference-greeks.md),
    [likelihood-ratio Greeks](26-likelihood-ratio-greeks.md), [control variates](27-control-variate.md).
 
+## Implementation reconciliation, 2026-12-30
+
+The dedicated driver reserves one full point per trajectory. The selected
+profile and actual grid determine the Gaussian order, and payoff uniforms
+use a separate Philox address for each physical point. Sampling metadata
+retains the profile, knots and sample deviation across replicate means. The published
+replicate dispersion is descriptive. IID uncertainty remains unavailable.
+
+The Rust tests `sobol_replicate_means_define_price_and_descriptive_spread`,
+`sobol_forward_and_digital_track_independent_gbm_values` and
+`brownian_bridge_direct_capture_and_equal_replicate_panel` passed.
+The price comparisons exercise smooth and discontinuous claims under
+multiple root keys. The integration panel covers direct and bridge
+construction on irregular knots, including captured paths. These finite
+panels support only the stated inputs and tolerances.
+
+The observations below describe the audited source revision.
+
 ## Observed choice and domain
 
 `PathDependentPricer` offers explicitly selected randomized Sobol pricing for GBM payoffs. One Sobol point supplies the entire Gaussian path. `with_sobol(true)` also enables Brownian-bridge construction; a subsequent override can disable it. Pseudorandom pricing remains the registry default. The bridge flag alone has no effect in the Philox branch.
@@ -192,14 +210,9 @@ The source includes `price_with_sobol`, `fill_sobol_increments` and
 `SobolPathStream`. Existing tests include a seeded error-bar diagnostic,
 an irregular-grid bridge, dimension rejection and multiple-path capture.
 These are evidence about the observed contracts.
-[Path-dependent pricing](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs),
+[Path-dependent pricing](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/pricer.rs),
 [exact transition](../../../../finstack-quant/models/src/monte_carlo/discretization/exact.rs),
 [Python pricers](../../../../finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs),
 [WASM pricing](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs),
-[Asian control caller](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs),
-[FX diagnostics](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+[Asian control caller](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/mc.rs),
+[FX diagnostics](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer/mc.rs).

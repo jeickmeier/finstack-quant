@@ -1,9 +1,482 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributionFactor, AttributionMeta, BreachInclusionReason, CellSource, CellStatus, CovenantOutcome, CovenantValue, Currency, CurveState, DateWire, DayCount, DayCountContextState, DownturnMethod, DrcSector, DrcSeniority, EvalWarning, ForecastFadeShape, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, Id, IndeterminateReason, InflationSeries, InstrumentJson, InstrumentSchema, Interpolation, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketScalar, Money, MoveUnit, NodeType, NodeValueType, ObservationCutoff, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, RiskMeasure, RollupMethod, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringZone, SeasonalMode, SeedWire, Severity, SimmCreditSector, SimmRiskClass, TableColumnData, TableColumnRole, ThresholdSource, UnavailableReason, UnmodelledReason, VolInterpolationMode, VolQuoteType, VolSurfaceAxis } from './part-0.js';
-import type { CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCarryDecomposition, CreditFactorAttribution, CreditIndexState } from './part-1.js';
+import type { AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributeFilter, AttributionFactor, AttributionMeta, BetaSource, BreachInclusionReason, CellSource, CellStatus, CovenantOutcome, CovenantValue, CreditCompositionState, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, EvalWarning, FactorType, ForecastFadeShape, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, RiskMeasure, RollupMethod, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, SimmCreditSector, SimmRiskClass, TableColumnData, TableColumnRole, ThresholdSource, UnavailableReason, UnmatchedPolicy, UnmodelledReason, VolConstruction, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis } from './part-0.js';
+import type { BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCarryDecomposition, CreditFactorAttribution, CreditHierarchySpec, InflationSeries, IssuerTags, SabrParameterData } from './part-1.js';
 
 /**
- * Exact contractual scope of one fitted base-correlation curve within an index.
+ * Snapshot of all factor levels at the calibration anchor date.
+ *
+ * Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
+ */
+export interface LevelsAtAnchor {
+  /**
+   * Per-level anchor values in hierarchy spec order.
+   */
+  by_level: LevelAnchor[];
+  /**
+   * Value of the generic PC factor at `as_of`.
+   */
+  pc: number;
+}
+/**
+ * Factor level values for a single hierarchy level at the calibration anchor date.
+ */
+export interface LevelAnchor {
+  /**
+   * Dimension identifier for this level.
+   */
+  dimension: HierarchyDimension;
+  /**
+   * Zero-based index of this level in [`CreditHierarchySpec::levels`].
+   */
+  level_index: number;
+  /**
+   * Factor level values keyed by dotted bucket path (e.g. `"IG.EU.FIN"`).
+   *
+   * `BTreeMap` for deterministic serialization order.
+   */
+  values: {
+    [k: string]: number;
+  };
+}
+/**
+ * Serializable configuration bundle for constructing a factor-model workflow.
+ *
+ * The `factors` vector defines the canonical factor ordering. The covariance
+ * matrix must use the same factor IDs and ordering, and the matching
+ * configuration is expected to emit exposures against that same universe.
+ */
+export interface FactorModelConfig {
+  /**
+   * Optional finite-difference bump overrides for sensitivity engines;
+   * `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
+   * equity/commodity/FX, one vol point).
+   */
+  bump_config?: BumpSizeConfig | null;
+  /**
+   * Covariance matrix aligned to `factors`.
+   */
+  covariance: FactorCovarianceMatrix;
+  /**
+   * Factor definitions spanning the model universe.
+   */
+  factors: FactorDefinition[];
+  /**
+   * Declarative dependency-to-factor matching configuration.
+   */
+  matching: MatchingConfig;
+  /**
+   * Risk measure used when aggregating factor sensitivities.
+   */
+  risk_measure?: RiskMeasure;
+  /**
+   * Policy used when a dependency does not map to a configured factor.
+   * `None` selects `Strict`, which fails the run. Select `Warn` explicitly
+   * to continue with unmatched dependencies reported to the caller.
+   */
+  unmatched_policy?: UnmatchedPolicy | null;
+}
+/**
+ * User-supplied factor covariance matrix with row-major storage.
+ *
+ * The factor ID order is part of the contract: row `i`, column `j`
+ * corresponds to `factor_ids[i]` and `factor_ids[j]`.
+ *
+ * # Units contract
+ *
+ * Entries are **(co)variances of factor moves expressed in each
+ * factor's canonical bump unit** — the same unit the sensitivity engines use
+ * for deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):
+ * basis points for rates/credit/inflation, percent for equity/commodity/FX,
+ * vol points for volatility. With sensitivities `s` in P&L-per-canonical-unit
+ * and `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.
+ * Credit calibration produces annual covariance. A forecast matrix already
+ * covers the requested year fraction. The credit matching config carries
+ * that fraction in `horizon_years` for the residual risk calculation.
+ * Mixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)
+ * against per-bp sensitivities — mis-scales portfolio variance by `1e8`.
+ * The credit calibrator produces matrices in this convention from the spread
+ * panel's native units; hand-built matrices must match it.
+ */
+export interface FactorCovarianceMatrix {
+  /**
+   * Horizon (co)variances in row-major order, `n * n` entries, each in
+   * its factors' canonical bump units squared. The matrix is symmetric, so
+   * `data[i * n + j]` equals `data[j * n + i]`.
+   */
+  data: number[];
+  /**
+   * Factor identifiers, in the row and column order of `data`.
+   */
+  factor_ids: Id[];
+  /**
+   * Matrix dimension. Equals `factor_ids.len()`.
+   */
+  n: number;
+}
+/**
+ * Complete definition of a risk factor.
+ */
+export interface FactorDefinition {
+  /**
+   * Optional free-form description.
+   */
+  description?: string | null;
+  /**
+   * Broad factor classification.
+   */
+  factor_type: FactorType;
+  /**
+   * Unique factor identifier.
+   */
+  id: Id;
+  /**
+   * Mapping from factor move to market-data perturbation.
+   */
+  market_mapping: MarketMapping;
+}
+/**
+ * A single matching rule from dependency and attribute filters to a factor.
+ */
+export interface MappingRule {
+  /**
+   * Instrument metadata filter.
+   */
+  attribute_filter: AttributeFilter;
+  /**
+   * Dependency-side filter.
+   */
+  dependency_filter: DependencyFilter;
+  /**
+   * Factor assigned when both filters match.
+   */
+  factor_id: Id;
+}
+/**
+ * Filters on an individual market dependency.
+ */
+export interface DependencyFilter {
+  /**
+   * Specific curve role that the dependency must match, when present.
+   *
+   * This is only evaluated for curve-like dependencies.
+   */
+  curve_type?: CurveType | null;
+  /**
+   * Dependency classification that the dependency must match, when present.
+   */
+  dependency_type?: DependencyType | null;
+  /**
+   * Exact dependency identifier that must match, when present.
+   *
+   * FX pairs use the canonical `BASE/QUOTE` form, for example `USD/EUR`.
+   */
+  id?: string | null;
+}
+/**
+ * Declarative configuration for a dependency-scoped hierarchical matcher.
+ */
+export interface HierarchicalConfig {
+  /**
+   * Dependency filter applied before any tree traversal.
+   */
+  dependency_filter?: DependencyFilter;
+  /**
+   * Root of the attribute classification tree.
+   */
+  root: FactorNode;
+}
+/**
+ * A node in a hierarchical factor classification tree.
+ */
+export interface FactorNode {
+  /**
+   * Child nodes representing more specific classifications.
+   */
+  children?: FactorNode[];
+  /**
+   * Factor assigned at this node when it is a valid classification level.
+   */
+  factor_id?: Id | null;
+  /**
+   * Filter that must match for this node to participate in traversal.
+   */
+  filter: AttributeFilter;
+}
+/**
+ * Declarative configuration for a calibrated credit-hierarchy matcher.
+ *
+ * The matcher emits PC + per-level credit factors with calibrated betas
+ * looked up from `issuer_betas`. `issuer_betas` must be unique by
+ * `issuer_id`. `hierarchy` defines the level
+ * ordering and dimension keys used to build factor IDs.
+ */
+export interface CreditHierarchicalConfig {
+  /**
+   * Dependency filter; defaults to "any credit-curve dependency".
+   */
+  dependency_filter?: DependencyFilter;
+  /**
+   * Hierarchy specification (level ordering and dimension keys).
+   */
+  hierarchy: CreditHierarchySpec;
+  /**
+   * Finite nonnegative year fraction already applied to the systematic
+   * covariance. Portfolio risk applies it once to annual issuer variance.
+   */
+  horizon_years: NonNegativeF64Wire;
+  /**
+   * Issuer beta rows, sorted by `issuer_id`.
+   */
+  issuer_betas?: IssuerBetaRow[];
+  /**
+   * Explicitly authorized loadings for issuers outside the calibrated universe.
+   */
+  proxies?: {
+    [k: string]: IssuerProxy;
+  };
+  /**
+   * When true, absence of the issuer ID is a missing-tag error.
+   * Otherwise a missing identity is unmatched.
+   */
+  require_issuer_id?: boolean;
+}
+/**
+ * Per-issuer beta row in the calibrated artifact.
+ *
+ * Rows are stored sorted by `issuer_id` for wire stability: two calibrations
+ * on identical inputs serialize to byte-identical JSON regardless of
+ * iteration order inside the calibration loop.
+ */
+export interface IssuerBetaRow {
+  /**
+   * Value of the issuer's idiosyncratic adder at `as_of` (carry component).
+   */
+  adder_at_anchor: number;
+  /**
+   * Annualized idiosyncratic spread volatility in bp per square root year.
+   */
+  adder_vol_annualized: number;
+  /**
+   * Provenance of `adder_vol_annualized`.
+   */
+  adder_vol_source: AdderVolSource;
+  /**
+   * Factor beta loadings (all `1.0` for `BucketOnly` issuers).
+   *
+   * For `IssuerBeta` mode, each level loading is the with-intercept OLS
+   * slope of the issuer residual on the **leave-one-out** bucket mean.
+   * Peel and stored factor histories use the **full-bucket** mean, so
+   * the level identity `S_i = β g + Σ β_k L_k + adder` has no drift term.
+   */
+  betas: IssuerBetas;
+  /**
+   * PC-regression fit statistics; `None` when `mode == BucketOnly`.
+   */
+  fit_quality?: FitQuality | null;
+  /**
+   * Unique issuer identifier (e.g. LEI or internal code).
+   */
+  issuer_id: Id;
+  /**
+   * Per-level regression fit statistics, aligned with `betas.levels`.
+   *
+   * `Some` where a per-level OLS fit ran (`IssuerBeta` mode, level not
+   * folded, regressor not degenerate); `None` otherwise. Empty for
+   * `BucketOnly` rows.
+   */
+  level_fit_quality: (FitQuality | null)[];
+  /**
+   * Applied loading decisions, generic first and then one per hierarchy level.
+   */
+  loadings: LoadingDecision[];
+  /**
+   * Resolved regression mode for this issuer.
+   */
+  mode: IssuerBetaMode;
+  /**
+   * Option-adjusted spread duration in **years** used for DTS weights.
+   *
+   * Calibration persists the caller-supplied duration. Decompose rebuilds
+   * `DTS = spread_duration × current_spread_bp` when the artifact was
+   * calibrated with [`BucketWeighting::Dts`].
+   * Equal-weighted artifacts still store the supplied duration (or `1.0`
+   * when none was given); it is not used at peel time.
+   */
+  spread_duration: number;
+  /**
+   * Taxonomy tags used to assign the issuer to hierarchy buckets.
+   */
+  tags: IssuerTags;
+}
+/**
+ * Factor beta loadings for a single issuer.
+ *
+ * `pc` is the loading on the generic (PC) factor.
+ * `levels[i]` is the loading on the bucket factor at hierarchy level `i`.
+ *
+ * Consult the ordered loading decisions for provenance. A fitted zero
+ * and a skipped hierarchy level both have zero systematic exposure.
+ */
+export interface IssuerBetas {
+  /**
+   * Betas on each hierarchy-level factor, in spec order.
+   */
+  levels: number[];
+  /**
+   * Beta on the generic credit PC factor.
+   */
+  pc: number;
+}
+/**
+ * Regression quality statistics for a single issuer.
+ *
+ * Only present for `IssuerBeta` mode; `None` for `BucketOnly`.
+ */
+export interface FitQuality {
+  /**
+   * Number of aligned observations used in the regression.
+   */
+  n_obs: number;
+  /**
+   * In-sample coefficient of determination (R²).
+   */
+  r_squared: number;
+  /**
+   * Root mean square of the applied through-origin peel residual
+   * `y − β x` in basis points of spread move.
+   */
+  residual_std: number;
+}
+/**
+ * One loading selection in generic-then-hierarchy order.
+ */
+export interface LoadingDecision {
+  /**
+   * Available fit pairs, zero for decisions without a regression sample.
+   */
+  aligned_count: number;
+  /**
+   * Final dimensionless factor coefficient.
+   */
+  applied: number;
+  /**
+   * Centered OLS slope before shrinkage, present only for a fit.
+   */
+  raw_slope?: number | null;
+  /**
+   * Identification failure for an authorized unit proxy.
+   */
+  reason?: string | null;
+  /**
+   * Origin of the applied coefficient.
+   */
+  source: BetaSource;
+}
+/**
+ * Explicit authorization to include a previously uncalibrated issuer.
+ */
+export interface IssuerProxy {
+  /**
+   * Finite applied loadings on the declared factor basis.
+   */
+  betas: IssuerBetas;
+  /**
+   * Nonblank provenance of the authorization.
+   */
+  source: string;
+  /**
+   * Sourced positive spread duration in years, required for DTS snapshots.
+   */
+  spread_duration?: number | null;
+  /**
+   * Complete hierarchy assignment for the proxy.
+   */
+  tags: IssuerTags;
+}
+/**
+ * Embedded time-series of factor **moves in bp**.
+ *
+ * These are the official series for rebuilding vol/correlation and for
+ * historical-simulation factor P&L. Every date is a real observation
+ * (no `None → 0.0` holes). Under [`PanelSpace::Returns`]
+ * the stored values are already period moves; under
+ * [`PanelSpace::Levels`]
+ * they are peeled levels and must be first-differenced before vol or P&L.
+ *
+ * `BTreeMap<FactorId, Vec<f64>>` for deterministic serialization. All value
+ * vectors must have the same length as `dates`.
+ */
+export interface FactorHistories {
+  /**
+   * Ordered sequence of observation dates (aligned with value vectors).
+   */
+  dates: DateWire[];
+  /**
+   * Factor return series keyed by factor ID.
+   *
+   * Each vector must have `dates.len()` entries.
+   */
+  values: {
+    [k: string]: number[];
+  };
+}
+/**
+ * Complete vol state for all factors and all issuers at the calibration date.
+ *
+ * Records unregularized per-factor variance estimates and drives per-issuer
+ * idiosyncratic volatility forecasts. Systematic covariance forecasts scale
+ * the calibrated covariance, preserving the selected covariance estimator.
+ */
+export interface VolState {
+  /**
+   * EWMA or sample vol model for each systematic factor.
+   *
+   * Keys are factor IDs from [`crate::FactorModelConfig`].
+   * `BTreeMap` for deterministic serialization order.
+   */
+  factors: {
+    [k: string]: VolModel;
+  };
+  /**
+   * Idiosyncratic vol model for each issuer.
+   *
+   * `BTreeMap` for deterministic serialization order.
+   */
+  idiosyncratic: {
+    [k: string]: VolModel;
+  };
+}
+/**
+ * Serializable state for credit index data.
+ *
+ * Instead of serializing `Arc<Curve>` directly, we store curve IDs that
+ * reference curves present in the `MarketContextState`.
+ */
+export interface CreditIndexState {
+  /**
+   * ID of the base correlation curve (must exist in context curves)
+   */
+  base_correlation_curve_id: string;
+  /**
+   * Explicit anonymous or named exposure inputs.
+   */
+  composition: CreditCompositionState;
+  /**
+   * Exact dated numeric or fitted correlation sources for tranches of this index.
+   */
+  correlation_bindings?: TrancheCorrelationBinding[];
+  /**
+   * Unique identifier for this credit index
+   */
+  id: string;
+  /**
+   * ID of the index hazard curve (must exist in context curves)
+   */
+  index_credit_curve_id: string;
+}
+/**
+ * Explicit scope of a numeric or fitted correlation curve within one pool.
+ * The enclosing index supplies its original exposures, recoveries and hazard roles.
  */
 export interface TrancheCorrelationBinding {
   /**
@@ -11,7 +484,7 @@ export interface TrancheCorrelationBinding {
    */
   copula_fingerprint: string;
   /**
-   * Exact market ID of the fitted detachment curve.
+   * Exact market ID of the selected detachment curve.
    */
   curve_id: Id;
   /**
@@ -19,9 +492,17 @@ export interface TrancheCorrelationBinding {
    */
   index_version: number;
   /**
+   * Market close at which this numeric source was selected or calibrated.
+   */
+  market_origin: DateWire;
+  /**
    * Literal contractual maturity before payment-date adjustment.
    */
   maturity: DateWire;
+  /**
+   * Ordered quote identities for a fitted curve. Empty only for authored numeric inputs.
+   */
+  quote_ids: string[];
   /**
    * Published index series number.
    */
@@ -494,9 +975,6 @@ export interface DividendSchedule {
  * Downturn LGD adjuster.
  */
 export interface DownturnLgd {
-  /**
-   * Downturn adjustment method.
-   */
   method: DownturnMethod;
 }
 /**
@@ -551,6 +1029,180 @@ export interface DrcPosition {
    * Seniority for LGD determination.
    */
   seniority: DrcSeniority;
+}
+/**
+ * Exact inputs for replay of a pointwise Dupire extraction.
+ */
+export interface DupireInputs {
+  forwards: number[];
+  /**
+   * @minItems 4
+   * @maxItems 4
+   */
+  region: [number, number, number, number];
+  sigma_strikes?: number | null;
+  surface: VolSurface;
+  wing_policy: ImpliedWingPolicy;
+}
+/**
+ * Volatility surface defined on an expiry × secondary-coordinate grid.
+ *
+ * Internally stores annual volatilities in row-major order as a boxed slice.
+ */
+export interface VolSurface {
+  construction?: VolConstruction | null;
+  /**
+   * Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
+   */
+  displacements?: number[] | null;
+  /**
+   * Strictly positive option expiry times in years.
+   */
+  expiries: number[];
+  /**
+   * Optional calibration clock mapping calendar dates to source expiry year fractions.
+   */
+  expiry_clock?: VolatilityClock | null;
+  /**
+   * Marks a flat surface: its one stored node (expiry 1, secondary
+   * coordinate 1) is the volatility at every expiry and every strike or
+   * tenor. Written only when true; a surface without it is an observed grid.
+   */
+  flat?: boolean;
+  /**
+   * Surface identifier.
+   */
+  id: string;
+  /**
+   * Interpolation contract.
+   */
+  interpolation_mode: VolInterpolationMode;
+  /**
+   * Quote convention.
+   */
+  quote_type: VolQuoteType;
+  /**
+   * Semantic meaning of the secondary axis.
+   */
+  secondary_axis: VolSurfaceAxis;
+  /**
+   * Secondary-axis coordinates (absolute strikes or positive underlying tenors).
+   */
+  secondary_values: number[];
+  /**
+   * Volatility values in row-major order.
+   */
+  vols_row_major: number[];
+}
+/**
+ * SABR volatility cube on an expiry x tenor grid.
+ *
+ * Each grid node stores a [`SabrParameterData`] and a forward rate. The
+ * interpolation mode records how a models-layer evaluator should combine
+ * nodes; core performs structural validation only.
+ */
+export interface VolCube {
+  /**
+   * Option expiries in years, strictly increasing. Indexes the first axis.
+   */
+  expiries: number[];
+  expiry_clock?: VolatilityClock | null;
+  /**
+   * Row-major: forwards[expiry_idx * n_tenors + tenor_idx]
+   */
+  forwards: number[];
+  /**
+   * Identifier the cube is registered and looked up under.
+   */
+  id: string;
+  /**
+   * How volatilities are interpolated between the cube's grid points.
+   */
+  interpolation_mode: VolInterpolationMode;
+  /**
+   * Row-major: params[expiry_idx * n_tenors + tenor_idx]
+   */
+  params: SabrParameterData[];
+  /**
+   * Underlying swap tenors in years, strictly increasing. Indexes the
+   * second axis.
+   */
+  tenors: number[];
+}
+/**
+ * Explicit day-count clock translating calendar expiry dates into year fractions
+ * relative to a surface or cube reference date.
+ *
+ * Market data objects such as [`FxDeltaVolSurface`](crate::market_data::surfaces::FxDeltaVolSurface)
+ * attach an optional `VolatilityClock` so downstream pricers can validate that
+ * the surface anchor matches `as_of` and bridge between instrument day-counts
+ * and surface variance time without silently assuming a day-count convention.
+ */
+export interface VolatilityClock {
+  /**
+   * Owned, canonicalized day-count context parameters.
+   */
+  context?: DayCountContextState;
+  /**
+   * Day-count convention used to measure expiry times from `reference_date`.
+   */
+  day_count: DayCount;
+  /**
+   * Valuation reference date anchored to year fraction `0.0`.
+   */
+  reference_date: DateWire;
+}
+/**
+ * Delta-quoted FX volatility surface.
+ *
+ * Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
+ * 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
+ * an explicit currency pair and optional [`VolatilityClock`]. Models-layer
+ * functions perform delta conversion and volatility evaluation.
+ *
+ * The quote profile is fixed: wing deltas are premium-unadjusted forward
+ * deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
+ * straddle, and butterflies are arithmetic smile butterflies
+ * (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
+ * convention must be converted before construction.
+ */
+export interface FxDeltaVolSurface {
+  /**
+   * Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
+   */
+  atm_vols: number[];
+  /**
+   * Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
+   */
+  bf_10d?: number[] | null;
+  /**
+   * 25-delta arithmetic smile butterflies per expiry (decimal).
+   */
+  bf_25d: number[];
+  /**
+   * Strictly increasing positive expiry times in years.
+   */
+  expiries: number[];
+  /**
+   * Optional volatility clock translating calendar expiry dates into numeric expiry times.
+   */
+  expiry_clock?: VolatilityClock | null;
+  /**
+   * Unique non-empty surface identifier.
+   */
+  id: Id;
+  /**
+   * Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
+   */
+  pair: CurrencyPair;
+  /**
+   * Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
+   */
+  rr_10d?: number[] | null;
+  /**
+   * 25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
+   */
+  rr_25d: number[];
 }
 /**
  * Claim of a creditor outside the group. It needs a lien or an obligor.
@@ -1239,81 +1891,6 @@ export interface FxConfig {
   pivot_currency: Currency | null;
 }
 /**
- * Delta-quoted FX volatility surface.
- *
- * Stores market-standard FX vol quotes (ATM DNS, 25-delta risk-reversal,
- * 25-delta arithmetic smile butterfly, optional 10-delta wings) together with
- * an explicit currency pair and optional [`VolatilityClock`]. Models-layer
- * functions perform delta conversion and volatility evaluation.
- *
- * The quote profile is fixed: wing deltas are premium-unadjusted forward
- * deltas (`Delta_call = N(d1)`), the ATM strike is the forward delta-neutral
- * straddle, and butterflies are arithmetic smile butterflies
- * (`BF = 0.5 * (sigma_call + sigma_put) - sigma_ATM`). Quotes in another
- * convention must be converted before construction.
- */
-export interface FxDeltaVolSurface {
-  /**
-   * Positive ATM delta-neutral-straddle volatilities per expiry (decimal).
-   */
-  atm_vols: number[];
-  /**
-   * Optional 10-delta arithmetic smile butterflies per expiry; must be paired with `rr_10d`.
-   */
-  bf_10d?: number[] | null;
-  /**
-   * 25-delta arithmetic smile butterflies per expiry (decimal).
-   */
-  bf_25d: number[];
-  /**
-   * Strictly increasing positive expiry times in years.
-   */
-  expiries: number[];
-  /**
-   * Optional volatility clock translating calendar expiry dates into numeric expiry times.
-   */
-  expiry_clock?: VolatilityClock | null;
-  /**
-   * Unique non-empty surface identifier.
-   */
-  id: Id;
-  /**
-   * Currency pair (`base/quote`) whose forward is expressed in quote units per base unit.
-   */
-  pair: CurrencyPair;
-  /**
-   * Optional 10-delta risk reversals per expiry; must be paired with `bf_10d`.
-   */
-  rr_10d?: number[] | null;
-  /**
-   * 25-delta risk reversals per expiry (`sigma_call - sigma_put`, decimal).
-   */
-  rr_25d: number[];
-}
-/**
- * Explicit day-count clock translating calendar expiry dates into year fractions
- * relative to a surface or cube reference date.
- *
- * Market data objects such as [`FxDeltaVolSurface`](crate::market_data::surfaces::FxDeltaVolSurface)
- * attach an optional `VolatilityClock` so downstream pricers can validate that
- * the surface anchor matches `as_of` and bridge between instrument day-counts
- * and surface variance time without silently assuming a day-count convention.
- */
-export interface VolatilityClock {
-  /**
-   * Owned, canonicalized day-count context parameters.
-   */
-  context?: DayCountContextState;
-  /**
-   * Day-count convention used to measure expiry times from `reference_date`.
-   */
-  day_count: DayCount;
-  /**
-   * Valuation reference date anchored to year fraction `0.0`.
-   */
-  reference_date: DateWire;
-}
-/**
  * Serializable state of an FxMatrix.
  * Contains the configuration and cached quotes that can be persisted and restored.
  * Serialization fails with an ordinary serializer error if any captured
@@ -1418,6 +1995,18 @@ export interface HullWhite1FParams {
 export interface HullWhiteCalibrationParams {
   kappa: number;
   sigma: number;
+}
+/**
+ * Validated Hurst exponent H ∈ (0, 1).
+ *
+ * The Hurst exponent determines the roughness of fractional Brownian motion:
+ *
+ * - H < 0.5 — rough (anti-persistent increments)
+ * - H = 0.5 — standard Brownian motion
+ * - H > 0.5 — more regular paths with persistent increments
+ */
+export interface HurstExponent {
+  h: number;
 }
 /**
  * One-way IM collateral account after applying the CSA's allocated threshold.
@@ -1553,7 +2142,7 @@ export interface IntercompanyClaim {
  * Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
  * grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
  * rows are constant across each preceding tenor interval and linear in strike.
- * Outside the grid the nearest boundary value applies.
+ * Outside the grid only an explicit flat policy extends the nearest boundary.
  *
  * # Invariants
  *
@@ -1569,6 +2158,10 @@ export interface LocalVolSurface {
    * Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
    */
   calibration_forwards?: number[] | null;
+  /**
+   * Original implied quotes, forward association and query choices.
+   */
+  dupire?: DupireInputs | null;
   /**
    * Expiry axis in years, strictly increasing and non-negative.
    */
@@ -1749,119 +2342,6 @@ export interface StudentTFit {
    * Published index series.
    */
   series: number;
-}
-/**
- * Volatility surface defined on an expiry × secondary-coordinate grid.
- *
- * Internally stores annual volatilities in row-major order as a boxed slice.
- */
-export interface VolSurface {
-  /**
-   * Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
-   */
-  displacements?: number[] | null;
-  /**
-   * Strictly positive option expiry times in years.
-   */
-  expiries: number[];
-  /**
-   * Optional calibration clock mapping calendar dates to source expiry year fractions.
-   */
-  expiry_clock?: VolatilityClock | null;
-  /**
-   * Marks a flat surface: its one stored node (expiry 1, secondary
-   * coordinate 1) is the volatility at every expiry and every strike or
-   * tenor. Written only when true; a surface without it is an observed grid.
-   */
-  flat?: boolean;
-  /**
-   * Surface identifier.
-   */
-  id: string;
-  /**
-   * Interpolation contract.
-   */
-  interpolation_mode: VolInterpolationMode;
-  /**
-   * Quote convention.
-   */
-  quote_type: VolQuoteType;
-  /**
-   * Semantic meaning of the secondary axis.
-   */
-  secondary_axis: VolSurfaceAxis;
-  /**
-   * Secondary-axis coordinates (absolute strikes or positive underlying tenors).
-   */
-  secondary_values: number[];
-  /**
-   * Volatility values in row-major order.
-   */
-  vols_row_major: number[];
-}
-/**
- * SABR volatility cube on an expiry x tenor grid.
- *
- * Each grid node stores a [`SabrParameterData`] and a forward rate. The
- * interpolation mode records how a models-layer evaluator should combine
- * nodes; core performs structural validation only.
- */
-export interface VolCube {
-  /**
-   * Option expiries in years, strictly increasing. Indexes the first axis.
-   */
-  expiries: number[];
-  expiry_clock?: VolatilityClock | null;
-  /**
-   * Row-major: forwards[expiry_idx * n_tenors + tenor_idx]
-   */
-  forwards: number[];
-  /**
-   * Identifier the cube is registered and looked up under.
-   */
-  id: string;
-  /**
-   * How volatilities are interpolated between the cube's grid points.
-   */
-  interpolation_mode: VolInterpolationMode;
-  /**
-   * Row-major: params[expiry_idx * n_tenors + tenor_idx]
-   */
-  params: SabrParameterData[];
-  /**
-   * Underlying swap tenors in years, strictly increasing. Indexes the
-   * second axis.
-   */
-  tenors: number[];
-}
-/**
- * Data-only SABR parameters for one volatility-cube node.
- *
- * This type records calibrated market data. SABR evaluation, interpolation,
- * calibration, and convention conversion are owned by
- * `finstack-quant-models`.
- */
-export interface SabrParameterData {
-  /**
-   * Initial volatility level, strictly positive.
-   */
-  alpha: number;
-  /**
-   * CEV exponent in the closed interval `[0, 1]`.
-   */
-  beta: number;
-  /**
-   * Volatility of volatility, nonnegative; zero is the deterministic-volatility limit.
-   */
-  nu: number;
-  /**
-   * Forward-volatility correlation in the open interval `(-1, 1)`.
-   */
-  rho: number;
-  /**
-   * Optional finite displacement applied to forward and strike.
-   */
-  shift?: number | null;
 }
 /**
  * Monte Carlo sample count metadata disclosed on forecast outputs.
@@ -2578,36 +3058,44 @@ export interface RunProvenance {
   valuation_date?: DateWire | null;
 }
 /**
+ * Local solver budgets and open physical search intervals.
+ */
+export interface SabrFitControls {
+  /**
+   * Positive attempted step budget per deterministic start.
+   */
+  max_iterations: number;
+  /**
+   * Strictly ordered nonnegative endpoints in inverse square root years.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  nu_bounds: [number, number];
+  /**
+   * Positive stopping threshold for the weighted relative residual norm.
+   */
+  residual_tolerance: number;
+  /**
+   * Strictly ordered correlation endpoints in [-1,1].
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  rho_bounds: [number, number];
+  /**
+   * Positive Euclidean step threshold in log-alpha ratio (free fits only) and sinh of the nu and rho logits.
+   */
+  step_tolerance: number;
+}
+/**
  * Result from any academic scoring model.
- *
- * Provides a uniform interface across Altman Z-Score, Ohlson O-Score,
- * and Zmijewski probit models. The `score` field contains the raw
- * discriminant or regression output, `zone` classifies credit risk,
- * and `implied_pd` contains a probability only when the model has a native
- * probability transform or an explicit calibration was requested.
  */
 export interface ScoringResult {
-  /**
-   * Optional implied probability of default.
-   *
-   * Altman score results leave this as `None` unless an explicit,
-   * versioned heuristic calibration is requested. Ohlson and Zmijewski
-   * retain their native logistic and probit probabilities.
-   */
-  implied_pd?: number | null;
-  /**
-   * Name of the model that produced this result.
-   */
-  model: string;
-  /**
-   * The raw score value (Z, Z', Z'', O, or Zmijewski Y).
-   */
+  model: ScoringModel;
+  model_probability?: number | null;
   score: number;
-  /**
-   * Risk zone classification (Safe/Grey/Distress).
-   */
-  zone: ScoringZone;
-  [k: string]: unknown;
+  zone?: ScoringZone | null;
 }
 /**
  * One volatility-weighted vega input before SIMM curvature scaling.

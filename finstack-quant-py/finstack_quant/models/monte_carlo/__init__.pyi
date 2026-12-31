@@ -20,7 +20,7 @@ Examples
 ...     option_type="call",
 ... )
 >>> grid = {"type": "times", "times": [0.0, 1.0]}
->>> EuropeanPricer(1000, 42).price_gbm(market, grid).estimate.num_paths
+>>> EuropeanPricer(1000, 42, False, False).price_gbm(market, grid, currency="USD").estimate.num_paths
 1000
 """
 
@@ -38,7 +38,6 @@ from finstack_quant.models.monte_carlo._engine import (
     estimate_panel as estimate_panel,
     price_heston as price_heston,
     simulate_paths as simulate_paths,
-    strong_error_table as strong_error_table,
 )
 from finstack_quant.models.monte_carlo._pricers import (
     EuropeanPricer as EuropeanPricer,
@@ -68,5 +67,4 @@ __all__ = [
     "finite_diff_gamma",
     "price_heston",
     "simulate_paths",
-    "strong_error_table",
 ]

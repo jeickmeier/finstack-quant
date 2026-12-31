@@ -56,6 +56,9 @@ def test_phase_paths_keep_factor_order_and_boxplots_use_requested_knots() -> Non
             "rho": -0.6,
             "v0": 0.04,
         },
+        "scheme": "qe_m",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [100.0],
         "time_grid": {"type": "times", "times": [0.0, 0.125, 0.5, 1.0]},
         "num_paths": 42,
@@ -129,7 +132,11 @@ def test_refined_grid_uses_distinct_clock_and_states(captured: PathDataset) -> N
 
 def test_unavailable_data_and_off_grid_events_never_get_a_false_state(captured: PathDataset) -> None:
     ax = Figure().subplots()
-    missing = EuropeanPricer(32, 1).price_gbm(_PUT, _GRID, capture={"mode": "all", "states": False}).capture.paths
+    missing = (
+        EuropeanPricer(32, 1, False, False)
+        .price_gbm(_PUT, _GRID, capture={"mode": "all", "states": False}, currency="USD")
+        .capture.paths
+    )
     with pytest.raises(ValueError, match="states enabled"):
         missing.plot(ax=ax)
     with pytest.raises(ValueError, match="matching events"):
@@ -152,6 +159,9 @@ def test_unavailable_data_and_off_grid_events_never_get_a_false_state(captured: 
 def test_state_distribution_reads_decimal_states_in_percent() -> None:
     spec = {
         "process": {"type": "gbm", "r": 0.04, "q": 0.0, "sigma": 0.2},
+        "scheme": "exact",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [0.05],
         "time_grid": {"type": "times", "times": [0.0, 1.0]},
         "num_paths": 20,

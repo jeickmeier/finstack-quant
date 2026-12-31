@@ -77,7 +77,7 @@ impl JsHullWhiteParams {
     /// Mean-reversion speed per year.
     #[wasm_bindgen(getter)]
     pub fn kappa(&self) -> f64 {
-        self.inner.kappa
+        self.inner.kappa()
     }
 
     /// Segment start times of the volatility schedule, in years.
@@ -179,29 +179,34 @@ impl JsHullWhiteParams {
     }
 }
 
-/// Futures-forward convexity adjustment under Hull-White one-factor.
-/// @param kappa - Mean-reversion speed per year.
-/// @param sigma - Short-rate volatility per square-root year, as a decimal.
-/// @param tSettle - Futures settlement time in years.
-/// @param tEnd - End of the underlying rate period in years.
-/// @returns The futures rate minus the forward rate, as a decimal.
-///
-/// # Errors
-///
-/// Throws a `TypeError` if an argument is not a number.
+/// Exact simple-rate futures bias for an index fixing at settlement.
+/// @param params - Gaussian model including its absolute volatility schedule.
+/// @param valuationTime - Nonnegative observation time in model years.
+/// @param tSettle - Index start in model years at or after observation.
+/// @param tEnd - Index maturity in model years after settlement.
+/// @param accrual - Positive contractual index year fraction.
+/// @param futuresRate - Signed decimal quote with positive gross accumulation.
+/// @returns Decimal adjustment to subtract from the futures rate.
+/// @throws TypeError for incompatible arguments, validation for invalid inputs, computation for numerical range loss.
 #[wasm_bindgen(js_name = hw1fConvexityAdjustment)]
 pub fn hw1f_convexity_adjustment(
-    #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] sigma: JsValue,
+    params: &JsHullWhiteParams,
+    #[wasm_bindgen(js_name = "valuationTime", unchecked_param_type = "number")]
+    valuation_time: JsValue,
     #[wasm_bindgen(js_name = "tSettle", unchecked_param_type = "number")] t_settle: JsValue,
     #[wasm_bindgen(js_name = "tEnd", unchecked_param_type = "number")] t_end: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] accrual: JsValue,
+    #[wasm_bindgen(js_name = "futuresRate", unchecked_param_type = "number")] futures_rate: JsValue,
 ) -> Result<f64, JsValue> {
-    Ok(hull_white::hw1f_convexity_adjustment(
-        js_f64(&kappa, "kappa")?,
-        js_f64(&sigma, "sigma")?,
+    hull_white::hw1f_convexity_adjustment(
+        &params.inner,
+        js_f64(&valuation_time, "valuationTime")?,
         js_f64(&t_settle, "tSettle")?,
         js_f64(&t_end, "tEnd")?,
-    ))
+        js_f64(&accrual, "accrual")?,
+        js_f64(&futures_rate, "futuresRate")?,
+    )
+    .map_err(to_js_err)
 }
 
 /// Price of a European option on a zero-coupon bond (Jamshidian 1989).
@@ -234,29 +239,47 @@ pub fn hw1f_zcb_option_price(
     .map_err(to_js_err)
 }
 
-/// Approximate caplet normal volatility from the annualized log bond-ratio deviation.
-/// @param kappa - Finite nonnegative mean-reversion speed per year.
-/// @param sigma - Finite nonnegative decimal short-rate volatility per square-root year.
-/// @param tFix - Finite nonnegative fixing time in years.
-/// @param accrual - Finite positive accrual year fraction of the forward-rate period.
-/// @returns An annualized decimal normal-volatility proxy, zero for a zero fixing time or zero volatility.
-///
-/// # Errors
-///
-/// @throws `TypeError` for non-numbers, a validation error for invalid model inputs
-/// or a computation error for an unrepresentable positive result.
+/// Match the payment-measure ATM term caplet premium with a Normal quote.
+/// @param params - Gaussian model including its absolute volatility schedule.
+/// @param period - Ordered fixing, start, end, payment in model years and contractual accrual. Fixing and accrual must be positive. Payment may precede end but must be at or after start.
+/// @param factors - Positive projection factors to start and end, followed by the payment discount factor.
+/// @param priceAbsTol - Nonnegative premium tolerance per unit notional before discount.
+/// @param priceRelTol - Relative tolerance strictly between zero and one against that same premium.
+/// @returns Price-equivalent annual Normal volatility in absolute decimal rate units.
+/// @throws TypeError for incompatible arguments, validation for invalid inputs, computation for failed replay or numerical range loss.
 #[wasm_bindgen(js_name = hw1fCapletForwardRateNormalVol)]
 pub fn hw1f_caplet_forward_rate_normal_vol(
-    #[wasm_bindgen(unchecked_param_type = "number")] kappa: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] sigma: JsValue,
-    #[wasm_bindgen(js_name = "tFix", unchecked_param_type = "number")] t_fix: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "number")] accrual: JsValue,
+    params: &JsHullWhiteParams,
+    #[wasm_bindgen(
+        unchecked_param_type = "readonly [fixing: number, start: number, end: number, payment: number, accrual: number] | string"
+    )]
+    period: JsValue,
+    #[wasm_bindgen(
+        unchecked_param_type = "readonly [projectionStart: number, projectionEnd: number, discountPay: number] | string"
+    )]
+    factors: JsValue,
+    #[wasm_bindgen(js_name = "priceAbsTol", unchecked_param_type = "number")]
+    price_abs_tol: JsValue,
+    #[wasm_bindgen(js_name = "priceRelTol", unchecked_param_type = "number")]
+    price_rel_tol: JsValue,
 ) -> Result<f64, JsValue> {
+    let (t_fix, t_start, t_end, t_pay, accrual) = from_js_json(&period, "period")?;
+    let (pf_start, pf_end, pd_pay) = from_js_json(&factors, "factors")?;
+    let period = hull_white::TermCapletPeriod {
+        t_fix,
+        t_start,
+        t_end,
+        t_pay,
+        accrual,
+        pf_start,
+        pf_end,
+        pd_pay,
+    };
     hull_white::hw1f_caplet_forward_rate_normal_vol(
-        js_f64(&kappa, "kappa")?,
-        js_f64(&sigma, "sigma")?,
-        js_f64(&t_fix, "tFix")?,
-        js_f64(&accrual, "accrual")?,
+        &params.inner,
+        &period,
+        js_f64(&price_abs_tol, "priceAbsTol")?,
+        js_f64(&price_rel_tol, "priceRelTol")?,
     )
     .map_err(to_js_err)
 }

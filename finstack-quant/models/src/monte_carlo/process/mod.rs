@@ -30,3 +30,5 @@ pub mod schwartz_smith;
 
 use initial_state::{validate_heston_state, validate_initial_spots};
 pub(crate) use piecewise_knots::{piecewise_constant_at, validate_piecewise_knots};
+
+use initial_state::{scaled_difference, validate_driver, validate_query};

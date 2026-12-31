@@ -1,5 +1,6 @@
 //! How and when a claim ends. Expected values come from a standard-library
-//! Python program that fits its own tree and pushes probability forward from
+//! 54-digit Python Decimal calculation that fits exact OU innovation spacing,
+//! solves each hazard floor by active sets and propagates mass forward from
 //! the root, where the library rolls the figures backward.
 
 use finstack_quant_core::Result;
@@ -14,7 +15,7 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 /// and a put on some steps. Nothing is recovered in default.
 #[derive(Default)]
 struct Claim {
-    redemption: f64,
+    terminal_cash: f64,
     coupon: f64,
     call: Option<(usize, CallCap)>,
     put: Option<(&'static [usize], f64)>,
@@ -22,11 +23,10 @@ struct Claim {
 
 impl TreeValuator for Claim {
     fn claim_at_maturity(&self, _state: &NodeState) -> Result<NodeClaim> {
-        Ok(NodeClaim::settled(self.redemption + self.coupon))
+        Ok(NodeClaim::settled(self.terminal_cash))
     }
 
     fn claim_at_node(&self, state: &NodeState, continuation: f64, dt: f64) -> Result<NodeClaim> {
-        let hazard = state.hazard_rate.expect("departing hazard");
         Ok(NodeClaim {
             floor: self
                 .put
@@ -37,7 +37,7 @@ impl TreeValuator for Claim {
                 .filter(|(first, _)| state.step >= *first)
                 .map(|(_, cap)| cap),
             cashflow: if state.step > 0 { self.coupon } else { 0.0 },
-            ..NodeClaim::settled((-hazard * dt).exp() * continuation)
+            ..NodeClaim::settled(state.survival_weighted(continuation, dt)?)
         })
     }
 }
@@ -83,7 +83,7 @@ fn two_steps_match_a_hand_calculation() {
     })
     .expect("calibrate");
     let claim = Claim {
-        redemption: 1.18,
+        terminal_cash: 1.18,
         call: Some((1, optimal(1.0))),
         ..Claim::default()
     };
@@ -113,7 +113,7 @@ fn a_flat_hazard_without_options_matches_the_closed_form() {
     })
     .expect("calibrate");
     let claim = Claim {
-        redemption: 1.0,
+        terminal_cash: 1.0,
         ..Claim::default()
     };
     let (_, outcomes) = tree
@@ -132,9 +132,10 @@ fn correlated_factors_match_an_independent_forward_sweep() {
         steps: 20,
         rate_vol: 0.015,
         hazard_vol: 0.01,
-        correlation: 0.5,
+        correlation: Some(0.5),
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.03,
+        ..RatesCreditConfig::default()
     });
     // Sloped five-year discount and survival curves on 20 steps, recovery 40%.
     type Inputs = (Vec<f64>, Vec<f64>, Vec<f64>, f64);
@@ -153,88 +154,94 @@ fn correlated_factors_match_an_independent_forward_sweep() {
     .expect("calibrate");
     let puts: Option<(&'static [usize], f64)> = Some((&[8, 12], 0.98));
     // Coupon, call, put, then price, call, put, default, maturity, call time, life.
-    for (coupon, call, put, expected) in [
+    for (coupon, terminal_cash, call, put, expected) in [
         (
             0.0225,
+            1.0225,
             (4, optimal(1.0)),
             None,
             [
-                0.999_564_143_952,
-                0.724_270_917_027,
+                0.999_686_155_012,
+                0.726_890_333_017,
                 0.0,
-                0.080_654_696_091,
-                0.195_074_386_881,
-                1.825_794_163_674,
-                2.465_268_678_773,
+                0.080_822_423_366,
+                0.192_287_243_617,
+                1.849_159_755_810,
+                2.473_387_925_708,
             ],
         ),
         (
             0.0225,
+            1.0225,
             (4, call_rate(1.0)),
             None,
             [
-                1.005_104_284_748,
-                0.728_322_544_642,
+                1.005_232_481_030,
+                0.728_672_862_955,
                 0.0,
-                0.081_809_520_819,
-                0.189_867_934_539,
-                1.995_138_742_900,
-                2.569_636_926_881,
+                0.081_723_165_129,
+                0.189_603_971_916,
+                1.994_069_759_277,
+                2.567_976_067_070,
             ],
         ),
         (
             0.0175,
+            1.0175,
             (4, optimal(1.01)),
             puts,
             [
-                0.982_886_774_587,
-                0.327_984_075_038,
-                0.589_067_613_734,
-                0.053_431_308_030,
-                0.029_517_003_198,
-                1.854_874_641_958,
-                2.047_017_022_618,
+                0.982_864_911_670,
+                0.321_782_519_141,
+                0.598_357_724_872,
+                0.053_117_708_233,
+                0.026_742_047_754,
+                1.850_860_965_509,
+                2.039_878_727_707,
             ],
         ),
         (
             0.0175,
+            1.0175,
             (4, call_rate(1.01)),
             puts,
             [
-                0.986_808_933_809,
-                0.391_999_603_241,
-                0.512_198_013_713,
-                0.054_894_213_892,
-                0.040_908_169_155,
-                1.989_080_498_251,
-                2.132_777_183_980,
+                0.986_802_189_257,
+                0.390_927_910_034,
+                0.507_846_146_648,
+                0.055_112_966_783,
+                0.046_112_976_535,
+                1.995_860_721_470,
+                2.140_036_003_190,
             ],
         ),
         // An optimal call that pays today ends the claim today. Under a call
         // rate some of it stays outstanding.
         (
             0.04,
+            1.04,
             (0, optimal(1.0)),
             None,
             [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         ),
         (
             0.04,
+            1.04,
             (0, call_rate(1.0)),
             None,
             [
-                1.006_651_876_735,
-                0.998_171_260_780,
+                1.006_651_877_448,
+                0.998_171_694_080,
                 0.0,
-                0.001_826_289_992,
-                0.000_002_449_228,
-                0.072_337_525_151,
-                0.072_590_532_828,
+                0.001_826_002_275,
+                0.000_002_303_645,
+                0.072_333_182_890,
+                0.072_585_118_708,
             ],
         ),
     ] {
         let claim = Claim {
-            redemption: 1.0,
+            terminal_cash,
             coupon,
             call: Some(call),
             put,

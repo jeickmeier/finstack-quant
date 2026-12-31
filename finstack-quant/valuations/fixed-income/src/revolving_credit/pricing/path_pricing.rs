@@ -11,9 +11,8 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 
-/// Whether the facility's spread process is a constant: the pricer simulates
-/// it with minimal CIR dynamics for numerical stability, but the fair spread
-/// it stands for never moves, so its draws carry no option cost.
+/// A literal constant spread has no draw option cost under the configured
+/// constant-spread counterfactual.
 fn has_constant_spread(facility: &RevolvingCredit) -> bool {
     use crate::revolving_credit::types::CreditSpreadProcessSpec;
     let DrawRepaySpec::Stochastic(spec) = &facility.draw_repay_spec else {

@@ -201,6 +201,8 @@ mod gbm_barrier {
             option_type: OptionType::Call,
             barrier_type: BarrierType::DownAndOut,
             expiry,
+            monitoring_start_date: Some(date(2025, Month::January, 1)),
+            at_hit_payment: None,
             observed_barrier_breached: None,
             quantity: 1.0,
             currency: Currency::USD,
@@ -387,7 +389,7 @@ mod gbm_barrier {
 /// The genuine `SabrParameters` (the production pricer type) is exercised — not a
 /// re-implementation.
 mod sabr_beta {
-    use finstack_quant_core::market_data::surfaces::VolQuoteType;
+    use finstack_quant_models::volatility::VolatilityConvention;
     use finstack_quant_models::volatility::sabr::SabrParameters;
 
     /// **β=1 ATM, ν=0 ⇒ vol = α, for any forward.**
@@ -400,12 +402,12 @@ mod sabr_beta {
     #[test]
     fn beta_one_atm_vol_equals_alpha_for_any_forward() {
         let alpha = 0.22_f64;
-        let params =
-            SabrParameters::new(alpha, 1.0, 0.0, 0.0).expect("β=1, ν=0 SABR params are valid");
+        let params = SabrParameters::new(alpha, 1.0, 0.0, 0.0, None)
+            .expect("β=1, ν=0 SABR params are valid");
 
         for &forward in &[0.02_f64, 1.0, 100.0, 4_000.0] {
             let vol = params
-                .implied_vol(forward, forward, 1.0, VolQuoteType::BlackLognormal)
+                .implied_vol(forward, forward, 1.0, VolatilityConvention::Lognormal)
                 .expect("β=1 ATM vol should compute");
             assert!(
                 (vol - alpha).abs() < 1e-10,
@@ -434,12 +436,12 @@ mod sabr_beta {
         let expiry = 1.5_f64;
         // Nominal 20% vol at F=100, with normal vol quoted in price units.
         for (beta, alpha, quote_type) in [
-            (0.0, 20.0, VolQuoteType::Normal),
-            (0.5, 2.0, VolQuoteType::BlackLognormal),
-            (1.0, 0.2, VolQuoteType::BlackLognormal),
+            (0.0, 20.0, VolatilityConvention::Normal),
+            (0.5, 2.0, VolatilityConvention::Lognormal),
+            (1.0, 0.2, VolatilityConvention::Lognormal),
         ] {
-            let params =
-                SabrParameters::new(alpha, beta, 0.35, -0.25).expect("SABR params should be valid");
+            let params = SabrParameters::new(alpha, beta, 0.35, -0.25, None)
+                .expect("SABR params should be valid");
 
             // Exactly ATM: routed through the ATM short-circuit path.
             let atm = params
@@ -482,10 +484,10 @@ mod sabr_beta {
         let rho = -0.20_f64;
         // Matched nominal ATM level of 20% at F=100.
         let vol_at = |(beta, alpha): (f64, f64)| -> f64 {
-            let params =
-                SabrParameters::new(alpha, beta, nu, rho).expect("SABR params should be valid");
+            let params = SabrParameters::new(alpha, beta, nu, rho, None)
+                .expect("SABR params should be valid");
             params
-                .implied_vol(forward, strike, expiry, VolQuoteType::BlackLognormal)
+                .implied_vol(forward, strike, expiry, VolatilityConvention::Lognormal)
                 .expect("vol should compute")
         };
 
@@ -532,12 +534,12 @@ mod sabr_beta {
     fn beta_zero_normal_branch_atm_vol_equals_alpha() {
         // alpha here is a normal (absolute) vol, e.g. 2.0 price units.
         let alpha = 2.0_f64;
-        let params =
-            SabrParameters::new(alpha, 0.0, 0.0, 0.0).expect("β=0, ν=0 SABR params are valid");
+        let params = SabrParameters::new(alpha, 0.0, 0.0, 0.0, None)
+            .expect("β=0, ν=0 SABR params are valid");
 
         for &forward in &[50.0_f64, 100.0, 250.0] {
             let vol = params
-                .implied_vol(forward, forward, 2.0, VolQuoteType::Normal)
+                .implied_vol(forward, forward, 2.0, VolatilityConvention::Normal)
                 .expect("β=0 ATM vol should compute");
             assert!(
                 (vol - alpha).abs() < 1e-10,

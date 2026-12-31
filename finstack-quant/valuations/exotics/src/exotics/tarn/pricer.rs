@@ -99,8 +99,8 @@ impl TarnPayoff {
         ledger: &mut PathwiseCouponLedger,
         event: CouponEvent,
         short_rate: f64,
-    ) {
-        let floating_rate = event.forward_coeffs.simple_forward(short_rate);
+    ) -> Result<()> {
+        let floating_rate = event.forward_coeffs.simple_forward(short_rate)?;
         let coupon_rate = (fixed_rate - floating_rate).max(coupon_floor);
         let period_coupon = coupon_rate * event.accrual_fraction;
         let actual_coupon = tracker.add_coupon(period_coupon);
@@ -111,11 +111,12 @@ impl TarnPayoff {
             event.discount_factor,
             tracker.is_knocked_out(),
         );
+        Ok(())
     }
 
     /// Settle every coupon deterministically (no Monte-Carlo path), for a
     /// schedule whose coupons are all already seasoned.
-    fn settle_all_seasoned(&mut self) {
+    fn settle_all_seasoned(&mut self) -> Result<()> {
         let fixed_rate = self.fixed_rate;
         let coupon_floor = self.coupon_floor;
         let notional = self.notional;
@@ -129,12 +130,16 @@ impl TarnPayoff {
                 ledger,
                 event,
                 short_rate,
-            );
-        });
+            )
+        })
     }
 }
 
 impl Payoff for TarnPayoff {
+    fn observes_short_rate(&self) -> bool {
+        self.ledger.observes_short_rate()
+    }
+
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         let fixed_rate = self.fixed_rate;
         let coupon_floor = self.coupon_floor;
@@ -149,9 +154,8 @@ impl Payoff for TarnPayoff {
                 ledger,
                 event,
                 short_rate,
-            );
-        });
-        Ok(())
+            )
+        })
     }
 
     fn capture(

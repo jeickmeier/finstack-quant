@@ -154,6 +154,28 @@ fn test_atm_vega_higher_than_otm() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
+    // A Jan 2 first reset puts the first 10% strike more than 43
+    // standard deviations OTM. PV is a required output alongside vega.
+    let error = otm_cap
+        .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
+        .expect_err("unrepresentable first premium");
+    assert!(
+        error
+            .to_string()
+            .contains("Black-76 premium is outside the representable range"),
+        "{error}"
+    );
+    let original_atm = atm_cap
+        .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
+        .expect("representable Jan 2 first reset");
+    // QuantLib 1.44 BlackCalculator.vega per 0.01 quote move. The full
+    // ATM strip includes the first USD 2.41046327 of one-day vega.
+    assert!((original_atm.get_measures()["vega"] - 583.577_569_798_643_8).abs() < 1e-6);
+
+    // Compare equal dates on the remaining eleven quarterly ACT/360
+    // coupons. Both resets and payments use Fed Modified Following.
+    let otm_cap = create_standard_cap(date!(2024 - 04 - 01), end, 0.10);
+    let atm_cap = create_standard_cap(date!(2024 - 04 - 01), end, 0.05);
     let otm_vega = *otm_cap
         .price_with_metrics(
             &market,
@@ -178,6 +200,14 @@ fn test_atm_vega_higher_than_otm() {
         .get("vega")
         .unwrap();
 
+    assert!(
+        (otm_vega - 173.505_748_971_108_37).abs() < 1e-6,
+        "{otm_vega}"
+    );
+    assert!(
+        (atm_vega - 581.167_106_526_838_7).abs() < 1e-6,
+        "{atm_vega}"
+    );
     // ATM options typically have higher vega than OTM
     assert!(
         atm_vega > otm_vega,

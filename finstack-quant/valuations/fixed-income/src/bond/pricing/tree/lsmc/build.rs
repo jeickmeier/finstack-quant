@@ -77,9 +77,20 @@ pub(super) fn build_overnight_coupon(
                 observation_step,
                 accrual,
                 base_index_rate,
-                base_discount_forward: (1.0 / base_df - 1.0) / accrual,
-                conditional_discount_factors: tree
-                    .conditional_discount_factors(observation_step, end_step)?,
+                rates: tree
+                    .conditional_discount_factors(observation_step, end_step)?
+                    .into_iter()
+                    .map(|node_df| {
+                        let rate = base_index_rate + (1.0 / node_df - 1.0) / accrual
+                            - (1.0 / base_df - 1.0) / accrual;
+                        if !rate.is_finite() {
+                            return Err(Error::Validation(
+                                "non-finite conditional overnight quote".into(),
+                            ));
+                        }
+                        Ok(rate)
+                    })
+                    .collect::<Result<_>>()?,
             })
         };
         sources.insert(observation_date, source);

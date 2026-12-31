@@ -1,22 +1,22 @@
 //! The credit family shares one wire vocabulary: the CDS running coupon is
 //! `coupon_bp` (on `premium` for CDS/CDS index, at the root for tranches and
-//! CDS options), the date regime is `date_regime` (`standard` or `bespoke`), settled
+//! CDS options), tranches require an authored `schedule`, settled
 //! index loss is `realized_loss`, the contractual upfront is the dated
 //! `upfront` field and structured-credit tranche bounds are
 //! `attach_pct`/`detach_pct`. Each retired spelling is rejected by
 //! `deny_unknown_fields`, and the new selectors behave as documented.
 
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{DayCount, DayCountContextState};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
     CdsOption, CdsOptionStrike,
 };
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+    CdsTranche, CdsTrancheParams, TrancheSchedule, TrancheSettlement, TrancheSlice, TrancheTerms,
+};
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -84,6 +84,14 @@ fn cds_tranche_retired_keys_are_rejected() {
     assert_rejects_at(&tranche, "", "running_coupon_bp", serde_json::json!(100.0));
     assert_rejects_at(&tranche, "", "accumulated_loss", serde_json::json!(0.0));
     assert_rejects_at(&tranche, "", "standard_imm_dates", serde_json::json!(true));
+    assert_rejects_at(&tranche, "", "date_regime", serde_json::json!("standard"));
+    assert_rejects_at(&tranche, "", "stub", serde_json::json!("long_front"));
+    assert_rejects_at(
+        &tranche,
+        "",
+        "business_day_convention",
+        serde_json::json!("following"),
+    );
 }
 
 #[test]
@@ -118,7 +126,7 @@ fn structured_credit_tranche_retired_bounds_are_rejected() {
 }
 
 #[test]
-fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
+fn cds_tranche_new_carries_authored_stub_and_rejects_incomplete_schedules() {
     let params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG",
         42,
@@ -127,51 +135,44 @@ fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
         100.0,
     )
     .expect("valid tranche parameters");
-    let mut schedule =
-        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-            frequency: Tenor::quarterly(),
+    // One long stub. Its exclusive accrual end includes the maturity day.
+    let schedule = TrancheSchedule::Bespoke {
+        slices: vec![TrancheSlice {
+            start: date!(2029 - 06 - 20),
+            end: date!(2029 - 12 - 21),
+            payment: date!(2029 - 12 - 20),
             day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("weekends_only".into()),
-            stub: StubKind::ShortFront,
-            grid: finstack_quant_core::dates::GridMode::Natural,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-        })
-        .expect("valid schedule conventions");
-    schedule.set_stub(StubKind::LongFront);
+            context: DayCountContextState::default(),
+        }],
+    };
+    let terms = TrancheTerms {
+        first_covered_day: date!(2029 - 06 - 20),
+        settlement: TrancheSettlement::same_day(),
+    };
     let tranche = CdsTranche::new(
         "TR-STUB",
         &params,
-        &schedule,
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
+        schedule.clone(),
+        terms.clone(),
         "USD-OIS",
         "CDX.NA.IG.HAZARD",
         PayReceive::Pay,
     )
     .expect("tranche");
-    assert_eq!(tranche.stub, StubKind::LongFront);
-    assert_eq!(
-        tranche.date_regime,
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke
-    );
-
+    assert_eq!(tranche.schedule, schedule);
+    assert_eq!(tranche.first_covered_day, terms.first_covered_day);
+    assert_eq!(tranche.settlement, terms.settlement);
     let standard = CdsTranche::example().expect("example");
-    assert_eq!(
-        standard.date_regime,
-        finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard
-    );
-
-    // The tranche grid comes from its date regime, never a cashflows roll rule.
-    schedule
-        .update(|input| input.grid = finstack_quant_core::dates::GridMode::QuarterlyImm)
-        .expect("valid schedule update");
+    assert!(matches!(
+        standard.schedule,
+        TrancheSchedule::Quarterly { .. }
+    ));
     assert!(
         CdsTranche::new(
-            "TR-IMM",
+            "TR-EMPTY",
             &params,
-            &schedule,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Bespoke,
+            TrancheSchedule::Bespoke { slices: vec![] },
+            terms,
             "USD-OIS",
             "CDX.NA.IG.HAZARD",
             PayReceive::Pay,

@@ -2,8 +2,7 @@
 //! and Zmijewski probit model.
 //!
 //! Each model takes an explicit input struct of financial ratios and returns
-//! a [`ScoringResult`] with raw score, zone classification, and an optional
-//! implied PD. Altman requires an explicit versioned heuristic for PD output.
+//! a [`ScoringResult`] with an Altman zone or native probability.
 //!
 //! # Models
 //!
@@ -14,8 +13,7 @@
 //! - [`ohlson_o_score`]: Ohlson O-Score (1980) nine-predictor logistic model.
 //! - [`zmijewski_score`]: Zmijewski (1984) three-predictor probit model.
 //!
-//! [`credit_score_report`] scores one [`CreditScoreRequest`] and grades its
-//! implied PD on the default PD master scale.
+//! [`credit_score`] dispatches a model-tagged request.
 //!
 //! # Examples
 //!
@@ -31,7 +29,7 @@
 //! };
 //! let result = altman_z_score(&input).unwrap();
 //! assert!(result.score > 2.99); // Safe zone
-//! assert_eq!(result.zone, ScoringZone::Safe);
+//! assert_eq!(result.zone, Some(ScoringZone::Safe));
 //! ```
 
 mod altman;
@@ -47,6 +45,6 @@ pub use altman::{
     altman_z_double_prime, altman_z_prime, altman_z_score,
 };
 pub use ohlson::{OhlsonOScoreInput, ohlson_o_score};
-pub use report::{CreditScoreReport, CreditScoreRequest, credit_score_report};
-pub use types::{ScoringResult, ScoringZone};
+pub use report::{CreditScoreRequest, credit_score};
+pub use types::{ScoringModel, ScoringResult, ScoringZone};
 pub use zmijewski::{ZmijewskiInput, zmijewski_score};

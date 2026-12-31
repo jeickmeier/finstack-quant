@@ -620,7 +620,7 @@ fn correlation_shocks_validate_bounds_and_skip_zero_delta() {
         .correlation_structure
         .as_ref()
         .expect("correlations");
-    assert!((correlations.asset_correlation() - 0.25).abs() < 1e-12);
+    assert!((correlations.asset_correlation().expect("flat") - 0.25).abs() < 1e-12);
 
     // Zero delta matches the deal without counting a change or warning no-match.
     let zero_report = ScenarioEngine::default()

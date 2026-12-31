@@ -1,8 +1,4 @@
-use super::{DealType, StructuredCredit, TrancheCashflows};
-use crate::structured_credit::pricing::stochastic::calibrations::{
-    abs_auto_correlation_structure, clo_correlation_structure, cmbs_correlation_structure,
-    rmbs_correlation_structure,
-};
+use super::{StructuredCredit, TrancheCashflows};
 use crate::structured_credit::pricing::stochastic::pricer::ScenarioTreeConfig;
 use crate::structured_credit::pricing::stochastic::pricer::{
     StochasticPricer, StochasticPricerConfig,
@@ -254,49 +250,40 @@ impl StructuredCredit {
         } else {
             1
         };
-        let mut tree_config = ScenarioTreeConfig::new(months_to_maturity);
-
         let (prepay, default) = self.effective_stochastic_specs()?;
-        tree_config.prepay_spec = prepay;
-        tree_config.default_spec = default;
-        tree_config.recovery_spec = match &self.credit_model.stochastic_recovery_spec {
+        let recovery = match &self.credit_model.stochastic_recovery_spec {
             Some(spec) => spec.clone(),
             None => {
                 RecoverySpec::constant(self.validated_credit_model()?.recovery_spec.get_rate(1)?)
                     .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?
             }
         };
-        // Explicit deal correlation overrides the copula spec's scalar.
-        // The engine consumes only this scalar override; per-pair
-        // Matrix/Sectored correlation in the copula is a deferred feature.
-        tree_config.asset_correlation_override = self
-            .credit_model
-            .correlation_structure
-            .as_ref()
-            .map(CorrelationStructure::asset_correlation);
-        // The intensity model's κ drives the systematic OU factor in
-        // `dX = κ(θ − X)dt + σdW`, making
-        // `λ = λ₀ exp(-βσX - 0.5β²σ²)` an exponential-OU intensity
-        // (Duffie-Singleton 1999; Lando 1998). κ = 0 intentionally retains the
-        // horizon-persistent factor of the base scenario configuration.
-        if let StochasticDefaultSpec::IntensityProcess { mean_reversion, .. } =
+        let mut tree_config = ScenarioTreeConfig::new(
+            months_to_maturity,
+            prepay,
+            default,
+            recovery,
+            self.derive_seed(as_of),
+        );
+        // The product owns time dependence. The monthly intensity transform
+        // takes a stationary normal realization, persistent when κ = 0.
+        if let StochasticDefaultSpec::LognormalIntensity { mean_reversion, .. } =
             &tree_config.default_spec
-            && *mean_reversion > 0.0
         {
-            tree_config.factor_spec =
-                finstack_quant_models::correlation::LatentFactorSpec::SingleFactor {
-                    volatility: 1.0,
-                    mean_reversion: *mean_reversion,
-                };
+            finstack_quant_core::validation::validate_f64_non_negative(
+                *mean_reversion,
+                "factor mean reversion",
+            )?;
+            tree_config.factor_mean_reversion = *mean_reversion;
         }
 
         if matches!(
             &tree_config.prepay_spec,
-            StochasticPrepaySpec::RichardRoll { .. }
+            StochasticPrepaySpec::RefinancingBurnout { .. }
         ) {
             let mc = self.market_conditions.as_ref().ok_or_else(|| {
                 finstack_quant_core::Error::Validation(
-                    "Richard-Roll stochastic prepayment requires explicit market_conditions.refi_rate"
+                    "RefinancingBurnout stochastic prepayment requires explicit market_conditions.refi_rate"
                         .into(),
                 )
             })?;
@@ -314,7 +301,6 @@ impl StructuredCredit {
         }
         tree_config.market_refi_rate = self.market_conditions.as_ref().map(|mc| mc.refi_rate);
         tree_config.seasoning_months = self.pool.seasoning_months(as_of, self.closing_date)?;
-        tree_config.seed = self.derive_seed(as_of);
         Ok(tree_config)
     }
 
@@ -382,19 +368,14 @@ impl StructuredCredit {
         Ok((prepay, default))
     }
 
-    /// Effective asset correlation of the deal's correlation structure (the
-    /// explicit structure, else the deal-type default), as a decimal.
-    pub(crate) fn effective_asset_correlation(&self) -> Result<f64> {
-        let correlation = match &self.credit_model.correlation_structure {
-            Some(correlation) => correlation.clone(),
-            None => match self.deal_type {
-                DealType::Rmbs => rmbs_correlation_structure()?,
-                DealType::Clo | DealType::Cbo => clo_correlation_structure()?,
-                DealType::Cmbs => cmbs_correlation_structure()?,
-                _ => abs_auto_correlation_structure()?,
-            },
-        };
-        Ok(correlation.asset_correlation())
+    /// Explicit scalar for the revolver's spread process, independent of the
+    /// copula coefficient. A missing scalar fails only when that process runs.
+    pub(crate) fn revolver_asset_correlation(&self) -> Result<Option<f64>> {
+        self.credit_model
+            .correlation_structure
+            .as_ref()
+            .map(CorrelationStructure::asset_correlation)
+            .transpose()
     }
 
     /// Present value of one named tranche.

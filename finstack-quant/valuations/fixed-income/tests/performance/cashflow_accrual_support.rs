@@ -225,14 +225,14 @@ pub(super) fn pik_loan(amortizing: bool) -> TermLoan {
 // Offline USD schedule worksheet. Fixed cash accrual uses US 30/360
 // on the bond and ACT/360 on the loan, with contractual start dates and
 // entitlement up to the adjusted payment. The loan tree has 100 equal
-// steps from Jan 2, 2025. Its 101% calls use 5% continuous ACT/360 carry
+// ACT/365F steps from Jan 2, 2025 (term_loan/HO_LEE_REFERENCES.md).
+// Its 101% calls use 5% continuous ACT/360 carry
 // from the nearest calendar day to the actual step time. A bond call
 // dated on a weekend or holiday settles on the next Federal Reserve
 // business day at 100 plus interest accrued to the call date on coupons
 // paid after settlement; the settlement node holds the lowest such price
-// of the calls settling there. A call settling after contractual maturity
-// sits on the terminal maturity node, carried back on the curve
-// (windowed_settlement.py).
+// of the calls settling there. The final coupon is paid separately on
+// Jan 2, 2035, the actual terminal settlement node, leaving par due.
 #[derive(serde::Deserialize)]
 pub(super) struct Query {
     pub date: String,

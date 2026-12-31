@@ -32,6 +32,22 @@ class CopulaSpec(_FactoryOnly):
 
     """
 
+    def fingerprint(self) -> str:
+        """
+        Identify this exact dependence law in a tranche correlation binding.
+
+        Returns
+        -------
+        str
+            Canonical SHA-256 digest of the law and its model parameters.
+
+        Raises
+        ------
+        ValueError
+            If the law is invalid or its parameters cannot be encoded.
+        """
+        ...
+
     @classmethod
     def gaussian(cls) -> CopulaSpec:
         """

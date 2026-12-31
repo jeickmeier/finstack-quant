@@ -3,7 +3,8 @@
 //! differences in equivalent expansions and interpolation.
 //!
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
-use finstack_quant_core::market_data::surfaces::{VolCube, VolInterpolationMode};
+use finstack_quant_core::market_data::surfaces::{VolCube, VolInterpolationMode, VolQuoteType};
+use finstack_quant_models::volatility::{VolBoundary, VolPoint};
 
 #[test]
 fn test_vol_cube_from_grid_axes() {
@@ -105,7 +106,7 @@ fn total_variance_mode_changes_off_expiry_interpolation() {
         3.0,
         5.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     let interpolated = finstack_quant_models::volatility::get_cube_vol(
@@ -113,7 +114,7 @@ fn total_variance_mode_changes_off_expiry_interpolation() {
         3.0,
         5.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     assert!(
@@ -126,7 +127,7 @@ fn total_variance_mode_changes_off_expiry_interpolation() {
         1.0,
         5.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     let v5 = finstack_quant_models::volatility::get_cube_vol(
@@ -134,7 +135,7 @@ fn total_variance_mode_changes_off_expiry_interpolation() {
         5.0,
         5.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     assert!((v1 - 0.11620015522496001).abs() < 1e-12);
@@ -157,7 +158,9 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
         &cube,
         3.0,
         &[strike],
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
     )
     .unwrap();
     let canonical = finstack_quant_models::volatility::get_cube_vol_clamped(
@@ -165,7 +168,7 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
         3.0,
         2.0,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     let actual =
@@ -180,7 +183,9 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
             &cube,
             f64::NAN,
             &[strike],
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+            VolQuoteType::BlackLognormal,
+            finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            "SABR-EXPIRY"
         )
         .is_err()
     );
@@ -189,8 +194,9 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
             &cube,
             f64::NAN,
             &[strike],
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+            VolQuoteType::BlackLognormal,
             finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            "SABR-TENOR"
         )
         .is_err()
     );
@@ -199,7 +205,9 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
             &cube,
             3.0,
             &[f64::NAN],
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
+            VolQuoteType::BlackLognormal,
+            finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            "SABR-EXPIRY"
         )
         .is_err()
     );
@@ -230,7 +238,7 @@ fn vol_cube_clamped_queries_propagate_non_finite_coordinates() {
             f64::NAN,
             5.0,
             0.03,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
+            VolQuoteType::BlackLognormal
         )
         .is_err()
     );
@@ -240,7 +248,7 @@ fn vol_cube_clamped_queries_propagate_non_finite_coordinates() {
             1.0,
             f64::NAN,
             0.03,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
+            VolQuoteType::BlackLognormal
         )
         .is_err()
     );
@@ -250,7 +258,7 @@ fn vol_cube_clamped_queries_propagate_non_finite_coordinates() {
             1.0,
             5.0,
             f64::NAN,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
+            VolQuoteType::BlackLognormal
         )
         .is_err()
     );
@@ -298,7 +306,7 @@ fn test_vol_cube_vol_at_grid_node() {
         1.0,
         5.0,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     let expected = 0.20428285508051802;
@@ -326,7 +334,7 @@ fn test_vol_cube_vol_interpolated() {
         3.0,
         7.5,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     assert!(vol_mid.is_finite() && vol_mid > 0.0);
@@ -341,7 +349,7 @@ fn test_vol_cube_vol_clamped_extrapolation() {
         0.1,
         2.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     assert!(vol.is_finite() && vol > 0.0);
@@ -357,7 +365,7 @@ fn test_vol_cube_vol_checked_out_of_bounds() {
             0.1,
             7.0,
             0.03,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
+            VolQuoteType::BlackLognormal
         )
         .is_err()
     );
@@ -367,7 +375,7 @@ fn test_vol_cube_vol_checked_out_of_bounds() {
             3.0,
             2.0,
             0.03,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
+            VolQuoteType::BlackLognormal
         )
         .is_err()
     );
@@ -389,8 +397,9 @@ fn test_vol_cube_materialize_tenor_slice() {
         &cube,
         5.0,
         &strikes,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
         finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-TENOR",
     )
     .unwrap();
     assert_eq!(surface.expiries(), &[1.0, 5.0]);
@@ -400,7 +409,7 @@ fn test_vol_cube_materialize_tenor_slice() {
         1.0,
         5.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     let surf_vol = finstack_quant_models::volatility::get_surface_vol(&surface, 1.0, 0.03).unwrap();
@@ -426,7 +435,9 @@ fn test_vol_cube_materialize_expiry_slice() {
         &cube,
         1.0,
         &strikes,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
     )
     .unwrap();
     assert_eq!(surface.expiry(), 1.0);
@@ -445,16 +456,156 @@ fn expiry_slice_preserves_coordinates_through_vol_source() {
         &cube,
         1.0,
         &[0.02, 0.03, 0.04],
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
     )
     .unwrap();
     let serialized = serde_json::to_value(&slice).unwrap();
     assert_eq!(serialized["expiry"], 1.0);
     assert!(serialized.get("expiries").is_none());
     let source = VolSource::CubeExpirySlice(Arc::new(serde_json::from_value(serialized).unwrap()));
-    assert!((source.get_vol(1.0, 10.0, 0.03).unwrap() - 0.3).abs() < 1e-14);
-    assert!((source.get_vol_clamped(1.0, 10.0, 0.03).unwrap() - 0.3).abs() < 1e-14);
-    assert!(source.get_vol(2.0, 10.0, 0.03).is_err());
+    assert!(
+        (source
+            .quote(
+                VolPoint::Slice {
+                    expiry: 1.0,
+                    tenor: 10.0,
+                    strike: 0.03
+                },
+                VolBoundary::Strict
+            )
+            .unwrap()
+            .sigma
+            - 0.3)
+            .abs()
+            < 1e-14
+    );
+    assert!(
+        (source
+            .quote(
+                VolPoint::Slice {
+                    expiry: 1.0,
+                    tenor: 10.0,
+                    strike: 0.03
+                },
+                VolBoundary::Flat
+            )
+            .unwrap()
+            .sigma
+            - 0.3)
+            .abs()
+            < 1e-14
+    );
+    assert!(
+        source
+            .quote(
+                VolPoint::Slice {
+                    expiry: 2.0,
+                    tenor: 10.0,
+                    strike: 0.03
+                },
+                VolBoundary::Strict
+            )
+            .is_err()
+    );
+    // beta=1 and nu=0 make these two rows exact Black levels 0.1
+    // and 0.3. The fixed-expiry total variance midpoint is sqrt(0.05).
+    let sampled = materialize_cube_expiry_slice(
+        &cube,
+        1.,
+        &[0.03],
+        VolQuoteType::BlackLognormal,
+        VolInterpolationMode::TotalVariance,
+        "TV-SLICE",
+    )
+    .unwrap();
+    let mut wire = serde_json::to_value(&sampled).unwrap();
+    let restored: finstack_quant_core::market_data::surfaces::VolCubeExpirySlice =
+        serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(restored.source_cube(), Some(&cube));
+    assert_eq!(restored.id().as_str(), "TV-SLICE");
+    let mid =
+        finstack_quant_models::volatility::get_cube_expiry_slice_vol(&restored, 7.5, 0.03).unwrap();
+    assert!((mid - 0.22360679774997896).abs() < 1e-14);
+    wire["expiry"] = serde_json::json!(2.);
+    assert!(
+        serde_json::from_value::<finstack_quant_core::market_data::surfaces::VolCubeExpirySlice>(
+            wire
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn shifted_cube_retains_its_clock_and_requires_the_exact_output_family() {
+    use finstack_quant_core::dates::{DayCount, VolatilityClock};
+    use finstack_quant_models::volatility::VolatilityConvention;
+    let clock = VolatilityClock::new(
+        time::macros::date!(2025 - 01 - 02),
+        DayCount::Act365F,
+        Default::default(),
+    )
+    .unwrap();
+    // Beta one with no volatility of volatility is exactly Black on displaced rates.
+    let params = SabrParameterData::new(0.2, 1.0, 0.0, 0.0, Some(0.02)).unwrap();
+    let cube = VolCube::from_grid("DISPLACED", &[1.0], &[5.0], &[params], &[-0.01])
+        .unwrap()
+        .with_expiry_clock(clock.clone());
+    use finstack_quant_models::volatility::{get_cube_vol, get_cube_vol_clamped};
+    let black = VolQuoteType::BlackLognormal;
+    let shifted = VolQuoteType::ShiftedBlackLognormal;
+    assert!(get_cube_vol(&cube, 1.0, 5.0, -0.01, black).is_err());
+    assert!(get_cube_vol_clamped(&cube, 2.0, 4.0, -0.01, black).is_err());
+    let displaced = get_cube_vol(&cube, 1.0, 5.0, -0.01, shifted).unwrap();
+    assert!((displaced - 0.2).abs() < 1e-14);
+    let source = VolSource::Cube(Arc::new(cube));
+    let point = VolPoint::Cube {
+        expiry: 2.0,
+        tenor: 4.0,
+        strike: -0.01,
+        output: VolQuoteType::ShiftedBlackLognormal,
+    };
+    let quote = source
+        .quote(point, VolBoundary::Flat)
+        .expect("displaced quote");
+    assert!((quote.sigma - 0.2).abs() < 1e-14);
+    assert_eq!(quote.expiry_clock, Some(&clock));
+    assert_eq!(quote.requested, point);
+    assert_eq!(
+        quote.effective,
+        VolPoint::Cube {
+            expiry: 1.0,
+            tenor: 5.0,
+            strike: -0.01,
+            output: VolQuoteType::ShiftedBlackLognormal
+        }
+    );
+    assert_eq!(
+        quote.convention,
+        VolatilityConvention::ShiftedLognormal { shift: 0.02 }
+    );
+    assert!(
+        quote
+            .require_convention(VolatilityConvention::ShiftedLognormal {
+                shift: 0.020000000000001
+            })
+            .is_err()
+    );
+    assert!(source.quote(point, VolBoundary::Strict).is_err());
+    assert!(
+        source
+            .quote(
+                VolPoint::Cube {
+                    expiry: 1.0,
+                    tenor: 5.0,
+                    strike: 0.03,
+                    output: VolQuoteType::BlackLognormal
+                },
+                VolBoundary::Strict
+            )
+            .is_err()
+    );
 }
 
 #[test]
@@ -472,8 +623,9 @@ fn shifted_materialization_preserves_convention_and_displacement_rows() {
         &cube,
         5.0,
         &[0.02, 0.03, 0.04],
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::ShiftedBlackLognormal,
         finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-TENOR",
     )
     .unwrap();
     assert_eq!(surface.quote_type(), VolQuoteType::ShiftedBlackLognormal);
@@ -483,6 +635,34 @@ fn shifted_materialization_preserves_convention_and_displacement_rows() {
             .is_err()
     );
     assert_eq!(surface.displacements(), Some(&[0.02, 0.04][..]));
+    let variance = materialize_cube_tenor_slice(
+        &cube,
+        5.0,
+        &[0.03],
+        VolQuoteType::ShiftedBlackLognormal,
+        VolInterpolationMode::TotalVariance,
+        "SABR-TENOR-VARIANCE",
+    )
+    .unwrap();
+    let variance = VolSource::Surface(Arc::new(variance));
+    let quote = |expiry| {
+        variance.quote(
+            VolPoint::Strike {
+                expiry,
+                strike: 0.03,
+            },
+            VolBoundary::Strict,
+        )
+    };
+    assert_eq!(
+        quote(1.0).unwrap().convention,
+        VolatilityConvention::ShiftedLognormal { shift: 0.02 }
+    );
+    assert_eq!(
+        quote(3.0).unwrap().convention,
+        VolatilityConvention::ShiftedLognormal { shift: 0.04 }
+    );
+    assert!(quote(2.0).is_err());
     let restored: VolSurface =
         serde_json::from_str(&serde_json::to_string(&surface).unwrap()).unwrap();
     for artifact in [
@@ -504,30 +684,106 @@ fn shifted_materialization_preserves_convention_and_displacement_rows() {
     ] {
         assert_eq!(artifact.displacements(), surface.displacements());
         let source = VolSource::Surface(Arc::new(artifact));
-        assert!(source.get_convention(2.0, 5.0).is_err());
-        assert!(source.get_vol(2.0, 5.0, 0.03).is_err());
-        assert!(source.get_vol_clamped(2.0, 5.0, 0.03).is_err());
+        assert!(
+            source
+                .quote(
+                    VolPoint::Tenor {
+                        expiry: 2.0,
+                        tenor: 5.0
+                    },
+                    VolBoundary::Strict
+                )
+                .is_err()
+        );
+        assert!(
+            source
+                .quote(
+                    VolPoint::Strike {
+                        expiry: 2.0,
+                        strike: 0.03
+                    },
+                    VolBoundary::Strict
+                )
+                .is_err()
+        );
+        assert!(
+            source
+                .quote(
+                    VolPoint::Strike {
+                        expiry: 2.0,
+                        strike: 0.03
+                    },
+                    VolBoundary::Flat
+                )
+                .is_err()
+        );
         for (expiry, shift) in [(1.0, 0.02), (3.0, 0.04)] {
             assert_eq!(
-                source.get_convention(expiry, 5.0).unwrap(),
+                source
+                    .quote(
+                        VolPoint::Strike {
+                            expiry,
+                            strike: 0.03
+                        },
+                        VolBoundary::Strict
+                    )
+                    .unwrap()
+                    .convention,
                 VolatilityConvention::ShiftedLognormal { shift }
             );
-            assert!(source.get_vol(expiry, 5.0, 0.03).is_ok());
+            assert!(
+                source
+                    .quote(
+                        VolPoint::Strike {
+                            expiry,
+                            strike: 0.03
+                        },
+                        VolBoundary::Flat
+                    )
+                    .is_ok()
+            );
         }
     }
     let slice = materialize_cube_expiry_slice(
         &cube,
         1.0,
         &[0.03],
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::ShiftedBlackLognormal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
     )
     .unwrap();
     let source = VolSource::CubeExpirySlice(Arc::new(slice));
     assert_eq!(
-        source.get_convention(1.0, 5.0).unwrap(),
+        source
+            .quote(
+                VolPoint::Slice {
+                    expiry: 1.0,
+                    tenor: 5.0,
+                    strike: 0.03
+                },
+                VolBoundary::Strict
+            )
+            .unwrap()
+            .convention,
         VolatilityConvention::ShiftedLognormal { shift: 0.02 }
     );
-    assert!((source.get_vol(1.0, 5.0, 0.03).unwrap() - 0.2).abs() < 1e-14);
+    assert!(
+        (source
+            .quote(
+                VolPoint::Slice {
+                    expiry: 1.0,
+                    tenor: 5.0,
+                    strike: 0.03
+                },
+                VolBoundary::Strict
+            )
+            .unwrap()
+            .sigma
+            - 0.2)
+            .abs()
+            < 1e-14
+    );
 }
 
 #[test]
@@ -543,7 +799,9 @@ fn materialized_expiry_slice_interpolates_direct_vol_along_tenor() {
         &cube,
         1.0,
         &[strike],
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
     )
     .unwrap();
     let tenor = 2.5;
@@ -552,7 +810,7 @@ fn materialized_expiry_slice_interpolates_direct_vol_along_tenor() {
         1.0,
         1.0,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     let high = finstack_quant_models::volatility::get_cube_vol(
@@ -560,7 +818,7 @@ fn materialized_expiry_slice_interpolates_direct_vol_along_tenor() {
         1.0,
         4.0,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
     assert!(
@@ -601,7 +859,7 @@ fn normal_sabr_clamped_path_rejects_nonpositive_shifted_levels() {
             1.0,
             2.0,
             -0.01,
-            finstack_quant_models::volatility::VolatilityConvention::Normal
+            VolQuoteType::Normal
         )
         .is_err()
     );
@@ -614,7 +872,7 @@ fn normal_sabr_clamped_path_rejects_nonpositive_shifted_levels() {
             1.0,
             2.0,
             -0.02,
-            finstack_quant_models::volatility::VolatilityConvention::Normal
+            VolQuoteType::Normal
         )
         .is_ok()
     );
@@ -630,12 +888,23 @@ fn test_vol_source_cube() {
     let p = SabrParameterData::new(0.035, 0.5, 0.4, -0.2, None).unwrap();
     let cube = VolCube::from_grid("TEST", &[1.0, 5.0], &[5.0, 10.0], &[p; 4], &[0.03; 4]).unwrap();
     let provider = VolSource::Cube(Arc::new(cube));
-    let vol = provider.get_vol(1.0, 5.0, 0.03).unwrap();
+    let vol = provider
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.03,
+                output: VolQuoteType::BlackLognormal,
+            },
+            VolBoundary::Strict,
+        )
+        .unwrap()
+        .sigma;
     assert!(vol.is_finite() && vol > 0.0);
 }
 
 #[test]
-fn test_vol_source_surface_ignores_tenor() {
+fn test_vol_source_surface_rejects_unrelated_tenor() {
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
     };
@@ -650,11 +919,26 @@ fn test_vol_source_surface_ignores_tenor() {
         .build()
         .unwrap();
     let provider = VolSource::Surface(Arc::new(surface));
-    let vol_a = provider.get_vol(1.5, 5.0, 0.03).unwrap();
-    let vol_b = provider.get_vol(1.5, 999.0, 0.03).unwrap();
+    let point = VolPoint::Strike {
+        expiry: 1.5,
+        strike: 0.03,
+    };
+    let quote = provider.quote(point, VolBoundary::Strict).unwrap();
+    // Linear midpoint between 21% and 20% at the exact strike.
+    assert!((quote.sigma - 0.205).abs() < 1e-14);
+    assert_eq!(quote.requested, point);
+    assert_eq!(quote.effective, point);
+    assert!(quote.expiry_clock.is_none());
     assert!(
-        (vol_a - vol_b).abs() < 1e-14,
-        "VolSurface should ignore tenor"
+        provider
+            .quote(
+                VolPoint::Tenor {
+                    expiry: 1.5,
+                    tenor: 999.0
+                },
+                VolBoundary::Strict
+            )
+            .is_err()
     );
 }
 
@@ -668,7 +952,18 @@ fn test_market_context_cube_builds_vol_source() {
     let retrieved = ctx.get_vol_cube("USD-SWPT").unwrap();
     assert_eq!(retrieved.id().as_str(), "USD-SWPT");
     let provider = VolSource::Cube(retrieved);
-    let vol = provider.get_vol(1.0, 5.0, 0.03).unwrap();
+    let vol = provider
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.03,
+                output: VolQuoteType::BlackLognormal,
+            },
+            VolBoundary::Strict,
+        )
+        .unwrap()
+        .sigma;
     assert!(vol.is_finite() && vol > 0.0);
 }
 
@@ -689,10 +984,42 @@ fn test_market_context_surface_builds_vol_source() {
         .unwrap();
     let ctx = MarketContext::new().insert_surface(surface);
     let provider = VolSource::Surface(ctx.get_surface("EQ-VOL").unwrap());
-    let vol = provider
-        .get_vol_clamped(1.5, 999.0, 95.0)
+    let interior = provider
+        .quote(
+            VolPoint::Strike {
+                expiry: 1.5,
+                strike: 95.0,
+            },
+            VolBoundary::Flat,
+        )
+        .expect("interior vol");
+    assert_eq!(interior.sigma, 0.2);
+    assert_eq!(interior.effective, interior.requested);
+    let quote = provider
+        .quote(
+            VolPoint::Strike {
+                expiry: 3.0,
+                strike: 85.0,
+            },
+            VolBoundary::Flat,
+        )
         .expect("clamped vol");
-    assert!(vol > 0.0);
+    assert_eq!(quote.sigma, 0.2);
+    assert_eq!(
+        quote.effective,
+        VolPoint::Strike {
+            expiry: 2.0,
+            strike: 90.0
+        }
+    );
+    assert_eq!(
+        quote.requested,
+        VolPoint::Strike {
+            expiry: 3.0,
+            strike: 85.0
+        }
+    );
+    assert_eq!(quote.source.get_id().as_str(), "EQ-VOL");
 }
 
 #[test]
@@ -705,7 +1032,6 @@ fn test_market_context_stats_includes_vol_cubes() {
 
 // Normal (Bachelier) vol quoting tests
 
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
 use finstack_quant_models::closed_form::{black_shifted_price, black76_price};
 
@@ -766,7 +1092,7 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
             1.0,
             5.0,
             strike,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+            VolQuoteType::BlackLognormal,
         )
         .unwrap();
         let sigma_n = finstack_quant_models::volatility::get_cube_vol(
@@ -774,7 +1100,7 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
             1.0,
             5.0,
             strike,
-            finstack_quant_models::volatility::VolatilityConvention::Normal,
+            VolQuoteType::Normal,
         )
         .unwrap();
         assert!(sigma_n.is_finite() && sigma_n > 0.0);
@@ -831,7 +1157,7 @@ fn test_vol_cube_vol_normal_negative_rates_with_shift() {
         1.0,
         5.0,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Normal,
+        VolQuoteType::Normal,
     )
     .unwrap();
     assert!(sigma_n.is_finite() && sigma_n > 0.0);
@@ -842,7 +1168,7 @@ fn test_vol_cube_vol_normal_negative_rates_with_shift() {
         1.0,
         5.0,
         strike,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::ShiftedBlackLognormal,
     )
     .unwrap();
     let price = black_shifted_price(
@@ -894,17 +1220,12 @@ fn test_vol_cube_vol_normal_atm_approximation() {
         1.0,
         5.0,
         fwd,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        VolQuoteType::BlackLognormal,
     )
     .unwrap();
-    let sigma_n = finstack_quant_models::volatility::get_cube_vol(
-        &cube,
-        1.0,
-        5.0,
-        fwd,
-        finstack_quant_models::volatility::VolatilityConvention::Normal,
-    )
-    .unwrap();
+    let sigma_n =
+        finstack_quant_models::volatility::get_cube_vol(&cube, 1.0, 5.0, fwd, VolQuoteType::Normal)
+            .unwrap();
 
     assert!((sigma_ln - 0.20428285508051802).abs() < 1e-12);
     assert!((sigma_n - 0.0061181715304190806).abs() < 1e-12);
@@ -930,7 +1251,7 @@ fn test_vol_cube_vol_normal_rejects_degenerate_point() {
             1.0,
             5.0,
             0.02,
-            finstack_quant_models::volatility::VolatilityConvention::Normal
+            VolQuoteType::Normal
         )
         .is_err()
     );
@@ -941,7 +1262,7 @@ fn test_vol_cube_vol_normal_rejects_degenerate_point() {
             1.0,
             5.0,
             0.02,
-            finstack_quant_models::volatility::VolatilityConvention::Normal
+            VolQuoteType::Normal
         )
         .is_err()
     );
@@ -963,8 +1284,9 @@ fn test_vol_cube_materialize_tenor_slice_normal() {
         &cube,
         5.0,
         &strikes,
-        finstack_quant_models::volatility::VolatilityConvention::Normal,
+        VolQuoteType::Normal,
         finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-TENOR",
     )
     .unwrap();
     assert_eq!(surface.quote_type(), VolQuoteType::Normal);
@@ -975,7 +1297,7 @@ fn test_vol_cube_materialize_tenor_slice_normal() {
         1.0,
         5.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Normal,
+        VolQuoteType::Normal,
     )
     .unwrap();
     let surf_vol = finstack_quant_models::volatility::get_surface_vol(&surface, 1.0, 0.03).unwrap();
@@ -1001,7 +1323,9 @@ fn test_vol_cube_materialize_expiry_slice_normal() {
         &cube,
         1.0,
         &strikes,
-        finstack_quant_models::volatility::VolatilityConvention::Normal,
+        VolQuoteType::Normal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
     )
     .unwrap();
     assert_eq!(surface.quote_type(), VolQuoteType::Normal);
@@ -1024,14 +1348,9 @@ fn zero_vol_of_vol_cube_preserves_the_exact_black_limit() {
         for expiry in [1.0, 3.0, 5.0] {
             for tenor in [2.0, 6.0, 10.0] {
                 for strike in [0.02, 0.03, 0.04] {
-                    let vol = get_cube_vol(
-                        &cube,
-                        expiry,
-                        tenor,
-                        strike,
-                        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-                    )
-                    .unwrap();
+                    let vol =
+                        get_cube_vol(&cube, expiry, tenor, strike, VolQuoteType::BlackLognormal)
+                            .unwrap();
                     assert!(
                         (vol - 0.2).abs() < 1e-14,
                         "{expiry}x{tenor}, K={strike}: {vol}"
@@ -1103,25 +1422,50 @@ fn cube_lookups_agree_on_explicit_quote_conventions() {
             });
             for row in &rows {
                 let (expiry, tenor, strike) = (row.expiry, row.tenor, row.strike);
-                assert!(source.get_convention(expiry, tenor).is_err());
-                assert_eq!(
+                assert!(
                     source
-                        .get_cube_convention(expiry, tenor, black, false)
-                        .unwrap(),
-                    black
+                        .quote(VolPoint::Tenor { expiry, tenor }, VolBoundary::Strict)
+                        .is_err()
                 );
+                let output = if shift.is_some() {
+                    VolQuoteType::ShiftedBlackLognormal
+                } else {
+                    VolQuoteType::BlackLognormal
+                };
                 let targets = match mode {
                     VolInterpolationMode::Vol => &row.vol,
                     VolInterpolationMode::TotalVariance => &row.variance,
                 };
                 for ((convention, actual), target) in [
                     (
-                        VolatilityConvention::Lognormal,
-                        source.get_vol(expiry, tenor, strike),
+                        output,
+                        source
+                            .quote(
+                                VolPoint::Cube {
+                                    expiry,
+                                    tenor,
+                                    strike,
+                                    output,
+                                },
+                                VolBoundary::Strict,
+                            )
+                            .and_then(|q| q.require_convention(black))
+                            .map(|q| q.sigma),
                     ),
                     (
-                        VolatilityConvention::Normal,
-                        source.get_normal_vol(expiry, tenor, strike),
+                        VolQuoteType::Normal,
+                        source
+                            .quote(
+                                VolPoint::Cube {
+                                    expiry,
+                                    tenor,
+                                    strike,
+                                    output: VolQuoteType::Normal,
+                                },
+                                VolBoundary::Strict,
+                            )
+                            .and_then(|q| q.require_convention(VolatilityConvention::Normal))
+                            .map(|q| q.sigma),
                     ),
                 ]
                 .into_iter()
@@ -1158,8 +1502,7 @@ fn cube_lookups_agree_on_explicit_quote_conventions() {
 fn vol_cube_materialization_retains_clock_and_rejects_incompatible_shifts() {
     use finstack_quant_core::dates::{DayCount, VolatilityClock};
     use finstack_quant_models::volatility::{
-        VolatilityConvention, get_cube_vol, materialize_cube_expiry_slice,
-        materialize_cube_tenor_slice,
+        get_cube_vol, materialize_cube_expiry_slice, materialize_cube_tenor_slice,
     };
 
     let clock = VolatilityClock::new(
@@ -1175,8 +1518,8 @@ fn vol_cube_materialization_retains_clock_and_rejects_incompatible_shifts() {
         .with_expiry_clock(clock.clone());
     let cube: VolCube = serde_json::from_str(&serde_json::to_string(&cube).unwrap()).unwrap();
     assert_eq!(cube.expiry_clock(), Some(&clock));
-    let black = VolatilityConvention::Lognormal;
-    let normal = VolatilityConvention::Normal;
+    let black = VolQuoteType::BlackLognormal;
+    let normal = VolQuoteType::Normal;
     assert!(get_cube_vol(&cube, 1.0, 5.0, 0.03, black).is_ok());
     assert!(get_cube_vol(&cube, 1.5, 5.0, 0.03, black).is_err());
     assert!(
@@ -1192,20 +1535,45 @@ fn vol_cube_materialization_retains_clock_and_rejects_incompatible_shifts() {
         .is_err()
     );
     assert!(
-        materialize_cube_tenor_slice(&cube, 5.0, &[0.03], black, VolInterpolationMode::Vol)
-            .is_err()
+        materialize_cube_tenor_slice(
+            &cube,
+            5.0,
+            &[0.03],
+            black,
+            VolInterpolationMode::Vol,
+            "SABR-TENOR"
+        )
+        .is_err()
     );
     assert!(
-        materialize_cube_tenor_slice(&cube, 4.0, &[0.03], normal, VolInterpolationMode::Vol)
-            .is_err()
+        materialize_cube_tenor_slice(
+            &cube,
+            4.0,
+            &[0.03],
+            normal,
+            VolInterpolationMode::Vol,
+            "SABR-TENOR"
+        )
+        .is_err()
     );
-    assert!(materialize_cube_expiry_slice(&cube, 0.5, &[0.03], normal).is_err());
+    assert!(
+        materialize_cube_expiry_slice(
+            &cube,
+            0.5,
+            &[0.03],
+            normal,
+            finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            "SABR-EXPIRY"
+        )
+        .is_err()
+    );
     let surface = materialize_cube_tenor_slice(
         &cube,
         5.0,
         &[0.03],
         normal,
         VolInterpolationMode::TotalVariance,
+        "SABR-TENOR",
     )
     .unwrap();
     assert_eq!(surface.expiry_clock(), Some(&clock));
@@ -1213,18 +1581,26 @@ fn vol_cube_materialization_retains_clock_and_rejects_incompatible_shifts() {
         surface.interpolation_mode(),
         VolInterpolationMode::TotalVariance
     );
-    let slice = materialize_cube_expiry_slice(&cube, 2.0, &[0.03], normal).unwrap();
+    let slice = materialize_cube_expiry_slice(
+        &cube,
+        2.0,
+        &[0.03],
+        normal,
+        finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-EXPIRY",
+    )
+    .unwrap();
     assert_eq!(slice.expiry_clock(), Some(&clock));
 }
 
 #[test]
 fn mixed_beta_nodes_preserve_endpoints_and_reject_midpoint_queries() {
-    use finstack_quant_models::volatility::{VolatilityConvention, get_cube_vol};
+    use finstack_quant_models::volatility::get_cube_vol;
     let left = SabrParameterData::new(0.04, 0.5, 0.0, 0.0, None).unwrap();
     let right = SabrParameterData::new(0.2, 1.0, 0.0, 0.0, None).unwrap();
     let cube =
         VolCube::from_grid("MIXED", &[1.0], &[5.0, 10.0], &[left, right], &[0.04; 2]).unwrap();
-    let vol = |tenor| get_cube_vol(&cube, 1.0, tenor, 0.04, VolatilityConvention::Lognormal);
+    let vol = |tenor| get_cube_vol(&cube, 1.0, tenor, 0.04, VolQuoteType::BlackLognormal);
     assert!((vol(5.0).unwrap() - 0.20008333333333).abs() < 1e-12);
     assert!((vol(10.0).unwrap() - 0.20).abs() < 1e-12);
     for tenor in [7.5, 7.50000001] {
@@ -1238,16 +1614,14 @@ fn mixed_beta_nodes_preserve_endpoints_and_reject_midpoint_queries() {
     let right = SabrParameterData::new(0.08, 0.5, 0.0, 0.0, None).unwrap();
     let cube =
         VolCube::from_grid("COMMON", &[1.0], &[5.0, 10.0], &[left, right], &[0.04; 2]).unwrap();
-    let vol =
-        |tenor| get_cube_vol(&cube, 1.0, tenor, 0.04, VolatilityConvention::Lognormal).unwrap();
+    let vol = |tenor| get_cube_vol(&cube, 1.0, tenor, 0.04, VolQuoteType::BlackLognormal).unwrap();
     assert!((vol(7.5) - vol(7.50000001)).abs() < 1e-8);
 }
 
 #[test]
 fn black_limit_expiry_slice_preserves_the_selected_interpolation_law() {
     use finstack_quant_models::volatility::{
-        VolatilityConvention, get_cube_expiry_slice_vol, get_cube_vol,
-        materialize_cube_expiry_slice,
+        get_cube_expiry_slice_vol, get_cube_vol, materialize_cube_expiry_slice,
     };
     // CORE-MARKET-16. At beta=1 and nu=0, Black sigma equals alpha.
     // Independent midpoint references are the arithmetic mean and sqrt(0.07).
@@ -1266,10 +1640,18 @@ fn black_limit_expiry_slice_preserves_the_selected_interpolation_law() {
         (VolInterpolationMode::TotalVariance, 0.2645751311064591),
     ] {
         let cube = cube.clone().with_interpolation_mode(mode);
-        let convention = VolatilityConvention::Lognormal;
+        let convention = VolQuoteType::BlackLognormal;
         let sigma = get_cube_vol(&cube, 2.0, 3.0, 0.03, convention).unwrap();
         assert!((sigma - expected).abs() < 1e-14);
-        let slice = materialize_cube_expiry_slice(&cube, 2.0, &[0.03], convention).unwrap();
+        let slice = materialize_cube_expiry_slice(
+            &cube,
+            2.0,
+            &[0.03],
+            convention,
+            finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            "SABR-EXPIRY",
+        )
+        .unwrap();
         for tenor in [1.0, 3.0, 5.0] {
             let value = get_cube_expiry_slice_vol(&slice, tenor, 0.03).unwrap();
             assert!((value - expected).abs() < 1e-14);

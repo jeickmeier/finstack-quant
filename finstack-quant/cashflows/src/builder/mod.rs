@@ -109,6 +109,7 @@ pub use rate_helpers::{
     project_index_rate, project_overnight_rate,
 };
 pub use schedule::merge::merge_cashflow_schedules;
+pub use schedule::ordering::compare_flows;
 pub use schedule::table::CashFlowRow;
 pub use schedule::types::{
     CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening, OvernightCoupon,

@@ -108,7 +108,10 @@ fn mc_expiry_only_down_out_call_matches_vanilla() {
             num_paths: 65_536,
             steps_per_year: 1.0,
             min_steps: 1,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     };
     // K > H makes the terminal barrier redundant for a call. Include a
@@ -203,6 +206,12 @@ fn processed_knockout_rebate_is_paid_exactly_once_across_expiry() {
         (PayoutTiming::AtExpiry, [50_000.0, 50_000.0, 0.0]),
     ] {
         inst.rebate_timing = Some(timing);
+        inst.at_hit_payment = (timing == PayoutTiming::AtHit).then_some(
+            finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+                hit_date: before,
+                discharge_date: before,
+            },
+        );
         for (as_of, remaining) in [before, inst.expiry, after].into_iter().zip(remaining) {
             for result in [
                 FxBarrierOptionAnalyticalPricer.price_dyn(&inst, &market, as_of),
@@ -213,9 +222,15 @@ fn processed_knockout_rebate_is_paid_exactly_once_across_expiry() {
             }
         }
     }
-    // A same-day processed hit uses the same settled-event state; the
-    // boolean does not introduce another unpaid at-hit receivable.
+    // The hit alone cannot establish settlement.
     inst.rebate_timing = Some(PayoutTiming::AtHit);
+    assert!(expired_barrier_value_per_unit(&inst, 1.25).is_err());
+    inst.at_hit_payment = Some(
+        finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+            hit_date: inst.expiry,
+            discharge_date: inst.expiry,
+        },
+    );
     assert_eq!(
         expired_barrier_value_per_unit(&inst, 1.25).expect("settled"),
         0.0
@@ -224,12 +239,9 @@ fn processed_knockout_rebate_is_paid_exactly_once_across_expiry() {
     // is rejected, and at-expiry timing matures the rebate.
     inst.barrier_type = BarrierType::UpAndIn;
     inst.observed_barrier_breached = Some(false);
+    inst.at_hit_payment = None;
     assert!(inst.validate().is_err());
-    assert!(
-        expired_barrier_value_per_unit(&inst, 1.15)
-            .expect("known observation state")
-            .is_nan()
-    );
+    assert!(expired_barrier_value_per_unit(&inst, 1.15).is_err());
     inst.rebate_timing = Some(PayoutTiming::AtExpiry);
     let rebate = expired_barrier_value_per_unit(&inst, 1.15).expect("KI rebate");
     assert!((rebate - 0.05).abs() < 1e-14);
@@ -899,6 +911,12 @@ fn knocked_out_fx_barrier_prices_without_vol_surface() {
     }
 
     inst.rebate_timing = Some(PayoutTiming::AtHit);
+    inst.at_hit_payment = Some(
+        finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+            hit_date: as_of,
+            discharge_date: as_of,
+        },
+    );
     for result in [
         FxBarrierOptionAnalyticalPricer.price_dyn(&inst, &MarketContext::new(), as_of),
         FxBarrierOptionMcPricer::new().price_dyn(&inst, &MarketContext::new(), as_of),
@@ -909,6 +927,7 @@ fn knocked_out_fx_barrier_prices_without_vol_surface() {
         );
     }
 
+    inst.at_hit_payment = None;
     inst.rebate = None;
     inst.rebate_timing = None;
     for result in [

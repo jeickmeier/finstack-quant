@@ -1,7 +1,7 @@
 //! Two-dimensional ADI operator infrastructure.
 //!
 //! Provides directional tridiagonal operators for ADI splitting and an
-//! explicit cross-derivative operator using the standard four-point stencil
+//! explicit cross-derivative operator using the tensor product of centered first differences
 //! on the tensor-product grid.
 //!
 //! Each ADI sweep applies a 1D tridiagonal solve along one dimension while
@@ -10,9 +10,11 @@
 
 use super::boundary::BoundaryCondition;
 use super::grid2d::Grid2D;
-use super::operator::{central_stencil, check_pivot, node_stencil};
+use super::operator::{
+    ThomasFactor, admissible_diffusion, central_stencil, check_pivot, node_stencil,
+};
 use super::problem2d::PdeProblem2D;
-use finstack_quant_core::Result;
+use finstack_quant_core::{Error, Result};
 
 /// The y-levels the ADI systems solve for.
 ///
@@ -82,7 +84,7 @@ pub(super) struct Operators2D {
     y_upper: Vec<f64>,
     /// `0.5 * source(x, y, t)` shared by x and y; empty when all source terms are zero.
     half_source: Vec<f64>,
-    /// Cross-derivative coefficients `a_xy / (4 * hx * hy)` at solved points.
+    /// Mixed coefficients `a_xy` before applying the two first derivatives.
     pub(super) cross_deriv: Vec<f64>,
     x_bc_lower_scale: Vec<f64>,
     x_bc_upper_scale: Vec<f64>,
@@ -111,10 +113,38 @@ impl Default for SolvedRows {
 
 impl Operators2D {
     /// Assemble all directional operators and the cross-derivative at time `t`.
-    pub(super) fn assemble<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D, t: f64) -> Self {
+    pub(super) fn assemble<P: PdeProblem2D + ?Sized>(
+        problem: &P,
+        grid: &Grid2D,
+        t: f64,
+    ) -> Result<Self> {
         let mut ops = Self::default();
-        ops.assemble_into(problem, grid, t);
-        ops
+        ops.assemble_into(problem, grid, t)?;
+        Ok(ops)
+    }
+
+    /// Change time units on a freshly assembled interval, including all
+    /// affine terms. Never cache this copy across time levels.
+    pub(super) fn rescale_time(&mut self, scale: f64) {
+        for band in [
+            &mut self.x_lower,
+            &mut self.x_main,
+            &mut self.x_upper,
+            &mut self.y_lower,
+            &mut self.y_main,
+            &mut self.y_upper,
+            &mut self.y_lower_edge_upper2,
+            &mut self.cross_deriv,
+            &mut self.half_source,
+            &mut self.x_bc_lower_rhs,
+            &mut self.x_bc_upper_rhs,
+            &mut self.y_bc_lower_rhs,
+            &mut self.y_bc_upper_rhs,
+        ] {
+            for value in band {
+                *value *= scale;
+            }
+        }
     }
 
     /// Single-pass in-place assembly reusing existing flat allocations.
@@ -123,7 +153,7 @@ impl Operators2D {
         problem: &P,
         grid: &Grid2D,
         t: f64,
-    ) {
+    ) -> Result<()> {
         let nx_int = grid.nx_interior();
         let rows = SolvedRows::of(problem, grid);
         let ny_int = rows.count;
@@ -159,10 +189,6 @@ impl Operators2D {
             self.y_lower_edge_upper2.clear();
         }
 
-        if interior == 0 {
-            return;
-        }
-
         let x_pts = grid.x().points();
         let y_pts = grid.y().points();
         let deg_weights = if rows.first == 0 {
@@ -176,7 +202,7 @@ impl Operators2D {
             let x = x_pts[i];
             let hx_m = x_pts[i] - x_pts[i - 1];
             let hx_p = x_pts[i + 1] - x_pts[i];
-            let hx_avg = 0.5 * (hx_m + hx_p);
+
             let row_base = ii * ny_int;
 
             for jj in 0..ny_int {
@@ -196,6 +222,17 @@ impl Operators2D {
 
                 let ax = problem.diffusion_xx(x, y, t);
                 let bx = problem.convection_x(x, y, t);
+                let ay = problem.diffusion_yy(x, y, t);
+                let a_xy = problem.mixed_diffusion(x, y, t);
+                let by = problem.convection_y(x, y, t);
+                if !admissible_diffusion(ax, ay, a_xy)
+                    || ![bx, by, src, reaction].iter().all(|v| v.is_finite())
+                    || (j == 0 && (ay != 0. || a_xy != 0. || by < 0.))
+                {
+                    return Err(Error::Validation(format!(
+                        "inadmissible PDE sample at ({i},{j}) time {t}"
+                    )));
+                }
                 let (xlo, xmi, xup) = if j == 0 {
                     central_stencil(ax, bx, hx_m, hx_p)
                 } else {
@@ -206,7 +243,6 @@ impl Operators2D {
                 self.x_upper[idx] = xup;
 
                 if j == 0 {
-                    let by = problem.convection_y(x, y, t);
                     self.y_lower[idx] = 0.0;
                     self.y_main[idx] = by * deg_weights[0] + c_half;
                     self.y_upper[idx] = by * deg_weights[1];
@@ -215,15 +251,13 @@ impl Operators2D {
                 } else {
                     let hy_m = y_pts[j] - y_pts[j - 1];
                     let hy_p = y_pts[j + 1] - y_pts[j];
-                    let hy_avg = 0.5 * (hy_m + hy_p);
-                    let ay = problem.diffusion_yy(x, y, t);
-                    let by = problem.convection_y(x, y, t);
+
                     let (ylo, ymi, yup) = node_stencil(ay, by, hy_m, hy_p);
                     self.y_lower[idx] = ylo;
                     self.y_main[idx] = ymi + c_half;
                     self.y_upper[idx] = yup;
-                    let a_xy = problem.mixed_diffusion(x, y, t);
-                    self.cross_deriv[idx] = a_xy / (4.0 * hx_avg * hy_avg);
+
+                    self.cross_deriv[idx] = a_xy;
                 }
             }
 
@@ -295,6 +329,7 @@ impl Operators2D {
                 self.y_uniform_x = true;
             }
         }
+        Ok(())
     }
 
     /// Refresh the boundary RHS corrections for time-varying boundary values
@@ -522,277 +557,126 @@ fn load_rhs(
     }
 }
 
-/// Pre-factored directional tridiagonal LU factors for one `alpha = theta * dt`.
-///
-/// X-factors use the operators' `[ii * ny_int + jj]` layout, so all `ny_int`
-/// x-lines sweep in lockstep. Y-factors hold one contiguous band of `ny_int`
-/// entries per distinct y-operator: a single band when the operators do not
-/// vary with x, else one per x-line.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Factor2D {
     alpha_bits: u64,
-    x_w: Vec<f64>,
-    x_inv_d: Vec<f64>,
-    x_u_fac: Vec<f64>,
-    y_w: Vec<f64>,
-    y_inv_d: Vec<f64>,
-    y_u_fac: Vec<f64>,
-    /// Multiplier of row 1 that removes the third weight of a degenerate lower
-    /// edge row, per band; empty without such an edge.
-    y_edge_factor: Vec<f64>,
+    x: Vec<ThomasFactor>,
+    y: Vec<ThomasFactor>,
+    edge: Vec<f64>,
 }
 
 impl Factor2D {
-    /// Bit pattern of the `alpha` this factorization was built for.
-    #[inline]
     pub(super) fn alpha_bits(&self) -> u64 {
         self.alpha_bits
     }
-
-    /// Factor both directional operators of `ops` for implicit weight `alpha`.
     pub(super) fn factor(ops: &Operators2D, alpha: f64) -> Result<Self> {
-        let mut factor = Self::default();
-        factor.factor_into(ops, alpha)?;
-        Ok(factor)
+        let mut result = Self::default();
+        result.factor_into(ops, alpha)?;
+        Ok(result)
     }
 
-    /// Factor both directional operators in place, reusing existing allocations.
     pub(super) fn factor_into(&mut self, ops: &Operators2D, alpha: f64) -> Result<()> {
-        let nx = ops.nx_int;
-        let ny = ops.ny_int;
-
+        let (nx, ny) = (ops.nx_int, ops.ny_int);
         self.alpha_bits = alpha.to_bits();
-        for band in [&mut self.x_w, &mut self.x_inv_d, &mut self.x_u_fac] {
-            band.resize(nx * ny, 0.0);
+        self.x.clear();
+        self.y.clear();
+        self.edge.clear();
+        for j in 0..ny {
+            self.x.push(ThomasFactor::line(alpha, nx, |i| {
+                let k = i * ny + j;
+                [
+                    -alpha * ops.x_lower[k],
+                    (-alpha).mul_add(ops.x_main[k], 1.),
+                    -alpha * ops.x_upper[k],
+                ]
+            })?);
         }
-        for jj in 0..ny {
-            let reach = alpha * ops.x_main[jj];
-            let d = 1.0 - reach;
-            check_pivot(d, 1.0, reach, 0, nx)?;
-            let inv_d = 1.0 / d;
-            self.x_w[jj] = 0.0;
-            self.x_inv_d[jj] = inv_d;
-            self.x_u_fac[jj] = (-alpha * ops.x_upper[jj]) * inv_d;
-        }
-        for ii in 1..nx {
-            let base = ii * ny;
-            let prev = base - ny;
-            for jj in 0..ny {
-                let w = (-alpha * ops.x_lower[base + jj]) * self.x_inv_d[prev + jj];
-                let diag = 1.0 - alpha * ops.x_main[base + jj];
-                let off = w * (-alpha * ops.x_upper[prev + jj]);
-                let d = diag - off;
-                check_pivot(d, diag, off, ii, nx)?;
-                let inv_d = 1.0 / d;
-                self.x_w[base + jj] = w;
-                self.x_inv_d[base + jj] = inv_d;
-                self.x_u_fac[base + jj] = (-alpha * ops.x_upper[base + jj]) * inv_d;
+        for i in 0..if ops.y_uniform_x { 1 } else { nx } {
+            let base = i * ny;
+            // Eliminate the third point of the solved v=0 equation by
+            // subtracting a multiple of the adjacent variance row.
+            let mut edge = 0.;
+            if let Some(&v) = ops.y_lower_edge_upper2.get(i)
+                && v != 0.
+            {
+                let upper = ops.y_upper[base + 1];
+                check_pivot(upper, 1, ny)?;
+                edge = v / upper;
             }
-        }
-
-        let n_bands = if ops.y_uniform_x { 1 } else { nx };
-        for band in [&mut self.y_w, &mut self.y_inv_d, &mut self.y_u_fac] {
-            band.resize(n_bands * ny, 0.0);
-        }
-        self.y_edge_factor.clear();
-        for band in 0..n_bands {
-            let base = band * ny;
-            let reach = alpha * ops.y_main[base];
-            let mut d = 1.0 - reach;
-            let mut c = -alpha * ops.y_upper[base];
-            if let Some(&upper2) = ops.y_lower_edge_upper2.get(band) {
-                let mut edge_factor = 0.0;
-                if upper2 != 0.0 {
-                    let upper1 = ops.y_upper[base + 1];
-                    check_pivot(upper1, upper2, 0.0, 1, ny)?;
-                    edge_factor = upper2 / upper1;
-                    d += edge_factor * alpha * ops.y_lower[base + 1];
-                    c -= edge_factor * (1.0 - alpha * ops.y_main[base + 1]);
+            self.edge.push(edge);
+            self.y.push(ThomasFactor::line(alpha, ny, |j| {
+                let k = base + j;
+                let mut d = (-alpha).mul_add(ops.y_main[k], 1.);
+                let mut upper = -alpha * ops.y_upper[k];
+                if j == 0 && edge != 0. {
+                    d = edge.mul_add(alpha * ops.y_lower[k + 1], d);
+                    upper = (-edge).mul_add((-alpha).mul_add(ops.y_main[k + 1], 1.), upper);
                 }
-                self.y_edge_factor.push(edge_factor);
-            }
-            check_pivot(d, 1.0, reach, 0, ny)?;
-            let mut inv_d = 1.0 / d;
-            self.y_w[base] = 0.0;
-            self.y_inv_d[base] = inv_d;
-            self.y_u_fac[base] = c * inv_d;
-            for jj in 1..ny {
-                let w = (-alpha * ops.y_lower[base + jj]) * inv_d;
-                let diag = 1.0 - alpha * ops.y_main[base + jj];
-                let off = w * c;
-                let d = diag - off;
-                check_pivot(d, diag, off, jj, ny)?;
-                inv_d = 1.0 / d;
-                c = -alpha * ops.y_upper[base + jj];
-                self.y_w[base + jj] = w;
-                self.y_inv_d[base + jj] = inv_d;
-                self.y_u_fac[base + jj] = c * inv_d;
-            }
+                [-alpha * ops.y_lower[k], d, upper]
+            })?);
         }
         Ok(())
     }
 
-    /// Solve `(I - alpha * A_x) out = rhs [- alpha * explicit_ax] + alpha * (src + bc_x)`
-    /// using lockstep contiguous `jj`-inner sweeps.
     pub(super) fn solve_x(
         &self,
         ops: &Operators2D,
         alpha: f64,
         rhs: &[f64],
-        explicit_ax: Option<&[f64]>,
+        explicit: Option<&[f64]>,
         out: &mut [f64],
-    ) {
-        // Column strips narrow enough to stay in cache across both sweeps.
-        const TILE: usize = 32;
-        let ny = ops.ny_int;
-        let last = ops.nx_int - 1;
+    ) -> Result<()> {
+        let (nx, ny) = (ops.nx_int, ops.ny_int);
+        let mut line = vec![0.; nx];
+        let mut solved = vec![0.; nx];
         let source = ops.source();
-
-        for j0 in (0..ny).step_by(TILE) {
-            let width = TILE.min(ny - j0);
-            for ii in 0..=last {
-                let start = ii * ny + j0;
-                let strip = start..start + width;
-                let (done, rest) = out.split_at_mut(start);
-                let row = &mut rest[..width];
-                load_rhs(
-                    row,
-                    alpha,
-                    &rhs[strip.clone()],
-                    explicit_ax.map(|ax| &ax[strip.clone()]),
-                    source.map(|source| &source[strip.clone()]),
-                );
-                if ii == 0 {
-                    add_scaled(row, alpha, &ops.x_bc_lower_rhs[strip]);
-                } else {
-                    let below = &done[start - ny..][..width];
-                    for ((v, &w), &below) in row.iter_mut().zip(&self.x_w[strip]).zip(below) {
-                        *v -= w * below;
-                    }
-                }
+        for (j, factor) in self.x.iter().enumerate() {
+            for (i, v) in line.iter_mut().enumerate() {
+                let k = i * ny + j;
+                *v = rhs[k] + alpha * (source.map_or(0., |s| s[k]) - explicit.map_or(0., |s| s[k]));
             }
-
-            let start = last * ny + j0;
-            let row = &mut out[start..start + width];
-            add_scaled(row, alpha, &ops.x_bc_upper_rhs[j0..j0 + width]);
-            for (v, &inv_d) in row.iter_mut().zip(&self.x_inv_d[start..]) {
-                *v *= inv_d;
-            }
-            for ii in (0..last).rev() {
-                let start = ii * ny + j0;
-                let strip = start..start + width;
-                let (head, above) = out.split_at_mut(start + ny);
-                let row = &mut head[start..start + width];
-                for (((v, &inv_d), &u_fac), &above) in row
-                    .iter_mut()
-                    .zip(&self.x_inv_d[strip.clone()])
-                    .zip(&self.x_u_fac[strip])
-                    .zip(&above[..width])
-                {
-                    *v = *v * inv_d - u_fac * above;
-                }
+            line[0] += alpha * ops.x_bc_lower_rhs[j];
+            line[nx - 1] += alpha * ops.x_bc_upper_rhs[j];
+            factor
+                .solve_into(&line, &mut solved)
+                .map_err(|e| Error::Internal(format!("ADI x line {j}: {e}")))?;
+            for (i, &v) in solved.iter().enumerate() {
+                out[i * ny + j] = v;
             }
         }
+        Ok(())
     }
 
-    /// Solve `(I - alpha * A_y) out = rhs [- alpha * explicit_ay] + alpha * (src + bc_y)`.
-    ///
-    /// Lines that share one factor band are swept four at a time.
     pub(super) fn solve_y(
         &self,
         ops: &Operators2D,
         alpha: f64,
         rhs: &[f64],
-        explicit_ay: Option<&[f64]>,
+        explicit: Option<&[f64]>,
         out: &mut [f64],
-    ) {
+    ) -> Result<()> {
         let ny = ops.ny_int;
-        let source = ops.source();
-        let lanes = if ops.y_uniform_x { 4 } else { 1 };
-
-        for (block, lines) in out.chunks_mut(lanes * ny).enumerate() {
-            let first = block * lanes;
-            let range = first * ny..first * ny + lines.len();
+        let mut line = vec![0.; ny];
+        for (i, solved) in out.chunks_exact_mut(ny).enumerate() {
+            let k = i * ny..(i + 1) * ny;
             load_rhs(
-                lines,
+                &mut line,
                 alpha,
-                &rhs[range.clone()],
-                explicit_ay.map(|ay| &ay[range.clone()]),
-                source.map(|source| &source[range]),
+                &rhs[k.clone()],
+                explicit.map(|s| &s[k.clone()]),
+                ops.source().map(|s| &s[k.clone()]),
             );
-            for (ii, line) in (first..).zip(lines.chunks_exact_mut(ny)) {
-                let lower = alpha * ops.y_bc_lower_rhs[ii];
-                let upper = alpha * ops.y_bc_upper_rhs[ii];
-                if let [only] = line {
-                    *only += lower + upper;
-                } else {
-                    line[0] += lower;
-                    line[ny - 1] += upper;
-                }
+            line[0] += alpha * ops.y_bc_lower_rhs[i];
+            line[ny - 1] += alpha * ops.y_bc_upper_rhs[i];
+            let index = if ops.y_uniform_x { 0 } else { i };
+            if self.edge[index] != 0. {
+                line[0] = (-self.edge[index]).mul_add(line[1], line[0]);
             }
-
-            let band = self.y_band(if ops.y_uniform_x { 0 } else { first }, ny);
-            if lines.len() == 4 * ny {
-                let (ab, cd) = lines.split_at_mut(2 * ny);
-                let (a, b) = ab.split_at_mut(ny);
-                let (c, d) = cd.split_at_mut(ny);
-                band.solve([a, b, c, d]);
-            } else {
-                for line in lines.chunks_exact_mut(ny) {
-                    band.solve([line]);
-                }
-            }
+            self.y[index]
+                .solve_into(&line, solved)
+                .map_err(|e| Error::Internal(format!("ADI y line {i}: {e}")))?;
         }
-    }
-
-    fn y_band(&self, band: usize, ny: usize) -> FactorBand<'_> {
-        let range = band * ny..(band + 1) * ny;
-        FactorBand {
-            w: &self.y_w[range.clone()],
-            inv_d: &self.y_inv_d[range.clone()],
-            u_fac: &self.y_u_fac[range],
-            edge: self.y_edge_factor.get(band).copied(),
-        }
-    }
-}
-
-/// Factors of one y-operator.
-struct FactorBand<'a> {
-    w: &'a [f64],
-    inv_d: &'a [f64],
-    u_fac: &'a [f64],
-    edge: Option<f64>,
-}
-
-impl FactorBand<'_> {
-    /// Solve `K` lines holding their right-hand sides, in place.
-    #[inline]
-    fn solve<const K: usize>(&self, lines: [&mut [f64]; K]) {
-        let n = self.w.len();
-        let (inv_d, u_fac) = (&self.inv_d[..n], &self.u_fac[..n]);
-        let mut lines = lines.map(|line| &mut line[..n]);
-        if let Some(edge) = self.edge {
-            for line in &mut lines {
-                line[0] -= edge * line[1];
-            }
-        }
-        let mut carry = lines.each_ref().map(|line| line[0]);
-        for jj in 1..n {
-            for k in 0..K {
-                carry[k] = lines[k][jj] - self.w[jj] * carry[k];
-                lines[k][jj] = carry[k];
-            }
-        }
-        for k in 0..K {
-            carry[k] *= inv_d[n - 1];
-            lines[k][n - 1] = carry[k];
-        }
-        for jj in (0..n - 1).rev() {
-            for k in 0..K {
-                carry[k] = lines[k][jj] * inv_d[jj] - u_fac[jj] * carry[k];
-                lines[k][jj] = carry[k];
-            }
-        }
+        Ok(())
     }
 }
 
@@ -854,50 +738,40 @@ pub(super) fn apply_cross_derivative_halo(
     cross_coeffs: &[f64],
     view: &HaloView<'_>,
 ) {
-    let nx_int = view.grid.nx_interior();
-    let ny_int = view.rows.count;
-    let ny = view.grid.ny();
-    let n_mid = ny - 2;
-    let first = view.rows.first;
-    let deg_offset = usize::from(first == 0);
-    let eval_row = |ii: usize, out_row: &mut [f64]| {
-        let cc_row = &cross_coeffs[ii * ny_int..(ii + 1) * ny_int];
-        if deg_offset == 1 {
-            out_row[0] = 0.0;
-        }
-        let ip = ii as isize + 1;
-        let im = ii as isize - 1;
-        let out_mid = &mut out_row[deg_offset..deg_offset + n_mid];
-        let cc_mid = &cc_row[deg_offset..deg_offset + n_mid];
-        if ii > 0 && ii + 1 < nx_int && n_mid >= 2 {
-            let rp = &view.u_int[(ii + 1) * ny_int..(ii + 2) * ny_int];
-            let rm = &view.u_int[(ii - 1) * ny_int..ii * ny_int];
-            let up_m0 = view.row_at(ip, 0);
-            let um_m0 = view.row_at(im, 0);
-            out_mid[0] = cc_mid[0] * (rp[2 - first] - up_m0 - rm[2 - first] + um_m0);
-            let hi = n_mid - 1;
-            let p_off = 1 - first;
-            for k in 1..hi {
-                out_mid[k] = cc_mid[k]
-                    * (rp[k + 1 + p_off] - rp[k - 1 + p_off] - rm[k + 1 + p_off]
-                        + rm[k - 1 + p_off]);
-            }
-            let up_pl = view.halo.y_hi[ii + 2];
-            let um_pl = view.halo.y_hi[ii];
-            let kl = n_mid - 1;
-            out_mid[kl] = cc_mid[kl] * (up_pl - rp[kl - first] - um_pl + rm[kl - first]);
+    // The axis derivative is the spacing-weighted mean of the two
+    // secants. Apply it first in y on three rows, then in x. Four corners
+    // alone are sufficient only when both local meshes are symmetric.
+    let derivative = |nodes: &[f64], k: usize, a: f64, b: f64, c: f64| {
+        let l = nodes[k] - nodes[k - 1];
+        let r = nodes[k + 1] - nodes[k];
+        let weight = if l > r {
+            1. / (1. + r / l)
         } else {
-            for k in 0..n_mid {
-                let up_p = view.row_at(ip, k + 2);
-                let up_m = view.row_at(ip, k);
-                let um_p = view.row_at(im, k + 2);
-                let um_m = view.row_at(im, k);
-                out_mid[k] = cc_mid[k] * (up_p - up_m - um_p + um_m);
-            }
-        }
+            (l / r) / (1. + l / r)
+        };
+        super::grid::blend((b - a) / l, (c - b) / r, weight)
     };
-    for (ii, out_row) in out.chunks_mut(ny_int).enumerate() {
-        eval_row(ii, out_row);
+    let (x, y) = (view.grid.x().points(), view.grid.y().points());
+    for (ii, row) in out.chunks_exact_mut(view.rows.count).enumerate() {
+        for (jj, v) in row.iter_mut().enumerate() {
+            let m = cross_coeffs[ii * view.rows.count + jj];
+            if m == 0. {
+                *v = 0.;
+                continue;
+            }
+            let j = jj + view.rows.first;
+            let dy = |i| {
+                derivative(
+                    y,
+                    j,
+                    view.row_at(i, j - 1),
+                    view.row_at(i, j),
+                    view.row_at(i, j + 1),
+                )
+            };
+            let i = ii as isize;
+            *v = m * derivative(x, ii + 1, dy(i - 1), dy(i), dy(i + 1));
+        }
     }
 }
 
@@ -952,23 +826,13 @@ mod tests {
         // u(x, y) = x * y → d²u/(dx dy) = 1 everywhere
         let gx = Grid1D::uniform(0.0, 2.0, 5).expect("valid");
         let gy = Grid1D::uniform(0.0, 3.0, 5).expect("valid");
-        let grid = Grid2D::new(gx, gy);
+        let grid = Grid2D::new(gx, gy).expect("valid tensor");
         let (u_int, halo) = bilinear_halo_inputs(&grid);
 
-        // Cross coefficients: a_xy / (4 hx hy) where a_xy = 1
+        // Full mixed coefficient a_xy = 1.
         let nx_int = grid.nx_interior();
         let ny_int = grid.y().n_interior();
-        let cross_coeffs: Vec<f64> = (0..nx_int * ny_int)
-            .map(|flat| {
-                let ii = flat / ny_int;
-                let jj = flat % ny_int;
-                let i = ii + 1;
-                let j = jj + 1;
-                let hx = 0.5 * (grid.x().h_left(i) + grid.x().h_right(i));
-                let hy = 0.5 * (grid.y().h_left(j) + grid.y().h_right(j));
-                1.0 / (4.0 * hx * hy) // a_xy = 1
-            })
-            .collect();
+        let cross_coeffs = vec![1.; nx_int * ny_int];
 
         let mut result = vec![0.0; nx_int * ny_int];
         let view = HaloView {
@@ -997,22 +861,12 @@ mod tests {
         // Deliberately uneven grids so `h_left != h_right` at most interior nodes
         let gx = Grid1D::from_points(vec![0.0, 0.7, 1.5, 2.5, 4.0]).expect("valid x grid");
         let gy = Grid1D::from_points(vec![0.0, 0.4, 1.0, 2.0, 3.0]).expect("valid y grid");
-        let grid = Grid2D::new(gx, gy);
+        let grid = Grid2D::new(gx, gy).expect("valid tensor");
         let (u_int, halo) = bilinear_halo_inputs(&grid);
 
         let nx_int = grid.nx_interior();
         let ny_int = grid.y().n_interior();
-        let cross_coeffs: Vec<f64> = (0..nx_int * ny_int)
-            .map(|flat| {
-                let ii = flat / ny_int;
-                let jj = flat % ny_int;
-                let i = ii + 1;
-                let j = jj + 1;
-                let hx = 0.5 * (grid.x().h_left(i) + grid.x().h_right(i));
-                let hy = 0.5 * (grid.y().h_left(j) + grid.y().h_right(j));
-                1.0 / (4.0 * hx * hy)
-            })
-            .collect();
+        let cross_coeffs = vec![1.; nx_int * ny_int];
 
         let mut result = vec![0.0; nx_int * ny_int];
         let view = HaloView {
@@ -1031,5 +885,31 @@ mod tests {
                 "non-uniform cross-derivative at flat index {idx}: expected 1.0, got {val}"
             );
         }
+    }
+
+    #[test]
+    fn nonlinear_mixed_action_on_asymmetric_cells_uses_all_nine_nodes() {
+        // f(x,y)=x²y² on x=(0,1,3), y=(0,2,5). The exact derivative at
+        // (1,2) is eight. A four-corner secant gives fifteen.
+        let grid = Grid2D::new(
+            Grid1D::from_points(vec![0., 1., 3.]).unwrap(),
+            Grid1D::from_points(vec![0., 2., 5.]).unwrap(),
+        )
+        .unwrap();
+        let halo = EdgeHalo2D {
+            x_lo: vec![0., 0., 0.],
+            x_hi: vec![0., 36., 225.],
+            y_lo: vec![0., 0., 0.],
+            y_hi: vec![0., 25., 225.],
+        };
+        let view = HaloView {
+            u_int: &[4.],
+            halo: &halo,
+            grid: &grid,
+            rows: SolvedRows::interior(&grid),
+        };
+        let mut result = [0.];
+        apply_cross_derivative_halo(&mut result, &[1.], &view);
+        assert!((result[0] - 8.).abs() < 1e-13);
     }
 }

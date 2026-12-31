@@ -12,6 +12,7 @@
       "monitoring": {
         "type": "continuous"
       },
+      "monitoring_start": "2023-12-28",
       "observed_max": null,
       "observed_min": null,
       "option_type": "call",

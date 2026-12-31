@@ -892,12 +892,12 @@
           "description": "Equally spaced steps on `[0, expiry]`.",
           "properties": {
             "expiry": {
-              "description": "Finite positive horizon in years.",
+              "description": "Finite non-negative horizon in years.",
               "format": "double",
               "type": "number"
             },
             "num_steps": {
-              "description": "Positive number of steps.",
+              "description": "Positive number of steps, or zero for an origin-only grid.",
               "format": "uint",
               "minimum": 0,
               "type": "integer"
@@ -919,7 +919,7 @@
           "description": "Explicit simulation times.",
           "properties": {
             "times": {
-              "description": "Strictly increasing finite times in years, starting at exactly\n`0.0`, with at least two entries.",
+              "description": "Strictly increasing finite times in years, starting at exactly\n`0.0`, including the origin-only grid.",
               "items": {
                 "format": "double",
                 "type": "number"
@@ -946,6 +946,7 @@
   "description": "Monte Carlo run settings of the Heston European pricer.",
   "examples": [
     {
+      "antithetic": false,
       "currency": "USD",
       "num_paths": 2048,
       "seed": "42",
@@ -953,10 +954,15 @@
         "expiry": 1.0,
         "num_steps": 52,
         "type": "uniform"
-      }
+      },
+      "use_parallel": false
     }
   ],
   "properties": {
+    "antithetic": {
+      "description": "Simulate each estimator as a pair with negated innovations.",
+      "type": "boolean"
+    },
     "capture": {
       "anyOf": [
         {
@@ -969,44 +975,36 @@
       "description": "Optional diagnostic selection for physical spot and variance trajectories."
     },
     "currency": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/Currency"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/Currency",
       "description": "Currency stamped on the result."
     },
     "num_paths": {
       "description": "Independent path estimators in `2..=10_000_000`; each antithetic pair\ncounts once.",
       "format": "uint",
-      "minimum": 0,
-      "type": [
-        "integer",
-        "null"
-      ]
+      "maximum": 10000000,
+      "minimum": 2,
+      "type": "integer"
     },
     "seed": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/SeedWire"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
+      "$ref": "#/$defs/SeedWire",
       "description": "Root seed of the Philox path streams, a canonical decimal string in\nJSON."
     },
     "time_grid": {
       "$ref": "#/$defs/TimeGridSpec",
       "description": "Uniform or explicit year fractions starting at zero and ending at contract expiry."
+    },
+    "use_parallel": {
+      "description": "Distribute estimators across native workers. Must be false on WASM.",
+      "type": "boolean"
     }
   },
   "required": [
-    "time_grid"
+    "num_paths",
+    "seed",
+    "antithetic",
+    "use_parallel",
+    "time_grid",
+    "currency"
   ],
   "title": "HestonMcSettings",
   "type": "object"

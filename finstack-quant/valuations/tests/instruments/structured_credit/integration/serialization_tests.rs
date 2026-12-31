@@ -371,8 +371,7 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
 
     deal.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
         PrepaymentModelSpec::psa(1.1).expect("valid model"),
-        0.25,
-        0.12,
+        0.03,
     ));
     deal.instrument_pricing_overrides
         .model_config
@@ -381,7 +380,7 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.025, 0.35));
     deal.credit_model.correlation_structure =
-        Some(CorrelationStructure::sectored(0.28, 0.12).expect("valid correlation"));
+        Some(CorrelationStructure::flat(0.35).expect("valid correlation"));
 
     let swap = crate::instruments::test_support::rates::usd_irs_swap(
         InstrumentId::new("HEDGE-SWAP"),

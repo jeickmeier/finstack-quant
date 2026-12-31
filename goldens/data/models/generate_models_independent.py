@@ -254,7 +254,7 @@ def hull_white_params() -> Row:
 def hull_white_functions() -> Row:
     """Convexity adjustment, bond option, normal volatility and two caps under constant volatility."""
     tau = 0.25
-    # Low-rate expansion of the Kirikos-Novak futures bias (QuantLib HullWhite::convexityBias).
+    # Full Kirikos-Novak futures bias at price 94.00 (6% simple quote).
     z = 0.5 * SIGMA**2 * (loading(2.0) * loading(tau) + loading(1.0) ** 2)
 
     def option(kind: int, projection: float) -> float:
@@ -269,13 +269,13 @@ def hull_white_functions() -> Row:
         return total
 
     return (
-        "Analytic Hull-White OU integrals and QuantLib Black on the accrual factor. Three 3M periods discounted at 3%, projected at 3 or 3.5%. Binary64 allowance.",
+        "Kirikos-Novak 6% futures bias and QuantLib Black ATM premium on 1.01 gross converted to Normal. Three 3M periods discounted at 3%, projected at 3 or 3.5%. Binary64 allowance.",
         1e-12,
         [
-            z * loading(tau) / tau,
+            -math.expm1(-z * loading(tau)) * (0.06 + 1 / tau),
             bond_vol(1.0, 5.0),
             black(CALL, 0.84, 0.8 / 0.95, 0.02, 0.95),
-            SIGMA * loading(tau) / tau * math.sqrt(loading(1.0, 2 * KAPPA)),
+            black(CALL, 1.01, 1.01, bond_vol(1.0, 1.25), 1.0) * math.sqrt(2 * math.pi) / tau,
             option(CALL, 0.03),
             option(PUT, 0.035),
         ],

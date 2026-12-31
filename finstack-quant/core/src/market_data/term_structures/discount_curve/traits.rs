@@ -6,6 +6,12 @@ use crate::market_data::traits::Discounting;
 use crate::types::CurveId;
 
 impl Discounting for DiscountCurve {
+    fn source_snapshot(&self) -> crate::Result<std::sync::Arc<[u8]>> {
+        serde_json::to_vec(&("DiscountCurve", self))
+            .map(Into::into)
+            .map_err(|e| crate::Error::Validation(e.to_string()))
+    }
+
     #[inline]
     fn id(&self) -> &CurveId {
         &self.id

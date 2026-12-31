@@ -2,16 +2,15 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** The checked raw law, sampled density scan, explicit one-seed fit and equity target are implemented.
 
-**Validation status:** Source and caller paths inspected. Independent scalar and exact-arithmetic examples support the proposed distinctions. Production, market and host qualification remain pending.
+**Validation status:** Regression inputs and coverage are listed below. Complete market and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked raw SVI and slice fit acceptance
 
-All 26 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 26 decisions were accepted on **2026-11-10**. The observed sections below describe the audited revision. See the implementation reconciliation for current behavior.
 
 1. **Select raw SVI for one expiry.** Use total Black variance
    `w(k) = a + b (rho x + R)`, with `k = log(K/F)`, `x = k-m`
@@ -299,7 +298,49 @@ See the [equity target](../../../../finstack-quant/calibration/src/targets/svi.r
 [Python stubs](../../../../finstack-quant-py/finstack_quant/models/volatility/__init__.pyi)
 and [WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility/implied_svi.rs).
 
-## Follow-up tracking
+## Implementation reconciliation, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+`models/src/volatility/svi.rs` checks the global minimum and
+asymmetric slope bounds on the represented raw tuple. It evaluates
+variance, annual volatility and the local density factor with scaled
+arithmetic. The direct fit requires the initial tuple, LM settings,
+native error limit and scan support. It replays each original quote
+and samples the union of observed log-moneyness and the supplied
+grid, including on the analytic flat path.
+
+The solver scales each damping term by the corresponding Jacobian column
+norm. Direct log-width sensitivity can be tiny when the observed strikes
+are far from the smile center. A step in that direction can then span
+hundreds of log units. LM uses a normalized four-dimensional Hadamard
+basis centered at the supplied log-minimum, log-width and two logit slopes.
+Each basis vector includes half the log-minimum direction, whose derivative
+in total variance is the same positive minimum at every quote. The four
+vectors are orthonormal, so their Euclidean step norm is unchanged. The
+location m remains free. The solver uses the same residuals, central
+differences, attempt limit and callback checks in this basis. All final
+parameters pass the original represented-domain, quote and density checks.
+
+Four independent 70-digit Decimal panels in `svi.rs` vary the sign of
+skew, the location and the width from 0.06 to 0.4. The five-observation
+host panel also has a direct independent reference. Squaring the raw law
+gives a conic in total variance and log-moneyness, with five coefficients
+determined by the five quotes. A 90-digit Decimal linear solve recovers
+the parameters without invoking an optimizer.
+
+`calibration/src/targets/svi.rs` carries the returned outcome into
+the fitted-slice report and checks the additional source quotes.
+The Python and WASM entry points return the fit evidence. Tests in
+`svi.rs` cover range and cancellation cases, flat slices, duplicate
+strikes, quote limits and density rejection. No finite scan provides
+a continuous no-arbitrage certificate.
+
+The 2026-12-30 model run passed all 27 tests under `volatility::svi`
+before the basis change. Two dated calibration tests exposed oversized
+steps. Both passed after the change in the calibration run with 621
+passed and one skipped. For the AAPL calibration pin, the per-slice
+attempt limit now matches the 10,000 attempts in the original plan
+and capture. Independent conic interpolation of its one-year quotes
+gives b = 0.11193078567505878, rho = 0.6982975920695105 and annual
+volatility 0.26 at strike 175. The calibration pin passed its original
+price and Greek assertions with unchanged tolerances in the valuations
+integration run.

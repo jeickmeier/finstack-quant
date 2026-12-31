@@ -6,7 +6,7 @@
 //! - `metrics`: All metrics calculations (CS01, DV01, etc.)
 //! - `market_validation`: ISDA standards and market benchmarks
 //! - `edge_cases`: Boundary conditions and error handling
-//! - `credit_derivatives_edge_cases`: Recovery boundary, survival floor tests
+//! - `credit_derivatives_edge_cases`: Recovery boundary and distressed survival tests
 //! - `conventions`: Calendar and settlement delay validation
 
 mod test_cds_construction;

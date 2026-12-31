@@ -96,24 +96,51 @@ impl PrepaymentModelSpec {
             return Err(Error::Validation("month must be >= 1".into()));
         }
         match self.curve() {
-            PrepaymentCurve::Constant { cpr } => annual_to_monthly(*cpr),
             PrepaymentCurve::Psa { speed_multiplier } => {
                 benchmark_monthly(*speed_multiplier, month.min(PSA_RAMP_MONTHS), 500)
+            }
+            PrepaymentCurve::Abs { speed } => abs_to_smm(*speed, month),
+            _ => annual_to_monthly(self.annual_cpr(month)?),
+        }
+    }
+
+    /// Annual CPR before monthly survival conversion, for factor shocks.
+    /// Use [`Self::smm`] for an unshocked rate, including the exact PSA cap
+    /// boundary. ABS specifies a count speed and has no annual CPR election.
+    ///
+    /// # Arguments
+    ///
+    /// * `month` - Positive one-based model month, with the same seasoning
+    ///   origin, lockout, vector extension and PSA ramp as [`Self::smm`].
+    pub fn annual_cpr(&self, month: u32) -> Result<f64> {
+        if month == 0 {
+            return Err(Error::Validation("month must be >= 1".into()));
+        }
+        match self.curve() {
+            PrepaymentCurve::Constant { cpr } => Ok(*cpr),
+            PrepaymentCurve::Psa { speed_multiplier } => {
+                let age = f64::from(month.min(PSA_RAMP_MONTHS));
+                if *speed_multiplier >= 500.0 || (-speed_multiplier).mul_add(age, 500.0) <= 0.0 {
+                    return Ok(1.0);
+                }
+                let rate = speed_multiplier * age / 500.0;
+                if *speed_multiplier > 0.0 && (rate == 0.0 || rate >= 1.0) {
+                    return Err(Error::Computation(
+                        "unresolved interior annual PSA rate".into(),
+                    ));
+                }
+                Ok(rate)
             }
             PrepaymentCurve::Lockout {
                 lockout_months,
                 post_lockout_cpr,
-            } => {
-                if month <= *lockout_months {
-                    Ok(0.0)
-                } else {
-                    annual_to_monthly(*post_lockout_cpr)
-                }
-            }
-            PrepaymentCurve::Abs { speed } => abs_to_smm(*speed, month),
-            PrepaymentCurve::Vector { annual_cpr } => {
-                annual_to_monthly(vector_at(annual_cpr, month))
-            }
+            } => Ok(if month <= *lockout_months {
+                0.0
+            } else {
+                *post_lockout_cpr
+            }),
+            PrepaymentCurve::Abs { .. } => Err(Error::Validation("ABS has no annual CPR".into())),
+            PrepaymentCurve::Vector { annual_cpr } => Ok(vector_at(annual_cpr, month)),
         }
     }
 

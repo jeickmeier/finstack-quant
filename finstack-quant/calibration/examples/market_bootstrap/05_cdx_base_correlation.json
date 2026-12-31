@@ -74,8 +74,7 @@
         "maturity": "2031-06-20",
         "base_date": "2026-05-08",
         "discount_curve_id": "USD-OIS",
-        "currency": "USD",
-        "date_regime": "standard"
+        "currency": "USD"
       }
     ],
     "settings": {}
@@ -253,6 +252,33 @@
       "upfront_basis": "actual_cash",
       "fit_tolerance": 0.001,
       "settlement_date": "2026-05-13",
+      "schedule": {
+        "type": "quarterly",
+        "first_accrual_day": "2026-03-20",
+        "calendar_id": "nyse"
+      },
+      "terms": {
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        }
+      },
       "credit_events": [],
       "kind": "cds_tranche_quote",
       "id": "CDX-IG-46-0-3",
@@ -273,6 +299,33 @@
       "upfront_basis": "actual_cash",
       "fit_tolerance": 0.001,
       "settlement_date": "2026-05-13",
+      "schedule": {
+        "type": "quarterly",
+        "first_accrual_day": "2026-03-20",
+        "calendar_id": "nyse"
+      },
+      "terms": {
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        }
+      },
       "credit_events": [],
       "kind": "cds_tranche_quote",
       "id": "CDX-IG-46-3-7",
@@ -293,6 +346,33 @@
       "upfront_basis": "actual_cash",
       "fit_tolerance": 0.001,
       "settlement_date": "2026-05-13",
+      "schedule": {
+        "type": "quarterly",
+        "first_accrual_day": "2026-03-20",
+        "calendar_id": "nyse"
+      },
+      "terms": {
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        }
+      },
       "credit_events": [],
       "kind": "cds_tranche_quote",
       "id": "CDX-IG-46-7-10",
@@ -313,6 +393,33 @@
       "upfront_basis": "actual_cash",
       "fit_tolerance": 0.001,
       "settlement_date": "2026-05-13",
+      "schedule": {
+        "type": "quarterly",
+        "first_accrual_day": "2026-03-20",
+        "calendar_id": "nyse"
+      },
+      "terms": {
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        }
+      },
       "credit_events": [],
       "kind": "cds_tranche_quote",
       "id": "CDX-IG-46-10-15",
@@ -333,6 +440,33 @@
       "upfront_basis": "actual_cash",
       "fit_tolerance": 0.001,
       "settlement_date": "2026-05-13",
+      "schedule": {
+        "type": "quarterly",
+        "first_accrual_day": "2026-03-20",
+        "calendar_id": "nyse"
+      },
+      "terms": {
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        }
+      },
       "credit_events": [],
       "kind": "cds_tranche_quote",
       "id": "CDX-IG-46-15-30",

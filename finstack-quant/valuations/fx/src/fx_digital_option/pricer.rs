@@ -125,7 +125,7 @@ pub(crate) fn input_request<'a>(
         domestic_discount_curve_id: &inst.domestic_discount_curve_id,
         foreign_discount_curve_id: &inst.foreign_discount_curve_id,
         vol_surface_id: inst.vol_surface_id.as_str(),
-        strike: inst.strike,
+        vol_strike: Some(inst.strike),
         instrument_pricing_overrides: &inst.instrument_pricing_overrides,
         spot_id: None,
         rate_context: "FxDigitalOption",
@@ -152,7 +152,7 @@ pub(crate) struct FxDigitalOptionGreeks {
 /// Before expiry, a deterministic forward exactly at the strike has the
 /// half-payout limit. At expiry the contractual payoff uses strict exercise.
 fn deterministic_moneyness(market: &OptionMarketParams) -> Result<f64> {
-    market.validate_allow_zero_vol()?;
+    market.validate()?;
     let forward =
         market.spot * ((market.rate - market.dividend_yield) * market.time_to_expiry).exp();
     finstack_quant_core::validation::validate_f64_positive(

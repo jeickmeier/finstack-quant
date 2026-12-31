@@ -94,69 +94,51 @@ pub(crate) fn report_spread_factor(
     }
 }
 
-/// Exact discounted default-probability weight for one constant-forward step.
-///
-/// If `discount = exp(-(r + s) * dt)` and `survival = exp(-lambda * dt)`,
-/// this returns
-/// `lambda * (1 - exp(-(r + s + lambda) * dt)) / (r + s + lambda)`.
-/// Expressing the calculation in terms of interval factors makes the result
-/// independent of the curve day-count convention and gives deterministic and
-/// sampled hazard pricing one recovery convention.
-///
-/// # Arguments
-///
-/// * `discount` - Conditional risk-free-plus-OAS discount factor over the
-///   interval, strictly positive and finite.
-/// * `survival` - Conditional survival probability over the interval, in
-///   `(0, 1]`.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] for an invalid factor.
-pub(crate) fn continuous_frp_weight(discount: f64, survival: f64) -> Result<f64> {
-    if !discount.is_finite() || discount <= 0.0 {
-        return Err(Error::Validation(format!(
-            "FRP interval discount factor must be positive and finite, got {discount}"
-        )));
+/// Fractional recovery of eligible par paid at default. The inputs are
+/// interval exponents before rounding discount and survival probabilities.
+pub(crate) fn recovery_pv(
+    log_discount: f64,
+    integrated: f64,
+    par: f64,
+    fraction: f64,
+) -> Result<f64> {
+    use finstack_quant_core::math::scaled::ScaledFloat;
+    if !log_discount.is_finite()
+        || !integrated.is_finite()
+        || integrated < 0.0
+        || !par.is_finite()
+        || par < 0.0
+        || !(0.0..=1.0).contains(&fraction)
+    {
+        return Err(Error::Validation(
+            "invalid local recovery exposure, fraction or interval terms".into(),
+        ));
     }
-    if !survival.is_finite() || survival <= 0.0 || survival > 1.0 + 1.0e-12 {
-        return Err(Error::Validation(format!(
-            "FRP interval survival probability must be in (0, 1], got {survival}"
-        )));
+    if integrated == 0.0 || par == 0.0 || fraction == 0.0 {
+        return Ok(0.0);
     }
-    let survival = survival.min(1.0);
-    let integrated_hazard = -survival.ln();
-    Ok(frp_from_integrated_hazard(discount.ln(), integrated_hazard))
-}
-
-/// Within-interval recovery weight from the owner's local integrated intensity.
-///
-/// # Arguments
-///
-/// * `log_discount` - Natural logarithm of the risk-free-plus-OAS relative discount factor.
-/// * `integrated_hazard` - Nonnegative integrated intensity over this same interval.
-#[inline]
-pub(crate) fn frp_from_integrated_hazard(log_discount: f64, integrated_hazard: f64) -> f64 {
-    if integrated_hazard == 0.0 {
-        return 0.0;
+    let total = integrated - log_discount;
+    let base = ScaledFloat::new(par)
+        .mul_scaled(ScaledFloat::new(fraction))
+        .mul_scaled(ScaledFloat::new(integrated));
+    if total == 0.0 {
+        return base.checked_value();
     }
-    let total_exponent = integrated_hazard - log_discount;
-    let abs_x = total_exponent.abs();
-    let exponential_average = if abs_x < 1.0e-8 {
-        1.0 - 0.5 * total_exponent + total_exponent * total_exponent / 6.0
-    } else if abs_x < 5.0e-3 {
-        // Remainder |x|^6 / 5040 <= 3.1e-18 < f64::EPSILON for |x| < 5e-3.
-        1.0 + total_exponent
-            * (-0.5
-                + total_exponent
-                    * (1.0 / 6.0
-                        + total_exponent
-                            * (-1.0 / 24.0
-                                + total_exponent * (1.0 / 120.0 - total_exponent / 720.0))))
-    } else {
-        -(-total_exponent).exp_m1() / total_exponent
-    };
-    integrated_hazard * exponential_average
+    if total < -700.0 {
+        // The exponential term dominates the subtraction by over 300 orders.
+        let log_pv = par.ln() + fraction.ln() + integrated.ln() - (-total).ln() - total;
+        let pv = log_pv.exp();
+        if pv.is_finite() && pv > 0.0 {
+            return Ok(pv);
+        }
+        return Err(Error::Computation(
+            "local recovery is outside binary64 range".into(),
+        ));
+    }
+    let denominator = ScaledFloat::new(integrated).add_scaled(ScaledFloat::new(-log_discount));
+    base.mul_scaled(ScaledFloat::new(-(-total).exp_m1()))
+        .div_scaled(denominator)
+        .checked_value()
 }
 
 pub(crate) struct DailyGridLayout {
@@ -491,13 +473,16 @@ mod tests {
 
     #[test]
     fn continuous_recovery_weight_matches_closed_form_and_stable_limits() {
+        assert!(recovery_pv(0.0, 0.0, 1.0, 1.1).is_err());
+        assert!(recovery_pv(0.0, 0.0, -1.0, 0.1).is_err());
+        assert_eq!(recovery_pv(0.0, 1e-20, 1e20, 1.0).unwrap(), 1.0);
         // Offline continuous recovery integral, one quarter at 1.5%
         // hazard and rates of -1.5% (removable singularity) and 4%.
-        let survival = 0.996_257_022_469_171;
-        let at_limit = continuous_frp_weight(1.003_757_040_047_308_4, survival).expect("weight");
+
+        let at_limit = recovery_pv(0.00375, 0.00375, 1.0, 1.0).expect("weight");
         assert!((at_limit - 0.00375).abs() < 1e-12);
-        assert_eq!(continuous_frp_weight(0.99, 1.0).expect("zero hazard"), 0.0);
-        let positive = continuous_frp_weight(0.990_049_833_749_168_1, survival).expect("weight");
+        assert_eq!(recovery_pv(-0.01, 0.0, 1.0, 1.0).expect("zero hazard"), 0.0);
+        let positive = recovery_pv(-0.01, 0.00375, 1.0, 1.0).expect("weight");
         assert!((positive - 0.003_724_336_508_988).abs() < 1e-12);
     }
 }

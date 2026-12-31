@@ -1,6 +1,5 @@
 //! Serializable Monte Carlo path simulation specifications and summaries.
 
-use super::fractional::FbmSpec;
 use crate::monte_carlo::process::brownian::BrownianParams;
 use crate::monte_carlo::process::cheyette_rough::CheyetteRoughVolParams;
 use crate::monte_carlo::process::cir::CirParams;
@@ -43,8 +42,9 @@ pub enum ProcessSpec {
         /// every dividend is listed explicitly.
         params: GbmParams,
         /// Dividend schedule as `[time, dividend]` pairs. `time` is the
-        /// ex-dividend time in years: strictly positive and distinct, in any
-        /// order. A cash dividend is a non-negative amount in spot units and
+        /// ex-dividend time in years, strictly positive and increasing. Uniform
+        /// grids include these times. Explicit grids must already contain them.
+        /// A cash dividend is a non-negative ex-value in spot units and
         /// a proportional dividend a non-negative decimal fraction of spot.
         dividends: Vec<(f64, Dividend)>,
     },
@@ -58,6 +58,8 @@ pub enum ProcessSpec {
         /// motions; omitted means independent assets.
         #[serde(default)]
         correlation: Option<Vec<f64>>,
+        /// Conditional-variance threshold in [0, 1), required exactly with a matrix.
+        pivot_tolerance: Option<f64>,
     },
     /// Arithmetic Brownian motion with drift `dX = μ dt + σ dW`.
     ///
@@ -76,6 +78,8 @@ pub enum ProcessSpec {
         /// motions; omitted means independent components.
         #[serde(default)]
         correlation: Option<Vec<f64>>,
+        /// Conditional-variance threshold in [0, 1), required exactly with a matrix.
+        pivot_tolerance: Option<f64>,
     },
     /// Correlated Ornstein-Uhlenbeck processes `dX_i = κ_i (θ_i - X_i) dt + σ_i dW_i`.
     ///
@@ -94,17 +98,16 @@ pub enum ProcessSpec {
     /// CIR++ short rate `r_t = x_t + φ(t)` with `x` a CIR factor and `φ` a
     /// piecewise-constant deterministic shift.
     ///
-    /// State: `[short_rate]`. The initial state is the short rate `r_0`, not
-    /// the factor: the factor starts at `r_0 - φ(0)`, which must be
-    /// non-negative, and every reported value is the shifted rate.
+    /// Supply the non-negative unshifted opening factor. Every reported
+    /// coordinate, including the origin, is the signed shifted rate.
     CirPlusPlus {
         /// Parameters of the unshifted CIR factor.
         params: CirParams,
         /// Shift values `φ` as decimal rates, one per entry of `shift_times`;
         /// each applies from its time until the next.
         shift_curve: Vec<f64>,
-        /// Strictly increasing shift start times in years. Times before the
-        /// first entry use the first shift value.
+        /// Strictly increasing start times in years from zero. The final
+        /// shift remains constant beyond its knot.
         shift_times: Vec<f64>,
     },
     /// Heston stochastic volatility.
@@ -130,8 +133,8 @@ pub enum ProcessSpec {
     /// terminal measure, with piecewise-constant factor loadings.
     ///
     /// State: `[forward_0, forward_1, ...]`, simple forward rates as decimals,
-    /// one per accrual period. `initial_state` must equal the
-    /// `initial_forwards` parameter. A forward stops moving at its fixing
+    /// one per accrual period. `initial_state` must be empty.
+    /// The process supplies `initial_forwards`. A forward stops moving at its fixing
     /// date, and the time grid must contain every fixing date and volatility
     /// breakpoint inside the horizon.
     Lmm(LmmParams),
@@ -141,7 +144,7 @@ pub enum ProcessSpec {
     ///
     /// State: `[spot]`, which must start strictly positive. The variance is a
     /// functional of the driver's history and is not part of the state.
-    /// Consumes fractional noise; see [`FbmSpec`].
+    ///
     RoughBergomi(RoughBergomiParams),
     /// Rough Heston stochastic volatility: a Volterra square-root variance
     /// with a power-law kernel, `hurst` in `(0, 0.5)`.
@@ -160,8 +163,7 @@ pub enum ProcessSpec {
     /// State: `[x, y]`, the deviation of the short rate from the initial
     /// forward curve and the accumulated variance; both normally start at
     /// zero. The short rate at time `t` is `x + φ(t)`, with `φ` the initial
-    /// forward curve in the parameters. Consumes fractional noise; see
-    /// [`FbmSpec`].
+    /// forward curve in the parameters.
     CheyetteRough(CheyetteRoughVolParams),
 }
 
@@ -189,27 +191,51 @@ impl ProcessSpec {
     }
 }
 
-/// Time-discretization scheme used to advance the process.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+/// Model-owned transition used to advance the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SchemeSpec {
-    /// The process's canonical scheme: its exact transition where one exists,
-    /// quadratic-exponential for square-root variance, Euler otherwise. See
-    /// the [module table](super#supported-pairs).
-    #[default]
-    Default,
-    /// Euler-Maruyama: `X += μ Δt + σ √Δt Z`. First-order weak convergence;
-    /// available for every process except `gbm_with_dividends`, `lmm`,
-    /// `rough_bergomi`, `rough_heston` and `cheyette_rough`.
-    Euler,
-    /// Euler on the log state, which keeps the state positive. Only for
-    /// `gbm`, `multi_gbm` and `local_vol`.
+    /// Exact GBM (including dividend events), Brownian, multi-OU or Hull–White transition.
+    Exact,
+    /// Exact jointly Gaussian Schwartz–Smith factors.
+    ExactSchwartzSmith,
+    /// Left-node log-Euler for local volatility.
     LogEuler,
-    /// Milstein with the proportional-diffusion correction
-    /// `½ σ² X (Z² - 1) Δt`. Only for `gbm` and `multi_gbm`.
-    Milstein,
+    /// Quadratic-exponential CIR factor, with optional signed deterministic shift.
+    Qe,
+    /// Martingale-corrected Heston quadratic-exponential step.
+    QeM,
+    /// Terminal-measure displaced-LMM predictor-corrector.
+    LmmPredictorCorrector,
+    /// Rough Bergomi exponential spot step with a coupled Volterra driver.
+    RoughBergomiEuler,
+    /// Rough Heston hybrid variance step.
+    RoughHestonHybrid,
+    /// Cheyette Gaussian transition with left-endpoint frozen amplitude.
+    CheyetteRoughFrozenAmplitude,
+}
+
+impl ProcessSpec {
+    /// Only the model owner can select an admissible transition.
+    pub(super) fn scheme(&self) -> SchemeSpec {
+        match self {
+            Self::Gbm(_)
+            | Self::GbmWithDividends { .. }
+            | Self::MultiGbm { .. }
+            | Self::Brownian(_)
+            | Self::MultiBrownian { .. }
+            | Self::MultiOu(_)
+            | Self::HullWhite1F(_) => SchemeSpec::Exact,
+            Self::Cir(_) | Self::CirPlusPlus { .. } => SchemeSpec::Qe,
+            Self::Heston(_) => SchemeSpec::QeM,
+            Self::LocalVol(_) => SchemeSpec::LogEuler,
+            Self::SchwartzSmith(_) => SchemeSpec::ExactSchwartzSmith,
+            Self::Lmm(_) => SchemeSpec::LmmPredictorCorrector,
+            Self::RoughBergomi(_) => SchemeSpec::RoughBergomiEuler,
+            Self::RoughHeston(_) => SchemeSpec::RoughHestonHybrid,
+            Self::CheyetteRough(_) => SchemeSpec::CheyetteRoughFrozenAmplitude,
+        }
+    }
 }
 
 /// Simulation dates, as year fractions from the simulation start.
@@ -218,15 +244,15 @@ pub enum SchemeSpec {
 pub enum TimeGridSpec {
     /// Equally spaced steps on `[0, expiry]`.
     Uniform {
-        /// Finite positive horizon in years.
+        /// Finite non-negative horizon in years.
         expiry: f64,
-        /// Positive number of steps.
+        /// Positive number of steps, or zero for an origin-only grid.
         num_steps: usize,
     },
     /// Explicit simulation times.
     Times {
         /// Strictly increasing finite times in years, starting at exactly
-        /// `0.0`, with at least two entries.
+        /// `0.0`, including the origin-only grid.
         times: Vec<f64>,
     },
 }
@@ -253,8 +279,7 @@ impl TimeGridSpec {
 pub struct PathSimulationSpec {
     /// Process and parameters.
     pub process: ProcessSpec,
-    /// Discretization scheme; defaults to the process's canonical scheme.
-    #[serde(default)]
+    /// Explicit transition admitted by the process.
     pub scheme: SchemeSpec,
     /// State at time zero, in the layout documented on the [`ProcessSpec`]
     /// variant. Heston and rough Heston take only spot here and use their
@@ -272,18 +297,19 @@ pub struct PathSimulationSpec {
     pub seed: u64,
     /// Emit an antithetic partner after each path, driven by the negated
     /// normal draws of the same stream.
-    #[serde(default)]
     pub antithetic: bool,
-    /// Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
-    /// omitted selects `volterra`, the generator the pricers use. Setting it
-    /// for any other process is a validation error.
-    #[serde(default)]
-    pub fbm: Option<FbmSpec>,
+    /// Run independent groups on native workers. Must be false on WASM.
+    pub use_parallel: bool,
 }
 
+finstack_quant_core::wire_fields! {
 /// Simulated paths on a shared time grid.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct PathSummary {
+    /// Admitted request. The named model and scheme fix the state and
+    /// innovation ordering, correlation owner and Philox4x32-10 profile.
+    pub replay: PathSimulationSpec,
     /// Number of independent random streams requested.
     pub num_paths: usize,
     /// Number of stored paths: `num_paths`, or `2 * num_paths` with
@@ -302,6 +328,11 @@ pub struct PathSummary {
     pub values: Vec<f64>,
 }
 
+    #[serde(remote = "PathSummary", deny_unknown_fields)]
+    struct PathSummaryWire;
+}
+finstack_quant_core::checked_wire!(PathSummary, PathSummaryWire, PathSummary::validate);
+
 impl PathSummary {
     /// Validate the flat state buffer and return its path, time, and factor dimensions.
     ///
@@ -316,7 +347,8 @@ impl PathSummary {
         let expected = paths
             .checked_mul(times)
             .and_then(|points| points.checked_mul(dim));
-        if times == 0
+        if paths == 0
+            || times == 0
             || dim == 0
             || dim != self.factor_names.len()
             || expected != Some(self.values.len())
@@ -324,6 +356,75 @@ impl PathSummary {
             return Err(finstack_quant_core::Error::Validation(
                 "PathSummary dimensions do not match stored paths, times, and factors".into(),
             ));
+        }
+        let layout = super::runner::dispatch(&self.replay, true)?;
+        if self.num_paths != layout.num_paths
+            || paths != layout.num_simulated_paths
+            || self.factor_names != layout.factor_names
+            || self.times != layout.times
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "PathSummary counts, labels or grid disagree with replay inputs".into(),
+            ));
+        }
+        for path in self.values.chunks_exact(times * dim) {
+            if path[..dim] != layout.values || path.iter().any(|x| !x.is_finite()) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "PathSummary opening coordinates or finite state check failed".into(),
+                ));
+            }
+            for (node, state) in path.chunks_exact(dim).enumerate() {
+                let valid = match &self.replay.process {
+                    ProcessSpec::Gbm(_)
+                    | ProcessSpec::MultiGbm { .. }
+                    | ProcessSpec::LocalVol(_)
+                    | ProcessSpec::RoughBergomi(_) => state.iter().all(|v| *v > 0.),
+                    ProcessSpec::GbmWithDividends { dividends, .. } => {
+                        let previous = if node == 0 { state[0] } else { path[node - 1] };
+                        state[0] >= 0.
+                            && (previous > 0. || state[0] == 0.)
+                            && (state[0] > 0.
+                                || previous == 0.
+                                || dividends
+                                    .binary_search_by(|(time, _)| time.total_cmp(&self.times[node]))
+                                    .is_ok())
+                    }
+                    ProcessSpec::Cir(_) => state[0] >= 0.,
+                    ProcessSpec::CirPlusPlus {
+                        shift_times,
+                        shift_curve,
+                        ..
+                    } => {
+                        state[0]
+                            >= crate::monte_carlo::process::piecewise_constant_at(
+                                shift_times,
+                                shift_curve,
+                                self.times[node],
+                            )
+                    }
+                    ProcessSpec::Heston(_) | ProcessSpec::RoughHeston(_) => {
+                        state[0] > 0. && state[1] >= 0.
+                    }
+                    ProcessSpec::CheyetteRough(_) => state[1] >= 0.,
+                    ProcessSpec::Lmm(params) => {
+                        params.check_state(state)?;
+                        if node > 0 {
+                            let first = params.tenors[..dim]
+                                .partition_point(|t| *t <= self.times[node - 1]);
+                            let start = (node - 1) * dim;
+                            state[..first] == path[start..start + first]
+                        } else {
+                            true
+                        }
+                    }
+                    _ => true,
+                };
+                if !valid {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "PathSummary state is outside the replay process domain".into(),
+                    ));
+                }
+            }
         }
         Ok(shape)
     }
@@ -355,8 +456,8 @@ impl PathSummary {
     /// run's and the reference run's final state of one factor:
     /// `sqrt(mean_p (X_p(T) - X_ref_p(T))^2)`. It measures a discretization
     /// scheme's error path by path, so both runs must use the same random
-    /// numbers (same seed, path count and grid), typically with the reference
-    /// on the exact scheme.
+    /// numbers. The caller must ensure the same innovation order and internal
+    /// integration knots in addition to the checked seed, pairing and layout.
     ///
     /// # Arguments
     ///
@@ -367,16 +468,18 @@ impl PathSummary {
     /// # Errors
     ///
     /// Returns a validation error when either summary fails
-    /// [`Self::validate`], the two differ in stored-path count, time grid or
+    /// [`Self::validate`], the two differ in seed, pairing, stored-path count, time grid or
     /// factor names, or `factor` is outside the state dimension.
     pub fn strong_error(&self, reference: &PathSummary, factor: usize) -> Result<f64> {
         reference.validate()?;
-        if self.num_simulated_paths != reference.num_simulated_paths
+        if self.replay.seed != reference.replay.seed
+            || self.replay.antithetic != reference.replay.antithetic
+            || self.num_simulated_paths != reference.num_simulated_paths
             || self.times != reference.times
             || self.factor_names != reference.factor_names
         {
             return Err(finstack_quant_core::Error::Validation(
-                "strong error needs two simulations with the same stored paths, time grid and factors"
+                "strong error needs two simulations with the same stored paths, seed, pairing, time grid and factors"
                     .into(),
             ));
         }

@@ -48,7 +48,7 @@ from finstack_quant.valuations.instruments import (
     TrancheStructure,
     tranche_breakeven_cdr,
 )
-from tests.tests_typed_helpers import canonical_structured_credit_json, projection_curve
+from tests.tests_typed_helpers import TRANCHE_SETTLEMENT, canonical_structured_credit_json, projection_curve
 
 
 def _single_tranche() -> Tranche:
@@ -222,17 +222,15 @@ def test_cds_tranche_builder_setters_accept_keyword_value() -> None:
         .notional(value=Money(10_000_000.0, Currency("USD")))
         .maturity(value=datetime.date(2029, 6, 20))
         .coupon_bp(value=100.0)
-        .frequency(value=Tenor.quarterly())
-        .day_count(value=DayCount.ACT_360)
-        .calendar_id(value="NYSE")
+        .schedule(value={"type": "quarterly", "first_accrual_day": "2024-06-20", "calendar_id": "NYSE"})
+        .first_covered_day(value=datetime.date(2024, 6, 20))
+        .settlement(value=TRANCHE_SETTLEMENT)
         .discount_curve_id(value="USD-OIS")
         .credit_index_id(value="CDX-IG-42-CURVE")
         .side(value="pay")
-        .start_date(value=datetime.date(2024, 6, 20))
         .credit_events([{"date": "2024-01-02", "loss": 0.01, "recovered": 0.0, "exited_issuers": []}])
         .copula({"type": "explicit", "spec": {"type": "gaussian"}})
         .index_version(1)
-        .date_regime("bespoke")
         .build()
     )
     assert tranche.id == "CDXTR-KW"

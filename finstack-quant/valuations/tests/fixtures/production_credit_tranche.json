@@ -13,17 +13,9 @@
         "credit_events": [],
         "attach_pct": 0.0,
         "attributes": {},
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
         "credit_index_id": "INDEX",
-        "day_count": "act_360",
         "detach_pct": 3.0,
         "discount_curve_id": "USD-OIS",
-        "start_date": "2025-01-01",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "TRANCHE-AUDIT",
         "index_name": "CDX.NA.IG",
         "maturity": "2026-01-01",
@@ -32,10 +24,62 @@
           "currency": "USD"
         },
         "coupon_bp": 0.0,
+        "schedule": {
+          "type": "bespoke",
+          "slices": [
+            {
+              "start": "2025-01-01",
+              "end": "2025-04-01",
+              "payment": "2025-04-01",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2025-04-01",
+              "end": "2025-07-01",
+              "payment": "2025-07-01",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2025-07-01",
+              "end": "2025-10-01",
+              "payment": "2025-10-01",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2025-10-01",
+              "end": "2026-01-02",
+              "payment": "2026-01-01",
+              "day_count": "act_360",
+              "context": {}
+            }
+          ]
+        },
+        "first_covered_day": "2025-01-01",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        },
         "index_version": 1,
         "series": 42,
         "side": "pay",
-        "date_regime": "bespoke",
         "upfront": null
       },
       "type": "cds_tranche"
@@ -274,7 +318,18 @@
           "mode": "homogeneous",
           "num_constituents": 125,
           "recovery_rate": 0.4
-        }
+        },
+        "correlation_bindings": [
+          {
+            "series": 42,
+            "index_version": 1,
+            "maturity": "2026-01-01",
+            "market_origin": "2025-01-01",
+            "quote_ids": [],
+            "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+            "curve_id": "BC"
+          }
+        ]
       }
     ],
     "fx_delta_vol_surfaces": [],

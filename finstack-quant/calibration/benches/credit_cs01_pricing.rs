@@ -7,10 +7,9 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 use finstack_quant_core::market_data::term_structures::{
@@ -20,7 +19,6 @@ use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_models::correlation::CopulaSpec;
-use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::{
     CdsTradeParams, CreditDefaultSwap,
 };
@@ -180,8 +178,12 @@ fn check_credit_buckets(result: &ValuationResult) {
 // Dated lognormal CDSO worksheet. On the 30% market surface, integrate the
 // clean exercise payment over the spread distribution (128-point split
 // Gauss-Legendre), include front-end losses, and solve the spread mean to
-// the forward clean CDS PV. Delta is the +/-1 bp hedge ratio. Gamma is
-// its change from -5 to +5 bp. Vega moves volatility by one point and
+// the forward clean CDS PV. Delta is the +/-1 bp hedge ratio. The old
+// 0.090275900464 was its dimensionless change across +/-5 bp. Independent
+// six-node daily quadrature and par bootstraps at -1/0/+1 bp yield USD
+// 144817.58058623, 148736.56810924 and 152688.20371892 respectively.
+// Spread curvature allows USD 0.10 per price with stencil weights 1/2/1,
+// divided by (0.0001)^2. Vega moves volatility by one point and
 // theta removes one day of variance. Allow one dollar in option PV and
 // 0.1 dollar on decay and vega for numerical integration and US holidays.
 fn check_option(result: &ValuationResult, metrics: &[MetricId]) {
@@ -189,7 +191,7 @@ fn check_option(result: &ValuationResult, metrics: &[MetricId]) {
     for metric in metrics {
         let (expected, tol) = match metric.as_str() {
             "delta" => (0.975991785966, 1e-5),
-            "gamma" => (0.090275900464, 1e-5),
+            "spread_gamma" => (3_264_808_667.77, 40_000_000.0),
             "vega" => (785.646347875, 0.1),
             "theta" => (-65.502754988, 0.1),
             _ => unreachable!("missing hedge reference"),
@@ -226,12 +228,12 @@ fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
         .expect("CDS option");
     let cases: [(&str, &[MetricId]); 3] = [
         ("cds_option_greeks/delta", &[MetricId::Delta]),
-        ("cds_option_greeks/gamma", &[MetricId::Gamma]),
+        ("cds_option_greeks/spread_gamma", &[MetricId::SpreadGamma]),
         (
             "cds_option_all_greeks/all_greeks_sequential",
             &[
                 MetricId::Delta,
-                MetricId::Gamma,
+                MetricId::SpreadGamma,
                 MetricId::Vega,
                 MetricId::Theta,
             ],
@@ -672,23 +674,18 @@ fn create_tranche() -> CdsTranche {
     )
     .expect("valid tranche parameters");
 
-    let schedule_params =
-        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("weekends_only".into()),
-            stub: StubKind::ShortFront,
-            grid: finstack_quant_core::dates::GridMode::Natural,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-        })
-        .expect("valid schedule conventions");
     CdsTranche::new(
         "CDX_IG42_3_7_5",
         &tranche_params,
-        &schedule_params,
-        CdsDateRegime::Standard,
+        finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+            calendar_id: "weekends_only".into(),
+        },
+        finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2024 - 12 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         "USD-OIS",
         "CDX.NA.IG.42",
         PayReceive::Receive,
@@ -748,6 +745,15 @@ fn create_tranche_market() -> MarketContext {
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve.clone()))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            date!(2029 - 12 - 31),
+            base,
+            finstack_quant_models::correlation::CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("Gaussian law"),
+        )
         .build()
         .unwrap();
 
@@ -852,7 +858,7 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
     group.bench_function("all_metrics", |b| {
         let market = create_tranche_market();
         let tranche = create_tranche();
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         support::bench(
             b,
             || {

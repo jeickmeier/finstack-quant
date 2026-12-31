@@ -74,12 +74,12 @@ pub fn cir() -> CirProcess {
 }
 
 pub fn schwartz_smith() -> SchwartzSmithProcess {
-    let params = SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, SS_RHO).expect("valid SS");
-    SchwartzSmithProcess::from_spot(params, SPOT, Some(0.0)).expect("Schwartz-Smith spot")
+    let params = SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, SS_RHO, 0.0).expect("valid SS");
+    SchwartzSmithProcess::from_spot(params, SPOT, 0.0).expect("Schwartz-Smith spot")
 }
 
 pub fn european_call(num_steps: usize) -> European {
-    European::new(OptionType::Call, STRIKE, 1.0, num_steps)
+    European::new(OptionType::Call, STRIKE, 1.0, num_steps).expect("valid payoff")
 }
 
 pub fn asian_call(num_steps: usize) -> Asian {
@@ -131,19 +131,14 @@ pub fn serial_engine(num_paths: usize, num_steps: usize) -> McEngine {
 
 pub fn antithetic_engine(num_paths: usize, num_steps: usize) -> McEngine {
     McEngine::new(
-        McEngineConfig::uniform(num_paths, 1.0, num_steps)
-            .expect("valid engine")
-            .parallel(false)
-            .antithetic(true),
+        McEngineConfig::uniform(num_paths, 1.0, num_steps, false, true).expect("valid engine"),
     )
 }
 
 pub fn capture_engine(num_paths: usize, num_steps: usize, sample: usize) -> McEngine {
     McEngine::new(
-        McEngineConfig::uniform(num_paths, 1.0, num_steps)
+        McEngineConfig::uniform(num_paths, 1.0, num_steps, false, false)
             .expect("valid engine")
-            .parallel(false)
-            .antithetic(false)
             .capture(finstack_quant_models::capture::PathRequest::sample(
                 sample, SEED,
             )),
@@ -151,15 +146,13 @@ pub fn capture_engine(num_paths: usize, num_steps: usize, sample: usize) -> McEn
 }
 
 pub fn path_dependent_pricer(num_paths: usize) -> PathDependentPricer {
-    PathDependentPricer::new(
-        PathDependentPricerConfig::new(num_paths)
-            .with_seed(SEED)
-            .with_parallel(false),
-    )
+    PathDependentPricer::new(PathDependentPricerConfig::new(
+        num_paths, SEED, false, false,
+    ))
 }
 
 pub fn philox() -> PhiloxRng {
-    PhiloxRng::new(SEED)
+    PhiloxRng::with_stream(SEED, 0)
 }
 
 pub fn discount() -> f64 {
@@ -180,7 +173,10 @@ pub fn multi_gbm(num_assets: usize) -> (MultiGbmProcess, ExactMultiGbm, Vec<f64>
             corr[i * num_assets + j] = if i == j { 1.0 } else { 0.30 };
         }
     }
-    let process = MultiGbmProcess::new(params, Some(corr)).expect("valid multi-GBM");
+    let process = MultiGbmProcess::new(params, Some(corr), Some(0.0))
+        .expect("valid multi-GBM")
+        .with_spot_alias(0)
+        .unwrap();
     let disc = ExactMultiGbm::new();
     let spots = vec![SPOT; num_assets];
     (process, disc, spots)
@@ -208,7 +204,7 @@ pub fn lmm_process(num_forwards: usize) -> LmmProcess {
         vol_values: vec![loadings],
         initial_forwards: forwards,
     };
-    LmmProcess::new(params)
+    LmmProcess::new(params).expect("valid LMM")
 }
 
 pub fn exact_gbm() -> ExactGbm {

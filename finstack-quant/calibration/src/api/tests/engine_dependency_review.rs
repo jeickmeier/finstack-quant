@@ -208,7 +208,13 @@ fn equity_dependency_fixture(
         "target_expiries": [1.0],
         "target_strikes": [80.0, 90.0, 100.0, 110.0, 120.0]
     });
+    if kind == "vol_surface" {
+        step["sabr_controls"] = serde_json::json!({"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":2000,"nu_bounds":[0.001,2.0],"rho_bounds":[-0.99,0.99]});
+        step["sabr_mode"] = "free".into();
+        step["beta"] = 0.5.into();
+    }
     if kind == "svi_surface" {
+        step["fit_controls"] = serde_json::json!({"seed":{"a":0.04,"b":0.1,"rho":0.0,"m":0.0,"sigma":0.1},"residual_tolerance":1e-12,"step_tolerance":1e-12,"max_iterations":300,"density_points":[-2.0,-1.0,-0.5,-0.3,-0.1,0.0,0.1,0.3,0.5,1.0,2.0],"density_tolerance":1e-10});
         step["slice_vol_tolerance"] = serde_json::json!(0.005);
     }
     let mut envelope: CalibrationEnvelope = serde_json::from_value(serde_json::json!({

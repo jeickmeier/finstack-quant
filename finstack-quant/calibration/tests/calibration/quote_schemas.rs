@@ -96,6 +96,15 @@ fn cds_quote_id_and_bump_semantics() {
 #[test]
 fn cds_tranche_quote_id() {
     let q = CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2025 - 03 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2025 - 03 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: time::macros::date!(2025 - 03 - 26),
@@ -217,6 +226,15 @@ fn quote_serialization_roundtrip() {
     }
 
     let tranche = CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2025 - 03 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2025 - 03 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: time::macros::date!(2025 - 03 - 26),

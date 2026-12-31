@@ -69,3 +69,61 @@ fn cds_quote_override_returns_provider_contract() {
     assert_eq!(request.contract_end, cds.premium_leg.end);
     assert_eq!(request.spread_bp, 321.0);
 }
+
+#[test]
+fn forward_loss_excludes_prior_defaults_without_reconditioning() -> finstack_quant_core::Result<()>
+{
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::{context::MarketContext, term_structures::HazardCurve};
+    use finstack_quant_core::money::Money;
+    use std::sync::Arc;
+    use time::macros::date;
+
+    let as_of = date!(2025 - 01 - 01);
+    let mut cds = CreditDefaultSwap::example()?;
+    cds.premium_leg.end = date!(2026 - 01 - 01);
+    cds.protection_effective_date = Some(date!(2025 - 12 - 31));
+    cds.validate()?;
+    let hazard = HazardCurve::flat("CORP-HAZARD", as_of, 0.02, 0.40, DayCount::Act365F)?;
+    let market = Arc::new(MarketContext::new().insert(hazard)?);
+    let mut context = MetricContext::new(
+        Arc::new(cds),
+        market,
+        as_of,
+        Money::from((0_i64, finstack_quant_core::currency::Currency::USD)),
+        MetricContext::default_config(),
+    );
+    // USD 6m loss, 364 days survival then one day of covered 2% hazard.
+    // Offline Decimal exponentials (50 digits), 1e-8 USD for binary64 rounding.
+    let actual = ExpectedLossCalculator.calculate(&mut context)?;
+    assert!((actual - 322.265_927_196_306_6).abs() < 1e-8, "{actual}");
+    Ok(())
+}
+
+#[test]
+fn spread_gamma_rejects_an_unrepresentable_decimal_step() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::MetricPricingOverrides;
+    use std::sync::Arc;
+    let mut context = MetricContext::new(
+        Arc::new(CreditDefaultSwap::example()?),
+        Arc::new(MarketContext::new()),
+        time::macros::date!(2025 - 01 - 01),
+        Money::from((0_i64, finstack_quant_core::currency::Currency::USD)),
+        MetricContext::default_config(),
+    );
+    context.set_metric_pricing_overrides(Some(
+        MetricPricingOverrides::default().with_credit_spread_bump_bp(1e-200),
+    ));
+    let error = spread_gamma::SpreadGammaCalculator
+        .calculate(&mut context)
+        .expect_err("squared decimal bump underflows");
+    assert!(
+        error
+            .to_string()
+            .contains("unrepresentable CDS spread gamma step"),
+        "{error}"
+    );
+    Ok(())
+}

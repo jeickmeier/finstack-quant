@@ -267,6 +267,9 @@ test('Heston prices zero opening variance and zero vol-of-vol', () => {
     num_paths: 4096,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
     seed: '7',
+    currency: 'USD',
+    antithetic: false,
+    use_parallel: false,
   });
   assert.ok(Math.abs(Number(est.mean.amount) - expected) < 0.8104668695792685);
 });
@@ -278,6 +281,9 @@ test('one-step Heston prices calls and puts with tiny positive vol-of-vol', () =
     num_paths: 8192,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
     seed: '7',
+    currency: 'USD',
+    antithetic: false,
+    use_parallel: false,
   };
   const { estimate: call } = models.monteCarlo.priceHeston(contract, dynamics, controls);
   const { estimate: put } = models.monteCarlo.priceHeston(
@@ -291,11 +297,21 @@ test('one-step Heston prices calls and puts with tiny positive vol-of-vol', () =
   assert.ok(Math.abs(Number(put.mean.amount) - 3.3306333370332757) < 0.25656367623800297);
 });
 
-test('priceHeston defaults numPaths and seed from the Rust registry and returns a MonteCarloResult with MoneyEstimate', () => {
+test('priceHeston requires explicit run settings and returns a MonteCarloResult with MoneyEstimate', () => {
   const contract = hestonContract('call');
   assert.throws(() => models.monteCarlo.priceHeston(contract, heston));
   assert.throws(() => models.monteCarlo.priceHeston(contract, heston, { num_steps: 1 }));
+  assert.throws(() =>
+    models.monteCarlo.priceHeston(contract, heston, {
+      time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
+    })
+  );
   const { estimate: est } = models.monteCarlo.priceHeston(contract, heston, {
+    num_paths: 100000,
+    seed: '42',
+    currency: 'USD',
+    antithetic: false,
+    use_parallel: false,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
   });
   assert.equal(est.num_paths, 100000);
@@ -305,16 +321,22 @@ test('priceHeston defaults numPaths and seed from the Rust registry and returns 
   for (const key of ['currency', 'ci_lower', 'ci_upper', 'relative_stderr']) {
     assert.equal(key in est, false, `${key} is not a MoneyEstimate field`);
   }
-  // The registry seed is fixed, so the default run is reproducible.
+  // A fixed seed reproduces the estimate.
   const { estimate: again } = models.monteCarlo.priceHeston(contract, heston, {
-    num_paths: null,
-    seed: null,
+    num_paths: 100000,
+    seed: '42',
+    currency: 'USD',
+    antithetic: false,
+    use_parallel: false,
     time_grid: { type: 'times', times: [0, contract.time_to_expiry] },
   });
   assert.deepEqual(again, est);
   const { estimate: explicit } = models.monteCarlo.priceHeston(hestonContract('put'), heston, {
     num_paths: 500,
     seed: '7',
+    currency: 'USD',
+    antithetic: false,
+    use_parallel: false,
     time_grid: { type: 'uniform', expiry: 1, num_steps: 4 },
   });
   assert.equal(explicit.num_paths, 500);
@@ -322,7 +344,7 @@ test('priceHeston defaults numPaths and seed from the Rust registry and returns 
 
 test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
   const params = new models.volatility.SabrParameters(0.2, 0.5, 0.3, -0.2);
-  const smile = new models.volatility.SabrSmile(params, 100, 1, 'black_lognormal');
+  const smile = new models.volatility.SabrSmile(params, 100, 1, 'lognormal');
   const strikes = [80, 90, 100, 110, 120];
   // Independent Decimal exact-CEV and Hagan midpoint quotes, Black convention.
   const expected = [
@@ -358,17 +380,37 @@ test('SabrSmile single-strike vol and arbitrage verdict come from Rust', () => {
   params.free();
 });
 
-test('SabrCalibrator.withShift accepts explicit displacements and rejects strings and booleans', () => {
-  const { SabrCalibrator } = models.volatility;
-  const calibrator = new SabrCalibrator();
-  for (const invalid of [true, 'auto', 'AUTO']) {
-    assert.throws(() => calibrator.withShift(invalid), kind('invalid_type', /shift/));
+test('SABR request rejects non-numeric model shifts', () => {
+  const calibrator = new models.volatility.SabrCalibrator({
+    residual_tolerance: 1e-12,
+    step_tolerance: 1e-12,
+    max_iterations: 2000,
+    nu_bounds: [0.001, 2.0],
+    rho_bounds: [-0.99, 0.99],
+  });
+  for (const [shift, expectedKind] of [
+    [true, 'validation'],
+    ['auto', 'validation'],
+    ['AUTO', 'validation'],
+    [Number.NaN, 'invalid_type'],
+  ]) {
+    assert.throws(
+      () =>
+        calibrator.calibrate({
+          forward: 0.03,
+          strikes: [0.01, 0.02, 0.03],
+          market_vols: [0.2, 0.19, 0.18],
+          time_to_expiry: 1,
+          beta: 0.5,
+          convention: 'lognormal',
+          shift,
+          mode: 'free',
+          max_abs_quote_error: 1e-4,
+        }),
+      kind(expectedKind, /request/)
+    );
   }
-  assert.throws(() => calibrator.withShift(Number.NaN), kind('validation', /displacement/));
-  const fixed = calibrator.withShift(0.02);
-  assert.equal(fixed.shift, 0.02);
-  assert.equal(fixed.withShift(null).shift, null);
-  assert.equal(fixed.withShift(undefined).shift, null);
+  calibrator.free();
 });
 
 test('optionCalculation preserves intrinsic and returns null for singular Greeks', () => {
@@ -403,7 +445,7 @@ test('optionCalculation prices, inverts and returns the model Greeks in one call
     time_to_expiry: 0.75,
     option_type: 'put',
   };
-  // QuantLib 1.43 BlackCalculator, daily theta and percentage-point vega/rhos.
+  // QuantLib 1.43 BlackCalculator, annual theta and per-unit vega and rhos.
   assert.ok(Math.abs(priced.price - 10.51401990593468) < 1e-12);
   assert.ok(Math.abs(models.bsPrice(market) - 10.51401990593468) < 1e-12);
   assert.equal(priced.vol, 0.25);
@@ -411,10 +453,10 @@ test('optionCalculation prices, inverts and returns the model Greeks in one call
   for (const g of [priced.greeks, models.bsGreeks(market)]) {
     assert.ok(Math.abs(g.delta + 0.5151904646486103) < 1e-12);
     assert.ok(Math.abs(g.gamma - 0.018267777743512306) < 1e-12);
-    assert.ok(Math.abs(g.vega - 0.34252083269085576) < 1e-12);
-    assert.ok(Math.abs(g.theta + 0.011953093201020101) < 1e-12);
-    assert.ok(Math.abs(g.rho_r + 0.46524799778096776) < 1e-12);
-    assert.ok(Math.abs(g.rho_q - 0.3863928484864577) < 1e-12);
+    assert.ok(Math.abs(g.vega - 34.252083269085574) < 1e-12);
+    assert.ok(Math.abs(g.theta + 4.362879018372337) < 1e-12);
+    assert.ok(Math.abs(g.rho_r + 46.52479977809678) < 1e-12);
+    assert.ok(Math.abs(g.rho_q - 38.63928484864577) < 1e-12);
   }
   const bachelier = {
     kind: 'bachelier',

@@ -440,10 +440,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         if rolled_date >= self.expiry || model != self.default_model() {
             return Ok(None);
         }
-        let (_, _, _, _, equity, fx, _) =
-            super::pricer::collect_quanto_inputs(self, market, as_of)?;
+        let (params, _, _) = super::pricer::collect_quanto_inputs(self, market, as_of)?;
         let mut held = self.clone();
-        held.theta_volatilities = Some((equity, fx));
+        held.theta_volatilities = Some((params.volatility, params.fx_volatility));
         Ok(Some(Box::new(held)))
     }
 

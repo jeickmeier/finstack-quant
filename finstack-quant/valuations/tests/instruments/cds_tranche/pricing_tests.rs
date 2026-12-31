@@ -21,9 +21,55 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::Cds
 // ==================== Basic Pricing Tests ====================
 
 #[test]
+fn pricing_requires_the_exact_series_version_and_contractual_maturity() {
+    let market = standard_market_context();
+    let pricer = CdsTranchePricer::gaussian();
+    for (series, version, maturity) in [
+        (41, 1, STANDARD_MATURITY),
+        (42, 2, STANDARD_MATURITY),
+        (42, 1, time::macros::date!(2029 - 12 - 31)),
+    ] {
+        let mut trade = mezzanine_tranche();
+        trade.series = series;
+        trade.index_version = version;
+        trade.maturity = maturity;
+        let error = pricer
+            .price_tranche(&trade, &market, base_date())
+            .expect_err("a different contract cannot use this Gaussian source");
+        assert!(
+            error.to_string().to_lowercase().contains("correlation"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn pricing_rejects_future_or_cross_copula_correlation_sources() {
+    let market = standard_market_context();
+    let tranche = mezzanine_tranche();
+    let student = finstack_quant_models::correlation::CopulaSpec::student_t(32.0)
+        .expect("valid Student-t dependence law");
+    for (pricer, as_of) in [
+        (
+            CdsTranchePricer::gaussian(),
+            time::macros::date!(2024 - 12 - 31),
+        ),
+        (
+            CdsTranchePricer::with_copula(student).expect("valid Student-t pricer"),
+            base_date(),
+        ),
+    ] {
+        let error = pricer
+            .price_tranche(&tranche, &market, as_of)
+            .expect_err("the Gaussian source is valid only from its own market origin");
+        assert!(error.to_string().contains("dated binding"), "{error}");
+    }
+}
+
+#[test]
 fn test_tranche_pricing_returns_valid_pv() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
     let as_of = base_date();
@@ -40,7 +86,7 @@ fn test_tranche_pricing_returns_valid_pv() {
 
 #[test]
 fn direct_pricer_rejects_mutated_invalid_tranche() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let mut tranche = mezzanine_tranche();
     tranche.detach_pct = tranche.attach_pct;
 
@@ -57,7 +103,7 @@ fn direct_pricer_rejects_mutated_invalid_tranche() {
 #[test]
 fn test_equity_tranche_pricing() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = equity_tranche();
     let market = standard_market_context();
     let as_of = base_date();
@@ -74,7 +120,7 @@ fn test_equity_tranche_pricing() {
 #[test]
 fn test_senior_tranche_pricing() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = senior_tranche();
     let market = standard_market_context();
     let as_of = base_date();
@@ -93,7 +139,7 @@ fn test_senior_tranche_pricing() {
 #[test]
 fn test_buy_sell_protection_symmetry() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -122,7 +168,7 @@ fn test_buy_sell_protection_symmetry() {
 #[test]
 fn test_sell_protection_pv_components() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = custom_tranche(3.0, 7.0, 500.0, PayReceive::Receive);
     let market = standard_market_context();
     let as_of = base_date();
@@ -143,7 +189,7 @@ fn test_sell_protection_pv_components() {
 #[test]
 fn test_at_maturity_pricing() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
 
@@ -153,12 +199,12 @@ fn test_at_maturity_pricing() {
     // Act
     let result = pricer.price_tranche(&tranche, &market, as_of);
 
-    // The final 12-day contractual stub remains payable on maturity.
+    // The final 13-day contractual stub, including maturity, remains payable on maturity.
     assert!(result.is_ok());
     let pv = result.unwrap();
     approx_eq(
         pv.amount(),
-        16_666.666_666_666_668,
+        18_055.555_555_555_555,
         1e-6,
         "At maturity retain the unsettled final premium",
     );
@@ -166,7 +212,7 @@ fn test_at_maturity_pricing() {
 
 #[test]
 fn test_missing_credit_index_errors_for_price_tranche() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     let market = MarketContext::new()
         .insert(standard_discount_curve())
@@ -184,7 +230,7 @@ fn test_missing_credit_index_errors_for_price_tranche() {
 
 #[test]
 fn test_fully_wiped_tranche_prices_to_zero() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let mut tranche = custom_tranche(3.0, 7.0, 500.0, PayReceive::Receive);
     tranche.credit_events = vec![
         finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
@@ -205,7 +251,7 @@ fn test_fully_wiped_tranche_prices_to_zero() {
 
 #[test]
 fn test_same_day_upfront_has_opposite_sign_for_buy_and_sell() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
     let upfront = Money::new(150_000.0, Currency::USD).expect("valid money fixture");
@@ -250,7 +296,7 @@ fn test_same_day_upfront_has_opposite_sign_for_buy_and_sell() {
 
 #[test]
 fn test_after_maturity_pricing_returns_zero() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
     let as_of = tranche.maturity + time::Duration::days(1);
@@ -268,7 +314,7 @@ fn test_after_maturity_pricing_returns_zero() {
 #[test]
 fn test_pv_scales_with_notional() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -291,7 +337,8 @@ fn test_pv_scales_with_notional() {
         .amount();
 
     // Assert
-    // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
-    approx_eq(pv_10, -498_922.705_947_82, 0.01, "USD 10m pv");
-    approx_eq(pv_20, -997_845.411_895_64, 0.01, "USD 20m pv");
+    // Independent daily conditional binomial, 384-point Gauss–Legendre
+    // integration checked at 256 nodes, ACT/360 opening balances.
+    approx_eq(pv_10, -496_944.541_920_44, 0.01, "USD 10m pv");
+    approx_eq(pv_20, -993_889.083_840_88, 0.01, "USD 20m pv");
 }

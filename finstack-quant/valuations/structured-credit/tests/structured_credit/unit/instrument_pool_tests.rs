@@ -124,6 +124,11 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
         },
     )
     .expect("valid structured-credit dates");
+    // Author the CLO fixture's revolver spread coefficient independently.
+    deal.credit_model.correlation_structure = Some(
+        finstack_quant_models::credit::pool::CorrelationStructure::flat(0.20)
+            .expect("spread correlation"),
+    );
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");

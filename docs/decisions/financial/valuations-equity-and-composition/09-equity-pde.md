@@ -3,8 +3,8 @@
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-09`.
 - **Decision status:** Accepted 2026-11-14 — complete equity Black–Scholes and Heston PDE package.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
-- **Validation status:** Independent deterministic, 1D grid and Heston Fourier reference checks completed. Production PDE pricing, risk and host qualification remain pending.
+- **Implementation status:** American and Heston numerical profiles amended on 2026-12-30. The original observations describe the audit revision.
+- **Validation status:** Independent deterministic, 1D grid and Heston Fourier reference checks completed. Scoped Rust price and risk checks passed in isolation. Cross-host qualification is tracked separately.
 
 > **Amended 2026-12-22 (owner: read PDE delta and gamma from the solved grid).**
 > In item 6, delta and gamma are derivatives of the prepared valuation, taken from
@@ -56,16 +56,24 @@
 
 3. **Use the 1D damped Crank–Nicolson profile and its wider domain.**
    Use 200 total sinh nodes centered at log strike, with intensity
-   `.1`, and 100 uniform time intervals. The log-spot domain spans
+   `.1`, and 100 uniform base intervals. The log-spot domain spans
    both actual log spot and log strike with margin
    `5w+|(r−q)T|+w²/2` on each side, where `w=σ√T`. Check that
    both coordinates lie strictly inside the actual represented grid.
    Run four full backward-Euler intervals before Crank–Nicolson.
    Admit the fixed immediate intrinsic exercise profile only where
    the prepared receiving knots represent the American eligibility
-   phases. Apply post-step projection at those knots and check an
+   phases. **Amended 2026-12-30.** Use the same spatial axis on
+   100, 200 and 400 uniform intervals for live American exercise.
+   Start each solve with four full backward-Euler intervals and
+   project after every step. Combine and reproject the fields
+   under [015 item 1](../models-numerical/pde-exercise-projection.md).
+   Each American valuation requires 700 theta steps, including
+   twelve full startup intervals. The 1D European route retains
+   100 intervals. The European-only Heston route retains its
+   own MCS startup and has no exercise projection. Check an
    eligible immediate exercise against the interpolated value at
-   actual spot. This is a discrete stopping approximation. At
+   actual spot before position scaling. At
    exactly zero Black volatility, use the deterministic European
    discounted payoff or the American maximum over admitted
    endpoints and any eligible interior stationary time.
@@ -95,8 +103,13 @@
    `d=−expm1(−κT)` and `a=d(1−d)` for `d≤.5` or `.25`
    otherwise, its square is `σv²/κ × (v0 a+θv d²/2)`.
    Evaluate the complete geometry and require `v_max>v0`.
-   Use Linear reconstruction at both variance edges and the accepted
-   corner rule. These margins are finite-domain heuristics.
+   **Amended 2026-12-30.** Solve the limiting equation at zero
+   variance with centered log-spot convection and a one-sided
+   quadratic variance derivative. Keep Linear reconstruction at
+   the upper variance edge and the accepted x-edge corner rule.
+   Use custom axes through log spot and initial variance and the
+   exact log-spot cell average for the Heston terminal payoff.
+   These margins are finite-domain heuristics.
    [Accepted Heston coefficient and variance-edge laws](../models-numerical/black-scholes-and-heston-pde-bridges.md),
    [accepted Heston input resolution](../valuations-framework/model-resolution.md),
    [accepted ADI profile](../models-numerical/mcs-adi-time-march.md),
@@ -247,7 +260,18 @@ The 1D adapter does not apply the explicit European arbitrage-bound check used b
   stochastic law. The selected 2D domain and edge closure require
   independent PDE refinement.
 
-Repository production PDE, risk and host suites remain unrun for this review.
+## Numerical profile verification on 2026-12-30
+
+The scoped equity PDE suite passed 23 ordinary tests in an isolated
+checkout. The slow SPX Heston check also passed after joint spatial and
+time refinement to the quadrupled grid. See [the exercise
+comparison](../models-numerical/pde-exercise-projection.md#reconciliation-on-2026-12-30)
+for the three-grid cost and error gates, and [the variance-edge
+comparison](../models-numerical/black-scholes-and-heston-pde-bridges.md#reconciliation-on-2026-12-30)
+for the independent zero-start prices. The [shared golden](../../../../goldens/data/pricing/quantlib/equity_option/spx_american_atm_put_1y_pde_quantlib.json)
+retains the December 5 reference and tolerance. Neither pricing key
+changed. These checks cover Rust and leave host execution to the host
+suites.
 
 ## Follow-up tracking
 

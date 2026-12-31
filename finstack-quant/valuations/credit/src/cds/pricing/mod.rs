@@ -10,35 +10,12 @@
 //!
 //! # Par Spread Calculation
 //!
-//! The par spread is the spread at which the CDS has zero initial value (i.e.,
-//! protection leg PV equals premium leg PV). It is calculated as:
-//!
-//! ```text
-//! Par Spread = Protection_PV / Denominator
-//! ```
-//!
-//! The denominator is selected by the instrument's `valuation_convention`:
-//!
-//! | Convention | Denominator |
-//! |------------|-------------|
-//! | `BloombergCdswClean` (default) | Premium-leg annuity including accrual-on-default, less the accrued rebate PV |
-//! | `BloombergCdswCleanFullPremium` | Premium-leg annuity including accrual-on-default, no accrued subtraction |
-//! | `QuantLibIsdaParity` | Premium-leg annuity including accrual-on-default, no accrued subtraction |
-//! | `IsdaDirty` | Risky annuity `RPV01` excluding accrual-on-default |
-//!
-//! where, for `IsdaDirty`:
-//!
-//! ```text
-//! RPV01 = Σᵢ DF(tᵢ) × SP(tᵢ) × Δt(tᵢ₋₁, tᵢ)
-//! ```
-//!
-//! - **DF(t)**: Discount factor from valuation date to time t
-//! - **SP(t)**: Survival probability to time t (from hazard curve)
-//! - **Δt**: Day count fraction for the accrual period
-//!
-//! The difference from including accrual-on-default is typically:
-//! - **< 1bp** for investment grade credits (hazard rate < 1%)
-//! - **2-5 bp** for high yield/distressed credits (hazard rate > 3%)
+//! Displayed par is protection PV divided by the selected running annuity.
+//! All four conventions include accrual on default. Only `BloombergCdswClean`
+//! subtracts the accrued rebate. `BloombergCdswCleanFullPremium` quotes
+//! the full annuity while keeping clean valuation, so its displayed par
+//! can differ from the zero-upfront coupon. Both dirty conventions use the
+//! full annuity. The scheduled-only risky annuity is a separate diagnostic.
 //!
 //! # Day Count Convention Handling
 //!
@@ -78,17 +55,18 @@ mod metrics;
 #[cfg(test)]
 mod tests;
 
-pub(super) use conventions::validate_recovery_consistency;
-pub(crate) use conventions::{date_from_hazard_time, haz_t, settlement_date};
+pub(crate) use conventions::settlement_date;
+pub(crate) use conventions::validate_hazard_terms;
 pub use engine::PreparedCds;
-pub(crate) use engine::{calendar_for, pv_premium_leg, pv_protection_leg};
-#[cfg(test)]
+pub(super) use engine::{aod_accrual_bias, aod_tau_remaining};
+pub(crate) use engine::{calendar_for, pv_premium_leg, pv_protection_leg, spread_decimal};
 pub(crate) use engine::{pv_premium_leg_raw, pv_protection_leg_raw};
+pub(crate) use metrics::coupon_accrual;
 #[cfg(test)]
 pub(crate) use metrics::premium_leg_annuity;
 pub(super) use metrics::step_in_accrual;
 pub(crate) use metrics::{
-    clean_quote_accrual_fraction, coupon_periods, default_payout, jump_to_default, npv_full,
-    par_legs, par_spread, premium_cashflow_accruals, risky_annuity, risky_pv01,
-    zero_upfront_spread,
+    clean_quote_accrual_fraction, coupon_periods, covered_loss, default_payout, jump_to_default,
+    npv_full, par_legs, par_spread, premium_cashflow_accruals, risky_annuity, risky_pv01,
+    scheduled_pv01, zero_upfront_spread,
 };

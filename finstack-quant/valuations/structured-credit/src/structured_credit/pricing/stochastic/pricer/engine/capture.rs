@@ -73,15 +73,25 @@ impl StochasticPricer {
         for descriptor in &mut data.factors {
             descriptor.unit = currency.to_string();
         }
+        // Run metadata describes the full monthly factor grid, including
+        // the padding used by path generation. Each realized path retains
+        // only its observed states and separately dated payment cashflows.
+        let num_steps = self.month_count(instrument);
         data.run = Some(RunMetadata {
+            times: (0..=num_steps).map(|month| month as f64 / 12.0).collect(),
             seed: Some(self.config.tree_config.seed),
             use_parallel: !cfg!(target_arch = "wasm32"),
             antithetic,
             chunk_size: batch_size(),
-            num_steps: prepared.sim.periods.len().max(1),
+            num_steps,
         });
+        if let Some(rho) = prepared.copula_rho {
+            data.parameters.insert("copula_correlation".into(), rho);
+        }
+        if let Some(rho) = prepared.asset_correlation {
+            data.parameters.insert("asset_correlation".into(), rho);
+        }
         data.parameters.extend([
-            ("asset_correlation".into(), prepared.asset_correlation),
             ("factor_kappa".into(), prepared.factor_kappa),
             (
                 "scenario_price_shock_decimal".into(),

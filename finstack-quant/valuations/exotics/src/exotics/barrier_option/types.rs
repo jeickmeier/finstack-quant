@@ -42,10 +42,9 @@ pub struct BarrierOption {
     ///
     /// For a knock-out, `at_hit` pays the rebate at the first qualifying hit
     /// and `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is
-    /// only determined at expiry, so it must be `at_expiry`; `at_hit` is
-    /// rejected. The analytical pricer values at-hit knock-out rebates via
-    /// the discounted first-passage closed form; Monte Carlo applies at-hit
-    /// timing via `with_rebate_at_hit`.
+    /// only determined at expiry and must use `at_expiry`. The analytical
+    /// pricer discounts first-passage cash. Monte Carlo samples the payment
+    /// curve at simulation knots for the hit-time discount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebate_timing: Option<PayoutTiming>,
     /// Option type (call or put)
@@ -63,17 +62,20 @@ pub struct BarrierOption {
     /// spot is used when this field is absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expiry_fixing: Option<f64>,
-    /// Processed monitoring history before the current spot observation.
-    ///
-    /// A recorded hit activates a knock-in or ends a knock-out. The latter
-    /// assumes any at-hit rebate has settled. An unpaid at-hit receivable
-    /// must be tracked separately. An at-expiry rebate remains due.
-    /// Supply history after a past discrete observation and at expiry.
-    /// Continuous monitoring has no start date on this contract. Supply
-    /// known history explicitly for a seasoned continuous position.
+    /// First eligible continuous observation date. An absent date requires
+    /// prior state evidence. Discrete eligibility follows the schedule.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub monitoring_start_date: Option<Date>,
+    /// Processed breach history. A prior hit does not establish payment.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,
+    /// Dated evidence for nonzero at-hit cash earned by an observed hit.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_hit_payment: Option<finstack_quant_valuations_core::instruments::AtHitPayment>,
     /// Number of underlying units the option is written on; PV and Greeks scale linearly with it.
     pub quantity: f64,
     /// Currency of the strike, premium and present value.
@@ -142,6 +144,7 @@ impl BarrierOption {
             .option_type(finstack_quant_models::types::OptionType::Call)
             .barrier_type(BarrierType::UpAndOut)
             .expiry(date!(2024 - 12 - 20))
+            .monitoring_start_date_opt(Some(date!(2023 - 12 - 28)))
             .expiry_fixing_opt(None)
             .observed_barrier_breached_opt(None)
             .quantity(100_000.0)
@@ -159,13 +162,27 @@ impl BarrierOption {
     pub(crate) fn validate_monitoring_state(&self, as_of: Date) -> finstack_quant_core::Result<()> {
         use finstack_quant_valuations_core::instruments::Instrument;
         self.validate_invariants()?;
-        if let Monitoring::Discrete { observation_dates } = &self.monitoring
-            && observation_dates.iter().any(|date| *date < as_of)
-            && self.observed_barrier_breached.is_none()
+        let elapsed = match &self.monitoring {
+            Monitoring::Continuous => self.monitoring_start_date.is_none_or(|start| as_of > start),
+            Monitoring::Discrete { observation_dates } => {
+                observation_dates.iter().any(|date| *date < as_of)
+            }
+        };
+        if elapsed && self.observed_barrier_breached.is_none() {
+            return Err(finstack_quant_core::Error::Validation("BarrierOption requires observed_barrier_breached for past observation dates or a continuous monitoring_start_date".into()));
+        }
+        if self.observed_barrier_breached == Some(true)
+            && match &self.monitoring {
+                Monitoring::Continuous => self
+                    .monitoring_start_date
+                    .is_some_and(|start| start > as_of),
+                Monitoring::Discrete { observation_dates } => {
+                    !observation_dates.iter().any(|d| *d <= as_of)
+                }
+            }
         {
             return Err(finstack_quant_core::Error::Validation(
-                "BarrierOption requires observed_barrier_breached for past observation dates"
-                    .to_string(),
+                "barrier hit before monitoring start".into(),
             ));
         }
         Ok(())
@@ -176,6 +193,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
+
+    fn has_only_terminal_payment(&self) -> bool {
+        self.at_hit_payment.is_none()
+    }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        if let Some(payment) = self.at_hit_payment {
+            self.validate_monitoring_state(as_of)?;
+            return payment.outstanding_date(as_of);
+        }
+        Ok(Some(self.expiry))
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::BarrierOption,
         crate::EXOTICS
@@ -183,10 +217,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::validation;
-        // Strike and barrier must satisfy the closed-form model domain
-        // (`validate_barrier_inputs` rejects non-positive values with a NaN
-        // sentinel); rejecting them here surfaces a `Validation` error at the
-        // instrument boundary instead of panicking inside `Money::new`.
+        // Validate contractual levels even when known cash needs no live model.
         validation::validate_f64_positive(self.strike, "BarrierOption strike")?;
         validation::validate_f64_positive(self.quantity, "BarrierOption quantity")?;
         validation::validate_f64_positive(self.barrier, "BarrierOption barrier")?;
@@ -207,6 +238,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
             self.rebate.is_some(),
             self.rebate_timing,
         )?;
+        finstack_quant_valuations_core::instruments::AtHitPayment::validate(
+            self.at_hit_payment,
+            self.observed_barrier_breached == Some(true)
+                && self.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtHit)
+                && self.rebate.is_some_and(|m| m.amount() != 0.),
+            &self.monitoring,
+            self.monitoring_start_date,
+            self.expiry,
+        )?;
+        if self.monitoring_start_date.is_some_and(|d| d > self.expiry) {
+            return Err(finstack_quant_core::Error::Validation(
+                "BarrierOption monitoring_start_date after expiry".into(),
+            ));
+        }
         if let Monitoring::Discrete { observation_dates } = &self.monitoring {
             validation::require_with(!observation_dates.is_empty(), || {
                 "BarrierOption discrete monitoring requires observation_dates".to_string()
@@ -312,16 +357,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
             return Ok(None);
         }
         let expires = rolled_date >= self.expiry;
-        let monitored = expires
-            || matches!(
-                &self.monitoring,
-                Monitoring::Discrete { observation_dates }
-                    if observation_dates.iter().any(|date| *date < rolled_date)
-            );
-        let state_known = self.observed_barrier_breached.is_some();
-        // An expiry fixing on the instrument is dated after this opening.
-        let fixes_expiry = expires && self.expiry_fixing.is_some();
-        if (!monitored || state_known) && !fixes_expiry {
+        self.validate_monitoring_state(as_of)?;
+        let monitored = match &self.monitoring {
+            Monitoring::Continuous => self
+                .monitoring_start_date
+                .is_none_or(|d| d < rolled_date || (expires && d == self.expiry)),
+            Monitoring::Discrete { observation_dates } => observation_dates
+                .iter()
+                .any(|&d| d >= as_of && (d < rolled_date || (expires && d == self.expiry))),
+        };
+        let state_known = self.observed_barrier_breached == Some(true);
+        if (!monitored || state_known) && !expires {
             return Ok(None);
         }
         let spot = crate::exotics::bs_gbm::resolve_positive_spot(
@@ -336,7 +382,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
             spot <= self.barrier
         };
         let mut observed = self.clone();
-        if !state_known {
+        if monitored && !state_known {
             observed.observed_barrier_breached = Some(breached);
         }
         if expires {
@@ -354,7 +400,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
+    fn raw_cashflow_schedule(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate_monitoring_state(as_of)?;
+        let (payment, cash) = self.at_hit_payment.zip(self.rebate).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "BarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
+            )
+        })?;
+        payment.schedule(cash, as_of)
+    }
+}
 
 #[cfg(test)]
 mod tests {

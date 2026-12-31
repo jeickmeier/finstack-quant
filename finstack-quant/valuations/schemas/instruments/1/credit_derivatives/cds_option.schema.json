@@ -188,6 +188,41 @@
       },
       "type": "object"
     },
+    "BusinessDayConvention": {
+      "description": "Business day adjustment conventions per ISDA standards.\n\nDefines how dates are adjusted when they fall on non-business days\n(weekends or holidays). Used throughout fixed income and derivatives\nmarkets for determining payment dates, fixing dates, and maturity dates.\n\n# Standards References\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.12\n- **FpML**: BusinessDayConventionEnum\n- **ISO 20022**: Business Day Convention codes\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{adjust, calendar_by_id_strict, BusinessDayConvention, Date};\nuse time::Month;\n\nlet target2 = calendar_by_id_strict(\"target2\")?;\n// Saturday, January 4, 2025\nlet weekend = Date::from_calendar_date(2025, Month::January, 4).expect(\"Valid date\");\n\n// Following: moves to next Monday (Jan 6)\nlet adj = adjust(weekend, BusinessDayConvention::Following, target2)?;\nassert_eq!(adj.day(), 6);\n\n// Preceding: moves to previous Friday (Jan 3)\nlet adj = adjust(weekend, BusinessDayConvention::Preceding, target2)?;\nassert_eq!(adj.day(), 3);\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\nThere is no default convention: every roll selects one explicitly\n(CORE-CONVENTIONS-006).",
+      "oneOf": [
+        {
+          "const": "unadjusted",
+          "description": "No adjustment - date remains as specified.\n\n**ISDA**: Section 4.12(a) - \"Unadjusted\"\n**FpML**: \"NONE\"",
+          "type": "string"
+        },
+        {
+          "const": "following",
+          "description": "Adjust to next business day (may cross month boundary).\n\n**ISDA**: Section 4.12(b) - \"Following Business Day Convention\"\n**FpML**: \"FOLLOWING\"\n**ISO 20022**: \"FWNG\"",
+          "type": "string"
+        },
+        {
+          "const": "modified_following",
+          "description": "Following, unless that crosses into next month, then preceding.\n\nEnsures month-end dates don't shift to next month, important for\nconsistent period calculations in swaps and bonds.\n\n**ISDA**: Section 4.12(c) - \"Modified Following Business Day Convention\"\n**FpML**: \"MODFOLLOWING\"\n**ISO 20022**: \"MODF\"",
+          "type": "string"
+        },
+        {
+          "const": "preceding",
+          "description": "Adjust to previous business day (may cross month boundary).\n\n**ISDA**: Section 4.12(d) - \"Preceding Business Day Convention\"\n**FpML**: \"PRECEDING\"\n**ISO 20022**: \"PREC\"",
+          "type": "string"
+        },
+        {
+          "const": "modified_preceding",
+          "description": "Preceding, unless that crosses into previous month, then following.\n\n**ISDA**: Section 4.12(e) - \"Modified Preceding Business Day Convention\"\n**FpML**: \"MODPRECEDING\"",
+          "type": "string"
+        },
+        {
+          "const": "nearest",
+          "description": "Adjust to the closer business day. A tie (equal calendar-day distance)\nrolls Following, matching FpML `NEAREST` and QuantLib `Nearest`.\n\n**FpML**: \"NEAREST\"",
+          "type": "string"
+        }
+      ]
+    },
     "CallRateModel": {
       "additionalProperties": false,
       "description": "How often borrowers call a term loan, as a yearly rate that depends on the\nloan's value and its time to maturity.\n\nThe borrower does not call at a fixed cutoff. With `x` the loan's value if\nheld less its call price, in points per 100 of outstanding principal, and\n`tau` the years to maturity, loans are called at a yearly rate that\n\n- equals `base_rate` at the call price;\n- halves for every `discount_halving_points * tau` points of discount, so a\n  distressed loan is rarely repaid at par;\n- gains `(x / premium_scale_points)^2` above the call price, so a loan worth\n  well above it is almost certain to be refinanced;\n- rises inside the last two years, so that `maturity_refinanced_share` of the\n  loans at the call price are refinanced between two years and one year\n  before maturity, on top of `base_rate`.\n\nThe four inputs describe the market rather than one borrower, so the same\nset serves premium, par and distressed loans. All four are required and none\nhas a default. The lender receives the contractual call price. Yearly rates\nrun on actual days over 365. Where calls are allowed only on coupon dates,\neach date covers the time up to the next one.",
@@ -246,9 +281,299 @@
         }
       ]
     },
+    "CdsDateRegime": {
+      "description": "Named contractual date regime of a CDS product.\n\nThe regime owns how the premium grid, its stub and its endpoints are\nderived; no regime is inferred and none is a default.",
+      "oneOf": [
+        {
+          "const": "standard",
+          "description": "Standard quarterly CDS roll dates (20 March, June, September and\nDecember): the premium grid runs quarterly from an accrual start on a\nroll date, with a short final period when the maturity is off the\ngrid. The leg's `frequency` must be quarterly; its `stub` is not used.",
+          "type": "string"
+        },
+        {
+          "const": "bespoke",
+          "description": "A bespoke schedule from the leg's own `frequency`, `stub` and\nboundaries.",
+          "type": "string"
+        }
+      ]
+    },
+    "CdsDocClause": {
+      "description": "CDS market standard documentation clauses.\n\nRepresents the ISDA documentation clause used for CDS contracts. Different clauses\ndefine different restructuring events and settlement procedures. Used as part of\n[`CdsConventionKey`] to look up CDS conventions.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_core::market::conventions::ids::CdsDocClause;\n\nlet clause = CdsDocClause::Cr14; // Cum-Restructuring 2014\n```",
+      "oneOf": [
+        {
+          "const": "cr14",
+          "description": "Cum-Restructuring 2014 (CR14)",
+          "type": "string"
+        },
+        {
+          "const": "mr14",
+          "description": "Modified-Restructuring 2014 (MR14)",
+          "type": "string"
+        },
+        {
+          "const": "mm14",
+          "description": "Modified-Modified-Restructuring 2014 (MM14)",
+          "type": "string"
+        },
+        {
+          "const": "xr14",
+          "description": "No-Restructuring 2014 (XR14)",
+          "type": "string"
+        },
+        {
+          "const": "isda_na",
+          "description": "ISDA North American Corporate (IsdaNa)",
+          "type": "string"
+        },
+        {
+          "const": "isda_eu",
+          "description": "ISDA European Corporate (IsdaEu)",
+          "type": "string"
+        },
+        {
+          "const": "isda_as",
+          "description": "ISDA Asia Corporate (IsdaAs)",
+          "type": "string"
+        },
+        {
+          "const": "isda_au",
+          "description": "ISDA Australia Corporate (IsdaAu)",
+          "type": "string"
+        },
+        {
+          "const": "isda_nz",
+          "description": "ISDA New Zealand Corporate (IsdaNz)",
+          "type": "string"
+        },
+        {
+          "const": "custom",
+          "description": "Custom / Other",
+          "type": "string"
+        }
+      ]
+    },
+    "CdsIndex": {
+      "additionalProperties": false,
+      "description": "CDS Index instrument definition",
+      "properties": {
+        "attributes": {
+          "$ref": "#/$defs/Attributes",
+          "default": {},
+          "description": "Attributes for tagging and selection"
+        },
+        "constituents": {
+          "default": [],
+          "description": "Optional list of constituents when using `IndexPricing::Constituents`",
+          "items": {
+            "$ref": "#/$defs/CdsIndexConstituent"
+          },
+          "type": "array"
+        },
+        "convention": {
+          "$ref": "#/$defs/CdsConvention",
+          "description": "Regional ISDA convention"
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique instrument identifier"
+        },
+        "include_valuation_date_cashflows": {
+          "description": "Whether scheduled premium and actual upfront payable on the valuation date\nare still due. A booked trade must explicitly elect this boundary.",
+          "type": "boolean"
+        },
+        "index_factor": {
+          "description": "Index factor (fraction of surviving notional since series inception)",
+          "format": "double",
+          "type": "number"
+        },
+        "index_name": {
+          "description": "Index name, e.g., \"CDX.NA.IG\", \"CDX.NA.HY\", \"iTraxx Europe\"",
+          "type": "string"
+        },
+        "instrument_pricing_overrides": {
+          "$ref": "#/$defs/InstrumentPricingOverrides",
+          "description": "Instrument-owned pricing inputs."
+        },
+        "margin_spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtcMarginSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional OTC margin specification for VM/IM.\n\nCDS indices are typically cleared through ICE Clear Credit. Use\n`OtcMarginSpec::cleared(\"ICE\", Currency::USD, \"USD-OIS\")` for standard cleared\nindices. Bilateral SIMM indices must attach an explicit\n`SimmCreditClassification` rather than infer qualifying status from the\nindex name."
+        },
+        "metric_pricing_overrides": {
+          "$ref": "#/$defs/MetricPricingOverrides",
+          "description": "Metric-time pricing configuration."
+        },
+        "notional": {
+          "$ref": "#/$defs/Money",
+          "description": "Notional amount of the index"
+        },
+        "num_constituents": {
+          "default": null,
+          "description": "Number of reference entities in the index pool.\n\nRequired for portfolio-level analytics (e.g. jump-to-default) when\n`constituents` is empty (`SingleCurve` mode), since each name is\n`notional / N` of the original pool. Index pool sizes drift with\nseries — iTraxx Crossover has been 75 names only since Series 9,\nand CDX.NA.HY membership varies — so this is supplied explicitly\nrather than inferred from `index_name`. Standard presets populate\nit via `CdsIndex::from_preset`; set it directly with\n`with_num_constituents` for custom indices.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "premium_leg": {
+          "$ref": "#/$defs/PremiumLegSpec",
+          "description": "Premium leg specification (coupon schedule and discounting)"
+        },
+        "pricing": {
+          "$ref": "#/$defs/IndexPricing",
+          "description": "Pricing aggregation mode"
+        },
+        "protection_leg": {
+          "$ref": "#/$defs/ProtectionLegSpec",
+          "description": "Protection leg specification (credit curve and settlement)"
+        },
+        "scenario_pricing_overrides": {
+          "$ref": "#/$defs/ScenarioPricingOverrides",
+          "description": "Scenario-only pricing adjustments."
+        },
+        "series": {
+          "description": "Series number (e.g., 42)",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settlement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsIndexSettlement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Confirmed exposure and cash state at valuation close for this series\nand version. Required when a factor has fallen or a name has exited."
+        },
+        "side": {
+          "$ref": "#/$defs/PayReceive",
+          "description": "Protection buyer/seller perspective"
+        },
+        "upfront": {
+          "description": "Contractual upfront payment `(payment date, amount)` on the index\nnotional. A positive amount is paid by the protection buyer to the\nseller; a negative amount by the seller to the buyer. It is\ndiscounted from its payment date and dropped once that date is before\nthe valuation date.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "$ref": "#/$defs/Money"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "valuation_convention": {
+          "$ref": "#/$defs/CdsValuationConvention",
+          "default": "bloomberg_cdsw_clean",
+          "description": "Valuation presentation convention.\n\nDefaults to Bloomberg CDSW clean. Set `IsdaDirty` only when\nreproducing academic ISDA Standard Model literature or dirty cash conservation."
+        },
+        "version": {
+          "description": "Version number within series",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "include_valuation_date_cashflows",
+        "id",
+        "index_name",
+        "series",
+        "version",
+        "notional",
+        "index_factor",
+        "side",
+        "convention",
+        "premium_leg",
+        "protection_leg",
+        "pricing"
+      ],
+      "type": "object"
+    },
+    "CdsIndexConstituent": {
+      "additionalProperties": false,
+      "description": "Constituent in a CDS index with weight and credit parameters.",
+      "properties": {
+        "credit": {
+          "$ref": "#/$defs/CreditParams",
+          "description": "Credit configuration for the issuer (includes hazard curve id and recovery)"
+        },
+        "defaulted": {
+          "default": false,
+          "description": "A defaulted name has no future contingent exposure. Its confirmed\ncredit event belongs in the dated index settlement state.\nPer O'Kane (2008) Ch. 7: \"On default, the protection payment is settled and the\nname is removed from the index. The index factor adjusts to reflect the reduced notional.\"",
+          "type": "boolean"
+        },
+        "weight": {
+          "description": "Weight of the issuer in the index notional (e.g., 1/125.0 for CDX IG)",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "credit",
+        "weight"
+      ],
+      "type": "object"
+    },
+    "CdsIndexSettlement": {
+      "additionalProperties": false,
+      "description": "Resolved obligations and effective exposure on the attached series and version.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Valuation close for the instrument's factor, roster and obligations."
+        },
+        "earned": {
+          "description": "Eligible earned coupons as payment date and signed buyer cash.\nProvide a zero amount to confirm no entitlement on an eligible date.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/DateWire"
+              },
+              {
+                "$ref": "#/$defs/Money"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "events": {
+          "description": "All named exits, or the confirmed events on an aggregate index.\nEmpty in aggregate mode explicitly confirms no unpaid event cash.",
+          "items": {
+            "$ref": "#/$defs/IndexEvent"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "as_of",
+        "events",
+        "earned"
+      ],
+      "type": "object"
+    },
     "CdsOption": {
       "additionalProperties": false,
-      "description": "Credit option instrument (option on CDS spread or clean index price)\n\nThe public pricing surface supports European options with cash or\nphysical settlement. Before expiry, cash- and physical-settled options\ncarry the same cash-equivalent model NPV and route through the same\nquadrature; the clean payoff excludes accrued because the same underlying\naccrued appears on both sides before exercise and cancels. A physical\nexercise cashflow at settlement is dirty (includes accrued at exercise\nsettlement), and this pricer does not create or deliver a live underlying\nCDS position — valuation at or after a physical exercise boundary fails\nexplicitly. Non-European exercise is rejected at pricing time so\ndeserialized instruments cannot silently fall through to an unsupported\nengine.",
+      "description": "Credit option instrument (option on CDS spread or clean index price)\n\nThe public pricing surface supports European options with cash or\nphysical settlement. Both use the same live cash-equivalent quadrature.\nAt expiry and later the holder must provide a confirmed outcome. The\nphysical exercise cash includes accrued and the delivered trade remains\nin the option value until transfer. The pricer never infers a fixing.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -296,7 +621,7 @@
         },
         "index_factor": {
           "default": 1.0,
-          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `(0, 1]`. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor at inception.",
+          "description": "Current index factor `f` at valuation: the surviving fraction of the\noriginal index notional, in `[0, 1]`. Zero requires a non-knockout index. Defaults to `1.0` (no settled\ndefaults) and scales the notional only when `underlying_is_index`.\nSee [`Self::strike_index_factor`] for the original factor at inception.",
           "format": "double",
           "type": "number"
         },
@@ -329,6 +654,17 @@
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (Call = right to buy protection, Put = right to sell protection)"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsOptionOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Confirmed exercise, delivery or earlier default replacing live pricing."
         },
         "protection_start_convention": {
           "$ref": "#/$defs/ProtectionStartConvention",
@@ -422,6 +758,163 @@
       ],
       "type": "object"
     },
+    "CdsOptionOutcome": {
+      "description": "Authoritative exercise or earlier default status for a CDS option.\nCash is signed to the holder and still owed on the contractual exercise\npayment date. Use settled or transferred status after rights leave the option.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Expired without exercise.",
+          "properties": {
+            "status": {
+              "const": "expired",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exercise cash was paid in full.",
+          "properties": {
+            "status": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Delivery and related rights are now booked outside this option.",
+          "properties": {
+            "status": {
+              "const": "transferred",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed earlier default terminated a single-name option.",
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective date of the covered credit event."
+            },
+            "status": {
+              "const": "knocked_out",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Front-end cash following a confirmed single-name default.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Actual signed holder entitlement in the notional currency."
+            },
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective date of the covered credit event."
+            },
+            "status": {
+              "const": "default_cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "effective",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exercised cash settlement.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Actual signed holder entitlement in the notional currency."
+            },
+            "status": {
+              "const": "cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Physical exercise with single-name delivery still held by the option.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed holder exercise cash in the notional currency."
+            },
+            "cds": {
+              "$ref": "#/$defs/CreditDefaultSwap",
+              "description": "Delivered trade, excluding separate option exercise cash."
+            },
+            "status": {
+              "const": "delivery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "cds",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Physical exercise with index delivery still held by the option.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed holder exercise cash in the notional currency."
+            },
+            "index": {
+              "$ref": "#/$defs/CdsIndex",
+              "description": "Delivered index, excluding separate option exercise cash."
+            },
+            "status": {
+              "const": "index_delivery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "index",
+            "amount"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "CdsOptionSpreadModel": {
       "description": "Mapping from lognormal exercise spreads to clean index or CDS values.\nBoth models resolve the legal strike and forward from dated CDS legs.",
       "oneOf": [
@@ -468,6 +961,167 @@
         }
       ]
     },
+    "CdsValuationConvention": {
+      "description": "Valuation presentation and pricing policy for CDS marks.\n\nEach variant bundles a coherent set of choices (premium-leg accrual schedule,\nAct/360 accrual day counting, accrual-on-default bias, clean/dirty NPV,\npar-spread denominator). Mixing those choices via separate boolean\noverrides is intentionally not supported — the variants here are the only\nconventions traded in practice.",
+      "oneOf": [
+        {
+          "const": "isda_dirty",
+          "description": "ISDA-style dirty model PV.\n\nPremium-leg cashflows accrue between unadjusted IMM dates, the final\ncoupon excludes the maturity day, and the reported NPV is the dirty\nmodel PV (no add-back of accrued premium). Par spread uses the risky\nannuity denominator. Use only for direct reproduction of academic ISDA\nStandard Model literature.",
+          "type": "string"
+        },
+        {
+          "const": "bloomberg_cdsw_clean",
+          "description": "Bloomberg CDSW clean principal presentation and premium-leg policy.\n\nThis is the industry-standard convention used by Bloomberg CDSW and\nthe ISDA Standard Upfront Model. It is the default for new\n`CreditDefaultSwap` instances:\n\n- Intermediate premium cashflows accrue between business-day-adjusted\n  dates. Final accrual ends on unadjusted maturity; the final payment\n  follows the business-day convention independently.\n- The final coupon period is inclusive of the maturity date (extra\n  day) per CDSW convention.\n- NPV is the valuation-date PV of clean principal. Standard spot\n  cash includes the accrued rebate at T+3 business days. Protection\n  pays at default independently of that cash date.\n- Par spread uses the running annuity including accrual-on-default,\n  less the discounted accrued rebate.\n- Hazard rebootstrap inside risk metrics (CS01, recovery01, etc.)\n  inherits the same CDSW pricer convention so sensitivities are\n  self-consistent with the base PV.",
+          "type": "string"
+        },
+        {
+          "const": "bloomberg_cdsw_clean_full_premium",
+          "description": "Bloomberg CDSW clean principal with full premium leg in the par-spread\ndenominator (distressed-credit variant).\n\nPar spread uses the full running premium including accrual-on-default\nbefore deducting the accrued rebate. Clean NPV is unchanged.",
+          "type": "string"
+        },
+        {
+          "const": "quant_lib_isda_parity",
+          "description": "QuantLib `IsdaCdsEngine` parity convention.\n\nReproduces QuantLib's CDS output: dirty PV (no clean add-back),\nbusiness-day-adjusted premium accrual periods, full premium leg in\nthe par-spread denominator, QuantLib `Actual360(true)` accrual (every\nAct/360 premium period includes its end date) and the `IsdaCdsEngine`\n`HalfDayBias` accrual-on-default adjustment.",
+          "type": "string"
+        }
+      ]
+    },
+    "ClearingStatus": {
+      "description": "Clearing status for OTC derivatives.\n\nDetermines whether a trade is cleared through a CCP or remains bilateral\nunder a CSA agreement.",
+      "oneOf": [
+        {
+          "const": "bilateral",
+          "description": "Bilateral (uncleared) trade governed by CSA\n\nSubject to BCBS-IOSCO margin requirements for non-centrally cleared derivatives.\nRequires both VM and IM (above thresholds).",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trade cleared through a central counterparty (CCP)\n\nMargin requirements set by the CCP. IM is typically VaR-based.\nVM is exchanged daily with no threshold.",
+          "properties": {
+            "cleared": {
+              "additionalProperties": false,
+              "properties": {
+                "ccp": {
+                  "description": "CCP identifier (e.g., \"LCH\", \"CME\", \"ICE\", \"JSCC\")",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ccp"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cleared"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CollateralAssetClass": {
+      "description": "Collateral asset classes per BCBS-IOSCO standards.\n\nAsset classes determine baseline haircuts and eligibility criteria.\nThe BCBS-IOSCO framework specifies minimum haircuts by asset class.\n\n# Reference\n\nBCBS-IOSCO \"Margin requirements for non-centrally cleared derivatives\" (2020)\nAnnex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`",
+      "oneOf": [
+        {
+          "const": "cash",
+          "description": "Cash in eligible currency",
+          "type": "string"
+        },
+        {
+          "const": "government_bonds",
+          "description": "Sovereign government bonds accepted as collateral.",
+          "type": "string"
+        },
+        {
+          "const": "agency_bonds",
+          "description": "Debt issued or guaranteed by eligible agencies.",
+          "type": "string"
+        },
+        {
+          "const": "covered_bonds",
+          "description": "Covered bonds meeting the applicable eligibility criteria.",
+          "type": "string"
+        },
+        {
+          "const": "corporate_bonds",
+          "description": "Investment-grade corporate bonds accepted under the CSA.",
+          "type": "string"
+        },
+        {
+          "const": "equity",
+          "description": "Eligible listed equity collateral.",
+          "type": "string"
+        },
+        {
+          "const": "gold",
+          "description": "Eligible gold collateral.",
+          "type": "string"
+        },
+        {
+          "const": "mutual_funds",
+          "description": "Eligible mutual funds or exchange-traded funds.",
+          "type": "string"
+        }
+      ]
+    },
+    "CollateralEligibility": {
+      "additionalProperties": false,
+      "description": "Single collateral eligibility entry.\n\nDefines eligibility criteria and haircut for a specific type of collateral.",
+      "properties": {
+        "asset_class": {
+          "$ref": "#/$defs/CollateralAssetClass",
+          "description": "Asset class"
+        },
+        "concentration_limit": {
+          "description": "Concentration limit as fraction of total collateral (optional)\n\nE.g., 0.30 means max 30% of collateral can be this type.",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fx_haircut_addon": {
+          "default": 0.0,
+          "description": "Additional FX haircut for currency mismatch (decimal)\n\nApplied when collateral currency differs from settlement currency.",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "haircut": {
+          "description": "Haircut as decimal (e.g., 0.02 = 2%)",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "maturity_constraints": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaturityConstraints"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Remaining maturity constraints"
+        },
+        "min_rating": {
+          "description": "Minimum credit rating requirement (e.g., \"A-\", \"BBB\")\n\nIf None, no rating constraint applies.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "asset_class",
+        "haircut"
+      ],
+      "type": "object"
+    },
     "Compounding": {
       "description": "Compounding convention for interest rates.\n\nUsed to specify how interest rates should be quoted or converted.\nAll variants produce mathematically equivalent discount factors when\napplied consistently.\n\n# Relationship Between Conventions\n\nFor a given discount factor DF at time t, the rates under different\nconventions are related by:\n\n```text\nDF = e^(-r_cc × t)                    [Continuous]\n   = (1 + r_ann)^(-t)                 [Periodic(1)]\n   = (1 + r_per/n)^(-n×t)             [Periodic(n)]\n   = 1 / (1 + r_simple × t)           [Simple]\n```\n\n# Ordering of Rates\n\nFor a common discount factor below one, annual and simple rates both exceed\nthe continuous rate. Their ordering depends on the maturity `t` in years:\n`r_annual > r_simple` for `0 < t < 1`, they agree at `t = 1`, and\n`r_simple > r_annual` for `t > 1`.",
       "oneOf": [
@@ -497,6 +1151,197 @@
           "type": "string"
         }
       ]
+    },
+    "CreditDefaultSwap": {
+      "additionalProperties": false,
+      "description": "Credit Default Swap instrument.\n\n# Market Standards & Citations (Week 5)\n\n## ISDA Standards\n\nThis implementation follows the **ISDA 2014 Credit Derivatives Definitions**:\n- **Section 1.1:** General Terms and Credit Events\n- **Section 3.2:** Fixed Payments (Premium Leg)\n- **Section 3.3:** Floating Payments (Protection Leg)\n- **Section 7.1:** Settlement Terms\n\n## ISDA CDS Standard Model\n\nThe pricing engine implements the **ISDA CDS Standard Model (2009)**:\n- Quarterly premium payments (20th of Mar/Jun/Sep/Dec - IMM dates)\n- ACT/360 day count\n- Business-day rule and payment calendar from the region's record in the\n  CDS convention registry (North America: Following on `usny`)\n- Accrual-on-default included in premium leg\n- Standard spot cash settles at T+3 business days and protection pays at default.\n\n## Integration Method\n\nThe standard clean model integrates default and accrual together over\ncivil days, splitting at intensity changes and interpolating log discount\nfactors. Explicit payment delays shift default-contingent cash flows\nby the requested number of business days.\n\n## References\n\n- ISDA 2014 Credit Derivatives Definitions `docs/REFERENCES.md#isda-2014-credit-definitions`\n- \"Modelling Single-name and Multi-name Credit Derivatives\" by O'Kane (2008) `docs/REFERENCES.md#o-kane-2008`\n- ISDA CDS Standard Model Implementation (Markit, 2009) `docs/REFERENCES.md#isda-cds-standard-model`\n- Bloomberg CDSW / *The Bloomberg CDS Model* (DOCS 2057273)\n  `docs/REFERENCES.md#bloomberg-cds-model`\n\nSee unit tests and `examples/` for usage.",
+      "properties": {
+        "attributes": {
+          "$ref": "#/$defs/Attributes",
+          "default": {},
+          "description": "Additional attributes"
+        },
+        "convention": {
+          "$ref": "#/$defs/CdsConvention",
+          "description": "ISDA convention"
+        },
+        "doc_clause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CdsDocClause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "ISDA documentation clause for restructuring credit events.\n\nControls which restructuring events trigger protection payments and\nthe maximum deliverable obligation maturity upon restructuring:\n\n- **Cr14** (Full Restructuring): All restructuring events trigger; no maturity cap.\n- **Mr14** (Modified Restructuring): Restructuring triggers with 30-month maturity cap.\n- **Mm14** (Modified-Modified Restructuring): Restructuring triggers with 60-month cap.\n- **Xr14** (No Restructuring): Restructuring does not trigger protection.\n\nIf `None`, the effective clause is derived from the CDS convention:\n- `IsdaNa` / `IsdaAs` -> `Xr14` (no restructuring, North American / Asian standard)\n- `IsdaEu` -> `Mm14` (modified-modified restructuring, European standard)\n\nSee [`doc_clause_effective`](Self::doc_clause_effective) for resolution logic."
+        },
+        "id": {
+          "$ref": "#/$defs/Id",
+          "description": "Unique instrument identifier"
+        },
+        "include_valuation_date_cashflows": {
+          "description": "Whether scheduled premium and actual upfront payable on the valuation date\nare still due. A booked trade must explicitly elect this boundary.",
+          "type": "boolean"
+        },
+        "instrument_pricing_overrides": {
+          "$ref": "#/$defs/InstrumentPricingOverrides",
+          "description": "Instrument-owned pricing inputs."
+        },
+        "margin_spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OtcMarginSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional OTC margin specification for VM/IM.\n\nFor cleared CDS (e.g., via ICE Clear Credit), use\n`OtcMarginSpec::cleared(\"ICE\", Currency::USD, \"USD-OIS\")`. For bilateral\nCDS, use `OtcMarginSpec::bilateral_simm(...)`; an explicit\n`SimmCreditClassification` is required so CS01 is routed to the correct CQ sector\nbucket or the credit non-qualifying risk class."
+        },
+        "metric_pricing_overrides": {
+          "$ref": "#/$defs/MetricPricingOverrides",
+          "description": "Metric-time pricing configuration."
+        },
+        "notional": {
+          "$ref": "#/$defs/Money",
+          "description": "Notional amount"
+        },
+        "premium_leg": {
+          "$ref": "#/$defs/PremiumLegSpec",
+          "description": "Premium leg specification"
+        },
+        "protection_effective_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional protection effective date for forward-starting CDS.\n\nWhen `Some(date)`, protection begins on the specified date rather than\nthe premium leg start date. This allows a CDS where premium accrues\nfrom the original start date but credit protection only kicks in later.\n\nMust satisfy: `premium.start <= protection_effective_date <= premium.end`.\n\nWhen `None`, protection starts on the premium leg start date (standard CDS)."
+        },
+        "protection_leg": {
+          "$ref": "#/$defs/ProtectionLegSpec",
+          "description": "Protection leg specification"
+        },
+        "scenario_pricing_overrides": {
+          "$ref": "#/$defs/ScenarioPricingOverrides",
+          "description": "Scenario-only pricing adjustments."
+        },
+        "side": {
+          "$ref": "#/$defs/PayReceive",
+          "description": "Buyer/seller perspective"
+        },
+        "upfront": {
+          "description": "Upfront payment (Date, Money).\n\nThe amount is defined as a payment from Protection Buyer to Protection Seller.\n- If positive: Buyer pays Seller.\n- If negative: Seller pays Buyer.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "$ref": "#/$defs/Money"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "valuation_convention": {
+          "$ref": "#/$defs/CdsValuationConvention",
+          "default": "bloomberg_cdsw_clean",
+          "description": "Valuation presentation convention.\n\nDefaults to Bloomberg CDSW clean. Set `IsdaDirty` only when\nreproducing academic ISDA Standard Model literature."
+        }
+      },
+      "required": [
+        "include_valuation_date_cashflows",
+        "id",
+        "notional",
+        "side",
+        "convention",
+        "premium_leg",
+        "protection_leg"
+      ],
+      "type": "object"
+    },
+    "CreditParams": {
+      "additionalProperties": false,
+      "description": "Issuer/reference entity credit parameters.",
+      "properties": {
+        "credit_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Credit curve identifier."
+        },
+        "recovery_rate": {
+          "description": "Recovery rate (`0.0` to `1.0`).",
+          "format": "double",
+          "type": "number"
+        },
+        "reference_entity": {
+          "description": "Reference entity (issuer being protected).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference_entity",
+        "recovery_rate",
+        "credit_curve_id"
+      ],
+      "type": "object"
+    },
+    "CsaSpec": {
+      "additionalProperties": false,
+      "description": "Credit Support Annex specification (ISDA standard).\n\nThe CSA governs the exchange of collateral between counterparties\nfor OTC derivatives. This specification captures all key commercial\nterms needed for margin calculation and management.\n\n# ISDA Documentation\n\nThis type represents terms from:\n- ISDA 2016 Credit Support Annex for Variation Margin (VM CSA)\n- ISDA 2018 Credit Support Annex for Initial Margin (IM CSA)\n\n# References\n\n- ISDA 2016 VM CSA: `docs/REFERENCES.md#isda-vm-csa-2016`\n- ISDA 2018 IM CSA: `docs/REFERENCES.md#isda-im-csa-2018`\n- BCBS-IOSCO uncleared margin framework: `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CsaSpec, VmParameters, ImParameters, EligibleCollateralSchedule, ImMethodology, MarginTenor};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet csa = CsaSpec {\n    id: \"USD-CSA-2024\".to_string(),\n    base_currency: Currency::USD,\n    vm_params: VmParameters::regulatory_standard(Currency::USD)?,\n    im_params: Some(ImParameters::for_methodology(finstack_quant_margin::types::ImMethodology::Simm, Currency::USD)?),\n    eligible_collateral: EligibleCollateralSchedule::bcbs_standard()?,\n    collateral_curve_id: \"USD-OIS\".into(),\n    calendar_id: \"usny\".into(),\n};\n# Ok(())\n# }\n```",
+      "properties": {
+        "base_currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Base currency for margin calculations.\n\nAll exposures and collateral values are converted to this currency\nfor netting and comparison with thresholds."
+        },
+        "calendar_id": {
+          "description": "Contractual business-day calendar for calls and settlements.",
+          "type": "string"
+        },
+        "collateral_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Discount curve ID for collateral valuation.\n\nCash collateral is typically discounted at OIS/RFR rates.\nThis curve should match the CSA's collateral interest rate."
+        },
+        "eligible_collateral": {
+          "$ref": "#/$defs/EligibleCollateralSchedule",
+          "description": "Eligible collateral schedule.\n\nDefines what collateral types are acceptable and associated haircuts."
+        },
+        "id": {
+          "description": "CSA identifier (e.g., \"USD-CSA-STANDARD\", \"COUNTERPARTY-XYZ-CSA\")",
+          "type": "string"
+        },
+        "im_params": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImParameters"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Initial margin parameters (optional).\n\nIf None, no IM is exchanged (either not in scope for regulations\nor trade is cleared)."
+        },
+        "vm_params": {
+          "$ref": "#/$defs/VmParameters",
+          "description": "Variation margin parameters.\n\nGoverns daily mark-to-market collateral exchange."
+        }
+      },
+      "required": [
+        "id",
+        "base_currency",
+        "calendar_id",
+        "vm_params",
+        "eligible_collateral",
+        "collateral_curve_id"
+      ],
+      "type": "object"
     },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
@@ -1313,14 +2158,295 @@
       "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
       "type": "string"
     },
+    "DayCount": {
+      "description": "Supported day-count conventions with industry-standard definitions.\n\nEach variant implements a specific day count convention as defined by\nISDA, ICMA, or local market conventions. The conventions determine how\ninterest accrues between payment dates.\n\nThe variant docs are deliberately short: they are published verbatim as the\n`description` of each wire value in the `common/1/day_count` JSON Schema,\nwhich every instrument contract inlines. Each one carries the convention\nname, its defining rule and its standards citation. Formulas, market usage\nand worked examples live in the sections below.\n\n# Standards References\n\nImplementations follow:\n- **ISDA**: 2006 ISDA Definitions, Section 4.16.\n  `docs/REFERENCES.md#isda-2006-definitions`\n- **ICMA**: ICMA Rule Book, Rule 251. `docs/REFERENCES.md#icma-rule-book`\n- **ISMA** (1999). \"Recommendations for Accrued Interest Calculations.\"\n- **SIA/PSA**: Standard Securities Calculation Methods (SIA Standard Formulas)\n- **ISO**: ISO 20022 Day Count Fraction Codes\n\n# Formulas\n\nThe 30/360 family shares one day-count formula and differs only in how the\nday-of-month values are adjusted:\n\n```text\nDays = 360(Y₂ - Y₁) + 30(M₂ - M₁) + (D₂' - D₁')\nyear_fraction = Days / 360\n\nThirty360 (fixed US 30U/360 EOM):\n  D₁' = 30   if D₁ is 31 or last day of February\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n  D₂' = 30   if D₂ is last day of Feb and D₁ is last day of Feb\n\nThirty360Isda (ISDA bond basis, §4.16(f)):\n  D₁' = min(D₁, 30)\n  D₂' = 30   if D₂ is 31 and D₁' = 30\n\nThirtyE360 (ISDA §4.16(g)):\n  D₁' = min(D₁, 30)\n  D₂' = min(D₂, 30)\n\nThirtyE360Isda (ISDA §4.16(h)):\n  D₁' = 30   if D₁ is the last day of its month (incl. end of February)\n  D₂' = 30   if D₂ is 31, or if D₂ is the last day of February and the\n             period does not end on the termination (maturity) date\n\nThirty360It (QuantLib `Thirty360::Italian`):\n  D₁' = 30   if D₁ is 31 or (month is February and D₁ > 27)\n  D₂' = 30   if D₂ is 31 or (month is February and D₂ > 27)\n```\n\n- **`Thirty360` versus `Thirty360Isda`**: `Thirty360` is the fixed US\n  30U/360 EOM algorithm with its paired February month-end rule (QuantLib\n  `Thirty360::USA`); it is not `30/360 PSA`, which lacks the paired end\n  adjustment. `Thirty360Isda` is ISDA 2006 §4.16(f) bond basis without any\n  February rule (QuantLib `Thirty360::BondBasis`). They differ for periods\n  that start or end on the last day of February.\n- **`ThirtyE360Isda` termination-date exception**: ISDA §4.16(h) keeps D₂\n  unadjusted when the period ends on the termination date and that date is\n  the last day of February. [`DayCountContext::end_is_termination_date`]\n  must be explicit for this convention: `Some(true)` when the\n  chronologically later endpoint is the contractual termination date,\n  `Some(false)` otherwise. QuantLib's `Thirty360::ISDA` is this convention.\n- **`Thirty360It`** is distinct from US 30U/360 EOM (February EOM only when both\n  ends are February EOM) and from 30E/360 (no February-after-27 rule).\n\nThe actual-day conventions:\n\n- **`Act365L`** (ISDA, A009): requires the enclosing calculation period\n  `coupon_period` in [`DayCountContext`]; no frequency is needed. The\n  denominator is 366 if that period's end date is in a leap year, else\n  365, for every coupon frequency. Partial accrual keeps the enclosing\n  coupon's denominator.\n  Accrual dates outside that coupon are rejected; sum separate coupon\n  slices for calculations spanning multiple coupon periods. This is **not**\n  ACT/ACT AFB, which uses a sub-period splitting algorithm; use\n  [`DayCount::ActActAfb`] for AFB / Actual/Actual Euro.\n- **`Nl365`**: counts the actual calendar days in `(start, end]` and removes\n  every February 29 that falls in the period, so a full leap year still\n  yields exactly 1.0.\n- **`ActAct`** (ISDA): split the period at calendar-year boundaries, take\n  (days in segment) / (days in that year) for each segment, and sum.\n- **`ActActIsma`** (ICMA): single-period contained ICMA fraction\n  `actual_days(start, end) / (coupons_per_year * actual_days(coupon_period))`.\n  Requires both `frequency` (`1M`, `2M`, `3M`, `4M`, `6M`, `12M` or `1Y`)\n  and the enclosing unadjusted nominal `coupon_period` in\n  [`DayCountContext`]; spans crossing nominal coupon boundaries must be\n  sliced by the schedule builder before calling `year_fraction`.\n- **`ActActAfb`** (QuantLib `ActualActual::AFB`): walk whole years\n  **backwards from `end`** until the candidate is before `start`; each\n  accepted year-step adds `1.0`. A year-step that lands on 28 February of a\n  leap year is bumped to 29 February. The residual fraction is\n  `days(start, residual_end) / den`, where `den` is 366 if 29 February lies\n  in `[start, residual_end)`, else 365. No [`DayCountContext`] is required.\n- **`Bus252`**: requires `calendar` in [`DayCountContext`] and counts its\n  business days in `[start, end)` through\n  [`HolidayCalendar::count_business_days`](crate::dates::HolidayCalendar::count_business_days).\n  Built-in calendars answer from a cached per-year prefix count; custom\n  calendars scan each calendar day unless they override the count. A count\n  outside `0..=elapsed days` is an error.\n- **`OneOne`**: inflation fixed legs compound across annual periods using\n  this convention. Empty intervals return zero and reversed intervals are\n  rejected, as for all day counts in this API.\n\n# Usage\n\n| Convention | Standard for |\n| --- | --- |\n| `Act360` | USD and EUR money markets, short-term rate derivatives (SOFR, €STR), FX swaps and forwards |\n| `Act365F` | GBP money markets (SONIA), cable (GBP/USD) FX, some Commonwealth bond markets |\n| `Act365L` | GBP floating-rate notes, some European bond markets |\n| `Thirty360` | US corporate bonds, US municipal bonds, US agency debt |\n| `ThirtyE360` | Eurobonds, international bonds, some interest rate swaps |\n| `Nl365` | Some Canadian money-market and mortgage instruments, legacy systems that ignore leap days |\n| `ActAct` | US Treasury bonds, USD and EUR swap fixed legs, government bonds in many markets |\n| `ActActIsma` | International bonds with regular coupons, Eurobonds, ICMA-governed securities |\n| `Bus252` | BRL-denominated instruments (ANBIMA), some equity derivatives and variance swaps |\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{calendar_by_id_strict, Date, DayCount, DayCountContext, Tenor};\nuse time::Month;\n\nlet date = |y, m, d| Date::from_calendar_date(y, m, d).expect(\"Valid date\");\nlet yf = |convention: DayCount, start, end, ctx| {\n    convention.year_fraction(start, end, ctx).expect(\"Year fraction calculation should succeed\")\n};\nlet none = DayCountContext::default;\n\n// Actual/360: 90 days / 360\nlet (start, end) = (date(2025, Month::January, 1), date(2025, Month::April, 1));\nassert_eq!(yf(DayCount::Act360, start, end, none()), 0.25);\n\n// Actual/365 Fixed: 365 days / 365\nlet (start, end) = (date(2025, Month::January, 1), date(2026, Month::January, 1));\nassert!((yf(DayCount::Act365F, start, end, none()) - 1.0).abs() < 1e-9);\n\n// Actual/365L: 29 days over a period containing Feb 29 → 366 denominator\nlet (start, end) = (date(2024, Month::February, 1), date(2024, Month::March, 1));\nlet ctx = DayCountContext {\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert_eq!(yf(DayCount::Act365L, start, end, ctx), 0.079_234_972_677_595_63);\n// Actual/Actual AFB: 29 February lies in the residual period\nassert_eq!(yf(DayCount::ActActAfb, start, end, none()), 0.079_234_972_677_595_63);\n\n// The 30/360 family differs on month ends: Jan 31 → Feb 28\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::February, 28));\n// US: Jan 31 is day 30, Feb 28 stays 28\nassert_eq!(yf(DayCount::Thirty360, start, end, none()), 0.077_777_777_777_777_78);\n// Italian: Feb 28 > 27 also becomes day 30\nassert_eq!(yf(DayCount::Thirty360It, start, end, none()), 0.083_333_333_333_333_33);\n\n// 30E/360: both 31sts count as day 30\nlet (start, end) = (date(2025, Month::January, 31), date(2025, Month::March, 31));\nassert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 0.166_666_666_666_666_66);\n\n// 30E/360 (ISDA): both end-of-Feb and Aug 31 count as day 30 for an\n// ordinary (non-termination) end; the termination status is required\nlet (start, end) = (date(2011, Month::August, 31), date(2012, Month::February, 29));\nlet ordinary = DayCountContext { end_is_termination_date: Some(false), ..Default::default() };\nassert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 0.5);\n\n// NL/365: full leap year, Feb 29 excluded → 365/365\nlet (start, end) = (date(2024, Month::January, 1), date(2025, Month::January, 1));\nassert_eq!(yf(DayCount::Nl365, start, end, none()), 1.0);\n\n// Actual/Actual (ISDA): 184/366 (Jul-Dec 2024) + 181/365 (Jan-Jun 2025)\nlet (start, end) = (date(2024, Month::July, 1), date(2025, Month::July, 1));\nassert!((yf(DayCount::ActAct, start, end, none()) - 0.998_622_651_396_062_5).abs() < 1e-14);\n\n// Actual/Actual (ICMA): one full semi-annual period is 0.5\nlet (start, end) = (date(2025, Month::January, 15), date(2025, Month::July, 15));\nlet ctx = DayCountContext {\n    frequency: Some(Tenor::semi_annual()),\n    coupon_period: Some((start, end)),\n    ..Default::default()\n};\nassert!((yf(DayCount::ActActIsma, start, end, ctx) - 0.5).abs() < 1e-6);\n\n// Business/252: Monday to next Monday is 4 business days, because the\n// NYSE was closed on January 9, 2025.\nlet (start, end) = (date(2025, Month::January, 6), date(2025, Month::January, 13));\nlet nyse = calendar_by_id_strict(\"nyse\").expect(\"built-in calendar\");\nlet ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };\nassert!((yf(DayCount::Bus252, start, end, ctx) - 0.015_873_015_873_015_872).abs() < 1e-12);\n```",
+      "oneOf": [
+        {
+          "const": "one_one",
+          "description": "1/1 day count convention.\n\nOne unit per contractual accrual period, irrespective of its length.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(a) - \"1/1\"",
+          "type": "string"
+        },
+        {
+          "const": "act_360",
+          "description": "Actual/360 day count convention.\n\nYear fraction = (actual days between dates) / 360\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(e)\n- **ISO 20022**: Day Count Fraction Code \"Actual/360\" (A004)\n- **Also known as**: Act/360, A/360, French",
+          "type": "string"
+        },
+        {
+          "const": "act_365f",
+          "description": "Actual/365 Fixed day count convention.\n\nYear fraction = (actual days between dates) / 365\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(d)\n- **ISO 20022**: Day Count Fraction Code \"Actual/365 Fixed\" (A005)\n- **Also known as**: Act/365F, A/365F, English",
+          "type": "string"
+        },
+        {
+          "const": "act_365l",
+          "description": "Actual/365 Leap day count convention (Actual/365L).\n\nYear fraction = (actual days) / (365 or 366). Requires the enclosing\ncalculation period (`coupon_period`); no frequency is used. The\ndenominator is 366 if that period's end date is in a leap year, else\n365, for every coupon frequency. Not Actual/Actual AFB.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions as amended, 2021 ISDA Definitions\n  section 4.6.1(ix); ISDA's October 2022 GLEIS response (A009)\n- **ISO 15022**: Day Count Fraction Code \"Actual/365L\" (A009)\n- **Also known as**: Act/365L, Actual/365 Leap",
+          "type": "string"
+        },
+        {
+          "const": "30_360",
+          "description": "Fixed US 30U/360 EOM day count convention.\n\n30-day months over a 360-day year; a day-31 or February month-end\nstart becomes 30, and the end's February month-end becomes 30 only\nwhen the start is also February month-end. Not `30/360 PSA`.\n\n# Standards Reference\n\n- **QuantLib**: `Thirty360::USA`\n- **Also known as**: 30U/360 EOM",
+          "type": "string"
+        },
+        {
+          "const": "30_360_isda",
+          "description": "30/360 ISDA bond basis day count convention.\n\n30-day months over a 360-day year; a day-31 start becomes 30, and a\nday-31 end becomes 30 when the adjusted start is 30. No February rule.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(f) - \"30/360\"\n- **QuantLib**: `Thirty360::BondBasis` (also `Thirty360::ISMA`)\n- **Also known as**: 30/360 bond basis",
+          "type": "string"
+        },
+        {
+          "const": "30e_360",
+          "description": "30E/360 (Eurobond Basis) day count convention.\n\n30-day months over a 360-day year; day 31 becomes 30 at both ends, with\nno February adjustment.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(g) - \"30E/360\"\n- **QuantLib**: `Thirty360::European`\n- **Also known as**: 30/360 European, Eurobond Basis",
+          "type": "string"
+        },
+        {
+          "const": "30e_360_isda",
+          "description": "30E/360 (ISDA) day count convention.\n\n30-day months over a 360-day year; the last day of any month, including\nFebruary, becomes 30, except a February month-end end date that is the\ntermination date. Requires an explicit `end_is_termination_date`.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(h) - \"30E/360 (ISDA)\"\n- **QuantLib**: `Thirty360::ISDA` (with its termination date)\n- **Also known as**: 30E/360 ISDA, German",
+          "type": "string"
+        },
+        {
+          "const": "30_360_it",
+          "description": "30/360 Italian day count convention.\n\n30-day months over a 360-day year; day 31 becomes 30, and any February\nday after the 27th becomes 30.\n\n# Standards Reference\n\n- **QuantLib**: `Thirty360::Italian`\n- **Also known as**: 30/360 Italian",
+          "type": "string"
+        },
+        {
+          "const": "nl_365",
+          "description": "NL/365 (Actual/365 No Leap) day count convention.\n\nYear fraction = (actual days excluding any February 29) / 365\n\n# Standards Reference\n\n- **Also known as**: Act/365 No Leap, NL365, Actual/365NL",
+          "type": "string"
+        },
+        {
+          "const": "act_act",
+          "description": "Actual/Actual (ISDA) day count convention.\n\nActual days over the actual days in the containing calendar year,\nsplit and summed across year boundaries.\n\n# Standards Reference\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.16(b) - \"Actual/Actual (ISDA)\"\n- **ISO 20022**: Day Count Fraction Code \"Actual/Actual ISDA\" (A006)\n- **Also known as**: Act/Act (ISDA), Actual/Actual, Act/Act",
+          "type": "string"
+        },
+        {
+          "const": "act_act_isma",
+          "description": "Actual/Actual (ICMA) day count convention.\n\nActual days over (actual days in the coupon period × coupons per year).\nRequires an ICMA coupon frequency (`1M`, `2M`, `3M`, `4M`, `6M`, `12M`,\n`1Y`) and the enclosing unadjusted nominal `coupon_period`.\n\n# Standards Reference\n\n- **ICMA**: ICMA Rule Book, Rule 251 - \"Actual/Actual (ICMA)\"\n- **ISO 20022**: Day Count Fraction Code \"Actual/Actual ICMA\" (A007)\n- **Also known as**: Act/Act (ICMA), Act/Act (ISMA), ISMA-99",
+          "type": "string"
+        },
+        {
+          "const": "act_act_afb",
+          "description": "Actual/Actual AFB day count convention.\n\nWhole years counted backwards from the end date, plus a residual of\nactual days over 366 if it contains February 29, else 365.\n\n# Standards Reference\n\n- **QuantLib**: `ActualActual::AFB`\n- **AFB**: Association Française des Banques master agreement definitions\n- **Also known as**: Actual/Actual Euro, Act/Act AFB",
+          "type": "string"
+        },
+        {
+          "const": "bus_252",
+          "description": "Business/252 day count convention.\n\nYear fraction = (business days between dates) / 252. Requires a holiday\ncalendar.\n\n# Standards Reference\n\n- **ANBIMA**: standard for BRL-denominated instruments\n- **Also known as**: BUS/252, Business/252",
+          "type": "string"
+        }
+      ]
+    },
     "DecimalWire": {
       "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "EligibleCollateralSchedule": {
+      "additionalProperties": false,
+      "description": "Eligible collateral schedule with haircuts.\n\nDefines the complete set of collateral types accepted under a CSA\nor margin agreement, along with associated haircuts and constraints.\n\n# Example\n\n```\nuse finstack_quant_margin::types::{CollateralEligibility, EligibleCollateralSchedule};\n\n// Start from a standard schedule (BCBS-IOSCO compliant)\nlet schedule = EligibleCollateralSchedule::bcbs_standard()?;\n# let _ = schedule;\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "properties": {
+        "default_haircut": {
+          "description": "Default haircut for unlisted collateral (if accepted)\n\nIf None, only explicitly listed collateral types are accepted.",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "eligible": {
+          "description": "List of eligible collateral types with haircuts",
+          "items": {
+            "$ref": "#/$defs/CollateralEligibility"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "eligible"
+      ],
+      "type": "object"
+    },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
+    },
+    "ImMethodology": {
+      "description": "Initial margin calculation methodology.\n\nDifferent methodologies are used depending on regulatory requirements,\nproduct type, and whether trades are cleared or bilateral.\n\n# BCBS-IOSCO Standards\n\nFor bilateral (uncleared) OTC derivatives, either SIMM or the regulatory\nschedule approach may be used. SIMM is the industry standard for large\ndealers due to its risk-sensitivity.",
+      "oneOf": [
+        {
+          "const": "haircut",
+          "description": "Haircut-based IM calculation (standard for repos and securities financing)\n\nIM = Collateral_Value × Haircut\n\nHaircuts are determined by asset class, rating, maturity, and FX mismatch.",
+          "type": "string"
+        },
+        {
+          "const": "simm",
+          "description": "ISDA Standard Initial Margin Model (SIMM)\n\nSensitivities-based model calculating IM from delta, vega, and curvature\nrisk across interest rate, credit, equity, commodity, and FX risk classes.\n\nReference: ISDA SIMM Methodology v2.6 (2023)",
+          "type": "string"
+        },
+        {
+          "const": "schedule",
+          "description": "BCBS-IOSCO regulatory schedule approach\n\nGrid-based IM calculation using notional × rate based on asset class and maturity.\nSimpler but typically more conservative than SIMM.\n\nExample rates:\n- Interest Rate: 0-2yr: 1%, 2-5yr: 2%, 5+yr: 4%\n- Credit: 2-5yr: 5%, 5+yr: 10%\n- Equity: 15%\n- FX: 6%",
+          "type": "string"
+        },
+        {
+          "const": "clearing_house",
+          "description": "Clearing house methodology\n\nCCP-specific IM calculation (typically VaR or SPAN-based).\nExamples: LCH SwapClear, CME, ICE Clear Credit",
+          "type": "string"
+        }
+      ]
+    },
+    "ImParameters": {
+      "additionalProperties": false,
+      "description": "Initial margin parameters.\n\nInitial margin is collateral posted to cover potential future exposure (PFE)\nduring the close-out period following a default. IM is required for\nnon-centrally cleared derivatives under BCBS-IOSCO rules.\n\n# Margin Period of Risk (MPOR)\n\nThe MPOR determines the horizon over which PFE is calculated:\n- Standard: 10 business days for bilateral derivatives\n- Reduced: 5 days for certain liquid products\n\n# Example\n\n```\nuse finstack_quant_margin::types::{ImMethodology, ImParameters};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\nlet im_params = ImParameters {\n    methodology: ImMethodology::Simm,\n    mpor_days: 10,\n    threshold: Money::from((50_000_000_i64, Currency::USD)),\n    mta: Money::from((0_i64, Currency::USD)), // Combined with VM MTA\n    segregated: true,\n};\n```",
+      "properties": {
+        "methodology": {
+          "$ref": "#/$defs/ImMethodology",
+          "description": "IM calculation methodology.\n\nOptions include SIMM, regulatory schedule, or CCP methodology."
+        },
+        "mpor_days": {
+          "description": "Margin Period of Risk in business days.\n\nStandard is 10 days under BCBS-IOSCO. CCPs may use shorter periods.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mta": {
+          "$ref": "#/$defs/Money",
+          "description": "Minimum Transfer Amount for IM.\n\nCombined IM+VM MTA must not exceed €500,000 under BCBS-IOSCO."
+        },
+        "segregated": {
+          "description": "Whether IM must be held in a segregated account.\n\nUnder BCBS-IOSCO, IM must be segregated with a third-party custodian\nto protect it in case of the collecting party's insolvency.",
+          "type": "boolean"
+        },
+        "threshold": {
+          "$ref": "#/$defs/Money",
+          "description": "Group-level IM threshold allocated to this CSA by the caller.\n\nBCBS-IOSCO permits €50M aggregate threshold at group level.\nMany large dealers operate with zero threshold by agreement."
+        }
+      },
+      "required": [
+        "methodology",
+        "mpor_days",
+        "threshold",
+        "mta",
+        "segregated"
+      ],
+      "type": "object"
+    },
+    "IndexEvent": {
+      "additionalProperties": false,
+      "description": "One confirmed exit with its unique event identity.",
+      "properties": {
+        "cash": {
+          "$ref": "#/$defs/IndexEventCash",
+          "description": "Actual settlement state. All monetary amounts use buyer cash signs."
+        },
+        "effective": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective exit date no later than valuation close."
+        },
+        "id": {
+          "description": "Stable nonempty credit-event identifier within this series.",
+          "type": "string"
+        },
+        "reference_entity": {
+          "description": "Exited original member, required for a named roster.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "effective",
+        "cash"
+      ],
+      "type": "object"
+    },
+    "IndexEventCash": {
+      "description": "Confirmed legal settlement for one index credit event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Already settled. No remaining entitlement.",
+          "properties": {
+            "status": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed net obligation with no component breakdown.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed cash received by the protection buyer."
+            },
+            "due": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Contractual payment date."
+            },
+            "status": {
+              "const": "net",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "due",
+            "amount"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Separately identified components paid on the same date.",
+          "properties": {
+            "accrued": {
+              "$ref": "#/$defs/Money",
+              "description": "Signed accrued premium, negative when the buyer pays."
+            },
+            "due": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Contractual payment date."
+            },
+            "protection": {
+              "$ref": "#/$defs/Money",
+              "description": "Protection payment received by the buyer."
+            },
+            "status": {
+              "const": "components",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "due",
+            "protection",
+            "accrued"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "IndexPricing": {
+      "description": "Pricing mode for CDS indices.",
+      "oneOf": [
+        {
+          "const": "single_curve",
+          "description": "Price the index against a single index hazard curve (synthetic CDS)",
+          "type": "string"
+        },
+        {
+          "const": "constituents",
+          "description": "Price each issuer separately and aggregate by weight",
+          "type": "string"
+        }
+      ]
     },
     "InstrumentPricingOverrides": {
       "additionalProperties": false,
@@ -1343,6 +2469,31 @@
         {
           "const": "finstack_quant.instrument/1",
           "description": "The sole supported instrument contract.",
+          "type": "string"
+        }
+      ]
+    },
+    "MarginTenor": {
+      "description": "Margin call frequency.\n\nDetermines how often margin calls are made and collateral is exchanged.\nIndustry standard for OTC derivatives is daily under BCBS-IOSCO rules.",
+      "oneOf": [
+        {
+          "const": "daily",
+          "description": "Daily margin calls (standard for OTC derivatives post-2016)",
+          "type": "string"
+        },
+        {
+          "const": "weekly",
+          "description": "Weekly margin calls (pre-regulatory period)",
+          "type": "string"
+        },
+        {
+          "const": "monthly",
+          "description": "Monthly margin calls (pre-regulatory period)",
+          "type": "string"
+        },
+        {
+          "const": "on_demand",
+          "description": "On-demand margin calls (used for repos and some bilateral agreements)",
           "type": "string"
         }
       ]
@@ -1458,6 +2609,33 @@
       },
       "type": "object"
     },
+    "MaturityConstraints": {
+      "additionalProperties": false,
+      "description": "Maturity constraints for eligible collateral.\n\nSome CSAs restrict collateral based on remaining maturity to limit\nduration risk in the collateral portfolio.",
+      "properties": {
+        "max_remaining_years": {
+          "default": null,
+          "description": "Maximum remaining years to maturity (if any)",
+          "format": "double",
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_remaining_years": {
+          "default": null,
+          "description": "Minimum remaining years to maturity (if any)",
+          "format": "double",
+          "minimum": 0.0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "MetricPricingOverrides": {
       "additionalProperties": false,
       "description": "Metric-time overrides derived from an instrument's pricing metadata.",
@@ -1528,6 +2706,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -1605,7 +2793,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -1629,7 +2817,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -1707,7 +2895,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -1724,6 +2912,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -1818,6 +3031,51 @@
         }
       ]
     },
+    "OtcMarginSpec": {
+      "additionalProperties": false,
+      "description": "OTC derivative margin specification (ISDA CSA compliant).\n\nThis is the standard margin specification for bilateral and cleared\nOTC derivatives. It combines CSA terms with clearing-specific parameters.\n\n# Usage\n\nAttach this to any OTC derivative instrument that requires margining:\n- Interest Rate Swaps (IRS)\n- Credit Default Swaps (CDS)\n- CDS Indices\n- Total Return Swaps (TRS)\n\n# Example\n\n```\nuse finstack_quant_margin::types::{OtcMarginSpec, CsaSpec, SimmCreditClassification, SimmCreditSector};\n\n# fn main() -> finstack_quant_core::Result<()> {\n// Bilateral (uncleared) derivative\nlet bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory(\"USD-OIS\")?);\nlet credit_spec = bilateral_spec.with_simm_credit_classification(\n    SimmCreditClassification::Qualifying {\n        sector: SimmCreditSector::Financial,\n    },\n);\n\n// Cleared derivative\nlet cleared_spec = OtcMarginSpec::cleared(\n    \"LCH\",\n    finstack_quant_core::currency::Currency::USD,\n    \"USD-OIS\",\n)?;\n# Ok(())\n# }\n```",
+      "properties": {
+        "clearing_status": {
+          "$ref": "#/$defs/ClearingStatus",
+          "description": "Clearing status: bilateral or cleared through CCP"
+        },
+        "csa": {
+          "$ref": "#/$defs/CsaSpec",
+          "description": "Full CSA specification (for bilateral trades)\n\nFor cleared trades, this represents the terms with the CCP."
+        },
+        "simm_credit_classification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SimmCreditClassification"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit SIMM credit classification for credit-sensitive instruments.\n\nRequired when a credit product uses `ImMethodology::Simm`; leave `None`\nfor non-credit instruments and non-SIMM margin methodologies."
+        }
+      },
+      "required": [
+        "csa",
+        "clearing_status"
+      ],
+      "type": "object"
+    },
+    "PayReceive": {
+      "description": "Direction for instrument legs (universal for IRS, CDS, variance swaps, etc.)\n\nFor interest rate swaps: Pay = pay fixed/receive floating, Receive = receive fixed/pay floating\nFor credit default swaps: Pay = buy protection (pay premium), Receive = sell protection (receive premium)\nFor variance swaps: Pay = short variance, Receive = long variance",
+      "oneOf": [
+        {
+          "const": "pay",
+          "description": "Pay the primary leg (fixed rate in IRS, protection premium in CDS, short variance)",
+          "type": "string"
+        },
+        {
+          "const": "receive",
+          "description": "Receive the primary leg (fixed rate in IRS, protection premium in CDS, long variance)",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1861,6 +3119,99 @@
           "type": "string"
         }
       ]
+    },
+    "PremiumLegSpec": {
+      "additionalProperties": false,
+      "description": "Specification for CDS premium legs.",
+      "properties": {
+        "business_day_convention": {
+          "$ref": "#/$defs/BusinessDayConvention",
+          "default": "modified_following",
+          "description": "Business day convention."
+        },
+        "calendar_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Holiday calendar identifier."
+        },
+        "coupon_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Contractual running coupon in basis points (e.g., `100` = 1% per\nannum, the standard CDX.NA.IG coupon; `500` for high yield)."
+        },
+        "date_regime": {
+          "$ref": "#/$defs/CdsDateRegime",
+          "description": "Contractual date regime of the premium schedule: `standard` CDS roll\ndates or a `bespoke` schedule from `frequency` and `stub`."
+        },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "description": "Day count convention."
+        },
+        "discount_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Discount curve identifier."
+        },
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "End date of protection."
+        },
+        "frequency": {
+          "$ref": "#/$defs/Tenor",
+          "description": "Payment frequency."
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Start date of protection."
+        },
+        "stub": {
+          "$ref": "#/$defs/StubKind",
+          "default": "short_front",
+          "description": "Stub convention of a bespoke schedule; the standard regime owns its\nown stub."
+        }
+      },
+      "required": [
+        "date_regime",
+        "start",
+        "end",
+        "frequency",
+        "day_count",
+        "coupon_bp",
+        "discount_curve_id"
+      ],
+      "type": "object"
+    },
+    "ProtectionLegSpec": {
+      "additionalProperties": false,
+      "description": "Specification for CDS protection legs.",
+      "properties": {
+        "credit_curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Hazard curve identifier for default probabilities."
+        },
+        "recovery_rate": {
+          "description": "Recovery rate as a decimal fraction in `[0.0, 1.0)`.",
+          "format": "double",
+          "type": "number"
+        },
+        "settlement_delay": {
+          "description": "Business days from default to protection payment. Standard CDS pay\nat default (zero). A positive delay requires an explicit\n`premium_leg.calendar_id` (use `\"weekends_only\"` for weekdays only).\nSpot upfront and accrued cash settle independently.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "credit_curve_id",
+        "recovery_rate",
+        "settlement_delay"
+      ],
+      "type": "object"
     },
     "ProtectionStartConvention": {
       "description": "Accrual-start convention for the synthetic underlying CDS used by CDSO.",
@@ -1959,6 +3310,144 @@
         }
       ]
     },
+    "SimmCreditClassification": {
+      "description": "Explicit ISDA SIMM credit risk-class and bucket assignment.\n\nCorporate, sovereign, and index credit exposures belong to credit\nqualifying, including high-yield sectors represented by SIMM buckets 7-12.\nCredit non-qualifying is reserved for securitizations and other exposures\ngoverned by the non-qualifying risk class.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Credit-qualifying exposure assigned to an ISDA SIMM sector bucket.",
+          "properties": {
+            "risk_class": {
+              "const": "qualifying",
+              "type": "string"
+            },
+            "sector": {
+              "$ref": "#/$defs/SimmCreditSector",
+              "description": "Sector bucket used for credit-qualifying delta aggregation."
+            }
+          },
+          "required": [
+            "risk_class",
+            "sector"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Credit non-qualifying exposure, typically a securitization.",
+          "properties": {
+            "risk_class": {
+              "const": "non_qualifying",
+              "type": "string"
+            }
+          },
+          "required": [
+            "risk_class"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SimmCreditSector": {
+      "description": "SIMM credit sector for bucket assignment.\n\nMaps reference entities to ISDA SIMM credit qualifying buckets.\nSee ISDA SIMM v2.6 Table 2.",
+      "oneOf": [
+        {
+          "const": "sovereign",
+          "description": "Bucket 1: IG sovereigns including central banks.",
+          "type": "string"
+        },
+        {
+          "const": "financial",
+          "description": "Bucket 2: IG financials including government-backed financials.",
+          "type": "string"
+        },
+        {
+          "const": "basic_materials",
+          "description": "Bucket 3: IG basic materials, energy, and industrials.",
+          "type": "string"
+        },
+        {
+          "const": "consumer_goods",
+          "description": "Bucket 4: IG consumer goods and services.",
+          "type": "string"
+        },
+        {
+          "const": "technology_media",
+          "description": "Bucket 5: IG technology, telecommunications.",
+          "type": "string"
+        },
+        {
+          "const": "health_care",
+          "description": "Bucket 6: IG health care, utilities, local government, and government-backed corporates.",
+          "type": "string"
+        },
+        {
+          "const": "high_yield_sovereign",
+          "description": "Bucket 7: HY / non-rated sovereigns including central banks.",
+          "type": "string"
+        },
+        {
+          "const": "high_yield_financial",
+          "description": "Bucket 8: HY / non-rated financials including government-backed financials.",
+          "type": "string"
+        },
+        {
+          "const": "high_yield_basic_materials",
+          "description": "Bucket 9: HY / non-rated basic materials, energy, and industrials.",
+          "type": "string"
+        },
+        {
+          "const": "high_yield_consumer_goods",
+          "description": "Bucket 10: HY / non-rated consumer goods and services.",
+          "type": "string"
+        },
+        {
+          "const": "high_yield_technology_media",
+          "description": "Bucket 11: HY / non-rated technology, telecommunications.",
+          "type": "string"
+        },
+        {
+          "const": "high_yield_health_care",
+          "description": "Bucket 12: HY / non-rated health care, utilities, local government, and government-backed corporates.",
+          "type": "string"
+        },
+        {
+          "const": "residual",
+          "description": "Residual bucket.",
+          "type": "string"
+        }
+      ]
+    },
+    "StubKind": {
+      "description": "Stub period handling when start/end dates don't align with payment frequency.\n\nControls how schedules are generated when the start and end dates don't\ndivide evenly by the payment frequency, resulting in an irregular period\n(stub) at the beginning or end of the schedule.\n\n# Variants\n\n- **`None`**: No stub allowed (default). Generates regular periods from\n  start to end and returns an error\n  ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide\n  evenly by the frequency. Use a stub variant for misaligned schedules.\n\n[`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor\n- **`ShortFront`**: Short stub period at the start. Schedule is built\n  backward from the end date, creating a short first period.\n- **`ShortBack`**: Short stub period at the end. Schedule is built forward\n  from the start date, creating a short final period.\n- **`LongFront`**: Long stub period at the start. Combines the first two\n  periods into a single longer period.\n- **`LongBack`**: Long stub period at the end. Combines the last two periods\n  into a single longer period.\n\n# Financial Context\n\nStub conventions are important for:\n- Interest accrual calculations (short/long first coupons)\n- Cash flow present value computations\n- Matching market conventions for specific instruments\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{GridMode, Schedule, StubKind, Tenor};\nuse time::{Date, Month};\n\nlet start = Date::from_calendar_date(2025, Month::January, 10)?;\nlet end = Date::from_calendar_date(2025, Month::December, 15)?;\n\n// Short stub at front\nlet sched = Schedule::builder(start, end)?\n    .frequency(Tenor::quarterly())\n    .stub_rule(StubKind::ShortFront)\n    .grid(GridMode::Natural)\n    .unadjusted()\n    .build()?;\n# Ok::<(), Box<dyn std::error::Error>>(())\n```\n\n# See Also\n\n- [`ScheduleBuilder::stub_rule`] to configure stub behavior",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No stub allowed: start/end must align exactly with the frequency,\notherwise schedule generation returns an error.",
+          "type": "string"
+        },
+        {
+          "const": "short_front",
+          "description": "Short stub period at the beginning of the schedule.",
+          "type": "string"
+        },
+        {
+          "const": "short_back",
+          "description": "Short stub period at the end of the schedule (final step truncated to maturity).",
+          "type": "string"
+        },
+        {
+          "const": "long_front",
+          "description": "Long stub period at the beginning of the schedule.",
+          "type": "string"
+        },
+        {
+          "const": "long_back",
+          "description": "Long stub period at the end of the schedule (merges final two periods).",
+          "type": "string"
+        }
+      ]
+    },
     "TailConfidenceF64Wire": {
       "description": "Finite JSON number in the open interval `(0.5, 1)`.",
       "exclusiveMaximum": 1.0,
@@ -2017,7 +3506,7 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {
@@ -2070,6 +3559,47 @@
           "type": "string"
         }
       ]
+    },
+    "VmParameters": {
+      "additionalProperties": false,
+      "description": "Variation margin parameters.\n\nThese parameters govern the daily (or periodic) exchange of variation margin\nunder a CSA agreement. VM is exchanged to eliminate mark-to-market exposure.\n\n# ISDA CSA Standard Terms\n\nThe 2016 VM CSA introduced standardized terms for variation margin:\n- Zero threshold for in-scope entities\n- Daily exchange with T+1 settlement\n- Cash or highly liquid securities as collateral\n\n# Example\n\n```\nuse finstack_quant_margin::types::{MarginTenor, VmParameters};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\n\nlet vm_params = VmParameters {\n    threshold: Money::from((10_000_000_i64, Currency::USD)),\n    mta: Money::from((500_000_i64, Currency::USD)),\n    rounding: Money::from((10_000_i64, Currency::USD)),\n    independent_amount: Money::from((0_i64, Currency::USD)),\n    frequency: MarginTenor::Daily,\n    settlement_lag: 1,\n};\n```",
+      "properties": {
+        "frequency": {
+          "$ref": "#/$defs/MarginTenor",
+          "description": "Margin call frequency.\n\nUnder BCBS-IOSCO, daily margin exchange is required."
+        },
+        "independent_amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Independent Amount (IA) / Additional Margin.\n\nFixed collateral amount required regardless of exposure.\nOften used for credit enhancement or as a buffer."
+        },
+        "mta": {
+          "$ref": "#/$defs/Money",
+          "description": "Minimum Transfer Amount (MTA).\n\nMargin calls below MTA are not made. BCBS-IOSCO permits combined\nIM+VM MTA up to €500,000 equivalent."
+        },
+        "rounding": {
+          "$ref": "#/$defs/Money",
+          "description": "Rounding increment for margin amounts.\n\nMargin calls are typically rounded to the nearest multiple of this amount."
+        },
+        "settlement_lag": {
+          "description": "Settlement lag in business days (T+n).\n\nStandard is T+1 for VM under 2016 VM CSA.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold": {
+          "$ref": "#/$defs/Money",
+          "description": "Threshold amount below which no margin is exchanged.\n\nUnder BCBS-IOSCO rules for covered entities, VM threshold must be zero.\nLegacy bilateral CSAs may have non-zero thresholds."
+        }
+      },
+      "required": [
+        "threshold",
+        "mta",
+        "rounding",
+        "independent_amount",
+        "frequency",
+        "settlement_lag"
+      ],
+      "type": "object"
     },
     "VolSurfaceExtrapolation": {
       "description": "Policy for evaluating volatility surfaces outside their calibrated grid.\n\nMarket-standard production systems typically make this choice explicit because\nextrapolation can materially affect PV and greeks.\n\n# Market Standards\n\n- **Error**: Conservative approach for production systems; forces explicit handling.\n- **Clamp**: Simple flat extrapolation; common for quick prototyping.",

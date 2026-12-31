@@ -57,7 +57,7 @@
       0.17400564819426928
     ]
   },
-  "merton.from_cds_spread": {
+  "merton.from_cds_proxy_spread": {
     "source": "Bisection on quarterly 40% recovery midpoint CDS at 250 bp, ACT/360 with half default accrual. Allow numerical root termination.",
     "abs_tol": 1e-09,
     "expected": 0.18496545472407022
@@ -209,16 +209,15 @@
         "C",
         "A",
         "B"
-      ],
-      "2": "C"
+      ]
     }
   },
   "scoring": {
-    "source": "Offline Altman discriminants (EM adds 3.25), Ohlson 1980 logistic and Zmijewski 1984 probit for the stated ratios.",
+    "source": "Offline Altman discriminants (1968 sales coefficient 0.999, EM adds 3.25), Ohlson 1980 logistic and Zmijewski 1984 probit for the stated ratios.",
     "abs_tol": 1e-12,
     "expected": [
       {
-        "score": 2.895
+        "score": 2.8939
       },
       {
         "score": 2.18295
@@ -231,11 +230,11 @@
       },
       {
         "score": -0.3560399999999997,
-        "implied_pd": 0.4119185071433392
+        "model_probability": 0.4119185071433392
       },
       {
         "score": -1.1482500000000002,
-        "implied_pd": 0.12543268680747635
+        "model_probability": 0.12543268680747635
       }
     ]
   },
@@ -449,7 +448,7 @@
     ]
   },
   "correlation.recovery": {
-    "source": "96-node Gauss-Hermite integration of logit-normal recovery at 40% location, 25% dispersion, 40% market loading and fixed sample shocks.",
+    "source": "96-node Gauss-Hermite integration of logit-normal recovery at 40% center, 25/24 logit scale, 40% market loading and fixed sample shocks.",
     "abs_tol": 1e-12,
     "expected": [
       0.4179341099624816,
@@ -483,7 +482,7 @@
     ]
   },
   "correlation.latent": {
-    "source": "NumPy Cholesky decompositions at -30% and 50% correlation with stated marginal volatilities.",
+    "source": "NumPy Cholesky at -30% with credit-first innovations and prepayment-first outputs. Label-order Cholesky at 50%.",
     "abs_tol": 1e-12,
     "expected": {
       "0": [
@@ -496,7 +495,10 @@
         0.2,
         0.25
       ],
-      "2": 0.11924240017711821,
+      "2": [
+        0.09539392014169457,
+        0.0
+      ],
       "6": -0.3,
       "7": 0.25,
       "8": [
@@ -508,6 +510,10 @@
         0,
         0,
         1
+      ],
+      "10": [
+        -0.25078784028338913,
+        0.25
       ]
     }
   },
@@ -526,7 +532,7 @@
     ]
   },
   "correlation.spec_json": {
-    "source": "Explicit Student t degrees of freedom and market recovery inputs.",
+    "source": "Explicit Student t degrees of freedom and logistic-normal recovery inputs.",
     "abs_tol": 1e-12,
     "expected": [
       {
@@ -534,10 +540,10 @@
         "type": "student_t"
       },
       {
-        "type": "market_correlated",
-        "mean_recovery": 0.4,
-        "recovery_volatility": 0.25,
-        "factor_correlation": 0.4
+        "type": "logistic_normal",
+        "center": 0.4,
+        "logit_scale": 1.0416666666666667,
+        "systematic_loading": 0.4
       }
     ]
   },

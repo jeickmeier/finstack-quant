@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-14: Index constituent aggregation and informational cashflow projection
 
 - Decision status: **Accepted — complete checked CDS index valuation and cashflows package, 2026-11-13**.
-- Implementation status: Current behavior observed below. The accepted contract requires Rust, reporting, market-state and host reconciliation.
-- Validation status: Source, selected tests and primary references inspected. Independent allocation, quote and cashflow examples evaluated. Production and host qualification remain pending.
+- Implementation status: See the [2026-12-30 implementation update](#implementation-update-2026-12-30).
+- Validation status: The scoped Rust credit suite passed on 2026-12-30. External qualification is separate.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -189,7 +189,41 @@
    Independent replay, cashflow and reference qualification remain
    implementation work.
 
+## Implementation update, 2026-12-30
+
+The [index pricer](../../../../finstack-quant/valuations/credit/src/cds_index/pricer.rs)
+validates original weights and unique member identifiers, retains original
+notional per name, checks the surviving factor and aggregates before money
+conversion. The [projection](../../../../finstack-quant/valuations/credit/src/cds/isda_schedule.rs)
+reports signed scheduled coupons, protection and accrued premium separately
+on their cash dates. The [portfolio test](../../../../finstack-quant/portfolio/tests/portfolio/cashflows.rs)
+checks dated rows against independently prepared cash amounts. A final
+rolled earned coupon can be paid without loading a hazard curve.
+
+A [settlement record](../../../../finstack-quant/valuations/credit/src/cds_index/settlement.rs)
+is required at the valuation close when exposure has fallen. Each named
+exit binds to one event. The aggregate mode can explicitly confirm no
+unpaid events. An event carries settled status, net cash or separate
+protection and accrued amounts. Earned payments use the confirmed buyer
+amount after exposure changes, replacing any included model coupon on
+the surviving balance. The same cash flows enter valuation and export
+after final maturity and full depletion. Python and WASM expose the
+record on the typed instrument and builder. The external event owner
+remains responsible for confirming exposure, entitlement and reversion.
+
+The [period cash override](../../../../finstack-quant/valuations/credit/src/cds_index/pricer.rs)
+holds the opening roster through the roll. It includes contractual
+coupons once earned and payable, upfront and confirmed event cash
+on the instrument's receipt boundary. Expected protection and accrued
+premium on hypothetical defaults stay in the prospective ladder.
+The [one-day theta control](../../../../finstack-quant/valuations/tests/instruments/cds_index/metrics_advanced.rs)
+covers a no-payment interval. The pricer tests cover the rolled final
+coupon and a fully depleted index with confirmed protection, accrued
+premium and an earned coupon.
+
 ## Observed behavior
+
+The following observations refer to the audit revision above.
 
 ### Choice and rationale
 
@@ -236,9 +270,9 @@ also supplied. The generic hazard export uses the first credit curve
 and can apply credit weighting again. Reconcile both at the existing
 caller boundaries.
 
-[Python](../../../../finstack-quant-py/src/bindings/valuations/typed_credit/cds_index.rs),
-[WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/credit.rs),
-[valuation schemas](../../../../finstack-quant/valuations/src/schema.rs)
+[Python](../../../../finstack-quant-py/src/bindings/valuations/instruments/credit/cds_index.rs),
+[WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/credit/cds_index.rs),
+[valuation schemas](../../../../finstack-quant/valuations/src/schema/mod.rs)
 and the [index credit notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/credit/credit_index_and_options.ipynb)
 expose the current choices. The [index tests](../../../../finstack-quant/valuations/credit/tests/cds_index)
 and inline pricer tests cover live weights, upfront signs and comparison
@@ -282,8 +316,3 @@ PV reconciliation. Runtime tests and host suites were not run.
 - Exact rational and high-precision exponential checks establish these
   examples. Production aggregation, cash entitlement, host parity,
   dated curve behavior and external index fixtures remain open.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

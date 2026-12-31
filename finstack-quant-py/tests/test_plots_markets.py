@@ -247,7 +247,7 @@ def test_signed_dv01_sorting_and_curve_selection(ax: Axes) -> None:
 def test_sabr_smile_draws_the_engine_smile_with_its_quotes() -> None:
     from finstack_quant.models.volatility import SabrParameters, SabrSmile
 
-    smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+    smile = SabrSmile(SabrParameters(0.2, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
     ax = smile.plot([90.0, 100.0, 110.0], quotes={95.0: 0.21}, ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), smile.generate_smile([90.0, 100.0, 110.0]))
     np.testing.assert_array_equal(ax.collections[0].get_offsets(), [[95.0, 0.21]])

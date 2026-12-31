@@ -1,7 +1,4 @@
-//! One-call credit score: a scoring model's result and its default master-scale grade.
-//!
-//! [`credit_score_report`] owns the grading default, so every host gets the
-//! same grade: an implied PD is mapped on [`MasterScale::default_calibration`].
+//! Tagged dispatch for the six supported historical specifications.
 
 use finstack_quant_core::Result;
 use serde::{Deserialize, Serialize};
@@ -11,7 +8,6 @@ use super::{
     ScoringResult, ZmijewskiInput, altman_em_score, altman_z_double_prime, altman_z_prime,
     altman_z_score, ohlson_o_score, zmijewski_score,
 };
-use crate::credit::pd::{MasterScale, MasterScaleResult};
 
 /// One scoring model and its input ratios.
 ///
@@ -39,68 +35,41 @@ pub enum CreditScoreRequest {
     ZmijewskiScore(ZmijewskiInput),
 }
 
-/// The result of one [`credit_score_report`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CreditScoreReport {
-    /// The scoring model's result.
-    pub result: ScoringResult,
-    /// Default-calibration master-scale grade of `result.implied_pd`; `None`
-    /// when the model has no native implied PD (the Altman family).
-    pub grade: Option<MasterScaleResult>,
-}
-
-/// Score one model's input ratios and grade the implied PD.
-///
-/// The implied PD of a model that has one (Ohlson, Zmijewski) is graded on
-/// [`MasterScale::default_calibration`]; the Altman family has no implied PD,
-/// so its grade is `None`.
+/// Score the explicitly selected model without grading its probability.
 ///
 /// # Arguments
 ///
 /// * `request` - The scoring model and its finite input ratios (decimal
 ///   ratios; Ohlson's two indicators exactly `0` or `1`).
 ///
-/// # Returns
-///
-/// The model's [`ScoringResult`] and the default master-scale grade of its
-/// implied PD.
-///
 /// # Errors
 ///
-/// Returns a validation error when an input ratio is non-finite or an Ohlson
-/// indicator is not exactly `0` or `1`, or when the embedded default master
-/// scale cannot load.
+/// Rejects missing or invalid predictors and unrepresentable scores.
 ///
 /// # Examples
 ///
 /// ```
 /// use finstack_quant_models::credit::scoring::{
-///     credit_score_report, CreditScoreRequest, ZmijewskiInput,
+///     credit_score, CreditScoreRequest, ZmijewskiInput,
 /// };
 ///
-/// let report = credit_score_report(&CreditScoreRequest::ZmijewskiScore(ZmijewskiInput {
+/// let report = credit_score(&CreditScoreRequest::ZmijewskiScore(ZmijewskiInput {
 ///     net_income_to_total_assets: 0.1,
-///     total_liabilities_to_total_assets: 0.4,
+///     total_debt_to_total_assets: 0.4,
 ///     current_assets_to_current_liabilities: 2.0,
 /// }))?;
-/// assert!(report.grade.is_some());
+/// assert!(report.model_probability.is_some());
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
-pub fn credit_score_report(request: &CreditScoreRequest) -> Result<CreditScoreReport> {
-    let result = match request {
+pub fn credit_score(request: &CreditScoreRequest) -> Result<ScoringResult> {
+    match request {
         CreditScoreRequest::AltmanZScore(input) => altman_z_score(input),
         CreditScoreRequest::AltmanZPrime(input) => altman_z_prime(input),
         CreditScoreRequest::AltmanZDoublePrime(input) => altman_z_double_prime(input),
         CreditScoreRequest::AltmanEmScore(input) => altman_em_score(input),
         CreditScoreRequest::OhlsonOScore(input) => ohlson_o_score(input),
         CreditScoreRequest::ZmijewskiScore(input) => zmijewski_score(input),
-    }?;
-    let grade = match result.implied_pd {
-        Some(pd) => Some(MasterScale::default_calibration()?.map_pd(pd)?),
-        None => None,
-    };
-    Ok(CreditScoreReport { result, grade })
+    }
 }
 
 #[cfg(test)]
@@ -112,27 +81,31 @@ mod tests {
     fn zmijewski() -> CreditScoreRequest {
         CreditScoreRequest::ZmijewskiScore(ZmijewskiInput {
             net_income_to_total_assets: 0.1,
-            total_liabilities_to_total_assets: 0.4,
+            total_debt_to_total_assets: 0.4,
             current_assets_to_current_liabilities: 2.0,
         })
     }
 
     #[test]
-    fn implied_pd_is_graded_on_the_default_master_scale() {
-        let report = credit_score_report(&zmijewski()).expect("report");
-        // The independent probit reference at score -2.5077 lies in the
-        // default BB band above 0.005 and at most 0.02.
-        let grade = report.grade.expect("probit grade");
-        assert_eq!(grade.grade, "BB");
-        assert_eq!(grade.grade_index, 4);
-        assert_eq!(grade.central_pd, 0.01);
-        assert_eq!(Some(grade.input_pd), report.result.implied_pd);
-        assert!((grade.input_pd - 0.006075989497021214).abs() < 1e-12);
+    fn probit_returns_only_native_probability_and_rejects_tampering() {
+        let score = credit_score(&zmijewski()).expect("score");
+        // Independent standard normal reference at -2.5077.
+        assert!((score.model_probability.unwrap() - 0.006075989497021214).abs() < 1e-12);
+        assert_eq!(score.zone, None);
+        let mut wire = serde_json::to_value(&score).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ScoringResult>(wire.clone()).unwrap(),
+            score
+        );
+        wire["model_probability"] = serde_json::json!(0.5);
+        assert!(serde_json::from_value::<ScoringResult>(wire.clone()).is_err());
+        wire["model"] = serde_json::json!("unknown");
+        assert!(serde_json::from_value::<ScoringResult>(wire).is_err());
     }
 
     #[test]
     fn altman_has_no_grade() {
-        let report = credit_score_report(&CreditScoreRequest::AltmanZScore(AltmanZScoreInput {
+        let report = credit_score(&CreditScoreRequest::AltmanZScore(AltmanZScoreInput {
             working_capital_to_total_assets: 0.1,
             retained_earnings_to_total_assets: 0.2,
             ebit_to_total_assets: 0.15,
@@ -140,8 +113,8 @@ mod tests {
             sales_to_total_assets: 1.8,
         }))
         .expect("report");
-        assert_eq!(report.result.implied_pd, None);
-        assert_eq!(report.grade, None);
+        assert_eq!(report.model_probability, None);
+        assert!(report.zone.is_some());
     }
 
     #[test]
@@ -152,22 +125,18 @@ mod tests {
             ebit_to_total_assets: 0.15,
             book_equity_to_total_liabilities: 1.2,
         };
-        let report =
-            credit_score_report(&CreditScoreRequest::AltmanEmScore(input)).expect("report");
-        assert_eq!(report.result, altman_em_score(&input).expect("score"));
+        let report = credit_score(&CreditScoreRequest::AltmanEmScore(input)).expect("report");
+        assert!((report.score - 7.808).abs() < 1e-12);
     }
 
     #[test]
     fn non_finite_ratio_is_a_validation_error() {
         let request = CreditScoreRequest::ZmijewskiScore(ZmijewskiInput {
             net_income_to_total_assets: f64::NAN,
-            total_liabilities_to_total_assets: 0.4,
+            total_debt_to_total_assets: 0.4,
             current_assets_to_current_liabilities: 2.0,
         });
-        assert!(matches!(
-            credit_score_report(&request),
-            Err(Error::Validation(_))
-        ));
+        assert!(matches!(credit_score(&request), Err(Error::Validation(_))));
     }
 
     #[test]

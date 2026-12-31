@@ -5,8 +5,7 @@
 //! - [`ttc_to_pit`] / [`pit_to_ttc`] / [`central_tendency`]: PiT/TtC conversion using the Merton-Vasicek single-factor
 //!   model and central tendency estimation from historical default rates.
 //! - [`MasterScale`]: Map continuous PDs to discrete rating grades with
-//!   configurable boundaries. Includes versioned library assumptions using
-//!   S&P-style and Moody's-style labels; these are not agency calibrations.
+//!   a supplied dated partition and explicit probability basis.
 //!
 //! # Examples
 //!

@@ -23,7 +23,7 @@ def test_credit_index_resolves_canonical_curves_before_snapshot() -> None:
     stale = HazardCurve.flat("HAZ", "2025-01-01", 0.10, 0.4, "act_365f")
     correlation = BaseCorrelationCurve("CORR", [(3.0, 0.2), (100.0, 0.3)])
     market = MarketContext().insert(canonical).insert(correlation)
-    assert market.insert_credit_index("INDEX", CreditIndexData(125, 0.4, stale, correlation)) is market
+    assert market.insert_credit_index("INDEX", CreditIndexData(125, 0.4, stale, correlation, [])) is market
     restored = MarketContext.from_json(market.to_json())
     market.insert(
         DiscountCurve(
@@ -42,7 +42,7 @@ def test_credit_index_resolves_canonical_curves_before_snapshot() -> None:
 def test_credit_index_missing_or_wrong_type_reference_is_atomic() -> None:
     hazard = HazardCurve.flat("HAZ", "2025-01-01", 0.02, 0.4, "act_365f")
     correlation = BaseCorrelationCurve("CORR", [(3.0, 0.2), (100.0, 0.3)])
-    index = CreditIndexData(125, 0.4, hazard, correlation)
+    index = CreditIndexData(125, 0.4, hazard, correlation, [])
     market = MarketContext().insert(correlation)
     before = market.to_json()
     with pytest.raises(KeyError, match="HAZ"):

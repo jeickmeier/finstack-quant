@@ -13,10 +13,10 @@ use crate::instruments::pricing_overrides::MarketQuoteOverrides;
 use crate::market::resolve_vol_source;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
+use finstack_quant_core::market_data::surfaces::VolSurfaceAxis;
 use finstack_quant_core::money::fx::CurrencyPair;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::volatility::{VolSource, VolatilityConvention};
+use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolSource, VolatilityConvention};
 
 /// Validate that a resolved volatility quote is finite and non-negative.
 ///
@@ -35,8 +35,7 @@ pub fn validate_sigma(sigma: f64) -> Result<f64> {
 
 /// Resolve unshifted Black volatility for equity/FX-style surface consumers.
 ///
-/// Uses `overrides.implied_volatility` when present (still rejecting a displaced
-/// surface with `VolQuoteType::ShiftedBlackLognormal`), otherwise queries the
+/// Uses `overrides.implied_volatility` alone when present, otherwise queries the
 /// volatility surface at `(t, strike)` with edge clamping.
 ///
 /// # Arguments
@@ -55,13 +54,6 @@ pub fn resolve_sigma_at(
     strike: f64,
 ) -> Result<f64> {
     if let Some(sigma) = overrides.implied_volatility {
-        if let Ok(VolSource::Surface(surface)) = resolve_vol_source(curves, vol_surface_id)
-            && surface.quote_type() == VolQuoteType::ShiftedBlackLognormal
-        {
-            return Err(Error::Validation(
-                "unshifted Black consumer cannot use a displaced volatility source".to_owned(),
-            ));
-        }
         return validate_sigma(sigma);
     }
 
@@ -79,13 +71,10 @@ pub fn resolve_sigma_at(
         VolSource::FxDelta(_) | VolSource::CubeExpirySlice(_) => {}
     }
 
-    if source.get_convention(t, 0.0)? != VolatilityConvention::Lognormal {
-        return Err(Error::Validation(
-            "unshifted Black consumer cannot use a displaced volatility source".to_owned(),
-        ));
-    }
-
-    validate_sigma(source.get_vol_clamped(t, 0.0, strike)?)
+    let quote = source
+        .quote(VolPoint::Strike { expiry: t, strike }, VolBoundary::Flat)?
+        .require_convention(VolatilityConvention::Lognormal)?;
+    validate_sigma(quote.sigma)
 }
 
 /// Qualified FX option volatility lookup parameters (`ADR 0045`, `CORE-MARKET-15`).
@@ -104,10 +93,12 @@ pub struct FxVolatilityRequest<'a> {
     pub expiry: Date,
     /// Strictly positive remaining option time in years on the instrument/model clock.
     pub model_time: f64,
-    /// Finite non-negative FX strike in `quote` per `base` (`strike == 0.0` is supported for limiting payoffs on strike-clamped `VolSurface` grids; `FxDeltaVolSurface` requires `strike > 0.0`).
+    /// Positive absolute FX strike in quote currency per unit of base.
     pub strike: f64,
     /// Strictly positive delivery-aligned FX forward in `quote` per `base`.
     pub forward: f64,
+    /// Relative error limit in (0,1) for the smaller forward-delta tail when inverting smile pillars.
+    pub delta_rel_tol: f64,
 }
 
 fn resolve_clocked_fx_sigma(
@@ -115,7 +106,6 @@ fn resolve_clocked_fx_sigma(
     label: &str,
     clock: &finstack_quant_core::dates::VolatilityClock,
     request: &FxVolatilityRequest<'_>,
-    check_lognormal: bool,
 ) -> Result<f64> {
     if clock.get_reference_date() != request.as_of {
         return Err(Error::Validation(format!(
@@ -132,18 +122,34 @@ fn resolve_clocked_fx_sigma(
             request.vol_surface_id, request.as_of, request.expiry
         )));
     }
-    if check_lognormal && source.get_convention(t_source, 0.0)? != VolatilityConvention::Lognormal {
-        return Err(Error::Validation(
-            "FX Black pricing requires unshifted lognormal volatility".to_owned(),
-        ));
-    }
-    let sigma_source =
-        validate_sigma(source.get_fx_vol_clamped(t_source, request.strike, request.forward)?)?;
+    let sigma_source = fx_sigma(source, request, t_source)?;
     if sigma_source == 0.0 || t_source.total_cmp(&request.model_time).is_eq() {
         Ok(sigma_source)
     } else {
-        validate_sigma(sigma_source * (t_source / request.model_time).sqrt())
+        validate_sigma(sigma_source * (t_source.sqrt() / request.model_time.sqrt()))
     }
+}
+
+fn fx_sigma(source: &VolSource, request: &FxVolatilityRequest<'_>, expiry: f64) -> Result<f64> {
+    let strike = request.strike;
+    let point = match source {
+        VolSource::FxDelta(_) => VolPoint::FxDelta {
+            expiry,
+            strike,
+            forward: request.forward,
+            delta_rel_tol: request.delta_rel_tol,
+        },
+        VolSource::Surface(_) => VolPoint::Strike { expiry, strike },
+        _ => {
+            return Err(Error::Validation(
+                "FX pricing requires a strike surface or FX delta smile".into(),
+            ));
+        }
+    };
+    let quote = source
+        .quote(point, VolBoundary::Flat)?
+        .require_convention(VolatilityConvention::Lognormal)?;
+    validate_sigma(quote.sigma)
 }
 
 /// Resolve unshifted Black volatility for FX consumers using an explicit currency pair,
@@ -157,15 +163,6 @@ fn resolve_clocked_fx_sigma(
 #[inline]
 pub fn resolve_fx_sigma(request: FxVolatilityRequest<'_>) -> Result<f64> {
     if let Some(sigma) = request.overrides.implied_volatility {
-        if let Ok(VolSource::Surface(surface)) =
-            resolve_vol_source(request.curves, request.vol_surface_id)
-            && surface.quote_type() == VolQuoteType::ShiftedBlackLognormal
-        {
-            return Err(Error::Validation(
-                "FX Black pricing requires unshifted lognormal volatility, not ShiftedBlackLognormal"
-                    .to_owned(),
-            ));
-        }
         return validate_sigma(sigma);
     }
 
@@ -175,9 +172,9 @@ pub fn resolve_fx_sigma(request: FxVolatilityRequest<'_>) -> Result<f64> {
             request.model_time
         )));
     }
-    if !request.strike.is_finite() || request.strike < 0.0 {
+    if !request.strike.is_finite() || request.strike <= 0.0 {
         return Err(Error::Validation(format!(
-            "FX strike must be finite and non-negative, got {}",
+            "FX strike must be finite and strictly positive, got {}",
             request.strike
         )));
     }
@@ -191,12 +188,6 @@ pub fn resolve_fx_sigma(request: FxVolatilityRequest<'_>) -> Result<f64> {
     let source = resolve_vol_source(request.curves, request.vol_surface_id)?;
     match &source {
         VolSource::FxDelta(surface) => {
-            if request.strike <= 0.0 {
-                return Err(Error::Validation(format!(
-                    "FX delta surface '{}' requires a strictly positive strike, got {}",
-                    request.vol_surface_id, request.strike
-                )));
-            }
             if surface.pair() != request.pair {
                 return Err(Error::Validation(format!(
                     "FX delta surface '{}' has currency pair {}, expected {}",
@@ -211,30 +202,19 @@ pub fn resolve_fx_sigma(request: FxVolatilityRequest<'_>) -> Result<f64> {
                     request.vol_surface_id
                 ))
             })?;
-            resolve_clocked_fx_sigma(&source, "FX delta surface", clock, &request, false)
+            resolve_clocked_fx_sigma(&source, "FX delta surface", clock, &request)
         }
         VolSource::Surface(surface) => {
             surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
             if let Some(clock) = surface.expiry_clock() {
-                resolve_clocked_fx_sigma(&source, "volatility surface", clock, &request, true)
+                resolve_clocked_fx_sigma(&source, "volatility surface", clock, &request)
             } else {
-                if source.get_convention(request.model_time, 0.0)?
-                    != VolatilityConvention::Lognormal
-                {
-                    return Err(Error::Validation(
-                        "FX Black pricing requires unshifted lognormal volatility".to_owned(),
-                    ));
-                }
-                validate_sigma(source.get_fx_vol_clamped(
-                    request.model_time,
-                    request.strike,
-                    request.forward,
-                )?)
+                fx_sigma(&source, &request, request.model_time)
             }
         }
-        VolSource::Cube(_) | VolSource::CubeExpirySlice(_) => validate_sigma(
-            source.get_fx_vol_clamped(request.model_time, request.strike, request.forward)?,
-        ),
+        VolSource::Cube(_) | VolSource::CubeExpirySlice(_) => Err(Error::Validation(
+            "FX pricing requires a strike surface or FX delta smile".into(),
+        )),
     }
 }
 
@@ -243,10 +223,44 @@ mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::VolQuoteType;
     use finstack_quant_core::market_data::surfaces::{
         FxDeltaVolSurface, VolInterpolationMode, VolSurface,
     };
     use time::macros::date;
+
+    #[test]
+    fn scalar_override_leaves_an_incompatible_shifted_surface_inactive() {
+        let surface = VolSurface::builder("SHIFT")
+            .expiries(&[1.0])
+            .secondary_values(&[0.01])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::ShiftedBlackLognormal)
+            .displacements(&[0.02])
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.20])
+            .build()
+            .expect("shifted surface");
+        let market = MarketContext::new().insert_surface(surface);
+        let scalar = MarketQuoteOverrides {
+            implied_volatility: Some(0.17),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_sigma_at(&scalar, &market, "SHIFT", 1.0, 0.01).expect("scalar override"),
+            0.17
+        );
+        assert!(
+            resolve_sigma_at(
+                &MarketQuoteOverrides::default(),
+                &market,
+                "SHIFT",
+                1.0,
+                0.01
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn strike_only_resolver_rejects_black_tenor_surface() {
@@ -374,6 +388,7 @@ mod tests {
         let market_missing = MarketContext::new().insert_fx_delta_vol_surface(missing_clock);
         assert!(
             resolve_fx_sigma(FxVolatilityRequest {
+                delta_rel_tol: 1e-3,
                 overrides: &MarketQuoteOverrides::default(),
                 curves: &market_missing,
                 vol_surface_id: "EURUSD-DELTA",
@@ -397,6 +412,7 @@ mod tests {
         let market_stale = MarketContext::new().insert_fx_delta_vol_surface(stale_surface);
         assert!(
             resolve_fx_sigma(FxVolatilityRequest {
+                delta_rel_tol: 1e-3,
                 overrides: &MarketQuoteOverrides::default(),
                 curves: &market_stale,
                 vol_surface_id: "EURUSD-DELTA",
@@ -430,6 +446,7 @@ mod tests {
         let market_reversed = MarketContext::new().insert_fx_delta_vol_surface(reversed_surface);
         assert!(
             resolve_fx_sigma(FxVolatilityRequest {
+                delta_rel_tol: 1e-3,
                 overrides: &MarketQuoteOverrides::default(),
                 curves: &market_reversed,
                 vol_surface_id: "EURUSD-DELTA",
@@ -456,6 +473,7 @@ mod tests {
         // Act/365F source sigma = 0.20 bridged onto Act/360 model clock.
         let model_time = 0.083_333_333_333_333_33;
         let bridged = resolve_fx_sigma(FxVolatilityRequest {
+            delta_rel_tol: 1e-3,
             overrides: &MarketQuoteOverrides::default(),
             curves: &market,
             vol_surface_id: "EURUSD-DELTA",
@@ -479,6 +497,7 @@ mod tests {
             ..Default::default()
         };
         let overridden = resolve_fx_sigma(FxVolatilityRequest {
+            delta_rel_tol: 1e-3,
             overrides: &overrides,
             curves: &market_clockless,
             vol_surface_id: "EURUSD-DELTA",
@@ -517,6 +536,7 @@ mod tests {
             .build()
             .expect("surface");
         let err = resolve_fx_sigma(FxVolatilityRequest {
+            delta_rel_tol: 1e-3,
             overrides: &MarketQuoteOverrides::default(),
             curves: &MarketContext::new().insert_surface(mismatched),
             vol_surface_id: "EURUSD-VOL",
@@ -544,6 +564,7 @@ mod tests {
             .build()
             .expect("surface");
         let bridged = resolve_fx_sigma(FxVolatilityRequest {
+            delta_rel_tol: 1e-3,
             overrides: &MarketQuoteOverrides::default(),
             curves: &MarketContext::new().insert_surface(clocked),
             vol_surface_id: "EURUSD-VOL",

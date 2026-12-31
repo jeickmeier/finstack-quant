@@ -62,16 +62,25 @@ fn build_student_t_market(
 }
 
 /// Independent two-name, one-quarter quote at ν = 32 and ρ = 0.3.
-/// One default wipes the tranche. Integrating the univariate t density times the
-/// conditional t(33) CDF gives P(both) = 0.02922936488690154, hence P(any) =
-/// 0.2075892485473611. Discount protection on day 45 and the 500bp premium on
-/// day 92, with default-time accrual fraction 0.4895004959567775. Convert
-/// the resulting PV to the day-5 cash upfront using the flat 3% discount curve.
-const STUDENT_T_FIXTURE_UPFRONT_FRACTION: f64 = 0.195_565_616_769_322_66;
+/// One default wipes the tranche. Independent 160-node Gauss-Hermite
+/// and generalized Laguerre integration at each civil close gives terminal
+/// default probability 0.207589248547361 and 83.0683271676805 expected
+/// ACT/360 opening-balance days. Discount daily protection and the day-92
+/// 500bp coupon at 3%, then convert to day-5 cash upfront.
+const STUDENT_T_FIXTURE_UPFRONT_FRACTION: f64 = 0.195_467_649_941_249_4;
 
 fn build_student_t_quote(upfront_fraction: f64) -> CdsTrancheQuote {
     let maturity = Date::from_calendar_date(2025, Month::June, 20).expect("valid maturity");
     CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2025 - 03 - 20),
+            calendar_id: "usny".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2025 - 03 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: time::macros::date!(2025 - 03 - 25),
@@ -98,7 +107,6 @@ fn student_t_step_calibrates_and_returns_scalar_output() {
     let params = StepParams::StudentT(StudentTParams {
         base_date,
         notional: 1_000_000.0,
-        date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
         fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
         tranche_instrument_id: "TRANCHE-1".to_string(),
         discount_curve_id: "USD-OIS".into(),
@@ -131,12 +139,9 @@ fn student_t_fixture_upfront_matches_default_pricer() {
     let market = build_student_t_market(base_date, 0.3);
     let quote = build_student_t_quote(STUDENT_T_FIXTURE_UPFRONT_FRACTION);
     let build_context = crate::build::CreditBuildCtx::new(base_date, 25.0, "USD-OIS", "CDX.NA.IG");
-    let instrument = crate::build::cds_tranche::build_cds_tranche_instrument(
-        &quote,
-        &build_context,
-        finstack_quant_valuations_credit::CdsDateRegime::Standard,
-    )
-    .expect("shared tranche builder");
+    let instrument =
+        crate::build::cds_tranche::build_cds_tranche_instrument(&quote, &build_context)
+            .expect("shared tranche builder");
     let tranche = instrument;
     let (settlement, _) = tranche.upfront.expect("settlement-dated upfront");
     assert_eq!(
@@ -147,17 +152,18 @@ fn student_t_fixture_upfront_matches_default_pricer() {
     let without_upfront = crate::build::cds_tranche::build_cds_tranche_instrument(
         &build_student_t_quote(0.),
         &build_context,
-        finstack_quant_valuations_credit::CdsDateRegime::Standard,
     )
     .expect("running coupon only");
-    let pricer =
-        CdsTranchePricer::with_copula(CopulaSpec::student_t(32.0).expect("valid fixture df"))
-            .expect("valid pricer");
+    let pricer = CdsTranchePricer::with_fixed_correlation(
+        CopulaSpec::student_t(32.0).expect("valid fixture df"),
+        0.3,
+    )
+    .expect("valid pricer");
     let live = pricer
         .price_tranche(&without_upfront, &market, base_date)
         .expect("premium/protection leg PV")
         .amount();
-    assert!((live - 0.195485263849777).abs() < 1e-10);
+    assert!((live - 0.19538733727377391).abs() < 1e-10);
     let full_trade_residual = pricer
         .price_tranche(&tranche, &market, base_date)
         .expect("complete settled quote")
@@ -419,7 +425,7 @@ fn cap_floor_hull_white_preserves_modified_following_month_end_payment() {
         index_id: "USD-SOFR-3M".into(),
         volatility_mode: HullWhiteVolatilityMode::Scalar,
     };
-    let schedule = prepare_hw_cap_schedule(&cap_params, maturity).expect("calendar schedule");
+    let (schedule, _) = prepare_hw_cap_schedule(&cap_params, maturity).expect("calendar schedule");
     let final_period = schedule.periods.last().expect("live final caplet");
     let expected_payment = finstack_quant_models::rates::clock::model_time(
         base_date,
@@ -460,7 +466,8 @@ fn term_cap_quote_uses_the_benchmark_publication_calendar_for_reset() {
         initial_sigma: None,
         volatility_mode: HullWhiteVolatilityMode::Scalar,
     };
-    let schedule = prepare_hw_cap_schedule(&params, date!(2025 - 05 - 14)).expect("USD term cap");
+    let (schedule, _) =
+        prepare_hw_cap_schedule(&params, date!(2025 - 05 - 14)).expect("USD term cap");
     assert_eq!(schedule.periods.len(), 2);
     let stub = schedule.periods.last().expect("final stub coupon");
     let time = |date| finstack_quant_models::rates::clock::model_time(params.base_date, date);
@@ -532,14 +539,11 @@ fn piecewise_cap_floor_hull_white_step_persists_sigma_schedule() {
         unreachable!("piecewise cap/floor calibration must publish the fitted model");
     };
     assert_eq!(model.key.index_id.as_str(), "USD-SOFR-3M");
-    let CapFloorHullWhiteVolatility::Piecewise(schedule) = model.volatility else {
+    let CapFloorHullWhiteVolatility::Dated { dates, values } = model.volatility else {
         unreachable!("expected piecewise sigma");
     };
-    assert_eq!(schedule.get_times(), &[0.0]);
-    assert!(
-        (schedule.get_values()[0] - 0.0095).abs() < 1e-9,
-        "{schedule:?}"
-    );
+    assert_eq!(dates, [base_date]);
+    assert!((values[0] - 0.0095).abs() < 1e-9, "{values:?}");
 }
 
 #[test]
@@ -555,6 +559,15 @@ fn svi_surface_step_builds_surface_from_option_vol_quotes() {
         expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
 
         slice_vol_tolerance: 0.005,
+        fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+            seed: finstack_quant_models::volatility::svi::SviParams::new(0.04, 0.1, 0., 0., 0.1)
+                .expect("interior seed"),
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 300,
+            density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+            density_tolerance: 1e-10,
+        },
         vol_surface_id: "SPX-SVI".to_string(),
         base_date,
         underlying_ticker: "SPX".to_string(),

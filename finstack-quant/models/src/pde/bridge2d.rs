@@ -38,53 +38,133 @@ use super::problem2d::PdeProblem2D;
 
 /// Heston PDE in log-spot / variance coordinates.
 ///
-/// # Fields
-///
-/// All parameters follow the conventions in
-/// [`crate::monte_carlo::process::heston::HestonProcessParams`].
+/// Uses the same validated variance dynamics as the affine pricing engine.
 pub struct HestonPde {
-    /// Risk-free interest rate (continuous, decimal).
-    pub r: f64,
-    /// Continuous dividend yield (decimal).
-    pub q: f64,
-    /// Mean reversion speed of variance.
-    pub kappa: f64,
-    /// Long-run variance level (θ).
-    pub theta_v: f64,
-    /// Volatility of variance (σ_v).
-    pub vol_of_vol: f64,
-    /// Correlation between spot and variance (-1 < ρ < 1).
-    pub rho: f64,
-    /// Strike price.
-    pub strike: f64,
-    /// True for call, false for put.
-    pub is_call: bool,
+    params: crate::volatility::heston::HestonParams,
+    r: f64,
+    q: f64,
+    strike: f64,
+    is_call: bool,
+}
+
+impl HestonPde {
+    /// Bind checked risk-neutral dynamics to a vanilla terminal claim.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Risk-neutral variance process on the PDE model clock.
+    /// * `r` - Signed continuous annual decimal discount rate.
+    /// * `q` - Signed continuous annual decimal dividend yield.
+    /// * `strike` - Positive strike in the same units as spot.
+    /// * `is_call` - True selects the call payoff, false the put.
+    pub fn new(
+        params: crate::volatility::heston::HestonParams,
+        r: f64,
+        q: f64,
+        strike: f64,
+        is_call: bool,
+    ) -> finstack_quant_core::Result<Self> {
+        params.validate()?;
+        super::BlackScholesPde::new(0., r, q, strike, is_call)?;
+        Ok(Self {
+            params,
+            r,
+            q,
+            strike,
+            is_call,
+        })
+    }
+
+    /// Mean integrated variance used for the spatial domain.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Risk-neutral dynamics, including initial variance.
+    /// * `t` - Positive horizon in model years.
+    pub fn integrated_variance(
+        params: &crate::volatility::heston::HestonParams,
+        t: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        let variance = params.mean_integral(t)?.checked_value()?;
+        if !t.is_finite() || t <= 0. || !variance.is_finite() || variance <= 0. {
+            return Err(finstack_quant_core::Error::Validation(
+                "unresolved PDE integrated variance".into(),
+            ));
+        }
+        Ok(variance)
+    }
+}
+
+// Multiply three binary64 significands as a 159-bit integer. Keep the
+// leading 53 bits and a sticky bit, so the directed rounding takes place
+// once even for nearly singular correlation and subnormal coefficients.
+fn coefficient(y: f64, a: f64, b: f64, diagonal: bool) -> f64 {
+    if y < 0. || !y.is_finite() {
+        return f64::NAN;
+    }
+    if y == 0. || a == 0. || b == 0. {
+        return 0.;
+    }
+    let unpack = |x: f64| {
+        let (m, e) = libm::frexp(x.abs());
+        ((m * 9_007_199_254_740_992.) as u128, e - 53)
+    };
+    let (u, eu) = unpack(y);
+    let (v, ev) = unpack(a);
+    let (w, ew) = unpack(b);
+    let product = u * v;
+    let lo = (product & u64::MAX as u128) * w;
+    let hi = (product >> 64) * w + (lo >> 64);
+    let scale = eu + ev + ew + 64 - i32::from(diagonal);
+    let leading = 127 - hi.leading_zeros() as i32;
+    let exponent = leading + scale;
+    if !(-1074..=1023).contains(&exponent) {
+        return f64::NAN;
+    }
+    let shift = (leading - 52).max(-1074 - scale);
+    let sticky = (lo as u64) != 0 || hi & ((1u128 << shift) - 1) != 0;
+    let mantissa = (hi >> shift) + u128::from(diagonal && sticky);
+    let value = libm::scalbn(mantissa as f64, scale + shift);
+    if !value.is_finite() || (value.to_bits() == f64::MAX.to_bits() && !diagonal && sticky) {
+        return f64::NAN;
+    }
+    value.copysign(a)
 }
 
 impl PdeProblem2D for HestonPde {
     fn diffusion_xx(&self, _x: f64, y: f64, _t: f64) -> f64 {
         // 0.5 * v
-        0.5 * y.max(0.0)
+        coefficient(y, 1., 1., true)
     }
 
     fn diffusion_yy(&self, _x: f64, y: f64, _t: f64) -> f64 {
         // 0.5 * σ_v² * v
-        0.5 * self.vol_of_vol * self.vol_of_vol * y.max(0.0)
+        coefficient(
+            y,
+            self.params.get_vol_of_vol(),
+            self.params.get_vol_of_vol(),
+            true,
+        )
     }
 
     fn mixed_diffusion(&self, _x: f64, y: f64, _t: f64) -> f64 {
         // ρ * σ_v * v
-        self.rho * self.vol_of_vol * y.max(0.0)
+        coefficient(
+            y,
+            self.params.get_rho(),
+            self.params.get_vol_of_vol(),
+            false,
+        )
     }
 
     fn convection_x(&self, _x: f64, y: f64, _t: f64) -> f64 {
         // r - q - 0.5 * v
-        self.r - self.q - 0.5 * y.max(0.0)
+        self.r - self.q - 0.5 * y
     }
 
     fn convection_y(&self, _x: f64, y: f64, _t: f64) -> f64 {
         // κ(θ - v)
-        self.kappa * (self.theta_v - y)
+        self.params.get_kappa() * (self.params.get_theta() - y)
     }
 
     fn reaction(&self, _x: f64, _y: f64, _t: f64) -> f64 {

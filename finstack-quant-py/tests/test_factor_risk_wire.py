@@ -230,7 +230,7 @@ def test_portfolio_loss_result_from_losses_matches_wasm() -> None:
     assert result.expected_loss == pytest.approx(3.6)
     assert PortfolioLossResult.from_json(result.to_json()).to_json() == result.to_json()
     doc = json.loads(result.to_json())
-    with pytest.raises(ValueError, match="do not match the losses"):
+    with pytest.raises(ValueError, match=r"unknown field.*var"):
         PortfolioLossResult.from_json(json.dumps({**doc, "var": 99.0}))
     with pytest.raises(ValueError, match="must be finite and non-negative"):
         PortfolioLossResult.from_json(json.dumps({**doc, "losses": [-1.0, 2.0, 3.0, 4.0, 5.0]}))

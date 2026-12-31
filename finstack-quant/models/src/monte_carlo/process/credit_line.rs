@@ -43,6 +43,12 @@ pub struct UtilizationParams {
 impl UtilizationParams {
     /// Create new utilization parameters.
     ///
+    /// # Arguments
+    ///
+    /// * `kappa` - Strictly positive mean reversion speed per model year.
+    /// * `theta` - Long-term utilization fraction in `[0,1]`.
+    /// * `sigma` - Nonnegative annualized absolute utilization volatility.
+    ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when `kappa` is not
@@ -107,14 +113,35 @@ impl UtilizationParams {
 /// Parameters for credit spread process (CIR).
 #[derive(Debug, Clone)]
 pub struct CreditSpreadParams {
-    /// CIR parameters
-    pub cir: CirParams,
+    /// Explicit CIR dynamics, or `None` for a literal constant spread.
+    pub cir: Option<CirParams>,
     /// Initial credit spread
     pub initial: f64,
 }
 
 impl CreditSpreadParams {
+    /// Hold a decimal spread constant at all simulation nodes.
+    ///
+    /// # Arguments
+    ///
+    /// * `initial` - Finite nonnegative decimal spread, including zero.
+    pub fn constant(initial: f64) -> finstack_quant_core::Result<Self> {
+        if !initial.is_finite() || initial < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid constant credit spread".into(),
+            ));
+        }
+        Ok(Self { cir: None, initial })
+    }
+
     /// Create new credit spread parameters.
+    ///
+    /// # Arguments
+    ///
+    /// * `kappa` - Mean reversion speed per model year.
+    /// * `theta` - Nonnegative long-run decimal spread.
+    /// * `sigma` - Nonnegative annualized CIR diffusion coefficient.
+    /// * `initial` - Finite nonnegative opening decimal spread.
     ///
     /// # Errors
     ///
@@ -136,7 +163,7 @@ impl CreditSpreadParams {
         }
 
         Ok(Self {
-            cir: CirParams::new(kappa, theta, sigma)?,
+            cir: Some(CirParams::new(kappa, theta, sigma)?),
             initial,
         })
     }
@@ -224,6 +251,12 @@ pub struct CreditLineProcessParams {
 
 impl CreditLineProcessParams {
     /// Create new process parameters.
+    ///
+    /// # Arguments
+    ///
+    /// * `utilization` - Bounded drawn-fraction dynamics and opening spread response.
+    /// * `interest_rate` - Signed decimal fixed, explicit Hull–White, or forward rate.
+    /// * `credit_spread` - Constant or CIR decimal spread and run reference.
     pub fn new(
         utilization: UtilizationParams,
         interest_rate: InterestRateSpec,
@@ -238,13 +271,21 @@ impl CreditLineProcessParams {
         }
     }
 
-    /// Set correlation matrix.
+    /// Set the latent step-normal correlation matrix.
+    ///
+    /// # Arguments
+    ///
+    /// * `correlation` - PSD unit-diagonal matrix in utilization, rate, spread order.
     pub fn with_correlation(mut self, correlation: [[f64; 3]; 3]) -> Self {
         self.correlation = Some(correlation);
         self
     }
 
-    /// Set time offset for mapping MC time to market time axis.
+    /// Set time offset within a single model-year clock.
+    ///
+    /// # Arguments
+    ///
+    /// * `time_offset` - Signed years added to each model endpoint for rate lookup.
     ///
     /// The offset may be negative (commitment date before the curve base
     /// date): market-t = offset + path-t must hold exactly, and clamping a
@@ -266,7 +307,7 @@ impl CreditLineProcessParams {
     /// # Returns
     ///
     /// Initial utilization, short rate, and credit spread state.
-    pub fn initial_state(&self, initial_utilization: f64) -> [f64; 3] {
+    pub fn initial_state(&self, initial_utilization: f64) -> finstack_quant_core::Result<[f64; 3]> {
         self.initial_state_at(initial_utilization, 0.0)
     }
 
@@ -286,20 +327,44 @@ impl CreditLineProcessParams {
     /// # Returns
     ///
     /// Initial utilization, curve-aligned short rate, and credit spread state.
-    pub fn initial_state_at(&self, initial_utilization: f64, path_time: f64) -> [f64; 3] {
+    pub fn initial_state_at(
+        &self,
+        initial_utilization: f64,
+        path_time: f64,
+    ) -> finstack_quant_core::Result<[f64; 3]> {
+        self.validate()?;
+        if !(0.0..=1.0).contains(&initial_utilization) || !path_time.is_finite() || path_time < 0.0
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid credit-line utilization or anchor time".into(),
+            ));
+        }
         let rate = match &self.interest_rate {
             InterestRateSpec::Fixed { rate } => *rate,
             InterestRateSpec::Floating { initial, .. } => *initial,
             InterestRateSpec::DeterministicForward { times, rates } => {
-                interpolate_rate(self.time_offset + path_time, times, rates)
+                interpolate_rate(self.time_offset + path_time, times, rates)?
             }
         };
+        Ok([initial_utilization, rate, self.credit_spread.initial])
+    }
 
-        [
-            initial_utilization.clamp(0.0, 1.0),
-            rate,
-            self.credit_spread.initial.max(0.0),
-        ]
+    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
+        let u = &self.utilization;
+        UtilizationParams::new(u.kappa, u.theta, u.sigma)?
+            .with_spread_sensitivity(u.spread_sensitivity)?;
+        self.interest_rate.validate()?;
+        let initial = self.credit_spread.initial;
+        if !self.time_offset.is_finite()
+            || !initial.is_finite()
+            || initial < 0.0
+            || (u.spread_sensitivity != 0.0 && initial == 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid model offset or reference spread for utilization".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -328,6 +393,10 @@ pub struct CreditLineProcess {
 
 impl CreditLineProcess {
     /// Create a new revolving credit process.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Immutable dynamics, anchor levels and correlation, checked on admission.
     pub fn new(params: CreditLineProcessParams) -> Self {
         Self {
             id: NEXT_CREDIT_LINE_PROCESS_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -354,12 +423,14 @@ impl CreditLineProcess {
 
 impl StochasticProcess for CreditLineProcess {
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
-        if !matches!(initial_state,[util,_,spread] if (0.0..=1.0).contains(util) && *spread>=0.0) {
+        if initial_state.len() != 3
+            || self.params.initial_state(initial_state[0])?.as_slice() != initial_state
+        {
             return Err(finstack_quant_core::Error::Validation(
-                "initial_state requires utilization in [0,1] and non-negative spread".into(),
+                "initial credit-line state disagrees with anchor levels".into(),
             ));
         }
-        self.params.interest_rate.validate()
+        Ok(())
     }
 
     fn dedicated_scheme(&self) -> Option<&'static str> {
@@ -374,7 +445,7 @@ impl StochasticProcess for CreditLineProcess {
         3
     }
 
-    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         // x[0] = utilization, x[1] = short_rate, x[2] = credit_spread
 
         // Utilization: κ_U (θ_U - U_t)
@@ -384,14 +455,19 @@ impl StochasticProcess for CreditLineProcess {
         // Short rate: κ_r [θ_r(t) - r_t] for floating, or 0 for fixed
         out[1] = match &self.params.interest_rate {
             InterestRateSpec::Floating { params, .. } => {
-                params.model.kappa * (params.theta_at_time(self.params.time_offset + t) - x[1])
+                params.model.kappa * (params.theta_level(self.params.time_offset + t) - x[1])
             }
             InterestRateSpec::Fixed { .. } | InterestRateSpec::DeterministicForward { .. } => 0.0,
         };
 
         // Credit spread: κ_λ (θ_λ - λ_t)
-        out[2] = self.params.credit_spread.cir.kappa
-            * (self.params.credit_spread.cir.theta - x[2].max(0.0));
+        out[2] = self
+            .params
+            .credit_spread
+            .cir
+            .as_ref()
+            .map_or(0., |cir| cir.get_kappa() * (cir.get_theta() - x[2]));
+        Ok(())
     }
 
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
@@ -409,8 +485,18 @@ impl StochasticProcess for CreditLineProcess {
         };
 
         // Credit spread: σ_λ √λ_t (square-root diffusion)
-        let lambda = x[2].max(0.0);
-        out[2] = self.params.credit_spread.cir.sigma * lambda.sqrt();
+        let lambda = x[2];
+        if !lambda.is_finite() || lambda < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid credit spread factor".into(),
+            ));
+        }
+        out[2] = self
+            .params
+            .credit_spread
+            .cir
+            .as_ref()
+            .map_or(0., |cir| cir.get_sigma() * lambda.sqrt());
         Ok(())
     }
 
@@ -425,17 +511,26 @@ impl StochasticProcess for CreditLineProcess {
     }
 
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut crate::monte_carlo::traits::PathState) {
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut crate::monte_carlo::traits::PathState,
+    ) -> finstack_quant_core::Result<()> {
         use crate::monte_carlo::traits::StateKey;
-        if !x.is_empty() {
-            state.set(StateKey::Spot, x[0]);
-        }
-        if x.len() >= 2 {
-            state.set(StateKey::ShortRate, x[1]);
-        }
-        if x.len() >= 3 {
-            state.set(StateKey::CreditSpread, x[2]);
-        }
+        let &[util, rate, spread] = x else {
+            return Err(finstack_quant_core::InputError::DimensionMismatch.into());
+        };
+        state.set(StateKey::Utilization, util);
+        state.set(
+            match self.params.interest_rate {
+                InterestRateSpec::Fixed { .. } => StateKey::FixedRate,
+                InterestRateSpec::DeterministicForward { .. } => StateKey::ForwardRate,
+                InterestRateSpec::Floating { .. } => StateKey::ShortRate,
+            },
+            rate,
+        );
+        state.set(StateKey::CreditSpread, spread);
+        Ok(())
     }
 }
 
@@ -474,9 +569,13 @@ impl ProcessMetadata for CreditLineProcess {
         }
 
         // Credit spread parameters
-        params.add_param("spread_kappa", self.params.credit_spread.cir.kappa);
-        params.add_param("spread_theta", self.params.credit_spread.cir.theta);
-        params.add_param("spread_sigma", self.params.credit_spread.cir.sigma);
+        if let Some(cir) = &self.params.credit_spread.cir {
+            params.add_param("spread_kappa", cir.get_kappa());
+            params.add_param("spread_theta", cir.get_theta());
+            params.add_param("spread_sigma", cir.get_sigma());
+        } else {
+            params.add_param("spread_sigma", 0.);
+        }
         params.add_param("spread_initial", self.params.credit_spread.initial);
 
         // Add correlation matrix if present (3x3 matrix)
@@ -499,48 +598,66 @@ impl ProcessMetadata for CreditLineProcess {
 
         params.with_factors(vec![
             "utilization".to_string(),
-            "short_rate".to_string(),
+            match self.params.interest_rate {
+                InterestRateSpec::Fixed { .. } => "fixed_rate",
+                InterestRateSpec::DeterministicForward { .. } => "forward_rate",
+                InterestRateSpec::Floating { .. } => "short_rate",
+            }
+            .to_string(),
             "credit_spread".to_string(),
         ])
     }
 }
 
-/// Linearly interpolate a rate from sorted knot points with flat extrapolation.
-///
-/// Uses `partition_point` for O(log n) interval lookup. Degenerate inputs are
-/// handled defensively: empty inputs yield `0.0`, mismatched lengths use the
-/// common prefix, and a zero-width interval (duplicate knots) returns the
-/// left-hand rate instead of dividing by zero.
-///
-/// # Arguments
-///
-/// * `t` - Query time in years (same clock as `times`).
-/// * `times` - Sorted (non-decreasing) knot times in years.
-/// * `rates` - Rates at each knot (decimal, e.g. `0.05` for 5%).
-pub(crate) fn interpolate_rate(t: f64, times: &[f64], rates: &[f64]) -> f64 {
-    if times.is_empty() || rates.is_empty() {
-        return 0.0;
+/// Interpolate a signed decimal rate within a closed model-year schedule.
+pub(crate) fn interpolate_rate(
+    t: f64,
+    times: &[f64],
+    rates: &[f64],
+) -> finstack_quant_core::Result<f64> {
+    super::validate_piecewise_knots(times, rates, false, "deterministic forward")?;
+    if !t.is_finite() || t < times[0] || t > times[times.len() - 1] {
+        return Err(finstack_quant_core::Error::Validation(
+            "missing deterministic forward coverage".into(),
+        ));
     }
-    if times.len() == 1 || rates.len() == 1 || t <= times[0] {
-        return rates[0];
+    let i = times.partition_point(|&k| k < t);
+    if times[i].eq(&t) {
+        return Ok(rates[i]);
     }
-    let n = times.len().min(rates.len());
-    if t >= times[n - 1] {
-        return rates[n - 1];
+    let width = times[i] - times[i - 1];
+    let w = (t - times[i - 1]) / width;
+    let result = w.mul_add(rates[i], (1.0 - w) * rates[i - 1]);
+    if !width.is_finite() || !result.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "unresolved forward interpolation".into(),
+        ));
     }
-    let idx = times[..n].partition_point(|&time| time <= t);
-    let i = idx.saturating_sub(1);
-    let width = times[i + 1] - times[i];
-    if width <= 0.0 {
-        return rates[i];
-    }
-    let alpha = (t - times[i]) / width;
-    rates[i] + alpha * (rates[i + 1] - rates[i])
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn utilization_and_rate_are_published_by_role() {
+        use crate::monte_carlo::traits::{PathState, StateKey};
+        let process = CreditLineProcess::new(CreditLineProcessParams::new(
+            UtilizationParams::new(1., 0.3, 0.).unwrap(),
+            InterestRateSpec::Fixed { rate: -0.01 },
+            CreditSpreadParams::constant(0.04).unwrap(),
+        ));
+        let mut state = PathState::new(0, 0.);
+        process
+            .populate_path_state(&[0.25, -0.01, 0.04], &mut state)
+            .unwrap();
+        assert_eq!(state.get(StateKey::Utilization), Some(0.25));
+        assert_eq!(state.get(StateKey::Spot), None);
+        assert_eq!(state.get(StateKey::ShortRate), None);
+        assert_eq!(state.get(StateKey::FixedRate), Some(-0.01));
+        assert_eq!(state.get(StateKey::CreditSpread), Some(0.04));
+    }
 
     #[test]
     fn test_utilization_params() {
@@ -584,7 +701,7 @@ mod tests {
     fn test_credit_spread_params() {
         let params = CreditSpreadParams::new(0.3, 0.02, 0.05, 0.015).unwrap();
         assert_eq!(params.initial, 0.015);
-        assert_eq!(params.cir.kappa, 0.3);
+        assert_eq!(params.cir.as_ref().unwrap().get_kappa(), 0.3);
     }
 
     /// Item 16 regression: a negative initial credit spread must return
@@ -605,7 +722,7 @@ mod tests {
         let credit_spread = CreditSpreadParams::new(0.3, 0.02, 0.05, 0.015).unwrap();
 
         let params = CreditLineProcessParams::new(utilization, interest_rate, credit_spread);
-        let state = params.initial_state(0.5);
+        let state = params.initial_state(0.5).unwrap();
 
         assert_eq!(state[0], 0.5); // utilization
         assert_eq!(state[1], 0.05); // fixed rate
@@ -624,7 +741,7 @@ mod tests {
         let credit_spread = CreditSpreadParams::new(0.3, 0.02, 0.05, 0.015).unwrap();
 
         let params = CreditLineProcessParams::new(utilization, interest_rate, credit_spread);
-        let state = params.initial_state(0.5);
+        let state = params.initial_state(0.5).unwrap();
 
         assert_eq!(state[0], 0.5); // utilization
         assert_eq!(state[1], 0.04); // initial floating rate
@@ -642,7 +759,7 @@ mod tests {
         let params = CreditLineProcessParams::new(utilization, interest_rate, credit_spread)
             .with_time_offset(0.25);
 
-        let state = params.initial_state_at(0.5, 0.50);
+        let state = params.initial_state_at(0.5, 0.50).unwrap();
         assert!((state[1] - 0.025).abs() < 1e-12);
     }
 
@@ -732,7 +849,7 @@ mod tests {
         let x = [0.5, 0.05, 0.015];
         let mut drift = [0.0; 3];
 
-        process.drift(0.0, &x, &mut drift);
+        process.drift(0.0, &x, &mut drift).expect("valid drift");
 
         // Utilization drift: 0.5 * (0.6 - 0.5) = 0.05
         assert!((drift[0] - 0.05).abs() < 1e-10);
@@ -794,15 +911,13 @@ mod tests {
     }
 
     #[test]
-    fn interpolate_rate_handles_duplicate_knots_without_nan() {
-        let times = [0.0, 1.0, 1.0, 2.0];
-        let rates = [0.01, 0.02, 0.03, 0.04];
-        let v = interpolate_rate(1.0, &times, &rates);
-        assert!(v.is_finite());
-        assert!((v - 0.03).abs() < 1e-15);
-        assert!((interpolate_rate(0.5, &times, &rates) - 0.015).abs() < 1e-15);
-        assert!((interpolate_rate(-1.0, &times, &rates) - 0.01).abs() < 1e-15);
-        assert!((interpolate_rate(5.0, &times, &rates) - 0.04).abs() < 1e-15);
-        assert_eq!(interpolate_rate(1.0, &[], &[]), 0.0);
+    fn forward_schedule_rejects_duplicate_knots_and_uncovered_times() {
+        assert!(interpolate_rate(1.0, &[0., 1., 1., 2.], &[0.01, 0.02, 0.03, 0.04]).is_err());
+        let times = [0., 1., 2.];
+        let rates = [0.01, 0.02, 0.04];
+        assert!((interpolate_rate(0.5, &times, &rates).unwrap() - 0.015).abs() < 1e-15);
+        assert!(interpolate_rate(-1., &times, &rates).is_err());
+        assert!(interpolate_rate(5., &times, &rates).is_err());
+        assert!(interpolate_rate(1., &[], &[]).is_err());
     }
 }

@@ -9,8 +9,8 @@
 //! Gillespie's algorithm (competing exponentials):
 //!
 //! 1. Let λ = −q_ss (exit rate from current state s).
-//! 2. If λ ≈ 0 (absorbing state): record and stop.
-//! 3. Draw holding time τ ~ Exp(λ), i.e. τ = −ln(U₁) / λ.
+//! 2. If λ = 0 (absorbing state): record and stop.
+//! 3. Draw holding time τ ~ Exp(λ), i.e. τ = −log1p(−V) / λ at the open 52-bit midpoint.
 //! 4. If t + τ > T: terminate.
 //! 5. Draw next state j from Categorical(q_sj / λ) using U₂.
 //! 6. Record transition (t + τ, j); advance t.
@@ -26,7 +26,7 @@
 use std::ops::{Deref, Index};
 use std::sync::Arc;
 
-use finstack_quant_core::math::random::Pcg64Rng;
+use finstack_quant_core::math::{random::Pcg64Rng, summation::NeumaierAccumulator};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -66,9 +66,9 @@ impl TryFrom<RatingPathWire> for RatingPath {
     type Error = Error;
 
     fn try_from(wire: RatingPathWire) -> Result<Self> {
-        if !wire.horizon.is_finite() || wire.horizon <= 0.0 {
+        if !wire.horizon.is_finite() || wire.horizon < 0.0 {
             return Err(Error::Validation(format!(
-                "horizon must be positive, got {}",
+                "horizon must be nonnegative, got {}",
                 wire.horizon
             )));
         }
@@ -93,6 +93,9 @@ impl TryFrom<RatingPathWire> for RatingPath {
             }
             if index > 0 {
                 let (previous_time, previous_state) = wire.transitions[index - 1];
+                if state == previous_state {
+                    return Err(Error::Validation("a rating event must change state".into()));
+                }
                 if time <= previous_time {
                     return Err(Error::Validation(format!(
                         "invalid rating path: event {index} time must be strictly after the preceding event"
@@ -116,29 +119,26 @@ impl TryFrom<RatingPathWire> for RatingPath {
 impl RatingPath {
     /// State index at time t (piecewise-constant, right-continuous at jumps).
     ///
-    /// Returns the initial state if `t < 0` and the terminal state if `t > horizon`.
-    #[must_use]
-    pub fn state_at(&self, t: f64) -> usize {
-        // Find the last transition at or before t.
-        let mut state = self.transitions[0].1;
-        for &(time, s) in &self.transitions {
-            if time <= t {
-                state = s;
-            } else {
-                break;
-            }
+    /// # Arguments
+    ///
+    /// * `t` - Finite elapsed years in the closed interval from zero to this path's horizon.
+    pub fn state_at(&self, t: f64) -> Result<usize> {
+        if !(0.0..=self.horizon).contains(&t) {
+            return Err(Error::Validation(
+                "lookup time must be within the rating path".into(),
+            ));
         }
-        state
+        let end = self.transitions.partition_point(|&(time, _)| time <= t);
+        Ok(self.transitions[end - 1].1)
     }
 
-    /// State label at time t.
+    /// Right-continuous state label at the requested elapsed time.
     ///
-    /// Returns `"UNKNOWN"` if the index is out of range (should never happen
-    /// for well-formed paths).
-    #[must_use]
-    pub fn label_at(&self, t: f64) -> &str {
-        let idx = self.state_at(t);
-        self.scale.label_of(idx).unwrap_or("UNKNOWN")
+    /// # Arguments
+    ///
+    /// * `t` - Finite elapsed years in the closed interval from zero to this path's horizon.
+    pub fn label_at(&self, t: f64) -> Result<&str> {
+        Ok(&self.scale.labels()[self.state_at(t)?])
     }
 
     /// Whether the obligor defaulted during the simulation horizon.
@@ -188,54 +188,50 @@ impl RatingPath {
 
 #[derive(Debug, Clone)]
 struct JumpTable {
-    n_states: usize,
     exit_rates: Vec<f64>,
-    absorbing: Vec<bool>,
     row_offsets: Vec<usize>,
     entries: Vec<(f64, usize)>,
 }
 
 impl JumpTable {
-    fn from_generator(generator: &GeneratorMatrix) -> Self {
+    fn from_generator(generator: &GeneratorMatrix) -> Result<Self> {
         let n = generator.n_states();
         let mut exit_rates = Vec::with_capacity(n);
-        let mut absorbing = Vec::with_capacity(n);
         let mut row_offsets = Vec::with_capacity(n + 1);
         let mut entries = Vec::new();
         row_offsets.push(0);
-
-        for state in 0..n {
-            let lambda: f64 = (0..n)
-                .filter(|&j| j != state)
-                .map(|j| generator.data[(state, j)].max(0.0))
-                .sum();
-            absorbing.push(-generator.data[(state, state)] < 1e-15);
-            if lambda < 1e-15 {
-                exit_rates.push(0.0);
-                row_offsets.push(entries.len());
-                continue;
-            }
+        for i in 0..n {
+            let lambda = -generator.data[(i, i)];
             exit_rates.push(lambda);
-            let mut cumulative = 0.0;
-            for j in 0..n {
-                if j != state {
-                    let rate = generator.data[(state, j)];
-                    if rate > 0.0 {
-                        cumulative += rate / lambda;
-                        entries.push((cumulative, j));
-                    }
+            let mut total = NeumaierAccumulator::new();
+            let mut previous = 0.0;
+            let mut destinations = (0..n)
+                .filter(|&j| j != i && generator.data[(i, j)] > 0.0)
+                .peekable();
+            while let Some(j) = destinations.next() {
+                total.add(generator.data[(i, j)])?;
+                let more = destinations.peek().is_some();
+                let endpoint = if more {
+                    total.get_total()? / lambda
+                } else {
+                    1.0
+                };
+                if endpoint <= previous || (more && endpoint >= 1.0) {
+                    return Err(Error::Computation(format!(
+                        "collapsed migration interval in row {i}"
+                    )));
                 }
+                entries.try_reserve(1).map_err(allocation_error)?;
+                entries.push((endpoint, j));
+                previous = endpoint;
             }
             row_offsets.push(entries.len());
         }
-
-        Self {
-            n_states: n,
+        Ok(Self {
             exit_rates,
-            absorbing,
             row_offsets,
             entries,
-        }
+        })
     }
 }
 
@@ -246,13 +242,13 @@ impl JumpTable {
 /// ```
 /// use finstack_quant_models::credit::migration::{RatingScale, GeneratorMatrix, MigrationSimulator};
 ///
-/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], None)
+/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], Some("D"))
 ///     .expect("valid scale");
 /// let generator = GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0])
 ///     .expect("valid generator");
 /// let sim = MigrationSimulator::new(generator, 5.0).expect("valid simulator");
 ///
-/// let paths = sim.simulate(0, 1000, 42).expect("valid simulation inputs");
+/// let paths = sim.simulate(0, 1000, 42, 0, 1000000).expect("valid simulation inputs");
 /// assert_eq!(paths.len(), 1000);
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -286,12 +282,26 @@ impl TryFrom<MigrationSimulatorWire> for MigrationSimulator {
 /// Batch of simulated rating trajectories produced by [`MigrationSimulator::simulate`].
 ///
 /// Wraps the simulated [`RatingPath`] values in simulation order and exposes
-/// summary statistics (`default_rate`) and canonical tabular export (`to_table`).
+/// summary statistics (`default_frequency`) and canonical tabular export (`to_table`).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RatingPathsWire")]
+#[schemars(!try_from,deny_unknown_fields)]
 pub struct RatingPaths {
     /// Simulated rating paths in simulation order.
-    pub paths: Vec<RatingPath>,
+    paths: Vec<RatingPath>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RatingPathsWire {
+    paths: Vec<RatingPath>,
+}
+
+impl TryFrom<RatingPathsWire> for RatingPaths {
+    type Error = Error;
+    fn try_from(wire: RatingPathsWire) -> Result<Self> {
+        Self::new(wire.paths)
+    }
 }
 
 impl RatingPaths {
@@ -300,9 +310,9 @@ impl RatingPaths {
     /// # Arguments
     ///
     /// * `paths` - Simulated rating trajectories in simulation order.
-    #[must_use]
-    pub fn new(paths: Vec<RatingPath>) -> Self {
-        Self { paths }
+    pub fn new(paths: Vec<RatingPath>) -> Result<Self> {
+        validate_population(&paths)?;
+        Ok(Self { paths })
     }
 
     /// Borrow the underlying slice of simulated paths.
@@ -338,10 +348,10 @@ impl RatingPaths {
         self.paths.iter()
     }
 
-    /// Fraction of simulated paths that end in default (`0.0` when empty).
+    /// Fraction reaching designated default, absent for empty or undesignated samples.
     #[must_use]
-    pub fn default_rate(&self) -> f64 {
-        default_rate(&self.paths)
+    pub fn default_frequency(&self) -> Option<f64> {
+        frequency(&self.paths)
     }
 
     /// Export every transition event across all paths as a canonical long table.
@@ -425,19 +435,47 @@ impl<'a> IntoIterator for &'a RatingPaths {
     }
 }
 
-/// Fraction of simulated paths that end in default.
+fn validate_population(paths: &[RatingPath]) -> Result<()> {
+    if let Some(first) = paths.first()
+        && paths.iter().any(|path| {
+            path.horizon.partial_cmp(&first.horizon) != Some(std::cmp::Ordering::Equal)
+                || path.transitions[0].1 != first.transitions[0].1
+                || path.scale != first.scale
+        })
+    {
+        return Err(Error::Validation(
+            "default frequency requires one scale, horizon and starting state".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn frequency(paths: &[RatingPath]) -> Option<f64> {
+    paths.first()?.scale.default_state()?;
+    Some(paths.iter().filter(|path| path.defaulted()).count() as f64 / paths.len() as f64)
+}
+
+/// Conditional fraction reaching designated default, unavailable for empty or undesignated samples.
 ///
 /// # Arguments
 ///
-/// * `paths` - Simulated rating paths; an empty slice has a default rate of
-///   zero.
-#[must_use]
-pub fn default_rate(paths: &[RatingPath]) -> f64 {
-    if paths.is_empty() {
-        return 0.0;
+/// * `paths` - Valid histories sharing a scale, starting state and elapsed duration.
+pub fn default_frequency(paths: &[RatingPath]) -> Result<Option<f64>> {
+    validate_population(paths)?;
+    Ok(frequency(paths))
+}
+
+fn allocation_error(err: std::collections::TryReserveError) -> Error {
+    Error::Computation(format!("migration allocation failed: {err}"))
+}
+
+fn check_work(paths: usize, budget: u64) -> Result<()> {
+    if paths == 0 || budget == 0 || paths as u64 > budget {
+        return Err(Error::Validation(
+            "positive path count and work budget covering all starts required".into(),
+        ));
     }
-    let defaulted = paths.iter().filter(|path| path.defaulted()).count();
-    defaulted as f64 / paths.len() as f64
+    Ok(())
 }
 
 impl MigrationSimulator {
@@ -445,14 +483,19 @@ impl MigrationSimulator {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if `horizon <= 0`.
+    /// Rejects an invalid duration or a collapsed destination interval.
+    ///
+    /// # Arguments
+    ///
+    /// * `generator` - Validated annual transition intensities in canonical scale order.
+    /// * `horizon` - Finite nonnegative elapsed model years.
     pub fn new(generator: GeneratorMatrix, horizon: f64) -> Result<Self> {
-        if !horizon.is_finite() || horizon <= 0.0 {
+        if !horizon.is_finite() || horizon < 0.0 {
             return Err(Error::Validation(format!(
-                "horizon must be positive, got {horizon}"
+                "horizon must be nonnegative, got {horizon}"
             )));
         }
-        let jump_table = JumpTable::from_generator(&generator);
+        let jump_table = JumpTable::from_generator(&generator)?;
         Ok(Self {
             generator,
             horizon,
@@ -463,40 +506,54 @@ impl MigrationSimulator {
     /// Simulate `n_paths` independent rating paths from `initial_state` with
     /// a seeded PCG64 generator.
     ///
-    /// The generator is owned here, so equal seeds give equal paths in every
-    /// host language.
+    /// Replay uses the same seed, stream, job order and target math implementation.
     ///
     /// # Arguments
     ///
     /// * `initial_state` - Zero-based starting state index in scale order.
     /// * `n_paths` - Number of independent paths to generate.
     /// * `seed` - Seed of the PCG64 generator.
+    /// * `stream` - PCG64 stream selector shared across paths in this call.
+    /// * `work_budget` - Positive limit on path starts plus attempted holding draws, including censored draws.
     ///
     /// # Errors
     ///
     /// Returns a validation error if `initial_state` is outside the scale.
-    pub fn simulate(&self, initial_state: usize, n_paths: usize, seed: u64) -> Result<RatingPaths> {
+    pub fn simulate(
+        &self,
+        initial_state: usize,
+        n_paths: usize,
+        seed: u64,
+        stream: u64,
+        work_budget: u64,
+    ) -> Result<RatingPaths> {
         let n_states = self.generator.n_states();
         if initial_state >= n_states {
             return Err(Error::Validation(format!(
                 "state index {initial_state} is out of range for {n_states} states"
             )));
         }
-        let mut rng = Pcg64Rng::new(seed, 0);
+        check_work(n_paths, work_budget)?;
+        let mut paths = Vec::new();
+        paths.try_reserve_exact(n_paths).map_err(allocation_error)?;
+        let mut rng = Pcg64Rng::new(seed, stream);
+        let mut remaining = work_budget;
         let scale = Arc::new(self.generator.scale.clone());
-        Ok(RatingPaths::new(
-            (0..n_paths)
-                .map(|_| {
-                    simulate_path(
-                        &self.jump_table,
-                        &scale,
-                        initial_state,
-                        self.horizon,
-                        &mut rng,
-                    )
-                })
-                .collect(),
-        ))
+        for _ in 0..n_paths {
+            let mut transitions = Vec::new();
+            self.draw(
+                initial_state,
+                &mut rng,
+                &mut remaining,
+                Some(&mut transitions),
+            )?;
+            paths.push(RatingPath {
+                transitions,
+                scale: Arc::clone(&scale),
+                horizon: self.horizon,
+            });
+        }
+        RatingPaths::new(paths)
     }
 
     /// Estimate the transition matrix by simulation with a seeded PCG64
@@ -510,49 +567,110 @@ impl MigrationSimulator {
     /// * `n_paths_per_state` - Paths simulated from every starting state;
     ///   must be positive.
     /// * `seed` - Seed of the PCG64 generator.
+    /// * `stream` - PCG64 stream selector shared across paths in this call.
+    /// * `work_budget` - Positive limit on path starts plus attempted holding draws, including censored draws.
     ///
     /// # Errors
     ///
     /// Returns a validation error if `n_paths_per_state` is zero.
-    pub fn empirical_matrix(
+    pub fn simulated_transition_matrix(
         &self,
         n_paths_per_state: usize,
         seed: u64,
+        stream: u64,
+        work_budget: u64,
     ) -> Result<TransitionMatrix> {
-        if n_paths_per_state == 0 {
-            return Err(Error::Validation(
-                "paths per state must be positive".to_string(),
-            ));
-        }
-        let mut rng = Pcg64Rng::new(seed, 0);
+        use super::matrix::MigrationSample;
         let n = self.generator.n_states();
-        // Flat row-major counts (index `from * n + to`) for cache-friendly
-        // accumulation and a single allocation.
-        let mut counts = vec![0usize; n * n];
-
+        let paths = n_paths_per_state
+            .checked_mul(n)
+            .ok_or_else(|| Error::Validation("migration path count overflow".into()))?;
+        check_work(paths, work_budget)?;
+        let mut rng = Pcg64Rng::new(seed, stream);
+        let mut remaining = work_budget;
+        let mut counts = Vec::new();
+        counts.try_reserve_exact(n).map_err(allocation_error)?;
+        let mut data = Vec::new();
+        data.try_reserve_exact(self.generator.data.len())
+            .map_err(allocation_error)?;
         for from in 0..n {
-            if self.jump_table.exit_rates[from] == 0.0 {
-                counts[from * n + from] = n_paths_per_state;
-                continue;
-            }
+            let mut row = Vec::new();
+            row.try_reserve_exact(n).map_err(allocation_error)?;
+            row.resize(n, 0usize);
             for _ in 0..n_paths_per_state {
-                let to = simulate_terminal_state(&self.jump_table, from, self.horizon, &mut rng);
-                counts[from * n + to] += 1;
+                let to = self.draw(from, &mut rng, &mut remaining, None)?;
+                row[to] += 1;
             }
+            data.extend(
+                row.iter()
+                    .map(|&count| count as f64 / n_paths_per_state as f64),
+            );
+            counts.push(row);
         }
+        let mut matrix = TransitionMatrix::computed(
+            self.generator.scale.clone(),
+            nalgebra::DMatrix::from_row_slice(n, n, &data),
+            self.horizon,
+            |i| self.jump_table.exit_rates[i] == 0.0,
+        )?;
+        matrix.sample = Some(MigrationSample {
+            terminal_counts: counts,
+            paths_per_state: n_paths_per_state,
+            seed,
+            stream,
+            work_budget,
+        });
+        Ok(matrix)
+    }
 
-        // Normalize each row to sum to 1.0 in place.
-        let mut data = vec![0.0f64; n * n];
-        for from in 0..n {
-            let row = &counts[from * n..(from + 1) * n];
-            let row_sum: usize = row.iter().sum();
-            let divisor = row_sum as f64;
-            for to in 0..n {
-                data[from * n + to] = row[to] as f64 / divisor;
+    fn draw(
+        &self,
+        initial: usize,
+        rng: &mut Pcg64Rng,
+        remaining: &mut u64,
+        mut history: Option<&mut Vec<(f64, usize)>>,
+    ) -> Result<usize> {
+        let mut t = 0.0;
+        let mut state = initial;
+        charge(remaining)?;
+        loop {
+            if let Some(ref mut events) = history {
+                events.try_reserve(1).map_err(allocation_error)?;
+                events.push((t, state));
             }
+            let lambda = self.jump_table.exit_rates[state];
+            if t.partial_cmp(&self.horizon) == Some(std::cmp::Ordering::Equal) || lambda == 0.0 {
+                return Ok(state);
+            }
+            charge(remaining)?;
+            let k = (rng.uniform() * 4_503_599_627_370_496.0).floor();
+            let v = (2.0 * k + 1.0) / 9_007_199_254_740_992.0;
+            let exponential = -(-v).ln_1p();
+            let available = self.horizon - t;
+            // The scaled comparison handles tiny exit rates without overflowing a hold.
+            if lambda < 1.0 && exponential > lambda * f64::MAX {
+                return Ok(state);
+            }
+            let hold = exponential / lambda;
+            if hold > available {
+                return Ok(state);
+            }
+            let time = t + hold;
+            if !time.is_finite() || time <= t || time > self.horizon {
+                return Err(Error::Computation(
+                    "migration clock cannot represent an in-horizon event".into(),
+                ));
+            }
+            let u = rng.uniform();
+            let offsets = &self.jump_table.row_offsets;
+            let row = &self.jump_table.entries[offsets[state]..offsets[state + 1]];
+            let index = row.partition_point(|&(end, _)| end <= u);
+            state = row
+                .get(index)
+                .ok_or_else(|| Error::Computation("unresolved migration destination".into()))?
+                .1;
+            t = time;
         }
-
-        TransitionMatrix::new(self.generator.scale.clone(), &data, self.horizon)
     }
 
     /// The generator matrix.
@@ -568,99 +686,11 @@ impl MigrationSimulator {
     }
 }
 
-/// Run Gillespie's competing-exponentials scheme and return the terminal state.
-///
-/// `on_transition` receives each `(time, new_state)` transition. Both path
-/// recording and terminal-only simulation use this loop and RNG draw order.
-fn simulate_gillespie(
-    jump_table: &JumpTable,
-    initial_state: usize,
-    horizon: f64,
-    rng: &mut Pcg64Rng,
-    mut on_transition: impl FnMut(f64, usize),
-) -> usize {
-    let mut t = 0.0;
-    let mut state = initial_state;
-
-    while let Some((jump_time, next_state)) = next_jump(jump_table, state, t, horizon, rng) {
-        t = jump_time;
-        state = next_state;
-        on_transition(t, state);
-
-        // Absorbing state (e.g., default): stop immediately.
-        if jump_table.absorbing[state] {
-            break;
-        }
-    }
-
-    state
-}
-
-/// Draw the next `(time, state)` jump out of `state` at time `t`.
-///
-/// Returns `None` when `state` has no positive exit intensity or when the
-/// Exp(lambda) holding time would carry the path past `horizon`. Draws one
-/// uniform for the holding time and, when the jump lands inside the horizon,
-/// one for the destination.
-fn next_jump(
-    jump_table: &JumpTable,
-    state: usize,
-    t: f64,
-    horizon: f64,
-    rng: &mut Pcg64Rng,
-) -> Option<(f64, usize)> {
-    debug_assert!(state < jump_table.n_states);
-    let lambda = jump_table.exit_rates[state];
-    if lambda == 0.0 {
-        return None;
-    }
-
-    let u1: f64 = rng.uniform();
-    let holding = -u1.ln() / lambda;
-    if t + holding > horizon {
-        return None;
-    }
-
-    // Draw the destination from precomputed cumulative Categorical(q_sj / lambda).
-    let u2: f64 = rng.uniform();
-    let row = &jump_table.entries[jump_table.row_offsets[state]..jump_table.row_offsets[state + 1]];
-    let next_state = row
-        .iter()
-        .find(|&&(cum, _)| u2 < cum)
-        .or_else(|| row.last())
-        .map_or(state, |&(_, dest)| dest);
-    Some((t + holding, next_state))
-}
-
-/// Simulate a single rating path using Gillespie's competing exponentials.
-fn simulate_path(
-    jump_table: &JumpTable,
-    scale: &Arc<RatingScale>,
-    initial_state: usize,
-    horizon: f64,
-    rng: &mut Pcg64Rng,
-) -> RatingPath {
-    let mut transitions = Vec::with_capacity(8);
-    transitions.push((0.0, initial_state));
-    simulate_gillespie(jump_table, initial_state, horizon, rng, |t, state| {
-        transitions.push((t, state));
-    });
-
-    RatingPath {
-        transitions,
-        horizon,
-        scale: Arc::clone(scale),
-    }
-}
-
-/// Simulate one path without allocating a transition history.
-fn simulate_terminal_state(
-    jump_table: &JumpTable,
-    initial_state: usize,
-    horizon: f64,
-    rng: &mut Pcg64Rng,
-) -> usize {
-    simulate_gillespie(jump_table, initial_state, horizon, rng, |_, _| {})
+fn charge(remaining: &mut u64) -> Result<()> {
+    *remaining = remaining
+        .checked_sub(1)
+        .ok_or_else(|| Error::Computation("migration work budget exhausted".into()))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -681,8 +711,8 @@ mod tests {
         let deserialized: MigrationSimulator =
             serde_json::from_str(&json).map_err(|e| Error::Validation(e.to_string()))?;
 
-        let orig_paths = original.simulate(0, 32, 42)?;
-        let round_paths = deserialized.simulate(0, 32, 42)?;
+        let orig_paths = original.simulate(0, 32, 42, 0, 1000000)?;
+        let round_paths = deserialized.simulate(0, 32, 42, 0, 1000000)?;
         assert_eq!(orig_paths.len(), round_paths.len());
         for (a, b) in orig_paths.iter().zip(round_paths.iter()) {
             assert_eq!(a.transitions(), b.transitions());

@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-01: Financial distress scores and classification
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing Rust scores, Python/WASM bindings and the credit scorecard observed. Formula, output and caller reconciliation are pending.
-- Validation status: Primary references, selected source tests and independent coefficient, scaling and range examples reviewed. Runtime, host and empirical qualification are pending.
+- Implementation status: Historical score formulas, checked results, statement preparation and existing host routes reconciled.
+- Validation status: The scoped Rust models run passed the tests for this record. Python API documentation checks passed.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -154,7 +154,24 @@
     and calibration evidence. The fixed historical formulas
     provide no such validation by themselves.
 
-## Observed behavior and limitations
+## Implementation reconciliation
+
+[Scoring](../../../../finstack-quant/models/src/credit/scoring/mod.rs) selects
+one of six specifications. The evaluator combines exact decimal coefficients
+with represented inputs before rounding the reported score. The public sales
+coefficient is 0.999. Only Altman forms report a zone. Only the logit and
+probit forms report a native model probability. Restored results check those
+fields against model and score. The scoring route returns that result directly,
+without an automatic grade. Statement preparation checks the USD basis for
+Ohlson and uses the specified debt denominator for Zmijewski.
+
+[Contract tests](../../../../finstack-quant/models/src/credit/scoring/tests.rs)
+cover formula, indicator, band and range cases. The [offline reference
+generator](../../../../goldens/data/models/generate_models_credit.py)
+supplies independent score references. These checks do not qualify the
+historical issuer populations for current decisions.
+
+## Historical observations at the source revision
 
 The [Altman calculators](../../../../finstack-quant/models/src/credit/scoring/altman.rs)
 use a rounded public Z sales coefficient of `1.0`.
@@ -186,8 +203,3 @@ stores a free-form model label and derived fields.
 cover coefficients, zones and input errors. The independent
 examples verify selected calculations. Runtime, host and
 empirical qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

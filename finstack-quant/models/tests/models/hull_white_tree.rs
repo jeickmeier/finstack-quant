@@ -30,7 +30,7 @@ fn test_discount_curve() -> DiscountCurve {
 }
 
 // Independent NumPy lattices. At each level a three-point Vandermonde
-// solve matches the Euler OU moments, bisection fits the drift to the
+// solve matches the exact OU moments, bisection fits the drift to the
 // log-linearly interpolated discount and matrix propagation gives the
 // Arrow–Debreu prices. Units are currency per unit of terminal redemption.
 #[derive(serde::Deserialize)]
@@ -50,17 +50,23 @@ struct StatePrices {
 }
 
 fn state_prices() -> StatePrices {
-    serde_json::from_str(include_str!("../fixtures/hull_white_states.json")).unwrap()
+    serde_json::from_str(include_str!("../fixtures/hull_white_ou_states.json")).unwrap()
 }
 
 fn assert_state_level(tree: &HullWhiteTree, curve: &DiscountCurve, level: &StateLevel) {
     let step = tree.step_at_time(level.time).unwrap();
     assert_eq!(step, level.step);
-    assert_eq!(tree.time_at_step(step), level.time);
+    assert_eq!(
+        tree.time_at_step(step).expect("valid lattice index"),
+        level.time
+    );
     assert!((curve.df(level.time).unwrap() - level.discount).abs() < 1e-12);
-    assert_eq!(tree.num_nodes(step), level.states.len());
+    assert_eq!(
+        tree.num_nodes(step).expect("valid lattice index"),
+        level.states.len()
+    );
     for (node, &expected) in level.states.iter().enumerate() {
-        let actual = tree.state_price(step, node);
+        let actual = tree.state_price(step, node).expect("valid lattice index");
         // Absolute tolerance covers 200 levels of accumulated binary64 noise.
         assert!(
             (actual - expected).abs() < 1e-12,
@@ -82,7 +88,7 @@ fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
     )?;
     let end = tree.num_steps();
     let event = tree.step_at_time(0.37)?;
-    let terminal = vec![1.0; tree.num_nodes(end)];
+    let terminal = vec![1.0; tree.num_nodes(end).expect("valid lattice index")];
     let price = || {
         tree.backward_induction(&terminal, |step, values, observed| {
             if step == event {
@@ -131,15 +137,15 @@ fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
     // on a seven-step subdivision of the remaining horizon gives these
     // three ordered down/middle/up rows.
     let transitions = [
-        (0, 0, 0.3242176460664349),
-        (0, 1, 0.6032973457108894),
-        (0, 2, 0.07248500822267567),
+        (0, 0, 0.3223159830620861),
+        (0, 1, 0.6045666943063166),
+        (0, 2, 0.07311732263159731),
         (1, 1, 0.16666666666666666),
         (1, 2, 0.6666666666666666),
         (1, 3, 0.16666666666666666),
-        (2, 2, 0.07248500822267567),
-        (2, 3, 0.6032973457108894),
-        (2, 4, 0.3242176460664349),
+        (2, 2, 0.07311732263159731),
+        (2, 3, 0.6045666943063166),
+        (2, 4, 0.3223159830620861),
     ];
     assert_eq!(event, 1);
     assert_eq!(data.edges.len(), transitions.len());
@@ -148,7 +154,11 @@ fn capture_hull_white_follows_actual_grid_and_owner_decisions() -> Result<()> {
         assert!((edge.probability - probability).abs() < 1e-14);
     }
     for (parent, center) in [(0, 1), (1, 2), (2, 3)] {
-        assert_eq!(tree.branch_center(event, parent), center);
+        assert_eq!(
+            tree.branch_center(event, parent)
+                .expect("valid lattice index"),
+            center
+        );
     }
     Ok(())
 }
@@ -169,7 +179,7 @@ fn test_tree_calibration() {
     for level in state_prices().base {
         assert_state_level(&tree, &curve, &level);
     }
-    let redemption = vec![1.0; tree.num_nodes(200)];
+    let redemption = vec![1.0; tree.num_nodes(200).expect("valid lattice index")];
     let price = tree
         .backward_induction(&redemption, |_, _, _| Ok(()))
         .unwrap();
@@ -209,7 +219,12 @@ fn calibration_rejects_invalid_later_discount_targets() {
     assert!(valid.bond_price(1, 0, 0.0, &curve).is_err());
     assert!(valid.bond_price(0, 1, 0.0, &curve).is_err());
     assert!(valid.bond_price(usize::MAX, 0, 1.0, &curve).is_err());
-    let terminal = vec![1.0; valid.num_nodes(valid.num_steps())];
+    let terminal = vec![
+        1.0;
+        valid
+            .num_nodes(valid.num_steps())
+            .expect("valid lattice index")
+    ];
     let failed = valid.backward_induction(&terminal, |_, _, _| {
         valid.step_at_time(0.37)?;
         Ok(())
@@ -256,6 +271,10 @@ fn calibration_rejects_invalid_later_discount_targets() {
                 ..HullWhiteTreeConfig::new(0.03, 0.01, 2)
             };
             let failed = HullWhiteTree::calibrate(config, &bad, 1.0, &[]);
+            if compounding == Compounding::Simple {
+                assert!(failed.is_err());
+                continue;
+            }
             assert!(
                 matches!(&failed, Err(Error::Validation(msg)) if msg.contains(
                     "Hull-White calibration discount factor must be finite and positive"
@@ -272,7 +291,7 @@ fn falling_volatility_and_excessive_grids_fail_before_allocating_the_lattice() {
     let curve = test_discount_curve();
     for sigma in [1e-12, 1e-10] {
         let schedule = PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, sigma]).unwrap();
-        let config = HullWhiteTreeConfig::new(0.03, 0.01, 2).with_volatility(schedule);
+        let config = HullWhiteTreeConfig::scheduled(0.03, schedule, 2);
         assert!(matches!(
             HullWhiteTree::calibrate(config, &curve, 2.0, &[]),
             Err(Error::Validation(_))
@@ -292,7 +311,7 @@ fn scheduled_tree_includes_volatility_knots_in_grid() {
     let curve = test_discount_curve();
     let schedule = PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, 0.02]).expect("schedule");
     let tree = HullWhiteTree::calibrate(
-        HullWhiteTreeConfig::new(0.03, 0.01, 40).with_volatility(schedule),
+        HullWhiteTreeConfig::scheduled(0.03, schedule, 40),
         &curve,
         2.0,
         &[],
@@ -342,7 +361,7 @@ fn test_tree_calibration_steep_curve() {
 
     // Backward induction of a unit payoff must also recover the curve.
     let final_step = tree.num_steps();
-    let terminal = vec![1.0; tree.num_nodes(final_step)];
+    let terminal = vec![1.0; tree.num_nodes(final_step).expect("valid lattice index")];
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
@@ -358,7 +377,7 @@ fn test_bond_price_at_maturity() {
     let tree =
         HullWhiteTree::calibrate(config, &curve, 2.0, &[]).expect("Calibration should succeed");
     let final_step = tree.num_steps();
-    let mid_node = tree.num_nodes(final_step) / 2;
+    let mid_node = tree.num_nodes(final_step).expect("valid lattice index") / 2;
 
     // Production standard: < 1 bp error
     let bp = tree
@@ -375,7 +394,7 @@ fn test_backward_induction_zero_payoff() {
     let tree =
         HullWhiteTree::calibrate(config, &curve, 1.0, &[]).expect("Calibration should succeed");
 
-    let terminal = vec![0.0; tree.num_nodes(10)];
+    let terminal = vec![0.0; tree.num_nodes(10).expect("valid lattice index")];
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
@@ -393,7 +412,7 @@ fn test_backward_induction_unit_payoff() {
         HullWhiteTree::calibrate(config, &curve, 1.0, &[]).expect("Calibration should succeed");
     let final_step = tree.num_steps();
 
-    let terminal = vec![1.0; tree.num_nodes(final_step)];
+    let terminal = vec![1.0; tree.num_nodes(final_step).expect("valid lattice index")];
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
@@ -480,12 +499,12 @@ fn higher_volatility_increases_node_rate_dispersion() {
     .expect("high-volatility calibration should succeed");
     // Independent drift bisection at 2.5y and the two extreme OU nodes.
     for (tree, lower, upper) in [
-        (&low_vol, -0.04137946917188537, 0.10862053082811463),
-        (&high_vol, -0.26528913565085493, 0.33471086434914504),
+        (&low_vol, -0.04128599167750413, 0.10852670348859181),
+        (&high_vol, -0.2649173247441518, 0.33433345592023195),
     ] {
-        assert_eq!(tree.num_nodes(30), 61);
-        assert!((tree.rate_at_node(30, 0) - lower).abs() < 1e-12);
-        assert!((tree.rate_at_node(30, 60) - upper).abs() < 1e-12);
+        assert_eq!(tree.num_nodes(30).expect("valid lattice index"), 61);
+        assert!((tree.rate_at_node(30, 0).expect("valid lattice index") - lower).abs() < 1e-12);
+        assert!((tree.rate_at_node(30, 60).expect("valid lattice index") - upper).abs() < 1e-12);
     }
 }
 
@@ -496,7 +515,9 @@ fn backward_induction_rejects_mis_sized_terminal_values() {
     let tree =
         HullWhiteTree::calibrate(config, &curve, 1.0, &[]).expect("Calibration should succeed");
 
-    let expected = tree.num_nodes(tree.num_steps());
+    let expected = tree
+        .num_nodes(tree.num_steps())
+        .expect("valid lattice index");
     for bad_len in [0, expected - 1, expected + 1] {
         let terminal = vec![1.0; bad_len];
         let err = tree
@@ -552,7 +573,7 @@ fn calibrate_accepts_small_positive_time_to_maturity() {
 #[test]
 fn test_high_kappa_boundary_nodes_hit() {
     // High mean reversion must contain the lattice width: branching
-    // centers on the conditional mean x·(1 − κ·dt), so once |j|·κ·dt
+    // centers on the conditional mean x·exp(−κ·dt), so once |j|·(1−exp(−κ·dt))
     // exceeds 0.5 the central child rounds inward and growth stops at
     // roughly j ≈ 0.5/(κ·dt). With κ=0.15, steps=100, T=5 (dt=0.05),
     // that bound is j ≈ 67 (width ≈ 135) versus the uncontained 201.
@@ -564,7 +585,9 @@ fn test_high_kappa_boundary_nodes_hit() {
 
     // Verify mean reversion actually limits the width well below the
     // uncontained 2·steps + 1 node count.
-    let final_width = tree.num_nodes(tree.num_steps());
+    let final_width = tree
+        .num_nodes(tree.num_steps())
+        .expect("valid lattice index");
     assert!(
         final_width < 150,
         "final width {} should be mean-reversion-contained (< 150)",
@@ -577,7 +600,7 @@ fn test_high_kappa_boundary_nodes_hit() {
 
     // Unit payoff backward induction should still approximately recover df
     let final_step = tree.num_steps();
-    let terminal = vec![1.0; tree.num_nodes(final_step)];
+    let terminal = vec![1.0; tree.num_nodes(final_step).expect("valid lattice index")];
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
@@ -598,7 +621,7 @@ fn calibrate_places_mandatory_dates_on_grid() {
         let step = tree
             .step_at_time(t)
             .expect("mandatory time must land exactly on a grid point");
-        assert_eq!(tree.time_at_step(step), t);
+        assert_eq!(tree.time_at_step(step).expect("valid lattice index"), t);
     }
 
     // Total step count stays close to the target.
@@ -649,7 +672,7 @@ fn steep_curve_recalibration_with_mandatory_pillars_stays_tight() {
     }
 
     let final_step = tree.num_steps();
-    let terminal = vec![1.0; tree.num_nodes(final_step)];
+    let terminal = vec![1.0; tree.num_nodes(final_step).expect("valid lattice index")];
     let value = tree
         .backward_induction(&terminal, |_, _, _| Ok(()))
         .expect("terminal values sized to final step");
@@ -657,7 +680,7 @@ fn steep_curve_recalibration_with_mandatory_pillars_stays_tight() {
 }
 
 #[test]
-fn flat_hull_white_accessors_and_all_compounding_laws_reprice_curve() {
+fn checked_accessors_and_continuous_base_reprice_curve() {
     let curve = test_discount_curve();
     for comp in [
         Compounding::Simple,
@@ -666,23 +689,131 @@ fn flat_hull_white_accessors_and_all_compounding_laws_reprice_curve() {
     ] {
         let mut config = HullWhiteTreeConfig::new(0.04, 0.012, 40);
         config.compounding = comp;
+        if comp != Compounding::Continuous {
+            assert!(HullWhiteTree::calibrate(config, &curve, 5.0, &[1.0, 2.5]).is_err());
+            continue;
+        }
         let tree = HullWhiteTree::calibrate(config, &curve, 5.0, &[1.0, 2.5])
             .expect("calibration succeeds");
         let n = tree.num_steps();
         let zcb = tree
-            .backward_induction(&vec![1.0; tree.num_nodes(n)], |_, _, _| Ok(()))
+            .backward_induction(
+                &vec![1.0; tree.num_nodes(n).expect("valid lattice index")],
+                |_, _, _| Ok(()),
+            )
             .expect("backward induction");
         let target = 0.85;
         assert!(
             (zcb - target).abs() < 8.5e-6,
             "comp={comp:?}: zcb={zcb} vs target={target}"
         );
-        // Out-of-bounds accessor fallbacks remain deterministic.
-        assert_eq!(
-            tree.probabilities(n + 10, 0),
-            (0.3333333333333333, 0.3333333333333333, 0.3333333333333333)
-        );
-        assert_eq!(tree.branch_center(n + 10, 0), 0);
-        assert_eq!(tree.state_price(n + 10, 0), 0.0);
+        assert!(tree.probabilities(n + 10, 0).is_err());
+        assert!(tree.branch_center(n + 10, 0).is_err());
+        assert!(tree.state_price(n + 10, 0).is_err());
+        assert!(tree.rate_at_node(n, 0).is_err());
+        assert!(tree.dt_at_step(n).is_err());
+        assert!(tree.time_at_step(n + 1).is_err());
+        assert!(tree.num_nodes(n + 1).is_err());
     }
+}
+
+#[test]
+fn deterministic_intervals_contract_existing_states_and_expiry_has_no_interval() -> Result<()> {
+    let curve = test_discount_curve();
+    let expiry =
+        HullWhiteTree::calibrate(HullWhiteTreeConfig::new(0.0, 0.0, 0), &curve, 0.0, &[0.0])?;
+    assert_eq!(expiry.num_nodes(0)?, 1);
+    assert!(expiry.calibration_result().is_none());
+    assert!(expiry.rate_at_node(0, 0).is_err());
+    assert_eq!(expiry.backward_induction(&[-3.0], |_, _, _| Ok(()))?, -3.0);
+    let schedule = PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, 0.0])?;
+    let cfg = HullWhiteTreeConfig::scheduled(std::f64::consts::LN_2, schedule, 2);
+    let tree = HullWhiteTree::calibrate(cfg, &curve, 2.0, &[1.0])?;
+    assert_eq!(tree.num_nodes(1)?, 3);
+    assert_eq!(tree.num_nodes(2)?, 3);
+    assert_eq!(tree.probabilities(1, 2)?, (0., 1., 0.));
+    assert_eq!(tree.branch_center(1, 2)?, 2);
+    assert!(tree.centered_state(2, 2)? > 0.0);
+    assert!(tree.centered_state(2, 2)? < tree.centered_state(1, 2)?);
+    assert!((tree.backward_induction(&[1.0; 3], |_, _, _| Ok(()))? - 0.94).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
+fn frozen_grid_retains_exact_knots_and_rejects_missing_events() -> Result<()> {
+    use finstack_quant_core::math::time_grid::TimeGrid;
+    let grid = TimeGrid::from_times(vec![0.0, 0.125, 1.0])?;
+    let curve = test_discount_curve();
+    let config = HullWhiteTreeConfig::new(0.0, 0.0, 40);
+    let fitted = HullWhiteTree::calibrate_grid(config.clone(), &curve, grid.clone(), &[0.125])?;
+    assert_eq!(fitted.time_grid(), &[0.0, 0.125, 1.0]);
+    assert_eq!(fitted.num_steps(), 2);
+    assert!(
+        HullWhiteTree::calibrate_grid(config, &curve, grid.clone(), &[0.12500000000000003])
+            .is_err()
+    );
+    let law = PiecewiseConstantCurve::new(vec![0.0, 0.5], vec![0.0, 0.02])?;
+    let scheduled = HullWhiteTreeConfig::scheduled(0.0, law, 2);
+    assert!(scheduled.get_sigma().is_err());
+    assert!(HullWhiteTree::calibrate_grid(scheduled, &curve, grid, &[]).is_err());
+    Ok(())
+}
+
+#[test]
+fn affine_projection_binds_full_curve_even_when_all_lattice_pillars_match() -> Result<()> {
+    let market = test_discount_curve();
+    let other = DiscountCurve::builder("USD-OIS")
+        .base_date(
+            finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1).unwrap(),
+        )
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([
+            (0., 1.),
+            (0.5, 0.985),
+            (1., 0.97),
+            (2., 0.94),
+            (5., 0.85),
+            (10., 0.71),
+        ])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()?;
+    let tree = HullWhiteTree::calibrate(
+        HullWhiteTreeConfig::new(0.03, 0.01, 2),
+        &market,
+        1.,
+        &[0.5, 0.5],
+    )?;
+    assert_eq!(tree.mandatory_times(), &[0.5, 0.5]);
+    // Only the 10y knot differs. At the root the two-year bond is the
+    // explicit market discount in either source, but reuse requires identity.
+    assert!((tree.bond_price(0, 0, 2., &market)? - 0.94).abs() < 1e-14);
+    assert!(tree.bond_price(0, 0, 2., &other).is_err());
+    assert!(tree.bond_price(2, 1, 1., &other).is_err());
+    Ok(())
+}
+
+#[test]
+fn captured_hull_white_tree_preserves_zero_noise_levels() -> Result<()> {
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+    let curve = test_discount_curve();
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow::default()),
+    };
+    // First a sole state, then three arrivals, then a deterministic contraction
+    // of those three states. The two-year unit payoff costs the quoted factor.
+    let schedule = PiecewiseConstantCurve::new(vec![0.0, 0.5, 1.0], vec![0.0, 0.01, 0.0])?;
+    let cfg = HullWhiteTreeConfig::scheduled(0.03, schedule, 3);
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![0., 0.5, 1., 2.])?;
+    let tree = HullWhiteTree::calibrate_grid(cfg, &curve, grid, &[])?;
+    let (pv, captured) = with_capture(Some(&request), || {
+        tree.backward_induction(&[1.; 3], |_, _, _| Ok(()))
+    })?;
+    let data = captured.expect("capture").tree.expect("lattice");
+    data.validate()?;
+    assert_eq!(data.nodes.len(), 8);
+    assert_eq!(data.edges.len(), 7);
+    assert!((pv - 0.94).abs() < 1e-12);
+    Ok(())
 }

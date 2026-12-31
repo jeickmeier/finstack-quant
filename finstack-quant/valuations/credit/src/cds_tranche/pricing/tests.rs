@@ -1,13 +1,13 @@
 //! Unit tests for the CDS tranche pricing engine.
 
-use super::pricer::{DiscountAt, PoolExposure};
+use super::pricer::PoolExposure;
 use super::*;
 use crate::cds_tranche::CdsTranche;
 use crate::cds_tranche::parameters::CdsTrancheParams;
-use finstack_quant_cashflows::builder::ScheduleParams;
+use crate::cds_tranche::{TrancheSchedule, TrancheSettlement, TrancheSlice, TrancheTerms};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -18,30 +18,146 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 use std::sync::Arc;
 use time::Month;
 
-fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: Some("weekends_only".into()),
-        stub: StubKind::ShortFront,
-        grid: finstack_quant_core::dates::GridMode::Natural,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-    })
-    .expect("valid schedule conventions")
+fn terms(first_covered_day: Date) -> TrancheTerms {
+    TrancheTerms {
+        first_covered_day,
+        settlement: TrancheSettlement::same_day(),
+    }
 }
-
+fn quarterly(first_accrual_day: Date) -> TrancheSchedule {
+    TrancheSchedule::Quarterly {
+        first_accrual_day,
+        calendar_id: "weekends_only".into(),
+    }
+}
+fn slices(dates: &[(Date, Date, Date)]) -> TrancheSchedule {
+    TrancheSchedule::Bespoke {
+        slices: dates
+            .iter()
+            .map(|&(start, end, payment)| TrancheSlice {
+                start,
+                end,
+                payment,
+                day_count: DayCount::Act360,
+                context: Default::default(),
+            })
+            .collect(),
+    }
+}
+fn quarterly_january() -> TrancheSchedule {
+    use time::macros::date;
+    slices(&[
+        (
+            date!(2025 - 01 - 01),
+            date!(2025 - 04 - 01),
+            date!(2025 - 04 - 01),
+        ),
+        (
+            date!(2025 - 04 - 01),
+            date!(2025 - 07 - 01),
+            date!(2025 - 07 - 01),
+        ),
+        (
+            date!(2025 - 07 - 01),
+            date!(2025 - 10 - 01),
+            date!(2025 - 10 - 01),
+        ),
+        (
+            date!(2025 - 10 - 01),
+            date!(2026 - 01 - 01),
+            date!(2026 - 01 - 01),
+        ),
+        (
+            date!(2026 - 01 - 01),
+            date!(2026 - 04 - 01),
+            date!(2026 - 04 - 01),
+        ),
+        (
+            date!(2026 - 04 - 01),
+            date!(2026 - 07 - 01),
+            date!(2026 - 07 - 01),
+        ),
+        (
+            date!(2026 - 07 - 01),
+            date!(2026 - 10 - 01),
+            date!(2026 - 10 - 01),
+        ),
+        (
+            date!(2026 - 10 - 01),
+            date!(2027 - 01 - 01),
+            date!(2027 - 01 - 01),
+        ),
+        (
+            date!(2027 - 01 - 01),
+            date!(2027 - 04 - 01),
+            date!(2027 - 04 - 01),
+        ),
+        (
+            date!(2027 - 04 - 01),
+            date!(2027 - 07 - 01),
+            date!(2027 - 07 - 01),
+        ),
+        (
+            date!(2027 - 07 - 01),
+            date!(2027 - 10 - 01),
+            date!(2027 - 10 - 01),
+        ),
+        (
+            date!(2027 - 10 - 01),
+            date!(2028 - 01 - 01),
+            date!(2028 - 01 - 03),
+        ),
+        (
+            date!(2028 - 01 - 01),
+            date!(2028 - 04 - 01),
+            date!(2028 - 04 - 03),
+        ),
+        (
+            date!(2028 - 04 - 01),
+            date!(2028 - 07 - 01),
+            date!(2028 - 07 - 03),
+        ),
+        (
+            date!(2028 - 07 - 01),
+            date!(2028 - 10 - 01),
+            date!(2028 - 10 - 02),
+        ),
+        (
+            date!(2028 - 10 - 01),
+            date!(2029 - 01 - 01),
+            date!(2029 - 01 - 01),
+        ),
+        (
+            date!(2029 - 01 - 01),
+            date!(2029 - 04 - 01),
+            date!(2029 - 04 - 02),
+        ),
+        (
+            date!(2029 - 04 - 01),
+            date!(2029 - 07 - 01),
+            date!(2029 - 07 - 02),
+        ),
+        (
+            date!(2029 - 07 - 01),
+            date!(2029 - 10 - 01),
+            date!(2029 - 10 - 01),
+        ),
+        (
+            date!(2029 - 10 - 01),
+            date!(2030 - 01 - 02),
+            date!(2030 - 01 - 01),
+        ),
+    ])
+}
 fn sample_market_context() -> MarketContext {
     recovery_market_context(0.40, BASE_HAZARDS)
 }
 
-// Independent references below use the exact 125-name binomial expansion
-// integrated by 256-point Gauss-Legendre on [-10,10] (192-point cross-check),
-// ACT/360 accrual and log-linear discounting. Two 2e-10 pool cap errors
-// over the 4% layer permit USD 0.20 per default increment on USD 10m.
-// After discounting the 21 payments the PV allowance is USD 3.80.
-const SAMPLE_PV: f64 = -498_922.705_947_781;
+// Independent 125-name conditional binomial incomplete beta moments
+// integrated at every civil close by 384-point Gauss–Legendre on [-10,10]
+// (256-point cross-check). Daily ACT/360 opening premium, civil protection
+// and log-linear discounting. The original USD 3.80 gate remains in force.
+const SAMPLE_PV: f64 = -496_944.541_920_135;
 const PV_LIMIT: f64 = 3.80;
 
 fn sample_tranche() -> CdsTranche {
@@ -56,12 +172,11 @@ fn sample_tranche() -> CdsTranche {
         500.0,                                        // coupon_bp (5%)
     )
     .expect("valid tranche parameters");
-    let schedule_params = quarterly_act360();
     CdsTranche::new(
         "CDX_IG42_3_7_5Y",
         &tranche_params,
-        &schedule_params,
-        crate::CdsDateRegime::Standard,
+        quarterly(time::macros::date!(2024 - 12 - 20)),
+        terms(time::macros::date!(2024 - 12 - 20)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
@@ -70,8 +185,78 @@ fn sample_tranche() -> CdsTranche {
 }
 
 #[test]
+fn daily_projection_honors_aggregate_work_and_civil_coverage() {
+    use time::macros::date;
+    let mut tranche = sample_tranche();
+    let as_of = date!(2025 - 01 - 01);
+    tranche.maturity = date!(2025 - 01 - 03);
+    let market = sample_market_context();
+    let pricer = CdsTranchePricer::gaussian();
+    let result = pricer
+        .project(&tranche, &market, as_of)
+        .expect("two live closes");
+    assert_eq!(result.work.closes, 2);
+    assert_eq!(result.closes[0].date, date!(2025 - 01 - 02));
+    assert_eq!(result.closes[1].payment, date!(2025 - 01 - 03));
+    assert_eq!(result.closes[0].opening, 1.0);
+    assert!(result.work.factor_evaluations > 0);
+    assert!(result.work.state_visits > 0);
+    assert!(result.work.channel_allowance <= 1e-8);
+    assert_eq!(result.contributions.len(), result.rows.len());
+    assert_eq!(result.discounts.len(), result.rows.len());
+    // Two distinct strike integrals per close. Even without refinement,
+    // 20 initial panels each need 24 open evaluations per integral.
+    tranche.settlement.limits.max_factor_evaluations = 1000;
+    assert!(pricer.project(&tranche, &market, as_of).is_err());
+    tranche.settlement.limits.max_factor_evaluations = 100_000_000;
+    tranche.settlement.limits.max_state_visits = 1;
+    assert!(pricer.project(&tranche, &market, as_of).is_err());
+    tranche.settlement.limits.max_state_visits = 20_000_000_000;
+    tranche.first_covered_day = tranche.maturity;
+    assert!(pricer.project(&tranche, &market, as_of).is_err());
+}
+
+#[test]
+fn same_day_unpaid_cash_requires_no_live_curve() {
+    let mut tranche = sample_tranche();
+    let close = tranche.maturity;
+    tranche.coupon_bp = 0.0;
+    tranche.upfront = Some((close, Money::from((125_000_i64, Currency::USD))));
+    let market = MarketContext::new();
+    let pricer = CdsTranchePricer::gaussian();
+    let report = pricer
+        .project(&tranche, &market, close)
+        .expect("same-day claim");
+    assert_eq!(report.discounts, vec![1.0]);
+    assert_eq!(report.raw_pv, 125_000.0);
+    assert_eq!(report.work.factor_evaluations, 0);
+    // The same-day receivable is fixed. No credit quotes or active
+    // exposure remain, so both sides of the risk interval are exactly zero.
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    let risks = [MetricId::Cs01, MetricId::BucketedCs01, MetricId::Recovery01];
+    let result = tranche
+        .price_with_metrics(&market, close, &risks, Default::default())
+        .expect("settled credit risk with unpaid cash");
+    for id in risks {
+        for field in ["lower", "upper", "unresolved"] {
+            let key = MetricId::composite(
+                &MetricId::custom("tranche_allowance"),
+                &[field, id.as_str()],
+            );
+            assert_eq!(result.get_measures()[&key], 0.0);
+        }
+        assert_eq!(result.metric(id), Some(0.0));
+    }
+    tranche.settlement.include_today = false;
+    let report = pricer.project(&tranche, &market, close).expect("excluded");
+    assert!(report.rows.is_empty());
+    assert_eq!(report.pv, Money::zero(Currency::USD));
+}
+
+#[test]
 fn test_model_creation() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     assert_eq!(model.copula_spec, CopulaSpec::Gaussian);
 }
 
@@ -80,7 +265,7 @@ fn upfront_uses_protection_side_and_survives_wipeout() {
     let market = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let upfront = Money::from((125000_i64, Currency::USD));
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
 
     let mut seller = sample_tranche();
     let seller_base = pricer
@@ -94,7 +279,7 @@ fn upfront_uses_protection_side_and_survives_wipeout() {
         (seller_base.amount() - SAMPLE_PV).abs() < PV_LIMIT,
         "{seller_base:?}"
     );
-    assert!((seller_with.amount() + 373_922.705_947_781).abs() < PV_LIMIT);
+    assert!((seller_with.amount() + 371_944.541_920_135).abs() < PV_LIMIT);
     // The upfront is paid at the valuation date, so it moves the value by its
     // face amount exactly: USD 125,000 received by the protection seller.
     assert!((seller_with.amount() - seller_base.amount() - 125_000.0).abs() < 1e-9);
@@ -109,8 +294,8 @@ fn upfront_uses_protection_side_and_survives_wipeout() {
     let buyer_with = pricer
         .price_tranche(&buyer, &market, as_of)
         .expect("buyer upfront");
-    assert!((buyer_base.amount() - 498_922.705_947_781).abs() < PV_LIMIT);
-    assert!((buyer_with.amount() - 373_922.705_947_781).abs() < PV_LIMIT);
+    assert!((buyer_base.amount() - 496_944.541_920_135).abs() < PV_LIMIT);
+    assert!((buyer_with.amount() - 371_944.541_920_135).abs() < PV_LIMIT);
     // The protection buyer pays the same USD 125,000.
     assert!((buyer_with.amount() - buyer_base.amount() + 125_000.0).abs() < 1e-9);
 
@@ -130,11 +315,48 @@ fn upfront_uses_protection_side_and_survives_wipeout() {
 }
 
 #[test]
+fn booked_upfront_is_outside_residual_par_and_survives_maturity() {
+    let mut tranche = sample_tranche();
+    let market = sample_market_context();
+    let pricer = CdsTranchePricer::gaussian();
+    tranche.upfront = Some((tranche.maturity, Money::from((125000_i64, Currency::USD))));
+    // Same independent 3–7% annuity and protection reference as the par
+    // solver case. Neither leg contains the booked fee.
+    let quote = pricer
+        .calculate_par_spread(&tranche, &market, time::macros::date!(2025 - 01 - 01))
+        .unwrap();
+    assert!((quote - 622.175_056_690_231_5).abs() < 0.002);
+    tranche.coupon_bp = 0.0;
+    // At close on the fee date only the seller's USD 125,000 receipt remains.
+    let maturity = tranche.maturity;
+    let schedule = pricer
+        .build_projected_schedule(&tranche, &market, maturity)
+        .unwrap();
+    assert_eq!(schedule.get_flows().len(), 1);
+    let fee = &schedule.get_flows()[0];
+    assert_eq!(fee.get_kind(), CFKind::Fee);
+    assert_eq!(fee.get_date(), maturity);
+    assert_eq!(fee.get_amount().amount(), 125_000.0);
+    assert_eq!(
+        pricer
+            .price_tranche(&tranche, &market, maturity)
+            .unwrap()
+            .amount(),
+        125_000.0
+    );
+    assert!(
+        pricer
+            .calculate_par_spread(&tranche, &market, maturity)
+            .is_err()
+    );
+}
+
+#[test]
 fn projected_schedule_contains_premium_and_default_rows() {
     let tranche = sample_tranche();
     let market = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    let schedule = CdsTranchePricer::new()
+    let schedule = CdsTranchePricer::gaussian()
         .build_projected_schedule(&tranche, &market, as_of)
         .expect("projected tranche schedule");
 
@@ -159,7 +381,7 @@ fn projected_schedule_matches_rows_and_contractual_issue_date() {
     let tranche = sample_tranche();
     let market = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
 
     let schedule = pricer
         .build_projected_schedule(&tranche, &market, as_of)
@@ -169,7 +391,7 @@ fn projected_schedule_matches_rows_and_contractual_issue_date() {
         schedule.get_meta().issue_date,
         Some(time::macros::date!(2024 - 12 - 20))
     );
-    assert_eq!(schedule.get_flows().len(), 42);
+    assert_eq!(schedule.get_flows().len(), 1_847);
     // The schedule carries exactly the cashflows of the rows the price
     // discounts: same dates, kinds and amounts, in the same order.
     let row_flows: Vec<_> = pricer
@@ -188,7 +410,7 @@ fn projected_schedule_matches_rows_and_contractual_issue_date() {
         .find(|flow| flow.get_kind() == CFKind::Fixed)
         .expect("first premium");
     assert_eq!(initial.get_date(), time::macros::date!(2025 - 03 - 20));
-    assert!((initial.get_amount().amount() - 124_956.100_383_667_35).abs() < 0.01);
+    assert!((initial.get_amount().amount() - 124_972.658_655_416_9).abs() < 0.01);
 }
 
 #[test]
@@ -196,7 +418,7 @@ fn price_matches_discounted_projected_rows() {
     let tranche = sample_tranche();
     let market = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let discount = market
         .get_discount(tranche.discount_curve_id.as_ref())
         .expect("discount curve");
@@ -502,8 +724,8 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
     assert!((custom_result.value.amount() - SAMPLE_PV).abs() < PV_LIMIT);
     // Independent finite-pool quadrature described at SAMPLE_PV with
     // +/-1 bp continuous parallel and triangular key-rate shocks. USD/bp.
-    let expected_dv01 = 285.368_267_071;
-    let expected_bucketed_dv01 = 285.368_262_825;
+    let expected_dv01 = 285.751_615_401;
+    let expected_bucketed_dv01 = 285.751_611_230;
     assert!(
         (custom_result.metric(MetricId::Dv01).expect("dv01") - expected_dv01).abs() < 1e-4,
         "unexpected custom dv01: {:?}",
@@ -561,7 +783,7 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
 
 #[test]
 fn test_conditional_default_probability() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let correlation = 0.30;
     let default_threshold = model
         .copula_spec
@@ -594,7 +816,7 @@ fn test_conditional_default_probability() {
 
 #[test]
 fn test_tranche_pricing_integration() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
@@ -611,11 +833,10 @@ fn test_tranche_pricing_integration() {
 
 #[test]
 fn test_equity_helper_matches_explicit_params_pv() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
-    let schedule_params = quarterly_act360();
 
     let helper_params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG.42",
@@ -625,17 +846,16 @@ fn test_equity_helper_matches_explicit_params_pv() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let mut helper_tranche = CdsTranche::new(
+    let helper_tranche = CdsTranche::new(
         "CDX_IG42_0_3_HELPER",
         &helper_params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        quarterly_january(),
+        terms(time::macros::date!(2025 - 01 - 01)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
-    helper_tranche.start_date = Some(as_of);
 
     let explicit_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
@@ -647,17 +867,16 @@ fn test_equity_helper_matches_explicit_params_pv() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let mut explicit_tranche = CdsTranche::new(
+    let explicit_tranche = CdsTranche::new(
         "CDX_IG42_0_3_EXPLICIT",
         &explicit_params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        quarterly_january(),
+        terms(time::macros::date!(2025 - 01 - 01)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
-    explicit_tranche.start_date = Some(as_of);
 
     let pv_helper = model
         .price_tranche(&helper_tranche, &market_ctx, as_of)
@@ -692,6 +911,15 @@ fn test_hetero_matches_homogeneous_when_issuers_equal() {
     let hetero_index = CreditIndexData::builder()
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .equal_weighted(
             issuer_curves,
             index_data.recovery_rate().expect("homogeneous"),
@@ -707,13 +935,22 @@ fn test_hetero_matches_homogeneous_when_issuers_equal() {
         .homogeneous(10, index_data.recovery_rate().expect("homogeneous"))
         .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
         .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("Curve builder should succeed with valid test data");
     let ctx_homo = ctx_base
         .insert_credit_index("CDX.NA.IG.42", homo_index)
         .expect("Credit index dependencies should be registered");
 
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let pv_homo = pricer
         .price_tranche(&tranche, &ctx_homo, as_of)
         .expect("Tranche pricing should succeed in test")
@@ -761,6 +998,24 @@ fn concentration_test_index(
     CreditIndexData::builder()
         .index_credit_curve(Arc::clone(&hazard))
         .base_correlation_curve(correlation)
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .named(weights.into_iter().map(|(id, weight)| {
             (
                 id,
@@ -790,7 +1045,7 @@ fn heterogeneous_one_name_limit_ignores_zero_weight_constituents() {
     let padded = concentration_test_index(80, 1.0, 0.0);
     // One year of exponential survival at 5% annual intensity.
     let expected = 0.048_770_575_499_285_99;
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let actual = concentration_test_loss(&pricer, &padded);
     assert!((actual - expected).abs() < 1e-8, "{actual}");
     assert!((actual - concentration_test_loss(&pricer, &one)).abs() < 1e-12);
@@ -801,7 +1056,7 @@ fn heterogeneous_work_limit_preflights_large_pools() {
     // Creating 3,000 shared curve handles is cheap; evaluating their factor
     // integrals is deliberately avoided by the resource preflight.
     let index = concentration_test_index(3_000, 0.8, 6.668_889_629_876_625e-5);
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let error = pricer
         .calculate_equity_tranche_capped(
             7.0,
@@ -883,6 +1138,15 @@ fn homogeneity_detection_uses_consistent_tolerance() {
         let index = CreditIndexData::builder()
             .index_credit_curve(Arc::new(index_curve.clone()))
             .base_correlation_curve(Arc::new(base_corr.clone()))
+            .numeric_tranche(
+                42,
+                1,
+                time::macros::date!(2030 - 01 - 01),
+                time::macros::date!(2025 - 01 - 01),
+                CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("copula fingerprint"),
+            )
             .equal_weighted(issuer_curves, 0.40)
             .build()
             .expect("index data");
@@ -918,20 +1182,18 @@ fn homogeneity_detection_uses_consistent_tolerance() {
         0.0,
     )
     .expect("valid tranche parameters");
-    let schedule_params = quarterly_act360();
-    let mut tranche = CdsTranche::new(
+    let tranche = CdsTranche::new(
         "CDX_IG42_0_3_5Y",
         &params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        quarterly_january(),
+        terms(time::macros::date!(2025 - 01 - 01)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
-    tranche.start_date = Some(as_of);
 
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
 
     // Exactly homogeneous (shift 0): all PD/LGD/weight identical.
     let pv_exact_homo = pricer
@@ -957,11 +1219,12 @@ fn homogeneity_detection_uses_consistent_tolerance() {
 
 #[test]
 fn test_expected_loss_calculation() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let market_ctx = sample_market_context();
 
-    let expected_loss = model.calculate_expected_loss(&tranche, &market_ctx);
+    let expected_loss =
+        model.calculate_expected_loss(&tranche, &market_ctx, time::macros::date!(2025 - 01 - 01));
     assert!(expected_loss.is_ok());
 
     let loss = expected_loss.expect("Expected loss calculation should succeed in test");
@@ -971,13 +1234,9 @@ fn test_expected_loss_calculation() {
 
 #[test]
 fn test_payment_schedule_generation() {
-    let model = CdsTranchePricer::new();
     let tranche = sample_tranche();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
 
-    let periods = model
-        .generate_coupon_periods(&tranche, as_of)
-        .expect("coupon periods");
+    let periods = tranche.coupon_periods().expect("coupon periods");
     assert_eq!(
         periods.first().expect("initial coupon").get_payment_date(),
         time::macros::date!(2025 - 03 - 20)
@@ -996,15 +1255,12 @@ fn test_payment_schedule_generation() {
 #[test]
 fn test_payment_schedule_imm_vs_non_imm() {
     use time::macros::date;
-    let model = CdsTranchePricer::new();
-    let as_of = date!(2025 - 01 - 01);
 
     let mut tranche = sample_tranche();
-    tranche.start_date = Some(date!(2025 - 03 - 20));
+    tranche.first_covered_day = date!(2025 - 03 - 20);
+    tranche.schedule = quarterly(tranche.first_covered_day);
     tranche.maturity = date!(2030 - 03 - 20);
-    let periods = model
-        .generate_coupon_periods(&tranche, as_of)
-        .expect("standard schedule");
+    let periods = tranche.coupon_periods().expect("standard schedule");
     // Contractual roll dates, independently adjusted following on a weekends-only calendar.
     let payments: Vec<_> = periods
         .iter()
@@ -1037,12 +1293,31 @@ fn test_payment_schedule_imm_vs_non_imm() {
         ]
     );
 
-    tranche.date_regime = crate::CdsDateRegime::Bespoke;
-    tranche.start_date = Some(date!(2025 - 01 - 15));
+    tranche.first_covered_day = date!(2025 - 01 - 15);
+    tranche.schedule = slices(&[
+        (
+            date!(2025 - 01 - 15),
+            date!(2025 - 04 - 15),
+            date!(2025 - 04 - 15),
+        ),
+        (
+            date!(2025 - 04 - 15),
+            date!(2025 - 07 - 15),
+            date!(2025 - 07 - 15),
+        ),
+        (
+            date!(2025 - 07 - 15),
+            date!(2025 - 10 - 15),
+            date!(2025 - 10 - 15),
+        ),
+        (
+            date!(2025 - 10 - 15),
+            date!(2026 - 01 - 16),
+            date!(2026 - 01 - 15),
+        ),
+    ]);
     tranche.maturity = date!(2026 - 01 - 15);
-    let periods = model
-        .generate_coupon_periods(&tranche, as_of)
-        .expect("bespoke schedule");
+    let periods = tranche.coupon_periods().expect("bespoke schedule");
     let payments: Vec<_> = periods
         .iter()
         .map(|period| period.get_payment_date())
@@ -1060,8 +1335,7 @@ fn test_payment_schedule_imm_vs_non_imm() {
 }
 
 #[test]
-fn new_honors_monthly_schedule_params() {
-    let model = CdsTranchePricer::new();
+fn new_honors_authored_monthly_coupons() {
     let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("Valid test date");
     let maturity = Date::from_calendar_date(2026, Month::January, 15).expect("Valid test date");
     let tranche_params = CdsTrancheParams::gaussian(
@@ -1074,35 +1348,79 @@ fn new_honors_monthly_schedule_params() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let mut schedule_params = quarterly_act360();
-    schedule_params
-        .update(|input| input.frequency = finstack_quant_core::dates::Tenor::monthly())
-        .expect("valid schedule update");
-    let mut tranche = CdsTranche::new(
+    use time::macros::date;
+    let tranche = CdsTranche::new(
         "CDX_MONTHLY",
         &tranche_params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        slices(&[
+            (
+                date!(2025 - 01 - 15),
+                date!(2025 - 02 - 15),
+                date!(2025 - 02 - 17),
+            ),
+            (
+                date!(2025 - 02 - 15),
+                date!(2025 - 03 - 15),
+                date!(2025 - 03 - 17),
+            ),
+            (
+                date!(2025 - 03 - 15),
+                date!(2025 - 04 - 15),
+                date!(2025 - 04 - 15),
+            ),
+            (
+                date!(2025 - 04 - 15),
+                date!(2025 - 05 - 15),
+                date!(2025 - 05 - 15),
+            ),
+            (
+                date!(2025 - 05 - 15),
+                date!(2025 - 06 - 15),
+                date!(2025 - 06 - 16),
+            ),
+            (
+                date!(2025 - 06 - 15),
+                date!(2025 - 07 - 15),
+                date!(2025 - 07 - 15),
+            ),
+            (
+                date!(2025 - 07 - 15),
+                date!(2025 - 08 - 15),
+                date!(2025 - 08 - 15),
+            ),
+            (
+                date!(2025 - 08 - 15),
+                date!(2025 - 09 - 15),
+                date!(2025 - 09 - 15),
+            ),
+            (
+                date!(2025 - 09 - 15),
+                date!(2025 - 10 - 15),
+                date!(2025 - 10 - 15),
+            ),
+            (
+                date!(2025 - 10 - 15),
+                date!(2025 - 11 - 15),
+                date!(2025 - 11 - 17),
+            ),
+            (
+                date!(2025 - 11 - 15),
+                date!(2025 - 12 - 15),
+                date!(2025 - 12 - 15),
+            ),
+            (
+                date!(2025 - 12 - 15),
+                date!(2026 - 01 - 16),
+                date!(2026 - 01 - 15),
+            ),
+        ]),
+        terms(as_of),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
-    tranche.start_date = Some(as_of);
-
-    assert!(
-        tranche.date_regime != crate::CdsDateRegime::Standard,
-        "CdsTranche::new must honor ScheduleParams rather than implicit IMM"
-    );
-    assert_eq!(
-        tranche.frequency,
-        finstack_quant_core::dates::Tenor::monthly()
-    );
-    assert_eq!(tranche.calendar_id.as_deref(), Some("weekends_only"));
-
-    let periods = model
-        .generate_coupon_periods(&tranche, as_of)
-        .expect("monthly schedule");
+    let periods = tranche.coupon_periods().expect("monthly schedule");
     assert_eq!(periods.len(), 12);
     assert_eq!(
         periods[0].get_accrual_start(),
@@ -1120,8 +1438,6 @@ fn new_honors_monthly_schedule_params() {
 
 #[test]
 fn standard_constructor_uses_imm_cds_dates() {
-    let model = CdsTranchePricer::new();
-    let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::March, 20).expect("cds date");
     let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
@@ -1133,51 +1449,34 @@ fn standard_constructor_uses_imm_cds_dates() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let tranche = CdsTranche::standard(
+    let tranche = CdsTranche::new(
         "CDX_STANDARD",
         &tranche_params,
+        quarterly(time::macros::date!(2024 - 12 - 20)),
+        terms(time::macros::date!(2024 - 12 - 20)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
 
-    assert_eq!(tranche.date_regime, crate::CdsDateRegime::Standard);
-    assert!(tranche.calendar_id.is_none());
-
-    let periods = model
-        .generate_coupon_periods(&tranche, as_of)
-        .expect("IMM periods");
-    assert!(
-        periods
-            .iter()
-            .all(|p| finstack_quant_core::dates::is_cds_date(p.get_accrual_end())),
-        "contractual accrual boundaries must stay on CDS roll dates"
-    );
-    let calendar =
-        finstack_quant_core::dates::calendar_by_id_strict("weekends_only").expect("calendar");
-    for period in periods {
-        assert_eq!(
-            period.get_payment_date(),
-            finstack_quant_core::dates::adjust(
-                period.get_accrual_end(),
-                tranche.business_day_convention,
-                calendar
-            )
-            .expect("payment")
-        );
-    }
+    use time::macros::date;
+    let periods = tranche.coupon_periods().expect("IMM periods");
+    assert_eq!(periods.len(), 21);
+    assert_eq!(periods[0].get_accrual_end(), date!(2025 - 03 - 20));
+    assert_eq!(periods[2].get_accrual_end(), date!(2025 - 09 - 22));
+    assert_eq!(periods[20].get_accrual_end(), date!(2030 - 03 - 21));
+    assert_eq!(periods[20].get_payment_date(), date!(2030 - 03 - 20));
 }
 
 #[test]
 fn test_el_curve_monotonicity() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let market_ctx = sample_market_context();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
 
-    let schedule: Vec<_> = model
-        .generate_coupon_periods(&tranche, as_of)
+    let schedule: Vec<_> = tranche
+        .coupon_periods()
         .expect("contractual coupon periods")
         .into_iter()
         .map(|period| period.get_payment_date())
@@ -1222,7 +1521,7 @@ fn test_el_curve_monotonicity() {
 
 #[test]
 fn test_correlation_delta_calculation() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
@@ -1237,41 +1536,42 @@ fn test_correlation_delta_calculation() {
 
 #[test]
 fn test_pv_decomposition_consistency() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    let (pv, rows) = model
-        .price_with_rows(&tranche, &market_ctx, as_of)
+    let report = model
+        .project(&tranche, &market_ctx, as_of)
         .expect("production PV and projection");
+    let (pv, rows) = (report.pv, report.rows);
     assert!((pv.amount() - SAMPLE_PV).abs() < PV_LIMIT);
     let pv01 = model
         .calculate_premium_pv01(&tranche, &market_ctx, as_of)
         .expect("premium PV01");
-    assert!((pv01 - 4_064.199_715_660_128).abs() < 0.001, "{pv01}");
+    assert!((pv01 - 4_067.479_528_003_099).abs() < 0.001, "{pv01}");
     for (date, kind, amount, limit) in [
         (
             time::macros::date!(2025 - 03 - 20),
             CFKind::Fixed,
-            124_956.100_383_667_35,
+            124_972.658_655_416_9,
             0.01,
         ),
         (
             time::macros::date!(2025 - 03 - 20),
             CFKind::ProtectionPayment,
-            -8_101.659_031_550_953,
+            -205.030_731_844_724_3,
             0.2,
         ),
         (
             time::macros::date!(2030 - 01 - 01),
             CFKind::Fixed,
-            11_836.768_394_427_005,
+            12_827.568_540_422_375,
             0.01,
         ),
         (
             time::macros::date!(2030 - 01 - 01),
             CFKind::ProtectionPayment,
-            -26_591.064_802_427_012,
+            -2_710.242_767_514_637,
             0.2,
         ),
     ] {
@@ -1289,7 +1589,7 @@ fn test_pv_decomposition_consistency() {
 
 #[test]
 fn test_extreme_correlation_numerical_stability() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let market_ctx = sample_market_context();
     let _as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let index_data_arc = market_ctx
@@ -1320,6 +1620,15 @@ fn test_extreme_correlation_numerical_stability() {
             .homogeneous(125, 0.40)
             .index_credit_curve(std::sync::Arc::clone(index_data_arc.index_credit_curve()))
             .base_correlation_curve(std::sync::Arc::new(extreme_corr_curve))
+            .numeric_tranche(
+                42,
+                1,
+                time::macros::date!(2030 - 01 - 01),
+                time::macros::date!(2025 - 01 - 01),
+                CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("copula fingerprint"),
+            )
             .build()
             .expect("BaseCorrelationCurve builder should succeed with valid test data");
 
@@ -1356,98 +1665,33 @@ fn test_extreme_correlation_numerical_stability() {
 }
 
 #[test]
-fn test_smooth_correlation_boundary_transitions() {
-    let model = CdsTranchePricer::new();
-
-    // Test that smooth boundary transitions work correctly
-    let test_values = [
-        0.005, 0.009, 0.011, 0.015, // Near min boundary (0.01)
-        0.985, 0.989, 0.991, 0.995, // Near max boundary (0.99)
-    ];
-
-    for &test_corr in &test_values {
-        let smoothed = model.smooth_correlation_boundary(test_corr);
-
-        // Should be finite and within expanded bounds
-        assert!(
-            smoothed.is_finite(),
-            "Smoothed correlation should be finite for input={}",
-            test_corr
-        );
-        assert!(
-            (0.005..=0.995).contains(&smoothed),
-            "Smoothed correlation {} should be in reasonable bounds for input={}",
-            smoothed,
-            test_corr
-        );
-
-        // Should be continuous (no big jumps)
-        let nearby = test_corr + 0.001;
-        let smoothed_nearby = model.smooth_correlation_boundary(nearby);
-        let transition_smoothness = (smoothed_nearby - smoothed).abs();
-
-        assert!(
-            transition_smoothness < 0.01,
-            "Boundary transition should be smooth: jump of {} between {} and {}",
-            transition_smoothness,
-            test_corr,
-            nearby
-        );
+fn gaussian_equity_caps_use_literal_correlation_endpoints() {
+    let pricer = CdsTranchePricer::gaussian();
+    // Two equal names, PD 1/2 and LGD 60%. A single loss exhausts a 25% layer.
+    // The chance of any default is 3/4 at independence and 1/2 at comonotonicity.
+    for (rho, expected) in [(0.0, 0.1875), (1.0, 0.125)] {
+        let loss = pricer
+            .homogeneous_capped_expectation(0.25, 2, 0.5, 0.4, rho, PoolExposure::Loss)
+            .expect("endpoint law");
+        assert!((loss - expected).abs() <= 1e-10);
     }
 }
 
-/// The soft clamp must be value- and slope-continuous (C¹) at both seams:
-/// exactly the identity at `min+w` / `max−w`, with unit one-sided slope.
-/// The previous tanh construction jumped by ≈ 0.12·w at each seam, which
-/// correlation finite differences straddling the seam picked up as a
-/// spurious sensitivity.
 #[test]
-fn test_smooth_correlation_boundary_c1_at_seams() {
-    let model = CdsTranchePricer::new();
-    // Fixed seam and one-sided probes 1e-7 from each seam.
-    // The exponential wing and identity have a common unit tangent.
-    for (rho, expected) in [
-        (0.014_999_9, 0.014_999_900_000_999_994),
-        (0.015, 0.015),
-        (0.015_000_1, 0.015_000_1),
-        (0.984_999_9, 0.984_999_9),
-        (0.985, 0.985),
-        (0.985_000_1, 0.985_000_099_999_000_1),
-    ] {
-        let smoothed = model.smooth_correlation_boundary(rho);
-        assert!((smoothed - expected).abs() < 1e-14, "{rho}: {smoothed}");
-    }
-    let (min_c, max_c) = (0.01, 0.99);
-
-    // Wings decay toward the bounds and never overshoot them. Far in the
-    // wing the exponential underflows to exactly the bound in f64, so the
-    // mathematical strict inequality is asserted only near the seam.
-    assert!(model.smooth_correlation_boundary(min_c) > min_c);
-    assert!(model.smooth_correlation_boundary(max_c) < max_c);
-    assert!(model.smooth_correlation_boundary(-0.5) >= min_c);
-    assert!(model.smooth_correlation_boundary(0.999_9) <= max_c);
-    assert!(model.smooth_correlation_boundary(1.5) <= max_c);
-}
-
-#[test]
-fn test_conditional_default_probability_is_bounded_at_smoothed_correlations() {
-    let model = CdsTranchePricer::new();
+fn test_conditional_default_probability_is_bounded_at_literal_correlations() {
+    let model = CdsTranchePricer::gaussian();
     let default_threshold = model
         .copula_spec
         .prepare_marginal(0.05)
-        .expect("valid probability"); // 5% unconditional default prob
-
-    // Pricing passes every base correlation through the smooth boundary
-    // before the copula conditional, including degenerate inputs.
-    let correlations = [1e-8, 0.01, 0.3, 0.7, 0.99, 1.0 - 1e-8];
+        .expect("valid probability");
+    let correlations = [0.0, 1e-8, 0.01, 0.3, 0.7, 0.99, 1.0 - 1e-8, 1.0];
     let market_factors = [-4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0];
 
     for &correlation in &correlations {
-        let smoothed = model.smooth_correlation_boundary(correlation);
         for &market_factor in &market_factors {
             let prob = model
                 .copula()
-                .conditional_default_prob_prepared(default_threshold, &[market_factor], smoothed)
+                .conditional_default_prob_prepared(default_threshold, &[market_factor], correlation)
                 .expect("valid copula inputs");
             assert!(
                 (0.0..=1.0).contains(&prob),
@@ -1462,15 +1706,13 @@ fn test_conditional_default_probability_is_bounded_at_smoothed_correlations() {
 
 #[test]
 fn test_realized_loss_impact() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let mut tranche = sample_tranche();
     // 0-3% tranche
     tranche.attach_pct = 0.0;
     tranche.detach_pct = 3.0;
     tranche.series = 42;
     tranche.credit_events.clear();
-    tranche.date_regime = crate::CdsDateRegime::Standard;
-    tranche.stub = finstack_quant_core::dates::StubKind::ShortBack;
 
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
@@ -1518,7 +1760,7 @@ fn test_realized_loss_impact() {
 #[test]
 fn subpercent_contracts_use_percentage_points_without_a_minimum_width() {
     let market = sample_market_context();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let as_of = time::macros::date!(2025 - 01 - 01);
     // One of 125 names at 60% LGD loses 0.48 percentage points, paid by the
     // protection seller.
@@ -1533,7 +1775,11 @@ fn subpercent_contracts_use_percentage_points_without_a_minimum_width() {
     // All three bands exhaust on exactly the first default. Even the raised
     // one must retain the full payoff, without subtracting near-equal caps.
     let first_default = pricer
-        .calculate_expected_loss(&super_senior_tranche(0.0, 0.25), &market)
+        .calculate_expected_loss(
+            &super_senior_tranche(0.0, 0.25),
+            &market,
+            time::macros::date!(2025 - 01 - 01),
+        )
         .expect("first-default loss");
     // Offline 256-point Gauss-Legendre integral of the 125-name
     // no-default probability at the 25% equity correlation.
@@ -1545,7 +1791,7 @@ fn subpercent_contracts_use_percentage_points_without_a_minimum_width() {
     ] {
         let tranche = super_senior_tranche(attach, detach);
         let loss = pricer
-            .calculate_expected_loss(&tranche, &market)
+            .calculate_expected_loss(&tranche, &market, time::macros::date!(2025 - 01 - 01))
             .expect("thin loss");
         assert!((loss - expected).abs() < 1.0, "{loss}");
         let payout = pricer
@@ -1560,7 +1806,7 @@ fn thin_bands_on_a_concentrated_pool_use_the_issuer_default_probability() {
     // The larger name loses 54% and recovers 36% on default. The smaller
     // name alone cannot touch either band, regardless of the copula.
     let index = concentration_test_index(2, 0.90, 0.10);
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let date = time::macros::date!(2026 - 01 - 01);
     // One year of exponential survival at 5% annual intensity.
     let expected = 0.048_770_575_499_285_99;
@@ -1584,7 +1830,7 @@ fn recovery_does_not_hit_a_lower_band_when_complementary_strikes_round_together(
         .build()
         .expect("one name");
     let tranche = super_senior_tranche(3.0, 3.0_f64.next_up());
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let point = pricer
         .build_el_wd_curve(&tranche, &index, &[tranche.maturity])
         .expect("thin band")[0];
@@ -1606,7 +1852,7 @@ fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_payout() {
         .insert_credit_index("CDX.NA.IG.42", one)
         .expect("single-name index");
     let mut tranche = super_senior_tranche(50.0, 50.0_f64.next_up().next_up());
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let as_of = time::macros::date!(2025 - 01 - 01);
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
     // 2^-53 of the pool against 2^-46 percentage points of face. Over
@@ -1638,10 +1884,10 @@ fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_payout() {
 #[test]
 fn unresolved_live_strikes_and_different_correlations_are_errors() {
     let market = sample_market_context();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = super_senior_tranche(4.0, 4.0 + 1e-10);
     let error = pricer
-        .calculate_expected_loss(&tranche, &market)
+        .calculate_expected_loss(&tranche, &market, time::macros::date!(2025 - 01 - 01))
         .expect_err("unresolved skew");
     assert!(
         error
@@ -1661,7 +1907,7 @@ fn unresolved_live_strikes_and_different_correlations_are_errors() {
             recovered: 0.376,
         });
     let error = pricer
-        .calculate_expected_loss(&tranche, &market)
+        .calculate_expected_loss(&tranche, &market, time::macros::date!(2025 - 01 - 01))
         .expect_err("collapsed strikes");
     assert!(
         error
@@ -1675,7 +1921,11 @@ fn unresolved_live_strikes_and_different_correlations_are_errors() {
     tranche.detach_pct = 50.0_f64.next_up();
     tranche.credit_events[0].loss = 0.5;
     tranche.credit_events[0].recovered = 0.5_f64.next_down();
-    assert!(pricer.calculate_expected_loss(&tranche, &market).is_err());
+    assert!(
+        pricer
+            .calculate_expected_loss(&tranche, &market, time::macros::date!(2025 - 01 - 01))
+            .is_err()
+    );
     assert!(
         pricer
             .calculate_jump_to_default(&tranche, &market, time::macros::date!(2025 - 01 - 01))
@@ -1685,8 +1935,6 @@ fn unresolved_live_strikes_and_different_correlations_are_errors() {
 
 #[test]
 fn thin_tranche_erosion_applies_from_both_ends_on_the_event_date() {
-    let start = time::macros::date!(2025 - 01 - 01);
-    let end = time::macros::date!(2025 - 01 - 21);
     // Original-pool width 2^-40, with half-width and full-width events.
     for (attach, detach, loss, recovered, full_loss, full_recovery, prior_loss, prior_wd) in [
         (
@@ -1722,7 +1970,9 @@ fn thin_tranche_erosion_applies_from_both_ends_on_the_event_date() {
         let state = tranche.erosion().expect("half eroded");
         assert!((state.prior_loss - prior_loss).abs() < 1e-12);
         assert!((state.prior_wd - prior_wd).abs() < 1e-12);
-        let accrued = tranche.historical_accrual(start, end).expect("accrued");
+        let accrued = tranche
+            .clean_quote_accrual(time::macros::date!(2025 - 01 - 20))
+            .expect("accrued");
         assert!((accrued - 0.041_666_666_666_666_664).abs() < 1e-12);
         tranche.credit_events[0].loss = full_loss;
         tranche.credit_events[0].recovered = full_recovery;
@@ -1737,10 +1987,14 @@ fn unrepresentable_positive_tranche_is_an_error_instead_of_a_wipeout() {
     tranche.detach_pct = f64::from_bits(1);
     let as_of = time::macros::date!(2025 - 01 - 01);
     let market = sample_market_context();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     assert!(tranche.validate().is_err());
     assert!(tranche.clean_quote_accrual(as_of).is_err());
-    assert!(pricer.calculate_expected_loss(&tranche, &market).is_err());
+    assert!(
+        pricer
+            .calculate_expected_loss(&tranche, &market, time::macros::date!(2025 - 01 - 01))
+            .is_err()
+    );
     assert!(
         pricer
             .calculate_jump_to_default(&tranche, &market, as_of)
@@ -1751,7 +2005,7 @@ fn unrepresentable_positive_tranche_is_an_error_instead_of_a_wipeout() {
 #[test]
 fn test_thin_tranche_stability() {
     // Test very thin tranches (width < 1%) for numerical stability
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
@@ -1767,18 +2021,16 @@ fn test_thin_tranche_stability() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let schedule_params = quarterly_act360();
-    let mut tranche = CdsTranche::new(
+    let tranche = CdsTranche::new(
         "THIN_TRANCHE",
         &tranche_params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        quarterly_january(),
+        terms(time::macros::date!(2025 - 01 - 01)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
-    tranche.start_date = Some(as_of);
 
     // Should price without panicking
     let pv = model.price_tranche(&tranche, &market_ctx, as_of);
@@ -1792,7 +2044,7 @@ fn test_thin_tranche_stability() {
 #[test]
 fn test_super_senior_tranche() {
     // Test super senior tranche (30-100%)
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
@@ -1807,23 +2059,22 @@ fn test_super_senior_tranche() {
         25.0, // Very low spread for super senior
     )
     .expect("valid tranche parameters");
-    let schedule_params = quarterly_act360();
-    let mut tranche = CdsTranche::new(
+    let tranche = CdsTranche::new(
         "SUPER_SENIOR",
         &tranche_params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        quarterly_january(),
+        terms(time::macros::date!(2025 - 01 - 01)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
     )
     .expect("Valid tranche parameters");
-    tranche.start_date = Some(as_of);
 
     let pv = model.price_tranche(&tranche, &market_ctx, as_of);
     assert!(pv.is_ok(), "Super senior tranche should price successfully");
     // Super senior should have very low expected loss
-    let el = model.calculate_expected_loss(&tranche, &market_ctx);
+    let el =
+        model.calculate_expected_loss(&tranche, &market_ctx, time::macros::date!(2025 - 01 - 01));
     assert!(el.is_ok());
     assert!(
         el.expect("Expected loss should be Ok") >= 0.0,
@@ -1834,7 +2085,7 @@ fn test_super_senior_tranche() {
 #[test]
 fn test_nearly_wiped_tranche() {
     // Test tranche that is nearly (but not fully) wiped out
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let mut tranche = sample_tranche();
     tranche.attach_pct = 0.0;
     tranche.detach_pct = 3.0;
@@ -1857,18 +2108,18 @@ fn test_nearly_wiped_tranche() {
 }
 
 #[test]
-fn correlation01_rejects_an_unrepresentable_two_sided_shock() {
+fn correlation01_rejects_a_vector_without_any_full_direction() {
     let curve = BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
-        .knots([(3.0, 0.995), (7.0, 0.995)])
+        .knots([(3.0, 0.005), (7.0, 0.995)])
         .build()
         .expect("valid source");
     let market = sample_market_context()
         .insert(curve)
         .expect("replace correlation");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let error = CdsTranchePricer::new()
+    let error = CdsTranchePricer::gaussian()
         .calculate_correlation_delta(&sample_tranche(), &market, as_of)
-        .expect_err("up-shock would exceed one");
+        .expect_err("neither full direction fits");
     assert!(error.to_string().contains("in [0, 1]"));
 }
 
@@ -1949,7 +2200,7 @@ fn correlation_bump_up_and_down_are_symmetric() {
 
     // The resulting Correlation01 must be finite and well-defined.
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let corr01 = CdsTranchePricer::new()
+    let corr01 = CdsTranchePricer::gaussian()
         .calculate_correlation_delta(&sample_tranche(), &market_ctx, as_of)
         .expect("correlation delta");
     assert!(corr01.is_finite(), "Correlation01 must be finite");
@@ -1958,7 +2209,7 @@ fn correlation_bump_up_and_down_are_symmetric() {
 #[test]
 fn test_par_spread_solver_convergence() {
     // Test that par spread solver converges correctly
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
@@ -1967,7 +2218,7 @@ fn test_par_spread_solver_convergence() {
     assert!(par_spread.is_ok(), "Par spread should calculate");
 
     let spread = par_spread.expect("Par spread should be Ok");
-    assert!((spread - 622.760_381_096_759_9).abs() < 0.002, "{spread}");
+    assert!((spread - 622.175_056_690_231_5).abs() < 0.002, "{spread}");
     assert!(spread.is_finite(), "Par spread should be finite");
 
     // Verify: pricing at par spread should give near-zero NPV
@@ -1984,20 +2235,25 @@ fn test_par_spread_solver_convergence() {
     );
 }
 
-/// Each of the six valid tranche configurations must round-trip to par.
+/// Flat 40% asset correlation on the senior layer gives 214.393069376 bp
+/// by independent 256/384-point Gauss–Legendre integration of truncated
+/// binomial moments at each close. The sample skew instead gives a pool
+/// loss of -1.34455386e-10 on day one. Its magnitude exceeds the 1.25e-10
+/// budget for the two caps at 5% width and 1e-8 normalized tolerance.
 #[test]
 fn par_spread_reprices_both_sides_to_zero() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
 
-    // Exercise both protection sides and a range of strikes.
+    let flat = CdsTranchePricer::with_fixed_correlation(CopulaSpec::Gaussian, 0.40)
+        .expect("valid flat Gaussian");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("date");
     for side in [PayReceive::Pay, PayReceive::Receive] {
-        for (attach, detach, quote) in [
-            (0.0, 3.0, 2_281.961_742_224_825_7),
-            (3.0, 7.0, 627.855_366_846_042_6),
-            (10.0, 15.0, 130.492_583_393_423_56),
+        for (pricer, attach, detach, quote) in [
+            (&model, 0.0, 3.0, 2_279.869_626_557_266_7),
+            (&model, 3.0, 7.0, 627.259_461_906_828_8),
+            (&flat, 10.0, 15.0, 214.393_069_376_051),
         ] {
             let params = CdsTrancheParams::gaussian(
                 "CDX.NA.IG.42",
@@ -2009,20 +2265,29 @@ fn par_spread_reprices_both_sides_to_zero() {
                 500.0,
             )
             .expect("valid tranche parameters");
-            let schedule_params = quarterly_act360();
             let mut tranche = CdsTranche::new(
                 "PAR_SPREAD_TEST",
                 &params,
-                &schedule_params,
-                crate::CdsDateRegime::Bespoke,
+                quarterly(as_of),
+                terms(as_of),
                 finstack_quant_core::types::CurveId::from("USD-OIS"),
                 finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
                 side,
             )
             .expect("Valid tranche parameters");
-            tranche.start_date = Some(as_of);
 
-            let spread = model
+            if attach == 10.0 {
+                let error = model
+                    .calculate_par_spread(&tranche, &market_ctx, as_of)
+                    .expect_err("arbitrage on the first civil close prevents a par quote");
+                assert!(
+                    error
+                        .to_string()
+                        .contains("base-correlation arbitrage at [10%, 15%] on 2025-01-02"),
+                    "{error}"
+                );
+            }
+            let spread = pricer
                 .calculate_par_spread(&tranche, &market_ctx, as_of)
                 .expect("valid tranche has a par coupon");
             assert!(
@@ -2030,7 +2295,7 @@ fn par_spread_reprices_both_sides_to_zero() {
                 "{side:?} {attach}–{detach} quote {spread}"
             );
             tranche.coupon_bp = spread;
-            let npv = model
+            let npv = pricer
                 .price_tranche(&tranche, &market_ctx, as_of)
                 .expect("price at par");
             // A par quote round trip has an independent zero-dollar target.
@@ -2045,7 +2310,6 @@ fn par_spread_reprices_both_sides_to_zero() {
 
 #[test]
 fn named_index_roll_does_not_move_the_coupon_anchor_to_upfront_settlement() {
-    let as_of = time::macros::date!(2025 - 03 - 19);
     let mut tranche = sample_tranche();
     tranche.upfront = Some((
         time::macros::date!(2025 - 03 - 24),
@@ -2053,9 +2317,7 @@ fn named_index_roll_does_not_move_the_coupon_anchor_to_upfront_settlement() {
     ));
     for name in ["CDX.NA.IG.42", "BESPOKE LABEL"] {
         tranche.index_name = name.into();
-        let periods = CdsTranchePricer::new()
-            .generate_coupon_periods(&tranche, as_of)
-            .expect("schedule");
+        let periods = tranche.coupon_periods().expect("schedule");
         assert_eq!(
             periods[0].get_accrual_start(),
             time::macros::date!(2024 - 12 - 20)
@@ -2069,7 +2331,7 @@ fn named_index_roll_does_not_move_the_coupon_anchor_to_upfront_settlement() {
 
 #[test]
 fn test_par_spread_missing_credit_index_errors() {
-    let model = CdsTranchePricer::new();
+    let model = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let market_ctx = MarketContext::new()
@@ -2137,6 +2399,15 @@ fn arbitrage_market_context() -> MarketContext {
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("Index builder should succeed");
 
@@ -2159,7 +2430,7 @@ fn base_correlation_arbitrage_surfaces_as_error() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let tranche = sample_tranche(); // [3%, 7%] equity-ish tranche
 
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
 
     let result = pricer.price_tranche(&tranche, &market_ctx, as_of);
     assert!(
@@ -2174,24 +2445,25 @@ fn base_correlation_arbitrage_surfaces_as_error() {
     );
 }
 
-/// Item 2: a well-formed (arbitrage-free) base-correlation curve must price
-/// cleanly under the default validating configuration — the new diagnostic
-/// must not produce false positives on benign quadrature noise. Covers the
-/// equity, mezzanine and senior strike ranges of the standard fixture so a
-/// regression in any tranchelet pair is caught.
+/// Daily checks distinguish the negative 10–15% tranchelet from the
+/// four admissible layers. Terminal losses are independent 384-point
+/// Gaussian integrals in fractions of original tranche face (256-point
+/// cross-check, 1e-9 equals one cent on USD 10 million). A request for
+/// the terminal node tests the finite-pool engine in isolation. The price
+/// and expected-loss metric must also qualify every intermediate node.
 #[test]
-fn well_formed_base_correlation_prices_without_arbitrage_error() {
+fn sample_base_correlation_detects_only_the_negative_senior_layer() {
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
 
-    for &(attach, detach, coupon) in &[
-        (0.0_f64, 3.0_f64, 1000.0_f64), // equity
-        (3.0, 7.0, 500.0),              // junior mezzanine
-        (7.0, 10.0, 300.0),             // senior mezzanine
-        (10.0, 15.0, 100.0),            // senior
-        (15.0, 30.0, 50.0),             // super senior
+    for &(attach, detach, coupon, terminal) in &[
+        (0.0, 3.0, 1000.0, 0.6987417174819),
+        (3.0, 7.0, 500.0, 0.2911233008345),
+        (7.0, 10.0, 300.0, 0.1286238384105),
+        (10.0, 15.0, 100.0, 0.0674160662164),
+        (15.0, 30.0, 50.0, 0.0298375107515),
     ] {
         let params = CdsTrancheParams::gaussian(
             "CDX.NA.IG.42",
@@ -2203,27 +2475,44 @@ fn well_formed_base_correlation_prices_without_arbitrage_error() {
             coupon,
         )
         .expect("valid tranche parameters");
-        let schedule_params = quarterly_act360();
-        let mut tranche = CdsTranche::new(
+        let tranche = CdsTranche::new(
             "ARB_FREE_TEST",
             &params,
-            &schedule_params,
-            crate::CdsDateRegime::Bespoke,
+            quarterly_january(),
+            terms(time::macros::date!(2025 - 01 - 01)),
             finstack_quant_core::types::CurveId::from("USD-OIS"),
             finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
             PayReceive::Receive,
         )
         .expect("Valid tranche parameters");
-        tranche.start_date = Some(as_of);
 
-        let pv = pricer
-            .price_tranche(&tranche, &market_ctx, as_of)
-            .unwrap_or_else(|e| {
-                panic!(
-                    "arbitrage-free base correlation must price [{attach}%, {detach}%] \
-                     without error, got: {e:?}"
-                )
-            });
+        let index = market_ctx.get_credit_index("CDX.NA.IG.42").expect("index");
+        let loss = pricer
+            .prepare_el_wd_curve(&tranche, &index, as_of, &[maturity])
+            .expect("terminal date")
+            .evaluate(&pricer, index.base_correlation_curve())
+            .expect("terminal loss")[0]
+            .el_fraction;
+        assert!(
+            (loss - terminal).abs() < 1e-9,
+            "[{attach}, {detach}] terminal loss {loss}"
+        );
+        let result = pricer.price_tranche(&tranche, &market_ctx, as_of);
+        if attach == 10.0 {
+            let error = result.expect_err("first daily loss is negative");
+            let loss_error = pricer
+                .calculate_expected_loss(&tranche, &market_ctx, as_of)
+                .expect_err("the loss metric also qualifies every daily close");
+            assert_eq!(error.to_string(), loss_error.to_string());
+            assert!(
+                error
+                    .to_string()
+                    .contains("base-correlation arbitrage at [10%, 15%] on 2025-01-02"),
+                "{error}"
+            );
+            continue;
+        }
+        let pv = result.expect("valid base-correlation tranche");
         assert!(
             pv.amount().is_finite(),
             "[{attach}%, {detach}%] PV must be finite"
@@ -2231,14 +2520,17 @@ fn well_formed_base_correlation_prices_without_arbitrage_error() {
     }
 }
 
-/// A market-realistic base-correlation skew (CDX IG 2007 shape) is
-/// arbitrage-free at the tranche maturity it is quoted for, yet its tranchelet
-/// loss `EL(0,D) − EL(0,A)` dips a few 1e-6 below zero at the first coupon
-/// dates, where default probabilities are tiny. Those interim dips are a
-/// time-interpolation artefact, not arbitrage, and must not stop the
-/// mezzanine and senior tranches from pricing.
+/// A positive maturity tranchelet does not establish interim feasibility.
+/// Independent 90-day Gaussian integration (normal-density trapezoids with
+/// step .01 over [-10,10], 125-name binomial expansion) gives capped losses
+/// .0014585541, .0014628857, .0014614362, .0014545056 and .0014349496.
+/// Only the first of these layers has positive first-quarter loss.
+/// At the first civil close the five pool loss differences are -3.75748708e-10,
+/// -9.00012857e-10, -6.41789914e-9, -5.51788628e-9 and -6.69261095e-8.
+/// Truncated binomial moments integrated on the normal factor at 512
+/// and 1024 Gauss–Legendre nodes agree to a cent on all terminal losses.
 #[test]
-fn realistic_base_correlation_skew_prices_every_tranche() {
+fn realistic_skew_rejects_negative_interim_loss_even_with_positive_terminal_loss() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
     let discount_curve = DiscountCurve::builder("USD-OIS")
@@ -2270,6 +2562,15 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("index data");
     let market_ctx = MarketContext::new()
@@ -2281,14 +2582,14 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", index_data)
         .expect("Credit index dependencies should be registered");
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
 
-    for &(attach, detach, coupon) in &[
-        (3.0_f64, 7.0_f64, 500.0_f64),
-        (7.0, 10.0, 300.0),
-        (7.0, 15.0, 100.0),
-        (10.0, 15.0, 100.0),
-        (15.0, 30.0, 50.0),
+    for &(attach, detach, coupon, terminal) in &[
+        (3.0, 7.0, 500.0, 0.2424076415251),
+        (7.0, 10.0, 300.0, 0.0947349894709),
+        (7.0, 15.0, 100.0, 0.0613655669178),
+        (10.0, 15.0, 100.0, 0.0413439133860),
+        (15.0, 30.0, 50.0, 0.0177671421919),
     ] {
         let params = CdsTrancheParams::gaussian(
             "CDX.NA.IG.42",
@@ -2300,33 +2601,33 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
             coupon,
         )
         .expect("valid tranche parameters");
-        let mut tranche = CdsTranche::new(
+        let tranche = CdsTranche::new(
             "SKEW_TEST",
             &params,
-            &quarterly_act360(),
-            crate::CdsDateRegime::Bespoke,
+            quarterly_january(),
+            terms(time::macros::date!(2025 - 01 - 01)),
             finstack_quant_core::types::CurveId::from("USD-OIS"),
             finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
             PayReceive::Receive,
         )
         .expect("Valid tranche parameters");
-        tranche.start_date = Some(base_date);
 
-        let pv = pricer
+        let error = pricer
             .price_tranche(&tranche, &market_ctx, base_date)
-            .unwrap_or_else(|e| {
-                panic!("realistic skew must price [{attach}%, {detach}%], got: {e:?}")
-            });
-        assert!(pv.amount().is_finite());
-
-        // The maturity loss is strictly positive: the curve is arbitrage-free
-        // where it is quoted, so protection has value.
+            .expect_err("negative first daily loss")
+            .to_string();
+        assert!(error.contains("base-correlation arbitrage"), "{error}");
+        assert!(error.contains("2025-01-02"), "{error}");
+        let index = market_ctx.get_credit_index("CDX.NA.IG.42").expect("index");
         let terminal_loss = pricer
-            .calculate_expected_loss(&tranche, &market_ctx)
-            .expect("maturity loss");
+            .prepare_el_wd_curve(&tranche, &index, base_date, &[maturity])
+            .expect("terminal date")
+            .evaluate(&pricer, index.base_correlation_curve())
+            .expect("maturity loss")[0]
+            .el_fraction;
         assert!(
-            terminal_loss > 0.0,
-            "[{attach}%, {detach}%] maturity expected loss must be positive, got {terminal_loss}"
+            (terminal_loss - terminal).abs() < 1e-9,
+            "[{attach}%, {detach}%] maturity expected loss {terminal_loss}"
         );
     }
 }
@@ -2335,7 +2636,7 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
 /// pricer must still handle an exact boundary probability at the curve base date.
 #[test]
 fn homogeneous_path_returns_finite_loss_at_zero_default_probability() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     for invalid in [-1e-15, f64::NAN, 1.01] {
         assert!(pricer.copula_spec.prepare_marginal(invalid).is_err());
     }
@@ -2369,86 +2670,26 @@ fn homogeneous_path_returns_finite_loss_at_zero_default_probability() {
     assert!((0.0..=1.0).contains(&expected_loss));
 }
 
-/// Items 5 & 6: the within-period default fraction must be survival-weighted,
-/// not a flat `0.5`. It must equal `0.5` only in the zero-hazard limit, be
-/// strictly less than `0.5` for a positive hazard (defaults front-load toward
-/// the period start as survival decays), and stay in `(0, 0.5]` always.
 #[test]
-fn within_period_default_fraction_is_survival_weighted() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let pricer = CdsTranchePricer::new();
-
-    // High-hazard index: positive λ ⇒ fraction must be < 0.5.
-    let high_hazard =
-        finstack_quant_core::market_data::term_structures::HazardCurve::builder("HIGH")
-            .base_date(base_date)
-            .recovery_rate(0.40)
-            .knots(vec![(1.0, 0.15), (5.0, 0.15), (10.0, 0.15)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .build()
-            .expect("hazard curve");
-    let base_corr =
-        finstack_quant_core::market_data::term_structures::BaseCorrelationCurve::builder("BC")
-            .knots(vec![(3.0, 0.25), (7.0, 0.30), (30.0, 0.50)])
-            .build()
-            .expect("base corr");
-    let high_index = CreditIndexData::builder()
-        .homogeneous(125, 0.40)
-        .index_credit_curve(Arc::new(high_hazard))
-        .base_correlation_curve(Arc::new(base_corr.clone()))
-        .build()
-        .expect("index data");
-
-    // A one-year period [1.0, 2.0] under λ≈0.15.
-    let start = time::macros::date!(2026 - 01 - 01);
-    let end = time::macros::date!(2027 - 01 - 01);
-    let frac = pricer
-        .within_period_default_fraction(&high_index, start, end)
-        .unwrap();
-    // Conditional mean of the truncated exponential on [0, 1] at 15% intensity.
-    assert!((frac - 0.487_504_684_990_251).abs() < 1e-12);
-    assert!(
-        frac > 0.0 && frac < 0.5,
-        "survival-weighted default fraction must be in (0, 0.5) for positive hazard, got {frac}"
+fn protection_payment_lag_counts_business_days_after_the_civil_close() {
+    use crate::cds_tranche::ProtectionSettlement;
+    use time::macros::date;
+    let civil = ProtectionSettlement::CivilDay;
+    let delayed = ProtectionSettlement::BusinessDays {
+        lag: 2,
+        calendar_id: "weekends_only".into(),
+    };
+    assert_eq!(
+        civil.payment(date!(2025 - 01 - 04)).unwrap(),
+        date!(2025 - 01 - 04)
     );
-
-    // Near-zero-hazard index: fraction must tend to the 0.5 uniform limit.
-    let tiny_hazard =
-        finstack_quant_core::market_data::term_structures::HazardCurve::builder("TINY")
-            .base_date(base_date)
-            .recovery_rate(0.40)
-            .knots(vec![(1.0, 1e-7), (5.0, 1e-7), (10.0, 1e-7)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .build()
-            .expect("hazard curve");
-    let tiny_index = CreditIndexData::builder()
-        .homogeneous(125, 0.40)
-        .index_credit_curve(Arc::new(tiny_hazard))
-        .base_correlation_curve(Arc::new(base_corr))
-        .build()
-        .expect("index data");
-    let frac_tiny = pricer
-        .within_period_default_fraction(&tiny_index, start, end)
-        .unwrap();
-    // Truncated exponential mean at H=1e-7, evaluated at 50 decimal digits.
-    assert!((frac_tiny - 0.49999999166666664).abs() < 1e-15);
-    assert!(
-        (frac_tiny - 0.5).abs() < 1e-3,
-        "near-zero-hazard default fraction must approach the 0.5 uniform limit, got {frac_tiny}"
-    );
-
-    assert!(
-        pricer
-            .within_period_default_fraction(&high_index, end, start)
-            .is_err()
-    );
-    let frac_degenerate = pricer
-        .within_period_default_fraction(&high_index, end, end)
-        .unwrap();
-    assert!(
-        (frac_degenerate - 0.5).abs() < 1e-12,
-        "degenerate period must fall back to 0.5, got {frac_degenerate}"
-    );
+    for close in [
+        date!(2025 - 01 - 03),
+        date!(2025 - 01 - 04),
+        date!(2025 - 01 - 05),
+    ] {
+        assert_eq!(delayed.payment(close).unwrap(), date!(2025 - 01 - 07));
+    }
 }
 
 /// discounting must be RELATIVE to `as_of` on the discount
@@ -2495,6 +2736,15 @@ fn discounting_is_invariant_under_curve_rebasing() {
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("index data");
 
@@ -2510,7 +2760,7 @@ fn discounting_is_invariant_under_curve_rebasing() {
             .expect("Credit index dependencies should be registered")
     };
 
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
 
     let pv_asof_based = pricer
@@ -2537,7 +2787,7 @@ const HIGH_HAZARDS: [f64; 4] = [0.05, 0.075, 0.10, 0.125];
 fn rising_hazard_lowers_premium_leg_pv() {
     let as_of = time::macros::date!(2025 - 01 - 01);
     let tranche = sample_tranche();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let low = sample_market_context();
     let high = recovery_market_context(0.40, [0.03, 0.045, 0.06, 0.075]);
     let pv_low = pricer
@@ -2546,9 +2796,9 @@ fn rising_hazard_lowers_premium_leg_pv() {
     let pv_high = pricer
         .calculate_premium_pv01(&tranche, &high, as_of)
         .expect("high-hazard premium PV01");
-    assert!((pv_low - 4_064.199_715_660_128).abs() < 0.001, "{pv_low}");
+    assert!((pv_low - 4_067.479_528_003_099).abs() < 0.001, "{pv_low}");
     assert!(
-        (pv_high - 3_020.804_592_651_185_4).abs() < 0.001,
+        (pv_high - 3_024.816_991_013_381_5).abs() < 0.001,
         "{pv_high}"
     );
     assert!(pv_high < pv_low);
@@ -2590,6 +2840,53 @@ fn recovery_market_context(recovery: f64, hazards: [f64; 4]) -> MarketContext {
         .homogeneous(125, recovery)
         .index_credit_curve(Arc::new(index_curve))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 01 - 02),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 01 - 03),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 48.0,
+            }
+            .fingerprint()
+            .expect("copula fingerprint"),
+        )
         .build()
         .expect("index data");
     MarketContext::new()
@@ -2615,12 +2912,11 @@ fn super_senior_tranche(attach: f64, detach: f64) -> CdsTranche {
         25.0,
     )
     .expect("valid tranche parameters");
-    let schedule_params = quarterly_act360();
     CdsTranche::new(
         "SS_TEST",
         &params,
-        &schedule_params,
-        crate::CdsDateRegime::Bespoke,
+        quarterly_january(),
+        terms(time::macros::date!(2025 - 01 - 01)),
         finstack_quant_core::types::CurveId::from("USD-OIS"),
         finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
         PayReceive::Receive,
@@ -2633,14 +2929,12 @@ fn super_senior_tranche(attach: f64, detach: f64) -> CdsTranche {
 #[test]
 fn zero_recovery_has_no_senior_writedown() {
     let ctx = recovery_market_context(0.0, BASE_HAZARDS);
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let pricer = CdsTranchePricer::new();
-    let mut tranche = super_senior_tranche(60.0, 100.0);
-    tranche.start_date = Some(as_of);
+    let pricer = CdsTranchePricer::gaussian();
+    let tranche = super_senior_tranche(60.0, 100.0);
 
     let index_data = ctx.get_credit_index("CDX.NA.IG.42").expect("credit index");
-    let dates: Vec<_> = pricer
-        .generate_coupon_periods(&tranche, as_of)
+    let dates: Vec<_> = tranche
+        .coupon_periods()
         .expect("contractual coupon periods")
         .into_iter()
         .map(|period| period.get_payment_date())
@@ -2666,7 +2960,7 @@ fn zero_recovery_has_no_senior_writedown() {
     }];
     let state = seasoned.erosion().expect("zero recovery");
     assert!((state.pool_factor - 0.95).abs() < 1e-12);
-    assert!((seasoned.recognized_loss() - 0.05).abs() < 1e-12);
+    assert!((seasoned.recognized_amounts().expect("recognized history").0 - 0.05).abs() < 1e-12);
     assert!(state.prior_wd.abs() < 1e-15, "G must be zero at R=0");
 }
 
@@ -2677,10 +2971,9 @@ fn zero_recovery_has_no_senior_writedown() {
 /// full premium after defaults.
 #[test]
 fn super_senior_premium_falls_as_hazard_rises() {
-    let mut tranche = super_senior_tranche(60.0, 100.0);
+    let tranche = super_senior_tranche(60.0, 100.0);
     let as_of = time::macros::date!(2025 - 01 - 01);
-    tranche.start_date = Some(as_of);
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let ctx = recovery_market_context(0.40, HIGH_HAZARDS);
     let pv_low = pricer
         .calculate_premium_pv01(&tranche, &sample_market_context(), as_of)
@@ -2701,8 +2994,8 @@ fn super_senior_premium_falls_as_hazard_rises() {
 
     // The writedown curve itself must be positive and monotone for R > 0.
     let index_data = ctx.get_credit_index("CDX.NA.IG.42").expect("index");
-    let dates: Vec<_> = pricer
-        .generate_coupon_periods(&tranche, as_of)
+    let dates: Vec<_> = tranche
+        .coupon_periods()
         .expect("contractual coupon periods")
         .into_iter()
         .map(|period| period.get_payment_date())
@@ -2742,7 +3035,7 @@ fn seasoned_recovery_writedown_matches_hand_computation() {
         recovered: 0.04,
     }];
     let eff = tranche.erosion().expect("seasoned structure");
-    assert!((tranche.recognized_loss() - 0.06).abs() < 1e-12);
+    assert!((tranche.recognized_amounts().expect("recognized history").0 - 0.06).abs() < 1e-12);
 
     let prior_wd = eff.prior_wd;
     assert!(
@@ -2766,13 +3059,10 @@ fn seasoned_recovery_writedown_matches_hand_computation() {
 fn seasoned_first_period_default_timing_starts_at_valuation_date() {
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
-    let start_date = Date::from_calendar_date(2024, Month::December, 20).expect("date");
     let mut tranche = sample_tranche();
-    tranche.start_date = Some(start_date);
-    tranche.date_regime = crate::CdsDateRegime::Bespoke;
     tranche.coupon_bp = 0.0;
 
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let rows = pricer
         .project_discountable_rows(&tranche, &market_ctx, as_of)
         .expect("projected rows");
@@ -2781,23 +3071,13 @@ fn seasoned_first_period_default_timing_starts_at_valuation_date() {
         .find(|row| row.cashflow.get_kind() == CFKind::ProtectionPayment)
         .expect("default row");
 
-    let DiscountAt::WithinPeriod {
-        start, fraction, ..
-    } = default_row.discount_at
-    else {
-        panic!("mid-period protection should discount default row within period");
-    };
-    assert_eq!(start, as_of);
-
+    assert_eq!(
+        default_row.erosion_day,
+        Some(time::macros::date!(2025 - 01 - 02))
+    );
     assert_eq!(
         default_row.cashflow.get_date(),
-        time::macros::date!(2025 - 04 - 01)
-    );
-    // Conditional mean of the first arrival for 1% annual intensity
-    // over 90 ACT/365 days (bespoke short front to April 1), expressed as a fraction of that window.
-    assert!(
-        (fraction - 0.499_794_520_568_741_5).abs() < 1e-12,
-        "{fraction}"
+        time::macros::date!(2025 - 01 - 02)
     );
 }
 
@@ -2806,16 +3086,18 @@ fn expired_protection_keeps_rolled_coupon_and_later_upfront() {
     use time::macros::date;
     let market = sample_market_context();
     let mut tranche = sample_tranche();
-    tranche.start_date = Some(date!(2025 - 03 - 29));
+    tranche.first_covered_day = date!(2025 - 03 - 29);
     tranche.maturity = date!(2025 - 06 - 29);
-    tranche.date_regime = crate::CdsDateRegime::Bespoke;
-    tranche.business_day_convention = finstack_quant_core::dates::BusinessDayConvention::Following;
-    tranche.calendar_id = Some("weekends_only".into());
+    tranche.schedule = slices(&[(
+        date!(2025 - 03 - 29),
+        date!(2025 - 06 - 30),
+        date!(2025 - 06 - 30),
+    )]);
     tranche.upfront = Some((
         date!(2025 - 07 - 02),
         Money::from((1000_i64, Currency::USD)),
     ));
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let rows = pricer
         .project_discountable_rows(&tranche, &market, tranche.maturity)
         .expect("pending rows");
@@ -2825,7 +3107,7 @@ fn expired_protection_keeps_rolled_coupon_and_later_upfront() {
         .find(|r| r.cashflow.get_kind() == CFKind::Fixed)
         .expect("coupon");
     assert_eq!(coupon.cashflow.get_date(), date!(2025 - 06 - 30));
-    let expected = 127_777.777_777_777_78; // USD 10m, 500 bp, 92 ACT/360 days.
+    let expected = 129_166.666_666_666_67; // USD 10m, 500 bp, 93 ACT/360 days.
     assert!((coupon.cashflow.get_amount().amount() - expected).abs() < 1e-6);
     assert_eq!(
         pricer
@@ -2848,7 +3130,7 @@ fn expired_protection_keeps_rolled_coupon_and_later_upfront() {
 }
 
 #[test]
-fn seasoned_aod_reduces_only_the_remaining_day_of_accrual() {
+fn final_day_loss_preserves_opening_balance_accrual() {
     use time::macros::date;
     let as_of = date!(2025 - 01 - 01);
     let market = sample_market_context();
@@ -2873,20 +3155,26 @@ fn seasoned_aod_reduces_only_the_remaining_day_of_accrual() {
         .insert_credit_index("CDX.NA.IG.42", index)
         .expect("index");
     let mut tranche = sample_tranche();
-    tranche.start_date = Some(date!(2024 - 10 - 04));
+    tranche.first_covered_day = date!(2024 - 10 - 04);
+    tranche.schedule = slices(&[(
+        date!(2024 - 10 - 04),
+        date!(2025 - 01 - 03),
+        date!(2025 - 01 - 02),
+    )]);
     tranche.maturity = date!(2025 - 01 - 02);
-    tranche.date_regime = crate::CdsDateRegime::Bespoke;
+
     tranche.attach_pct = 0.0;
     tranche.detach_pct = 100.0;
-    let rows = CdsTranchePricer::new()
+    let rows = CdsTranchePricer::gaussian()
         .project_discountable_rows(&tranche, &market, as_of)
         .expect("rows");
     let coupon = rows
         .iter()
         .find(|r| r.cashflow.get_kind() == CFKind::Fixed)
         .expect("coupon");
-    // 89 known accrual days plus the survival integral over the remaining day.
-    let expected = 124_932.813_638_389_45; // USD 10m, 500 bp ACT/360, 10% daily hazard.
+    // USD 10m, 500 bp, 91 ACT/360 days. The final day's loss
+    // leaves all premium through the day of maturity earned.
+    let expected = 126_388.888_888_888_89;
     assert!(
         (coupon.cashflow.get_amount().amount() - expected).abs() < 1e-5,
         "{} vs {expected}",
@@ -2896,10 +3184,8 @@ fn seasoned_aod_reduces_only_the_remaining_day_of_accrual() {
         .iter()
         .find(|r| r.cashflow.get_kind() == CFKind::ProtectionPayment)
         .expect("loss");
-    assert!(
-        matches!(loss.discount_at, DiscountAt::WithinPeriod { start, end, .. }
-        if start == as_of && end == tranche.maturity)
-    );
+    assert_eq!(loss.erosion_day, Some(tranche.maturity));
+    assert_eq!(loss.cashflow.get_date(), tranche.maturity);
 }
 
 #[test]
@@ -2956,7 +3242,7 @@ fn heterogeneous_tail_loss_matches_independent_state_enumeration_and_factor_grid
     ))
     .expect("Gaussian tail reference");
     assert_eq!(refs.tails.len(), 15);
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     for [rho, cap_pct, expected, budget] in refs.tails {
         let actual = pricer
             .calculate_equity_tranche_capped(cap_pct, rho, &index, maturity, PoolExposure::Loss)
@@ -2975,6 +3261,12 @@ fn heterogeneous_tail_loss_matches_independent_state_enumeration_and_factor_grid
 /// all fixture discount factors are <= 1 and coupons are 5% per year.
 #[test]
 fn credit_performance_numerical_baseline() {
+    let reference: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/tranche_performance_reference.json"
+    ))
+    .expect("independent finite-pool references");
+    let pins = reference["cases"].as_array().expect("cases");
+
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let mut records = Vec::new();
     for (name, attach, detach, recovery_a, recovery_d, maturity_year, rho, hazard, realized) in [
@@ -2997,10 +3289,21 @@ fn credit_performance_numerical_baseline() {
             .knots([(3.0, rho), (100.0, rho)])
             .build()
             .expect("correlation");
+        let maturity =
+            Date::from_calendar_date(maturity_year, Month::January, 1).expect("maturity");
         let index = CreditIndexData::builder()
             .homogeneous(125, 0.4)
             .index_credit_curve(Arc::new(index_curve.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
+            .numeric_tranche(
+                42,
+                1,
+                maturity,
+                time::macros::date!(2025 - 01 - 01),
+                CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("copula fingerprint"),
+            )
             .build()
             .expect("index");
         let market = sample_market_context()
@@ -3013,8 +3316,7 @@ fn credit_performance_numerical_baseline() {
         let mut tranche = sample_tranche();
         tranche.attach_pct = attach;
         tranche.detach_pct = detach;
-        tranche.maturity =
-            Date::from_calendar_date(maturity_year, Month::January, 1).expect("maturity");
+        tranche.maturity = maturity;
         if realized > 0.0 {
             // Three original equal-weight exits, with 2% recognized principal loss.
             tranche
@@ -3026,7 +3328,7 @@ fn credit_performance_numerical_baseline() {
                     recovered: 0.004,
                 });
         }
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         let inputs = pricer
             .prepare_projection_inputs(&tranche, &market, as_of)
             .expect("projection");
@@ -3084,16 +3386,17 @@ fn credit_performance_numerical_baseline() {
         }
         eprintln!("{name}: {pmf_evaluations} PMF evaluations per PV");
         let delta = pricer.calculate_correlation_delta(&tranche, &market, as_of);
-        let delta = if name == "boundary" {
-            // rho=0.999 plus the prescribed 0.01 shock exceeds one.
-            assert!(
-                matches!(delta, Err(finstack_quant_core::Error::Validation(ref msg)) if msg.contains("in [0, 1]"))
-            );
-            None
-        } else {
-            Some(delta.expect("admissible symmetric correlation shock"))
-        };
-        records.push(serde_json::json!({"name": name,"raw": raw, "curve":curve.iter().map(|p|[p.el_fraction,p.wd_fraction]).collect::<Vec<_>>(),"pv":pv,"delta":delta}));
+        let delta = delta.expect("at least one full correlation move fits");
+        let pin = &pins[records.len()];
+        assert_eq!(pin["name"], name);
+        let indices: Vec<usize> =
+            serde_json::from_value(pin["probe_indices"].clone()).expect("historical close indices");
+        let samples = indices
+            .iter()
+            .map(|&i| [curve[i].el_fraction, curve[i].wd_fraction])
+            .collect::<Vec<_>>();
+        records
+            .push(serde_json::json!({"name":name,"raw":raw,"curve":samples,"pv":pv,"delta":delta}));
     }
     // Same-build preparation checks use bit strings: JSON float parsing itself
     // must not introduce a one-ULP difference into the comparison.
@@ -3141,15 +3444,14 @@ fn credit_performance_numerical_baseline() {
     ))
     .expect("original engine baseline");
     assert_eq!(records.len(), baseline.len());
-    let reference: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/tranche_performance_reference.json"
-    ))
-    .expect("independent finite-pool references");
-    let pins = reference["cases"].as_array().expect("cases");
     assert_eq!(records.len(), pins.len());
     for ((actual, archive), pin) in records.iter().zip(&baseline).zip(pins) {
-        for expected in [pin, archive] {
+        // The archive predates literal source correlations. Its double-smoothed
+        // boundary result is obsolete. Use its original tolerances for all pins.
+        let historical = (archive["name"] != "boundary").then_some(archive);
+        for expected in std::iter::once(pin).chain(historical) {
             assert_eq!(actual["name"], expected["name"]);
+            assert_eq!(actual["name"], archive["name"]);
             let fraction_bound = archive["fraction_bound"].as_f64().expect("bound");
             for field in ["raw", "curve"] {
                 let bound = if field == "raw" {
@@ -3176,33 +3478,30 @@ fn credit_performance_numerical_baseline() {
                     }
                 }
             }
-            let pv_bound = archive["pv_bound"].as_f64().expect("PV bound");
-            eprintln!(
-                "{}: PV delta={:.12e}, bound={pv_bound:.12e}",
-                actual["name"],
-                actual["pv"].as_f64().expect("PV") - expected["pv"].as_f64().expect("PV")
-            );
-            assert!(
-                (actual["pv"].as_f64().expect("PV") - expected["pv"].as_f64().expect("PV")).abs()
-                    <= pv_bound,
-                "{} PV exceeds {pv_bound}",
-                actual["name"]
-            );
-            // Correlation delta is a central difference per one percentage point;
-            // each of its two PVs carries the same bound.
-            match (actual["delta"].as_f64(), expected["delta"].as_f64()) {
-                (Some(a), Some(b)) => assert!(
-                    (a - b).abs() <= 2.0 * pv_bound,
-                    "{} correlation delta",
-                    actual["name"]
-                ),
-                (None, None) => assert_eq!(actual["name"], "boundary"),
-                _ => panic!(
-                    "correlation sensitivity admission changed for {}",
-                    actual["name"]
-                ),
-            }
         }
+        // Old marks used period timing. Daily reference marks retain
+        // the same USD bounds, including the one-sided correlation move.
+        let expected = pin;
+        let pv_bound = archive["pv_bound"].as_f64().expect("PV bound");
+        eprintln!(
+            "{}: PV delta={:.12e}, bound={pv_bound:.12e}",
+            actual["name"],
+            actual["pv"].as_f64().expect("PV") - expected["pv"].as_f64().expect("PV")
+        );
+        assert!(
+            (actual["pv"].as_f64().expect("PV") - expected["pv"].as_f64().expect("PV")).abs()
+                <= pv_bound,
+            "{} PV exceeds {pv_bound}",
+            actual["name"]
+        );
+        // Each of two PVs carries the same bound, including the one-sided stencil.
+        let delta = actual["delta"].as_f64().expect("correlation delta");
+        let reference = expected["delta"].as_f64().expect("independent delta");
+        assert!(
+            (delta - reference).abs() <= 2.0 * pv_bound,
+            "{} correlation delta",
+            actual["name"]
+        );
     }
 }
 
@@ -3338,7 +3637,7 @@ fn prepared_wiped_tranche_preserves_upfront_without_requiring_credit_index() {
         .knots([(3.0, 0.3), (100.0, 0.3)])
         .build()
         .expect("curve");
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let prepared = pricer
         .prepare(&tranche, &market, as_of)
         .expect("no credit index needed");
@@ -3349,7 +3648,7 @@ fn prepared_wiped_tranche_preserves_upfront_without_requiring_credit_index() {
 fn prepared_attachment_cache_tracks_effective_interpolated_correlation() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let market = sample_market_context();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     for attachment in [3.0, 4.0] {
         let mut tranche = sample_tranche();
         tranche.attach_pct = attachment;
@@ -3358,7 +3657,7 @@ fn prepared_attachment_cache_tracks_effective_interpolated_correlation() {
         // At 3% the attachment is fixed. At 4% it interpolates against the
         // trial 7% knot, so detachment trials must invalidate the raw cache.
         for rho in [0.25, 0.26, 0.25, 0.24, 0.24] {
-            let curve = BaseCorrelationCurve::builder("trial")
+            let curve = BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
                 .knots([(3.0, 0.25), (7.0, rho), (100.0, rho)])
                 .build()
                 .expect("curve");
@@ -3373,7 +3672,7 @@ fn prepared_attachment_cache_tracks_effective_interpolated_correlation() {
             assert_eq!(repeated.amount().to_bits(), expected.amount().to_bits());
             assert!(second_work <= first_work);
         }
-        let curve = BaseCorrelationCurve::builder("fixed")
+        let curve = BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
             .knots([(3.0, 0.25), (100.0, 0.25)])
             .build()
             .expect("curve");
@@ -3395,7 +3694,7 @@ fn prepared_attachment_cache_tracks_effective_interpolated_correlation() {
 fn prepared_attachment_cache_does_not_retain_failed_trials() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let market = arbitrage_market_context();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = sample_tranche();
     let prepared = pricer.prepare(&tranche, &market, as_of).expect("prepare");
     let index = market.get_credit_index("CDX.NA.IG.42").expect("index");
@@ -3410,7 +3709,7 @@ fn prepared_attachment_cache_does_not_retain_failed_trials() {
         first_work, second_work,
         "a failed trial must not populate the cache"
     );
-    let good = BaseCorrelationCurve::builder("flat")
+    let good = BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
         .knots([(3.0, 0.25), (100.0, 0.25)])
         .build()
         .expect("valid curve");
@@ -3445,7 +3744,7 @@ fn wipeout_keeps_earned_coupon_in_cashflows_and_pv() {
             loss: 0.07,
             recovered: 0.01,
         });
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let rows = pricer
         .project_discountable_rows(&tranche, &market, as_of)
         .expect("recognized flows");
@@ -3465,7 +3764,7 @@ fn wipeout_keeps_earned_coupon_in_cashflows_and_pv() {
 
 #[test]
 fn named_pool_removes_recognized_exits_and_reconciles_their_original_weights() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let maturity = time::macros::date!(2026 - 01 - 01);
     let index = concentration_test_index(2, 0.90, 0.10);
     let event = crate::cds_tranche::TrancheCreditEvent {
@@ -3477,6 +3776,7 @@ fn named_pool_removes_recognized_exits_and_reconciles_their_original_weights() {
     let pool = super::pool::PreparedPool::new(
         &pricer,
         &index,
+        index.index_credit_curve().base_date(),
         maturity,
         std::slice::from_ref(&event),
         0.1,
@@ -3495,7 +3795,98 @@ fn named_pool_removes_recognized_exits_and_reconciles_their_original_weights() {
         exited_issuers: vec!["NAME-1".into()],
         ..event
     };
-    assert!(super::pool::PreparedPool::new(&pricer, &index, maturity, &[invalid], 0.1).is_err());
+    assert!(
+        super::pool::PreparedPool::new(
+            &pricer,
+            &index,
+            index.index_credit_curve().base_date(),
+            maturity,
+            &[invalid],
+            0.1
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn two_civil_closes_keep_opening_premium_and_separate_payment_dates() {
+    use crate::cds_tranche::{ProtectionSettlement, TrancheQuoteBasis};
+    use time::macros::date;
+
+    // Independent 64-digit Decimal, full pool, ACT/365F flat 1% hazard,
+    // 40% recovery and discount 0.95^(days/365). Dec 20 through Jan 1
+    // gives 13 elapsed days. Jan 2 opens at par, Jan 3 opens at one-day
+    // survival. The two losses pay on Friday Jan 3 and Monday Jan 6.
+    let as_of = date!(2025 - 01 - 01);
+    let settlement = date!(2025 - 01 - 02);
+    let market = sample_market_context();
+    let pricer = CdsTranchePricer::gaussian();
+    let mut trade = sample_tranche();
+    trade.attach_pct = 0.;
+    trade.detach_pct = 100.;
+    trade.maturity = date!(2025 - 01 - 03);
+    trade.settlement.protection = ProtectionSettlement::BusinessDays {
+        lag: 1,
+        calendar_id: "weekends_only".into(),
+    };
+    let rows = pricer
+        .project_discountable_rows(&trade, &market, as_of)
+        .expect("daily rows");
+    assert_eq!(rows.len(), 3);
+    for (close, paid, amount) in [
+        (
+            Some(date!(2025 - 01 - 02)),
+            date!(2025 - 01 - 03),
+            -164.381_309_834_788_57,
+        ),
+        (
+            Some(date!(2025 - 01 - 03)),
+            date!(2025 - 01 - 06),
+            -164.376_806_298_951_4,
+        ),
+        (None, date!(2025 - 01 - 03), 20_833.295_282_104_205),
+    ] {
+        let row = rows
+            .iter()
+            .find(|row| row.erosion_day == close)
+            .expect("contract row");
+        assert_eq!(row.cashflow.get_date(), paid);
+        assert_eq!(row.discount_date(as_of), paid);
+        assert!(
+            (row.amount - amount).abs() < 0.01,
+            "{close:?} {}",
+            row.amount
+        );
+    }
+
+    let dirty = pricer
+        .residual_quote(&trade, &market, as_of, settlement)
+        .expect("dirty par");
+    assert!((dirty.par_bp - 7.888_546_360_076_475).abs() < 0.002);
+    trade.settlement.quote = TrancheQuoteBasis::Clean { settlement };
+    let quote = pricer
+        .residual_quote(&trade, &market, as_of, settlement)
+        .expect("clean par");
+    // One cent in native amounts, 0.002 bp in par and the equivalent
+    // fractional allowance for a ten-million-dollar position.
+    for (actual, expected) in [
+        (quote.protection, 328.596_463_310_459),
+        (quote.dirty_annuity, 416_548.814_333_485_73),
+        (quote.clean_annuity, 55_488.446_447_319_184),
+        (quote.clean_mark, -2_445.825_859_055_5),
+        (quote.clean_upfront, -2_446.169_594_072_633),
+        (quote.actual_upfront, -20_501.725_149_628_19),
+    ] {
+        assert!((actual - expected).abs() < 0.01, "{actual} vs {expected}");
+    }
+    assert!((quote.par_bp - 59.218_897_689_346_74).abs() < 0.002);
+    assert!((quote.clean_fraction + 0.000_244_616_959_407_263_3).abs() < 1e-9);
+    assert!((quote.actual_fraction + 0.002_050_172_514_962_819).abs() < 1e-9);
+    assert!(
+        pricer
+            .residual_quote(&trade, &market, as_of, as_of)
+            .is_err()
+    );
 }
 
 mod single_name_defaults {
@@ -3556,7 +3947,16 @@ mod single_name_defaults {
         let mut index = CreditIndexData::builder()
             .homogeneous(125, 0.4)
             .index_credit_curve(Arc::clone(&curve))
-            .base_correlation_curve(correlation([(3.0, 0.25), (7.0, 0.30)]));
+            .base_correlation_curve(correlation([(3.0, 0.25), (7.0, 0.30)]))
+            .numeric_tranche(
+                42,
+                1,
+                time::macros::date!(2030 - 01 - 01),
+                time::macros::date!(2025 - 01 - 01),
+                CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("copula fingerprint"),
+            );
         if named {
             index = index.equal_weighted(
                 (0..125).map(|i| (format!("NAME-{i:03}"), Arc::clone(&curve))),
@@ -3569,7 +3969,6 @@ mod single_name_defaults {
     /// USD 10m of `[attach, detach]` to 1 January 2030, accruing from today.
     fn tranche(attach: f64, detach: f64, coupon_bp: f64, side: PayReceive) -> CdsTranche {
         let mut tranche = super_senior_tranche(attach, detach);
-        tranche.start_date = Some(AS_OF);
         tranche.coupon_bp = coupon_bp;
         tranche.side = side;
         tranche
@@ -3638,6 +4037,15 @@ mod single_name_defaults {
             CreditIndexData::builder()
                 .index_credit_curve(hazard("POOL", 0.02, 0.5))
                 .base_correlation_curve(correlation([(3.0, 0.30), (100.0, 0.30)]))
+                .numeric_tranche(
+                    42,
+                    1,
+                    time::macros::date!(2026 - 01 - 01),
+                    time::macros::date!(2025 - 01 - 01),
+                    CopulaSpec::Gaussian
+                        .fingerprint()
+                        .expect("copula fingerprint"),
+                )
                 .named(names.map(|(id, rate, weight)| {
                     (
                         id.to_owned(),
@@ -3653,6 +4061,28 @@ mod single_name_defaults {
         );
         let mut buyer = tranche(5.0, 15.0, 0.0, PayReceive::Pay);
         buyer.maturity = date!(2026 - 01 - 01);
+        buyer.schedule = super::slices(&[
+            (
+                date!(2025 - 01 - 01),
+                date!(2025 - 04 - 01),
+                date!(2025 - 04 - 01),
+            ),
+            (
+                date!(2025 - 04 - 01),
+                date!(2025 - 07 - 01),
+                date!(2025 - 07 - 01),
+            ),
+            (
+                date!(2025 - 07 - 01),
+                date!(2025 - 10 - 01),
+                date!(2025 - 10 - 01),
+            ),
+            (
+                date!(2025 - 10 - 01),
+                date!(2026 - 01 - 02),
+                date!(2026 - 01 - 01),
+            ),
+        ]);
         let result = metrics(&buyer, &market);
         // Once ALPHA is gone only BETA's own default probability matters.
         assert_measure(&result, "jump_to_default::ALPHA", 296_427.234_760, 0.01);
@@ -3684,20 +4114,19 @@ mod single_name_defaults {
     #[test]
     fn premium_stops_on_the_lost_and_the_recovered_principal() {
         // No hazard and no rates: the only value is the 100 bp premium. One
-        // default at the close of 1 January 2025 leaves 1,825 ACT/360 days, so
-        // each unit of principal taken away saves 5.0694...% of itself.
+        // default at the close of 1 January 2025 leaves 1,826 ACT/360
+        // days through maturity. Fixed payout plus saved coupon values.
         let market = equal_pool(0.0, false);
-        let saved = |principal: f64| principal * 0.050_694_444_444_444_44;
-        for (attach, detach, payout, principal) in [
+        for (attach, detach, payout, jump) in [
             // The loss retires 0.48 of 3 points.
-            (0.0, 3.0, 1_600_000.0, 1_600_000.0),
+            (0.0, 3.0, 1_600_000.0, 1_681_155.555_555_555_7),
             // The 0.32 points recovered retire the top of 70 points.
-            (30.0, 100.0, 0.0, 45_714.285_714_285_71),
+            (30.0, 100.0, 0.0, 2_318.730_158_730_158_6),
         ] {
             let buyer = tranche(attach, detach, 100.0, PayReceive::Pay);
             let result = metrics(&buyer, &market);
             assert_measure(&result, "default_payout", payout, 1e-6);
-            assert_measure(&result, "jump_to_default", payout + saved(principal), 1e-6);
+            assert_measure(&result, "jump_to_default", jump, 1e-6);
         }
     }
 
@@ -3719,7 +4148,7 @@ mod single_name_defaults {
 
         // 124 of 125 names lost 0.372 of the pool in full recovery; the 100%
         // tranche has one name left. Its default pays 48,000 and, with no
-        // hazard, ends 1,825 days of premium on its 80,000.
+        // hazard, ends 1,826 days of premium on its 80,000.
         let mut last = tranche(0.0, 100.0, 100.0, PayReceive::Pay);
         last.credit_events
             .push(crate::cds_tranche::TrancheCreditEvent {
@@ -3730,6 +4159,6 @@ mod single_name_defaults {
             });
         let result = metrics(&last, &equal_pool(0.0, false));
         assert_measure(&result, "default_payout", 48_000.0, 1e-6);
-        assert_measure(&result, "jump_to_default", 52_055.555_555_555_555, 1e-6);
+        assert_measure(&result, "jump_to_default", 52_057.777_777_777_78, 1e-6);
     }
 }

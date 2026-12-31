@@ -83,14 +83,6 @@
               "description": "Exercise price in the same units as `spot`, positive.",
               "format": "double",
               "type": "number"
-            },
-            "theta_days_per_year": {
-              "description": "Theta denominator in days per year; omitted uses\n[`DEFAULT_THETA_DAYS_PER_YEAR`].",
-              "format": "double",
-              "type": [
-                "number",
-                "null"
-              ]
             }
           },
           "required": [

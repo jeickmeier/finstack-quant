@@ -4,7 +4,7 @@ use crate::structured_credit::types::pool::weighted_avg_rating_factor;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// CLO WARF calculator - Moody's methodology
+/// Required CLO WARF from the selected rating-factor snapshot.
 pub(crate) struct CloWarfCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for CloWarfCalculator {
@@ -12,17 +12,23 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for CloWarfCalcul
         let clo =
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
 
-        // Performing par only: defaulted assets are carried at recovery in
-        // OC haircuts, not in the rating-factor average. A metric is a number: no
-        // performing balance reports zero.
-        Ok(weighted_avg_rating_factor(
+        let table = clo.pool.rating_factor_table.as_ref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("clo_warf requires a rating_factor_table".into())
+        })?;
+        weighted_avg_rating_factor(
+            Some(table),
             clo.pool
                 .assets
                 .iter()
                 .filter(|asset| !asset.defaulted)
                 .map(|asset| (asset.balance.amount(), asset.rating)),
         )?
-        .unwrap_or(0.0))
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "clo_warf requires positive performing par with complete rating-factor coverage"
+                    .into(),
+            )
+        })
     }
 }
 

@@ -8,7 +8,7 @@
 //! # Models
 //!
 //! - **CopulaBasedDefault**: Default correlation via copula (Gaussian, Student-t)
-//! - **IntensityProcessDefault**: Cox process with mean-reverting intensity
+//! - **LognormalIntensity**: Compensated static monthly intensity
 //!
 //! # References
 //!
@@ -18,12 +18,12 @@
 
 mod copula_based;
 mod factor_correlated;
-mod intensity_process;
+mod lognormal;
 pub(crate) mod per_name;
 pub(crate) mod spec;
 pub(crate) mod traits;
 
 pub(crate) use copula_based::CopulaBasedDefault;
 pub(crate) use factor_correlated::FactorCorrelatedDefault;
-pub(crate) use intensity_process::IntensityProcessDefault;
+pub(crate) use lognormal::LognormalIntensity;
 pub(crate) use traits::StochasticDefault;

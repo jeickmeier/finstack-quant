@@ -1,13 +1,20 @@
 {
   "equity": {
-    "cds_par_spread": 0.006513460982967538,
+    "cds_proxy_spread": 0.006513460982967538,
     "debt_spread": [
       5.350909831307663e-08,
       1.7641974604499598e-05,
       0.00033043361144199197,
       0.0018164456914446434
     ],
+    "jump_truncation": null,
+    "probability_basis": "risk_neutral",
     "default_point": 50.0,
+    "equity_diagnostics": {
+      "iterations": 4,
+      "value_relative_error": 9.748646334628575e-14,
+      "vol_relative_error": 9.847678228425139e-13
+    },
     "default_probabilities": [
       9.826424658019461e-07,
       0.0003535647219130466,
@@ -21,32 +28,6 @@
       1.5973397929527882
     ],
     "errors": {},
-    "grades": [
-      {
-        "central_pd": 4e-05,
-        "grade": "AAA",
-        "grade_index": 0,
-        "input_pd": 9.826424658019461e-07
-      },
-      {
-        "central_pd": 0.0002,
-        "grade": "AA",
-        "grade_index": 1,
-        "input_pd": 0.0003535647219130466
-      },
-      {
-        "central_pd": 0.01,
-        "grade": "BB",
-        "grade_index": 4,
-        "input_pd": 0.007601101267680365
-      },
-      {
-        "central_pd": 0.04,
-        "grade": "B",
-        "grade_index": 5,
-        "input_pd": 0.05509499259132016
-      }
-    ],
     "horizons": [
       0.5,
       1.0,
@@ -73,54 +54,39 @@
       "payout_rate": 0.0,
       "risk_free_rate": 0.03
     },
-    "recovery": 0.4
+    "recovery": 0.4,
+    "cds_intervals": 20,
+    "origin_pd": 0.0,
+    "survival_basis": "terminal_proxy"
   },
   "first_passage": {
-    "cds_par_spread": 0.05273808501099386,
+    "cds_proxy_spread": 0.05273808501099386,
     "debt_spread": null,
+    "jump_truncation": null,
+    "probability_basis": "risk_neutral",
     "default_point": null,
+    "equity_diagnostics": null,
     "default_probabilities": [
       0.0038960936697732982,
       0.04144336801701143,
       0.15002734029677145,
       0.3645197838070805
     ],
-    "distance_to_default": [
-      2.8861305666443076,
-      2.038302495063963,
-      1.4377619824632548,
-      0.9026123156240909
-    ],
+    "distance_to_default": null,
     "errors": {
-      "debt_spread": "Validation error: debt_spread: the endogenous Merton (1974) debt spread is defined for MertonBarrierType::Terminal only; a first-passage claim pays recovery at the hitting time. Use cds_par_spread or implied_spread instead.",
-      "implied_equity": "Validation error: implied_equity requires geometric Brownian dynamics with a terminal default barrier"
-    },
-    "grades": [
-      {
-        "central_pd": 0.002,
-        "grade": "BBB",
-        "grade_index": 3,
-        "input_pd": 0.0038960936697732982
+      "distance_to_default": {
+        "horizon": 0.5,
+        "message": "Validation error: distance requires terminal GBM drift and a finite positive horizon"
       },
-      {
-        "central_pd": 0.04,
-        "grade": "B",
-        "grade_index": 5,
-        "input_pd": 0.04144336801701143
+      "debt_spread": {
+        "horizon": 0.5,
+        "message": "Validation error: debt_spread: the endogenous Merton (1974) debt spread is defined for MertonBarrierType::Terminal only; a first-passage claim pays recovery at the hitting time. Use cds_proxy_spread or implied_spread instead."
       },
-      {
-        "central_pd": 0.12,
-        "grade": "CCC",
-        "grade_index": 6,
-        "input_pd": 0.15002734029677145
-      },
-      {
-        "central_pd": 0.4,
-        "grade": "CC/C",
-        "grade_index": 7,
-        "input_pd": 0.3645197838070805
+      "implied_equity": {
+        "horizon": 5.0,
+        "message": "Validation error: implied_equity requires geometric Brownian dynamics with a terminal default barrier"
       }
-    ],
+    },
     "horizons": [
       0.5,
       1.0,
@@ -148,17 +114,23 @@
       "payout_rate": 0.0,
       "risk_free_rate": 0.03
     },
-    "recovery": 0.4
+    "recovery": 0.4,
+    "cds_intervals": 20,
+    "origin_pd": 0.0,
+    "survival_basis": "unconditional"
   },
   "model": {
-    "cds_par_spread": 0.02393646327127374,
+    "cds_proxy_spread": 0.02393646327127374,
     "debt_spread": [
       0.00019160020064297096,
       0.001766769319590356,
       0.005247937918860863,
       0.009019959102937104
     ],
+    "jump_truncation": null,
+    "probability_basis": "risk_neutral",
     "default_point": null,
+    "equity_diagnostics": null,
     "default_probabilities": [
       0.0019500516121412261,
       0.020759845259313587,
@@ -172,32 +144,6 @@
       0.9026123156240909
     ],
     "errors": {},
-    "grades": [
-      {
-        "central_pd": 0.002,
-        "grade": "BBB",
-        "grade_index": 3,
-        "input_pd": 0.0019500516121412261
-      },
-      {
-        "central_pd": 0.04,
-        "grade": "B",
-        "grade_index": 5,
-        "input_pd": 0.020759845259313587
-      },
-      {
-        "central_pd": 0.12,
-        "grade": "CCC",
-        "grade_index": 6,
-        "input_pd": 0.07525079984505767
-      },
-      {
-        "central_pd": 0.12,
-        "grade": "CCC",
-        "grade_index": 6,
-        "input_pd": 0.18336584395798722
-      }
-    ],
     "horizons": [
       0.5,
       1.0,
@@ -224,6 +170,9 @@
       "payout_rate": 0.0,
       "risk_free_rate": 0.03
     },
-    "recovery": 0.4
+    "recovery": 0.4,
+    "cds_intervals": 20,
+    "origin_pd": 0.0,
+    "survival_basis": "terminal_proxy"
   }
 }

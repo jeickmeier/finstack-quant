@@ -473,7 +473,7 @@ def test_pillar_nat_surrogate_json_duplicate_subject_and_unknown_parent() -> Non
 
     scale = RatingScale.custom(["A", "D"], "D")
     gen = GeneratorMatrix(scale, [[-0.1, 0.1], [0.0, 0.0]])
-    paths = MigrationSimulator(gen, 1.0).simulate(0, 4, 1)
+    paths = MigrationSimulator(gen, 1.0).simulate(0, 4, 1, 0, 10000)
     with pytest.raises(IndexError, match="out of range"):
         _ = paths[-(1 << 63)]
 

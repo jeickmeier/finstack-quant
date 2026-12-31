@@ -20,8 +20,9 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::money::fx::CurrencyPair;
 use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
-use finstack_quant_models::closed_form::{bachelier_price, black76_price, bs_price};
+use finstack_quant_models::closed_form::{bachelier_price, black76_price};
 use finstack_quant_models::types::{OptionContractParams, OptionType};
+use finstack_quant_models::volatility::VolBoundary;
 use finstack_quant_models::volatility::arbitrage::{
     ArbitrageCheckConfig, ArbitrageStatus, check_surface,
 };
@@ -29,9 +30,14 @@ use finstack_quant_models::volatility::local_vol::{LocalVolGridKind, LocalVolSur
 use finstack_quant_models::volatility::rough_heston::{
     RoughHestonControls, RoughHestonFourierParams,
 };
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrFitControls, SabrFitMode,
+};
 use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrSmile};
 use finstack_quant_models::volatility::svi::{SviParams, calibrate_svi};
-use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
+use finstack_quant_models::volatility::variance_replication::{
+    VarianceWings, carr_madan_forward_variance,
+};
 use finstack_quant_models::volatility::{
     delta_to_strike, get_fx_delta_pillar_vols, get_fx_delta_vol, get_surface_vol_clamped,
     materialize_fx_delta_surface,
@@ -120,10 +126,16 @@ fn bench_sabr_smile_eval(c: &mut Criterion) {
     for &n in &[16_usize, 64, 256] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let params = SabrParameters::new(0.035, 0.5, 0.40, -0.25).expect("valid SABR");
+            let params = SabrParameters::new(0.035, 0.5, 0.40, -0.25, None).expect("valid SABR");
             let forward = 0.04_f64;
             let expiry = 2.0_f64;
-            let smile = SabrSmile::new(params, forward, expiry, VolQuoteType::BlackLognormal);
+            let smile = SabrSmile::new(
+                params,
+                forward,
+                expiry,
+                finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+            )
+            .expect("valid smile");
             let strikes = linspace(0.015, 0.075, n);
 
             let vols = smile.generate_smile(&strikes).expect("SABR smile");
@@ -169,7 +181,8 @@ fn bench_sabr_calibration(c: &mut Criterion) {
     for &(label, n) in &[("7_strikes", 7_usize), ("15_strikes", 15_usize)] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &n, |b, &n| {
-            let true_params = SabrParameters::new(0.035, 0.5, 0.40, -0.25).expect("valid SABR");
+            let true_params =
+                SabrParameters::new(0.035, 0.5, 0.40, -0.25, None).expect("valid SABR");
             let forward = 0.04_f64;
             let expiry = 2.0_f64;
             let beta = 0.5_f64;
@@ -178,61 +191,85 @@ fn bench_sabr_calibration(c: &mut Criterion) {
                 .sabr
                 .remove(&n.to_string())
                 .expect("SABR quotes");
-            let calibrator = SabrCalibrator::new();
+            let calibrator = SabrCalibrator::new(SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            })
+            .expect("fit controls");
 
             let out1 = calibrator
-                .calibrate(
+                .calibrate(&SabrCalibrationRequest {
                     forward,
-                    &strikes,
-                    &market_vols,
-                    expiry,
+                    strikes: strikes.to_vec(),
+                    market_vols: market_vols.to_vec(),
+                    time_to_expiry: expiry,
                     beta,
-                    VolQuoteType::BlackLognormal,
-                )
+                    convention: finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                    shift: None,
+                    mode: SabrFitMode::Free,
+                    max_abs_quote_error: 1e-4,
+                    companion_quotes: vec![],
+                })
                 .expect("SABR calibration");
             let out2 = calibrator
-                .calibrate(
+                .calibrate(&SabrCalibrationRequest {
                     forward,
-                    &strikes,
-                    &market_vols,
-                    expiry,
+                    strikes: strikes.to_vec(),
+                    market_vols: market_vols.to_vec(),
+                    time_to_expiry: expiry,
                     beta,
-                    VolQuoteType::BlackLognormal,
-                )
+                    convention: finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                    shift: None,
+                    mode: SabrFitMode::Free,
+                    max_abs_quote_error: 1e-4,
+                    companion_quotes: vec![],
+                })
                 .expect("SABR calibration repeat");
-            out1.parameters.validate().expect("valid calibrated SABR");
-            assert!(
-                out1.max_relative_quote_error.is_finite() && out1.max_relative_quote_error < 1e-4
-            );
+            assert_eq!(out1.parameters.beta(), beta);
+            assert!(out1.max_abs_quote_error.is_finite() && out1.max_abs_quote_error < 1e-4);
             // Requiring every residual to meet the old RMS budget is
             // stronger than checking a single aggregate statistic.
             assert_eq!(out1.quote_errors.len(), n);
             assert!(out1.quote_errors.iter().all(|e| e.abs() < 1e-5));
-            assert!((out1.parameters.alpha - true_params.alpha).abs() < 5e-3);
-            assert!((out1.parameters.nu - true_params.nu).abs() < 5e-3);
-            assert!((out1.parameters.rho - true_params.rho).abs() < 5e-3);
+            assert!((out1.parameters.alpha() - true_params.alpha()).abs() < 5e-3);
+            assert!((out1.parameters.nu() - true_params.nu()).abs() < 5e-3);
+            assert!((out1.parameters.rho() - true_params.rho()).abs() < 5e-3);
             assert_eq!(
-                out1.parameters.alpha.to_bits(),
-                out2.parameters.alpha.to_bits()
+                out1.parameters.alpha().to_bits(),
+                out2.parameters.alpha().to_bits()
             );
-            assert_eq!(out1.parameters.nu.to_bits(), out2.parameters.nu.to_bits());
-            assert_eq!(out1.parameters.rho.to_bits(), out2.parameters.rho.to_bits());
             assert_eq!(
-                out1.max_relative_quote_error.to_bits(),
-                out2.max_relative_quote_error.to_bits()
+                out1.parameters.nu().to_bits(),
+                out2.parameters.nu().to_bits()
+            );
+            assert_eq!(
+                out1.parameters.rho().to_bits(),
+                out2.parameters.rho().to_bits()
+            );
+            assert_eq!(
+                out1.max_abs_quote_error.to_bits(),
+                out2.max_abs_quote_error.to_bits()
             );
 
             b.iter(|| {
                 black_box(
                     calibrator
-                        .calibrate(
-                            black_box(forward),
-                            black_box(&strikes),
-                            black_box(&market_vols),
-                            black_box(expiry),
-                            black_box(beta),
-                            VolQuoteType::BlackLognormal,
-                        )
+                        .calibrate(&SabrCalibrationRequest {
+                            forward: black_box(forward),
+                            strikes: black_box(&strikes).to_vec(),
+                            market_vols: black_box(&market_vols).to_vec(),
+                            time_to_expiry: black_box(expiry),
+                            beta: black_box(beta),
+                            convention:
+                                finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                            shift: None,
+                            mode: SabrFitMode::Free,
+                            max_abs_quote_error: 1e-4,
+                            companion_quotes: vec![],
+                        })
                         .expect("bench: SABR calibration"),
                 )
             });
@@ -254,14 +291,31 @@ fn bench_svi_calibration(c: &mut Criterion) {
             // Offline raw SVI (a=.02,b=.15,rho=-.30,m=.02,sigma=.25).
             let controls = reference();
             let data = &controls.svi[&n.to_string()];
+            let fit_controls = finstack_quant_models::volatility::svi::SviFitControls {
+                seed: finstack_quant_models::volatility::svi::SviParams::new(
+                    0.04, 0.1, 0., 0., 0.1,
+                )
+                .expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                density_tolerance: 1e-10,
+            };
             let vols: Vec<_> = data.iter().map(|row| row[1]).collect();
-            let fit1 =
-                calibrate_svi(&strikes, &vols, forward, expiry, 1e-3).expect("SVI calibration");
-            let fit2 = calibrate_svi(&strikes, &vols, forward, expiry, 1e-3)
-                .expect("SVI calibration repeat");
+            let fit1 = calibrate_svi(&strikes, &vols, forward, expiry, 1e-3, &fit_controls)
+                .expect("SVI calibration")
+                .parameters;
+            let fit2 = calibrate_svi(&strikes, &vols, forward, expiry, 1e-3, &fit_controls)
+                .expect("SVI calibration repeat")
+                .parameters;
             fit1.validate().expect("valid calibrated SVI");
-            assert!((0..=200).all(|i| fit1.durrleman_g(-1.5 + 0.015 * f64::from(i)) >= -1e-10));
-            assert!(fit1.durrleman_g(0.0) > 0.0);
+            assert!((0..=200).all(|i| {
+                fit1.durrleman_g(-1.5 + 0.015 * f64::from(i))
+                    .expect("density")
+                    >= -1e-10
+            }));
+            assert!(fit1.durrleman_g(0.0).expect("density") > 0.0);
             for &[k, target] in data {
                 let got = fit1.implied_vol(k, expiry).expect("fitted vol");
                 assert!(
@@ -283,6 +337,7 @@ fn bench_svi_calibration(c: &mut Criterion) {
                         black_box(forward),
                         black_box(expiry),
                         1e-3,
+                        &fit_controls,
                     )
                     .expect("bench: SVI calibration"),
                 )
@@ -432,12 +487,16 @@ fn bench_local_vol_extract(c: &mut Criterion) {
             &surface,
             &forwards,
             finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect("local vol extract");
         let lv2 = LocalVolSurface::from_implied_vol(
             &surface,
             &forwards,
             finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect("local vol extract repeat");
         assert_eq!(lv1.grid_shape(), (10, 25));
@@ -446,11 +505,14 @@ fn bench_local_vol_extract(c: &mut Criterion) {
         assert_eq!(controls.extracted.len(), 168);
         for [t, k, expected] in controls.extracted {
             assert!(
-                (lv1.value(t, k) - expected).abs() < 5e-3,
+                (lv1.value(t, k, VolBoundary::Flat).unwrap() - expected).abs() < 5e-3,
                 "Dupire at t={t}, K={k}"
             );
         }
-        assert!(lv1.value(1.0, 85.0) > lv1.value(1.0, 115.0));
+        assert!(
+            lv1.value(1.0, 85.0, VolBoundary::Flat).unwrap()
+                > lv1.value(1.0, 115.0, VolBoundary::Flat).unwrap()
+        );
         assert!(
             lv1.local_vols()
                 .iter()
@@ -464,6 +526,8 @@ fn bench_local_vol_extract(c: &mut Criterion) {
                     black_box(&surface),
                     black_box(&forwards),
                     finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat,
+                    None,
+                    None,
                 )
                 .expect("bench: local vol extract"),
             )
@@ -499,11 +563,14 @@ fn bench_local_vol_calibration(c: &mut Criterion) {
                 .iter()
                 .all(|&v| v.is_finite() && v > 0.05 && v < 1.0)
         );
-        assert!(lv1.value(0.25, 92.5) > lv1.value(0.25, 107.5));
+        assert!(
+            lv1.value(0.25, 92.5, VolBoundary::Flat).unwrap()
+                > lv1.value(0.25, 107.5, VolBoundary::Flat).unwrap()
+        );
         assert_eq!(controls.calibrated.len(), 6);
         for [t, k, expected] in controls.calibrated {
             assert!(
-                (lv1.value(t, k) - expected).abs() < 0.03,
+                (lv1.value(t, k, VolBoundary::Flat).unwrap() - expected).abs() < 0.03,
                 "calibrated local vol at t={t}, K={k}"
             );
         }
@@ -634,12 +701,16 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             &delta_surface,
             &delivery_forwards,
             VolInterpolationMode::Vol,
+            "FX-STRIKES",
+            1e-3,
         )
         .expect("materialize FX delta surface");
         let mat2 = materialize_fx_delta_surface(
             &delta_surface,
             &delivery_forwards,
             VolInterpolationMode::Vol,
+            "FX-STRIKES",
+            1e-3,
         )
         .expect("materialize FX delta surface repeat");
         assert_eq!(mat1.expiries(), expiries.as_slice());
@@ -650,19 +721,39 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             get_fx_delta_pillar_vols(&delta_surface, 3).expect("1Y FX delta pillar vols");
         let t_1y = expiries[3];
         let fwd_1y = delivery_forwards[3];
-        let k_25p =
-            delta_to_strike(false, 0.25, fwd_1y, pillar_vols[1], t_1y).expect("25D put strike");
-        let k_25c =
-            delta_to_strike(true, 0.25, fwd_1y, pillar_vols[2], t_1y).expect("25D call strike");
-        let k_10p =
-            delta_to_strike(false, 0.10, fwd_1y, pillar_vols[3], t_1y).expect("10D put strike");
-        let k_10c =
-            delta_to_strike(true, 0.10, fwd_1y, pillar_vols[4], t_1y).expect("10D call strike");
+        let k_25p = delta_to_strike(false, 0.25, fwd_1y, pillar_vols.put_25d, t_1y, 1e-3)
+            .expect("25D put strike");
+        let k_25c = delta_to_strike(true, 0.25, fwd_1y, pillar_vols.call_25d, t_1y, 1e-3)
+            .expect("25D call strike");
+        let k_10p = delta_to_strike(
+            false,
+            0.10,
+            fwd_1y,
+            pillar_vols.put_10d.expect("10d put"),
+            t_1y,
+            1e-3,
+        )
+        .expect("10D put strike");
+        let k_10c = delta_to_strike(
+            true,
+            0.10,
+            fwd_1y,
+            pillar_vols.call_10d.expect("10d call"),
+            t_1y,
+            1e-3,
+        )
+        .expect("10D call strike");
         // One-year RR/BF quotes and forward-delta inversion using Python NormalDist.
-        assert_eq!(pillar_vols.len(), 5);
-        for (raw, tgt) in pillar_vols
-            .iter()
-            .zip([0.1, 0.0973, 0.1083, 0.0951, 0.1161])
+
+        for (raw, tgt) in [
+            pillar_vols.atm,
+            pillar_vols.put_25d,
+            pillar_vols.call_25d,
+            pillar_vols.put_10d.expect("10d put"),
+            pillar_vols.call_10d.expect("10d call"),
+        ]
+        .iter()
+        .zip([0.1, 0.0973, 0.1083, 0.0951, 0.1161])
         {
             assert!((raw - tgt).abs() < 1e-12);
         }
@@ -676,26 +767,26 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
         }
         assert!(
             (get_surface_vol_clamped(&mat1, t_1y, k_25p).expect("valid volatility lookup")
-                - pillar_vols[1])
+                - pillar_vols.put_25d)
                 .abs()
                 < 1e-12
         );
         assert!(
             (get_surface_vol_clamped(&mat1, t_1y, k_25c).expect("valid volatility lookup")
-                - pillar_vols[2])
+                - pillar_vols.call_25d)
                 .abs()
                 < 1e-12
         );
         assert!(
             (get_surface_vol_clamped(&mat1, t_1y, k_10p).expect("valid volatility lookup")
-                - pillar_vols[3])
-                .abs()
+                - pillar_vols.put_10d.expect("10d put"))
+            .abs()
                 < 1e-12
         );
         assert!(
             (get_surface_vol_clamped(&mat1, t_1y, k_10c).expect("valid volatility lookup")
-                - pillar_vols[4])
-                .abs()
+                - pillar_vols.call_10d.expect("10d call"))
+            .abs()
                 < 1e-12
         );
         for &t in &expiries {
@@ -717,6 +808,8 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
                     black_box(&delta_surface),
                     black_box(&delivery_forwards),
                     VolInterpolationMode::Vol,
+                    "FX-STRIKES",
+                    1e-3,
                 )
                 .expect("bench: materialize FX delta surface"),
             )
@@ -729,7 +822,11 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
         let queries = reference().queries;
         let eval_batch = |qs: &[(f64, f64, f64)]| -> Vec<f64> {
             qs.iter()
-                .map(|&(t, k, f)| get_fx_delta_vol(&delta_surface, t, k, f).expect("FX delta vol"))
+                .map(|&(t, k, f)| {
+                    get_fx_delta_vol(&delta_surface, t, k, f, VolBoundary::Flat, 1e-3)
+                        .expect("FX delta vol")
+                        .sigma
+                })
                 .collect()
         };
 
@@ -742,19 +839,39 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             get_fx_delta_pillar_vols(&delta_surface, 3).expect("1Y FX delta pillar vols");
         let t_1y = expiries[3];
         let fwd_1y = delivery_forwards[3];
-        let k_25p =
-            delta_to_strike(false, 0.25, fwd_1y, pillar_vols[1], t_1y).expect("25D put strike");
-        let k_25c =
-            delta_to_strike(true, 0.25, fwd_1y, pillar_vols[2], t_1y).expect("25D call strike");
-        let k_10p =
-            delta_to_strike(false, 0.10, fwd_1y, pillar_vols[3], t_1y).expect("10D put strike");
-        let k_10c =
-            delta_to_strike(true, 0.10, fwd_1y, pillar_vols[4], t_1y).expect("10D call strike");
+        let k_25p = delta_to_strike(false, 0.25, fwd_1y, pillar_vols.put_25d, t_1y, 1e-3)
+            .expect("25D put strike");
+        let k_25c = delta_to_strike(true, 0.25, fwd_1y, pillar_vols.call_25d, t_1y, 1e-3)
+            .expect("25D call strike");
+        let k_10p = delta_to_strike(
+            false,
+            0.10,
+            fwd_1y,
+            pillar_vols.put_10d.expect("10d put"),
+            t_1y,
+            1e-3,
+        )
+        .expect("10D put strike");
+        let k_10c = delta_to_strike(
+            true,
+            0.10,
+            fwd_1y,
+            pillar_vols.call_10d.expect("10d call"),
+            t_1y,
+            1e-3,
+        )
+        .expect("10D call strike");
         // One-year RR/BF quotes and forward-delta inversion using Python NormalDist.
-        assert_eq!(pillar_vols.len(), 5);
-        for (raw, tgt) in pillar_vols
-            .iter()
-            .zip([0.1, 0.0973, 0.1083, 0.0951, 0.1161])
+
+        for (raw, tgt) in [
+            pillar_vols.atm,
+            pillar_vols.put_25d,
+            pillar_vols.call_25d,
+            pillar_vols.put_10d.expect("10d put"),
+            pillar_vols.call_10d.expect("10d call"),
+        ]
+        .iter()
+        .zip([0.1, 0.0973, 0.1083, 0.0951, 0.1161])
         {
             assert!((raw - tgt).abs() < 1e-12);
         }
@@ -767,27 +884,35 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             assert!((raw - tgt).abs() < 1e-9);
         }
         assert!(
-            (get_fx_delta_vol(&delta_surface, t_1y, k_25p, fwd_1y).expect("25D put vol")
-                - pillar_vols[1])
+            (get_fx_delta_vol(&delta_surface, t_1y, k_25p, fwd_1y, VolBoundary::Flat, 1e-3)
+                .expect("25D put vol")
+                .sigma
+                - pillar_vols.put_25d)
                 .abs()
                 < 1e-12
         );
         assert!(
-            (get_fx_delta_vol(&delta_surface, t_1y, k_25c, fwd_1y).expect("25D call vol")
-                - pillar_vols[2])
+            (get_fx_delta_vol(&delta_surface, t_1y, k_25c, fwd_1y, VolBoundary::Flat, 1e-3)
+                .expect("25D call vol")
+                .sigma
+                - pillar_vols.call_25d)
                 .abs()
                 < 1e-12
         );
         assert!(
-            (get_fx_delta_vol(&delta_surface, t_1y, k_10p, fwd_1y).expect("10D put vol")
-                - pillar_vols[3])
-                .abs()
+            (get_fx_delta_vol(&delta_surface, t_1y, k_10p, fwd_1y, VolBoundary::Flat, 1e-3)
+                .expect("10D put vol")
+                .sigma
+                - pillar_vols.put_10d.expect("10d put"))
+            .abs()
                 < 1e-12
         );
         assert!(
-            (get_fx_delta_vol(&delta_surface, t_1y, k_10c, fwd_1y).expect("10D call vol")
-                - pillar_vols[4])
-                .abs()
+            (get_fx_delta_vol(&delta_surface, t_1y, k_10c, fwd_1y, VolBoundary::Flat, 1e-3)
+                .expect("10D call vol")
+                .sigma
+                - pillar_vols.call_10d.expect("10d call"))
+            .abs()
                 < 1e-12
         );
         assert!(
@@ -808,42 +933,44 @@ fn bench_variance_replication(c: &mut Criterion) {
     for &(label, n) in &[("64_strikes", 64_usize), ("256_strikes", 256_usize)] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &n, |b, &n| {
-            let spot = 100.0_f64;
-            let r = 0.03_f64;
-            let q = 0.0_f64;
             let t = 1.0_f64;
             let forward = 103.045_453_395_351_7;
             let strikes = linspace(40.0, 220.0, n);
             let svi = SviParams::new(0.02, 0.15, -0.30, 0.02, 0.25).expect("valid SVI");
-            let bs_fn = |k: f64, v: f64, opt: OptionType| {
-                bs_price(&finstack_quant_models::types::OptionMarketParams {
-                    spot,
-                    strike: k,
-                    rate: r,
-                    dividend_yield: q,
-                    volatility: v,
-                    time_to_expiry: t,
-                    option_type: opt,
-                })
-            };
-
             // Flat-vol analytical control: forward variance == sigma^2 == 0.04.
             let flat_var =
-                carr_madan_forward_variance(&strikes, forward, r, t, |_, _| Ok(0.20), bs_fn)
-                    .expect("flat Carr-Madan variance");
+                carr_madan_forward_variance(&strikes, forward, t, VarianceWings::FlatBlack, |_| {
+                    Ok(0.20)
+                })
+                .expect("flat Carr-Madan variance")
+                .variance;
             assert!(
                 (flat_var - 0.04).abs() < 1e-3,
                 "flat variance replication mismatch: {flat_var} vs 0.04"
             );
 
-            let svi_vol = |expiry: f64, k: f64| {
+            let svi_vol = |k: f64| {
                 let moneyness = finstack_quant_core::math::stable_positive_log_ratio(k, forward)?;
-                svi.implied_vol(moneyness, expiry)
+                svi.implied_vol(moneyness, t)
             };
-            let var1 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)
-                .expect("SVI Carr-Madan variance");
-            let var2 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)
-                .expect("SVI Carr-Madan repeat");
+            let var1 = carr_madan_forward_variance(
+                &strikes,
+                forward,
+                t,
+                VarianceWings::FlatBlack,
+                svi_vol,
+            )
+            .expect("SVI Carr-Madan variance")
+            .variance;
+            let var2 = carr_madan_forward_variance(
+                &strikes,
+                forward,
+                t,
+                VarianceWings::FlatBlack,
+                svi_vol,
+            )
+            .expect("SVI Carr-Madan repeat")
+            .variance;
             // Offline erfc Black premiums, trapezoids on the forward-split
             // refined mesh and flat wings from truncated lognormal moments.
             let target = match n {
@@ -859,10 +986,9 @@ fn bench_variance_replication(c: &mut Criterion) {
                     carr_madan_forward_variance(
                         black_box(&strikes),
                         black_box(forward),
-                        black_box(r),
                         black_box(t),
+                        VarianceWings::FlatBlack,
                         svi_vol,
-                        bs_fn,
                     )
                     .expect("bench: Carr-Madan variance"),
                 )

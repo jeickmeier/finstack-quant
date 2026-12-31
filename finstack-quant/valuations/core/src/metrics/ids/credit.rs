@@ -21,7 +21,11 @@ impl MetricId {
     /// Units: currency per 1bp running spread.
     pub const RiskyPv01: Self = Self(Cow::Borrowed("risky_pv01"));
 
-    /// Risky annuity (premium leg PV per 1bp)
+    /// Scheduled coupon PV in currency per running basis point, excluding
+    /// default accrual and settlement rebates.
+    pub const ScheduledPv01: Self = Self(Cow::Borrowed("scheduled_pv01"));
+
+    /// Scheduled premium annuity per unit notional and unit decimal spread.
     pub const RiskyAnnuity: Self = Self(Cow::Borrowed("risky_annuity"));
 
     /// Protection leg present value

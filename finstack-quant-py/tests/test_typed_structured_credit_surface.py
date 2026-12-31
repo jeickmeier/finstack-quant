@@ -178,8 +178,7 @@ def _with_clo_stochastic(deal: StructuredCredit) -> StructuredCredit:
         .stochastic_prepay_spec({
             "model": "factor_correlated",
             "base_spec": {"curve": "constant", "cpr": 0.2},
-            "factor_loading": 0.25,
-            "cpr_volatility": 0.15,
+            "log_loading": 0.0375,
         })
         .stochastic_default_spec({
             "model": "copula",
@@ -187,7 +186,7 @@ def _with_clo_stochastic(deal: StructuredCredit) -> StructuredCredit:
             "base_cdr": 0.02,
             "correlation": 0.2,
         })
-        .correlation_structure({"structure": "sectored", "intra_sector": 0.3, "inter_sector": 0.1})
+        .correlation_structure({"structure": "flat", "asset_correlation": 0.2})
         .build()
     )
 
@@ -862,7 +861,6 @@ def _typed_deal_from_pin(spec: dict) -> StructuredCredit:
         .prepayment_spec(PrepaymentModelSpec.from_json(json.dumps(spec["prepayment_spec"])))
         .default_spec(DefaultModelSpec.from_json(json.dumps(spec["default_spec"])))
         .recovery_spec(RecoveryModelSpec.from_json(json.dumps(spec["recovery_spec"])))
-        .correlation_structure(spec["correlation_structure"])
         .market_conditions(spec["market_conditions"])
         .deal_metadata(spec["deal_metadata"])
         .hedge_swaps(spec["hedge_swaps"])
@@ -1085,7 +1083,7 @@ def test_cashflow_frame_rejects_mixed_currency_components() -> None:
     "recovery",
     [
         {"type": "constant", "rate": 0.4},
-        {"type": "market_correlated", "mean_recovery": 0.4, "recovery_volatility": 0.25, "factor_correlation": 0.4},
+        {"type": "logistic_normal", "center": 0.4, "logit_scale": 0.25, "systematic_loading": 0.4},
     ],
 )
 def test_recovery_only_configuration_is_reported_and_fully_disabled(recovery: dict[str, object]) -> None:
@@ -1140,6 +1138,29 @@ def test_first_breaches_and_credit_enhancement_come_from_run_simulation() -> Non
     assert first[0]["credit_enhancement"] > first[1]["credit_enhancement"] > first[2]["credit_enhancement"]
 
 
+def test_pool_warf_requires_an_explicit_table_and_rated_performing_par() -> None:
+    """Equal par at the selected synthetic BB and B factors gives 2,035."""
+    from finstack_quant.models.credit import RatingFactorTable
+    from finstack_quant.valuations.instruments import pool_report
+
+    fixture = Path(__file__).resolve().parents[2] / "finstack-quant/models/tests/data/rating_factors.json"
+    table = RatingFactorTable.from_json(fixture.read_text())
+    spec = json.loads(PoolAsset.fixed_rate_bond("T", usd(100.0), 0.05, MATURITY, DayCount.ACT_360).to_json())
+    pool = AssetPool("P", "clo", USD).with_assets([
+        {**spec, "id": "A", "rating": "BB"},
+        {**spec, "id": "B", "rating": "B"},
+    ])
+    selected = pool.with_rating_factor_table(table)
+    assert pool.rating_factor_table is None
+    assert pool_report(pool, CLOSE).warf is None
+    assert selected.rating_factor_table is not None
+    assert selected.rating_factor_table.to_json() == table.to_json()
+    assert pool_report(selected, CLOSE).warf == 2035.0
+    for rating in (None, "NR", "D"):
+        incomplete = selected.with_assets([{**spec, "rating": rating}])
+        assert pool_report(incomplete, CLOSE).warf is None
+
+
 def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
     """Concentration, WARF and statistics of a hand-checkable pool."""
     from finstack_quant.valuations.instruments import (
@@ -1178,8 +1199,7 @@ def test_pool_report_is_one_native_call_over_the_pool_analytics() -> None:
     assert report.total_balance.amount == 1000.0
     assert isinstance(report.stats, PoolStats)
     assert report.stats.to_json() == calculate_pool_stats(pool, CLOSE).to_json()
-    # BB, B and unrated performing balances of 400, 300 and 100 carry factors 1350, 2720 and 3650.
-    assert report.warf == pytest.approx(2151.25)
+    assert report.warf is None
 
     assert all(isinstance(row, PoolConcentrationEntry) for row in report.by_obligor)
     assert [row.key for row in report.by_obligor] == ["X", "Y", "Z", None]

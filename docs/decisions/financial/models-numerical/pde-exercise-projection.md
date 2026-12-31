@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-015: Grid-based PDE early-exercise projection
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Partial reconciliation on 2026-12-12. The original implementation observations describe the audit revision.
-- Validation status: Independent projection, event, interpolation and Bermudan quadrature checks executed. Production American and Bermudan pricing, risk and host qualification remain open.
+- Implementation status: American projected Richardson layers and single-grid Bermudan projection implemented on 2026-12-30.
+- Validation status: Scoped Rust checks on an isolated checkout. See the dated reconciliation for coverage and limits.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked grid-based PDE exercise
@@ -10,9 +10,28 @@
 1. **Use explicit payoff projection for the 1D profile.** The solver
    first computes the accepted theta continuation over an actual
    interval. At an eligible receiving node use the componentwise
-   maximum of continuation and the admitted exercise payoff. The
-   American method is a discrete stopping approximation over the
-   prepared time grid. The Bermudan method applies the comparison
+   maximum of continuation and the admitted exercise payoff.
+
+   **American exercise amendment of 2026-12-30.** Approximate
+   continuous exercise with three nested discrete stopping sets
+   on one spatial grid. Solve on N, 2N and 4N intervals to obtain
+   projected fields V₁, V₂ and V₄. At each interior node form
+
+   \[
+   A=2V_2-V_1,\quad B=2V_4-V_2,\quad
+   V=B+\frac{B-A}{2\sqrt{2}-1}.
+   \]
+
+   This Richardson combination targets the first and three-halves
+   powers of the interval width. Apply the obstacle again to the
+   extrapolated field before reconstructing edges. Require all
+   three solves to succeed. This costs 7N theta steps, plus the
+   field combination, and retains three interior fields. The
+   powers and refinement evidence are contract-specific numerical
+   choices. The projected extrapolation has no general convergence
+   or monotonicity guarantee.
+
+   The Bermudan method applies the comparison
    only at its qualified exercise nodes. The projection is a
    separate stage from the linear solve. Coupled complementarity
    pricing would require its own method and qualification.
@@ -31,7 +50,11 @@
 
 3. **Select only admitted receiving knots.** American exercise in
    this profile compares at every receiving knot in \([0,T)\),
-   including valuation at zero. The owner must qualify that
+   including valuation at zero, separately on each nested grid.
+   For a uniform base grid, use the same canonical construction
+   for the two finer levels. For explicit owner knots, bisect
+   each interval twice, keeping the supplied knots and rejecting
+   any collapsed midpoint. The owner must qualify that
    exercise set for the instrument. Bermudan exercise requires a
    nonempty set of distinct exact receiving knots in \([0,T)\).
    It compares at zero only when explicitly selected. Admit the
@@ -68,7 +91,9 @@
 
 6. **Keep damping an explicit time-march decision.** Use the
    accepted full-interval startup and apply exercise after each
-   eligible incoming step. An ordinary American comparison does
+   eligible incoming step. Start the configured damping afresh
+   at maturity on each American layer, keeping the same count of
+   full implicit intervals. An ordinary American comparison does
    not restart damping. A designated discrete discontinuity can
    restart it only under the owner's prepared event policy and
    record 014. A solver failure cannot be replaced by an exercise
@@ -80,7 +105,10 @@
    with the actual receiving time, both knot endpoints and the
    side that strictly prefers exercise. Ties belong to the side
    that retains continuation. Report in backward time order and
-   increasing spatial order within a time. A single-state field
+   increasing spatial order within a time. For American exercise,
+   publish only the 4N layer's brackets before extrapolation.
+   The final obstacle check contributes no further bracket.
+   A single-state field
    or a one-interior-node grid has no bracket. A bracket localizes
    a discrete preference change and does not supply an interpolated
    or continuous free boundary, an observed exercise or a Greek.
@@ -115,9 +143,10 @@
     discrete-dividend American cases. Preserve the owner paths
     for observed exercise, settled or expired claims and
     deterministic zero volatility. Market Greeks continue to
-    use the selected pricing model through their existing
-    bump-and-reprice rules. Grid preference brackets and
-    coordinate derivatives do not replace those metrics.
+    use the selected model. Equity delta and gamma use the
+    derivatives of the final field under [equity 09 item
+    6](../valuations-equity-and-composition/09-equity-pde.md).
+    Grid preference brackets do not replace market risk.
     Propagate product errors through existing Rust, Python and
     WASM pricing routes. The exercise kernel and grid diagnostics
     remain Rust-owned.
@@ -151,6 +180,9 @@ before marching.
 The original observations below refer to the 2026-11-05 audit baseline.
 
 ## Observed choice and algorithm
+
+The following observations describe the audit baseline. See the
+[dated reconciliation](#reconciliation-on-2026-12-30) for the current solver.
 
 [exercise.rs](../../../../finstack-quant/models/src/pde/exercise.rs) implements an operator-split obstacle update, not a simultaneous linear complementarity solve. After each selected PDE interval, for any u<g apply u←u/(1+P)+P g/(1+P), repeated `iterations` times. Default P=1e8 and one iteration. The update is independent of dt after validating dt>0; the factor equals λdt in the motivating formulation. It approaches intrinsic from below and may retain a finite shortfall.
 
@@ -202,7 +234,62 @@ The maturity condition is supplied by the problem; an exercise time at T does no
 
 Inline `american_penalty_enforces_floor`, `exercise_boundaries_cover_calls_and_multiple_regions`, and `exercise_rejects_malformed_inputs_before_mutation` test local behavior. `w08_rannacher_american_put_price_matches_implicit_within_discretisation_error` compares two versions of the same PDE/obstacle kernel with a 0.5% relative tolerance; it is not an independent American reference. [Broadie–Detemple](../../../REFERENCES.md#broadie-detemple-1996) is a potential benchmark-family reference, not evidence approving this projection.
 
-## Follow-up tracking
+## Reconciliation on 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[Solver1D](../../../../finstack-quant/models/src/pde/solver.rs)
+uses exact receiving knots for Bermudan rights and records each change
+in strict preference with both adjacent coordinates. Ties retain the
+continuation ordinate. The [equity adapter](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/pde.rs)
+compares eligible immediate exercise at the literal spot before signed
+quantity scaling.
+
+At 801 spatial nodes and 400 intervals the two-date put
+matched the independent quadrature value 2.94974096976 and
+the European put matched 2.82635979627, each within 0.0005.
+The non-dividend call also matched the independent European
+reference under both exercise styles on the same mesh.
+
+For the [American convergence test](../../../../finstack-quant/models/tests/models/pde_solver.rs),
+QuantLib 1.44.1 QdFpAmericanEngine with the high-precision scheme
+reproduced the original continuous-exercise value 7.018037180517479.
+The one-year put has spot and strike 100, continuous rate 4%, dividend
+yield 2% and annual volatility 20%. In an isolated checkout, projection
+after four full backward-Euler intervals followed by Crank–Nicolson,
+with comparisons at every receiving knot, gave absolute errors
+0.004683426368 at 200×100 and 0.004762207944 at 3200×100 against a
+0.0005 limit. The five-year delta case at spot 106 also failed
+(−0.279296635 against −0.2799186 ± 0.0005).
+
+An independent Gaussian transition convolution in NumPy for 50, 100,
+200 and 400 uniform intervals gave 7.01222153, 7.01512183, 7.01657915
+and 7.01730893. Doubling log-spot resolution from 512 to 1024 points
+per interval standard deviation moved these estimates by less than
+3.2e−8. Even the 100-interval stopping-set bias alone exceeds the
+continuous-exercise price gate, and the bias approximately halves per
+doubling. The three-grid method replaces the BDF2 penalty. These experiments
+leave the continuous exercise reference and acceptance thresholds
+unchanged.
+
+Two isolated temporal Richardson experiments kept the original space
+grid and four full implicit startup steps per solve. Each layer used
+strict post-step projection. The combined field was projected once at
+valuation. Both combinations passed the production price, fine-space
+coarse-time, implicit-versus-damped and independent delta/gamma checks.
+Neither passed the required reduction greater than 3.2 on each joint
+doubling. The columns give absolute price errors for the unchanged
+space and base interval inputs.
+
+| Combination | 100×50 | 200×100 | 400×200 | Error reductions | Intervals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2V(2N) − V(N) | .00141974447 | .00045162383 | .00015889250 | 3.144, 2.842 | 3N |
+| 2V(4N) − V(2N) | .00059983617 | .00017890803 | .00006155664 | 3.353, 2.906 | 6N |
+
+The approved three-grid combination uses both rows of the table
+and eliminates the additional three-halves power. It passed both
+continuous-exercise price gates, both required refinement reductions,
+the implicit versus damped comparison and all three independent
+American delta/gamma cases. The [equity adapter decision](../valuations-equity-and-composition/09-equity-pde.md)
+sets the production cost at 700 projected theta steps on 200 spatial
+nodes. A supplied-grid regression checks an exact 25/32 receiving
+knot, strict preference at both transitions and rejection of an
+unrepresentable midpoint.

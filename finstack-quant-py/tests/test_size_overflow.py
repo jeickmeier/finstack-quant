@@ -16,7 +16,7 @@ import pytest
 
 from finstack_quant.core.math import linalg, special_functions
 from finstack_quant.models import correlation
-from finstack_quant.models.credit import MertonModel
+from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
 
 WRAPS = 2**32  # 2**32 * 2**32 == 2**64 wraps to 0 in a 64-bit usize
 
@@ -46,12 +46,12 @@ def test_cholesky_solve_names_both_lengths() -> None:
 
 
 def test_merton_path_simulation_rejects_overflowing_sizes() -> None:
-    model = MertonModel(100.0, 0.25, 80.0, 0.05)
+    model = MertonModel(100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
     with pytest.raises(ValueError, match="num_steps"):
-        model.simulate_paths(1, 2**64 - 1, 1.0, 7, False)
+        model.simulate_paths(1, 2**64 - 1, 1.0, 7, 0, False)
     with pytest.raises(ValueError, match="overflow"):
-        model.simulate_paths(2**63, 4, 1.0, 7, False)
-    assert len(model.simulate_paths(2, 4, 1.0, 7, False).asset_values) == 2 * 5
+        model.simulate_paths(2**63, 4, 1.0, 7, 0, False)
+    assert len(model.simulate_paths(2, 4, 1.0, 7, 0, False).asset_values) == 2 * 5
 
 
 def test_student_t_rejects_nan_instead_of_panicking() -> None:

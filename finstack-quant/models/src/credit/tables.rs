@@ -44,6 +44,9 @@ impl MasterScaleResult {
     ///
     /// Returns a validation error if a grade index cannot fit in signed 64 bits.
     pub fn table_from_rows(rows: &[Self]) -> Result<TableEnvelope> {
+        for row in rows {
+            row.validate()?;
+        }
         TableEnvelope::new(
             vec![
                 TableColumn::nullable_string_values(
@@ -58,6 +61,19 @@ impl MasterScaleResult {
                 TableColumn::nullable_finite_f64(
                     "central_pd",
                     rows.iter().map(|row| row.central_pd),
+                ),
+                TableColumn::nullable_string_values(
+                    "scale_id",
+                    rows.iter().map(|row| row.scale.snapshot().id.clone()),
+                ),
+                TableColumn::nullable_string_values(
+                    "scale_version",
+                    rows.iter().map(|row| row.scale.snapshot().version.clone()),
+                ),
+                TableColumn::nullable_string_values(
+                    "probability_basis",
+                    rows.iter()
+                        .map(|row| row.scale.probability_basis().to_owned()),
                 ),
             ],
             Default::default(),
@@ -92,16 +108,22 @@ impl WorkoutLgd {
         let rows = self.collateral();
         let labels = rows
             .iter()
-            .map(|row| serde_label(&row.collateral_type))
+            .map(|row| serde_label(&row.collateral_type()))
             .collect::<Result<Vec<_>>>()?;
         TableEnvelope::new(
             vec![
+                TableColumn::float64(
+                    "id",
+                    rows.iter()
+                        .map(|row| f64::from(row.id()))
+                        .collect::<Vec<_>>(),
+                ),
                 TableColumn::nullable_string_values("collateral_type", labels),
                 TableColumn::nullable_finite_f64(
                     "book_value",
-                    rows.iter().map(|row| row.book_value),
+                    rows.iter().map(|row| row.book_value()),
                 ),
-                TableColumn::nullable_finite_f64("haircut", rows.iter().map(|row| row.haircut)),
+                TableColumn::nullable_finite_f64("haircut", rows.iter().map(|row| row.haircut())),
             ],
             Default::default(),
         )
@@ -295,8 +317,25 @@ impl LeverageImpact {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                TableColumn::float64("pre_total_debt", [self.pre_total_debt]),
-                TableColumn::float64("post_total_debt", [self.post_total_debt]),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(vec![self.pre_total_debt.currency().to_string()]),
+                ),
+                TableColumn::new(
+                    "pre_total_debt",
+                    TableColumnData::String(vec![
+                        self.pre_total_debt.amount_decimal().normalize().to_string(),
+                    ]),
+                ),
+                TableColumn::new(
+                    "post_total_debt",
+                    TableColumnData::String(vec![
+                        self.post_total_debt
+                            .amount_decimal()
+                            .normalize()
+                            .to_string(),
+                    ]),
+                ),
                 TableColumn::float64("pre_leverage", [self.pre_leverage]),
                 TableColumn::float64("post_leverage", [self.post_leverage]),
                 TableColumn::float64("leverage_reduction", [self.leverage_reduction]),
@@ -313,30 +352,43 @@ impl LmeAnalysis {
     ///
     /// Returns an error if the exercise type label cannot be serialized or table validation fails.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let lme_type = serde_label(&self.lme_type)?;
+        self.validate()?;
         let leverage = self.leverage_impact.as_ref();
+        let text = |name: &str, value: Option<String>| {
+            TableColumn::new(name, TableColumnData::NullableString(vec![value]))
+        };
+        let amount = |name: &str, value: Option<finstack_quant_core::money::Money>| {
+            text(
+                name,
+                value.map(|v| v.amount_decimal().normalize().to_string()),
+            )
+        };
         TableEnvelope::new(
             vec![
-                TableColumn::new("lme_type", TableColumnData::String(vec![lme_type])),
-                TableColumn::float64("cost", [self.cost]),
-                TableColumn::float64("notional_reduction", [self.notional_reduction]),
-                TableColumn::float64("discount_capture", [self.discount_capture]),
                 TableColumn::new(
+                    "lme_type",
+                    TableColumnData::String(vec![serde_label(&self.lme_type)?]),
+                ),
+                TableColumn::new(
+                    "currency",
+                    TableColumnData::String(vec![self.cost.currency().to_string()]),
+                ),
+                amount("cost", Some(self.cost)),
+                amount("participating_par", Some(self.participating_par)),
+                amount("remaining_target_par", self.remaining_target_par),
+                amount("notional_reduction", Some(self.notional_reduction)),
+                amount("discount_capture", self.discount_capture),
+                text(
                     "discount_capture_fraction",
-                    TableColumnData::NullableFloat64(vec![self.discount_capture_fraction]),
+                    self.discount_capture_fraction
+                        .map(|v| v.normalize().to_string()),
                 ),
-                TableColumn::float64(
-                    "remaining_holder_impact_fraction",
-                    [self.remaining_holder_impact_fraction],
+                text(
+                    "transfer_fraction",
+                    self.transfer_fraction.map(|v| v.normalize().to_string()),
                 ),
-                TableColumn::new(
-                    "pre_total_debt",
-                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.pre_total_debt)]),
-                ),
-                TableColumn::new(
-                    "post_total_debt",
-                    TableColumnData::NullableFloat64(vec![leverage.map(|l| l.post_total_debt)]),
-                ),
+                amount("pre_total_debt", leverage.map(|l| l.pre_total_debt)),
+                amount("post_total_debt", leverage.map(|l| l.post_total_debt)),
                 TableColumn::new(
                     "pre_leverage",
                     TableColumnData::NullableFloat64(vec![leverage.map(|l| l.pre_leverage)]),
@@ -356,21 +408,24 @@ impl LmeAnalysis {
 }
 
 impl ScoringResult {
-    /// Export the credit score, distress zone label, and optional implied PD as a single-row table.
+    /// Export the credit score, distress zone label, and optional model probability as a single-row table.
     ///
     /// # Errors
     ///
     /// Returns an error if the distress zone label cannot be serialized or table validation fails.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let zone = serde_label(&self.zone)?;
+        let zone = self.zone.as_ref().map(serde_label).transpose()?;
         TableEnvelope::new(
             vec![
-                TableColumn::new("model", TableColumnData::String(vec![self.model.clone()])),
-                TableColumn::float64("score", [self.score]),
-                TableColumn::new("zone", TableColumnData::String(vec![zone])),
                 TableColumn::new(
-                    "implied_pd",
-                    TableColumnData::NullableFloat64(vec![self.implied_pd]),
+                    "model",
+                    TableColumnData::String(vec![serde_label(&self.model)?]),
+                ),
+                TableColumn::float64("score", [self.score]),
+                TableColumn::new("zone", TableColumnData::NullableString(vec![zone])),
+                TableColumn::new(
+                    "model_probability",
+                    TableColumnData::NullableFloat64(vec![self.model_probability]),
                 ),
             ],
             Default::default(),
@@ -436,6 +491,7 @@ impl WorkoutLgdResult {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
+                TableColumn::float64("signed_proceeds", [self.signed_proceeds]),
                 TableColumn::float64("net_recovery", [self.net_recovery]),
                 TableColumn::float64("lgd", [self.lgd]),
                 TableColumn::float64("recovery_rate", [self.recovery_rate]),
@@ -496,23 +552,16 @@ mod tests {
                 TableColumn::new("grade_index", TableColumnData::NullableInt64(vec![])),
                 TableColumn::new("input_pd", TableColumnData::NullableFloat64(vec![])),
                 TableColumn::new("central_pd", TableColumnData::NullableFloat64(vec![])),
+                TableColumn::new("scale_id", TableColumnData::NullableString(vec![])),
+                TableColumn::new("scale_version", TableColumnData::NullableString(vec![])),
+                TableColumn::new("probability_basis", TableColumnData::NullableString(vec![])),
             ]
         );
-        let mapped = MasterScaleResult {
-            grade: "BB".into(),
-            grade_index: 0,
-            input_pd: f64::NAN,
-            central_pd: 0.02,
-        }
-        .to_table()?;
-        assert_eq!(
-            mapped.get_columns()[2].data,
-            TableColumnData::NullableFloat64(vec![None])
-        );
-        assert_eq!(
-            mapped.get_columns()[3].data,
-            TableColumnData::NullableFloat64(vec![Some(0.02)])
-        );
+        let scale: MasterScale =
+            serde_json::from_str(include_str!("../../tests/data/pd_scale.json")).unwrap();
+        let mut mapped = scale.map_pd(0.02, "corporate_1y_default_ttc")?;
+        mapped.input_pd = f64::NAN;
+        assert!(mapped.to_table().is_err());
         Ok(())
     }
 

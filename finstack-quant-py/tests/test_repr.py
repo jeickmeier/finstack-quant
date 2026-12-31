@@ -106,4 +106,4 @@ def test_serde_repr_caps_fields_after_id() -> None:
     assert text.endswith(", ...)")
     assert len(text.removesuffix(", ...)").split(", ")) == 6
     assert "attributes={<0 fields>}" in text
-    assert "autocall_barriers=[<4 items>]" in text
+    assert "discount_curve_id=" in text

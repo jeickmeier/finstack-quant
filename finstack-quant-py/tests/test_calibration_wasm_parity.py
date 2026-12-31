@@ -76,6 +76,23 @@ QUOTES = {
         "index_version": 1,
         "upfront_basis": "clean",
         "settlement_date": "2026-05-13",
+        "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+        "terms": {
+            "first_covered_day": "2026-03-20",
+            "settlement": {
+                "protection": {"type": "civil_day"},
+                "include_today": True,
+                "quote": {"type": "dirty"},
+                "claims": {"type": "scheduled"},
+                "limits": {
+                    "normalized_tolerance": 1e-8,
+                    "max_depth": 20,
+                    "grid_step": 0.001,
+                    "max_factor_evaluations": 100000000,
+                    "max_state_visits": 20000000000,
+                },
+            },
+        },
         "credit_events": [],
         "fit_tolerance": 0.001,
         "attachment": 0.03,
@@ -139,9 +156,39 @@ STEPS = {
         ),
     ),
     "vol_surface": lambda: CalibrationStep(
-        "AAPL-VOL", VolSurfaceParams(base_date=BASE, underlying_ticker="AAPL", expiry_extrapolation="error")
+        "AAPL-VOL",
+        VolSurfaceParams(
+            sabr_controls={
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 2000,
+                "nu_bounds": [0.001, 2.0],
+                "rho_bounds": [-0.99, 0.99],
+            },
+            sabr_mode="free",
+            beta=0.5,
+            base_date=BASE,
+            underlying_ticker="AAPL",
+            expiry_extrapolation="error",
+        ),
     ),
-    "swaption_vol": lambda: CalibrationStep("USD-SWPT", SwaptionVolParams(**RATES, discount_curve_id="USD-OIS")),
+    "swaption_vol": lambda: CalibrationStep(
+        "USD-SWPT",
+        SwaptionVolParams(
+            sabr_controls={
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 2000,
+                "nu_bounds": [0.001, 2.0],
+                "rho_bounds": [-0.99, 0.99],
+            },
+            sabr_mode="free",
+            sabr_beta=0.5,
+            vol_convention="lognormal",
+            **RATES,
+            discount_curve_id="USD-OIS",
+        ),
+    ),
     "base_correlation": lambda: CalibrationStep(
         "CDX-CORR",
         BaseCorrelationParams(
@@ -153,7 +200,6 @@ STEPS = {
             index_version=1,
             maturity="2031-05-08",
             discount_curve_id="USD-OIS",
-            date_regime="bespoke",
         ),
     ),
     "student_t": lambda: CalibrationStep(
@@ -161,7 +207,6 @@ STEPS = {
         StudentTParams(
             base_date=BASE,
             notional=1.0,
-            date_regime="bespoke",
             fit_id="TRANCHE-1-DF",
             tranche_instrument_id="TRANCHE-1",
             correlation=0.3,
@@ -182,7 +227,18 @@ STEPS = {
     "svi_surface": lambda: CalibrationStep(
         "AAPL-SVI",
         SviSurfaceParams(
-            base_date=BASE, underlying_ticker="AAPL", expiry_extrapolation="error", slice_vol_tolerance=0.001
+            base_date=BASE,
+            underlying_ticker="AAPL",
+            expiry_extrapolation="error",
+            fit_controls={
+                "seed": {"a": 0.04, "b": 0.1, "rho": 0.0, "m": 0.0, "sigma": 0.1},
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 300,
+                "density_points": [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+                "density_tolerance": 1e-10,
+            },
+            slice_vol_tolerance=0.001,
         ),
     ),
     "xccy_basis": lambda: CalibrationStep(
@@ -384,6 +440,23 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
         "index_version": 1,
         "upfront_basis": "clean",
         "settlement_date": "2026-05-13",
+        "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+        "terms": {
+            "first_covered_day": "2026-03-20",
+            "settlement": {
+                "protection": {"type": "civil_day"},
+                "include_today": True,
+                "quote": {"type": "dirty"},
+                "claims": {"type": "scheduled"},
+                "limits": {
+                    "normalized_tolerance": 1e-8,
+                    "max_depth": 20,
+                    "grid_step": 0.001,
+                    "max_factor_evaluations": 100000000,
+                    "max_state_visits": 20000000000,
+                },
+            },
+        },
         "credit_events": [],
         "fit_tolerance": 0.001,
         "attachment": 0.03,
@@ -393,6 +466,12 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
         "coupon_bp": 100.0,
         "convention": {"currency": "USD", "doc_clause": "cr14"},
     }
+    # A signed running coupon is independent of the signed upfront.
+    for coupon in (0.0, -50.0):
+        signed = CdsTrancheQuote(fields | {"coupon_bp": coupon})
+        assert signed.coupon_bp == coupon
+        assert signed.schedule == fields["schedule"]
+        assert signed.terms == fields["terms"]
     half_percent = CdsTrancheQuote(fields | {"attachment": 0.0, "detachment": 0.005})
     assert (half_percent.attachment, half_percent.detachment) == (0.0, 0.005)
     assert CdsTrancheQuote(fields | {"attachment": 0.01, "detachment": 1.0}).detachment == 1.0
@@ -402,7 +481,7 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
         {"detachment": 1.01},
         {"attachment": 0.07},
         {"upfront_fraction": 4.25},
-        {"coupon_bp": 0.0},
+        {"schedule": {"type": "bespoke", "slices": []}},
         {"convention": {"currency": "USD", "doc_clause": "bad_clause"}},
         {"convention": {"currency": "NOT_CURRENCY", "doc_clause": "cr14"}},
         {"maturity": "not-a-date"},
@@ -416,7 +495,7 @@ def test_checked_quote_constructors_reject_invalid_values() -> None:
         # A non-finite float is not JSON, so the params object itself is rejected.
         with pytest.raises(
             ValueError,
-            match=r"attachment|detachment|upfront_fraction|coupon_bp|NOT_CURRENCY|bad_clause|date|CdsTrancheQuote params",
+            match=r"attachment|detachment|upfront_fraction|coupon_bp|schedule|NOT_CURRENCY|bad_clause|date|CdsTrancheQuote params",
         ):
             CdsTrancheQuote(fields | patch)
 
@@ -512,7 +591,10 @@ def test_restored_tranche_selects_the_quoted_index_version_and_maturity() -> Non
     trade = CdsTranche.from_json(json.dumps(wire))
     quote = next(q for q in envelope["market_data"] if q["kind"] == "cds_tranche_quote")
     pv = price_instrument(trade, market, "2026-05-08").value.amount
-    assert abs(pv) <= float(spec["notional"]["amount"]) * quote["fit_tolerance"]
+    # USD 10m tranche, 0.1% native fit allowance.
+    assert spec["notional"]["amount"] == "10000000"
+    assert quote["fit_tolerance"] == 0.001
+    assert abs(pv) <= 10_000
     spec["index_version"] = 2
     with pytest.raises((ValueError, KeyError), match=r"correlation|Correlation"):
         price_instrument(CdsTranche.from_json(json.dumps(wire)), market, "2026-05-08")

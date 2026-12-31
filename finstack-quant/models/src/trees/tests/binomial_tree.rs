@@ -18,7 +18,7 @@ fn capture_american_lattice_keeps_rollback_and_dividend_phases() -> Result<()> {
         dividend_yield: 0.0,
         option_type: OptionType::Call,
     };
-    let lattice = BinomialTree::new(3);
+    let lattice = BinomialTree::new(3, 10_000_000).expect("valid lattice count");
     let price = || lattice.price_at_nodes(&market, LatticeExercise::American, &[(1, 15.0)]);
     let request = CaptureRequest {
         paths: None,
@@ -135,7 +135,7 @@ fn capture_american_lattice_keeps_rollback_and_dividend_phases() -> Result<()> {
 
 #[test]
 fn capture_later_window_covers_log_and_deterministic_prices() -> Result<()> {
-    let lattice = BinomialTree::new(101);
+    let lattice = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
     let request = CaptureRequest {
         paths: None,
         tree: Some(TreeWindow {
@@ -182,7 +182,7 @@ fn capture_later_window_covers_log_and_deterministic_prices() -> Result<()> {
 
 #[test]
 fn capture_log_weights_recover_rare_branch_price() -> Result<()> {
-    let lattice = BinomialTree::new(1);
+    let lattice = BinomialTree::new(1, 10_000_000).expect("valid lattice count");
     let request = CaptureRequest {
         tree: Some(TreeWindow::default()),
         paths: None,
@@ -254,7 +254,7 @@ fn excessive_lattice_workspace_fails_before_allocating_rows() {
     };
     for steps in [usize::MAX, i32::MAX as usize, 31_000_001] {
         assert!(matches!(
-            european(&BinomialTree::new(steps), &market),
+            BinomialTree::new(steps, 10_000_000).and_then(|tree| european(&tree, &market)),
             Err(Error::Validation(_))
         ));
     }
@@ -262,7 +262,7 @@ fn excessive_lattice_workspace_fails_before_allocating_rows() {
 
 #[test]
 fn extreme_lattice_prices_both_wings_when_nodes_exceed_float_range() {
-    let tree = BinomialTree::new(4001);
+    let tree = BinomialTree::new(4001, 10_000_000).expect("valid lattice count");
     let mut market = OptionMarketParams {
         spot: 100.0,
         strike: 90.0,
@@ -295,7 +295,11 @@ fn rare_down_branch_survives_a_rounded_up_probability() {
         dividend_yield: 0.0,
         option_type: OptionType::Put,
     };
-    let actual = european(&BinomialTree::new(1), &market).expect("small put");
+    let actual = european(
+        &BinomialTree::new(1, 10_000_000).expect("valid lattice count"),
+        &market,
+    )
+    .expect("small put");
     // Both positive-ordinate PP roots round to one in binary64.
     let expected = 1.086158765570067e-24;
     assert!(
@@ -337,7 +341,11 @@ fn rare_branch_survives_underflow_before_spot_scaling() {
             dividend_yield: 0.0,
             option_type,
         };
-        let price = european(&BinomialTree::new(1), &market).expect("scaled premium");
+        let price = european(
+            &BinomialTree::new(1, 10_000_000).expect("valid lattice count"),
+            &market,
+        )
+        .expect("scaled premium");
         assert!(
             (price / expected - 1.0).abs() < 2e-12,
             "{price} vs {expected}"
@@ -347,7 +355,7 @@ fn rare_branch_survives_underflow_before_spot_scaling() {
 
 #[test]
 fn deterministic_exercise_discounts_before_restoring_spot_scale() {
-    let tree = BinomialTree::new(3);
+    let tree = BinomialTree::new(3, 10_000_000).expect("valid lattice count");
     let market = OptionMarketParams {
         spot: 100.0,
         strike: 90.0,
@@ -386,7 +394,26 @@ fn positive_volatility_cannot_silently_collapse_both_branches() {
         dividend_yield: 0.0,
         option_type: OptionType::Call,
     };
-    assert!(european(&BinomialTree::new(1), &market).is_err());
+    // Decision 001. At zero carry and ATM the one-step PP2 premium is
+    // S times the inversion root. Decimal, 100 digits, σ = 2^-58.
+    let price = european(&BinomialTree::new(1, 3).unwrap(), &market).unwrap();
+    assert!((price - 135.44931362947523).abs() < 1e-11);
+    // CRR with σ = 2^-60. Independent one-step S tanh(σ/2).
+    let crr = BinomialTree::crr(1, 3).unwrap();
+    let tiny = OptionMarketParams {
+        spot: 100.,
+        strike: 100.,
+        volatility: 8.673617379884035e-19,
+        ..market
+    };
+    let actual = european(&crr, &tiny).unwrap();
+    assert!((actual - 4.336808689942018e-17).abs() < 1e-29);
+    let boundary = OptionMarketParams {
+        volatility: 0.25,
+        rate: 0.25,
+        ..tiny
+    };
+    assert!(european(&crr, &boundary).is_err());
 }
 
 #[test]
@@ -400,7 +427,7 @@ fn discount_scale_must_not_erase_a_representable_terminal_claim() {
         dividend_yield: 1000.0,
         option_type: OptionType::Call,
     };
-    let tree = BinomialTree::new(1);
+    let tree = BinomialTree::new(1, 10_000_000).expect("valid lattice count");
     let ordinary = OptionMarketParams {
         rate: 0.0,
         dividend_yield: 0.0,
@@ -423,7 +450,7 @@ fn discount_scale_must_not_erase_a_representable_terminal_claim() {
 
 #[test]
 fn one_step_call_and_put_preserve_spot_and_flat_rate() {
-    let tree = BinomialTree::new(1);
+    let tree = BinomialTree::new(1, 10_000_000).expect("valid lattice count");
     let call = OptionMarketParams {
         spot: 100.0,
         strike: 101.0,
@@ -465,7 +492,7 @@ fn binomial_tree_prices_are_bit_pinned() {
         dividend_yield: 0.0,
         option_type: crate::types::OptionType::Call,
     };
-    let tree = BinomialTree::new(51);
+    let tree = BinomialTree::new(51, 10_000_000).expect("valid lattice count");
     let call_price = european(&tree, &call).expect("European call");
     let put_price = tree
         .price_at_nodes(&put, LatticeExercise::Bermudan(&[13, 26, 38]), &[])
@@ -486,7 +513,7 @@ fn binomial_tree_prices_are_bit_pinned() {
 #[test]
 fn vanilla_tree_entry_points_reject_invalid_prices() {
     {
-        let tree = BinomialTree::new(21);
+        let tree = BinomialTree::new(21, 10_000_000).expect("valid lattice count");
         for invalid in [0.0, -100.0, f64::NAN, f64::INFINITY] {
             for (spot, strike) in [(invalid, 100.0), (100.0, invalid)] {
                 let params = OptionMarketParams {
@@ -516,7 +543,7 @@ fn vanilla_tree_entry_points_reject_invalid_prices() {
 #[test]
 fn cash_dividend_tree_preserves_continuous_carry_in_deterministic_limit() {
     {
-        let tree = BinomialTree::new(101);
+        let tree = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
         // Deterministic cash transfer on step 50, discounted to inception.
         for (yield_rate, option_type, expected) in [
             (-0.02, OptionType::Call, 4.926284804236745),
@@ -560,7 +587,7 @@ fn vanishing_cash_dividend_converges_to_continuous_yield_price() {
         option_type: OptionType::Call,
     };
     {
-        let tree = BinomialTree::new(101);
+        let tree = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
         let without_cash = tree.price_american(&params, &[]).expect("continuous yield");
         let with_cash = tree
             .price_american(&params, &[(0.49504950495049505, 1e-8)])
@@ -586,7 +613,7 @@ fn test_leisen_reimer_converges_call() {
         option_type: crate::types::OptionType::Call,
     };
 
-    let lr = BinomialTree::new(401);
+    let lr = BinomialTree::new(401, 10_000_000).expect("valid lattice count");
     let lr_price = european(&lr, &market_params).expect("should succeed");
 
     assert!((lr_price - 10.45058137463141).abs() < 1e-10);
@@ -613,7 +640,7 @@ fn test_leisen_reimer_converges_put() {
         option_type: crate::types::OptionType::Put,
     };
 
-    let lr = BinomialTree::new(201);
+    let lr = BinomialTree::new(201, 10_000_000).expect("valid lattice count");
     let lr_put = european(&lr, &market_params).expect("should succeed");
 
     assert!((lr_put - 5.5735173102753235).abs() < 1e-10);
@@ -658,7 +685,7 @@ fn test_leisen_reimer_parameter_sanity_edges() {
             0.5005067287622214,
         ),
     ] {
-        let tree = BinomialTree::new(51);
+        let tree = BinomialTree::new(51, 10_000_000).expect("valid lattice count");
         let factors = tree
             .calculate_parameters(spot, strike, r, sigma, t_small, q)
             .expect("LR params should compute");
@@ -684,7 +711,7 @@ fn test_bermudan_between_european_and_american() {
         option_type: crate::types::OptionType::Put,
     };
 
-    let tree = BinomialTree::new(101);
+    let tree = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
 
     // Exercise allowed roughly quarterly, on exact lattice nodes.
     let exercise_nodes = [25, 50, 76, 101];
@@ -711,7 +738,7 @@ fn test_bermudan_between_european_and_american() {
 
 #[test]
 fn raw_bermudan_events_must_be_exact_nodes() {
-    let tree = BinomialTree::new(201);
+    let tree = BinomialTree::new(201, 10_000_000).expect("valid lattice count");
     assert!(tree.exact_node(0.4958904109589041, 1.0).is_err());
     assert!(tree.exact_node(0.4986301369863014, 1.0).is_err());
     for (steps, time, node) in [
@@ -726,7 +753,8 @@ fn raw_bermudan_events_must_be_exact_nodes() {
         (101, 1.0, 101),
     ] {
         assert_eq!(
-            BinomialTree::new(steps)
+            BinomialTree::new(steps, 10_000_000)
+                .expect("valid lattice count")
                 .exact_node(time, 1.0)
                 .expect("node"),
             node
@@ -749,8 +777,8 @@ fn test_lr_odd_converges_faster() {
     let bs_analytical = 10.450583572185568;
 
     // Check the independent discrete value and convergence to the analytic limit.
-    let lr_tree = BinomialTree::new(101);
-    assert_eq!(lr_tree.steps, 101, "literal odd size");
+    let lr_tree = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
+    assert_eq!(lr_tree.steps(), 101, "literal odd size");
 
     let lr_price = european(&lr_tree, &market_params).expect("should succeed");
 
@@ -766,7 +794,7 @@ fn test_lr_odd_converges_faster() {
 }
 
 #[test]
-fn pricing_rejects_zero_steps_zero_time_and_negative_volatility() {
+fn expiry_is_intrinsic_after_count_and_market_validation() {
     let mut market = OptionMarketParams {
         spot: 100.0,
         strike: 100.0,
@@ -776,12 +804,12 @@ fn pricing_rejects_zero_steps_zero_time_and_negative_volatility() {
         dividend_yield: 0.0,
         option_type: OptionType::Call,
     };
-    assert!(european(&BinomialTree::new(0), &market).is_err());
-    let tree = BinomialTree::new(101);
+    assert!(BinomialTree::new(0, 10_000_000).is_err());
+    let tree = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
     market.time_to_expiry = 0.0;
     for volatility in [0.0, 0.20] {
         market.volatility = volatility;
-        assert!(european(&tree, &market).is_err());
+        assert_eq!(european(&tree, &market).unwrap(), 0.0);
     }
     market.time_to_expiry = 1.0;
     market.volatility = -0.1;
@@ -836,7 +864,11 @@ fn even_step_european_prices_equal_black_scholes() {
                     time_to_expiry: expiry,
                     option_type,
                 };
-                let actual = european(&BinomialTree::new(steps), &market).expect("even grid");
+                let actual = european(
+                    &BinomialTree::new(steps, 10_000_000).expect("valid lattice count"),
+                    &market,
+                )
+                .expect("even grid");
                 assert!(
                     (actual / expected - 1.0).abs() < 1e-11,
                     "{market:?} steps={steps}: {actual} vs {expected}"
@@ -863,7 +895,11 @@ fn even_step_european_prices_resolve_deep_wings() {
             option_type: OptionType::Call,
         };
         for steps in [2, 202] {
-            let actual = european(&BinomialTree::new(steps), &market).expect("deep wing");
+            let actual = european(
+                &BinomialTree::new(steps, 10_000_000).expect("valid lattice count"),
+                &market,
+            )
+            .expect("deep wing");
             assert!(
                 (actual / expected - 1.0).abs() < 1e-9,
                 "steps={steps}: {actual:e} vs {expected:e}"
@@ -887,7 +923,11 @@ fn even_steps_resolve_branches_at_negligible_volatility() {
                 time_to_expiry: 4.0 / 365.0,
                 option_type: OptionType::Put,
             };
-            let price = european(&BinomialTree::new(steps), &market).expect("intrinsic limit");
+            let price = european(
+                &BinomialTree::new(steps, 10_000_000).expect("valid lattice count"),
+                &market,
+            )
+            .expect("intrinsic limit");
             assert!(
                 (price - 0.01).abs() < 1e-10,
                 "{steps}/{volatility}: {price}"
@@ -909,7 +949,8 @@ fn even_step_bermudan_put_matches_finite_differences() {
         time_to_expiry: 364.0 / 365.0,
         option_type: OptionType::Put,
     };
-    let price = BinomialTree::new(204)
+    let price = BinomialTree::new(204, 10_000_000)
+        .expect("valid lattice count")
         .price_at_nodes(&market, LatticeExercise::Bermudan(&[51, 102, 153]), &[])
         .expect("Bermudan put");
     assert!((price - 12.582_696).abs() < 0.002, "{price}");
@@ -918,7 +959,7 @@ fn even_step_bermudan_put_matches_finite_differences() {
 #[test]
 fn leisen_reimer_distinguishes_zero_intrinsic_from_tail_underflow() {
     for steps in [201, 202] {
-        check_tail_underflow(&BinomialTree::new(steps));
+        check_tail_underflow(&BinomialTree::new(steps, 10_000_000).expect("valid lattice count"));
     }
 }
 
@@ -957,7 +998,7 @@ fn check_tail_underflow(tree: &BinomialTree) {
 
 #[test]
 fn cash_dividend_at_maturity_is_ex_dividend_at_expiry() {
-    let tree = BinomialTree::new(101);
+    let tree = BinomialTree::new(101, 10_000_000).expect("valid lattice count");
     let params = OptionMarketParams {
         spot: 100.0,
         strike: 90.0,
@@ -988,14 +1029,16 @@ fn crr_even_steps_match_black_scholes_and_lr_american_and_reject_invalid() -> Re
         time_to_expiry: 1.0,
         option_type: OptionType::Put,
     };
-    let crr = BinomialTree::crr(400);
+    let crr = BinomialTree::crr(400, 10_000_000).expect("valid lattice count");
     assert_eq!(crr.method(), BinomialMethod::Crr);
     let bs = bs_price(&params)?;
     let crr_euro = crr.price_at_nodes(&params, LatticeExercise::Bermudan(&[]), &[])?;
     assert!((crr_euro - bs).abs() < 0.02, "crr={crr_euro} bs={bs}");
 
     let crr_amer = crr.price_at_nodes(&params, LatticeExercise::American, &[])?;
-    let lr_amer = BinomialTree::new(401).price_at_nodes(&params, LatticeExercise::American, &[])?;
+    let lr_amer = BinomialTree::new(401, 10_000_000)
+        .expect("valid lattice count")
+        .price_at_nodes(&params, LatticeExercise::American, &[])?;
     assert!(
         (crr_amer - lr_amer).abs() < 0.02,
         "crr_amer={crr_amer} lr_amer={lr_amer}"
@@ -1004,11 +1047,7 @@ fn crr_even_steps_match_black_scholes_and_lr_american_and_reject_invalid() -> Re
     let crr_berm = crr.price_at_nodes(&params, LatticeExercise::Bermudan(&[100, 200, 300]), &[])?;
     assert!(crr_berm + 1e-12 >= crr_euro && crr_berm <= crr_amer + 1e-12);
 
-    assert!(
-        BinomialTree::crr(0)
-            .price_at_nodes(&params, LatticeExercise::American, &[])
-            .is_err()
-    );
+    assert!(BinomialTree::crr(0, 10_000_000).is_err());
     let bad_drift = OptionMarketParams {
         rate: 1.5,
         dividend_yield: 0.0,
@@ -1017,9 +1056,237 @@ fn crr_even_steps_match_black_scholes_and_lr_american_and_reject_invalid() -> Re
         ..params
     };
     assert!(
-        BinomialTree::crr(2)
+        BinomialTree::crr(2, 10_000_000)
+            .expect("valid lattice count")
             .price_at_nodes(&bad_drift, LatticeExercise::American, &[])
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn expiry_reserve_and_exercise_phase_are_independent() -> Result<()> {
+    // Decision 002. One ten-unit claim with zero carry and deterministic spot.
+    let params = OptionMarketParams {
+        spot: 100.0,
+        strike: 95.0,
+        rate: 0.0,
+        dividend_yield: 0.0,
+        time_to_expiry: 1.0,
+        volatility: 0.0,
+        option_type: OptionType::Call,
+    };
+    let tree = BinomialTree::new(2, 3)?;
+    let ex = DividendReserve {
+        origin: DividendPhase::Ex,
+        jumps: &[(2, 10.0)],
+        terminal: DividendPhase::Ex,
+        after_expiry: 0.0,
+    };
+    let cum = DividendReserve {
+        terminal: DividendPhase::Cum,
+        ..ex
+    };
+    let later = DividendReserve {
+        jumps: &[],
+        after_expiry: 10.0,
+        ..ex
+    };
+    for (reserve, expected) in [(ex, 0.0), (cum, 5.0), (later, 5.0)] {
+        let value = tree.price_with_reserve(&params, LatticeExercise::Bermudan(&[]), reserve)?;
+        assert!((value - expected).abs() < 1e-12);
+    }
+    let root = DividendReserve {
+        origin: DividendPhase::Cum,
+        jumps: &[(0, 10.0)],
+        ..ex
+    };
+    let before = LatticeExercise::Phased(&[(0, DividendPhase::Cum)]);
+    let after = LatticeExercise::Phased(&[(0, DividendPhase::Ex)]);
+    assert_eq!(tree.price_with_reserve(&params, before, root)?, 5.0);
+    assert_eq!(tree.price_with_reserve(&params, after, root)?, 0.0);
+    let right = LatticeExercise::Phased(&[(2, DividendPhase::Cum)]);
+    assert!((tree.price_with_reserve(&params, right, ex)? - 5.0).abs() < 1e-12);
+    let stochastic = OptionMarketParams {
+        volatility: 0.20,
+        ..params
+    };
+    assert!(
+        tree.price_with_reserve(&stochastic, LatticeExercise::American, ex)
+            .is_err()
+    );
+    let depleted = DividendReserve {
+        after_expiry: 95.0,
+        ..later
+    };
+    assert!(
+        BinomialTree::new(2, 6)?
+            .price_with_reserve(&stochastic, LatticeExercise::American, depleted)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn delayed_cash_uses_dated_ex_to_pay_factor() -> Result<()> {
+    use finstack_quant_core::{
+        currency::Currency,
+        dates::{Date, DayCount},
+        market_data::{dividends::DividendEvent, term_structures::DiscountCurve},
+        money::Money,
+    };
+    // Decision 002. Two distinct claims from the same .98 ex factor,
+    // paying at the .95 and .91 curve knots.
+    let date = |day| Date::from_ordinal_date(2025, day).unwrap();
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(date(1))
+        .day_count(DayCount::Act360)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+        .knots([(0., 1.), (0.25, 0.98), (0.5, 0.95), (0.75, 0.91)])
+        .build()?;
+    let event = DividendEvent::new("A", date(91), date(181), Money::new(3., Currency::USD)?)?;
+    let next = DividendEvent::new("B", date(91), date(271), Money::new(2., Currency::USD)?)?;
+    assert!((ex_claim(&event, &curve)? - 2.9081632653061225).abs() < 1e-13);
+    assert!((ex_claim(&next, &curve)? - 1.8571428571428572).abs() < 1e-13);
+    let schedule = finstack_quant_core::market_data::dividends::DividendSchedule::new(
+        "ACME-CASH",
+        "ACME",
+        "common",
+        Currency::USD,
+        vec![event, next],
+    )?;
+    let source = DatedDividends {
+        schedule: &schedule,
+        funding: &curve,
+        as_of: date(1),
+        expiry: date(181),
+        horizon: date(271),
+        origin: DividendPhase::Ex,
+        terminal: DividendPhase::Ex,
+    };
+    let params = OptionMarketParams {
+        spot: 100.,
+        strike: 90.,
+        rate: 0.,
+        dividend_yield: 0.,
+        volatility: 0.,
+        time_to_expiry: 0.4931506849315068,
+        option_type: OptionType::Call,
+    };
+    // Cash paid after exercise contributes its ex-date claim. The two
+    // claims reduce the zero-carry terminal spot to 95.23469387755102.
+    let actual = BinomialTree::new(2, 10)?.price_with_schedule(
+        &params,
+        LatticeExercise::Bermudan(&[]),
+        &source,
+    )?;
+    assert!((actual - 5.23469387755102).abs() < 1e-12);
+    assert!(
+        BinomialTree::new(3, 10)?
+            .price_with_schedule(&params, LatticeExercise::Bermudan(&[]), &source)
+            .is_err()
+    );
+    let expired = DatedDividends {
+        as_of: date(91),
+        expiry: date(91),
+        origin: DividendPhase::Cum,
+        terminal: DividendPhase::Cum,
+        ..source
+    };
+    let terminal = OptionMarketParams {
+        time_to_expiry: 0.,
+        ..params
+    };
+    assert_eq!(
+        BinomialTree::new(2, 10)?.price_with_schedule(
+            &terminal,
+            LatticeExercise::Bermudan(&[]),
+            &expired
+        )?,
+        10.
+    );
+    let early = DividendEvent::new("C", date(91), date(1), Money::new(2., Currency::USD)?)?;
+    assert!(ex_claim(&early, &curve).is_err());
+    Ok(())
+}
+
+#[test]
+fn common_reserve_horizon_across_expiries() -> Result<()> {
+    // Decision 002 independent arithmetic checks, semiannual CRR steps,
+    // common H = 2y and a single 99.99 claim at 1.5y. Published to 12 decimals.
+    let one_year = OptionMarketParams {
+        spot: 100.,
+        strike: 100.,
+        rate: 0.,
+        dividend_yield: 0.,
+        volatility: 0.2,
+        time_to_expiry: 1.,
+        option_type: OptionType::Call,
+    };
+    let two_years = OptionMarketParams {
+        time_to_expiry: 2.,
+        ..one_year
+    };
+    let later = DividendReserve {
+        origin: DividendPhase::Ex,
+        terminal: DividendPhase::Ex,
+        jumps: &[],
+        after_expiry: 99.99,
+    };
+    let short =
+        BinomialTree::crr(2, 6)?.price_with_reserve(&one_year, LatticeExercise::American, later)?;
+    let long = BinomialTree::crr(4, 15)?.price_with_reserve(
+        &two_years,
+        LatticeExercise::American,
+        DividendReserve {
+            jumps: &[(3, 99.99)],
+            after_expiry: 0.,
+            ..later
+        },
+    )?;
+    assert!((short - 0.000705930622).abs() < 1e-12);
+    assert!((long - 0.001057136973).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
+fn two_step_crr_respects_cum_and_ex_bermudan_rights() -> Result<()> {
+    // Decision 002 finite enumeration in spot currency. The published
+    // premiums have 10–11 digits after the decimal point.
+    let tree = BinomialTree::crr(2, 6)?;
+    let cum = [(1, DividendPhase::Cum)];
+    let ex = [(1, DividendPhase::Ex)];
+    for (option_type, expected) in [
+        (
+            OptionType::Call,
+            [5.67366622620, 7.12941962904, 5.67366622620],
+        ),
+        (
+            OptionType::Put,
+            [10.50158467566, 10.50158467566, 11.28826329909],
+        ),
+    ] {
+        let params = OptionMarketParams {
+            spot: 100.,
+            strike: 100.,
+            rate: 0.05,
+            dividend_yield: 0.02,
+            time_to_expiry: 1.,
+            volatility: 0.2,
+            option_type,
+        };
+        for (rights, price) in [
+            LatticeExercise::Bermudan(&[]),
+            LatticeExercise::Phased(&cum),
+            LatticeExercise::Phased(&ex),
+        ]
+        .into_iter()
+        .zip(expected)
+        {
+            let actual = tree.price_at_nodes(&params, rights, &[(1, 8.)])?;
+            assert!((actual - price).abs() < 1e-10);
+        }
+    }
     Ok(())
 }

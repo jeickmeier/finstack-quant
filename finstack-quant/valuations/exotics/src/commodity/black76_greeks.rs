@@ -37,7 +37,7 @@ pub(crate) fn black76_option_greeks(
     let Some(g) = black76_greeks(forward, strike, sigma, time, option_type)? else {
         return Ok(OptionGreeks::default());
     };
-    let (d1, d2) = d1_d2_black76(forward, strike, sigma, time);
+    let (d1, d2) = d1_d2_black76(forward, strike, sigma, time)?;
     let pdf_d1 = norm_pdf(d1)?;
     let total_scale = discount_or_annuity * scale;
 

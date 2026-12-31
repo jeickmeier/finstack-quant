@@ -9,8 +9,8 @@ use std::sync::{Arc, OnceLock};
 
 // Pricing Model Constants
 //
-// These are fixed parameters of the tranche pricing model; callers choose only
-// the copula via [`CdsTranchePricer::with_copula`].
+// Trade-level controls can tighten the single-integral resolution and
+// constrain aggregate work in addition to the per-node ceilings below.
 
 /// Absolute error budget for one capped pool expectation, in portfolio
 /// fractions. Tail truncation and nested-factor quadrature each consume a
@@ -22,33 +22,13 @@ pub(super) const INTEGRATION_TOLERANCE: f64 = 1e-10;
 /// absolute quadrature error must meet the total budget, or pricing fails.
 pub(super) const INTEGRATION_MAX_DEPTH: usize = 20;
 
-/// Hard limit on integrand evaluations per conditioning interval.
-///
-/// A full refinement to [`INTEGRATION_MAX_DEPTH`] needs `2^21 + 3` samples, so
-/// this limit never changes a result that the depth limit allows; it bounds
-/// the work explicitly, as the adaptive rule requires.
+/// Total factor evaluations per capped integral, including nested
+/// conditional normals, clipping atoms and both Student-t scale orders.
 pub(super) const INTEGRATION_MAX_EVALS: usize = 1 << 22;
-
-/// Minimum correlation value for numerical stability (avoids division by near-zero)
-pub(super) const MIN_CORRELATION: f64 = 0.01;
-
-/// Maximum correlation value for numerical stability (avoids degenerate cases)
-pub(super) const MAX_CORRELATION: f64 = 0.99;
-
-/// Boundary width for smooth correlation clamping transitions
-pub(super) const CORR_BOUNDARY_WIDTH: f64 = 0.005;
 
 /// Grid step for the heterogeneous exact convolution (fraction of portfolio
 /// notional). Grid error is separate from the factor integration tolerance.
 pub(super) const GRID_STEP: f64 = 0.001;
-
-// Numerical-Stability Constants
-//
-// These epsilons/limits are never varied by callers; they are fixed
-// numerical-stability parameters of the pricing model.
-
-/// Numerical tolerance for integration convergence and boundary checks
-pub(super) const NUMERICAL_TOLERANCE: f64 = 1e-10;
 
 /// Hard cap on convolution PMF points. Exceeding it returns an error;
 /// an exact calculation never silently switches to an approximation.
@@ -73,13 +53,13 @@ pub(super) const PAR_SPREAD_TOLERANCE: f64 = 1e-6;
 /// losses use adaptive integration over every conditioning factor with explicit
 /// tail and convergence budgets. Student-t compares two shared-scale quadratures and rejects unresolved prices.
 ///
-/// Default settings follow ISDA standard model conventions: mid-period
-/// protection timing, accrual-on-default in the premium leg, T+1 settlement
-/// for index tranches and T+3 for bespoke tranches.
+/// Settlement, accrued balances, numerical limits and quote basis are
+/// explicit terms of the trade. Protection is projected at civil closes.
 #[derive(Clone)]
 pub struct CdsTranchePricer {
     pub(super) copula_spec: CopulaSpec,
     pub(super) fixed_correlation: Option<f64>,
+    pub(super) budget: Option<super::work::ProjectionBudget>,
     #[cfg(test)]
     pub(super) conditional_pd_calls: Option<Arc<std::sync::atomic::AtomicUsize>>,
     /// Lazily prepared 32- and 64-node positive chi-squared scale rules.
@@ -116,39 +96,21 @@ pub(super) struct ElWdPoint {
     pub(super) wd_fraction: f64,
 }
 
-/// Where to discount a projected tranche cashflow.
-///
-/// All discounting is performed on the DISCOUNT curve's own time axis
-/// (its day count and base date) as a relative factor from `as_of`,
-/// mirroring the single-name CDS `df_asof_to` convention. The hazard
-/// curve's axis is never used for discount lookups.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum DiscountAt {
-    /// Discount at the cashflow's payment date:
-    /// `df_between_dates(as_of, cashflow.date)`.
-    PaymentDate,
-    /// Discount at a point inside the coupon period `[start, cashflow.date]`:
-    /// the time is interpolated at `fraction` of the period measured on the
-    /// discount curve's axis, then divided by `df` at `as_of` (relative DF).
-    /// Used for mid-period protection timing.
-    WithinPeriod {
-        /// Period start date.
-        start: Date,
-        /// Contractual protection end, independent of the coupon payment date.
-        end: Date,
-        /// Survival-weighted default-time fraction of the period, in `[0, 1]`.
-        fraction: f64,
-    },
-}
-
+/// Signed contractual or modeled cashflow on the actual payment date.
 #[derive(Debug, Clone)]
-pub(super) struct ProjectedDiscountedRow {
-    pub(super) cashflow: CashFlow,
-    pub(super) discount_at: DiscountAt,
-}
-
-impl Default for CdsTranchePricer {
-    fn default() -> Self {
-        Self::new()
-    }
+pub struct ProjectedDiscountedRow {
+    /// Cashflow with exact booked Money or finalized model amount.
+    pub cashflow: CashFlow,
+    /// Signed raw holder amount before model reporting finalization.
+    pub amount: f64,
+    /// Recognition date for modeled defaults, independent of payment.
+    pub erosion_day: Option<Date>,
+    /// Original zero-based coupon slice for a modeled or earned row.
+    pub period: Option<usize>,
+    /// True for a fixed obligation excluded from the residual quote.
+    pub confirmed: bool,
+    /// Stable component identity.
+    pub id: String,
+    /// Earned unit-coupon basis at valuation, in native currency.
+    pub elapsed: f64,
 }

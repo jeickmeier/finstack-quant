@@ -24,6 +24,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
+use finstack_quant_models::volatility::{VolBoundary, VolPoint};
 use finstack_quant_valuations_core::instruments::SettlementType;
 use finstack_quant_valuations_core::market::conventions::ids::SwaptionConventionId;
 use finstack_quant_valuations_rates::VolatilityModel;
@@ -178,6 +179,14 @@ fn swaption_vol_step_builds_and_inserts_surface() {
             id: "swpt".to_string(),
             quote_set: "swpt".to_string(),
             params: StepParams::SwaptionVol(SwaptionVolParams {
+                sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                    residual_tolerance: 1e-12,
+                    step_tolerance: 1e-12,
+                    max_iterations: 2000,
+                    nu_bounds: [0.001, 2.0],
+                    rho_bounds: [-0.99, 0.99],
+                },
+                sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
                 vol_surface_id: "USD-SWPT".to_string(),
                 base_date,
                 discount_curve_id: CurveId::from("USD-OIS"),
@@ -193,7 +202,6 @@ fn swaption_vol_step_builds_and_inserts_surface() {
                 // Vendor-grade surface fit requirements (normal vols in decimal).
                 vol_tolerance: Some(tolerances::SWAPTION_VOL_FIT_TOL_NORMAL_DECIMAL),
                 sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-                allow_sabr_missing_bucket_fallback: false,
             }),
         }],
     };
@@ -231,11 +239,29 @@ fn swaption_vol_step_builds_and_inserts_surface() {
 
     // ATM strikes for each bucket (approximate).
     let v_1y_1y = vol_provider
-        .get_normal_vol_clamped(1.0, 1.0, 0.043)
-        .expect("clamped vol");
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 1.0,
+                strike: 0.043,
+                output: VolQuoteType::Normal,
+            },
+            VolBoundary::Flat,
+        )
+        .expect("clamped vol")
+        .sigma;
     let v_1y_5y = vol_provider
-        .get_normal_vol_clamped(1.0, 5.0, 0.045)
-        .expect("clamped vol");
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.045,
+                output: VolQuoteType::Normal,
+            },
+            VolBoundary::Flat,
+        )
+        .expect("clamped vol")
+        .sigma;
     assert!((v_1y_1y - 0.009).abs() <= tolerances::SWAPTION_VOL_FIT_TOL_NORMAL_DECIMAL);
     assert!((v_1y_5y - 0.007).abs() <= tolerances::SWAPTION_VOL_FIT_TOL_NORMAL_DECIMAL);
 }
@@ -264,6 +290,14 @@ fn calibrated_swaption_surface_is_not_silently_reused_as_strike_surface() {
             id: "swpt".to_string(),
             quote_set: "swpt".to_string(),
             params: StepParams::SwaptionVol(SwaptionVolParams {
+                sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                    residual_tolerance: 1e-12,
+                    step_tolerance: 1e-12,
+                    max_iterations: 2000,
+                    nu_bounds: [0.001, 2.0],
+                    rho_bounds: [-0.99, 0.99],
+                },
+                sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
                 vol_surface_id: "USD-SWPT".to_string(),
                 base_date,
                 discount_curve_id: CurveId::from("USD-OIS"),
@@ -278,7 +312,6 @@ fn calibrated_swaption_surface_is_not_silently_reused_as_strike_surface() {
                 swap_index: Some("USD-SOFR-3M".into()),
                 vol_tolerance: None,
                 sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-                allow_sabr_missing_bucket_fallback: false,
             }),
         }],
     };
@@ -351,8 +384,17 @@ fn calibrated_swaption_surface_is_not_silently_reused_as_strike_surface() {
     )
     .expect("vol cube should resolve as a volatility source");
     let vol = vol_provider
-        .get_normal_vol_clamped(1.0, 5.0, 0.045)
-        .expect("clamped vol");
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.045,
+                output: VolQuoteType::Normal,
+            },
+            VolBoundary::Flat,
+        )
+        .expect("clamped vol")
+        .sigma;
     assert!(
         (vol - 0.007).abs() <= tolerances::SWAPTION_VOL_FIT_TOL_NORMAL_DECIMAL,
         "VolCube should produce a valid vol"
@@ -383,6 +425,14 @@ fn swaption_vol_out_of_bounds_targets_error_by_default() {
             id: "swpt".to_string(),
             quote_set: "swpt".to_string(),
             params: StepParams::SwaptionVol(SwaptionVolParams {
+                sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                    residual_tolerance: 1e-12,
+                    step_tolerance: 1e-12,
+                    max_iterations: 2000,
+                    nu_bounds: [0.001, 2.0],
+                    rho_bounds: [-0.99, 0.99],
+                },
+                sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
                 vol_surface_id: "USD-SWPT".to_string(),
                 base_date,
                 discount_curve_id: CurveId::from("USD-OIS"),
@@ -397,7 +447,6 @@ fn swaption_vol_out_of_bounds_targets_error_by_default() {
                 swap_index: Some("USD-SOFR-3M".into()),
                 vol_tolerance: None,
                 sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-                allow_sabr_missing_bucket_fallback: false,
             }),
         }],
     };
@@ -441,6 +490,14 @@ fn swaption_vol_out_of_bounds_targets_can_clamp_when_configured() {
             id: "swpt".to_string(),
             quote_set: "swpt".to_string(),
             params: StepParams::SwaptionVol(SwaptionVolParams {
+                sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                    residual_tolerance: 1e-12,
+                    step_tolerance: 1e-12,
+                    max_iterations: 2000,
+                    nu_bounds: [0.001, 2.0],
+                    rho_bounds: [-0.99, 0.99],
+                },
+                sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
                 vol_surface_id: "USD-SWPT".to_string(),
                 base_date,
                 discount_curve_id: CurveId::from("USD-OIS"),
@@ -455,7 +512,6 @@ fn swaption_vol_out_of_bounds_targets_can_clamp_when_configured() {
                 swap_index: Some("USD-SOFR-3M".into()),
                 vol_tolerance: None,
                 sabr_extrapolation: SurfaceExtrapolationPolicy::Clamp,
-                allow_sabr_missing_bucket_fallback: false,
             }),
         }],
     };
@@ -516,6 +572,14 @@ fn swaption_vol_settlement_lag_uses_canonical_tenor_axis() {
                 id: "swpt".to_string(),
                 quote_set: "swpt".to_string(),
                 params: StepParams::SwaptionVol(SwaptionVolParams {
+                    sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                        residual_tolerance: 1e-12,
+                        step_tolerance: 1e-12,
+                        max_iterations: 2000,
+                        nu_bounds: [0.001, 2.0],
+                        rho_bounds: [-0.99, 0.99],
+                    },
+                    sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
                     vol_surface_id: "USD-SWPT-SETTLED".to_string(),
                     base_date,
                     discount_curve_id: CurveId::from("USD-OIS"),
@@ -530,7 +594,6 @@ fn swaption_vol_settlement_lag_uses_canonical_tenor_axis() {
                     swap_index: Some("USD-SOFR-3M".into()),
                     vol_tolerance: Some(tolerances::SWAPTION_VOL_FIT_TOL_NORMAL_DECIMAL),
                     sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-                    allow_sabr_missing_bucket_fallback: false,
                 }),
             }],
         };
@@ -550,8 +613,17 @@ fn swaption_vol_settlement_lag_uses_canonical_tenor_axis() {
         finstack_quant_valuations_core::market::resolve_vol_source(&context, "USD-SWPT-SETTLED")
             .expect("contractual-coordinate cube");
     let vol = cube
-        .get_normal_vol(expiry_time, contractual_tenor, 0.043)
-        .expect("1Y x 1Y");
+        .quote(
+            VolPoint::Cube {
+                expiry: expiry_time,
+                tenor: contractual_tenor,
+                strike: 0.043,
+                output: VolQuoteType::Normal,
+            },
+            VolBoundary::Strict,
+        )
+        .expect("1Y x 1Y")
+        .sigma;
     assert!((vol - 0.009).abs() <= tolerances::SWAPTION_VOL_FIT_TOL_NORMAL_DECIMAL);
     let settled_error = execute_for_tenor(settled_tenor_axis)
         .expect_err("raw settled-date year fraction must not become the cube coordinate");
@@ -611,6 +683,14 @@ fn calibrate_flat_normal_cube(fixed_day_count: DayCount, tenor_years: i32) -> Ma
                 id: "normal".into(),
                 quote_set: "normal".into(),
                 params: StepParams::SwaptionVol(SwaptionVolParams {
+                    sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                        residual_tolerance: 1e-12,
+                        step_tolerance: 1e-12,
+                        max_iterations: 2000,
+                        nu_bounds: [0.001, 2.0],
+                        rho_bounds: [-0.99, 0.99],
+                    },
+                    sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
                     vol_surface_id: "DATED-NORMAL".into(),
                     base_date,
                     discount_curve_id: "USD-OIS".into(),
@@ -625,7 +705,6 @@ fn calibrate_flat_normal_cube(fixed_day_count: DayCount, tenor_years: i32) -> Ma
                     swap_index: Some("USD-SOFR-OIS".into()),
                     vol_tolerance: Some(1e-6),
                     sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-                    allow_sabr_missing_bucket_fallback: false,
                 }),
             }],
         },
@@ -649,7 +728,7 @@ fn swaption_cube_expiry_clock_is_independent_of_fixed_leg_day_count() {
                 expiry,
                 5.0,
                 0.05,
-                finstack_quant_models::volatility::VolatilityConvention::Normal,
+                finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
             )
             .expect("lookup on the swaption pricer's ACT/365F clock");
             assert!(

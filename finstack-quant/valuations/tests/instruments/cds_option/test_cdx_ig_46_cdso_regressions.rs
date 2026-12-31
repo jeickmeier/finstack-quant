@@ -24,16 +24,20 @@ fn cdx_ig_46_par_spread_and_price_strikes_match() {
     let as_of = date!(2026 - 05 - 07);
     let (mut option, market) = cdx_ig_46_fixture();
     assert_eq!(option.coupon_bp, Some(Decimal::from(100)));
-    let keys = [
-        MetricId::Dv01,
-        MetricId::Recovery01,
-        MetricId::Cs01,
-        MetricId::Delta,
-        MetricId::Gamma,
-        MetricId::Vega,
-    ];
     for model in [None, Some(CdsOptionSpreadModel::Dated)] {
         option.spread_model = model;
+        let keys = [
+            MetricId::Dv01,
+            MetricId::Recovery01,
+            MetricId::Cs01,
+            MetricId::Delta,
+            if model == Some(CdsOptionSpreadModel::Dated) {
+                MetricId::SpreadGamma
+            } else {
+                MetricId::Gamma
+            },
+            MetricId::Vega,
+        ];
         let [spread, price] = [
             CdsOptionStrike::Spread(Decimal::new(1, 2)),
             CdsOptionStrike::CleanPricePct(Decimal::from(100)),

@@ -76,8 +76,7 @@ fn direct_expiry_uses_the_original_legs_after_validation() {
         heston_price(&input, &model),
         Err(Error::Validation(_))
     ));
-    input.time_to_expiry = 0.0;
-    assert!(heston_price(&input, &HestonParams { rho: 1.0, ..model }).is_err());
+    assert!(HestonParams::new(0.04, 2.0, 0.04, 0.3, 1.0).is_err());
 }
 
 #[test]

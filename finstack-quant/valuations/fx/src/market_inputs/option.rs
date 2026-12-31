@@ -33,8 +33,8 @@ pub(crate) struct FxOptionInputRequest<'a> {
     pub(crate) foreign_discount_curve_id: &'a CurveId,
     /// Volatility surface id.
     pub(crate) vol_surface_id: &'a str,
-    /// Strike used for volatility lookup.
-    pub(crate) strike: f64,
+    /// Positive lookup strike, or no volatility for a deterministic payoff.
+    pub(crate) vol_strike: Option<f64>,
     /// Instrument-owned pricing inputs.
     pub(crate) instrument_pricing_overrides: &'a InstrumentPricingOverrides,
     /// Explicit spot scalar; `None` reads the FX matrix.
@@ -237,7 +237,8 @@ pub(crate) fn held_volatility(
     request: FxOptionInputRequest<'_>,
     rolled_date: Date,
 ) -> finstack_quant_core::Result<Option<f64>> {
-    if rolled_date >= request.expiry
+    if request.vol_strike.is_none()
+        || rolled_date >= request.expiry
         || request
             .instrument_pricing_overrides
             .market_quotes
@@ -268,35 +269,29 @@ pub(crate) fn collect_fx_option_inputs_at_spot(
         });
     }
 
-    let forward = no_vol.spot * no_vol.df_foreign / no_vol.df_domestic;
-    let pair = finstack_quant_core::money::fx::CurrencyPair::new(
-        request.base_currency,
-        request.quote_currency,
-    )?;
-    if request
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility
-        .is_none()
-    {
-        finstack_quant_core::validation::validate_f64_positive(
-            forward,
-            "FX option delivery forward",
+    let sigma = if let Some(strike) = request.vol_strike {
+        let forward = no_vol.spot * no_vol.df_foreign / no_vol.df_domestic;
+        let pair = finstack_quant_core::money::fx::CurrencyPair::new(
+            request.base_currency,
+            request.quote_currency,
         )?;
-    }
-    let sigma = finstack_quant_valuations_core::instruments::pricing::volatility::resolve_fx_sigma(
-        finstack_quant_valuations_core::instruments::pricing::volatility::FxVolatilityRequest {
-            overrides: &request.instrument_pricing_overrides.market_quotes,
-            curves: request.market,
-            vol_surface_id: request.vol_surface_id,
-            pair,
-            as_of: request.as_of,
-            expiry: request.expiry,
-            model_time: no_vol.t,
-            strike: request.strike,
-            forward,
-        },
-    )?;
+        finstack_quant_valuations_core::instruments::pricing::volatility::resolve_fx_sigma(
+            finstack_quant_valuations_core::instruments::pricing::volatility::FxVolatilityRequest {
+                delta_rel_tol: 1e-3,
+                overrides: &request.instrument_pricing_overrides.market_quotes,
+                curves: request.market,
+                vol_surface_id: request.vol_surface_id,
+                pair,
+                as_of: request.as_of,
+                expiry: request.expiry,
+                model_time: no_vol.t,
+                strike,
+                forward,
+            },
+        )?
+    } else {
+        0.0
+    };
 
     Ok(FxOptionInputs {
         spot: no_vol.spot,

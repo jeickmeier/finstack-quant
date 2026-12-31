@@ -9,13 +9,11 @@
 
 use super::helpers::*;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranchePricer;
 use time::macros::date;
 
 // ==================== Standard Portfolio Tests ====================
@@ -33,13 +31,12 @@ fn test_standard_portfolio_size() {
     );
 
     for size in [100, 125] {
-        let modified_index =
-            finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
-                .homogeneous(size, index_data.recovery_rate().expect("homogeneous"))
-                .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
-                .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
-                .build()
-                .unwrap();
+        let modified_index = gaussian_index(STANDARD_MATURITY)
+            .homogeneous(size, index_data.recovery_rate().expect("homogeneous"))
+            .index_credit_curve(std::sync::Arc::clone(index_data.index_credit_curve()))
+            .base_correlation_curve(std::sync::Arc::clone(index_data.base_correlation_curve()))
+            .build()
+            .unwrap();
 
         assert_eq!(
             modified_index.num_constituents(),
@@ -50,11 +47,7 @@ fn test_standard_portfolio_size() {
 }
 
 #[test]
-fn test_standard_tranche_derives_contractual_effective_date_for_seasoned_trade() {
-    let pricer = CdsTranchePricer::new();
-    let market = standard_market_context();
-    let as_of = base_date();
-
+fn test_standard_tranche_preserves_contractual_accrual_for_seasoned_trade() {
     let params = CdsTrancheParams::gaussian_mezzanine_tranche(
         "CDX.NA.IG.42",
         42,
@@ -64,34 +57,31 @@ fn test_standard_tranche_derives_contractual_effective_date_for_seasoned_trade()
     )
     .expect("valid tranche parameters");
 
-    let mut explicit = CdsTranche::standard(
+    let explicit = CdsTranche::new(
         "CDX-SEASONED-EXPLICIT",
         &params,
+        tranche_schedule(),
+        tranche_terms(),
         "USD-OIS",
         "CDX.NA.IG.42",
         PayReceive::Receive,
     )
     .expect("standard tranche");
-    explicit.start_date = Some(date!(2024 - 12 - 20));
-
-    let mut derived = explicit.clone();
-    derived.start_date = None;
-
-    let explicit_pv = pricer
-        .price_tranche(&explicit, &market, as_of)
-        .expect("explicit tranche price")
-        .amount();
-    let derived_pv = pricer
-        .price_tranche(&derived, &market, as_of)
-        .expect("derived tranche price")
-        .amount();
-
+    // Thirteen ACT/360 days from 20 December through the 1 January close.
     approx_eq(
-        derived_pv,
-        explicit_pv,
+        explicit
+            .clean_quote_accrual(base_date())
+            .expect("seasoned coupon"),
+        0.03611111111111111,
         1e-6,
-        "Standard tranche without explicit effective_date should derive the same contractual schedule",
+        "Seasoned tranche retains the original accrual anchor",
     );
+    let mut missing = serde_json::to_value(&explicit).expect("serialize tranche");
+    missing["schedule"]
+        .as_object_mut()
+        .expect("schedule")
+        .remove("first_accrual_day");
+    assert!(serde_json::from_value::<CdsTranche>(missing).is_err());
 }
 
 // ==================== Correlation Methodology Tests ====================
@@ -171,15 +161,19 @@ fn test_standard_day_count_act360() {
     // Reference: ISDA CDS conventions
 
     let tranche = mezzanine_tranche();
+    // The 20 Dec 2024 through 19 Mar 2025 coupon has 90 ACT/360 days.
+    // The quarterly roll starts a fresh coupon on Thursday 20 March.
     assert_eq!(
-        tranche.day_count,
-        DayCount::Act360,
-        "Standard CDS day count should be Act/360"
+        tranche
+            .clean_quote_accrual(date!(2025 - 03 - 19))
+            .expect("first coupon"),
+        0.25
     );
     assert_eq!(
-        tranche.frequency,
-        Tenor::quarterly(),
-        "Standard CDS payment frequency should be quarterly (3 months)"
+        tranche
+            .clean_quote_accrual(date!(2025 - 03 - 20))
+            .expect("new coupon"),
+        0.002777777777777778
     );
 }
 

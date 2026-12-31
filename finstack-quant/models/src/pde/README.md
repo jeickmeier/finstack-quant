@@ -1,7 +1,7 @@
 # models::pde
 
 Finite-difference PDE engines: a 1D convection-diffusion-reaction solver with
-theta / Rannacher time stepping and an implicit penalty method for early exercise, and a
+damped theta stepping and post-step exercise projection, and a
 2D tensor-product solver using the Modified Craig-Sneyd ADI scheme with an
 explicit cross-derivative term.
 
@@ -36,10 +36,10 @@ provides convergence targets for both dimensions.
 | [`grid2d.rs`](grid2d.rs) | `Grid2D` tensor product, row-major indexing, bilinear interpolation |
 | [`operator.rs`](operator.rs) | `TridiagOperator` assembly, boundary elimination, Thomas solve |
 | [`operator2d.rs`](operator2d.rs) | `Operators2D` (per-line directional tridiagonals + cross-derivative coefficients), the monotone upwind switch, `apply_cross_derivative` |
-| [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional Rannacher start-up) |
+| [`stepper.rs`](stepper.rs) | `ThetaStepper` (theta scheme with optional backward-Euler startup) |
 | [`adi.rs`](adi.rs) | `McsStepper` (Modified Craig-Sneyd), `AdiWorkBuffers`, `with_boundaries` |
 | [`exercise.rs`](exercise.rs) | `EarlyExercise`, `ExerciseType::{American, Bermudan}` |
-| [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution` |
+| [`solver.rs`](solver.rs) | `Solver1D`, `Solver1DBuilder`, `PdeSolution`, `ExerciseBracket` |
 | [`solver2d.rs`](solver2d.rs) | `Solver2D`, `PdeSolution2D` |
 | [`bridge.rs`](bridge.rs) | `BlackScholesPde` in log-spot coordinates |
 | [`bridge2d.rs`](bridge2d.rs) | `HestonPde` in (log-spot, variance) coordinates; the Fourier convergence anchors |
@@ -58,7 +58,7 @@ operations use `finstack_quant_core::Result` and `finstack_quant_core::Error`.
 
 - `BoundaryCondition`, `Grid1D`, `Grid2D`, `PdeProblem1D`, `PdeProblem2D`
 - `BlackScholesPde`, `HestonPde`
-- `ThetaStepper`, `Solver1D`, `Solver1DBuilder`, `PdeSolution`
+- `ThetaStepper`, `Solver1D`, `Solver1DBuilder`, `PdeSolution`, `ExerciseBracket`
 - `McsStepper`, `Solver2D`, `PdeSolution2D`
 
 The operators (`TridiagOperator`, `Operators2D`, `apply_cross_derivative`), the
@@ -78,22 +78,24 @@ through `Solver1DBuilder::american` / `bermudan`.
 
 Accessors: `n`, `n_interior` (= `n - 2`), `points`, `h_left(i)`, `h_right(i)`,
 `x_min`, `x_max`, `interpolate(values, x)`, `derivatives(values, x)`.
-`interpolate` clamps to the boundary value outside the domain rather than
-extrapolating; `derivatives` returns an error there.
+Both value and derivative queries require finite coordinates in the
+closed domain and one finite value per knot. Public spacing queries
+also reject invalid indices.
 
 The sinh map is
 `x(ξ) = center + d·sinh(a_min + ξ(a_max − a_min))` with `d = intensity·(x_max − x_min)`
 and `a_min`/`a_max` the `asinh` of the scaled endpoints, so it is monotone by
 construction and hits the endpoints exactly (the two end nodes are overwritten
 with `x_min`/`x_max` to remove floating-point drift). Smaller `intensity` means
-tighter concentration. An inverse-sinh range below `1e-15` in magnitude
-or a nonfinite range returns `Error::Validation`. The Heston adapter splits
+tighter concentration. A collapsed or nonfinite inverse-sinh range returns `Error::Validation`. The Heston adapter splits
 the sinh map at the requested state to place both query coordinates exactly
 on the grid.
 
 `Grid2D::new(x, y)` is a tensor product of two `Grid1D`s. Layout is **row-major
 with `y` fastest**: node `(i, j)` is at flat index `i * ny + j`.
-`interpolate(values, x, y)` is bilinear and clamps outside the domain.
+`interpolate(values, x, y)` is bilinear on the closed domain.
+`derivatives(values, x, y)` returns interpolated x derivatives at fixed y.
+Both operations reject out-of-domain queries.
 
 ## Boundary conditions
 
@@ -106,6 +108,8 @@ from the tridiagonal system and folding its contribution into an RHS correction.
 | `Neumann(g)` | **One-sided at the boundary node**: `u[0] = u[1] − h·g` with `h = h_left(1)`; `main[0] += lower[0]`, correction `−lower[0]·h·g` |
 | `Linear` | `d²u/dx² = 0` ⇒ `u[0] = (1 + q)u[1] − q·u[2]`, with `q = (x[1] − x[0])/(x[2] − x[1])`; the upper edge is analogous |
 | `LinearInExp` | Zero gamma in `S = exp(x)` ⇒ `u[0] = (1 + q)u[1] − q·u[2]`, with `q = (exp(x[1]) − exp(x[0]))/(exp(x[2]) − exp(x[1]))`; the upper edge is analogous |
+
+Both secant laws require two interior nodes.
 
 `Degenerate` is the exception: it eliminates nothing. It states that the PDE
 itself holds on the edge, which is right where the diffusion normal to the edge
@@ -170,13 +174,13 @@ the default mesh carries no uniform accuracy guarantee in this regime.
 with `dt = t_from − t_to > 0`. `is_time_homogeneous() == true` collapses the two
 assemblies into one. Constructors: `crank_nicolson(n)` (θ = 0.5),
 `implicit(n)` (θ = 1.0), and checked `custom(θ, n)` for θ in [0.5, 1].
-`ThetaStepper::rannacher(implicit_steps, n_steps)` runs `implicit_steps` fully
+`ThetaStepper::damped_crank_nicolson(implicit_steps, n_steps)` runs `implicit_steps` fully
 implicit steps at the terminal condition and Crank-Nicolson thereafter, which
 damps the high-frequency modes a payoff kink injects and which plain CN
 propagates undamped.
 
 `Solver1D::builder()` is the only way to obtain a `Solver1DBuilder`, which
-exposes `grid`, `crank_nicolson`, `implicit`, `rannacher`, `american`,
+exposes `grid`, `crank_nicolson`, `implicit`, `damped_crank_nicolson`, `american`,
 `bermudan`, `build`.
 
 ### Stability and failure modes
@@ -192,50 +196,35 @@ exposes `grid`, `crank_nicolson`, `implicit`, `rannacher`, `american`,
 | Degenerate Thomas pivot | `Error::Internal` |
 
 `ThetaStepper::time_levels` and `McsStepper::time_levels` return
-`Result<Vec<f64>>`. Both solvers use the same checked generator, including
-for the graded American grid. The storage budget includes both endpoints,
-so it allows at most 63,999,999 intervals.
+`Result<Vec<f64>>`. Both solvers use the same checked generator. American
+exercise uses three nested time grids. The storage budget includes both endpoints,
+so a single grid allows at most 63,999,999 intervals. The American
+solver admits 7N+3 stored time coordinates within that same budget.
 
 Crank-Nicolson can oscillate near nonsmooth terminal payoffs. The stability of a full pricing problem also depends on its spatial operator and boundary conditions.
 
-The Thomas guard rejects a pivot that is non-finite or whose magnitude has
-fallen below `THOMAS_PIVOT_REL_EPS = 1e-12` times the row scale
-`max(|term_a|, |term_b|, 1.0)`. The floor of 1 also imposes an absolute
-threshold on rows with small coefficients.
+The common Thomas solver rejects zero and nonfinite pivots and checks
+the componentwise residual against 64 binary64 machine epsilons. Rows
+with small values have no absolute error floor. Extreme tail lines retain
+their exponents through the residual check before output rounding.
 
 ### Early exercise
 
-`EarlyExercise` enforces American exercise inside every implicit solve with
-the penalty method of Forsyth and Vetzal (2002). Each step solves
+American exercise uses the [three-grid projection decision](../../../../docs/decisions/financial/models-numerical/pde-exercise-projection.md).
+The solver takes the larger of continuation and immediate exercise after
+each theta step on N, 2N and 4N intervals. All layers use the same spatial
+axis and restart the configured damping count at maturity. An explicit
+`solve_on_grid` schedule retains the supplied knots and bisects each
+interval twice. An unrepresentable midpoint fails the solve.
 
-```text
-(I − α·A + P)·u = rhs + P·payoff,    P = diag(α / 1e-8 where u < payoff)
-```
-
-where `α` is the implicit weight of the step: `θ·dt` for a theta step, and
-`k_n / c0` for the BDF2 march below (`k_n` the step, `c0 = (1+2w)/(1+w)` with
-`w` the ratio of this step to the previous one).
-
-and repeats with `P` taken from the new solution until the penalized set stops
-changing or the solution stops moving (usually two or three Thomas solves;
-fifty without settling is an `Error::Internal`). The penalty is
-`alpha / 1e-8` (Forsyth and Vetzal's `1/tol` per unit of implicit weight): the
-constraint error it leaves, about rate × strike × 1e-8, does not depend on the
-step, and the residual's sign, which lets a node leave the exercise region as
-the boundary moves, stays clear of rounding. A fixed penalty large enough to
-clamp exactly (1e10) hid that sign on fine grids under coarse steps and priced
-an ATM put at 4.0 against 7.018.
-
-An American solve marches its own scheme: variable-step BDF2, started by one
-implicit Euler step, on time levels equally spaced in the square root of time
-to maturity. Only the stepper's step count is used. Crank-Nicolson does not
-damp the kink the constraint leaves at the moving boundary, and the boundary
-moves like the square root of time to maturity near expiry, so equal steps
-under-resolve it. On a one-year ATM American put the error falls by about four
-per refinement of space and time together (2.8e-4 per unit at 200 points and
-100 steps). Projecting the unconstrained Crank-Nicolson solution onto the
-payoff after each step, the former scheme, was first order: 4.7e-3 at the same
-grid, halving with each doubling.
+Let V₁, V₂ and V₄ denote the projected fields at valuation. Form
+`A = 2V₂ − V₁` and `B = 2V₄ − V₂` and return the larger of
+`B + (B − A)/(2√2 − 1)` and the obstacle before reconstructing the
+edges. This Richardson combination targets the linear and three-halves
+powers of the time step. It costs 7N theta solves and requires three
+interior fields. `get_exercise_brackets()` reports adjacent changes
+in strict exercise preference on the finest schedule. Ties keep
+continuation.
 
 Bermudan exercise takes `max(u, payoff)` at each selected receiving time.
 Supply a nonempty set of distinct, finite times in `[0, T)` that exactly
@@ -246,7 +235,7 @@ checks the obstacle length and values before solving.
 
 ### Solution
 
-`PdeSolution` carries `grid` and `values` (all nodes, boundaries included).
+`PdeSolution` exposes read-only `get_grid()` and `get_values()` accessors, including both boundaries.
 `interpolate(x)` is linear. Coordinates are the problem's, not the
 instrument's: under the log-spot bridges `x = ln S`.
 
@@ -254,7 +243,7 @@ instrument's: under the log-spot bridges `x = ln S`.
 takes the derivatives of the parabola through its nearest three nodes, and a
 query between nodes blends the two estimates linearly. A log-spot problem turns
 them into `delta = u_x / S` and `gamma = (u_xx − u_x) / S²`. For a 2D solution,
-apply `Grid1D::derivatives` to the grid line of the fixed coordinate.
+use `PdeSolution2D::derivatives(x, y)` at fixed y.
 
 Do not difference reprices for a second-order Greek. The price error depends on
 where the strike and the query fall between the nodes, and a reprice usually
@@ -271,13 +260,10 @@ x (`op_x[j]`, size `nx_interior`) and one per interior x-level along y
 coefficients. **The reaction term `c·u` is split 50/50** between the two
 directional operators so the ADI splitting does not double-count it.
 
-The mixed term is always explicit, precomputed as `a_xy / (4·hx·hy)` with
-`hx = ½(h_left + h_right)` and applied to the solved values and the four
-reconstructed edges via the four-point stencil
-
-```text
-∂²u/∂x∂y ≈ [ u(i+1,j+1) − u(i+1,j−1) − u(i−1,j+1) + u(i−1,j−1) ] / (4·hx·hy)
-```
+The explicit mixed term uses the tensor product of nonuniform
+three-point central first derivatives on the matching stage field.
+All nine nodes can contribute on uneven axes. The represented
+diffusion must satisfy `a_xy² ≤ 4 a_xx a_yy` exactly.
 
 `node_stencil` carries the **monotone upwind switch**: the second-order central
 convection stencil is used while the off-diagonals stay non-negative
@@ -308,7 +294,7 @@ The `Yⱼ` lines alone are the first-order Douglas scheme; the `Ŷ₀`/`Ỹⱼ` 
 upgrade it to second order. At θ = ½ the `Ỹ₀` line vanishes and MCS degenerates
 to plain Craig-Sneyd — the type name is historical.
 
-The implementation uses `MCS_THETA = 1/3`. Its stability on an individual
+The implementation fixes `θ = 1/3`. Its stability on an individual
 grid depends on the coefficients, boundaries and mixed stencil. The test
 `bridge2d::tests::heston_pde_mcs_negative_correlation` checks
 pricing and second-order time convergence on a fixed spatial grid. It
@@ -322,6 +308,8 @@ Each halfstep solves the x and y directional operators implicitly and keeps
 the mixed derivative explicit. This first-order directional split damps stiff
 payoff modes; it is not a fully coupled backward-Euler solve, nor MCS with θ=1.
 `McsStepper` exposes `new`, `with_damping`, `n_steps` and `time_levels`.
+For K startup intervals on an N-interval parent grid, `n_steps()?`
+reports N + K executed intervals. The parent times stay unchanged.
 Run the ADI march through `Solver2D::solve`. The one-step ADI helper is
 internal to tests. The 1D `ThetaStepper::step` is public.
 
@@ -337,7 +325,7 @@ cell between the midpoints to its neighbours. The default samples the node;
 `HestonPde` returns the exact average of the payoff, so a strike between two
 nodes does not make the price depend on where in its cell it falls.
 
-The mixed term's four-point stencil also reads the edge nodes. `fill_edge_halo`
+The mixed stencil also reads the edge nodes. `fill_edge_halo`
 reconstructs the four edges from the solved values before the predictor and again
 before the corrector: the y-edges that are not solved across interior `i`, then the
 x-edges across all `j`, so the corners use current y-edge values. `with_boundaries`
@@ -345,8 +333,8 @@ puts the same edges around the solved values once, at `t = 0`.
 
 **`Solver2D` has no early exercise.** `Solver2D::new` takes only a grid and a
 `McsStepper` (plain or `with_damping`), and the `Solver2D` struct has
-no exercise field. `PdeSolution2D` likewise exposes only `grid`, `values` and
-`interpolate`.
+no exercise field. `PdeSolution2D` exposes `get_grid`, `get_values`, `interpolate` and
+`derivatives`.
 
 `Solver2D::solve` returns `Error::Validation` for invalid time or edge
 inputs and `Error::Internal` for failed tridiagonal solves.
@@ -361,7 +349,7 @@ inputs and `Error::Internal` for failed tridiagonal solves.
 
 with `Dirichlet(0)` on the deep-OTM edge and `LinearInExp` on the deep-ITM edge, and
 reports `is_time_homogeneous() == true`. `bridge::tests` grades it against
-`finstack_quant_core::math::special_functions::norm_cdf`-based Black-Scholes at 301 sinh points and
+independent QuantLib Black premiums at 301 sinh points and
 300 CN steps: relative error below 1e-3 for both a call and a put.
 
 `HestonPde` solves, in `x = ln S` and `y = v`,
@@ -371,9 +359,9 @@ reports `is_time_homogeneous() == true`. `bridge::tests` grades it against
       + (r − q − ½v)·∂u/∂x + κ(θ − v)·∂u/∂y − r·u
 ```
 
-Variance is floored with `y.max(0.0)` in every diffusion and in `convection_x`,
-but not in `convection_y`, so the mean-reversion drift stays signed. The upper
-`v` edge uses `Linear`, since the option value is insensitive at `v → ∞`;
+The bridge requires checked Heston parameters and nonnegative
+variance. It rounds the complete diffusion products upward on the
+diagonal and toward zero off diagonal. The upper `v` edge uses `Linear`, since the option value is insensitive at `v → ∞`;
 log-spot far fields use `LinearInExp` to impose zero spot gamma (`u_xx = u_x`).
 At `v = 0` the PDE degenerates to `u_t = (r − q)·u_x + κθ·u_v − r·u`, and the
 lower edge is `Degenerate`: that equation is solved on the edge (In 't Hout &
@@ -381,8 +369,7 @@ Foulon 2010), so the variance axis must start at exactly zero. A linear
 extrapolation there converges at an order of about 1.5 when the Feller condition
 fails. The terminal payoff is averaged over each log-spot cell.
 
-The documented anchor is against
-[`closed_form::heston_price`](../closed_form/README.md):
+The Heston tests use fixed external premiums.
 
 | Test | Runs by default | Configuration | Tolerance |
 |------|-----------------|---------------|-----------|
@@ -405,9 +392,9 @@ For reference when reading a PDE price, the defaults the three pricers use:
 
 | Pricer | Grid | Steps | Notes |
 |--------|------|-------|-------|
-| Equity option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain `[min(ln S, ln K) − 5σ√t, max(ln S, ln K) + 5σ√t]` | 100, Rannacher(4) | Rannacher for European; American marches BDF2 on square-root-graded levels with the implicit `EarlyExercise` penalty; Bermudan is rejected |
+| Equity option 1D | 200 sinh nodes centered at log strike, intensity 0.1. The domain covers log spot and log strike plus diffusion and drift margins | European 100, American 100 + 200 + 400 | Four full backward-Euler intervals per layer, then Crank–Nicolson. The American route applies projection at every receiving node and checks literal spot exercise. Live equity Bermudan exercise is unsupported |
 | Equity option 2D Heston | 200 x-points (sinh on `ln S`, scale `0.1 ln 200`) × 80 v-points (sinh on `min(v0, theta_v)`, intensity 0.025) | 100, MCS + implicit damping(2) | European only; future discrete dividends rejected |
-| Barrier option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain truncated so the barrier lands on the edge node | 100, Rannacher(2) | Knock-out via `Dirichlet(0)` at the barrier; knock-in as `Vanilla − KO` on a vanilla grid that *extends* the KO grid, so shared nodes cancel discretization error rather than summing two independent grid errors |
+| Barrier option 1D | 200 sinh points, centered on `ln K`, intensity 0.1, domain truncated so the barrier lands on the edge node | 100, damped Crank–Nicolson(2) | Knock-out via `Dirichlet(0)` at the barrier; knock-in as `Vanilla − KO` on a vanilla grid that *extends* the KO grid, so shared nodes cancel discretization error rather than summing two independent grid errors |
 
 The Heston domain covers log spot and log strike, with margins for
 integrated variance and absolute carry on each side. It includes the log
@@ -455,11 +442,8 @@ and American Black–Scholes, Heston ADI and a 1D Thomas kernel.
    `McsStepper` concretely, so a second scheme means introducing a 2D
    stepper trait first.
 5. Declare the file in [`mod.rs`](mod.rs) and add the root re-export.
-6. Anchor it. Every scheme here is graded against an independent closed form —
-   the heat equation for the operators, `closed_form` Black-Scholes for 1D,
-   `closed_form::heston_price` for 2D. Add at least one always-running case that is
-   sensitive to the term you introduced; a parity or symmetry identity alone is
-   not enough (see the K = 120 note above).
+6. Use fixed independent references, including a case sensitive to the
+   term being introduced. Check the exact production price or error.
 7. Cite the scheme in the module doc with author, year, and journal per
    [`.agents/rules/rust/documentation.md`](../../../../.agents/rules/rust/documentation.md),
    and add a `docs/REFERENCES.md#anchor` where one exists.

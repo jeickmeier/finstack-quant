@@ -18,7 +18,6 @@
         0.035
       ],
       "num_factors": 2,
-      "num_forwards": 2,
       "tenors": [
         0.5,
         1.0,
@@ -29,13 +28,11 @@
         [
           [
             0.2,
-            0.0,
             0.0
           ],
           [
             0.18,
-            0.06,
-            0.0
+            0.06
           ]
         ]
       ]
@@ -43,7 +40,6 @@
   ],
   "properties": {
     "accrual_factors": {
-      "description": "Accrual factors τ_i = T_{i+1} − T_i (length N).",
       "items": {
         "format": "double",
         "type": "number"
@@ -51,7 +47,6 @@
       "type": "array"
     },
     "displacements": {
-      "description": "Displacement per forward for negative-rate support (length N).",
       "items": {
         "format": "double",
         "type": "number"
@@ -59,7 +54,6 @@
       "type": "array"
     },
     "initial_forwards": {
-      "description": "Initial forward rates F_i(0) from the curve (length N).",
       "items": {
         "format": "double",
         "type": "number"
@@ -67,19 +61,11 @@
       "type": "array"
     },
     "num_factors": {
-      "description": "Number of Brownian factors (2 or 3).",
-      "format": "uint",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "num_forwards": {
-      "description": "Number of forward rates (N).",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "tenors": {
-      "description": "Tenor dates T_0, T_1, ..., T_N (N+1 dates, year fractions).",
       "items": {
         "format": "double",
         "type": "number"
@@ -87,7 +73,6 @@
       "type": "array"
     },
     "vol_times": {
-      "description": "Piecewise-constant vol breakpoints (ascending, length M).",
       "items": {
         "format": "double",
         "type": "number"
@@ -95,15 +80,12 @@
       "type": "array"
     },
     "vol_values": {
-      "description": "Factor loadings λ_{i,k}(t) per forward, per time period.\n\nOuter: M+1 time periods.\nInner: N forwards, each with up to 3 factor loadings.",
       "items": {
         "items": {
           "items": {
             "format": "double",
             "type": "number"
           },
-          "maxItems": 3,
-          "minItems": 3,
           "type": "array"
         },
         "type": "array"
@@ -112,7 +94,6 @@
     }
   },
   "required": [
-    "num_forwards",
     "num_factors",
     "tenors",
     "accrual_factors",

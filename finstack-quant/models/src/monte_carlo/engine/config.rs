@@ -62,7 +62,7 @@ pub struct McEngineConfig {
 }
 
 impl McEngineConfig {
-    /// Create a configuration with default runtime options.
+    /// Create a fixed-budget configuration without path capture.
     ///
     /// # Arguments
     ///
@@ -70,23 +70,24 @@ impl McEngineConfig {
     ///   `2..=MAX_NUM_PATHS`, validated when pricing. Each antithetic pair
     ///   contributes one estimator.
     /// * `time_grid` - Simulation grid in year fractions.
-    ///
-    /// # Returns
-    ///
-    /// A configuration using registry-backed parallel defaults, disabled path
-    /// capture, and registry-backed antithetic defaults.
-    pub fn new(num_paths: usize, time_grid: TimeGrid) -> Self {
-        let defaults = &crate::monte_carlo::generated_defaults::ENGINE_DEFAULTS;
+    /// * `use_parallel` - Use native worker threads. WASM requires false.
+    /// * `antithetic` - Average two reflected trajectories per independent group.
+    pub fn new(
+        num_paths: usize,
+        time_grid: TimeGrid,
+        use_parallel: bool,
+        antithetic: bool,
+    ) -> Self {
         Self {
             num_paths,
             time_grid,
-            use_parallel: defaults.use_parallel,
+            use_parallel,
             chunk_size: None,
             capture: None,
             process_params: None,
             seed: None,
             settlement_date: None,
-            antithetic: defaults.antithetic,
+            antithetic,
         }
     }
 
@@ -98,14 +99,27 @@ impl McEngineConfig {
     ///   `2..=MAX_NUM_PATHS`, validated when pricing.
     /// * `t_max` - Positive finite simulation horizon in years.
     /// * `num_steps` - Positive number of uniform time steps.
+    /// * `use_parallel` - Use native worker threads. WASM requires false.
+    /// * `antithetic` - Average two reflected trajectories per independent group.
     ///
     /// # Errors
     ///
     /// Returns a validation error for an invalid horizon, step count or grid
     /// requiring more than 512,000,000 bytes.
-    pub fn uniform(num_paths: usize, t_max: f64, num_steps: usize) -> Result<Self> {
+    pub fn uniform(
+        num_paths: usize,
+        t_max: f64,
+        num_steps: usize,
+        use_parallel: bool,
+        antithetic: bool,
+    ) -> Result<Self> {
         Self::check_grid_storage(num_steps, 0)?;
-        Ok(Self::new(num_paths, TimeGrid::uniform(t_max, num_steps)?))
+        Ok(Self::new(
+            num_paths,
+            TimeGrid::uniform(t_max, num_steps)?,
+            use_parallel,
+            antithetic,
+        ))
     }
 
     /// Charge knots and interval lengths before allocating the uniform grid.

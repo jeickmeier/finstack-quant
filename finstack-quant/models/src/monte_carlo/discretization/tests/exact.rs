@@ -16,7 +16,7 @@ fn exact_gbm_integrates_variance_before_rounding_extreme_annual_volatility() {
         dt,
     };
     let params = GbmParams::new(0., 0., 1e155).unwrap();
-    let multi = MultiGbmProcess::new(vec![params.clone()], None).unwrap();
+    let multi = MultiGbmProcess::new(vec![params.clone()], None, None).unwrap();
     let single = GbmProcess::new(params);
     let mut one = ExactGbm::new();
     let mut many = ExactMultiGbm::new();
@@ -404,16 +404,22 @@ fn exact_gbm_process_swap_reschedule_and_empty_grid_invalidate_cache() {
 }
 
 #[test]
-fn test_exact_multi_gbm_preserves_zero_and_evolves_small_positive_state() {
+fn test_exact_multi_gbm_rejects_zero_and_evolves_small_positive_state() {
     let params = vec![
         GbmParams::new(0.05, 0.02, 0.2).unwrap(),
         GbmParams::new(0.05, 0.03, 0.3).unwrap(),
     ];
-    let process = MultiGbmProcess::new(params, None).unwrap();
+    let process = MultiGbmProcess::new(params, None, None).unwrap();
     let disc = ExactMultiGbm::new();
 
     let small_positive = 1e-300;
     let mut x = vec![0.0, small_positive];
+    assert!(
+        disc.step(&process, 0., 1., &mut x, &[0.; 2], &mut [])
+            .is_err()
+    );
+    assert_eq!(x, [0., small_positive]);
+    let mut x = vec![1., small_positive];
     let z = vec![0.0, 0.0];
     let mut work = vec![0.0; disc.work_size(&process)];
 
@@ -421,7 +427,6 @@ fn test_exact_multi_gbm_preserves_zero_and_evolves_small_positive_state() {
         .expect("valid simulation step");
 
     let expected = 9.753099120283327e-301;
-    assert_eq!(x[0], 0.0);
     assert!(x[0].is_finite());
     assert!(x[1].is_finite());
     assert!((x[1] - expected).abs() < 1e-312);
@@ -433,11 +438,11 @@ fn exact_multi_gbm_rejects_underflow_of_positive_spot() {
         GbmParams::new(0.05, 0.02, 0.2).unwrap(),
         GbmParams::new(0.05, 0.03, 0.3).unwrap(),
     ];
-    let process = MultiGbmProcess::new(params, None).unwrap();
+    let process = MultiGbmProcess::new(params, None, None).unwrap();
     let disc = ExactMultiGbm::new();
 
     let smallest_subnormal = f64::from_bits(1);
-    let mut x = vec![0.0, smallest_subnormal];
+    let mut x = vec![1.0, smallest_subnormal];
     let z = vec![0.0, -3.0];
     let mut work = vec![0.0; disc.work_size(&process)];
 
@@ -445,7 +450,7 @@ fn exact_multi_gbm_rejects_underflow_of_positive_spot() {
         disc.step(&process, 0.0, 1.0, &mut x, &z, &mut work)
             .is_err()
     );
-    assert_eq!(x, [0.0, smallest_subnormal]);
+    assert_eq!(x, [1.0, smallest_subnormal]);
 }
 
 #[test]
@@ -454,11 +459,11 @@ fn test_exact_multi_gbm_recovers_mixed_underflow_coefficients() {
         GbmParams::new(0.05, 0.02, 0.2).unwrap(),
         GbmParams::new(0.05, 0.03, 1.5).unwrap(),
     ];
-    let process = MultiGbmProcess::new(params, None).unwrap();
+    let process = MultiGbmProcess::new(params, None, None).unwrap();
     let disc = ExactMultiGbm::new();
 
     let smallest_subnormal = f64::from_bits(1);
-    let mut x = vec![0.0, smallest_subnormal];
+    let mut x = vec![1.0, smallest_subnormal];
     let z = vec![0.0, 2.0];
     let mut work = vec![0.0; disc.work_size(&process)];
 
@@ -466,7 +471,6 @@ fn test_exact_multi_gbm_recovers_mixed_underflow_coefficients() {
         .expect("valid simulation step");
 
     let expected = f64::from_bits(7);
-    assert_eq!(x[0], 0.0);
     assert_eq!(x[1], expected);
     assert!(x[1] > smallest_subnormal);
 }
@@ -478,17 +482,17 @@ fn test_exact_multi_gbm_prepared_step_at_and_fallback() {
         GbmParams::new(0.05, 0.03, 0.35).unwrap(),
         GbmParams::new(0.04, 0.01, 0.15).unwrap(),
     ];
-    let process = MultiGbmProcess::new(params, None).unwrap();
+    let process = MultiGbmProcess::new(params, None, None).unwrap();
     let grid =
         finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 12).expect("uniform grid");
 
     let mut prepared = ExactMultiGbm::new();
-    assert_eq!(prepared.work_size(&process), 15);
+    assert_eq!(prepared.work_size(&process), 3);
     prepared.prepare(&process, &grid);
-    assert_eq!(prepared.work_size(&process), 0);
+    assert_eq!(prepared.work_size(&process), 3);
 
     let direct = ExactMultiGbm::new();
-    let mut x_prep = [100.0, 50.0, 0.0];
+    let mut x_prep = [100.0, 50.0, 75.0];
     let mut x_dir = x_prep;
     let mut work_dir = vec![0.0; direct.work_size(&process)];
     for i in 0..grid.get_num_steps() {
@@ -547,13 +551,13 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
         GbmParams::new(0.05, 0.03, 0.35).unwrap(),
         GbmParams::new(0.04, 0.01, 0.15).unwrap(),
     ];
-    let process = MultiGbmProcess::new(params, None).unwrap();
+    let process = MultiGbmProcess::new(params, None, None).unwrap();
     let grid =
         finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 12).expect("uniform grid");
     let direct = ExactMultiGbm::new();
     let mut prepared = ExactMultiGbm::new();
     prepared.prepare(&process, &grid);
-    assert_eq!(prepared.work_size(&process), 0);
+    assert_eq!(prepared.work_size(&process), 3);
 
     // Same-dim, same-grid MultiGbmProcess swap must invalidate cache and match direct step.
     let other_params = vec![
@@ -561,8 +565,8 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
         GbmParams::new(0.01, 0.04, 0.05).unwrap(),
         GbmParams::new(0.09, 0.02, 0.55).unwrap(),
     ];
-    let other_process = MultiGbmProcess::new(other_params, None).unwrap();
-    assert_eq!(prepared.work_size(&other_process), 15);
+    let other_process = MultiGbmProcess::new(other_params, None, None).unwrap();
+    assert_eq!(prepared.work_size(&other_process), 3);
     let iv0 = StepInterval {
         index: 0,
         t: grid.get_time(0).unwrap(),
@@ -588,14 +592,11 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
         assert_eq!(x_swap[k].to_bits(), x_swap_ref[k].to_bits());
     }
 
-    // Cross-type 1D MultiGbmProcess -> GbmProcess swap must invalidate cache cleanly.
-    let one_d_multi =
-        MultiGbmProcess::new(vec![GbmParams::new(0.02, 0.0, 0.05).unwrap()], None).unwrap();
+    // Single-asset processes are accepted only by the typed scalar scheme.
+    let mut cross = ExactGbm::new();
+    let direct = ExactGbm::new();
     let one_d_gbm = GbmProcess::new(GbmParams::new(0.12, 0.01, 0.60).unwrap());
-    let mut cross = ExactMultiGbm::new();
-    cross.prepare(&one_d_multi, &grid);
-    assert_eq!(cross.work_size(&one_d_multi), 0);
-    assert_eq!(cross.work_size(&one_d_gbm), 5);
+    cross.prepare(&one_d_gbm, &grid);
     let mut x_cross = [100.0];
     let mut x_cross_ref = [100.0];
     let mut work_1d = vec![0.0; 5];
@@ -619,15 +620,15 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
     // a same-dimension parameter change without a synthetic diffusion.
     let first = GbmProcess::new(GbmParams::new(0.02, 0., 0.10).unwrap());
     let second = GbmProcess::new(GbmParams::new(0.15, 0., 0.70).unwrap());
-    let mut disc = ExactMultiGbm::new();
+    let mut disc = ExactGbm::new();
     assert!(disc.prepared.is_none());
-    assert_eq!(disc.work_size(&first), 5);
+    assert_eq!(disc.work_size(&first), 0);
     let mut cold = [100.];
     disc.step_at(iv0, &second, &mut cold, &[0.9], &mut [])
         .unwrap();
     assert!((cold[0] - 118.99944796083112).abs() < 1e-12);
     disc.prepare(&first, &grid);
-    assert_eq!(disc.work_size(&second), 5);
+    assert_eq!(disc.work_size(&second), 0);
     let mut swapped = [100.];
     disc.step_at(iv0, &second, &mut swapped, &[0.9], &mut [])
         .unwrap();
@@ -638,5 +639,5 @@ fn test_exact_multi_gbm_process_swap_cross_type_and_empty_grid_invalidate_cache(
         finstack_quant_core::math::time_grid::TimeGrid::from_times(vec![0.0]).expect("empty grid");
     prepared.prepare(&process, &empty);
     assert!(prepared.prepared.is_none());
-    assert_eq!(prepared.work_size(&process), 15);
+    assert_eq!(prepared.work_size(&process), 3);
 }

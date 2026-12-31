@@ -11,7 +11,6 @@ from finstack_quant.core.dates import DayCount, VolatilityClock
 from finstack_quant.core.market_data import DiscountCurve, FxDeltaVolSurface, MarketContext, VolSurface
 from finstack_quant.models.capture import TreeDataset
 from finstack_quant.models.monte_carlo import EuropeanPricer
-from finstack_quant.models.volatility import get_fx_delta_pillar_vols
 from finstack_quant.valuations.instruments import Bond, EquityOption, price_instrument
 
 
@@ -180,10 +179,11 @@ def test_payoff_distribution_counts_physical_paths_in_a_retained_sample() -> Non
         "time_to_expiry": 1.0,
         "option_type": "put",
     }
-    result = EuropeanPricer(80, 42).price_gbm(
+    result = EuropeanPricer(80, 42, False, False).price_gbm(
         market,
         {"type": "uniform", "expiry": 1.0, "num_steps": 8},
         capture={"mode": "sample", "count": 24, "seed": "17"},
+        currency="USD",
     )
     paths = result.capture.paths
     ax = Figure().subplots()
@@ -211,10 +211,15 @@ def test_fx_delta_smile_follows_native_put_to_call_pillars_and_expiry_order(wing
     ax = Figure().subplots()
     assert surface.plot(expiries=[1.0, 0.25], ax=ax) is ax
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
-    for i, line in zip([1, 0], ax.lines, strict=True):
-        pillar = list(get_fx_delta_pillar_vols(surface, i))
-        order = [3, 1, 0, 2, 4] if wings else [1, 0, 2]
-        np.testing.assert_array_equal(line.get_ydata(), [pillar[k] for k in order])
+    # Exact rational evaluation of each binary64 ATM + BF ± RR/2, rounded
+    # once per quote. Rows follow the requested one-year then quarterly order.
+    expected = (
+        [[0.0945, 0.0895, 0.09, 0.1045, 0.1075], [0.083, 0.08, 0.08, 0.09, 0.095]]
+        if wings
+        else [[0.0895, 0.09, 0.1045], [0.08, 0.08, 0.09]]
+    )
+    for row, line in zip(expected, ax.lines, strict=True):
+        np.testing.assert_array_equal(line.get_ydata(), row)
     for expiries in ([], [2.0], [1.0, 1.0]):
         with pytest.raises(ValueError, match="quoted expiries"):
             surface.plot(expiries=expiries, ax=ax)
@@ -231,10 +236,11 @@ def test_payoff_distribution_draws_another_outcome_column_with_the_run_estimate(
         "time_to_expiry": 1.0,
         "option_type": "put",
     }
-    result = EuropeanPricer(80, 42).price_gbm(
+    result = EuropeanPricer(80, 42, False, False).price_gbm(
         market,
         {"type": "uniform", "expiry": 1.0, "num_steps": 8},
         capture={"mode": "sample", "count": 24, "seed": "17"},
+        currency="USD",
     )
     paths = result.capture.paths
     ax = Figure().subplots()

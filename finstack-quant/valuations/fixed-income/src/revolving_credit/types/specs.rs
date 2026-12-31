@@ -103,7 +103,7 @@ impl RevolvingCreditMcRun {
                     model_config.mc_paths,
                     Self::DEFAULT_NUM_PATHS,
                 )?,
-            seed: model_config.mc_seed(facility_id),
+            seed: model_config.mc_seed(facility_id, "base"),
             antithetic: model_config
                 .mc_antithetic
                 .unwrap_or(Self::DEFAULT_ANTITHETIC),
@@ -130,7 +130,7 @@ pub struct McConfig {
 
     /// Interest rate process specification (for floating rates).
     ///
-    /// If None, assumes fixed rate (no stochastic dynamics).
+    /// If absent, floating facilities use deterministic index forwards.
     pub interest_rate_process: Option<InterestRateProcessSpec>,
 
     /// Optional utilization–credit correlation used when `correlation_matrix` is None.
@@ -148,7 +148,7 @@ impl McConfig {
     ///
     /// Checks that:
     /// - Correlation matrix (if provided) is positive semi-definite
-    /// - CIR parameters satisfy Feller condition if applicable
+    /// - Exactly one correlation source is supplied, or both are absent
     /// - Credit spread parameters are valid
     ///
     /// # Returns
@@ -158,11 +158,16 @@ impl McConfig {
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         // Validate correlation matrix if provided
         if let Some(corr) = self.correlation_matrix {
-            // Check positive semi-definiteness
-            finstack_quant_core::math::linalg::validate_correlation_matrix(
-                &corr.iter().flatten().copied().collect::<Vec<_>>(),
+            validation::require_or(
+                self.util_credit_corr.is_none(),
+                finstack_quant_core::Error::Validation(
+                    "choose the correlation matrix or the utilization-credit shorthand".into(),
+                ),
+            )?;
+            finstack_quant_core::math::linalg::factor_correlation_matrix(
+                corr.as_flattened(),
                 3,
-                1e-10,
+                0.0,
             )?;
         }
 
@@ -242,18 +247,12 @@ impl McConfig {
         }) = &self.interest_rate_process
         {
             validation::require_or(
-                kappa.is_finite() && sigma.is_finite() && *kappa > 0.0 && *sigma >= 0.0,
+                kappa.is_finite() && sigma.is_finite() && *kappa >= 0.0 && *sigma >= 0.0,
                 finstack_quant_core::Error::Validation(
-                    "Hull-White process needs finite positive mean reversion and non-negative sigma"
+                    "Hull-White process needs finite nonnegative mean reversion and sigma"
                         .to_string(),
                 ),
             )?;
-        }
-        if let Some(InterestRateProcessSpec::HullWhite1F { initial, theta, .. }) =
-            &self.interest_rate_process
-        {
-            validation::validate_f64_finite(*initial, "Hull-White initial short rate")?;
-            validation::validate_f64_finite(*theta, "Hull-White mean-reversion level")?;
         }
 
         Ok(())
@@ -332,38 +331,21 @@ impl CreditSpreadProcessSpec {
 
 /// Interest rate process specification (for floating rates).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum InterestRateProcessSpec {
     /// Hull-White 1-factor model for short rate.
     ///
     /// Models short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t
     ///
-    /// Two calibration modes, selected by `hw1f_sigma`:
-    /// - `hw1f_sigma > 0` (stochastic): the pricer fits a time-dependent θ(t)
-    ///   to the facility's discount curve and reads the initial short rate
-    ///   from that curve; the supplied `initial`/`theta` are ignored.
-    /// - `hw1f_sigma == 0` (deterministic parity mode): the supplied constant
-    ///   `initial` and `theta` are used verbatim, with no curve fitting.
-    ///
-    /// Consequently the σ → 0 limit of the stochastic mode does **not**
-    /// converge to the σ = 0 branch unless the supplied `initial`/`theta`
-    /// are themselves curve-consistent. When running a volatility ladder
-    /// down to zero, keep σ strictly positive for curve-fitted dynamics.
+    /// The discount curve determines the initial rate and fitted shift,
+    /// including the deterministic zero-volatility limit.
     #[serde(rename = "hull_white_1f")]
     HullWhite1F {
-        /// Hull-White 1F mean reversion speed κ, per year.
+        /// Hull-White 1F mean reversion speed κ per year. Zero selects the Ho–Lee limit.
         hw1f_mean_reversion: f64,
         /// Hull-White 1F short-rate volatility σ, absolute annual decimal
         /// (`0.01` = 100 bp).
         hw1f_sigma: f64,
-        /// Initial short rate used only when `hw1f_sigma == 0`. For a stochastic
-        /// process, the pricer derives the initial rate from the facility's
-        /// discount curve at the valuation anchor.
-        initial: f64,
-        /// Constant mean reversion level used only when `hw1f_sigma == 0`. For a
-        /// stochastic process, the pricer fits a time-dependent θ(t) to the
-        /// facility's discount curve.
-        theta: f64,
     },
 }
 

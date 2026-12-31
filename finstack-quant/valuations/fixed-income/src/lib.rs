@@ -83,6 +83,7 @@ mod cashflow_accrual_support;
 mod balance_path;
 mod earned_interest;
 mod pre_delivery;
+mod tree_cash;
 
 #[doc(hidden)]
 pub mod cs01_z_spread;

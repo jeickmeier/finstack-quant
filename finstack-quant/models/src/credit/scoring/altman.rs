@@ -11,7 +11,7 @@
 //! - Altman, E. I. (2005). "An Emerging Market Credit Scoring System for
 //!   Corporate Bonds." *Emerging Markets Review*, 6(4), 311-323.
 
-use super::types::{ScoringResult, ScoringZone};
+use super::types::{ScoringModel, ScoringResult};
 use finstack_quant_core::Result;
 
 /// Input ratios for the original Altman Z-Score (1968).
@@ -117,7 +117,7 @@ crate::credit::input::finite_credit_input!(
 
 /// Compute the original Altman Z-Score (1968).
 ///
-/// Z = 1.2 * X1 + 1.4 * X2 + 3.3 * X3 + 0.6 * X4 + 1.0 * X5
+/// Z = 1.2 * X1 + 1.4 * X2 + 3.3 * X3 + 0.6 * X4 + 0.999 * X5
 ///
 /// Zone cutoffs:
 /// - Z > 2.99: Safe
@@ -147,8 +147,8 @@ crate::credit::input::finite_credit_input!(
 /// };
 /// let result = altman_z_score(&healthy)?;
 /// assert!(result.score > 2.99);
-/// assert_eq!(result.zone, ScoringZone::Safe);
-/// assert_eq!(result.implied_pd, None);
+/// assert_eq!(result.zone, Some(ScoringZone::Safe));
+/// assert_eq!(result.model_probability, None);
 /// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
@@ -166,7 +166,7 @@ crate::credit::input::finite_credit_input!(
 /// };
 /// let result = altman_z_score(&distressed)?;
 /// assert!(result.score < 1.81);
-/// assert_eq!(result.zone, ScoringZone::Distress);
+/// assert_eq!(result.zone, Some(ScoringZone::Distress));
 /// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
@@ -176,20 +176,13 @@ crate::credit::input::finite_credit_input!(
 ///   five-factor 1968 Altman Z-Score model.
 pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult> {
     input.validate_finite()?;
-
-    let z = 1.2 * input.working_capital_to_total_assets
-        + 1.4 * input.retained_earnings_to_total_assets
-        + 3.3 * input.ebit_to_total_assets
-        + 0.6 * input.market_equity_to_total_liabilities
-        + 1.0 * input.sales_to_total_assets;
-
-    let zone = z_score_zone(z, 2.99, 1.81);
-    Ok(ScoringResult {
-        score: z,
-        zone,
-        implied_pd: None,
-        model: "Altman Z-Score (1968)".to_string(),
-    })
+    ScoringModel::AltmanZScore.evaluate(&[
+        (12000, input.working_capital_to_total_assets),
+        (14000, input.retained_earnings_to_total_assets),
+        (33000, input.ebit_to_total_assets),
+        (6000, input.market_equity_to_total_liabilities),
+        (9990, input.sales_to_total_assets),
+    ])
 }
 
 /// Compute the Altman Z'-Score for private firms.
@@ -222,7 +215,7 @@ pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult> {
 /// };
 /// let result = altman_z_prime(&healthy)?;
 /// assert!(result.score > 2.90);
-/// assert_eq!(result.zone, ScoringZone::Safe);
+/// assert_eq!(result.zone, Some(ScoringZone::Safe));
 /// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
@@ -232,20 +225,13 @@ pub fn altman_z_score(input: &AltmanZScoreInput) -> Result<ScoringResult> {
 ///   Z' model, including book rather than market equity.
 pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult> {
     input.validate_finite()?;
-
-    let z = 0.717 * input.working_capital_to_total_assets
-        + 0.847 * input.retained_earnings_to_total_assets
-        + 3.107 * input.ebit_to_total_assets
-        + 0.420 * input.book_equity_to_total_liabilities
-        + 0.998 * input.sales_to_total_assets;
-
-    let zone = z_score_zone(z, 2.90, 1.23);
-    Ok(ScoringResult {
-        score: z,
-        zone,
-        implied_pd: None,
-        model: "Altman Z'-Score (Private)".to_string(),
-    })
+    ScoringModel::AltmanZPrime.evaluate(&[
+        (7170, input.working_capital_to_total_assets),
+        (8470, input.retained_earnings_to_total_assets),
+        (31070, input.ebit_to_total_assets),
+        (4200, input.book_equity_to_total_liabilities),
+        (9980, input.sales_to_total_assets),
+    ])
 }
 
 /// Compute the Altman Z''-Score for non-manufacturing firms.
@@ -283,7 +269,7 @@ pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult> {
 /// };
 /// let result = altman_z_double_prime(&healthy)?;
 /// assert!(result.score > 2.60);
-/// assert_eq!(result.zone, ScoringZone::Safe);
+/// assert_eq!(result.zone, Some(ScoringZone::Safe));
 /// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
@@ -293,34 +279,13 @@ pub fn altman_z_prime(input: &AltmanZPrimeInput) -> Result<ScoringResult> {
 ///   four-factor constant-free Z'' model.
 pub fn altman_z_double_prime(input: &AltmanZDoublePrimeInput) -> Result<ScoringResult> {
     input.validate_finite()?;
-
-    // Non-EM Z'' has no constant term; the +3.25 constant belongs to the
-    // EM-Score variant with cutoffs 5.85/4.35 (implemented in altman_em_score).
-    let z = 6.56 * input.working_capital_to_total_assets
-        + 3.26 * input.retained_earnings_to_total_assets
-        + 6.72 * input.ebit_to_total_assets
-        + 1.05 * input.book_equity_to_total_liabilities;
-
-    let zone = z_score_zone(z, 2.60, 1.10);
-    Ok(ScoringResult {
-        score: z,
-        zone,
-        implied_pd: None,
-        model: "Altman Z''-Score (Non-Manufacturer)".to_string(),
-    })
+    ScoringModel::AltmanZDoublePrime.evaluate(&[
+        (65600, input.working_capital_to_total_assets),
+        (32600, input.retained_earnings_to_total_assets),
+        (67200, input.ebit_to_total_assets),
+        (10500, input.book_equity_to_total_liabilities),
+    ])
 }
-
-// EM-Score (emerging markets)
-
-/// Constant added to the Z''-Score to obtain the EM-Score.
-///
-/// Altman, Hartzell & Peck (1995) add +3.25 so that a defaulted (D-rated)
-/// issuer maps to an EM-Score near zero.
-const EM_SCORE_CONSTANT: f64 = 3.25;
-/// EM-Score above this value is Safe (US bond-rating equivalent ~BBB and above).
-const EM_SCORE_SAFE_THRESHOLD: f64 = 5.85;
-/// EM-Score below this value is Distress (US bond-rating equivalent ~BB- and below).
-const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 
 /// Compute the Altman EM-Score for emerging-market corporates.
 ///
@@ -333,28 +298,12 @@ const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 /// - 4.35 <= EM <= 5.85: Grey
 /// - EM < 4.35: Distress
 ///
-/// # US bond rating equivalents (Altman, Hartzell & Peck 1995)
-///
-/// | EM-Score >= | Rating equivalent | EM-Score >= | Rating equivalent |
-/// |-------------|-------------------|-------------|-------------------|
-/// | 8.15        | AAA               | 5.25        | BB+               |
-/// | 7.60        | AA+               | 4.95        | BB                |
-/// | 7.30        | AA                | 4.75        | BB-               |
-/// | 7.00        | AA-               | 4.50        | B+                |
-/// | 6.85        | A+                | 4.15        | B                 |
-/// | 6.65        | A                 | 3.75        | B-                |
-/// | 6.40        | A-                | 3.20        | CCC+              |
-/// | 6.25        | BBB+              | 2.50        | CCC               |
-/// | 5.85        | BBB               | 1.75        | CCC-              |
-/// | 5.65        | BBB-              | < 1.75      | D                 |
-///
-/// `implied_pd` is always `None`: the score-to-PD heuristic is defined on the
-/// Z-score cutoffs and is not extended here.
+/// The screen carries no rating or probability.
 ///
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] if any input ratio is NaN or
-/// infinite (delegated to [`altman_z_double_prime`]).
+/// infinite (checked before scoring).
 ///
 /// # Examples
 ///
@@ -369,7 +318,7 @@ const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 /// };
 /// let result = altman_em_score(&healthy)?;
 /// assert!((result.score - 7.808).abs() < 1e-12);
-/// assert_eq!(result.zone, ScoringZone::Safe);
+/// assert_eq!(result.zone, Some(ScoringZone::Safe));
 /// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
@@ -385,24 +334,12 @@ const EM_SCORE_DISTRESS_THRESHOLD: f64 = 4.35;
 /// * `input` - Finite accounting ratios for the four-factor Z'' model; the
 ///   EM-Score uses book equity in X4.
 pub fn altman_em_score(input: &AltmanZDoublePrimeInput) -> Result<ScoringResult> {
-    let base = altman_z_double_prime(input)?;
-    let em = EM_SCORE_CONSTANT + base.score;
-    let zone = z_score_zone(em, EM_SCORE_SAFE_THRESHOLD, EM_SCORE_DISTRESS_THRESHOLD);
-    Ok(ScoringResult {
-        score: em,
-        zone,
-        implied_pd: None,
-        model: "Altman EM-Score (1995)".to_string(),
-    })
-}
-
-/// Classify a Z-score into Safe/Grey/Distress zones.
-fn z_score_zone(z: f64, safe_threshold: f64, distress_threshold: f64) -> ScoringZone {
-    if z > safe_threshold {
-        ScoringZone::Safe
-    } else if z < distress_threshold {
-        ScoringZone::Distress
-    } else {
-        ScoringZone::Grey
-    }
+    input.validate_finite()?;
+    ScoringModel::AltmanEmScore.evaluate(&[
+        (32500, 1.0),
+        (65600, input.working_capital_to_total_assets),
+        (32600, input.retained_earnings_to_total_assets),
+        (67200, input.ebit_to_total_assets),
+        (10500, input.book_equity_to_total_liabilities),
+    ])
 }

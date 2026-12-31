@@ -6,7 +6,6 @@ export type {
   CapFloorHullWhiteKey,
   CapFloorHullWhiteModel,
   CapFloorHullWhiteVolatility,
-  CdsDateRegime,
   CdsDocClause,
   CdsValuationConvention,
   CopulaSpec,
@@ -56,6 +55,7 @@ export type {
   PiecewiseLinearAdjustment,
   PriceCurveKind,
   ProjectedFixing,
+  ProtectionSettlement,
   RateCalibrationCurveRole,
   RateCalibrationExecution,
   RateCalibrationMethod,
@@ -68,6 +68,8 @@ export type {
   ResultsMeta,
   RoundingContext,
   RoundingMode,
+  SabrFitControls,
+  SabrFitMode,
   SabrParameterData,
   SabrParameters,
   ScalarTimeSeries,
@@ -84,8 +86,18 @@ export type {
   TenorUnit,
   TermBasisQuotes,
   TraceEntry,
+  TrancheClaim,
+  TrancheClaimKind,
+  TrancheClaims,
   TrancheCorrelationBinding,
   TrancheCreditEvent,
+  TrancheLimits,
+  TranchePayment,
+  TrancheQuoteBasis,
+  TrancheSchedule,
+  TrancheSettlement,
+  TrancheSlice,
+  VolConstruction,
   VolCube,
   VolInterpolationMode,
   VolQuoteType,
@@ -362,7 +374,7 @@ export type MarketDatum =
        */
       convention: CdsConventionKey;
       /**
-       * Contractual running coupon of the tranche, in basis points.
+       * Finite signed contractual running coupon in basis points, including zero.
        */
       coupon_bp: number;
       /**
@@ -392,9 +404,13 @@ export type MarketDatum =
       index_version: number;
       kind: "cds_tranche_quote";
       /**
-       * Maturity date.
+       * Unadjusted final day of coverage and premium accrual.
        */
       maturity: _common.DateWire;
+      /**
+       * Authored original premium anchor and calendar, or explicit coupon slices.
+       */
+      schedule: _common.TrancheSchedule;
       /**
        * CDS index series number.
        */
@@ -404,7 +420,13 @@ export type MarketDatum =
        */
       settlement_date: _common.DateWire;
       /**
+       * First covered civil day, protection settlement, claims and loss controls.
+       */
+      terms: TrancheTerms;
+      /**
        * Whether the signed upfront is clean or actual buyer settlement cash.
+       * A clean upfront requires subtracting accrued premium through valuation close.
+       * This field is independent of the residual running quote basis on the terms.
        */
       upfront_basis: CdsUpfrontBasis;
       /**
@@ -702,7 +724,7 @@ export type MarketDatum =
        */
       composition: _common.CreditCompositionState;
       /**
-       * Exact dated correlation sources for calibrated tranches of this index.
+       * Exact dated numeric or fitted correlation sources for tranches of this index.
        */
       correlation_bindings?: _common.TrancheCorrelationBinding[];
       /**
@@ -1103,7 +1125,7 @@ export type CalibrationStep =
       /**
        * SABR Beta parameter.
        */
-      beta?: number;
+      beta: number;
       /**
        * Discount curve ID.
        */
@@ -1117,6 +1139,14 @@ export type CalibrationStep =
        */
       expiry_extrapolation: FittedExpiryExtrapolation;
       kind: "vol_surface";
+      /**
+       * Explicit solver thresholds, physical bounds and work per start.
+       */
+      sabr_controls: _common.SabrFitControls;
+      /**
+       * Free or observed ATM pinned alpha fit.
+       */
+      sabr_mode: _common.SabrFitMode;
       /**
        * Optional spot price override.
        */
@@ -1148,13 +1178,6 @@ export type CalibrationStep =
        */
       quote_set: string;
       /**
-       * Allow deterministic fallbacks when SABR grid corners are missing during interpolation.
-       *
-       * If `false` (default), missing corner buckets are treated as an error instead of
-       * silently substituting a nearby bucket.
-       */
-      allow_sabr_missing_bucket_fallback?: boolean;
-      /**
        * Base date for the calibration.
        */
       base_date: _common.DateWire;
@@ -1183,12 +1206,20 @@ export type CalibrationStep =
       /**
        * SABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).
        */
-      sabr_beta?: number;
+      sabr_beta: number;
+      /**
+       * Explicit solver thresholds, physical bounds and work per start.
+       */
+      sabr_controls: _common.SabrFitControls;
       /**
        * Extrapolation policy used when interpolating SABR parameters across the
        * expiry–tenor grid for target points that do not have a directly calibrated bucket.
        */
       sabr_extrapolation?: SurfaceExtrapolationPolicy;
+      /**
+       * Free or observed ATM pinned alpha fit.
+       */
+      sabr_mode: _common.SabrFitMode;
       /**
        * Optional floating index identifier used to resolve market swap conventions.
        *
@@ -1210,7 +1241,7 @@ export type CalibrationStep =
       /**
        * Volatility quoting convention (normal or lognormal).
        */
-      vol_convention?: SwaptionVolConvention;
+      vol_convention: SwaptionVolConvention;
       /**
        * Identifier for the volatility surface.
        */
@@ -1251,13 +1282,6 @@ export type CalibrationStep =
        * Explicit output ID, unique to this fitted index series, version and maturity.
        */
       curve_id: _common.Id;
-      /**
-       * Contractual date regime of the synthetic tranches (record
-       * CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-       * Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-       * frequency and stub. Required; there is no default regime.
-       */
-      date_regime: _common.CdsDateRegime;
       /**
        * Discount curve identifier for pricing.
        */
@@ -1302,10 +1326,6 @@ export type CalibrationStep =
        * Market-implied flat correlation for the tranche.
        */
       correlation: number;
-      /**
-       * Contractual tranche schedule, matching the terms of the observed quote.
-       */
-      date_regime: _common.CdsDateRegime;
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
@@ -1459,6 +1479,10 @@ export type CalibrationStep =
        * Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
        */
       expiry_extrapolation: FittedExpiryExtrapolation;
+      /**
+       * Explicit raw seed, LM controls and sampled density support used on each quoted expiry.
+       */
+      fit_controls: SviFitControls;
       kind: "svi_surface";
       /**
        * Maximum absolute annual Black volatility error on each original fitted-slice quote.
@@ -2032,6 +2056,7 @@ export type PriorMarketObject =
       level_kind: _common.PriceCurveKind;
     }
   | {
+      construction?: _common.VolConstruction | null;
       /**
        * Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
        */
@@ -2091,7 +2116,7 @@ export type FittedSliceParameters =
       sabr: _common.SabrParameters;
     }
   | {
-      svi: _common.SviParams;
+      svi: SviFit;
     };
 /**
  * Units of the residuals in [`CalibrationReport::residuals`],
@@ -2773,7 +2798,7 @@ export type StepParams =
       /**
        * SABR Beta parameter.
        */
-      beta?: number;
+      beta: number;
       /**
        * Discount curve ID.
        */
@@ -2787,6 +2812,14 @@ export type StepParams =
        */
       expiry_extrapolation: FittedExpiryExtrapolation;
       kind: "vol_surface";
+      /**
+       * Explicit solver thresholds, physical bounds and work per start.
+       */
+      sabr_controls: _common.SabrFitControls;
+      /**
+       * Free or observed ATM pinned alpha fit.
+       */
+      sabr_mode: _common.SabrFitMode;
       /**
        * Optional spot price override.
        */
@@ -2809,13 +2842,6 @@ export type StepParams =
       vol_surface_id: string;
     }
   | {
-      /**
-       * Allow deterministic fallbacks when SABR grid corners are missing during interpolation.
-       *
-       * If `false` (default), missing corner buckets are treated as an error instead of
-       * silently substituting a nearby bucket.
-       */
-      allow_sabr_missing_bucket_fallback?: boolean;
       /**
        * Base date for the calibration.
        */
@@ -2845,12 +2871,20 @@ export type StepParams =
       /**
        * SABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).
        */
-      sabr_beta?: number;
+      sabr_beta: number;
+      /**
+       * Explicit solver thresholds, physical bounds and work per start.
+       */
+      sabr_controls: _common.SabrFitControls;
       /**
        * Extrapolation policy used when interpolating SABR parameters across the
        * expiry–tenor grid for target points that do not have a directly calibrated bucket.
        */
       sabr_extrapolation?: SurfaceExtrapolationPolicy;
+      /**
+       * Free or observed ATM pinned alpha fit.
+       */
+      sabr_mode: _common.SabrFitMode;
       /**
        * Optional floating index identifier used to resolve market swap conventions.
        *
@@ -2872,7 +2906,7 @@ export type StepParams =
       /**
        * Volatility quoting convention (normal or lognormal).
        */
-      vol_convention?: SwaptionVolConvention;
+      vol_convention: SwaptionVolConvention;
       /**
        * Identifier for the volatility surface.
        */
@@ -2905,13 +2939,6 @@ export type StepParams =
        * Explicit output ID, unique to this fitted index series, version and maturity.
        */
       curve_id: _common.Id;
-      /**
-       * Contractual date regime of the synthetic tranches (record
-       * CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-       * Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-       * frequency and stub. Required; there is no default regime.
-       */
-      date_regime: _common.CdsDateRegime;
       /**
        * Discount curve identifier for pricing.
        */
@@ -2948,10 +2975,6 @@ export type StepParams =
        * Market-implied flat correlation for the tranche.
        */
       correlation: number;
-      /**
-       * Contractual tranche schedule, matching the terms of the observed quote.
-       */
-      date_regime: _common.CdsDateRegime;
       /**
        * Feasible domain for `df` as `(lower_bound, upper_bound)`.
        *
@@ -3081,6 +3104,10 @@ export type StepParams =
        * Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
        */
       expiry_extrapolation: FittedExpiryExtrapolation;
+      /**
+       * Explicit raw seed, LM controls and sampled density support used on each quoted expiry.
+       */
+      fit_controls: SviFitControls;
       kind: "svi_surface";
       /**
        * Maximum absolute annual Black volatility error on each original fitted-slice quote.
@@ -3908,6 +3935,19 @@ export interface CdsConventionKey {
   doc_clause: _common.CdsDocClause;
 }
 /**
+ * First protection day and independent settlement terms.
+ */
+export interface TrancheTerms {
+  /**
+   * First civil day covered through its close.
+   */
+  first_covered_day: _common.DateWire;
+  /**
+   * Authored protection and quote settlement, claims and numerical limits.
+   */
+  settlement: _common.TrancheSettlement;
+}
+/**
  * A calibration plan containing quote sets and execution steps.
  *
  * A plan organizes market data into named sets and defines a sequence of
@@ -3965,6 +4005,35 @@ export interface RatesStepConventions {
    * Bloomberg's resulting DFs.
    */
   ois_compounding?: _common.FloatingLegCompounding | null;
+}
+/**
+ * Explicit settings for a single raw SVI solve and mandatory sampled density test.
+ */
+export interface SviFitControls {
+  /**
+   * Strictly ascending log-forward moneyness points spanning the observed strikes.
+   */
+  density_points: number[];
+  /**
+   * Nonnegative dimensionless sampled downside tolerance.
+   */
+  density_tolerance: number;
+  /**
+   * Number of attempted damped LM steps allowed.
+   */
+  max_iterations: number;
+  /**
+   * Positive residual norm tolerance in total variance units.
+   */
+  residual_tolerance: number;
+  /**
+   * Raw starting tuple with strictly positive minimum and both slopes in (0,2).
+   */
+  seed: _common.SviParams;
+  /**
+   * Positive Euclidean step tolerance in transformed coordinates.
+   */
+  step_tolerance: number;
 }
 /**
  * Finite source-clock year interval for one NS/NSS decay horizon.
@@ -4136,24 +4205,112 @@ export interface FittedSlice {
    */
   expiry: number;
   /**
-   * Solver iterations spent on this slice (all attempted starts for SABR).
+   * Solver iterations of the selected fit for this slice.
    * The slice iterations sum to [`CalibrationReport::iterations`].
    */
   iterations: number;
   /**
-   * Largest `|model − market| / market` volatility error of the fitted
-   * smile over this slice's quotes, as a decimal fraction of the quoted
-   * volatility (`1e-4` is 0.01%). It measures the smile fit itself; the
-   * report's residuals measure the gridded surface instead.
-   *
-   * Present for SABR slices. Absent for SVI slices, whose fit reports no
-   * per-slice error.
+   * Maximum absolute annual quote error of the fitted slice in source volatility units.
    */
-  max_relative_quote_error?: number | null;
+  max_abs_quote_error: number;
   /**
    * Fitted model parameters for this expiry.
    */
   parameters: FittedSliceParameters;
+}
+/**
+ * Accepted local fit, including replay of the actual represented raw parameters.
+ */
+export interface SviFit {
+  /**
+   * Full settings including original seed.
+   */
+  controls: SviFitControls;
+  /**
+   * Finite sampled minimum and location.
+   */
+  density: SviDensity;
+  /**
+   * Time to expiry in years.
+   */
+  expiry: number;
+  /**
+   * Positive forward in original strike units.
+   */
+  forward: number;
+  /**
+   * Number of damped steps attempted by LM.
+   */
+  iterations: number;
+  /**
+   * Number of assembled central Jacobians.
+   */
+  jacobian_evaluations: number;
+  /**
+   * Largest absolute replayed annual volatility error.
+   */
+  max_abs_error: number;
+  /**
+   * Supplied absolute tolerance in annual volatility units.
+   */
+  max_vol_error: number;
+  /**
+   * Replayed residual norm in total variance.
+   */
+  objective_norm: number;
+  /**
+   * Validated raw parameters.
+   */
+  parameters: _common.SviParams;
+  /**
+   * Signed model-minus-market annual sigma errors in input order.
+   */
+  quote_errors: number[];
+  /**
+   * Actual residual callbacks including finite-difference probes.
+   */
+  residual_evaluations: number;
+  /**
+   * Root mean square error in annual Black volatility.
+   */
+  rmse: number;
+  /**
+   * Exact union of supplied and observed log-forward coordinates.
+   */
+  samples: number[];
+  /**
+   * Original strikes in caller order.
+   */
+  strikes: number[];
+  /**
+   * AnalyticFlat or literal LM termination reason.
+   */
+  termination: string;
+  /**
+   * Original annual Black volatilities in caller order.
+   */
+  vols: number[];
+}
+/**
+ * Result of a finite density scan, without a continuous no-arbitrage claim.
+ */
+export interface SviDensity {
+  /**
+   * First sampled log-forward moneyness attaining the minimum.
+   */
+  k: number;
+  /**
+   * Smallest checked Durrleman factor, dimensionless.
+   */
+  minimum: number;
+  /**
+   * Number of distinct evaluated points.
+   */
+  samples: number;
+  /**
+   * Permitted dimensionless downside at each point.
+   */
+  tolerance: number;
 }
 /**
  * Complete calibration result with market snapshot and diagnostics.
@@ -4359,7 +4516,7 @@ export interface CdsTrancheQuote {
    */
   convention: CdsConventionKey;
   /**
-   * Contractual running coupon of the tranche, in basis points.
+   * Finite signed contractual running coupon in basis points, including zero.
    */
   coupon_bp: number;
   /**
@@ -4388,9 +4545,13 @@ export interface CdsTrancheQuote {
    */
   index_version: number;
   /**
-   * Maturity date.
+   * Unadjusted final day of coverage and premium accrual.
    */
   maturity: _common.DateWire;
+  /**
+   * Authored original premium anchor and calendar, or explicit coupon slices.
+   */
+  schedule: _common.TrancheSchedule;
   /**
    * CDS index series number.
    */
@@ -4400,7 +4561,13 @@ export interface CdsTrancheQuote {
    */
   settlement_date: _common.DateWire;
   /**
+   * First covered civil day, protection settlement, claims and loss controls.
+   */
+  terms: TrancheTerms;
+  /**
    * Whether the signed upfront is clean or actual buyer settlement cash.
+   * A clean upfront requires subtracting accrued premium through valuation close.
+   * This field is independent of the residual running quote basis on the terms.
    */
   upfront_basis: CdsUpfrontBasis;
   /**

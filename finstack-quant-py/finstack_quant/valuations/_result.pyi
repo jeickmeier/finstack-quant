@@ -469,8 +469,8 @@ class ValuationResult(_FactoryOnly):
         -----
         This method does not raise; it returns the derived mapping. The
         ``rho`` metric is per 1 bp, whereas
-        ``finstack_quant.models.bs_greeks(...).rho_r`` is per 1% (100 bp);
-        without discrete dividends the metric equals ``rho_r / 100`` times
+        ``finstack_quant.models.bs_greeks(...).rho_r`` is per unit of decimal rate,
+        without discrete dividends the metric equals ``rho_r / 10_000`` times
         the position quantity (discrete dividends add an escrowed-spot term).
         """
         ...

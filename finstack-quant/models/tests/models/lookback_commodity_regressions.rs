@@ -1,104 +1,145 @@
 //! Independent payoff and Gaussian-moment regressions for lookbacks and commodities.
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::closed_form::{
-    fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_put,
-};
+use finstack_quant_models::closed_form::{LookbackPriceParams, lookback_option_price};
 use finstack_quant_models::monte_carlo::{
     discretization::schwartz_smith::ExactSchwartzSmith,
     process::schwartz_smith::{SchwartzSmithParams, SchwartzSmithProcess},
     traits::{Discretization, StepInterval},
 };
+use finstack_quant_models::types::OptionType;
 
 // Independent reflection-principle integrals, evaluated offline with
 // 192-point Gauss-Legendre quadrature out to 15 standard deviations.
 // Preserve the 1e-8 absolute option price budget across carry regimes.
 #[test]
 fn lookbacks_match_independent_extremum_integrals_across_carry_and_history() {
-    for (rate, maximum, floating, targets) in [
+    for (carry, discount, maximum, floating, targets) in [
         (
-            -0.01,
+            -0.03,
+            1.010050167084168,
             100.0,
             18.452548238499517,
             [25.56790053159992, 15.46739886075824, 1.610662133594822],
         ),
         (
-            -0.01,
+            -0.03,
+            1.010050167084168,
             120.0,
             26.82441756500785,
             [33.939769858108264, 23.839268187266583, 1.610662133594822],
         ),
         (
-            0.02,
+            0.0,
+            0.9801986733067553,
             100.0,
             16.647962919805565,
             [26.449949652873112, 16.64796291980556, 2.062323499751336],
         ),
         (
-            0.02,
+            0.0,
+            0.9801986733067553,
             120.0,
             24.017464215759986,
             [33.81945094882754, 24.017464215759983, 2.062323499751336],
         ),
         (
-            0.05,
+            0.03,
+            0.951229424500714,
             100.0,
             15.010268140036032,
             [27.419487265647295, 17.907193020640154, 2.608446384255215],
         ),
         (
-            0.05,
+            0.03,
+            0.951229424500714,
             120.0,
             21.42971949806406,
             [33.838938623675325, 24.326644378668185, 2.608446384255215],
         ),
     ] {
-        let put = floating_strike_lookback_put(100.0, 1.0, rate, 0.02, 0.2, maximum);
+        let put = lookback_option_price(&LookbackPriceParams {
+            spot: 100.0,
+            strike: None,
+            time: 1.0,
+            carry,
+            discount,
+            volatility: 0.2,
+            extremum: maximum,
+            option_type: OptionType::Put,
+        })
+        .unwrap();
         assert!((put - floating).abs() < 1e-8);
         for (strike, expected) in [90.0, 100.0, 130.0].into_iter().zip(targets) {
-            let call = fixed_strike_lookback_call(100.0, strike, 1.0, rate, 0.02, 0.2, maximum);
+            let call = lookback_option_price(&LookbackPriceParams {
+                spot: 100.0,
+                strike: Some(strike),
+                time: 1.0,
+                carry,
+                discount,
+                volatility: 0.2,
+                extremum: maximum,
+                option_type: OptionType::Call,
+            })
+            .unwrap();
             assert!(
                 (call - expected).abs() < 1e-8,
-                "call at {strike}, rate {rate}, maximum {maximum}"
+                "call at {strike}, carry {carry}, maximum {maximum}"
             );
         }
     }
-    for (rate, minimum, targets) in [
+    for (carry, discount, minimum, targets) in [
         (
-            -0.01,
+            -0.03,
+            1.010050167084168,
             80.0,
             [0.6537161382481904, 23.046547859712476, 33.147049530554156],
         ),
         (
-            -0.01,
+            -0.03,
+            1.010050167084168,
             100.0,
             [0.6537161382481904, 16.46244865333865, 26.56295032418033],
         ),
         (
-            0.02,
+            0.0,
+            0.9801986733067553,
             80.0,
             [0.46944519707414223, 21.831261764914466, 31.633248497982017],
         ),
         (
-            0.02,
+            0.0,
+            0.9801986733067553,
             100.0,
             [0.46944519707414223, 14.687565573192087, 24.48955230625964],
         ),
         (
-            0.05,
+            0.03,
+            0.951229424500714,
             80.0,
             [0.3321581749872375, 20.747810542882647, 30.260104787889787],
         ),
         (
-            0.05,
+            0.03,
+            0.951229424500714,
             100.0,
             [0.3321581749872375, 13.078984886300008, 22.591279131307147],
         ),
     ] {
         for (strike, expected) in [70.0, 100.0, 110.0].into_iter().zip(targets) {
-            let put = fixed_strike_lookback_put(100.0, strike, 1.0, rate, 0.02, 0.2, minimum);
+            let put = lookback_option_price(&LookbackPriceParams {
+                spot: 100.0,
+                strike: Some(strike),
+                time: 1.0,
+                carry,
+                discount,
+                volatility: 0.2,
+                extremum: minimum,
+                option_type: OptionType::Put,
+            })
+            .unwrap();
             assert!(
                 (put - expected).abs() < 1e-8,
-                "put at {strike}, rate {rate}, minimum {minimum}"
+                "put at {strike}, carry {carry}, minimum {minimum}"
             );
         }
     }
@@ -107,9 +148,39 @@ fn lookbacks_match_independent_extremum_integrals_across_carry_and_history() {
 #[test]
 fn lookback_zero_carry_small_vol_converges_to_locked_in_payoffs() {
     for vol in [0.0, 1e-4] {
-        let call = fixed_strike_lookback_call(100.0, 100.0, 1.0, 0.02, 0.02, vol, 120.0);
-        let put = fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.02, 0.02, vol, 80.0);
-        let floating = floating_strike_lookback_put(100.0, 1.0, 0.02, 0.02, vol, 120.0);
+        let call = lookback_option_price(&LookbackPriceParams {
+            spot: 100.0,
+            strike: Some(100.0),
+            time: 1.0,
+            carry: 0.0,
+            discount: 0.9801986733067553,
+            volatility: vol,
+            extremum: 120.0,
+            option_type: OptionType::Call,
+        })
+        .unwrap();
+        let put = lookback_option_price(&LookbackPriceParams {
+            spot: 100.0,
+            strike: Some(100.0),
+            time: 1.0,
+            carry: 0.0,
+            discount: 0.9801986733067553,
+            volatility: vol,
+            extremum: 80.0,
+            option_type: OptionType::Put,
+        })
+        .unwrap();
+        let floating = lookback_option_price(&LookbackPriceParams {
+            spot: 100.0,
+            strike: None,
+            time: 1.0,
+            carry: 0.0,
+            discount: 0.9801986733067553,
+            volatility: vol,
+            extremum: 120.0,
+            option_type: OptionType::Put,
+        })
+        .unwrap();
         for price in [call, put, floating] {
             assert!((price - 19.603973466135105).abs() < 1e-10);
         }
@@ -135,12 +206,9 @@ fn schwartz_smith_joint_moments_match_futures_for_any_step_partition() {
     let cases: [Reference; 10] =
         serde_json::from_str(include_str!("../fixtures/schwartz_smith_moments.json")).unwrap();
     for case in cases {
-        let params = SchwartzSmithParams::new(case.kappa, 0.3, 0.02, 0.15, case.rho)
-            .unwrap()
-            .with_lambda_x(0.05)
-            .unwrap();
-        let process = SchwartzSmithProcess::new(params, 0.1, 4.5);
-        assert!((process.futures_price(1.0) / case.forward - 1.0).abs() < 1e-12);
+        let params = SchwartzSmithParams::new(case.kappa, 0.3, 0.02, 0.15, case.rho, 0.05).unwrap();
+        let process = SchwartzSmithProcess::new(params, 0.1, 4.5).unwrap();
+        assert!((process.expected_spot(1.0).unwrap() / case.forward - 1.0).abs() < 1e-12);
         for (grid, rows) in [
             (TimeGrid::uniform(1.0, 1).unwrap(), vec![0]),
             (TimeGrid::uniform(1.0, 12).unwrap(), vec![1; 12]),
@@ -218,7 +286,7 @@ fn continuous_lookback_grid_and_seed_convergence_meets_one_bp_budget() {
                 seed,
                 use_parallel: true,
                 antithetic: true,
-                ..Default::default()
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
             });
             let fixed = Lookback::new(OptionType::Call, 100.0, 1.0, steps)
                 .with_continuous_monitoring(sigma)

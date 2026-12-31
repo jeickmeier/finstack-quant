@@ -10,10 +10,11 @@ use crate::monte_carlo::traits::PathState;
 use crate::monte_carlo::traits::Payoff;
 use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::{MAX_WORKSPACE_BYTES, stable_positive_log_ratio};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::validation::{require_finite_f64, validate_f64_finite};
+use finstack_quant_core::validation::validate_f64_finite;
 use finstack_quant_core::{Error, Result};
 use std::sync::Arc;
 
@@ -115,123 +116,96 @@ impl GeometricTotal {
         Ok(())
     }
 
-    fn gap(&self, count: f64, strike: f64) -> Result<f64> {
+    fn amount(&self, count: f64, option: OptionType, strike: f64, quantity: f64) -> Result<f64> {
         let base = self
             .base
             .ok_or_else(|| Error::Validation("missing Asian geometric fixings".into()))?;
         let mean = self.log_ratios.get_total()? / count;
         if base == 0.0 || mean == 0.0 {
-            return Ok(base - strike);
+            return super::vanilla::option_amount(option, base, strike, quantity);
         }
         if strike > 0.0 {
             let relative = stable_positive_log_ratio(base, strike)? + mean;
             if relative.abs() < 0.5 {
-                return Ok(strike * relative.exp_m1());
+                return ScaledFloat::new(strike)
+                    .mul_scaled(ScaledFloat::new(option.intrinsic(relative.exp_m1(), 0.0)))
+                    .mul_scaled(ScaledFloat::new(quantity))
+                    .checked_value();
             }
         }
-        let level = crate::monte_carlo::discretization::exact::gbm_spot(base, mean)?;
-        Ok(level - strike)
+        // The log ratio spans at most three binary64 log magnitudes
+        // (spot, multiplier and base). Its fourth root always fits.
+        let root = ScaledFloat::new((mean * 0.25).exp());
+        let half = root.mul_scaled(root);
+        let level = ScaledFloat::new(base).mul_scaled(half.mul_scaled(half));
+        let gap = level.add_scaled(ScaledFloat::new(-strike));
+        if option.intrinsic(gap.significand(), 0.) == 0.0 {
+            return Ok(0.);
+        }
+        gap.abs()
+            .mul_scaled(ScaledFloat::new(quantity))
+            .checked_value()
     }
 }
 
-// At most 2^53 observations contribute. Keep the ordinary compensated sum
-// unchanged, including subnormals, and scale only terms that could overflow
-// it. A power of two preserves the significand of the large observations.
-const MAX_UNSCALED_LEVEL: f64 = f64::MAX / (1_u64 << 53) as f64;
-
-fn sum_scale(count: usize) -> f64 {
-    1. / (count as u64).next_power_of_two() as f64
-}
-
 #[derive(Debug, Clone, Copy, Default)]
-struct FixingTotals {
-    arithmetic: f64,
-    compensation: f64,
-    scaled: NeumaierAccumulator,
+pub(in crate::monte_carlo) struct FixingTotals {
+    arithmetic: super::accumulator::ScaledAccumulator,
     geometric: GeometricTotal,
     count: usize,
 }
 
 impl FixingTotals {
-    fn add_arithmetic(&mut self, spot: f64, multiplier: f64, count: usize) -> Result<()> {
-        let level = spot * multiplier;
-        if level.abs() <= MAX_UNSCALED_LEVEL {
-            // Keep the established Kahan order of the simulated observations
-            // for bitwise replay of ordinary paths and captured payoffs.
-            let y = level - self.compensation;
-            let sum = self.arithmetic + y;
-            self.compensation = (sum - self.arithmetic) - y;
-            self.arithmetic = sum;
-            return Ok(());
-        }
-        let scale = sum_scale(count);
-        let scaled = if level.is_finite() {
-            level * scale
+    fn add_arithmetic(&mut self, spot: f64, multiplier: f64) {
+        let level = ScaledFloat::new(spot);
+        if multiplier.to_bits() == 1.0_f64.to_bits() {
+            self.arithmetic.add(level);
         } else {
-            (spot * scale) * multiplier
-        };
-        validate_f64_finite(scaled, "Asian arithmetic fixing sum")?;
-        self.scaled.add(scaled)
-    }
-
-    fn arithmetic_gap(mut self, strike: f64, mut ordinary: NeumaierAccumulator) -> Result<f64> {
-        let count = self.count as f64;
-        ordinary.add(self.arithmetic)?;
-        if self.scaled.get_total()? == 0.0 {
-            let average = ordinary.get_total()? / count;
-            let gap = average - strike;
-            if gap.abs() > f64::EPSILON * average.abs() {
-                return Ok(gap);
+            for term in level.mul_exact(ScaledFloat::new(multiplier)) {
+                self.arithmetic.add(term);
             }
         }
-        // Within a rounding step of the strike, subtract before dividing.
-        // Carry both the summation correction and the product residual.
-        ordinary.add(-self.compensation)?;
-        let (sum, weight) = if strike.abs() > MAX_UNSCALED_LEVEL {
-            (&mut self.scaled, count * sum_scale(self.count))
-        } else {
-            (&mut ordinary, count)
-        };
-        let target = strike * weight;
-        sum.add(-target)?;
-        sum.add((-strike).mul_add(weight, target))?;
-        let ordinary = ordinary.get_total()?;
-        let large = self.scaled.get_total()?;
-        if large == 0.0 {
-            return Ok(ordinary / count);
-        }
-        let scale = sum_scale(self.count);
-        Ok((large + ordinary * scale) / (count * scale))
     }
 
-    fn from_levels(
-        method: AveragingMethod,
-        levels: &[f64],
-        count: usize,
-    ) -> Result<(Self, NeumaierAccumulator)> {
-        let mut observed_sum = NeumaierAccumulator::new();
+    fn arithmetic_amount(mut self, option: OptionType, strike: f64, quantity: f64) -> Result<f64> {
+        // Subtract n*K before dividing. Preserve the product residual and
+        // apply quantity before materializing the amount in ordinary units.
+        let count = ScaledFloat::new(self.count as f64);
+        for term in ScaledFloat::new(-strike).mul_exact(count) {
+            self.arithmetic.add(term);
+        }
+        let gap = self.arithmetic.sum();
+        let pays = match option {
+            OptionType::Call => gap.significand() > 0.0,
+            OptionType::Put => gap.significand() < 0.0,
+        };
+        if !pays {
+            return Ok(0.0);
+        }
+        gap.abs()
+            .div_scaled(count)
+            .mul_scaled(ScaledFloat::new(quantity))
+            .checked_value()
+    }
+
+    fn from_levels(method: AveragingMethod, levels: &[f64]) -> Result<Self> {
         let mut totals = Self {
             count: levels.len(),
             ..Self::default()
         };
         if method == AveragingMethod::Arithmetic {
-            // Signed contractual observations may cancel. Only a strictly
-            // positive history is also eligible for the geometric control.
             for &level in levels {
-                if level.abs() > MAX_UNSCALED_LEVEL {
-                    totals.scaled.add(level * sum_scale(count))?;
-                } else {
-                    observed_sum.add(level)?;
-                }
+                validate_f64_finite(level, "Asian historical fixing")?;
+                totals.add_arithmetic(level, 1.0);
             }
-            if levels.iter().any(|&level| level <= 0.) {
-                return Ok((totals, observed_sum));
+            if levels.iter().any(|&level| level <= 0.0) {
+                return Ok(totals);
             }
         }
         for &level in levels {
-            totals.geometric.add(level, 1.)?;
+            totals.geometric.add(level, 1.0)?;
         }
-        Ok((totals, observed_sum))
+        Ok(totals)
     }
 }
 
@@ -253,7 +227,7 @@ pub struct Asian {
     calendar: Option<Arc<[Option<time::Date>]>>,
     totals: FixingTotals,
     history: FixingTotals,
-    observed_sum: NeumaierAccumulator,
+    observed_levels: Arc<[f64]>,
 }
 
 impl Asian {
@@ -350,7 +324,28 @@ impl Asian {
     ) -> Result<Self> {
         validate_f64_finite(strike, "Asian strike")?;
         validate_f64_finite(notional, "Asian quantity")?;
-        let count = history
+        let totals = Self::validate_schedule(averaging, &fixings, history)?;
+        let observed_levels = Arc::from(history);
+        Ok(Self {
+            option_type,
+            strike,
+            notional,
+            averaging,
+            fixings,
+            calendar: None,
+            observed_levels,
+            totals,
+            history: totals,
+        })
+    }
+
+    // Shared with result restoration, where the payoff need not be allocated.
+    pub(in crate::monte_carlo) fn validate_schedule(
+        averaging: AveragingMethod,
+        fixings: &[AsianFixing],
+        history: &[f64],
+    ) -> Result<FixingTotals> {
+        history
             .len()
             .checked_add(fixings.len())
             .filter(|&n| n > 0 && n as u64 <= (1u64 << 53))
@@ -362,19 +357,14 @@ impl Asian {
                 "Asian fixing indices must be nondecreasing".into(),
             ));
         }
-        validate_multipliers(&fixings)?;
-        let (history, observed_sum) = FixingTotals::from_levels(averaging, history, count)?;
-        Ok(Self {
-            option_type,
-            strike,
-            notional,
-            averaging,
-            fixings,
-            calendar: None,
-            observed_sum,
-            totals: history,
-            history,
-        })
+        validate_multipliers(fixings)?;
+        let retained = size_of_val(history) as u128 * 2 + size_of_val(fixings) as u128;
+        if retained > MAX_WORKSPACE_BYTES as u128 {
+            return Err(Error::Validation(
+                "Asian history and fixing rows exceed workspace".into(),
+            ));
+        }
+        FixingTotals::from_levels(averaging, history)
     }
 
     /// Apply deterministic scaling to each future fixing's simulated spot.
@@ -436,16 +426,26 @@ impl Asian {
         for row in rows {
             match self.averaging {
                 AveragingMethod::Arithmetic => {
-                    totals.add_arithmetic(
-                        spot,
-                        row.multiplier,
-                        self.history.count + self.fixings.len(),
-                    )?;
+                    totals.add_arithmetic(spot, row.multiplier);
                 }
                 AveragingMethod::Geometric => totals.geometric.add(spot, row.multiplier)?,
             }
         }
         totals.count += rows.len();
+        // An oversized sum may still cancel or fit after scaling. Validate
+        // its final amount before committing the last node as a group.
+        if totals.count == self.history.count + self.fixings.len()
+            && self.averaging == AveragingMethod::Arithmetic
+            && totals.arithmetic.sum().exponent() > 1024
+        {
+            totals
+                .arithmetic_amount(self.option_type, self.strike, self.notional)
+                .map_err(|err| {
+                    Error::Validation(format!(
+                        "Asian arithmetic fixing sum cannot settle after quantity scaling: {err}"
+                    ))
+                })?;
+        }
         Ok(totals)
     }
 
@@ -460,14 +460,17 @@ impl Asian {
             ));
         }
         let count = self.totals.count as f64;
-        let gap = match self.averaging {
+        match self.averaging {
             AveragingMethod::Arithmetic => {
-                self.totals.arithmetic_gap(self.strike, self.observed_sum)?
+                self.totals
+                    .arithmetic_amount(self.option_type, self.strike, self.notional)
             }
-            AveragingMethod::Geometric => self.totals.geometric.gap(count, self.strike)?,
-        };
-        require_finite_f64(gap, "Asian fixing gap")?;
-        Ok(self.option_type.intrinsic(gap, 0.0) * self.notional)
+            AveragingMethod::Geometric => {
+                self.totals
+                    .geometric
+                    .amount(count, self.option_type, self.strike, self.notional)
+            }
+        }
     }
 }
 
@@ -491,7 +494,17 @@ impl Payoff for Asian {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
             let start = rows.partition_point(|row| row.step < state.step);
             for row in &rows[start..] {
-                super::record_event(path, state, "asian_fixing", spot * row.multiplier)?;
+                let level = spot * row.multiplier;
+                path.event(
+                    "asian_fixing",
+                    crate::capture::PricingEvent {
+                        step: state.step,
+                        time: state.time,
+                        value: (level.is_finite() && (level != 0.0 || spot == 0.0))
+                            .then_some(level),
+                        ..Default::default()
+                    },
+                )?;
             }
         }
         Ok(())
@@ -583,6 +596,72 @@ impl AsianPair {
             arithmetic,
             geometric,
         })
+    }
+
+    /// Value the matched geometric contract under the actual constant-volatility process.
+    ///
+    /// # Arguments
+    ///
+    /// * `process` - GBM law supplying annual decimal volatility and cumulative log carry.
+    /// * `spot` - Positive initial spot in the strike units.
+    /// * `grid` - Exact simulated knots in years, ending at payment.
+    /// * `discount` - Payment-to-origin factor, strictly positive.
+    /// * `currency` - Settlement currency shared by the arithmetic and geometric payoffs.
+    pub(crate) fn expectation(
+        &self,
+        process: &crate::monte_carlo::process::gbm::GbmProcess,
+        spot: f64,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+        discount: f64,
+        currency: Currency,
+    ) -> Result<Money> {
+        use crate::closed_form::{AsianPriceParams, AsianProjection, asian_option_price};
+        use crate::monte_carlo::discretization::exact::gbm_spot;
+        let payoff = &self.geometric;
+        let origin = payoff.fixings.partition_point(|row| row.step == 0);
+        let observed = payoff.observed_levels.len() + origin;
+        let projected = payoff.fixings.len() - origin;
+        let bytes = size_of_val(payoff.observed_levels.as_ref()) as u128
+            + size_of_val(payoff.fixings.as_ref()) as u128
+            + observed as u128 * size_of::<f64>() as u128
+            + projected as u128 * size_of::<AsianProjection>() as u128;
+        let budget = || Error::Validation("geometric control schedule exceeds workspace".into());
+        if bytes > MAX_WORKSPACE_BYTES as u128 {
+            return Err(budget());
+        }
+        let mut observed_fixings = Vec::new();
+        observed_fixings
+            .try_reserve_exact(observed)
+            .map_err(|_| budget())?;
+        observed_fixings.extend_from_slice(&payoff.observed_levels);
+        let mut projected_fixings = Vec::new();
+        projected_fixings
+            .try_reserve_exact(projected)
+            .map_err(|_| budget())?;
+        for row in payoff.fixings.iter() {
+            let time = grid.get_time(row.step)?;
+            if row.step == 0 {
+                observed_fixings.push(spot * row.multiplier);
+            } else {
+                let carry = match process.drift_schedule() {
+                    Some(schedule) => schedule.log_drift_increment(0., time)?,
+                    None => process.drift_rate() * time,
+                };
+                let forward = gbm_spot(spot, carry)? * row.multiplier;
+                projected_fixings.push(AsianProjection { time, forward });
+            }
+        }
+        let premium = asian_option_price(&AsianPriceParams {
+            strike: payoff.strike,
+            option_type: payoff.option_type,
+            averaging: AveragingMethod::Geometric,
+            volatility: process.volatility(),
+            payment_time: grid.get_time(grid.get_num_steps())?,
+            payment_df: discount,
+            observed_fixings,
+            projected_fixings,
+        })?;
+        Money::from_model_value(premium * payoff.notional, currency)
     }
 
     /// Read the undiscounted geometric control after the shared path events.

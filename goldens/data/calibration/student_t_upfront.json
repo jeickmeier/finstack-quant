@@ -1,6 +1,6 @@
 {
   "meta": {
-    "source": "generate_student_t_upfront.py in this directory, with QuantLib 1.44.1 FlatForward. TR1 USD 1 notional at 2025-03-20. The quote states the cash due 2025-03-25. Discounting it at 3% continuous ACT/365F gives the mark of the running-only trade.",
+    "source": "Two-name Student-t quote at 32 degrees of freedom and 30% correlation, 50% hazard, USD 1 notional. Independent 160-node Hermite and generalized Laguerre quadrature per civil close. Any default exhausts the tranche. Daily protection and 93 days of opening-balance ACT/360 accrual through 2025-06-20 at 500bp. generate_student_t_upfront.py discounts the 2025-03-25 cash quote to 2025-03-20 with QuantLib 1.44.1 at 3% continuous ACT/365F.",
     "units": "USD per contract.",
     "tolerance": "Absolute 1e-10 for the solver residual."
   },
@@ -29,7 +29,6 @@
             "correlation": 0.3,
             "base_date": "2025-03-20",
             "notional": 25.0,
-            "date_regime": "standard",
             "fit_id": "TR1-DF"
           }
         ]
@@ -54,7 +53,7 @@
           "attachment": 0.03,
           "detachment": 0.07,
           "maturity": "2025-06-20",
-          "upfront_fraction": 0.19556561676932266,
+          "upfront_fraction": 0.1954676499412494,
           "coupon_bp": 500,
           "convention": {
             "currency": "USD",
@@ -64,7 +63,34 @@
           "settlement_date": "2025-03-25",
           "upfront_basis": "actual_cash",
           "fit_tolerance": 0.001,
-          "credit_events": []
+          "credit_events": [],
+          "schedule": {
+            "type": "quarterly",
+            "first_accrual_day": "2025-03-20",
+            "calendar_id": "usny"
+          },
+          "terms": {
+            "first_covered_day": "2025-03-20",
+            "settlement": {
+              "protection": {
+                "type": "civil_day"
+              },
+              "include_today": true,
+              "quote": {
+                "type": "dirty"
+              },
+              "limits": {
+                "normalized_tolerance": 1e-08,
+                "max_depth": 20,
+                "max_factor_evaluations": 100000000,
+                "max_state_visits": 20000000000,
+                "grid_step": 0.001
+              },
+              "claims": {
+                "type": "scheduled"
+              }
+            }
+          }
         }
       ],
       "prior_market": [
@@ -134,37 +160,52 @@
           },
           "maturity": "2025-06-20",
           "coupon_bp": 500.0,
-          "frequency": {
-            "count": 3,
-            "unit": "months"
-          },
-          "day_count": "act_360",
-          "business_day_convention": "following",
-          "calendar_id": "usny",
           "discount_curve_id": "USD-OIS",
           "credit_index_id": "CDX.NA.IG.42",
           "side": "pay",
-          "start_date": "2025-03-20",
           "credit_events": [],
           "copula": {
             "type": "fitted_student_t",
             "fit_id": "TR1-DF"
           },
-          "date_regime": "standard",
-          "stub": "short_front",
           "upfront": [
             "2025-03-25",
             {
-              "amount": "0.19556561676932266",
+              "amount": "0.1954676499412494",
               "currency": "USD"
             }
           ],
-          "attributes": {}
+          "attributes": {},
+          "schedule": {
+            "type": "quarterly",
+            "first_accrual_day": "2025-03-20",
+            "calendar_id": "usny"
+          },
+          "first_covered_day": "2025-03-20",
+          "settlement": {
+            "protection": {
+              "type": "civil_day"
+            },
+            "include_today": true,
+            "quote": {
+              "type": "dirty"
+            },
+            "limits": {
+              "normalized_tolerance": 1e-08,
+              "max_depth": 20,
+              "max_factor_evaluations": 100000000,
+              "max_state_visits": 20000000000,
+              "grid_step": 0.001
+            },
+            "claims": {
+              "type": "scheduled"
+            }
+          }
         }
       }
     }
   },
   "expected": {
-    "running_pv_usd": 0.19548526384977838
+    "running_pv_usd": 0.1953873372737739
   }
 }

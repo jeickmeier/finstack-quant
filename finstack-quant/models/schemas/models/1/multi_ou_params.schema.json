@@ -15,6 +15,7 @@
         0.5,
         1.0
       ],
+      "pivot_tolerance": 0.0,
       "sigmas": [
         0.01,
         0.02
@@ -44,6 +45,14 @@
         "type": "number"
       },
       "type": "array"
+    },
+    "pivot_tolerance": {
+      "description": "Conditional-variance tolerance in [0, 1), supplied only with a correlation matrix.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "sigmas": {
       "description": "Diffusion scales `σ_i` per square root year.",

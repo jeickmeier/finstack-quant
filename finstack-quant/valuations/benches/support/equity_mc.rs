@@ -54,10 +54,10 @@ pub(super) fn create_mc_market(as_of: Date) -> MarketContext {
 
     let vol_surface = volatility_support::flat_vol_surface(
         "SPOT_VOL",
-        &[0.5_f64, 1.0, 2.0],
+        &[0.05_f64, 0.5, 1.0, 2.0],
         &[80.0_f64, 100.0, 120.0],
         0.25,
-        None,
+        Some(volatility_support::act365f_clock(as_of)),
     );
 
     MarketContext::new()

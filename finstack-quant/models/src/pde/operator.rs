@@ -8,81 +8,77 @@
 use super::boundary::BoundaryCondition;
 use super::grid::Grid1D;
 use super::problem::PdeProblem1D;
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::{Error, Result};
 
-/// Relative threshold below which a Thomas-elimination pivot is treated as
-/// degenerate. A pivot whose magnitude has collapsed to less than this
-/// fraction of the terms that formed it has lost essentially all numerical
-/// significance (catastrophic cancellation, or a genuine zero pivot); the
-/// subsequent division would yield a silent `inf` / `NaN`. The threshold is
-/// far above f64 machine epsilon (~2.2e-16), so a merely small — but
-/// genuinely well-conditioned — pivot is not flagged.
-const THOMAS_PIVOT_REL_EPS: f64 = 1e-12;
-
-#[cold]
-#[inline(never)]
-fn degenerate_pivot_error(d: f64, row_scale: f64, row: usize, n: usize) -> Error {
-    Error::Internal(format!(
-        "Thomas solver: degenerate pivot at row {row} of {n}: |pivot| = {d:e} \
-         is negligible relative to the row scale {row_scale:e} (or non-finite); \
-         the implicit operator (I - alpha*A) has lost diagonal dominance — \
-         check the boundary conditions or grid"
-    ))
-}
-
-/// Check that a freshly computed Thomas pivot `d` (formed as the difference of
-/// terms whose magnitudes are `term_a` and `term_b`) is non-degenerate.
-///
-/// Returns [`Error::Internal`] if `d` is non-finite or its
-/// magnitude has collapsed below [`THOMAS_PIVOT_REL_EPS`] times the row scale.
 #[inline]
-pub(super) fn check_pivot(d: f64, term_a: f64, term_b: f64, row: usize, n: usize) -> Result<()> {
-    // Row scale: largest constituent magnitude, floored at 1.0 so that a row
-    // whose terms are all genuinely tiny still requires a non-zero pivot.
-    let row_scale = term_a.abs().max(term_b.abs()).max(1.0);
-    if !d.is_finite() || d.abs() <= THOMAS_PIVOT_REL_EPS * row_scale {
-        return Err(degenerate_pivot_error(d, row_scale, row, n));
+pub(super) fn check_pivot(d: f64, row: usize, n: usize) -> Result<()> {
+    if !d.is_finite() {
+        return Err(Error::Internal(format!(
+            "Thomas pivot range error at row {row} of {n}"
+        )));
+    }
+    if d == 0.0 {
+        return Err(Error::Internal(format!(
+            "Thomas solver: degenerate pivot at row {row} of {n}"
+        )));
     }
     Ok(())
 }
 
-/// Second-difference weights of `a * u''` at a node with spacings `h_m`
-/// (below) and `h_p` (above).
-#[inline]
-fn diffusion_stencil(a: f64, h_m: f64, h_p: f64) -> (f64, f64, f64) {
-    let h_sum = h_m + h_p;
-    let two_a = 2.0 * a;
-    (
-        two_a / (h_m * h_sum),
-        -two_a / (h_m * h_p),
-        two_a / (h_p * h_sum),
-    )
+/// Compare nonnegative products exactly, including overflows and subnormals.
+/// The two 53-bit significands fit in u128.
+fn product(x: f64, y: f64, power: i32) -> (i32, u128) {
+    if x == 0. || y == 0. {
+        return (i32::MIN, 0);
+    }
+    let (a, i) = libm::frexp(x);
+    let (b, j) = libm::frexp(y);
+    let unit = 9_007_199_254_740_992.;
+    let n = ((a * unit) as u128) * ((b * unit) as u128);
+    let shift = n.leading_zeros();
+    (i + j + power - shift as i32, n << shift)
 }
 
-/// Second-order diffusion/convection stencil with central convection
-/// whatever the cell Péclet number.
-///
-/// Used along a [`BoundaryCondition::Degenerate`] edge, where the diffusion
-/// in the direction of the line can vanish. A one-sided convection there adds
-/// `|b| * h / 2` of numerical diffusion to a line that has none, smearing a
-/// payoff kink at first order in `h`; the implicit ADI sweeps are stable with
-/// central convection.
+pub(super) fn admissible_diffusion(ax: f64, ay: f64, m: f64) -> bool {
+    ax.is_finite()
+        && ax >= 0.
+        && ay.is_finite()
+        && ay >= 0.
+        && m.is_finite()
+        && product(m.abs(), m.abs(), 0) <= product(ax, ay, 2)
+}
+
+/// Three-point directional row before boundary elimination. Form both
+/// numerators with a fused subtraction, including the exact switch tie.
+/// Keep products in scale if a detached width product or 2a cannot fit.
 #[inline]
 pub(super) fn central_stencil(a: f64, b: f64, h_m: f64, h_p: f64) -> (f64, f64, f64) {
-    let h_sum = h_m + h_p;
-    let hm_hsum = h_m * h_sum;
-    let hm_hp = h_m * h_p;
-    let hp_hsum = h_p * h_sum;
-    let two_a = 2.0 * a;
-    let mut lower = two_a / hm_hsum;
-    let mut main = -two_a / hm_hp;
-    let mut upper = two_a / hp_hsum;
-    if b != 0.0 {
-        lower -= b * h_p / hm_hsum;
-        main += b * (h_p - h_m) / hm_hp;
-        upper += b * h_m / hp_hsum;
-    }
-    (lower, main, upper)
+    let sum = h_m + h_p;
+    let two_a = 2. * a;
+    let weight = |drift: f64, opposite: f64, width: f64| {
+        let numerator = drift.mul_add(opposite, two_a);
+        let denominator = width * sum;
+        if numerator.is_finite()
+            && denominator.is_normal()
+            && !numerator.is_subnormal()
+            && (numerator != 0. || product(drift.abs(), opposite, 0) == product(a, 1., 1))
+        {
+            return numerator / denominator;
+        }
+        let span = ScaledFloat::new(h_m).add_scaled(ScaledFloat::new(h_p));
+        let [term, error] = ScaledFloat::new(drift).mul_exact(ScaledFloat::new(opposite));
+        ScaledFloat::normalize(a, 1)
+            .add_scaled(term)
+            .add_scaled(error)
+            .div_scaled(ScaledFloat::new(width))
+            .div_scaled(span)
+            .checked_value()
+            .unwrap_or(f64::NAN)
+    };
+    let lower = weight(-b, h_p, h_m);
+    let upper = weight(b, h_m, h_p);
+    (lower, -(lower + upper), upper)
 }
 
 /// Monotone diffusion/convection stencil shared by the 1D and ADI operators.
@@ -93,16 +89,13 @@ pub(super) fn central_stencil(a: f64, b: f64, h_m: f64, h_p: f64) -> (f64, f64, 
 /// low-volatility prices require spatial refinement to control that bias.
 #[inline]
 pub(super) fn node_stencil(a: f64, b: f64, h_m: f64, h_p: f64) -> (f64, f64, f64) {
-    let central_is_monotone = if b >= 0.0 {
-        b * h_p <= 2.0 * a
-    } else {
-        -b * h_m <= 2.0 * a
-    };
+    let spacing = if b >= 0. { h_p } else { h_m };
+    let central_is_monotone = product(b.abs(), spacing, 0) <= product(a, 1., 1);
     if central_is_monotone {
         return central_stencil(a, b, h_m, h_p);
     }
 
-    let (mut lower, mut main, mut upper) = diffusion_stencil(a, h_m, h_p);
+    let (mut lower, mut main, mut upper) = central_stencil(a, 0., h_m, h_p);
     if b >= 0.0 {
         let conv = b / h_p;
         main -= conv;
@@ -115,117 +108,175 @@ pub(super) fn node_stencil(a: f64, b: f64, h_m: f64, h_p: f64) -> (f64, f64, f64
     (lower, main, upper)
 }
 
-/// Pre-factored exact-division LU decomposition of `(I - alpha * A)` for a
-/// strictly tridiagonal 1D operator.
-///
-/// Stores the exact forward multipliers `w`, modified pivots `d`, and
-/// super-diagonal `c = -alpha * upper`, and performs back-substitution with
-/// exact `/ d[i]` division so solutions are bit-identical to
-/// [`TridiagOperator::solve_thomas_into`].
+/// A checked line factorization. Preserve the original bands for the
+/// componentwise residual against the unmodified stage RHS.
 #[derive(Debug, Clone)]
 pub(super) struct ThomasFactor {
-    /// Bit pattern of `alpha = theta * dt` for exact cache lookup.
     alpha_bits: u64,
-    /// Forward-elimination multipliers `w[i] = (-alpha * lower[i]) / d[i - 1]`.
-    w: Vec<f64>,
-    /// Modified main-diagonal pivots `d[i]`.
-    d: Vec<f64>,
-    /// Super-diagonal `-alpha * upper[i]`.
-    c: Vec<f64>,
+    bands: Vec<[f64; 3]>,
+    pivots: Vec<(f64, f64)>,
 }
 
 impl ThomasFactor {
-    /// Factor `(I - alpha * op)` into reusable exact-division Thomas factors.
     pub(super) fn factor(op: &TridiagOperator, alpha: f64) -> Result<Self> {
-        let n = op.n;
-        let mut w = vec![0.0; n];
-        let mut d = vec![0.0; n];
-        let mut c = vec![0.0; n];
-        if n == 0 {
-            return Ok(Self {
-                alpha_bits: alpha.to_bits(),
-                w,
-                d,
-                c,
-            });
-        }
-
-        let mut d_prev = 1.0 - alpha * op.main[0];
-        check_pivot(d_prev, 1.0, alpha * op.main[0], 0, n)?;
-        let mut c_prev = -alpha * op.upper[0];
-        d[0] = d_prev;
-        c[0] = c_prev;
-
-        for i in 1..n {
-            let a_i = -alpha * op.lower[i];
-            let wi = a_i / d_prev;
-            let diag = 1.0 - alpha * op.main[i];
-            let off = wi * c_prev;
-            let di = diag - off;
-            check_pivot(di, diag, off, i, n)?;
-            let ci = -alpha * op.upper[i];
-            w[i] = wi;
-            d[i] = di;
-            c[i] = ci;
-            d_prev = di;
-            c_prev = ci;
-        }
-
-        Ok(Self {
-            alpha_bits: alpha.to_bits(),
-            w,
-            d,
-            c,
+        Self::line(alpha, op.n, |i| {
+            [
+                -alpha * op.lower[i],
+                (-alpha).mul_add(op.main[i], 1.),
+                -alpha * op.upper[i],
+            ]
         })
     }
 
-    /// Bit pattern of the `alpha` this factorization was built for.
-    #[inline]
+    pub(super) fn line(alpha: f64, n: usize, row: impl Fn(usize) -> [f64; 3]) -> Result<Self> {
+        if n == 0 || !alpha.is_finite() {
+            return Err(Error::Validation("invalid Thomas line".into()));
+        }
+        let mut bands = Vec::with_capacity(n);
+        let mut pivots = Vec::with_capacity(n);
+        let (mut previous, mut upper) = (1., 0.);
+        for i in 0..n {
+            let [lo, diag, hi] = row(i);
+            if !lo.is_finite() || !diag.is_finite() || !hi.is_finite() {
+                return Err(Error::Validation(format!(
+                    "non-finite Thomas bands at row {i}"
+                )));
+            }
+            let w = lo / previous;
+            let d = (-w).mul_add(upper, diag);
+            check_pivot(d, i, n)?;
+            pivots.push((w, d));
+            bands.push([lo, diag, hi]);
+            previous = d;
+            upper = hi;
+        }
+        Ok(Self {
+            alpha_bits: alpha.to_bits(),
+            bands,
+            pivots,
+        })
+    }
+
     pub(super) fn alpha_bits(&self) -> u64 {
         self.alpha_bits
     }
 
-    /// Solve `(I - alpha * op) * out = rhs` using the cached exact factors.
-    #[inline]
-    pub(super) fn solve_into(&self, rhs: &[f64], out: &mut [f64]) {
-        let n = self.d.len();
-        debug_assert_eq!(rhs.len(), n);
-        debug_assert_eq!(out.len(), n);
-        if n == 0 {
-            return;
+    pub(super) fn solve_into(&self, rhs: &[f64], out: &mut [f64]) -> Result<()> {
+        let n = self.bands.len();
+        if rhs.len() != n || out.len() != n || rhs.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation("invalid Thomas state or RHS".into()));
         }
+        let mut y: f64 = 0.;
+        for ((&(w, _), &b), v) in self.pivots.iter().zip(rhs).zip(out.iter_mut()) {
+            if y != 0. && w != 0. && y.abs() < f64::MIN_POSITIVE {
+                return self.solve_scaled(rhs, out);
+            }
+            y = (-w).mul_add(y, b);
+            *v = y;
+        }
+        let mut next: f64 = 0.;
+        for ((&(_, d), band), v) in self
+            .pivots
+            .iter()
+            .zip(&self.bands)
+            .zip(out.iter_mut())
+            .rev()
+        {
+            next = (-band[2]).mul_add(next, *v) / d;
+            if next.is_subnormal() {
+                return self.solve_scaled(rhs, out);
+            }
+            *v = next;
+        }
+        for (i, (&[l, d, r], &b)) in self.bands.iter().zip(rhs).enumerate() {
+            let before = if i > 0 { out[i - 1] } else { 0. };
+            let after = if i + 1 < n { out[i + 1] } else { 0. };
+            if !row_accepted([b, -l, -d, -r], [1., before, out[i], after]) {
+                return Err(Error::Internal(format!(
+                    "Thomas componentwise residual exceeds 64 epsilon at row {i} of {n}"
+                )));
+            }
+        }
+        Ok(())
+    }
 
-        let mut y_prev = rhs[0];
-        out[0] = y_prev;
-        for i in 1..n {
-            y_prev = rhs[i] - self.w[i] * y_prev;
-            out[i] = y_prev;
+    // A very long diffusion tail can span more than 1074 powers of two.
+    // Use the same pivots and multipliers in exponent-separated form and
+    // verify the complete line before converting it to grid storage.
+    #[cold]
+    fn solve_scaled(&self, rhs: &[f64], out: &mut [f64]) -> Result<()> {
+        let n = rhs.len();
+        let zero = ScaledFloat::new(0.);
+        let mut solution = Vec::with_capacity(n);
+        let mut y = zero;
+        for (&(w, _), &b) in self.pivots.iter().zip(rhs) {
+            y = ScaledFloat::new(b).add_scaled(y.mul_scaled(ScaledFloat::new(-w)));
+            solution.push(y);
         }
-
-        let mut x_next = out[n - 1] / self.d[n - 1];
-        out[n - 1] = x_next;
-        for i in (0..n - 1).rev() {
-            x_next = (out[i] - self.c[i] * x_next) / self.d[i];
-            out[i] = x_next;
+        let mut next = zero;
+        for i in (0..n).rev() {
+            let upper = ScaledFloat::new(-self.bands[i][2]);
+            next = solution[i]
+                .add_scaled(next.mul_scaled(upper))
+                .div_scaled(ScaledFloat::new(self.pivots[i].1));
+            solution[i] = next;
         }
+        for (i, (&[l, d, r], &b)) in self.bands.iter().zip(rhs).enumerate() {
+            let before = if i > 0 { solution[i - 1] } else { zero };
+            let after = if i + 1 < n { solution[i + 1] } else { zero };
+            let terms = [
+                ScaledFloat::new(b),
+                before.mul_scaled(ScaledFloat::new(-l)),
+                solution[i].mul_scaled(ScaledFloat::new(-d)),
+                after.mul_scaled(ScaledFloat::new(-r)),
+            ];
+            if !scaled_row_accepted(terms) {
+                return Err(Error::Internal(format!(
+                    "Thomas componentwise residual exceeds 64 epsilon at row {i} of {n}"
+                )));
+            }
+        }
+        for (v, x) in out.iter_mut().zip(solution) {
+            *v = x.to_f64()?;
+        }
+        Ok(())
     }
 }
 
-/// Parameters for a fused penalized Thomas solve `(I - alpha * A + P) u = rhs + P * payoff`.
-pub(crate) struct PenalizedSolveParams<'a> {
-    /// Implicit weight `theta * dt` (or `dt / c0` in BDF2).
-    pub(crate) alpha: f64,
-    /// Penalty magnitude applied on active rows.
-    pub(crate) penalty: f64,
-    /// Active-set indicator per interior row.
-    pub(crate) active: &'a [bool],
-    /// Intrinsic payoff values per interior row.
-    pub(crate) payoff: &'a [f64],
-    /// Unconstrained right-hand side per interior row.
-    pub(crate) rhs: &'a [f64],
-    /// First row whose active-set flag changed since the previous iteration;
-    /// rows `0..start_row` reuse `inv_d` and `y_fwd` directly.
-    pub(crate) start_row: usize,
+// Scale extreme rows by the largest product exponent, without a unit floor.
+// For ordinary magnitudes use the direct row sum. The tolerance is inclusive.
+fn row_accepted(coeff: [f64; 4], values: [f64; 4]) -> bool {
+    let terms = [
+        coeff[0],
+        coeff[1] * values[1],
+        coeff[2] * values[2],
+        coeff[3] * values[3],
+    ];
+    let scale = terms[0].abs() + terms[1].abs() + terms[2].abs() + terms[3].abs();
+    let limit = 64. * f64::EPSILON;
+    if scale.is_finite() && scale >= 1e-280 {
+        return (terms[0] + terms[1] + terms[2] + terms[3]).abs() <= limit * scale;
+    }
+    if !values.iter().all(|v| v.is_finite()) {
+        return false;
+    }
+    scaled_row_accepted(std::array::from_fn(|i| {
+        ScaledFloat::new(coeff[i]).mul_scaled(ScaledFloat::new(values[i]))
+    }))
+}
+
+fn scaled_row_accepted(terms: [ScaledFloat; 4]) -> bool {
+    let Some(power) = terms
+        .iter()
+        .filter(|v| !v.is_zero())
+        .map(|v| v.exponent())
+        .max()
+    else {
+        return true;
+    };
+    let scaled = terms.map(|value| value.at_exponent(power));
+    scaled.iter().sum::<f64>().abs()
+        <= 64. * f64::EPSILON * scaled.iter().map(|v| v.abs()).sum::<f64>()
 }
 
 /// Tridiagonal matrix representing the spatial discretization of a 1D PDE.
@@ -292,10 +343,10 @@ impl TridiagOperator {
     ///   and boundary conditions at `t`.
     /// * `grid` - Spatial 1D grid defining interior nodes and cell widths.
     /// * `t` - Time coordinate in years at which coefficients are evaluated.
-    pub fn assemble<P: PdeProblem1D + ?Sized>(problem: &P, grid: &Grid1D, t: f64) -> Self {
+    pub fn assemble<P: PdeProblem1D + ?Sized>(problem: &P, grid: &Grid1D, t: f64) -> Result<Self> {
         let mut op = Self::empty();
-        op.assemble_into(problem, grid, t);
-        op
+        op.assemble_into(problem, grid, t)?;
+        Ok(op)
     }
 
     /// Re-assemble the tridiagonal operator in place, reusing existing vector storage.
@@ -304,7 +355,7 @@ impl TridiagOperator {
         problem: &P,
         grid: &Grid1D,
         t: f64,
-    ) {
+    ) -> Result<()> {
         let n = grid.n_interior();
         let pts = grid.points();
         self.lower.resize(n, 0.0);
@@ -318,8 +369,14 @@ impl TridiagOperator {
         let bands = bands.zip(self.upper.iter_mut().zip(&mut self.source));
         for (nodes, ((lower, main), (upper, source))) in pts.windows(3).zip(bands) {
             let x = nodes[1];
+            let diffusion = problem.diffusion(x, t);
+            if !diffusion.is_finite() || diffusion < 0. {
+                return Err(Error::Validation(format!(
+                    "invalid PDE diffusion {diffusion} at ({x},{t})"
+                )));
+            }
             let (lo, mi, up) = node_stencil(
-                problem.diffusion(x, t),
+                diffusion,
                 problem.convection(x, t),
                 x - nodes[0],
                 nodes[2] - x,
@@ -328,11 +385,17 @@ impl TridiagOperator {
             *main = mi + problem.reaction(x, t);
             *upper = up;
             *source = problem.source(x, t);
+            if ![lo, *main, up, *source].iter().all(|v| v.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "non-finite PDE stencil at ({x},{t})"
+                )));
+            }
             any_source |= *source != 0.0;
         }
         self.has_source = any_source;
 
         self.eliminate_boundaries(grid, problem.lower_boundary(t), problem.upper_boundary(t));
+        Ok(())
     }
 
     /// Eliminate both edge nodes from the first and last rows.
@@ -412,6 +475,31 @@ impl TridiagOperator {
         self.bc_upper_rhs = self.bc_upper_scale * bc_upper.scalar();
     }
 
+    /// When a detached interval weight cannot retain its significand,
+    /// fold its complete scaled product into the assembled row. A caller
+    /// must discard that weighted row after this stage.
+    pub(super) fn stage_weight(&mut self, dt: f64, fraction: f64) -> f64 {
+        let weight = dt * fraction;
+        if fraction == 0. || weight.is_normal() {
+            return weight;
+        }
+        let scale = ScaledFloat::new(dt).mul_scaled(ScaledFloat::new(fraction));
+        for value in self
+            .lower
+            .iter_mut()
+            .chain(&mut self.main)
+            .chain(&mut self.upper)
+            .chain(&mut self.source)
+            .chain([&mut self.bc_lower_rhs, &mut self.bc_upper_rhs])
+        {
+            *value = scale
+                .mul_scaled(ScaledFloat::new(*value))
+                .to_f64()
+                .unwrap_or(f64::NAN);
+        }
+        1.
+    }
+
     /// Solve `(I - alpha * A) * x_new = rhs` using the Thomas algorithm.
     ///
     /// This is the implicit step in the theta scheme, where `alpha = theta * dt`.
@@ -430,189 +518,15 @@ impl TridiagOperator {
     #[cfg(test)]
     pub fn solve_thomas(&self, alpha: f64, rhs: &[f64]) -> Result<Vec<f64>> {
         let mut x = vec![0.0; self.n];
-        let mut scratch = vec![0.0; self.n];
-        self.solve_thomas_into(alpha, rhs, &mut x, &mut scratch)?;
+        self.solve_thomas_into(alpha, rhs, &mut x)?;
         Ok(x)
     }
 
     /// Solve `(I - alpha * A) * x_new = rhs` using the Thomas algorithm,
     /// writing the result into `out`.
     ///
-    /// Allocation-free Thomas solve: `out` holds the forward-eliminated
-    /// right-hand side before back-substitution and `scratch` holds the
-    /// modified main diagonal. Returns [`Error::Internal`] on a degenerate pivot.
-    ///
-    /// # Arguments
-    ///
-    /// * `alpha` — scalar multiplier (typically `theta * dt`)
-    /// * `rhs` — right-hand side vector (length `n`)
-    /// * `out` — solution buffer (length `n`), overwritten
-    /// * `scratch` — work buffer (length `n`), overwritten
-    pub fn solve_thomas_into(
-        &self,
-        alpha: f64,
-        rhs: &[f64],
-        out: &mut [f64],
-        scratch: &mut [f64],
-    ) -> Result<()> {
-        debug_assert_eq!(rhs.len(), self.n);
-        debug_assert_eq!(out.len(), self.n);
-        debug_assert_eq!(scratch.len(), self.n);
-
-        if self.n == 0 {
-            return Ok(());
-        }
-
-        let n = self.n;
-        let d = &mut scratch[..n];
-        let lower = &self.lower[..n];
-        let main = &self.main[..n];
-        let upper = &self.upper[..n];
-        let rhs = &rhs[..n];
-        let out = &mut out[..n];
-
-        let mut d_prev = 1.0 - alpha * main[0];
-        check_pivot(d_prev, 1.0, alpha * main[0], 0, n)?;
-        let mut y_prev = rhs[0];
-        d[0] = d_prev;
-        out[0] = y_prev;
-
-        for i in 1..n {
-            let a_i = -alpha * lower[i];
-            let c_prev = -alpha * upper[i - 1];
-            let w = a_i / d_prev;
-            let diag = 1.0 - alpha * main[i];
-            let off = w * c_prev;
-            let d_i = diag - off;
-            check_pivot(d_i, diag, off, i, n)?;
-            d_prev = d_i;
-            y_prev = rhs[i] - w * y_prev;
-            d[i] = d_i;
-            out[i] = y_prev;
-        }
-
-        let mut x_next = y_prev / d_prev;
-        out[n - 1] = x_next;
-        for i in (0..n - 1).rev() {
-            let c_i = -alpha * upper[i];
-            x_next = (out[i] - c_i * x_next) / d[i];
-            out[i] = x_next;
-        }
-        Ok(())
-    }
-
-    /// Solve the penalized American system `(I - alpha * A + P) * out = rhs + P * payoff`
-    /// in place, resuming forward elimination from `params.start_row` and storing
-    /// reciprocal pivots `inv_d[i] = 1.0 / d[i]` to halve total divisions.
-    pub(crate) fn solve_penalized_into(
-        &self,
-        params: PenalizedSolveParams<'_>,
-        out: &mut [f64],
-        inv_d: &mut [f64],
-        y_fwd: &mut [f64],
-    ) -> Result<()> {
-        let n = self.n;
-        debug_assert_eq!(params.active.len(), n);
-        debug_assert_eq!(params.payoff.len(), n);
-        debug_assert_eq!(params.rhs.len(), n);
-        debug_assert_eq!(out.len(), n);
-        debug_assert_eq!(inv_d.len(), n);
-        debug_assert_eq!(y_fwd.len(), n);
-
-        if n == 0 {
-            return Ok(());
-        }
-
-        let alpha = params.alpha;
-        let penalty = params.penalty;
-        let active = params.active;
-        let payoff = params.payoff;
-        let rhs = params.rhs;
-        let start_row = params.start_row.min(n);
-
-        let lower = &self.lower[..n];
-        let main = &self.main[..n];
-        let upper = &self.upper[..n];
-
-        if start_row == 0 {
-            let (pen, r0) = if active[0] {
-                (penalty, rhs[0] + penalty * payoff[0])
-            } else {
-                (0.0, rhs[0])
-            };
-            let d0 = 1.0 - alpha * main[0] + pen;
-            check_pivot(d0, 1.0, alpha * main[0], 0, n)?;
-            let id0 = 1.0 / d0;
-            if !id0.is_finite() {
-                return Err(degenerate_pivot_error(
-                    d0,
-                    (alpha * main[0]).abs().max(1.0),
-                    0,
-                    n,
-                ));
-            }
-            inv_d[0] = id0;
-            y_fwd[0] = r0;
-        }
-
-        let fwd_start = start_row.max(1);
-        if fwd_start < n {
-            let mut inv_d_prev = inv_d[fwd_start - 1];
-            let mut y_prev = y_fwd[fwd_start - 1];
-            for i in fwd_start..n {
-                let a_i = -alpha * lower[i];
-                let c_prev = -alpha * upper[i - 1];
-                let w = a_i * inv_d_prev;
-                let (pen, rhs_i) = if active[i] {
-                    (penalty, rhs[i] + penalty * payoff[i])
-                } else {
-                    (0.0, rhs[i])
-                };
-                let diag = 1.0 - alpha * main[i] + pen;
-                let off = w * c_prev;
-                let d_i = diag - off;
-                check_pivot(d_i, diag, off, i, n)?;
-                let id_i = 1.0 / d_i;
-                if !id_i.is_finite() {
-                    return Err(degenerate_pivot_error(
-                        d_i,
-                        diag.abs().max(off.abs()).max(1.0),
-                        i,
-                        n,
-                    ));
-                }
-                inv_d[i] = id_i;
-                y_prev = rhs_i - w * y_prev;
-                y_fwd[i] = y_prev;
-                inv_d_prev = id_i;
-            }
-        }
-
-        let mut u_next = y_fwd[n - 1] * inv_d[n - 1];
-        out[n - 1] = u_next;
-        for i in (0..n - 1).rev() {
-            let c_i = -alpha * upper[i];
-            u_next = (y_fwd[i] - c_i * u_next) * inv_d[i];
-            out[i] = u_next;
-        }
-        Ok(())
-    }
-
-    /// Compute the explicit-side RHS for a theta step:
-    /// `y = (I + beta * A) * x + beta * (source + bc_corrections)`
-    ///
-    /// where `beta = (1 - theta) * dt`. This is the explicit contribution
-    /// in the Crank-Nicolson or other theta schemes.
-    ///
-    /// # Arguments
-    ///
-    /// * `beta` - Explicit step weight `(1 - theta) * dt`.
-    /// * `x` - Interior solution slice of length `n`.
-    #[cfg(test)]
-    pub fn apply_explicit(&self, beta: f64, x: &[f64]) -> Vec<f64> {
-        let mut y = vec![0.0; self.n];
-        self.apply_explicit_into(beta, x, &mut y);
-        y
+    pub fn solve_thomas_into(&self, alpha: f64, rhs: &[f64], out: &mut [f64]) -> Result<()> {
+        ThomasFactor::factor(self, alpha)?.solve_into(rhs, out)
     }
 
     /// Apply `(I + beta * A) x + beta * (source + bc)` directly into `y`
@@ -748,17 +662,59 @@ mod tests {
     }
 
     #[test]
+    fn convection_gate_survives_overflow_and_keeps_the_exact_tie() {
+        // MODELS-NUMERICAL-012 exact-arithmetic rows.
+        assert_eq!(
+            node_stencil(3., 2., 2., 3.),
+            (0., -0.666_666_666_666_666_6, 0.666_666_666_666_666_6)
+        );
+        assert_eq!(
+            node_stencil(8.988_465_674_311_58e307, 8.988_465_674_311_58e307, 1., 3.),
+            (
+                4.494_232_837_155_79e307,
+                -8.988_465_674_311_58e307,
+                4.494_232_837_155_79e307
+            )
+        );
+    }
+
+    #[test]
     fn operator_assembly_size() {
         let grid = Grid1D::uniform(0.0, 1.0, 11).expect("valid grid");
-        let op = TridiagOperator::assemble(&HeatEquation, &grid, 0.0);
+        let op = TridiagOperator::assemble(&HeatEquation, &grid, 0.0).expect("valid operator");
         assert_eq!(op.n, 9); // 11 points - 2 boundaries
+    }
+
+    #[test]
+    fn thomas_lines_match_independent_dense_solutions() {
+        // NumPy linalg.solve for two three-row systems with off-diagonals
+        // -1. Both are from the retired active-row regression.
+        for (diag, rhs, expected) in [
+            ([4., 3., 4.], [3., 2., 7.], [1.2, 1.8, 2.2]),
+            (
+                [4., 4., 3.],
+                [3., 5., 3.],
+                [1.2439024390243902, 1.975609756097561, 1.6585365853658536],
+            ),
+        ] {
+            let factor =
+                ThomasFactor::line(1., 3, |i| [[0., -1., -1.][i], diag[i], [-1., -1., 0.][i]])
+                    .expect("invertible line");
+            let mut out = [0.; 3];
+            factor
+                .solve_into(&rhs, &mut out)
+                .expect("dense reference system");
+            for (value, reference) in out.into_iter().zip(expected) {
+                assert!((value - reference).abs() < 1e-14);
+            }
+        }
     }
 
     #[test]
     fn thomas_solve_identity() {
         // With alpha=0, solve (I)*x = rhs → x = rhs
         let grid = Grid1D::uniform(0.0, 1.0, 5).expect("valid grid");
-        let op = TridiagOperator::assemble(&HeatEquation, &grid, 0.0);
+        let op = TridiagOperator::assemble(&HeatEquation, &grid, 0.0).expect("valid operator");
         let rhs = vec![1.0, 2.0, 3.0];
         let x = op
             .solve_thomas(0.0, &rhs)
@@ -805,10 +761,9 @@ mod tests {
 
         // The buffer variant must reject it identically.
         let mut out = vec![0.0; 3];
-        let mut scratch = vec![0.0; 3];
         assert!(
             matches!(
-                op.solve_thomas_into(1.0, &rhs, &mut out, &mut scratch),
+                op.solve_thomas_into(1.0, &rhs, &mut out ),
                 Err(Error::Internal(ref msg)) if msg.contains("degenerate pivot")
             ),
             "solve_thomas_into must also reject the degenerate pivot"
@@ -820,7 +775,7 @@ mod tests {
     #[test]
     fn thomas_accepts_well_conditioned_system() {
         let grid = Grid1D::uniform(0.0, 1.0, 5).expect("valid grid");
-        let op = TridiagOperator::assemble(&HeatEquation, &grid, 0.0);
+        let op = TridiagOperator::assemble(&HeatEquation, &grid, 0.0).expect("valid operator");
         // alpha small and positive → (I - alpha*A) is strongly diagonally
         // dominant, pivots ≈ 1.
         let rhs = vec![0.3, 0.5, 0.7];
@@ -876,15 +831,16 @@ mod tests {
         for lower in bcs {
             for upper in bcs {
                 let problem = BcProblem { lower, upper };
-                let op = TridiagOperator::assemble(&problem, &grid, 0.25);
+                let op = TridiagOperator::assemble(&problem, &grid, 0.25).expect("valid operator");
                 let alpha = 0.0125;
                 let factor = ThomasFactor::factor(&op, alpha).expect("well-conditioned factor");
                 let mut factored_out = vec![0.0; n];
-                factor.solve_into(&rhs, &mut factored_out);
+                factor
+                    .solve_into(&rhs, &mut factored_out)
+                    .expect("factored solve");
 
                 let mut direct_out = vec![0.0; n];
-                let mut scratch = vec![0.0; n];
-                op.solve_thomas_into(alpha, &rhs, &mut direct_out, &mut scratch)
+                op.solve_thomas_into(alpha, &rhs, &mut direct_out)
                     .expect("direct solve");
 
                 assert!(
@@ -914,5 +870,23 @@ mod tests {
             ThomasFactor::factor(&op, 1.0),
             Err(Error::Internal(ref msg)) if msg.contains("degenerate pivot")
         ));
+    }
+
+    #[test]
+    fn diffusion_cone_includes_exact_boundary_and_excludes_next_float() {
+        assert!(admissible_diffusion(0.5, 0.5, 1.));
+        assert!(!admissible_diffusion(0.5, 0.5, 1.0000000000000002));
+        assert!(!admissible_diffusion(0., 1., f64::from_bits(1)));
+        assert!(!admissible_diffusion(-1., -1., 0.));
+    }
+
+    #[test]
+    fn small_pivots_and_componentwise_residual_have_no_absolute_floor() {
+        let line = ThomasFactor::line(1., 1, |_| [0., 1e-250, 0.]).unwrap();
+        let mut out = [0.];
+        line.solve_into(&[2e-250], &mut out).unwrap();
+        assert_eq!(out, [2.]);
+        assert!(!row_accepted([1e-250, 0., -1e-250, 0.], [1., 0., 2., 0.]));
+        assert!(row_accepted([0.; 4], [1., 0., 0., 0.]));
     }
 }

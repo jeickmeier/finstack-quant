@@ -5,20 +5,18 @@
     {
       "id": "CDX-IG-46-0-3",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 0.0,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 3.0,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "CDX-IG-46-0-3",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -27,19 +25,41 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
         "upfront": [
           "2026-05-13",
           {
             "amount": "0.020051522982",
             "currency": "USD"
           }
-        ]
+        ],
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": "CDX-IG-46-0-3",
       "role": "quoted"
@@ -47,20 +67,18 @@
     {
       "id": "CDX-IG-46-3-7",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 3.0,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 7.000000000000001,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "CDX-IG-46-3-7",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -69,19 +87,41 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
         "upfront": [
           "2026-05-13",
           {
             "amount": "0.011473854152",
             "currency": "USD"
           }
-        ]
+        ],
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": "CDX-IG-46-3-7",
       "role": "quoted"
@@ -89,20 +129,18 @@
     {
       "id": "CDX-IG-46-7-10",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 7.000000000000001,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 10.0,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "CDX-IG-46-7-10",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -111,19 +149,41 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
         "upfront": [
           "2026-05-13",
           {
             "amount": "0.003206319519",
             "currency": "USD"
           }
-        ]
+        ],
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": "CDX-IG-46-7-10",
       "role": "quoted"
@@ -131,20 +191,18 @@
     {
       "id": "CDX-IG-46-10-15",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 10.0,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 15.0,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "CDX-IG-46-10-15",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -153,19 +211,41 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
         "upfront": [
           "2026-05-13",
           {
             "amount": "0.001208673585",
             "currency": "USD"
           }
-        ]
+        ],
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": "CDX-IG-46-10-15",
       "role": "quoted"
@@ -173,20 +253,18 @@
     {
       "id": "CDX-IG-46-15-30",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 15.0,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 30.0,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "CDX-IG-46-15-30",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -195,19 +273,41 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
         "upfront": [
           "2026-05-13",
           {
             "amount": "-0.00484315773",
             "currency": "USD"
           }
-        ]
+        ],
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": "CDX-IG-46-15-30",
       "role": "quoted"
@@ -215,20 +315,18 @@
     {
       "id": "calibration_off_grid_0_5",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 0.0,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 5.0,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "calibration_off_grid_0_5",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -237,13 +335,35 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
-        "upfront": null
+        "upfront": null,
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": null,
       "role": "off_grid"
@@ -251,20 +371,18 @@
     {
       "id": "calibration_off_grid_5_12",
       "instrument": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "attach_pct": 5.0,
         "attributes": {},
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
         "coupon_bp": 100.0,
         "credit_index_id": "CDX-NA-IG-46",
-        "day_count": "act_360",
         "detach_pct": 12.0,
         "discount_curve_id": "USD-OIS",
-        "frequency": {
-          "count": 3,
-          "unit": "months"
-        },
         "id": "calibration_off_grid_5_12",
         "index_name": "CDX-NA-IG-46",
         "maturity": "2031-06-20",
@@ -273,13 +391,35 @@
           "currency": "USD"
         },
         "credit_events": [],
-        "date_regime": "standard",
         "index_version": 1,
         "series": 46,
         "side": "pay",
-        "start_date": "2026-03-20",
-        "stub": "short_front",
-        "upfront": null
+        "upfront": null,
+        "schedule": {
+          "type": "quarterly",
+          "first_accrual_day": "2026-03-20",
+          "calendar_id": "nyse"
+        },
+        "first_covered_day": "2026-03-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          },
+          "claims": {
+            "type": "scheduled"
+          }
+        }
       },
       "quote_id": null,
       "role": "off_grid"
@@ -296,7 +436,24 @@
           "recovery_rate": 0.4
         },
         "id": "CDX-NA-IG-46",
-        "index_credit_curve_id": "CDX-NA-IG-46"
+        "index_credit_curve_id": "CDX-NA-IG-46",
+        "correlation_bindings": [
+          {
+            "series": 46,
+            "index_version": 1,
+            "maturity": "2031-06-20",
+            "market_origin": "2026-05-08",
+            "quote_ids": [
+              "CDX-IG-46-0-3",
+              "CDX-IG-46-3-7",
+              "CDX-IG-46-7-10",
+              "CDX-IG-46-10-15",
+              "CDX-IG-46-15-30"
+            ],
+            "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+            "curve_id": "CDX-NA-IG-46_CORR"
+          }
+        ]
       }
     ],
     "curves": [

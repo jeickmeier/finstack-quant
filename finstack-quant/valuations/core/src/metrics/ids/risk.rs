@@ -201,6 +201,12 @@ impl MetricId {
     /// Correlation sensitivity per 1% change (unified for all correlation risks)
     pub const Correlation01: Self = Self(Cow::Borrowed("correlation01"));
 
+    /// Base correlation risk by stored detachment knot in percent points.
+    /// Each `bucketed_correlation01::<curve>::<detachment>` amount is
+    /// native currency per +0.01 absolute correlation. The scalar sums
+    /// the separately repriced buckets.
+    pub const BucketedCorrelation01: Self = Self(Cow::Borrowed("bucketed_correlation01"));
+
     /// FX volatility sensitivity per 1% change (quanto options)
     pub const FxVega: Self = Self(Cow::Borrowed("fx_vega"));
 

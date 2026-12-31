@@ -68,8 +68,16 @@ test('correlation checks reject a wrapping dimension', () => {
 });
 
 test('Merton path simulation rejects sizes that overflow or cannot be allocated', () => {
-  const merton = new models.credit.MertonModel(100.0, 0.25, 80.0, 0.05);
-  const simulate = (paths, steps) => merton.simulatePaths(paths, steps, 1.0, '7', false);
+  const merton = new models.credit.MertonModel(
+    100.0,
+    0.25,
+    80.0,
+    0.05,
+    0,
+    'terminal',
+    'geometric_brownian'
+  );
+  const simulate = (paths, steps) => merton.simulatePaths(paths, steps, 1.0, '7', 0, false);
   assert.throws(() => simulate(2 ** 32 - 1, 4), validation);
   assert.throws(() => simulate(1, 2 ** 32 - 1), validation);
   assert.throws(() => simulate(1e8, 4), validation);

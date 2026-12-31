@@ -9,10 +9,10 @@
 //! options (Demeterfi-Derman-Kamal-Zou, 1999; Carr-Madan, 1998):
 //!
 //! ```text
-//! σ²·T = (2·e^{rT}) · ∫₀^∞ Q(K)/K² dK
+//! σ²·T = 2 · ∫₀^∞ Q(K)/K² dK
 //! ```
 //!
-//! where `Q(K)` is the discounted price of the OTM option struck at `K` (put
+//! where `Q(K)` is the undiscounted price of the OTM option struck at `K` (put
 //! for `K < F`, call for `K > F`). The put/call split is at the **exact
 //! forward** `F`: `F` is a quadrature node sampled from the same volatility
 //! source, so the OTM integrand is continuous and its only kink sits on a
@@ -57,7 +57,8 @@
 //! of the forward, five years and 50% volatility, the wings are three quarters
 //! of the total. Quote strikes further out when the smile there matters.
 
-use crate::types::OptionType;
+use crate::closed_form::black_log_time_value;
+use finstack_quant_core::{Error, Result};
 use finstack_quant_core::{
     dates::Date,
     market_data::surfaces::VolSurface,
@@ -66,18 +67,6 @@ use finstack_quant_core::{
         summation::NeumaierAccumulator,
     },
 };
-
-/// Minimum implied volatility considered a usable surface value.
-///
-/// A quote at or below this threshold at any sampled strike makes the
-/// replication fail, including at the endpoints whose volatility the wings hold.
-const MIN_USABLE_VOL: f64 = 1e-6;
-
-/// Minimum forward / strike level treated as economically meaningful.
-///
-/// A forward at or below this level cannot split the replication portfolio,
-/// so the integral returns a validation error.
-const MIN_USABLE_LEVEL: f64 = 1e-9;
 
 /// Absolute budget of each flat wing's probability integral, which lies
 /// between zero and one. In annual variance it is this times `σ_edge²`.
@@ -102,8 +91,8 @@ const REFINEMENT_NODES_PER_SIDE: usize = 64;
 
 /// Upper bound on the Black option evaluations for one expiry of the Carr–Madan strip.
 ///
-/// The bound covers every quoted strike, the forward node priced as both put
-/// and call and the forward-centred refinement nodes on both sides. Nodes that
+/// The bound covers every quoted strike, a conservative allowance of two
+/// premiums at the shared ATM split and the forward-centred refinement nodes on both sides. Nodes that
 /// coincide or fall outside the quoted range are evaluated once or not at all,
 /// so the strip may perform fewer evaluations. The wings price no options;
 /// each costs a few hundred normal probabilities.
@@ -178,166 +167,224 @@ pub fn replication_quote_time(
     Ok(time)
 }
 
-/// Carr-Madan discrete variance replication integral.
+/// Continuation outside the supplied cash strikes.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum VarianceWings {
+    /// Measure only the supplied strip, leaving the two tails unknown.
+    FiniteStrip,
+    /// Continue each edge's annual Black volatility to zero or infinity.
+    FlatBlack,
+}
+
+/// One modeled tail of the log-contract strip.
+#[derive(Debug, Clone, Copy)]
+pub struct WingEstimate {
+    /// Annualized variance from the selected continuation.
+    pub variance: f64,
+    /// Absolute quadrature budget in annual variance.
+    pub tolerance: f64,
+    /// Actual Simpson integrand evaluations, excluding the initial peak check.
+    pub evaluations: usize,
+}
+
+/// Log-contract result in decimal annual variance units.
+#[derive(Debug, Clone, Copy)]
+pub struct VarianceReplication {
+    /// Annual variance including the selected wings.
+    pub variance: f64,
+    /// Forward used for the split and option premiums.
+    pub forward: f64,
+    /// Horizon in model years.
+    pub time_to_expiry: f64,
+    /// Whether the split was added to the original grid.
+    pub forward_inserted: bool,
+    /// First and last supplied strikes, in forward units.
+    pub strike_range: [f64; 2],
+    /// Annual Black volatilities at the first and last strikes.
+    pub edge_vols: [f64; 2],
+    /// Original grid with the forward inserted, excluding wings.
+    pub coarse_strip: f64,
+    /// Forward-centred refined strip, excluding wings.
+    pub strip: f64,
+    /// Absolute coarse-to-refined difference, reported without a mesh gate.
+    pub mesh_difference: f64,
+    /// Actual unique strike samples, including the forward.
+    pub quote_count: usize,
+    /// Lower and upper flat Black tails. Both are unknown for a finite strip.
+    pub wings: Option<[WingEstimate; 2]>,
+}
+
+/// Compute annualized log-contract variance using undiscounted Black premiums.
 ///
-/// Computes forward variance from a quoted strike grid using the
-/// log-contract replication approach (Carr & Madan, 1998; Demeterfi et al., 1999).
-/// The put/call split is at the forward and the strike integral runs over a
-/// forward-centred refinement of the grid, plus flat-volatility wings from the
-/// outermost strikes to zero and infinity (see the module documentation). The
-/// result is continuous in `forward` and `time_to_expiry` for any grid that
-/// straddles the forward.
-///
-/// `vol_fn(t, k)` returns implied volatility at time `t` and strike `k`.
-/// `bs_price_fn(strike, vol, option_type)` returns the Black-Scholes option price
-/// on the same forward, expiry and discounting: the wings are computed from
-/// `forward` and `time_to_expiry` alone, without the callback.
-/// All other parameters (spot, rates, etc.) should be captured by the closures.
+/// Sample the forward once to set the refinement width, then all other
+/// unique strikes in order. Full wings have an absolute budget of 1e-11
+/// times edge variance, at most 40 bisections and 4096 calls per panel.
 ///
 /// # Arguments
 ///
-/// * `strikes` - At least three finite, strictly increasing positive strikes
-///   in the same price units as `forward`; the grid must contain levels below
-///   and above the forward.
-/// * `forward` - Positive forward price for the option expiry, expressed in
-///   the same units as `strikes`.
-/// * `risk_free_rate` - Continuously compounded annual risk-free rate used to
-///   convert the discounted option-price integral to forward variance.
-/// * `time_to_expiry` - Positive option expiry in years.
-/// * `vol_fn` - Implied-volatility surface queried as `(expiry_years, strike)`
-///   and returning a finite positive annualized decimal volatility. It is
-///   sampled at the quoted strikes, at the forward and at refinement strikes
-///   between `k_min` and `k_max`; the wings hold the edge values.
-/// * `bs_price_fn` - Pricing callback receiving `(strike, volatility,
-///   option_type)` and returning the discounted call or put value in the same
-///   monetary units as the forward.
+/// * `strikes` - At least three strictly increasing finite positive cash
+///   strikes straddling the forward, in the same units and price basis.
+/// * `forward` - Positive finite outright price for the replicated horizon.
+/// * `time_to_expiry` - Positive finite horizon in model years.
+/// * `wings` - Explicit finite-strip or two-sided flat Black continuation.
+/// * `vol_fn` - Fallible unshifted Black quote by cash strike for this
+///   horizon, as nonnegative annual decimal volatility on the model clock.
 ///
 /// # Errors
 ///
-/// Propagates volatility lookup and option pricing errors and rejects the replication if:
-/// - the strike grid is too short, non-monotone, or non-finite,
-/// - the forward is non-finite or non-positive,
-/// - the surface returns a non-positive / sub-floor volatility for a sampled
-///   strike (a broken surface is reported, not clamped — see the internal MIN_USABLE_VOL constant),
-/// - the result is non-finite or non-positive.
+/// Rejects invalid input geometry before querying the source. Propagates
+/// quote, Black premium, integration and numerical range failures.
 pub fn carr_madan_forward_variance(
     strikes: &[f64],
     forward: f64,
-    risk_free_rate: f64,
     time_to_expiry: f64,
-    vol_fn: impl Fn(f64, f64) -> finstack_quant_core::Result<f64>,
-    bs_price_fn: impl Fn(f64, f64, OptionType) -> finstack_quant_core::Result<f64>,
-) -> finstack_quant_core::Result<f64> {
-    let invalid = || {
-        finstack_quant_core::Error::Validation("Carr-Madan replication requires usable strikes, positive volatility and finite positive replicated variance".into())
-    };
-    if strikes.len() < 3
-        || !forward.is_finite()
-        || forward <= MIN_USABLE_LEVEL
-        || !risk_free_rate.is_finite()
+    wings: VarianceWings,
+    mut vol_fn: impl FnMut(f64) -> Result<f64>,
+) -> Result<VarianceReplication> {
+    let work = carr_madan_option_evaluations(strikes.len())?;
+    let k_min = strikes[0];
+    let k_max = strikes[strikes.len() - 1];
+    if !forward.is_finite()
         || !time_to_expiry.is_finite()
         || time_to_expiry <= 0.0
+        || k_min >= forward
+        || k_max <= forward
+        || !strikes.iter().all(|k| k.is_finite() && *k > 0.0)
+        || !strikes.windows(2).all(|w| w[0] < w[1])
     {
-        return Err(invalid());
+        return Err(Error::Validation("Carr-Madan requires positive expiry and increasing positive finite strikes straddling the forward".into()));
     }
-
-    // Strike grid must be strictly increasing and finite. Carr-Madan integration
-    // assumes a monotone integration domain; non-monotonic or duplicate strikes
-    // produce silently nonsensical variance because `dk` (the trapezoidal width)
-    // becomes zero or negative.
-    if !strikes.iter().all(|k| k.is_finite() && *k > 0.0) {
-        return Err(invalid());
-    }
-    if !strikes.windows(2).all(|w| w[0] < w[1]) {
-        return Err(invalid());
-    }
-    if strikes.first().is_none_or(|k| *k >= forward) || strikes.last().is_none_or(|k| *k <= forward)
-    {
-        return Err(invalid());
-    }
-
-    let checked_vol = |k: f64| -> finstack_quant_core::Result<f64> {
-        let vol = vol_fn(time_to_expiry, k)?;
-        // A non-positive or sub-floor vol at a sampled strike means the surface
-        // is broken. Return an error instead of clamping to 1e-8 and
-        // returning a plausible-but-wrong variance.
-        if !vol.is_finite() || vol <= MIN_USABLE_VOL {
-            tracing::debug!(
-                target = "finstack_quant.variance_replication",
-                strike = k,
-                vol,
-                "Carr-Madan replication: surface returned non-usable volatility; \
-                 reporting failure rather than clamping"
-            );
-            return Err(invalid());
+    let mut checked_vol = |k: f64| -> Result<f64> {
+        let vol = vol_fn(k)
+            .map_err(|err| Error::Validation(format!("Carr-Madan quote at strike {k}: {err}")))?;
+        if !vol.is_finite() || vol < 0.0 {
+            return Err(Error::Validation(format!(
+                "invalid Black volatility {vol} at strike {k}"
+            )));
         }
         Ok(vol)
     };
-
-    // --- Integration mesh: (strike, implied vol) nodes ------------------------
-    //
-    // Quoted strikes, the forward and the forward-centred refinement (module
-    // documentation, "Integration mesh").
-    let k_min = strikes[0];
-    let k_max = strikes[strikes.len() - 1];
-    let mut nodes = Vec::with_capacity(strikes.len() + 1 + 2 * REFINEMENT_NODES_PER_SIDE);
-    for &k in strikes {
-        nodes.push((k, checked_vol(k)?));
-    }
-    let vol_low = nodes[0].1;
-    let vol_high = nodes[nodes.len() - 1].1;
+    let mut nodes = Vec::new();
+    nodes
+        .try_reserve_exact(work)
+        .map_err(|_| Error::Validation("variance strip exceeds allocation limits".into()))?;
+    nodes.extend_from_slice(strikes);
+    let forward_inserted = strikes.binary_search_by(|k| k.total_cmp(&forward)).is_err();
+    nodes.push(forward);
     let forward_vol = checked_vol(forward)?;
-    nodes.push((forward, forward_vol));
-
-    let log_step = forward_vol * time_to_expiry.sqrt() / REFINEMENT_NODES_PER_SD;
-    for j in 1..=REFINEMENT_NODES_PER_SIDE {
-        let offset = log_step * (j as f64);
-        for k in [forward * (-offset).exp(), forward * offset.exp()] {
-            if k > k_min && k < k_max {
-                nodes.push((k, checked_vol(k)?));
+    let sd = forward_vol * time_to_expiry.sqrt();
+    if !sd.is_finite() || (forward_vol > 0.0 && sd / REFINEMENT_NODES_PER_SD == 0.0) {
+        return Err(Error::Validation(
+            "unrepresentable ATM refinement width".into(),
+        ));
+    }
+    if sd > 0.0 {
+        let log_step = sd / REFINEMENT_NODES_PER_SD;
+        for j in 1..=REFINEMENT_NODES_PER_SIDE {
+            let offset = log_step * (j as f64);
+            for step in [-offset, offset] {
+                let factor = step.exp();
+                let k = if factor.is_normal() {
+                    forward * factor
+                } else {
+                    (forward.ln() + step).exp()
+                };
+                if j == 1 && k.to_bits() == forward.to_bits() {
+                    return Err(Error::Validation("unresolved ATM refinement strike".into()));
+                }
+                if k > k_min && k < k_max {
+                    nodes.push(k);
+                }
             }
         }
     }
-    nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
-    nodes.dedup_by(|a, b| a.0.total_cmp(&b.0).is_eq());
-
-    // --- Replication integral ∫ Q(K)/K² dK -------------------------------------
-    //
-    // OTM puts below the forward, OTM calls above it and the shared ATM value
-    // at it. The integrand spans a wide dynamic range (deep-OTM option prices
-    // are tiny, near-ATM prices are O(F·σ·√T)), so the accumulation uses
-    // Neumaier compensation per the workspace summation invariant.
-    let mut integral = NeumaierAccumulator::new();
-    let mut previous: Option<(f64, f64)> = None;
-    for &(k, vol) in &nodes {
-        let integrand = otm_option_price(k, forward, vol, &bs_price_fn)? / (k * k);
-        if let Some((a, integrand_a)) = previous {
-            let width = finite_diff(k, a).ok_or_else(invalid)?;
-            integral.add(0.5 * width * (integrand_a + integrand))?;
+    nodes.sort_by(f64::total_cmp);
+    nodes.dedup();
+    let mut edge_vols = [0.0; 2];
+    let mut fine = StripSum::default();
+    let mut coarse = StripSum::default();
+    let mut original = strikes.iter().copied().peekable();
+    for &k in &nodes {
+        let sigma = if k.to_bits() == forward.to_bits() {
+            forward_vol
+        } else {
+            checked_vol(k)?
+        };
+        if k.to_bits() == k_min.to_bits() {
+            edge_vols[0] = sigma;
         }
-        previous = Some((k, integrand));
+        if k.to_bits() == k_max.to_bits() {
+            edge_vols[1] = sigma;
+        }
+        // Black time value equals the OTM premium on either side and the
+        // common ATM premium at the split. Apply the complete annualized
+        // weight before exponentiation, even when K² or the cash premium
+        // alone lies outside binary64.
+        let log_density = if sigma == 0.0 {
+            f64::NEG_INFINITY
+        } else {
+            let distance = stable_positive_log_ratio(forward, k)?.abs();
+            let log_price =
+                black_log_time_value(distance, sigma * time_to_expiry.sqrt()).map_err(|err| {
+                    Error::Validation(format!("Carr-Madan Black price at strike {k}: {err}"))
+                })?;
+            log_price + forward.max(k).ln() - 2.0 * k.ln() - time_to_expiry.ln()
+        };
+        fine.push(k, log_density)?;
+        if original.next_if_eq(&k).is_some() || k.to_bits() == forward.to_bits() {
+            coarse.push(k, log_density)?;
+        }
     }
-
-    let strip =
-        (2.0 * (risk_free_rate * time_to_expiry).exp() / time_to_expiry) * integral.get_total()?;
-    let put_wing = flat_wing_variance(k_min, forward, vol_low, time_to_expiry)?;
-    let call_wing = flat_wing_variance(k_max, forward, vol_high, time_to_expiry)?;
-    tracing::debug!(
-        target = "finstack_quant.variance_replication",
-        k_min,
-        k_max,
+    let strip = fine.sum.get_total()?;
+    let coarse_strip = coarse.sum.get_total()?;
+    if forward_vol > 0.0 && (strip == 0.0 || coarse_strip == 0.0) {
+        return Err(Error::Validation(
+            "unrepresentable positive Carr-Madan strip".into(),
+        ));
+    }
+    let wings = match wings {
+        VarianceWings::FiniteStrip => None,
+        VarianceWings::FlatBlack => Some([
+            flat_wing_variance(k_min, forward, edge_vols[0], time_to_expiry)?,
+            flat_wing_variance(k_max, forward, edge_vols[1], time_to_expiry)?,
+        ]),
+    };
+    if let Some(estimates) = wings {
+        for estimate in estimates {
+            fine.sum.add(estimate.variance)?;
+        }
+    }
+    Ok(VarianceReplication {
+        variance: fine.sum.get_total()?,
         forward,
+        time_to_expiry,
+        forward_inserted,
+        strike_range: [k_min, k_max],
+        edge_vols,
         strip,
-        put_wing,
-        call_wing,
-        "Carr-Madan replication: annual variance from the quoted range and the flat wings"
-    );
-    let variance = strip + put_wing + call_wing;
+        coarse_strip,
+        mesh_difference: (strip - coarse_strip).abs(),
+        quote_count: nodes.len(),
+        wings,
+    })
+}
 
-    if variance.is_finite() && variance > 0.0 {
-        Ok(variance)
-    } else {
-        Err(invalid())
+/// Trapezoid half-weights cancel the log contract's factor of two.
+#[derive(Default)]
+struct StripSum {
+    sum: NeumaierAccumulator,
+    previous: Option<(f64, f64)>,
+}
+
+impl StripSum {
+    fn push(&mut self, strike: f64, log_density: f64) -> Result<()> {
+        if let Some((previous_strike, previous_density)) = self.previous {
+            let log_width = (strike - previous_strike).ln();
+            self.sum.add((log_width + previous_density).exp())?;
+            self.sum.add((log_width + log_density).exp())?;
+        }
+        self.previous = Some((strike, log_density));
+        Ok(())
     }
 }
 
@@ -361,7 +408,21 @@ fn flat_wing_variance(
     forward: f64,
     edge_vol: f64,
     time_to_expiry: f64,
-) -> finstack_quant_core::Result<f64> {
+) -> Result<WingEstimate> {
+    let tolerance = WING_TOLERANCE * edge_vol * edge_vol;
+    if !tolerance.is_finite() {
+        return Err(Error::Validation(
+            "unrepresentable Black wing budget".into(),
+        ));
+    }
+    let mut estimate = WingEstimate {
+        variance: 0.0,
+        tolerance,
+        evaluations: 0,
+    };
+    if edge_vol == 0.0 {
+        return Ok(estimate);
+    }
     let log_moneyness = stable_positive_log_ratio(edge_strike, forward)?;
     let total_sd = edge_vol * time_to_expiry.sqrt();
     let side = -log_moneyness.signum();
@@ -377,9 +438,10 @@ fn flat_wing_variance(
         1.0
     };
     if probability(peak)? <= WING_TOLERANCE {
-        return Ok(0.0);
+        return Ok(estimate);
     }
-    let integrand = |u: f64| {
+    let mut integrand = |u: f64| {
+        estimate.evaluations += 1;
         let weighted = if u > 0.0 {
             2.0 * u * probability(u)?
         } else {
@@ -392,9 +454,9 @@ fn flat_wing_variance(
             weighted
         })
     };
-    let panel = |from: f64, to: f64| {
+    let mut panel = |from: f64, to: f64| {
         adaptive_simpson(
-            integrand,
+            &mut integrand,
             from,
             to,
             0.5 * WING_TOLERANCE,
@@ -402,70 +464,27 @@ fn flat_wing_variance(
             WING_MAX_EVALUATIONS,
         )
     };
-    Ok(edge_vol * edge_vol * (panel(0.0, peak)? + panel(peak, 1.0)?))
-}
-
-/// Price of the out-of-the-money option at mesh strike `k`.
-///
-/// The replication portfolio splits its put and call legs at the forward:
-/// a put for `k < forward`, a call for `k > forward`. At the forward node the
-/// put and call agree under put-call parity on a consistent forward, and their
-/// average is used as the single ATM value.
-#[inline]
-fn otm_option_price(
-    k: f64,
-    forward: f64,
-    vol: f64,
-    bs_price_fn: &impl Fn(f64, f64, OptionType) -> finstack_quant_core::Result<f64>,
-) -> finstack_quant_core::Result<f64> {
-    if k < forward {
-        bs_price_fn(k, vol, OptionType::Put)
-    } else if k > forward {
-        bs_price_fn(k, vol, OptionType::Call)
-    } else {
-        Ok(bs_price_fn(k, vol, OptionType::Put)?.midpoint(bs_price_fn(k, vol, OptionType::Call)?))
+    estimate.variance = (panel(0.0, peak)? + panel(peak, 1.0)?) * edge_vol * edge_vol;
+    if !estimate.variance.is_finite() || estimate.variance <= 0.0 {
+        return Err(Error::Validation(format!(
+            "unresolved Black wing at strike {edge_strike}"
+        )));
     }
-}
-
-/// `a - b`, but `None` if the result is non-finite.
-///
-/// `f64` subtraction never panics, but a non-finite difference (e.g. from an
-/// infinite strike that slipped past validation) must not silently poison the
-/// integral.
-#[inline]
-fn finite_diff(a: f64, b: f64) -> Option<f64> {
-    let d = a - b;
-    d.is_finite().then_some(d)
+    Ok(estimate)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::closed_form::bs_price;
+    use VarianceWings::{FiniteStrip, FlatBlack};
 
     #[test]
     fn work_counts_include_the_forward_node_and_the_refinement() {
-        // 5 quoted strikes, the forward priced as put and call and 64
+        // 5 quoted strikes, the conservative two-option allowance at F and 64
         // refinement nodes on each side. The wings price no options.
         assert_eq!(carr_madan_option_evaluations(5).unwrap(), 135);
         assert!(carr_madan_option_evaluations(2).is_err());
         assert!(carr_madan_option_evaluations(usize::MAX).is_err());
-    }
-
-    fn flat_option(
-        strike: f64,
-        volatility: f64,
-        option_type: OptionType,
-    ) -> finstack_quant_core::Result<f64> {
-        bs_price(&crate::types::OptionMarketParams {
-            spot: 100.0,
-            strike,
-            rate: 0.0,
-            dividend_yield: 0.0,
-            volatility,
-            time_to_expiry: 1.0,
-            option_type,
-        })
     }
 
     /// A wide, dense strike grid spanning deep into both wings. With this grid
@@ -475,29 +494,43 @@ mod tests {
     }
 
     #[test]
-    fn replication_propagates_failed_strip_premium() {
-        // Equal rates hold the forward fixed. The last quoted strike
-        // 3.6e286 × exp(50) exceeds the finite double range.
-        let err = carr_madan_forward_variance(
-            &[8e285, 9e285, 3.6e286],
-            1e286,
-            -50.,
-            1.,
-            |_, _| Ok(0.2),
-            |strike, volatility, option_type| {
-                bs_price(&crate::types::OptionMarketParams {
-                    spot: 1e286,
-                    strike,
-                    rate: -50.,
-                    dividend_yield: -50.,
-                    volatility,
-                    time_to_expiry: 1.,
-                    option_type,
-                })
-            },
-        )
-        .expect_err("out-of-range discounted option strike");
-        assert!(err.to_string().contains("discounted strike"), "{err}");
+    fn common_price_scale_and_explicit_wings() {
+        // Flat 25% variance is 0.0625. Allow 0.5% for the eighth-SD mesh.
+        // First two grids would overflow or underflow raw strike squares.
+        for (strikes, forward) in [
+            ([8e285, 9e285, 3.6e286], 1e286),
+            ([8e-286, 9e-286, 3.6e-285], 1e-285),
+            ([0.8, 0.9, 3.6], 1.0),
+        ] {
+            let result =
+                carr_madan_forward_variance(&strikes, forward, 1.0, FlatBlack, |_| Ok(0.25))
+                    .unwrap();
+            assert!((result.variance - 0.0625).abs() < 0.0003125);
+            assert!(result.forward_inserted);
+            let [lower, _] = result.wings.unwrap();
+            assert!((lower.variance - 0.0069754572297150985).abs() < 1.25e-10);
+            assert!(lower.evaluations > 0);
+        }
+    }
+
+    #[test]
+    fn finite_strip_samples_each_strike_once_and_leaves_tails_unknown() {
+        let mut seen = std::collections::HashSet::new();
+        let result = carr_madan_forward_variance(&[0.7, 0.9, 1.2, 1.5], 1., 1., FiniteStrip, |k| {
+            assert!(seen.insert(k.to_bits()));
+            assert!((0.7..=1.5).contains(&k));
+            Ok(0.25)
+        })
+        .unwrap();
+        assert_eq!(result.quote_count, seen.len());
+        assert!(result.wings.is_none());
+        assert_eq!(result.variance, result.strip);
+        // Record 21, independent cash-strike trapezoids rounded to 8 places.
+        assert!((result.coarse_strip - 0.06606708).abs() < 5e-9);
+        // Independent erfc evaluation on the amended eighth-SD mesh.
+        // The budget covers binary64 CDF subtraction and log reconstruction.
+        assert!((result.strip - 0.05969919417751355).abs() < 1e-14);
+        assert!(result.mesh_difference > 0.002);
     }
 
     /// Annual variance of each flat-volatility wing against closed-form
@@ -520,7 +553,9 @@ mod tests {
             (0.99, 4.0, 1.0, 14.139742363994362),
             (1.01, 4.0, 1.0, 1.8221751070006067),
         ] {
-            let actual = flat_wing_variance(edge, 1.0, volatility, time).expect("wing");
+            let actual = flat_wing_variance(edge, 1.0, volatility, time)
+                .expect("wing")
+                .variance;
             assert!(
                 (actual - expected).abs() < 2e-9 * volatility * volatility,
                 "edge={edge} volatility={volatility} time={time} wing={actual}"
@@ -534,7 +569,9 @@ mod tests {
     #[test]
     fn far_edges_have_no_wing() {
         for edge in [0.1, 6.0] {
-            let wing = flat_wing_variance(edge, 1.0, 0.2, 1.0 / 365.0).expect("far wing");
+            let wing = flat_wing_variance(edge, 1.0, 0.2, 1.0 / 365.0)
+                .expect("far wing")
+                .variance;
             assert_eq!(wing, 0.0);
         }
     }
@@ -554,25 +591,10 @@ mod tests {
             (vec![80.0, 100.0, 120.0], 0.4, 5.0, 0.16),
             (vec![90.0, 100.0, 110.0], 1.0, 1.0, 1.0),
         ] {
-            let variance = carr_madan_forward_variance(
-                &strikes,
-                100.0,
-                0.0,
-                time,
-                |_, _| Ok(volatility),
-                |strike, volatility, option_type| {
-                    bs_price(&crate::types::OptionMarketParams {
-                        spot: 100.0,
-                        strike,
-                        rate: 0.0,
-                        dividend_yield: 0.0,
-                        volatility,
-                        time_to_expiry: time,
-                        option_type,
-                    })
-                },
-            )
-            .expect("flat strip");
+            let variance =
+                carr_madan_forward_variance(&strikes, 100.0, time, FlatBlack, |_| Ok(volatility))
+                    .expect("flat strip")
+                    .variance;
             assert!(
                 (variance - expected).abs() < 5e-3 * expected,
                 "strikes={strikes:?} volatility={volatility} variance={variance}"
@@ -585,89 +607,41 @@ mod tests {
         let vol = 0.20;
         let t = 1.0;
         let fwd = 100.0;
-        let r = 0.05;
         let strikes = wide_grid();
-        // First case retains the original input with a split at spot. The
-        // second supplies the prepaid forward consistent with the 5% rate.
-        for (spot, expected) in [(100.0, 0.0425421927520482), (95.1229424500714, 0.04)] {
-            let vol_fn = |_t: f64, _k: f64| Ok(vol);
-            let bs_fn = |k: f64, v: f64, opt: OptionType| {
-                bs_price(&crate::types::OptionMarketParams {
-                    spot,
-                    strike: k,
-                    rate: r,
-                    dividend_yield: 0.0,
-                    volatility: v,
-                    time_to_expiry: t,
-                    option_type: opt,
-                })
-            };
-            let variance = carr_madan_forward_variance(&strikes, fwd, r, t, vol_fn, bs_fn)
-                .expect("Expected Some variance");
-            // Annual variance from the Black log contract. The unit-spaced
-            // strike quadrature admits two basis points of variance error.
-            assert!(
-                (variance - expected).abs() < 2e-4,
-                "spot={spot} variance={variance}"
-            );
-        }
+        // The forward is the sole price anchor. A mismatched spot-price
+        // callback is no longer an admissible input.
+        let variance = carr_madan_forward_variance(&strikes, fwd, t, FlatBlack, |_| Ok(vol))
+            .unwrap()
+            .variance;
+        assert!((variance - 0.04).abs() < 2e-4, "variance={variance}");
     }
 
     #[test]
     fn one_sided_strike_grids_are_rejected() {
-        let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = |k: f64, v: f64, opt: OptionType| {
-            bs_price(&crate::types::OptionMarketParams {
-                spot: 100.0,
-                strike: k,
-                rate: 0.0,
-                dividend_yield: 0.0,
-                volatility: v,
-                time_to_expiry: 1.0,
-                option_type: opt,
-            })
-        };
+        let vol_fn = |_k: f64| Ok(0.2);
         assert!(
-            carr_madan_forward_variance(&[110.0, 120.0, 130.0], 100.0, 0.0, 1.0, vol_fn, bs_fn,)
+            carr_madan_forward_variance(&[110.0, 120.0, 130.0], 100.0, 1.0, FlatBlack, vol_fn,)
                 .is_err()
         );
         assert!(
-            carr_madan_forward_variance(&[70.0, 80.0, 90.0], 100.0, 0.0, 1.0, vol_fn, bs_fn,)
+            carr_madan_forward_variance(&[70.0, 80.0, 90.0], 100.0, 1.0, FlatBlack, vol_fn,)
                 .is_err()
         );
     }
 
-    /// The forward-split replication must reproduce vol² for a flat surface
-    /// when the grid is fine and the forward falls between two grid strikes
-    /// with a non-trivial carry (`r ≠ 0`).
-    ///
-    /// `spot` is chosen so the Black-Scholes forward `spot·e^{rT}` equals the
-    /// `forward` argument, so the inserted forward node prices a consistent
-    /// ATM option.
+    /// The split lies between strikes on a fine grid.
     #[test]
     fn test_carr_madan_flat_vol_off_grid_forward_fine_grid() {
         let vol = 0.25_f64;
         let t = 0.75_f64;
-        let r = 0.03_f64;
         let fwd = 100.6_f64;
-        let spot = 98.36177446164963;
         // Fine grid: 0.1 spacing — trapezoidal error well below 1e-4 in variance.
         let strikes: Vec<f64> = (1..=4000).map(|i| 0.1 * (i as f64)).collect();
-        let vol_fn = |_t: f64, _k: f64| Ok(vol);
-        let bs_fn = |k: f64, v: f64, opt: OptionType| {
-            bs_price(&crate::types::OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: 0.0,
-                volatility: v,
-                time_to_expiry: t,
-                option_type: opt,
-            })
-        };
+        let vol_fn = |_k: f64| Ok(vol);
 
-        let variance = carr_madan_forward_variance(&strikes, fwd, r, t, vol_fn, bs_fn)
-            .expect("Expected Some variance");
+        let variance = carr_madan_forward_variance(&strikes, fwd, t, FlatBlack, vol_fn)
+            .expect("Expected Some variance")
+            .variance;
         // Continuous flat Black variance, allowing the original 5 bp
         // quadrature budget for a finite strike grid.
         assert!((variance - 0.0625).abs() < 5e-4, "variance={variance}");
@@ -683,25 +657,13 @@ mod tests {
         let vol = 0.20;
         let t = 1.0;
         let fwd = 100.0;
-        let r = 0.0;
-        let spot = fwd;
-        let vol_fn = |_t: f64, _k: f64| Ok(vol);
-        let bs_fn = |k: f64, v: f64, opt: OptionType| {
-            bs_price(&crate::types::OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: 0.0,
-                volatility: v,
-                time_to_expiry: t,
-                option_type: opt,
-            })
-        };
+        let vol_fn = |_k: f64| Ok(vol);
 
         // Narrow grid: only ±~18% around the forward — well inside the wings.
         let narrow: Vec<f64> = (82..=118).map(|k| k as f64).collect();
-        let narrow_var = carr_madan_forward_variance(&narrow, fwd, r, t, vol_fn, bs_fn)
-            .expect("narrow-grid variance");
+        let narrow_var = carr_madan_forward_variance(&narrow, fwd, t, FlatBlack, vol_fn)
+            .expect("narrow-grid variance")
+            .variance;
 
         // The strip alone under-reports by several percent of variance.
         let target = 0.04;
@@ -728,70 +690,45 @@ mod tests {
         let vol = 0.30;
         let t = 2.0;
         let fwd = 100.0;
-        let r = 0.0;
-        let spot = fwd;
-        let vol_fn = |_t: f64, _k: f64| Ok(vol);
-        let bs_fn = |k: f64, v: f64, opt: OptionType| {
-            bs_price(&crate::types::OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: 0.0,
-                volatility: v,
-                time_to_expiry: t,
-                option_type: opt,
-            })
-        };
+        let vol_fn = |_k: f64| Ok(vol);
 
         // ~8000 strikes from deep ITM to deep OTM: a wide dynamic range.
         let fine: Vec<f64> = (1..=8000).map(|i| 1.0 + 0.25 * (i as f64)).collect();
-        let variance = carr_madan_forward_variance(&fine, fwd, r, t, vol_fn, bs_fn)
-            .expect("fine-grid variance");
+        let variance = carr_madan_forward_variance(&fine, fwd, t, FlatBlack, vol_fn)
+            .expect("fine-grid variance")
+            .variance;
         // Continuous flat Black variance, allowing the original 5 bp
         // quadrature budget for a finite strike grid.
         assert!((variance - 0.09).abs() < 5e-4, "variance={variance}");
     }
 
-    /// Regression for [P5-6](low) / item 5: a broken vol surface returning a
-    /// near-zero volatility for a sampled strike must surface as `None`, not be
-    /// silently clamped to 1e-8 and turned into a plausible-but-wrong variance.
+    /// Quote failures propagate while exact zero is admissible.
     #[test]
     fn test_carr_madan_reports_broken_surface_instead_of_clamping() {
         let t = 1.0;
         let fwd = 100.0;
-        let r = 0.0;
-        let spot = fwd;
-        let bs_fn = |k: f64, v: f64, opt: OptionType| {
-            bs_price(&crate::types::OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: 0.0,
-                volatility: v,
-                time_to_expiry: t,
-                option_type: opt,
-            })
-        };
         let strikes = wide_grid();
 
-        let unqualified = |_: f64, _: f64| {
+        let unqualified = |_: f64| {
             Err(finstack_quant_core::Error::Validation(
                 "different displacements".into(),
             ))
         };
-        let error = carr_madan_forward_variance(&strikes, fwd, r, t, unqualified, bs_fn)
+        let error = carr_madan_forward_variance(&strikes, fwd, t, FlatBlack, unqualified)
             .expect_err("surface error must reach the replication caller");
         assert!(error.to_string().contains("different displacements"));
 
-        // Surface returns zero vol everywhere: broken.
-        let zero_vol = |_t: f64, _k: f64| Ok(0.0);
-        assert!(
-            carr_madan_forward_variance(&strikes, fwd, r, t, zero_vol, bs_fn).is_err(),
-            "a zero-volatility surface must be reported as an error, not clamped"
-        );
+        let zero = carr_madan_forward_variance(&strikes, fwd, t, FlatBlack, |_| Ok(0.0)).unwrap();
+        assert_eq!(zero.variance, 0.0);
+        assert_eq!(zero.quote_count, 391);
+        assert!(!zero.forward_inserted);
+        for wing in zero.wings.unwrap() {
+            assert_eq!(wing.variance, 0.0);
+            assert_eq!(wing.evaluations, 0);
+        }
 
         // Surface returns a NaN vol for one strike: broken.
-        let nan_at_120 = |_t: f64, k: f64| {
+        let nan_at_120 = |k: f64| {
             Ok(if (k - 120.0).abs() < 1e-9 {
                 f64::NAN
             } else {
@@ -799,7 +736,7 @@ mod tests {
             })
         };
         assert!(
-            carr_madan_forward_variance(&strikes, fwd, r, t, nan_at_120, bs_fn).is_err(),
+            carr_madan_forward_variance(&strikes, fwd, t, FlatBlack, nan_at_120).is_err(),
             "a NaN volatility at a sampled strike must be reported as an error"
         );
     }
@@ -808,24 +745,10 @@ mod tests {
     const COARSE_GRID: [f64; 5] = [4400.0, 4800.0, 5200.0, 5600.0, 6000.0];
 
     fn coarse_flat_variance(forward: f64, time_to_expiry: f64) -> finstack_quant_core::Result<f64> {
-        carr_madan_forward_variance(
-            &COARSE_GRID,
-            forward,
-            0.0,
-            time_to_expiry,
-            |_, _| Ok(0.2),
-            |strike, volatility, option_type| {
-                bs_price(&crate::types::OptionMarketParams {
-                    spot: forward,
-                    strike,
-                    rate: 0.0,
-                    dividend_yield: 0.0,
-                    volatility,
-                    time_to_expiry,
-                    option_type,
-                })
-            },
-        )
+        carr_madan_forward_variance(&COARSE_GRID, forward, time_to_expiry, FlatBlack, |_| {
+            Ok(0.2)
+        })
+        .map(|result| result.variance)
     }
 
     /// A coarse grid still replicates flat-vol variance and stays continuous
@@ -889,60 +812,55 @@ mod tests {
 
     #[test]
     fn test_carr_madan_rejects_too_few_strikes() {
-        let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = flat_option;
+        let vol_fn = |_k: f64| Ok(0.2);
         assert!(
-            carr_madan_forward_variance(&[100.0, 101.0], 100.0, 0.05, 1.0, vol_fn, bs_fn).is_err()
+            carr_madan_forward_variance(&[100.0, 101.0], 100.0, 1.0, FlatBlack, vol_fn).is_err()
         );
     }
 
     #[test]
     fn test_carr_madan_rejects_invalid_forward() {
-        let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = flat_option;
+        let vol_fn = |_k: f64| Ok(0.2);
         let strikes: Vec<f64> = (50..=150).map(|k| k as f64).collect();
-        assert!(carr_madan_forward_variance(&strikes, f64::NAN, 0.05, 1.0, vol_fn, bs_fn).is_err());
-        assert!(carr_madan_forward_variance(&strikes, -1.0, 0.05, 1.0, vol_fn, bs_fn).is_err());
+        assert!(carr_madan_forward_variance(&strikes, f64::NAN, 1.0, FlatBlack, vol_fn).is_err());
+        assert!(carr_madan_forward_variance(&strikes, -1.0, 1.0, FlatBlack, vol_fn).is_err());
     }
 
     #[test]
     fn test_carr_madan_rejects_invalid_time() {
-        let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = flat_option;
+        let vol_fn = |_k: f64| Ok(0.2);
         let strikes: Vec<f64> = (50..=150).map(|k| k as f64).collect();
         assert!(
-            carr_madan_forward_variance(&strikes, 100.0, 0.05, 0.0, vol_fn, bs_fn).is_err(),
+            carr_madan_forward_variance(&strikes, 100.0, 0.0, FlatBlack, vol_fn).is_err(),
             "zero time to expiry must be rejected"
         );
         assert!(
-            carr_madan_forward_variance(&strikes, 100.0, 0.05, f64::NAN, vol_fn, bs_fn).is_err(),
+            carr_madan_forward_variance(&strikes, 100.0, f64::NAN, FlatBlack, vol_fn).is_err(),
             "non-finite time to expiry must be rejected"
         );
     }
 
     #[test]
     fn test_carr_madan_rejects_non_monotonic_strike_grid() {
-        let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = flat_option;
+        let vol_fn = |_k: f64| Ok(0.2);
         // Non-monotonic — third entry breaks the ordering
         let strikes = vec![80.0, 100.0, 95.0, 120.0];
         assert!(
-            carr_madan_forward_variance(&strikes, 100.0, 0.05, 1.0, vol_fn, bs_fn).is_err(),
+            carr_madan_forward_variance(&strikes, 100.0, 1.0, FlatBlack, vol_fn).is_err(),
             "non-monotonic strike grid must be rejected"
         );
         // Duplicate strike — the dk for the duplicate is zero
         let dup_strikes = vec![80.0, 100.0, 100.0, 120.0];
         assert!(
-            carr_madan_forward_variance(&dup_strikes, 100.0, 0.05, 1.0, vol_fn, bs_fn).is_err(),
+            carr_madan_forward_variance(&dup_strikes, 100.0, 1.0, FlatBlack, vol_fn).is_err(),
             "duplicate strikes must be rejected"
         );
     }
 
     #[test]
     fn test_carr_madan_rejects_non_finite_strike() {
-        let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = flat_option;
+        let vol_fn = |_k: f64| Ok(0.2);
         let strikes = vec![80.0, f64::NAN, 120.0];
-        assert!(carr_madan_forward_variance(&strikes, 100.0, 0.05, 1.0, vol_fn, bs_fn).is_err());
+        assert!(carr_madan_forward_variance(&strikes, 100.0, 1.0, FlatBlack, vol_fn).is_err());
     }
 }

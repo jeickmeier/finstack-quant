@@ -5,7 +5,7 @@ use crate::cashflow_accrual_support as support;
 
 use super::{BondValuator, PreparedTree, TreePricer};
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_core::dates::DayCountContext;
+use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use serde_json::{Value, json};
 use time::macros::date;
@@ -42,9 +42,6 @@ fn actual_windowed_bond_record() -> Value {
         &cfg,
     )
     .expect("actual claim index");
-    let discount = market
-        .get_discount(&bond.discount_curve_id)
-        .expect("discount");
     assert_eq!(dates.len(), references.bond_calls.len());
     let claims: Vec<_> = dates.iter().enumerate().map(|(ordinal, &date)| {
         let ai = index
@@ -55,9 +52,9 @@ fn actual_windowed_bond_record() -> Value {
         let expected_ai = reference.cash_usd;
         support::close(ai, expected_ai, support::AI_BOUND_USD);
         let node_date = support::iso_date(reference.node_date.as_deref().expect("bond call node reference"));
-        let time = discount.day_count().year_fraction(as_of, node_date, DayCountContext::default()).expect("exercise time");
+        let time = model_time(as_of, node_date);
         // The production Hull-White grid includes each exercise settlement
-        // date up to contractual maturity, its last node.
+        // date through the final rolled payment.
         let step = tree.time_grid().iter().position(|&t| (t-time).abs() < 1e-12)
             .expect("exercise settlement date present on the prepared grid");
         let actual = valuator.call_vec[step].expect("call at settlement node");

@@ -18,15 +18,10 @@ impl SpotPinnable for CliquetOption {
             .then(|| (&self.spot_id, self.notional.currency()))
     }
 
-    /// A reset on `as_of` observes today's spot as that reset's fixing (kept
-    /// if one is already recorded); otherwise the spot becomes the initial level.
+    /// Pin only an explicitly scheduled inception fixing.
     fn pinned_at(&self, spot: f64, as_of: Date) -> Self {
         let mut pinned = self.clone();
-        if pinned.reset_dates.contains(&as_of) {
-            if crate::past_fixings::fixing_on(&pinned.past_fixings, as_of).is_none() {
-                pinned.past_fixings.push((as_of, spot));
-            }
-        } else {
+        if pinned.strike_setting_date == Some(as_of) && pinned.initial_level.is_none() {
             pinned.initial_level = Some(spot);
         }
         pinned
@@ -88,6 +83,7 @@ mod rho_tests {
         // exp(-δr·t) exactly, not only at the knots.
         let curve = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap();
         let surface = VolSurface::builder("SPX-VOL")
+            .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
             .expiries(&[0.25, 0.5, 1.0, 2.0])
             .secondary_values(&[80.0, 100.0, 120.0, 140.0])
             .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
@@ -119,6 +115,8 @@ mod rho_tests {
     fn fully_observed_option() -> CliquetOption {
         let mut option = CliquetOption::builder()
             .id(InstrumentId::new("CLIQ-RHO"))
+            .initial_level_opt(Some(100.0))
+            .payoff_type(super::super::types::CliquetPayoffType::Additive)
             .underlying_ticker("SPX".to_string())
             .reset_dates(vec![
                 date(2024, Month::June, 30),
@@ -138,7 +136,6 @@ mod rho_tests {
             .attributes(Attributes::new())
             .build()
             .expect("cliquet option");
-        option.initial_level = Some(100.0);
         option.past_fixings = vec![
             (date(2024, Month::June, 30), 103.0),
             (date(2024, Month::December, 31), 105.06),
@@ -191,7 +188,9 @@ mod rho_tests {
     #[test]
     fn expired_cliquet_rho_is_zero() {
         let mkt = market(date(2025, Month::January, 10));
-        let option = fully_observed_option();
+        let mut option = fully_observed_option();
+        option.payment_status =
+            Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged);
         let (_, expired_rho) = rho(&option, &mkt, option.expiry);
         assert_eq!(expired_rho, 0.0);
     }

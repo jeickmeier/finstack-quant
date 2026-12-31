@@ -321,7 +321,7 @@ fn registry_scenario_shock_scales_nonzero_pv_std_error_once() {
     baseline.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         baseline.credit_model.default_spec.clone(),
         1.0,
-        1.0,
+        0.5,
     ));
     baseline.credit_model.correlation_structure =
         Some(CorrelationStructure::flat(0.64).expect("valid correlation"));
@@ -474,8 +474,8 @@ fn stochastic_default_volatility_changes_loss_dispersion() {
     low_vol.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.25).expect("valid model");
     low_vol.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         low_vol.credit_model.default_spec.clone(),
-        1.0,
         0.0,
+        0.5,
     ));
     low_vol.credit_model.correlation_structure =
         Some(CorrelationStructure::flat(0.64).expect("valid correlation"));
@@ -484,7 +484,7 @@ fn stochastic_default_volatility_changes_loss_dispersion() {
     high_vol.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::factor_correlated(
         high_vol.credit_model.default_spec.clone(),
         1.0,
-        1.0,
+        0.5,
     ));
 
     let low = low_vol
@@ -577,8 +577,7 @@ fn market_correlated_recovery_moves_equity_pv() {
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     constant.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
         constant.credit_model.prepayment_spec.clone(),
-        0.30,
-        0.15,
+        0.045,
     ));
     constant.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.20, 0.10));
@@ -586,7 +585,7 @@ fn market_correlated_recovery_moves_equity_pv() {
         Some(CorrelationStructure::flat(0.08).expect("valid correlation"));
     let mut dispersed = constant.clone();
     dispersed.credit_model.stochastic_recovery_spec = Some(
-        finstack_quant_models::correlation::RecoverySpec::market_correlated(0.40, 0.30, 0.80)
+        finstack_quant_models::correlation::RecoverySpec::logistic_normal(0.4, 1.25, 0.80)
             .expect("recovery spec"),
     );
     let market = fixed_market();

@@ -168,7 +168,28 @@ fn black_metadata_requires_positive_rates() {
         let error = cap
             .value(&ctx, as_of)
             .expect_err("invalid Black coordinates");
-        assert!(error.to_string().contains("positive forward and strike"));
+        assert!(
+            error
+                .to_string()
+                .contains("Black strike must be finite and positive"),
+            "{error}"
+        );
+
+        // With a valid strike, the negative forward still fails the pricing law.
+        let valid_strike = make_caplet(
+            date!(2024 - 04 - 01),
+            date!(2024 - 07 - 01),
+            0.01,
+            model,
+            true,
+        );
+        let error = valid_strike
+            .value(&ctx, as_of)
+            .expect_err("negative Black forward");
+        assert!(
+            error.to_string().contains("positive forward and strike"),
+            "{error}"
+        );
     }
 }
 

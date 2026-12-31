@@ -73,7 +73,10 @@
       0.2,
       0.25
     ],
-    0.11924240017711821,
+    [
+      0.09539392014169457,
+      0.0
+    ],
     "Single Factor Model",
     0.9539392014169457,
     -0.2,
@@ -88,6 +91,10 @@
       0.0,
       0.0,
       1.0
+    ],
+    [
+      -0.25078784028338913,
+      0.25
     ]
   ],
   "correlation.recovery": [
@@ -120,10 +127,10 @@
       "type": "student_t"
     },
     {
-      "factor_correlation": 0.4,
-      "mean_recovery": 0.4,
-      "recovery_volatility": 0.25,
-      "type": "market_correlated"
+      "center": 0.4,
+      "logit_scale": 1.0416666666666667,
+      "systematic_loading": 0.4,
+      "type": "logistic_normal"
     }
   ],
   "dtsm.diebold_li": [
@@ -561,10 +568,10 @@
     false
   ],
   "hull_white.functions": [
-    7.077071381153274e-05,
+    7.183163906978553e-05,
     0.03536610521116691,
     0.0074248540406818275,
-    0.009694414737133925,
+    0.009791356488129932,
     0.0020360656635702787,
     0.0006706489888742685
   ],
@@ -616,8 +623,8 @@
     900.0
   ],
   "lgd.seniority_calibration_ids": [
-    "moodys_recovery_1982_2023",
-    "sp_recovery_historical"
+    "illustrative_recovery_a_v1",
+    "illustrative_recovery_b_v1"
   ],
   "lgd.seniority_recovery_stats": [
     0.37,
@@ -628,12 +635,14 @@
     {
       "lgd": 0.5192743764172336,
       "net_recovery": 480725.62358276645,
+      "signed_proceeds": 480725.62358276645,
       "recovery_rate": 0.4807256235827664
     },
     480725.62358276645,
     {
       "lgd": 0.564625850340136,
       "net_recovery": 435374.14965986396,
+      "signed_proceeds": 435374.14965986396,
       "recovery_rate": 0.435374149659864
     },
     0.08
@@ -1498,7 +1507,7 @@
     1.0875742052568391,
     0.13839156163535554
   ],
-  "merton.from_cds_spread": 0.18496545472381987,
+  "merton.from_cds_proxy_spread": 0.18496545472381987,
   "merton.from_equity": [
     105.92643848148026,
     0.17400564815687497
@@ -1585,29 +1594,33 @@
     ],
     3,
     2720.0,
-    "BBB",
+    "BBB-",
     2
   ],
   "migration.simulate": [
-    0.14,
+    0.2,
     50,
     [
       [
         0.0,
         0
+      ],
+      [
+        2.3030549233130095,
+        2
       ]
     ],
     "A",
     [
       [
-        0.69,
-        0.2,
-        0.11
+        0.625,
+        0.215,
+        0.16
       ],
       [
-        0.285,
-        0.4,
-        0.315
+        0.24,
+        0.44,
+        0.32
       ],
       [
         0.0,
@@ -1804,7 +1817,10 @@
           "pv": 0.0,
           "replicate": null,
           "schedule": null,
-          "settlement": 0.0,
+          "settlement": {
+            "amount": 0.0,
+            "currency": "USD"
+          },
           "states": [
             100.0,
             96.07967606446458,
@@ -1862,7 +1878,10 @@
           "pv": 0.0,
           "replicate": null,
           "schedule": null,
-          "settlement": 0.0,
+          "settlement": {
+            "amount": 0.0,
+            "currency": "USD"
+          },
           "states": [
             100.0,
             91.18134149651796,
@@ -1920,7 +1939,10 @@
           "pv": 0.0,
           "replicate": null,
           "schedule": null,
-          "settlement": 0.0,
+          "settlement": {
+            "amount": 0.0,
+            "currency": "USD"
+          },
           "states": [
             100.0,
             109.68166100586822,
@@ -1950,6 +1972,12 @@
         "chunk_size": 100,
         "num_steps": 3,
         "seed": "42",
+        "times": [
+          0.0,
+          0.3333333333333333,
+          0.6666666666666666,
+          1.0
+        ],
         "use_parallel": false
       }
     },
@@ -2002,16 +2030,38 @@
         "percentile_75": 9.837661690829393,
         "population": "estimator_groups"
       },
+      "run": {
+        "antithetic": false,
+        "chunk_size": 100,
+        "num_steps": 12,
+        "seed": "42",
+        "times": [
+          0.0,
+          0.08333333333333333,
+          0.16666666666666666,
+          0.25,
+          0.3333333333333333,
+          0.41666666666666663,
+          0.5,
+          0.5833333333333333,
+          0.6666666666666666,
+          0.75,
+          0.8333333333333333,
+          0.9166666666666666,
+          1.0
+        ],
+        "use_parallel": false
+      },
       "vega": {
         "ci_95": [
-          0.21453665494269208,
-          0.4613901062139761
+          21.45366549426921,
+          46.139010621397624
         ],
-        "mean": 0.3379633805783341,
+        "mean": 33.79633805783342,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "std_dev": 2.814576640262777,
-        "stderr": 0.06293584695510542
+        "std_dev": 281.4576640262777,
+        "stderr": 6.293584695510541
       }
     },
     {
@@ -2059,16 +2109,38 @@
         "percentile_75": 5.891174734482836,
         "population": "estimator_groups"
       },
+      "run": {
+        "antithetic": false,
+        "chunk_size": 100,
+        "num_steps": 12,
+        "seed": "42",
+        "times": [
+          0.0,
+          0.08333333333333333,
+          0.16666666666666666,
+          0.25,
+          0.3333333333333333,
+          0.41666666666666663,
+          0.5,
+          0.5833333333333333,
+          0.6666666666666666,
+          0.75,
+          0.8333333333333333,
+          0.9166666666666666,
+          1.0
+        ],
+        "use_parallel": false
+      },
       "vega": {
         "ci_95": [
-          0.10983948654203293,
-          0.27245431150165256
+          10.983948654203514,
+          27.245431150165473
         ],
-        "mean": 0.19114689902184273,
+        "mean": 19.114689902184494,
         "num_paths": 2000,
         "num_simulated_paths": 2000,
-        "std_dev": 1.8541036608346912,
-        "stderr": 0.041459018229575845
+        "std_dev": 185.41036608346903,
+        "stderr": 4.1459018229575815
       }
     }
   ],
@@ -2100,6 +2172,41 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 3,
+    "replay": {
+      "antithetic": false,
+      "initial_state": [
+        0.04
+      ],
+      "num_paths": 3,
+      "process": {
+        "params": {
+          "kappa": 0.5,
+          "sigma": 0.1,
+          "theta": 0.04
+        },
+        "shift_curve": [
+          0.01,
+          0.02
+        ],
+        "shift_times": [
+          0.0,
+          0.5
+        ],
+        "type": "cir_plus_plus"
+      },
+      "scheme": "qe",
+      "seed": "42",
+      "time_grid": {
+        "times": [
+          0.0,
+          0.25,
+          0.5,
+          1.0
+        ],
+        "type": "times"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2107,18 +2214,18 @@
       1.0
     ],
     "values": [
-      0.04,
-      0.035850323459840586,
-      0.05469549562875997,
-      0.045603987729606055,
-      0.04,
-      0.039618577397568626,
-      0.046320770443833426,
-      0.05349446292114435,
-      0.04,
-      0.03718219810078169,
-      0.03997822283532501,
-      0.034651592413298474
+      0.05,
+      0.04395302696851531,
+      0.06281751586979768,
+      0.05095430500783015,
+      0.05,
+      0.04828848368956274,
+      0.053442939807612784,
+      0.05954532124752974,
+      0.05,
+      0.04548935180988535,
+      0.04614456201916815,
+      0.03832070987222631
     ]
   },
   "monte_carlo.simulate_paths.gbm": {
@@ -2128,6 +2235,27 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 3,
+    "replay": {
+      "antithetic": false,
+      "initial_state": [
+        100.0
+      ],
+      "num_paths": 3,
+      "process": {
+        "q": 0.0,
+        "r": 0.05,
+        "sigma": 0.2,
+        "type": "gbm"
+      },
+      "scheme": "exact",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 4,
+        "type": "uniform"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2161,6 +2289,31 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 6,
+    "replay": {
+      "antithetic": true,
+      "initial_state": [
+        100.0
+      ],
+      "num_paths": 3,
+      "process": {
+        "kappa": 2.0,
+        "q": 0.01,
+        "r": 0.04,
+        "rho": -0.7,
+        "theta": 0.05,
+        "type": "heston",
+        "v0": 0.03,
+        "vol_of_vol": 0.3
+      },
+      "scheme": "qe_m",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 4,
+        "type": "uniform"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2238,6 +2391,39 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 3,
+    "replay": {
+      "antithetic": false,
+      "initial_state": [
+        0.02
+      ],
+      "num_paths": 3,
+      "process": {
+        "kappa": 0.8,
+        "theta_curve": [
+          0.05
+        ],
+        "theta_times": [
+          0.0
+        ],
+        "type": "hull_white_1f",
+        "volatility": {
+          "times": [
+            0.0
+          ],
+          "values": [
+            0.01
+          ]
+        }
+      },
+      "scheme": "exact",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 4,
+        "type": "uniform"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2270,6 +2456,47 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 3,
+    "replay": {
+      "antithetic": false,
+      "initial_state": [
+        100.0
+      ],
+      "num_paths": 3,
+      "process": {
+        "boundary": "flat",
+        "q": 0.01,
+        "r": 0.04,
+        "surface": {
+          "expiries": [
+            0.25,
+            1.0
+          ],
+          "kind": "explicit",
+          "local_vols": [
+            0.3,
+            0.22,
+            0.18,
+            0.26,
+            0.2,
+            0.17
+          ],
+          "strikes": [
+            80.0,
+            100.0,
+            120.0
+          ]
+        },
+        "type": "local_vol"
+      },
+      "scheme": "log_euler",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 4,
+        "type": "uniform"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2303,6 +2530,44 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 3,
+    "replay": {
+      "antithetic": false,
+      "initial_state": [
+        100.0,
+        50.0
+      ],
+      "num_paths": 3,
+      "process": {
+        "assets": [
+          {
+            "q": 0.01,
+            "r": 0.04,
+            "sigma": 0.25
+          },
+          {
+            "q": 0.03,
+            "r": 0.04,
+            "sigma": 0.15
+          }
+        ],
+        "correlation": [
+          1.0,
+          0.6,
+          0.6,
+          1.0
+        ],
+        "pivot_tolerance": 0.0,
+        "type": "multi_gbm"
+      },
+      "scheme": "exact",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 4,
+        "type": "uniform"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2311,36 +2576,36 @@
       1.0
     ],
     "values": [
-      100.0,
-      50.0,
-      92.66158042219547,
-      51.477239341981935,
-      83.27264808351933,
-      50.275985303779116,
-      85.52936241743548,
-      46.527380798073196,
-      74.72801571489327,
-      47.11852185761852,
-      100.0,
-      50.0,
-      98.4295492675754,
-      48.22378903414973,
-      104.34857800717143,
-      59.06321638818656,
-      100.81576648623164,
-      59.859358681946425,
-      121.18185500663576,
-      65.1089722736251,
-      100.0,
-      50.0,
-      94.70335587203526,
-      45.80514646280285,
-      82.95758125065697,
-      39.25567628182493,
-      92.44742317016306,
-      41.67474736965748,
-      116.14454068254138,
-      49.50885273587569
+      100,
+      50,
+      92.65670361037303,
+      51.47698913566328,
+      83.2529277435158,
+      50.27600596947613,
+      85.50867496101867,
+      46.5247834266294,
+      74.67933359228962,
+      47.11572134945346,
+      100,
+      50,
+      98.4299731221064,
+      48.22396100527308,
+      104.35054342950461,
+      59.132124932897014,
+      100.81807902402426,
+      59.9289695569814,
+      121.29006039815609,
+      65.1891849537254,
+      100,
+      50,
+      94.70240041328663,
+      45.80101151286062,
+      82.92489598724316,
+      39.22702116465405,
+      92.42631445742802,
+      41.64501164178373,
+      116.30968500507653,
+      49.50880094358475
     ]
   },
   "monte_carlo.simulate_paths.rough_bergomi": {
@@ -2350,6 +2615,42 @@
     ],
     "num_paths": 3,
     "num_simulated_paths": 6,
+    "replay": {
+      "antithetic": true,
+      "initial_state": [
+        100.0
+      ],
+      "num_paths": 3,
+      "process": {
+        "eta": 1.2,
+        "hurst": {
+          "h": 0.1
+        },
+        "q": 0.01,
+        "r": 0.03,
+        "rho": -0.7,
+        "type": "rough_bergomi",
+        "xi": {
+          "interpolation": "linear",
+          "times": [
+            0.0,
+            1.0
+          ],
+          "values": [
+            0.04,
+            0.05
+          ]
+        }
+      },
+      "scheme": "rough_bergomi_euler",
+      "seed": "42",
+      "time_grid": {
+        "expiry": 1.0,
+        "num_steps": 4,
+        "type": "uniform"
+      },
+      "use_parallel": false
+    },
     "times": [
       0.0,
       0.25,
@@ -2358,68 +2659,36 @@
       1.0
     ],
     "values": [
-      100.0,
-      105.62938459913167,
-      112.79999690413473,
-      114.1449883141649,
-      118.06295598333182,
-      100.0,
-      94.67062634086581,
-      89.96112092159802,
-      88.30964086589921,
-      77.97945379391925,
-      100.0,
-      93.11321340180224,
-      81.5684232792992,
-      77.81956470350855,
-      62.65550330054454,
-      100.0,
-      107.39614319664803,
-      132.77273020888214,
-      133.60707271775328,
-      159.0812782819216,
-      100.0,
-      97.94051532225218,
-      104.72719975872172,
-      108.92161572622103,
-      102.97001133588294,
-      100.0,
-      102.10279134326743,
-      83.7092857747543,
-      59.09142083600925,
-      61.67551908069167
-    ]
-  },
-  "monte_carlo.simulate_paths.rough_bergomi_cholesky": {
-    "dim": 1,
-    "factor_names": [
-      "spot"
-    ],
-    "num_paths": 3,
-    "num_simulated_paths": 3,
-    "times": [
-      0.0,
-      0.25,
-      0.5,
-      0.75,
-      1.0
-    ],
-    "values": [
-      100.0,
-      105.97022066348262,
-      106.75707803329138,
-      120.18486685237892,
-      126.63319126458042,
-      100.0,
-      98.92486456869405,
-      103.35725050665391,
-      103.67521909753098,
-      85.19790974930899,
-      100.0,
-      109.68680799825276,
-      123.67054762675828,
-      128.2962029387477,
-      135.93184451339448
+      100,
+      98.17419295410595,
+      88.56363004411897,
+      95.31084973581696,
+      88.03006417696376,
+      100,
+      101.85976272475963,
+      111.34894766138773,
+      104.6076816364204,
+      116.05139627723784,
+      100,
+      104.31408155979807,
+      93.30421335943235,
+      60.388952177112124,
+      40.18924607318717,
+      100,
+      95.86433442610046,
+      114.71400455272313,
+      121.03244577966846,
+      125.23112517542702,
+      100,
+      95.5626602654748,
+      102.58551323653376,
+      94.43996167447165,
+      72.18795772559008,
+      100,
+      104.64338238617276,
+      84.76306284196333,
+      105.86013309423069,
+      111.86664252093713
     ]
   },
   "pd.cycle": [
@@ -2432,81 +2701,96 @@
       "central_pd": 0.04,
       "grade": "B",
       "grade_index": 1,
-      "input_pd": 0.02
+      "input_pd": 0.02,
+      "scale": {
+        "snapshot": {
+          "id": "demo",
+          "version": "1",
+          "source": "Illustrative",
+          "effective_date": "2026-11-11",
+          "applicability": "Corporate"
+        },
+        "probability_basis": "corporate_1y_default_ttc",
+        "grades": [
+          {
+            "label": "A",
+            "upper_pd": 0.01,
+            "central_pd": 0.005
+          },
+          {
+            "label": "B",
+            "upper_pd": 0.1,
+            "central_pd": 0.04
+          },
+          {
+            "label": "C",
+            "upper_pd": 1.0,
+            "central_pd": 0.3
+          }
+        ]
+      }
     },
     [
       "C",
       "A",
       "B"
     ],
-    "C",
     8,
     8
   ],
   "rating_factors": [
     2720.0,
     610.0,
-    3650.0
+    "BBB-"
   ],
   "scoring": [
     {
-      "implied_pd": null,
-      "model": "Altman Z-Score (1968)",
-      "score": 2.895,
+      "model": "altman_z_score",
+      "model_probability": null,
+      "score": 2.8939,
       "zone": "grey"
     },
     {
-      "implied_pd": null,
-      "model": "Altman Z'-Score (Private)",
+      "model": "altman_z_prime",
+      "model_probability": null,
       "score": 2.18295,
       "zone": "grey"
     },
     {
-      "implied_pd": null,
-      "model": "Altman Z''-Score (Non-Manufacturer)",
+      "model": "altman_z_double_prime",
+      "model_probability": null,
       "score": 3.261,
       "zone": "safe"
     },
     {
-      "implied_pd": null,
-      "model": "Altman EM-Score (1995)",
+      "model": "altman_em_score",
+      "model_probability": null,
       "score": 6.511,
       "zone": "safe"
     },
     {
-      "implied_pd": 0.4119185071433393,
-      "model": "Ohlson O-Score (1980)",
+      "model": "ohlson_o_score",
+      "model_probability": 0.4119185071433392,
       "score": -0.3560399999999997,
-      "zone": "distress"
+      "zone": null
     },
     {
-      "implied_pd": 0.12543268680747632,
-      "model": "Zmijewski Probit (1984)",
+      "model": "zmijewski_score",
+      "model_probability": 0.12543268680747635,
       "score": -1.1482500000000002,
+      "zone": null
+    },
+    {
+      "model": "zmijewski_score",
+      "model_probability": 0.12543268680747635,
+      "score": -1.1482500000000002,
+      "zone": null
+    },
+    {
+      "model": "altman_z_score",
+      "model_probability": null,
+      "score": 2.8939,
       "zone": "grey"
-    },
-    {
-      "grade": {
-        "central_pd": 0.12,
-        "grade": "CCC",
-        "grade_index": 6,
-        "input_pd": 0.12543268680747632
-      },
-      "result": {
-        "implied_pd": 0.12543268680747632,
-        "model": "Zmijewski Probit (1984)",
-        "score": -1.1482500000000002,
-        "zone": "grey"
-      }
-    },
-    {
-      "grade": null,
-      "result": {
-        "implied_pd": null,
-        "model": "Altman Z-Score (1968)",
-        "score": 2.895,
-        "zone": "grey"
-      }
     }
   ],
   "toggle.should_pik": [
@@ -2556,11 +2840,11 @@
     "vol_surface_id": "ARBITRAGE"
   },
   "volatility.calibrate_svi": {
-    "a": 0.04000000007076734,
-    "b": 0.3999999998588723,
-    "m": -1.1093377636900057e-11,
-    "rho": -0.40000000018725085,
-    "sigma": 0.1999999998969158
+    "a": 0.04,
+    "b": 0.4,
+    "m": 0.0,
+    "rho": -0.4,
+    "sigma": 0.2
   },
   "volatility.convert_atm": [
     0.00598005985742018,
@@ -2569,8 +2853,40 @@
   ],
   "volatility.cube_expiry_slice": [
     {
+      "construction": {
+        "cube": {
+          "expiries": [
+            1.0,
+            2.0
+          ],
+          "forwards": [
+            0.03,
+            0.035
+          ],
+          "id": "CUBE",
+          "interpolation_mode": "vol",
+          "params": [
+            {
+              "alpha": 0.02,
+              "beta": 0.5,
+              "nu": 0.4,
+              "rho": -0.2
+            },
+            {
+              "alpha": 0.03,
+              "beta": 0.5,
+              "nu": 0.3,
+              "rho": -0.1
+            }
+          ],
+          "tenors": [
+            5.0
+          ]
+        },
+        "interpolation_mode": "vol"
+      },
       "expiry": 1.0,
-      "id": "CUBE",
+      "id": "SABR-EXPIRY",
       "quote_type": "black_lognormal",
       "strikes": [
         0.02,
@@ -2638,6 +2954,63 @@
   ],
   "volatility.local_vol": [
     {
+      "dupire": {
+        "forwards": [
+          100.5,
+          101.0,
+          102.0,
+          104.0
+        ],
+        "region": [
+          0,
+          4,
+          0,
+          5
+        ],
+        "sigma_strikes": null,
+        "surface": {
+          "expiries": [
+            0.25,
+            0.5,
+            1.0,
+            2.0
+          ],
+          "id": "SKEW",
+          "interpolation_mode": "vol",
+          "quote_type": "black_lognormal",
+          "secondary_axis": "strike",
+          "secondary_values": [
+            80.0,
+            90.0,
+            100.0,
+            110.0,
+            120.0
+          ],
+          "vols_row_major": [
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185,
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185,
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185,
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185
+          ]
+        },
+        "wing_policy": "flat"
+      },
       "expiries": [
         0.25,
         0.5,
@@ -2678,6 +3051,63 @@
     0.21694140681507457,
     0.30696948210513614,
     {
+      "dupire": {
+        "forwards": [
+          100.5,
+          101.0,
+          102.0,
+          104.0
+        ],
+        "region": [
+          0,
+          4,
+          0,
+          5
+        ],
+        "sigma_strikes": 10.0,
+        "surface": {
+          "expiries": [
+            0.25,
+            0.5,
+            1.0,
+            2.0
+          ],
+          "id": "SKEW",
+          "interpolation_mode": "vol",
+          "quote_type": "black_lognormal",
+          "secondary_axis": "strike",
+          "secondary_values": [
+            80.0,
+            90.0,
+            100.0,
+            110.0,
+            120.0
+          ],
+          "vols_row_major": [
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185,
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185,
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185,
+            0.24,
+            0.22,
+            0.2,
+            0.19,
+            0.185
+          ]
+        },
+        "wing_policy": "flat"
+      },
       "expiries": [
         0.25,
         0.5,

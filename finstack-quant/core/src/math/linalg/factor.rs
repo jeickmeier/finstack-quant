@@ -967,6 +967,37 @@ struct Elimination {
     exchanged: bool,
 }
 
+// At a three-coordinate rank boundary the final scalar Schur complement
+// can pick up either sign from the rounded square root at the second step.
+// Its exact value is det(A) / det(A[0..2,0..2]) in pivot order. Compute
+// that ratio from the original binary inputs, including the scaling divisor.
+fn exact_third_pivot(matrix: &[f64], order: &[usize], scale: f64) -> Result<f64, CholeskyError> {
+    use num_rational::BigRational;
+    use num_traits::{ToPrimitive, Zero};
+    let unresolved = || CholeskyError::Computation {
+        reason: "unresolved third Schur pivot".into(),
+    };
+    let exact = |v| BigRational::from_float(v).ok_or_else(unresolved);
+    let entry = |i: usize, j: usize| exact(matrix[order[i] * 3 + order[j]]);
+    let (a, b, c) = (entry(0, 0)?, entry(1, 1)?, entry(2, 2)?);
+    let (d, e, f) = (entry(0, 1)?, entry(0, 2)?, entry(1, 2)?);
+    let minor = &a * &b - &d * &d;
+    if minor <= BigRational::zero() {
+        return Err(unresolved());
+    }
+    let det = &minor * c - &e * (&b * &e - &d * &f) - &f * (&a * &f - &d * &e);
+    if det.is_zero() {
+        return Ok(0.);
+    }
+    let pivot = (det / (minor * exact(scale)?))
+        .to_f64()
+        .ok_or_else(unresolved)?;
+    if !pivot.is_finite() || pivot == 0. {
+        return Err(unresolved());
+    }
+    Ok(pivot)
+}
+
 // Cholesky elimination with complete diagonal pivoting: the one loop behind
 // `cholesky_psd`, which returns its factor in input order, and
 // `cholesky_pivoted`, which returns it as it is left here.
@@ -1037,7 +1068,14 @@ fn eliminate(
             })
             .unwrap_or(step);
 
-        let pivot_val = a[pivot_idx * n + pivot_idx];
+        let diagonal = pivot_idx * n + pivot_idx;
+        // The guard selects exact arithmetic, never rank truncation. A
+        // positive pivot of any representable size is still eliminated.
+        if n == 3 && step == 2 && pivot_tolerance == 0.0 && a[diagonal].abs() <= 64. * f64::EPSILON
+        {
+            a[diagonal] = exact_third_pivot(matrix, &perm, scale)?;
+        }
+        let pivot_val = a[diagonal];
         pivots.push(checked_scale(pivot_val, pivot_val * scale)?);
         if pivot_val <= cutoff {
             for row in step..n {

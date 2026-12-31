@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-25: Paired common-random-number delta and gamma
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: The Rust estimator and both host bindings now use represented spot nodes, complete paired cash stencils and fixed-sample Student-t intervals. Verification remains pending.
-- Validation status: Source, selected tests, primary references and independent stencil, pairing and GBM price examples reviewed. Runtime, host and financial qualification are pending.
+- Implementation status: The Rust estimator and both host bindings use represented spot nodes, complete paired cash stencils and fixed-sample Student-t intervals.
+- Validation status: 24 Rust finite-difference tests passed, including finite-target integration, complete-group replay and Student-t uncertainty. Host qualification remains open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -168,7 +168,7 @@ and `num_valuations` counts all trajectory valuations. The `ci_95` pair
 gives the lower and upper Student-t bounds. A point interval reports a
 constant realized sample and cannot rule out an unsampled strike crossing.
 
-## Observations at the audit revision
+## Observed behavior and limitations
 
 At the audit revision the [paired estimator](../../../../finstack-quant/models/src/monte_carlo/greeks/finite_diff.rs)
 used `max(S0*b,1e-8)`, a `1e-12` minimum lower spot and the
@@ -202,9 +202,12 @@ routes called this Rust convenience.
 Selected tests cover deterministic payoffs, invalid stencils,
 antithetics and analytic comparisons. The independent examples
 check geometry, finite-target price and uncertainty semantics.
-Runtime, host and financial qualification remain pending.
 
-## Follow-up tracking
+## Implementation reconciliation
 
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+The [GBM checks](../../../../finstack-quant/models/src/monte_carlo/greeks/gbm_european.rs)
+cover an independently integrated finite-bump target and group dispersion,
+seeded terminal payoffs, small-sample Student-t bounds, a zero-volatility
+strike kink, collapsed nodes and work-count restoration. The finite target
+and the analytic derivative have separate checks. No change to the dated
+instrument risk convention is implied.

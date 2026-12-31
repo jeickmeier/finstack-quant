@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked continuous single-barrier premium and first-passage cash package, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation covers the scalar functions and the dated asset and FX consumers below.
+**Implementation status:** Checked continuous premium, hit probability and conditional cash implemented with live product callers.
 
-**Validation status:** Source, primary references and existing tests inspected. Independent bounded calculations cover selected formulas and failure cases. Production and complete product qualification remain open.
+**Validation status:** Independent bounded references and regression cases are recorded below. Full product and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -241,60 +241,44 @@ when the barrier state reduces to vanilla.
   budget in point 16, the unresolved terminal panel exhausts depth and the
   request errors. These are independent calculations of the candidate rules.
 
-## Observed scope and input domain
-
-Up/down knock-in/out calls/puts under constant GBM, a single continuous barrier, and optional expiry/hit rebate helpers. Checked dispatch requires positive S,K,H and nonnegative finite T,σ.
-
-## Observed choice and rationale
-
-Reiner–Rubinstein-style image terms price knock-ins; knock-outs use vanilla minus knock-in. Separate first-passage probability and discounted-hit calculations distinguish rebate cash-flow timing.
-
-## Observed algorithm
-
-Already-hit is inclusive S≥H (up) or S≤H (down). Knock-in becomes vanilla and
-knockout zero. Otherwise the code computes four direct/image terms and selects
-their combinations by call/put, barrier side and K versus H. It uses log
-normal CDF for reflection products. Knockout is max(vanilla−knock-in,0).
-Touch probability sums the direct and reflected CDFs and clamps to [0,1].
-Zero volatility follows deterministic S exp((r−q)t), including deterministic
-hit time. Expiry rebates use discounted hit probability for knockout or
-survival probability for knock-in. At-hit cash uses the real-root formula or
-adaptive Simpson on normalized survival at negative discriminant. The expiry
-helper assumes earlier at-hit payment when it returns zero for that cash.
-
-## Observed selection and controls
-
-Barrier type and call/put are explicit; `with_df` derives a constant rate. Knock-in AtHit requests still route to expiry rebate because failure is known only at expiry. `expired_barrier_payoff` takes caller-supplied breach history. Checked convenience dispatch validates more than raw helpers, which validate mainly S,K,H or use arithmetic directly.
-
-## Observed conventions
-
-Rates are continuous annual decimals, σ relative annual volatility, T years. Rebate helpers return per-unit present value and do not implicitly add it to barrier option price. Historical breach state is not inferred from current spot alone.
-
-## Observed limitations, failure and fallback
-
-Only continuous single-level monitoring is represented. Raw helper invalid inputs can yield NaN; numerical integration failure returns NaN. Hit discount is clamped to [0,max(1,exp(−rT))]; knockout flooring can hide small parity errors. No discrete-monitoring correction is present.
-
-## Alternatives and tradeoffs
-
-Discrete trees/MC with bridge corrections are possible alternatives, not selected here. Expiry and hit rebate variants are implemented and materially different under nonzero rates.
-
 ## Implementation and validation evidence
 
-[barrier.rs](../../../../finstack-quant/models/src/closed_form/barrier.rs) and [dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs). Inline Haug-labelled cases, eight-way in/out parity and deterministic/timing regressions are located; `test_haug_2007_down_in_call` is reference-labelled evidence whose original table provenance is not requalified. Reference: [Reiner–Rubinstein](../../../REFERENCES.md#reiner-rubinstein-1991).
+The [checked path law](../../../../finstack-quant/models/src/closed_form/barrier/pricing.rs)
+admits spot, trigger, window, rate, yield and volatility separately from
+the strike. It intersects terminal payoff support with direct and image
+normal measures, evaluates narrow surviving intervals by local expansion
+and keeps both first-passage tails in log scale. Negative-discriminant
+at-hit cash uses the time change and midpoint budget above. Resolved zeros
+and computation errors are distinct. The [contract tests](../../../../finstack-quant/models/src/closed_form/barrier/tests.rs)
+exercise conditional bridge integrals, independent first-passage values,
+a one-spacing knockout and the large-cash tiny-probability example. The
+historical bit pins included invalid-input NaNs and rounded-away positive
+tails, which the checked API no longer returns. This evidence does not
+qualify all cancellation and discriminant boundaries. See
+[Reiner–Rubinstein](../../../REFERENCES.md#reiner-rubinstein-1991).
 
-The live callers are the
-[asset barrier pricer](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pricer.rs),
-[FX barrier pricer](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer.rs)
-and [FX touch pricer](../../../../finstack-quant/valuations/fx/src/fx_touch_option/pricer.rs).
-The FX touch pricer duplicates the first-passage formula, uses a complement
-for no-touch and rejects a negative at-hit discriminant. The asset and FX
-barrier wrappers use the shared rebate helper. Dated handling of prior hits
-and expiry currently needs reconciliation with the accepted cash ownership.
+The [asset barrier](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/pricer.rs),
+[FX barrier](../../../../finstack-quant/valuations/fx/src/fx_barrier_option/pricer/analytical.rs)
+and [FX touch](../../../../finstack-quant/valuations/fx/src/fx_touch_option/pricer.rs)
+pricers select cash events and scales explicitly. Asset and FX rebates
+are total position amounts. FX touches supply the cash amount directly.
+The [host adapter](../../../../finstack-quant/models/src/closed_form/dispatch.rs)
+retains the direction and knock selectors. For a historical hit that
+triggers nonzero immediate cash, [payment evidence](../../../../finstack-quant/valuations/core/src/instruments/parameters/monitoring.rs)
+identifies the qualifying hit and either a discharge date or an unpaid
+due date. A discharged claim is zero. An unpaid claim due today pays par
+and a future claim uses the payment currency discount curve. Missing,
+contradictory and overdue evidence fails. The settlement schedule reports
+the actual outstanding date and total, including a date after expiry.
+No partial settlement is modeled. With a live observation today, a
+previous no-hit state still allows new contact. A completed no-hit window
+fixes the knock-in rebate and leaves a knock-out as a vanilla option.
+[Asset tests](../../../../finstack-quant/valuations/exotics/tests/barrier_option/boundary_rejections.rs)
+and [FX tests](../../../../finstack-quant/valuations/fx/tests/fx_barrier_option/boundary_rejections.rs)
+exercise the historical states. Full dated and host qualification remains open.
+
 The [Python](../../../../finstack-quant-py/src/bindings/models/closed_form.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/closed_form.rs)
-adapters expose the option price.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+adapters delegate pricing to Rust. The [Python tests](../../../../finstack-quant-py/tests/models/test_analytical_bindings.py)
+and [WASM cases](../../../../finstack-quant-wasm/tests/facade/models_audit.test.mjs)
+document the request shape and selected boundary checks.

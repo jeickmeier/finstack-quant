@@ -360,7 +360,37 @@ fn shifted_lognormal_implied_vol_round_trips_shifted_domain() {
     .expect("caplet");
     caplet.vol_type = CapFloorVolType::ShiftedLognormal;
     caplet.vol_shift = 0.02;
+    // An explicit displacement cannot relabel the original unshifted grid.
+    let error = caplet
+        .value(&market, as_of)
+        .expect_err("zero strike on an unshifted source");
+    assert!(
+        error
+            .to_string()
+            .contains("Black strike must be finite and positive"),
+        "{error}"
+    );
+    let surface = VolSurface::builder("USD_CAP_VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::ShiftedBlackLognormal)
+        .displacements(&[0.02; 4])
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 1.0, 5.0, 10.0])
+        .secondary_values(&[0.01, 0.03, 0.05, 0.07, 0.10])
+        .row(&[surface_vol; 5])
+        .row(&[surface_vol; 5])
+        .row(&[surface_vol; 5])
+        .row(&[surface_vol; 5])
+        .build()
+        .expect("shifted source");
+    let market = market.insert_surface(surface);
     let pv = caplet.value(&market, as_of).expect("shifted price");
+    // QuantLib 1.44 displaced Black with 182 ACT/365F fixing days,
+    // 92 ACT/360 accrual days and 274 ACT/360 discount days.
+    assert!(
+        (pv.amount() - 36.777_837_935_314_245).abs() < 1e-6,
+        "{pv:?}"
+    );
     caplet
         .instrument_pricing_overrides
         .market_quotes

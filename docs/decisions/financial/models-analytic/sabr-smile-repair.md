@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete explicit SABR smile, checked ATM delta and greatest down-only call-grid repair package, 2026-11-10.
 
-**Implementation status:** Observed. Runtime, direct host, schema and cube-slice UI reconciliation remain open.
+**Implementation status:** The checked smile and finite-grid repair are implemented in Rust and exposed through the direct host methods.
 
-**Validation status:** Source, primary references and existing tests inspected. Standalone delta, exact-grid and projection checks cover selected boundaries. Production arithmetic, implied-volatility round trip and complete-path qualification remain open.
+**Validation status:** Regression inputs and coverage are listed below. Complete market and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -319,11 +319,23 @@ Self-consistent strike root finding or constrained convex regression would be al
 [smile.rs](../../../../finstack-quant/models/src/volatility/sabr/smile.rs) and [tests.rs](../../../../finstack-quant/models/src/volatility/sabr/tests.rs). Uneven-grid, two-strike monotonicity, empty-grid and post-repair revalidation tests exercise discrete mechanics; delta round trips use ATM-vol Black, so do not validate smile-consistent delta. Reference: [SABR](../../../REFERENCES.md#hagan-2002-sabr).
 
 Actual consumers include the [Python](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
-and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility/sabr.rs)
 smiles.
 See the [delta and discrete-price references](../../../REFERENCES.md#sabr-delta-and-finite-strike-grid).
 
-## Follow-up tracking
+## Implementation reconciliation, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+`models/src/volatility/sabr/smile.rs` validates the underlying,
+expiry and convention at construction. Delta inversion uses the
+original geometry and checks the represented strike against the
+requested tail probability. The sampled call grid uses the common
+`premium_grid.rs` checks and convex minorant. Repair requires explicit
+inverse controls, premium tolerance and a native reduction limit.
+The returned evidence separates target premiums, repriced premiums,
+actual reductions, changed rows and the final report.
+
+The unit tests in `smile.rs` exercise uneven strikes, two-point
+repairs, failed controls and the move limit. The guarantee applies
+only to the supplied support and the reported final repricing.
+
+The 2026-12-30 model run passed all 11 smile-module tests, including the scaled proxy arithmetic cases.

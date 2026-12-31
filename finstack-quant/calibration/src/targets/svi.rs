@@ -143,7 +143,6 @@ pub(crate) fn solve(
     }
 
     let mut params_by_expiry = BTreeMap::new();
-    let solver = global_config.create_lm_solver()?;
     let mut solver_iterations = 0;
     let mut fitted_slices = Vec::new();
 
@@ -161,16 +160,16 @@ pub(crate) fn solve(
         let forward = forward_fn(expiry)?;
         finstack_quant_core::validation::validate_f64_positive(forward, "SVI forward")?;
 
-        let (svi_params, iterations) =
-            finstack_quant_models::volatility::svi::calibrate_svi_with_solver(
-                &strikes,
-                &vols,
-                forward,
-                expiry,
-                params.slice_vol_tolerance,
-                &solver,
-                &params.target_strikes,
-            )?;
+        let fit = finstack_quant_models::volatility::svi::calibrate_svi(
+            &strikes,
+            &vols,
+            forward,
+            expiry,
+            params.slice_vol_tolerance,
+            &params.fit_controls,
+        )?;
+        let iterations = fit.iterations;
+        let svi_params = fit.parameters;
         // The optimum uses one observation per strike. Every authored
         // companion still has to agree with the fitted slice in native units.
         for &(strike, observed) in expiry_quotes {
@@ -185,9 +184,9 @@ pub(crate) fn solve(
         solver_iterations += iterations;
         fitted_slices.push(crate::report::FittedSlice {
             expiry,
-            parameters: crate::report::FittedSliceParameters::Svi(svi_params),
+            max_abs_quote_error: fit.max_abs_error,
+            parameters: crate::report::FittedSliceParameters::Svi(Box::new(fit)),
             iterations,
-            max_relative_quote_error: None,
         });
 
         params_by_expiry.insert(expiry_key, svi_params);
@@ -272,7 +271,17 @@ pub(crate) fn solve(
         "slice_vol_tolerance",
         params.slice_vol_tolerance.to_string(),
     );
-    report.update_solver_config(global_config.solver.clone());
+    report.update_solver_config(
+        global_config
+            .solver
+            .clone()
+            .with_tolerance(params.fit_controls.residual_tolerance)
+            .with_max_iterations(params.fit_controls.max_iterations),
+    );
+    report.update_metadata(
+        "solver_step_tolerance",
+        params.fit_controls.step_tolerance.to_string(),
+    );
 
     let report = attach_validation_result(report, violations_result(violations), global_config);
 
@@ -286,7 +295,7 @@ fn evaluate_svi_model_vol(
     strike: f64,
     forward: f64,
 ) -> Result<f64> {
-    let log_moneyness = (strike / forward).ln();
+    let log_moneyness = finstack_quant_core::math::stable_positive_log_ratio(strike, forward)?;
     params.implied_vol(log_moneyness, expiry).map_err(|source| {
         finstack_quant_core::Error::Calibration {
             message: format!(
@@ -351,6 +360,17 @@ mod tests {
         SviSurfaceParams {
             expiry_extrapolation: crate::api::schema::FittedExpiryExtrapolation::Error,
             slice_vol_tolerance: 0.005,
+            fit_controls: finstack_quant_models::volatility::svi::SviFitControls {
+                seed: finstack_quant_models::volatility::svi::SviParams::new(
+                    0.04, 0.1, 0., 0., 0.1,
+                )
+                .expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2., -1., -0.5, -0.3, -0.1, 0., 0.1, 0.3, 0.5, 1., 2.],
+                density_tolerance: 1e-10,
+            },
             vol_surface_id: "SPX-SVI".to_string(),
             base_date: base_date(),
             underlying_ticker: "SPX".to_string(),

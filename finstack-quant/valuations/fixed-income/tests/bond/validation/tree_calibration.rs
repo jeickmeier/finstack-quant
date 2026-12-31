@@ -43,11 +43,7 @@ fn test_tree_calibrates_to_curve() {
     let rate = 0.05;
     let curve = create_flat_curve(as_of, rate, "USD-OIS");
 
-    let tree_config = ShortRateTreeConfig {
-        steps: 100,
-        volatility: 0.01,
-        ..Default::default()
-    };
+    let tree_config = ShortRateTreeConfig::ho_lee(100, 0.01);
 
     let mut tree = ShortRateTree::new(tree_config);
     let market = MarketContext::new().insert(curve.clone()).unwrap();
@@ -321,19 +317,16 @@ fn test_mean_reversion_reduces_rate_dispersion() {
     // Greater mean reversion concentrates more state price at the
     // middle node and less in both tails of the symmetric lattice.
     let terminal_prices = |kappa: f64| {
-        let config = HullWhiteTreeConfig {
-            kappa,
-            sigma: 0.01,
-            steps,
-            ..Default::default()
-        };
+        let config = HullWhiteTreeConfig::new(kappa, 0.01, steps);
         let tree = HullWhiteTree::calibrate(config, &curve, ttm, &[]).unwrap();
         let step = tree.num_steps();
-        let center = tree.num_nodes(step) / 2;
+        let center = tree.num_nodes(step).expect("valid lattice index") / 2;
         [
-            tree.state_price(step, center),
-            tree.state_price(step, center - 15),
-            tree.state_price(step, center + 15),
+            tree.state_price(step, center).expect("valid lattice index"),
+            tree.state_price(step, center - 15)
+                .expect("valid lattice index"),
+            tree.state_price(step, center + 15)
+                .expect("valid lattice index"),
         ]
     };
     let low = terminal_prices(0.001);

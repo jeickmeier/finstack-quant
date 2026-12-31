@@ -36,43 +36,30 @@ factories!(JsAutocallable, "Autocallable", Autocallable, {
     example as example,
 });
 getters!(JsAutocallable, "Autocallable", |i| {
+    /// Read settlement evidence for the called or maturity principal.
+    /// @returns Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+    principal_status as principalStatus: "NonNullable<generated.valuations.Autocallable['principal_status']> | null" => json(i.principal_status),
     /// Registered pricing model for the contract.
     /// @returns The registered default pricing model name.
     default_model as defaultModel: "string" => text(Instrument::default_model(i)),
     /// Read the contract's underlying ticker.
     /// @returns Underlying asset ticker symbol
     underlying_ticker as underlyingTicker: "string" => text(i.underlying_ticker),
-    /// Read the contract's observation dates.
-    /// @returns Observation dates for autocall and coupon checks. Barriers are monitored **discretely** at these exact dates only. The Monte Carlo time grid is constructed to include these dates precisely.
-    observation_dates as observationDates: "generated.valuations.Autocallable['observation_dates']" => dates(i.observation_dates),
-    /// Read the contract's payment dates.
-    /// @returns Contractual payment dates for coupons and early redemption. Each entry corresponds to observation_dates at the same index.
-    payment_dates as paymentDates: "generated.valuations.Autocallable['payment_dates']" => dates(i.payment_dates),
+    /// Read the discrete schedule of observation and payment dates.
+    /// @returns Ordered fixing rows with optional decimal call ratio, coupon threshold and signed fraction, and settlement evidence.
+    observations as observations: "generated.valuations.Autocallable['observations']" => json(i.observations),
+    /// Read the contractual strike-setting date.
+    /// @returns ISO date preceding every fixing, or null for an already fixed level.
+    strike_setting_date as strikeSettingDate: "string | null" => opt_date(i.strike_setting_date),
     /// Read the contract's expiry.
     /// @returns Explicit terminal expiry date for the structure.
     expiry as expiry: "string" => date(i.expiry),
-    /// Read the contract's autocall barriers.
-    /// @returns Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%). Each barrier corresponds to the observation date at the same index. If spot ≥ barrier × initial_spot on the observation date, the product autocalls.
-    autocall_barriers as autocallBarriers: "generated.valuations.Autocallable['autocall_barriers']" => json(i.autocall_barriers),
-    /// Read the contract's coupon barriers.
-    /// @returns Coupon barriers as ratios of initial spot. Coupon eligibility is independent of the autocall barrier. Each entry corresponds to the observation date at the same index.
-    coupon_barriers as couponBarriers: "generated.valuations.Autocallable['coupon_barriers']" => json(i.coupon_barriers),
-    /// Read the contract's coupons.
-    /// @returns Coupon return amounts for each observation date.
-    coupons as coupons: "generated.valuations.Autocallable['coupons']" => json(i.coupons),
     /// Read the contract's memory coupons.
     /// @returns Memory ("Phoenix") coupon feature. When enabled, a coupon whose coupon barrier is missed accrues until a later observation meets its coupon barrier. The current and all accrued coupons are then paid on that observation's payment date. Coupon eligibility remains independent of autocall eligibility.
     memory_coupons as memoryCoupons: "boolean" => json(i.memory_coupons),
-    /// Read the contract's final barrier.
-    /// @returns Final barrier level for final payoff determination
-    final_barrier as finalBarrier: "number" => json(i.final_barrier),
     /// Read the contract's final payoff type.
-    /// @returns Type of final payoff (capital protection, participation, knock-in put)
+    /// @returns Capital protection or participation with a performance cap, or a knock-in put with a decimal barrier. Thresholds use their exact shortest decimal representation, so 0.7 on a 100 reference includes a touch at 70.
     final_payoff_type as finalPayoffType: "generated.valuations.Autocallable['final_payoff_type']" => json(i.final_payoff_type),
-    /// Read the contract's cap level.
-    /// @returns Positive cap on the final spot divided by the initial spot, applied before
-    /// participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
-    cap_level as capLevel: "number" => json(i.cap_level),
     /// Read the contract's notional.
     /// @returns Notional amount
     notional as notional: "Money" => money(i.notional),
@@ -92,10 +79,10 @@ getters!(JsAutocallable, "Autocallable", |i| {
     /// @returns Optional dividend-yield scalar ID. Some(id): lookup MUST succeed (a missing or non-unitless scalar returns an error). None: no implicit default; treated as zero continuous dividend yield. Set explicitly for index underlyings.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
     /// Read the contract's initial level.
-    /// @returns Initial (strike-set) underlying level S_0 used as the reference for barrier and payoff ratios. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any observation date on or before as_of): pricing errors if past observation dates exist without it.
+    /// @returns Positive contractual reference level. Omit only on the explicit strike-setting date to use that day's spot.
     initial_level as initialLevel: "number | null" => json(i.initial_level),
     /// Read the contract's past fixings.
-    /// @returns Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, every observation date on or before the valuation date must have a matching fixing here; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
+    /// @returns Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, each observation on or before valuation through the first call requires a matching fixing; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
     past_fixings as pastFixings: "generated.valuations.Autocallable['past_fixings']" => dated_nums(i.past_fixings),
 });
 common_getters!(JsAutocallable, "Autocallable");
@@ -130,6 +117,11 @@ to_builder_method!(
 );
 
 setters!(JsAutocallableBuilder, "AutocallableBuilder", {
+    /// Set settlement evidence for the called or maturity principal.
+    /// @param value - Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+    /// @returns The active builder carrying the recorded status.
+    /// @throws FinstackError for an unknown status or an inactive builder.
+    principal_status as principalStatus: "NonNullable<generated.valuations.Autocallable['principal_status']> | null" => opt_wire via principal_status_opt,
     /// Set the stable contract identifier.
     /// @param value - Identifier used for scenario selection and metrics.
     /// @returns The active builder.
@@ -140,57 +132,31 @@ setters!(JsAutocallableBuilder, "AutocallableBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     underlying_ticker as underlyingTicker: "string" => id,
-    /// Set the contract's observation dates.
-    /// @param value - Observation dates for autocall and coupon checks. Barriers are monitored **discretely** at these exact dates only. The Monte Carlo time grid is constructed to include these dates precisely.
+    /// Set the discrete schedule of observation and payment dates.
+    /// @param value - Ordered rows of ISO dates, optional decimal call ratio, coupon pair of threshold and signed fraction, and coupon payment evidence.
     /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    observation_dates as observationDates: "generated.valuations.Autocallable['observation_dates']" => js_wire,
-    /// Set the contract's payment dates.
-    /// @param value - Contractual payment dates for coupons and early redemption. Each entry corresponds to observation_dates at the same index.
+    /// @throws FinstackError for invalid rows or a consumed builder.
+    observations as observations: "generated.valuations.Autocallable['observations']" => js_wire,
+    /// Set the contractual strike-setting date.
+    /// @param value - ISO date before every observation, or null for an already fixed level.
     /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    payment_dates as paymentDates: "generated.valuations.Autocallable['payment_dates']" => js_wire,
+    /// @throws FinstackError for an invalid date or consumed builder.
+    strike_setting_date as strikeSettingDate: "string | null" => opt_date via strike_setting_date_opt,
     /// Set the contract's expiry.
     /// @param value - Explicit terminal expiry date for the structure.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     expiry as expiry: "string" => js_date,
-    /// Set the contract's autocall barriers.
-    /// @param value - Autocall barrier levels (as ratios of initial spot, e.g., 1.0 = 100%). Each barrier corresponds to the observation date at the same index. If spot ≥ barrier × initial_spot on the observation date, the product autocalls.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    autocall_barriers as autocallBarriers: "generated.valuations.Autocallable['autocall_barriers']" => js_wire,
-    /// Set the contract's coupon barriers.
-    /// @param value - Coupon barriers as ratios of initial spot. Coupon eligibility is independent of the autocall barrier. Each entry corresponds to the observation date at the same index.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    coupon_barriers as couponBarriers: "generated.valuations.Autocallable['coupon_barriers']" => js_wire,
-    /// Set the contract's coupons.
-    /// @param value - Coupon return amounts for each observation date.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    coupons as coupons: "generated.valuations.Autocallable['coupons']" => js_wire,
     /// Set the contract's memory coupons.
     /// @param value - Memory ("Phoenix") coupon feature. When enabled, a coupon whose coupon barrier is missed accrues until a later observation meets its coupon barrier. The current and all accrued coupons are then paid on that observation's payment date. Coupon eligibility remains independent of autocall eligibility.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     memory_coupons as memoryCoupons: "boolean" => js_bool,
-    /// Set the contract's final barrier.
-    /// @param value - Final barrier level for final payoff determination
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    final_barrier as finalBarrier: "number" => js_f64,
     /// Set the contract's final payoff type.
-    /// @param value - Type of final payoff (capital protection, participation, knock-in put)
+    /// @param value - Capital protection or participation with a performance cap, or a knock-in put with a decimal barrier. Thresholds use their exact shortest decimal representation, so 0.7 on a 100 reference includes a touch at 70.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     final_payoff_type as finalPayoffType: "generated.valuations.Autocallable['final_payoff_type']" => js_wire,
-    /// Set the contract's cap level.
-    /// @param value - Positive cap on the final spot divided by the initial spot, applied before
-    /// participation. Use 1.20 for 20% upside. Knock-in puts ignore the cap.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    cap_level as capLevel: "number" => js_f64,
     /// Set the contract's discount curve id.
     /// @param value - Discount curve ID for present value calculations
     /// @returns The active builder.
@@ -212,12 +178,12 @@ setters!(JsAutocallableBuilder, "AutocallableBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
     /// Set the contract's initial level.
-    /// @param value - Initial (strike-set) underlying level S_0 used as the reference for barrier and payoff ratios. None (the default) uses the spot at the valuation date, which is only correct for a new trade priced on its strike-set date. **Required for seasoned trades** (any observation date on or before as_of): pricing errors if past observation dates exist without it.
+    /// @param value - Positive contractual reference level. Omit only on the explicit strike-setting date to use that day's spot.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     initial_level as initialLevel: "number | null" => opt_f64 via initial_level_opt,
     /// Set the contract's past fixings.
-    /// @param value - Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, every observation date on or before the valuation date must have a matching fixing here; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
+    /// @param value - Observed underlying fixings for seasoned trades (date, level pairs). For a mid-life autocallable, each observation on or before valuation through the first call requires a matching fixing; pricing errors otherwise. Past fixings are evaluated deterministically (autocall, missed memory coupons, discrete knock-in monitoring) and only the remaining future observation dates are simulated.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     past_fixings as pastFixings: "generated.valuations.Autocallable['past_fixings']" => js_wire,

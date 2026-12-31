@@ -60,7 +60,7 @@ pub struct PhiloxRng {
     /// Stream ID (for splitting)
     stream_id: u64,
     /// Current counter value
-    counter: u64,
+    counter: u128,
     /// Words of the current block already drawn; at two the next draw makes a new block.
     idx: usize,
     /// Current block of random values, low word first.
@@ -75,23 +75,6 @@ const PHILOX_W0: u32 = 0x9E3779B9;
 const PHILOX_W1: u32 = 0xBB67AE85;
 
 impl PhiloxRng {
-    /// Create a new Philox RNG with the given seed.
-    ///
-    /// The first Philox block is generated lazily on the first draw, so
-    /// constructing substreams that are never sampled (such as auxiliary
-    /// uniform streams for payoffs that do not consume uniforms) is free.
-    #[inline]
-    pub fn new(seed: u64) -> Self {
-        Self {
-            key: seed,
-            stream_id: 0,
-            counter: 0,
-            idx: 2,
-            block: [0; 2],
-            spare_normal: None,
-        }
-    }
-
     /// Infallible substream construction: returns a fresh `PhiloxRng` seeded
     /// from the same key but with the given `stream_id`.
     ///
@@ -103,7 +86,12 @@ impl PhiloxRng {
         Self::with_stream(self.key, stream_id)
     }
 
-    /// Create with explicit stream ID (for splitting).
+    /// Start at block zero with an empty normal cache.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` - Full-width Philox key, including zero.
+    /// * `stream_id` - Absolute stream address, zero for the root stream.
     #[inline]
     pub fn with_stream(seed: u64, stream_id: u64) -> Self {
         Self {
@@ -116,26 +104,18 @@ impl PhiloxRng {
         }
     }
 
-    /// Discard the next `count` standard normals, jumping over whole pairs.
-    ///
-    /// Later draws are the ones that follow `count` calls to
-    /// [`RandomStream::next_std_normal`], up to the last bit.
-    #[inline(always)]
-    pub(crate) fn skip_std_normals(&mut self, mut count: u64) {
-        if count > 0 && self.spare_normal.take().is_some() {
-            count -= 1;
+    /// The one-past-last block needs 65 bits. Check the complete fill
+    /// before consuming a cached spare or modifying the output buffer.
+    #[inline]
+    fn require_words(&self, count: u128) -> finstack_quant_core::Result<()> {
+        let available = ((1u128 << 64) - self.counter) * 2 + (2 - self.idx) as u128;
+        if count > available {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Philox stream {} exhausted: requested {count} words, {available} left",
+                self.stream_id
+            )));
         }
-        self.counter = self.counter.wrapping_add(count / 2);
-        if self.idx < 2 && count >= 2 {
-            // Part of a block is left: resume at the same word of the later one.
-            let idx = self.idx;
-            self.counter = self.counter.wrapping_sub(1);
-            self.generate_block();
-            self.idx = idx;
-        }
-        if !count.is_multiple_of(2) {
-            self.spare_normal = Some(self.next_normal_pair().1);
-        }
+        Ok(())
     }
 
     /// Create a stream positioned at the requested uniform draw.
@@ -143,13 +123,41 @@ impl PhiloxRng {
     /// Each uniform consumes one 64-bit word. Philox is counter based, so
     /// positioning can select the containing two-word block
     /// directly instead of generating and discarding every preceding draw.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` - Root Philox key shared across the simulation.
+    /// * `stream_id` - Absolute path or role stream address.
+    /// * `offset` - Zero-based position in that stream's sequence of uniform draws.
     #[inline]
-    pub(crate) fn with_stream_u01_offset(seed: u64, stream_id: u64, offset: u64) -> Self {
+    pub fn with_stream_u01_offset(seed: u64, stream_id: u64, offset: u64) -> Self {
         let mut rng = Self::with_stream(seed, stream_id);
-        rng.counter = offset / 2;
+        rng.counter = u128::from(offset / 2);
         rng.generate_block();
         rng.idx = (offset % 2) as usize;
         rng
+    }
+
+    /// Position at an original index in a pure sequence of paired normal draws.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` - Root Philox key shared by the simulation.
+    /// * `stream_id` - Absolute stream address for this path and role.
+    /// * `offset` - Zero-based normal coordinate. An odd offset starts with
+    ///   the second variate of its Box–Muller pair.
+    pub fn with_stream_normal_offset(
+        seed: u64,
+        stream_id: u64,
+        offset: u64,
+    ) -> finstack_quant_core::Result<Self> {
+        let mut rng = Self::with_stream_u01_offset(seed, stream_id, offset & !1);
+        if offset % 2 == 1 {
+            rng.require_words(2)?;
+            let (_, spare) = rng.next_normal_pair()?;
+            rng.spare_normal = Some(spare);
+        }
+        Ok(rng)
     }
 
     #[inline(always)]
@@ -181,7 +189,7 @@ impl PhiloxRng {
         let word = |lo: u32, hi: u32| (u64::from(hi) << 32) | u64::from(lo);
         self.block = [word(v0, v1), word(v2, v3)];
         self.idx = 0;
-        self.counter = self.counter.wrapping_add(1);
+        self.counter += 1;
     }
 
     #[inline]
@@ -194,27 +202,21 @@ impl PhiloxRng {
         word
     }
 
-    /// Box–Muller pair from the next two words. Same transform as core's
-    /// `box_muller`, whose range check costs 15% here and cannot fail on
-    /// [`open_unit`] values.
+    /// Called only after capacity admission for the complete draw.
     #[inline(always)]
-    fn next_normal_pair(&mut self) -> (f64, f64) {
-        let [a, b] = if self.idx == 2 {
-            // Whole block: only an odd number of uniforms leaves half of one.
-            self.generate_block();
-            self.idx = 2;
-            self.block
-        } else {
-            [self.next_u64(), self.next_u64()]
-        };
-        let (u1, u2) = (open_unit(a), open_unit(b));
-        let radius = (-2.0 * (-u1).ln_1p()).sqrt();
-        let (sin, cos) = (std::f64::consts::TAU * u2).sin_cos();
-        (radius * cos, radius * sin)
+    fn next_normal_pair(&mut self) -> finstack_quant_core::Result<(f64, f64)> {
+        finstack_quant_core::math::random::box_muller(
+            open_unit(self.next_u64()),
+            open_unit(self.next_u64()),
+        )
     }
 }
 
 impl RandomStream for PhiloxRng {
+    fn root_seed(&self) -> Option<u64> {
+        Some(self.key)
+    }
+
     #[inline]
     fn split(&self, stream_id: u64) -> Option<Self> {
         // Independent streams require distinct stream_id values.
@@ -223,8 +225,9 @@ impl RandomStream for PhiloxRng {
 
     /// Generate a single uniform random number in the open interval (0, 1).
     #[inline]
-    fn next_u01(&mut self) -> f64 {
-        open_unit(self.next_u64())
+    fn next_u01(&mut self) -> finstack_quant_core::Result<f64> {
+        self.require_words(1)?;
+        Ok(open_unit(self.next_u64()))
     }
 
     #[inline]
@@ -232,7 +235,8 @@ impl RandomStream for PhiloxRng {
         if let Some(spare) = self.spare_normal.take() {
             return Ok(spare);
         }
-        let (z, spare) = self.next_normal_pair();
+        self.require_words(2)?;
+        let (z, spare) = self.next_normal_pair()?;
         self.spare_normal = Some(spare);
         Ok(z)
     }
@@ -243,10 +247,12 @@ impl RandomStream for PhiloxRng {
     ///
     /// * `out` - Output buffer; each value is one [`Self::next_u01`] draw.
     #[inline]
-    fn fill_u01(&mut self, out: &mut [f64]) {
+    fn fill_u01(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        self.require_words(out.len() as u128)?;
         for x in out {
-            *x = self.next_u01();
+            *x = open_unit(self.next_u64());
         }
+        Ok(())
     }
 
     /// Fill buffer with standard normal random numbers.
@@ -255,6 +261,10 @@ impl RandomStream for PhiloxRng {
     /// next request.
     #[inline]
     fn fill_std_normals(&mut self, mut out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        let remaining = out
+            .len()
+            .saturating_sub(usize::from(self.spare_normal.is_some()));
+        self.require_words(2 * (remaining as u128).div_ceil(2))?;
         if !out.is_empty()
             && let Some(spare) = self.spare_normal.take()
         {
@@ -263,10 +273,10 @@ impl RandomStream for PhiloxRng {
         }
         let (pairs, last) = out.as_chunks_mut::<2>();
         for pair in pairs {
-            *pair = self.next_normal_pair().into();
+            *pair = self.next_normal_pair()?.into();
         }
         if let Some(last) = last.first_mut() {
-            let (z, spare) = self.next_normal_pair();
+            let (z, spare) = self.next_normal_pair()?;
             *last = z;
             self.spare_normal = Some(spare);
         }
@@ -302,8 +312,8 @@ mod tests {
 
     #[test]
     fn test_philox_basic() {
-        let mut rng = PhiloxRng::new(42);
-        let val = rng.next_u01();
+        let mut rng = PhiloxRng::with_stream(42, 0);
+        let val = rng.next_u01().unwrap();
         assert!(val > 0.0 && val < 1.0);
     }
 
@@ -312,13 +322,13 @@ mod tests {
     /// `ctr = {0,0,0,0}`, `key = {0,0}` must produce
     /// `{0x6627e8d5, 0xe169c58d, 0xbc57ac4c, 0x9b00dbd8}`.
     ///
-    /// `PhiloxRng::new(0)` maps exactly onto that input: key = seed = 0,
+    /// `PhiloxRng::with_stream(0, 0)` maps exactly onto that input: key = seed = 0,
     /// counter words = [counter_lo, counter_hi, stream_lo, stream_hi] =
     /// {0,0,0,0} for the first block. Moment tests cannot detect a
     /// transposed multiplier or a swapped Weyl constant; this can.
     #[test]
     fn test_philox_matches_random123_reference_vector() {
-        let mut rng = PhiloxRng::new(0);
+        let mut rng = PhiloxRng::with_stream(0, 0);
         // Each 64-bit draw holds two reference words, low word first.
         let expected: [u64; 2] = [0xe169_c58d_6627_e8d5, 0x9b00_dbd8_bc57_ac4c];
         for (i, &e) in expected.iter().enumerate() {
@@ -352,8 +362,8 @@ mod tests {
 
     #[test]
     fn test_philox_reproducibility() {
-        let mut rng1 = PhiloxRng::new(42);
-        let mut rng2 = PhiloxRng::new(42);
+        let mut rng1 = PhiloxRng::with_stream(42, 0);
+        let mut rng2 = PhiloxRng::with_stream(42, 0);
 
         for _ in 0..100 {
             assert_eq!(rng1.next_u64(), rng2.next_u64());
@@ -362,18 +372,18 @@ mod tests {
 
     #[test]
     fn test_philox_split_independence() {
-        let rng = PhiloxRng::new(42);
+        let rng = PhiloxRng::with_stream(42, 0);
         let mut stream1 = rng.substream(1);
         let mut stream2 = rng.substream(2);
 
-        let val1 = stream1.next_u01();
-        let val2 = stream2.next_u01();
+        let val1 = stream1.next_u01().unwrap();
+        let val2 = stream2.next_u01().unwrap();
         assert_ne!(val1, val2);
     }
 
     #[test]
     fn test_philox_split_reproducibility() {
-        let rng = PhiloxRng::new(42);
+        let rng = PhiloxRng::with_stream(42, 0);
         let mut stream1a = rng.substream(1);
         let mut stream1b = rng.substream(1);
 
@@ -384,7 +394,7 @@ mod tests {
 
     #[test]
     fn test_philox_normals() {
-        let mut rng = PhiloxRng::new(42);
+        let mut rng = PhiloxRng::with_stream(42, 0);
         let mut normals = vec![0.0; 1000];
         rng.fill_std_normals(&mut normals).unwrap();
 
@@ -397,9 +407,9 @@ mod tests {
 
     #[test]
     fn test_fill_u01_range() {
-        let mut rng = PhiloxRng::new(12345);
+        let mut rng = PhiloxRng::with_stream(12345, 0);
         let mut values = vec![0.0; 1000];
-        rng.fill_u01(&mut values);
+        rng.fill_u01(&mut values).unwrap();
 
         for &val in &values {
             assert!(val > 0.0 && val < 1.0);
@@ -410,12 +420,12 @@ mod tests {
 
     #[test]
     fn test_fill_u01_boundary_words_and_antithetic_mirrors_are_open() {
-        let mut rng = PhiloxRng::new(0);
+        let mut rng = PhiloxRng::with_stream(0, 0);
         // Exercise both extreme u64 words through the actual stream conversion.
         rng.block = [0, u64::MAX];
         rng.idx = 0;
         let mut values = [0.0; 2];
-        rng.fill_u01(&mut values);
+        rng.fill_u01(&mut values).unwrap();
 
         let half_epsilon = 0.5 * f64::EPSILON;
         assert_eq!(values, [half_epsilon, 1.0 - half_epsilon]);
@@ -439,8 +449,8 @@ mod tests {
 
     #[test]
     fn test_philox_reuses_spare_normal_after_odd_request() {
-        let mut rng_odd = PhiloxRng::new(42);
-        let mut rng_even = PhiloxRng::new(42);
+        let mut rng_odd = PhiloxRng::with_stream(42, 0);
+        let mut rng_even = PhiloxRng::with_stream(42, 0);
 
         let mut odd = [0.0; 1];
         rng_odd.fill_std_normals(&mut odd).unwrap();
@@ -454,42 +464,51 @@ mod tests {
     }
 
     #[test]
-    fn test_skip_std_normals_matches_drawing_them() {
-        for uniforms in 0..3 {
-            for spare_start in [false, true] {
-                for count in [0_usize, 1, 2, 3, 4, 7, 100, 1001] {
-                    let mut jumped = PhiloxRng::with_stream(77, 5);
-                    for _ in 0..uniforms {
-                        jumped.next_u01();
-                    }
-                    if spare_start {
-                        jumped.next_std_normal().unwrap();
-                    }
-                    let mut drawn = jumped.clone();
-                    jumped.skip_std_normals(count as u64);
-                    drawn.fill_std_normals(&mut vec![0.0; count]).unwrap();
-                    let (mut a, mut b) = ([0.0; 5], [0.0; 5]);
-                    jumped.fill_std_normals(&mut a).unwrap();
-                    drawn.fill_std_normals(&mut b).unwrap();
-                    let case = format!("uniforms={uniforms}, spare={spare_start}, count={count}");
-                    // A platform may round a lone sine differently from the
-                    // sine of a pair, so the first draw can move by one ulp.
-                    assert!((a[0] - b[0]).abs() <= 1e-15 * b[0].abs(), "{case}");
-                    assert_eq!(a[1..], b[1..], "{case}");
-                    assert_eq!(
-                        jumped.next_u01().to_bits(),
-                        drawn.next_u01().to_bits(),
-                        "{case}"
-                    );
-                }
-            }
-        }
+    fn last_block_is_available_once_and_capacity_errors_are_atomic() {
+        let mut rng = PhiloxRng::with_stream(u64::MAX, u64::MAX);
+        rng.counter = u128::from(u64::MAX);
+        // Random123 published Philox4x32-10 all-ones counter and key.
+        let mut words = rng.clone();
+        assert_eq!(words.next_u64(), 0x41c8_3b0e_408f_276d);
+        assert_eq!(words.next_u64(), 0x6d54_51fd_a20b_c7c6);
+        let mut with_spare = rng.clone();
+        rng.next_u01().unwrap();
+        let mut out = [9.0; 2];
+        assert!(rng.fill_u01(&mut out).is_err());
+        assert!(rng.next_std_normal().is_err());
+        assert_eq!(out, [9.0; 2]);
+        assert!(rng.next_u01().is_ok());
+        assert!(rng.next_u01().is_err());
+        with_spare.next_std_normal().unwrap();
+        assert!(with_spare.fill_std_normals(&mut out).is_err());
+        assert_eq!(out, [9.0; 2]);
+        with_spare.fill_std_normals(&mut []).unwrap();
+        assert!(with_spare.next_std_normal().is_ok());
+        assert!(with_spare.next_std_normal().is_err());
+    }
+
+    #[test]
+    fn published_mixed_block_pins_key_stream_and_counter_word_order() {
+        // Random123 Philox4x32-10 test vector for the digits-of-pi input.
+        let mut rng = PhiloxRng::with_stream(0x299f_31d0_a409_3822, 0x0370_7344_1319_8a2e);
+        rng.counter = 0x85a3_08d3_243f_6a88;
+        assert_eq!(rng.next_u64(), 0x94fd_cceb_d16c_fe09);
+        assert_eq!(rng.next_u64(), 0x2412_6ea1_5001_e420);
+    }
+
+    #[test]
+    fn reflected_random123_zero_vector_survives_an_interposed_uniform() {
+        let mut rng = PhiloxRng::with_stream(0, 0);
+        // Record 02 independent reflection of the published zero block.
+        assert!((rng.next_std_normal().unwrap() + 1.62496344087104).abs() < 1e-14);
+        rng.fill_std_normals(&mut []).unwrap();
+        assert_eq!(rng.next_u01().unwrap().to_bits(), 4600194473572317490);
+        assert!((rng.next_std_normal().unwrap() + 1.26834920254695).abs() < 1e-14);
+        assert_eq!(rng.next_u01().unwrap().to_bits(), 4585506641459497712);
     }
 
     #[test]
     fn philox_normals_match_pinned_36_sequence_vectors_and_stream_boundary() {
-        use finstack_quant_core::math::random::box_muller;
-
         type PinnedUniformCase = (u64, u64, [(u64, u64); 7]);
         const PINNED_UNIFORM_PAIRS: &[PinnedUniformCase] = &[
             (
@@ -611,24 +630,179 @@ mod tests {
             ),
         ];
 
+        // Offline Decimal (80 digits): radius sqrt(-2 ln(1-u)) times
+        // the Taylor series for cos(2πv), sin(2πv). The 1e-14 budget covers
+        // binary64 radius, angle reduction and libm rounding. Require bitwise
+        // identity for the underlying 52-bit midpoint coordinates.
+        const NORMALS: [[f64; 14]; 9] = [
+            [
+                -1.6249634408710394,
+                -1.2683492025469478,
+                0.9225813876375341,
+                0.2190050773729213,
+                -0.11950502671808386,
+                0.869145603320975,
+                -0.9279976746408097,
+                0.4598621509822498,
+                1.3336400145022018,
+                -0.7665166139969866,
+                -0.14595568297716544,
+                0.18703042515542606,
+                1.7723999241283492,
+                0.39074923943452666,
+            ],
+            [
+                -2.3584520156343234,
+                -0.23056609333719041,
+                -1.750494247597699,
+                0.8598653694217734,
+                -0.8578417267853065,
+                -1.40859453882652,
+                0.414377756037417,
+                1.33800044663245,
+                0.6544540979725192,
+                -0.34680687495248375,
+                0.8389972711872024,
+                -0.23509811399787614,
+                0.24313935942719211,
+                -0.4271457068404749,
+            ],
+            [
+                -0.1986037492627715,
+                -2.35554374150122,
+                -0.672025171278747,
+                -0.05065665954668776,
+                -0.3435692875126039,
+                -2.837224543052829,
+                -1.8210230827297904,
+                -3.1728139831874462,
+                -0.3101238763540252,
+                -0.5027929342080348,
+                0.48746597565108685,
+                0.8586737572486354,
+                -0.8481972245308718,
+                0.31649086033448903,
+            ],
+            [
+                -0.60765105393352,
+                0.9461447819697146,
+                -0.8536440633116091,
+                0.2519922121066045,
+                0.2163762879661862,
+                -1.4494538371141883,
+                -1.0808154976343713,
+                1.026179696763981,
+                0.1712659613188112,
+                1.9036634273748845,
+                0.8065475570607903,
+                0.21036690512281753,
+                0.6784414676956296,
+                1.5027128135627252,
+            ],
+            [
+                -0.12409858730465648,
+                -0.5045009195379753,
+                0.46978382953784736,
+                3.0515093276680356,
+                -0.2730051705212985,
+                0.4330567844863917,
+                1.48143740266746,
+                0.29635628164618905,
+                -1.1207979847218412,
+                -0.6863881267076332,
+                0.45580006797769906,
+                -2.5626596187309665,
+                1.0502923512113445,
+                -0.34542393885504874,
+            ],
+            [
+                -0.6881061459162677,
+                0.4190984256251512,
+                -2.2118487422342477,
+                0.40129827480464497,
+                2.0266749089054965,
+                0.21283900638878447,
+                1.586252555248972,
+                -0.03590805360545762,
+                -0.016953465504820898,
+                -0.023280759773421148,
+                -0.37708908194739826,
+                -0.0327651576533902,
+                0.09460867152854836,
+                0.6938932319333689,
+            ],
+            [
+                -1.3803462437138978,
+                -1.1223813428720661,
+                1.3685238794100607,
+                -1.2267682769429709,
+                -1.0529502136429465,
+                -0.9440727335667689,
+                -0.5676637461849179,
+                -0.8731160172712549,
+                -0.04701461677078239,
+                2.278177257190565,
+                0.28430022111569786,
+                -1.5441458726031858,
+                -0.34939803392046587,
+                0.18653395915846263,
+            ],
+            [
+                -0.7449435902843988,
+                0.7901796353876078,
+                2.1084852251567905,
+                -1.2511994130325415,
+                -1.9144282633806864,
+                0.17446367976994848,
+                0.7469311154052043,
+                -1.4330286821377038,
+                0.030959247899251918,
+                -0.3113826176659856,
+                1.1620315839234796,
+                -0.5001373292129005,
+                -0.7671681609595147,
+                -0.6703296468519239,
+            ],
+            [
+                -0.8132166474714178,
+                0.4592511797141553,
+                -2.320531062013882,
+                0.31143752577569406,
+                -2.1703012735668064,
+                1.3359898268989325,
+                -1.248220666934716,
+                -0.16547444686336837,
+                -0.9058315572752696,
+                1.382489966581961,
+                -0.36626247860118377,
+                0.32742676013413485,
+                -0.31262898058092353,
+                -0.41018777197078804,
+            ],
+        ];
         let mut cases_checked = 0_usize;
-        for &(seed, stream, pairs) in PINNED_UNIFORM_PAIRS {
-            let mut expected = Vec::with_capacity(14);
-            for (u1_bits, u2_bits) in pairs {
-                let (z1, z2) =
-                    box_muller(f64::from_bits(u1_bits), f64::from_bits(u2_bits)).unwrap();
-                expected.push(z1);
-                expected.push(z2);
+        for (&(seed, stream, pairs), expected) in PINNED_UNIFORM_PAIRS.iter().zip(NORMALS) {
+            let mut coordinates = PhiloxRng::with_stream(seed, stream);
+            for (a, b) in pairs {
+                assert_eq!(coordinates.next_u01().unwrap().to_bits(), a);
+                assert_eq!(coordinates.next_u01().unwrap().to_bits(), b);
             }
+            // Use the same independent uniform/normal pairs to check direct
+            // addressing, including the spare and the subsequent full pair.
+            let mut odd = PhiloxRng::with_stream_normal_offset(seed, stream, 1).unwrap();
+            for reference in &expected[1..4] {
+                assert!((odd.next_std_normal().unwrap() - reference).abs() < 1e-14);
+            }
+            let mut even = PhiloxRng::with_stream_normal_offset(seed, stream, 2).unwrap();
+            assert!((even.next_std_normal().unwrap() - expected[2]).abs() < 1e-14);
             for len in [1_usize, 5, 6, 13] {
                 let mut got = vec![0.0_f64; len];
                 PhiloxRng::with_stream(seed, stream)
                     .fill_std_normals(&mut got)
                     .unwrap();
                 for idx in 0..len {
-                    assert_eq!(
-                        got[idx].to_bits(),
-                        expected[idx].to_bits(),
+                    assert!(
+                        (got[idx] - expected[idx]).abs() < 1e-14,
                         "mismatch seed={seed} stream={stream} len={len} idx={idx}"
                     );
                 }

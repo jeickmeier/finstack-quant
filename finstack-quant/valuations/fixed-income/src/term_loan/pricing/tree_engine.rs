@@ -45,11 +45,10 @@
 //!
 //! With a positive `hw1f_sigma`, future floating resets re-fix off the rate
 //! node (see [`RatesCreditTree::price_with_node_coupons`]): the
-//! deterministic projection stays booked unchanged, the node-dependent
-//! increment folds at each reset slice, and the standing call provision is
-//! discretized to the floating periods' reset/payment slices. Future
-//! floating PIK is rejected in that mode rather than misstating
-//! path-dependent principal.
+//! full signed coupon replaces its ordinary settlement exactly once.
+//! Each fixing, deposit endpoint and payment must have a node. A live
+//! intervening call, path-dependent principal or future floating PIK
+//! requires an instrument with enough state to carry the pending claim.
 
 #[cfg(test)]
 #[path = "../../../tests/performance/cashflow_accrual_loan_owner.rs"]
@@ -58,7 +57,7 @@ mod cashflow_accrual_owner;
 use crate::bond::pricing::tree::config::resolve_rates_credit_config;
 use crate::oas_solve::{check_held_today, largest_oas_bp, solve_oas_bp};
 use crate::rates_credit::{
-    CreditFactor, build_rates_credit_targets, continuous_frp_weight, report_spread_factor,
+    CreditFactor, build_rates_credit_targets, recovery_pv, report_spread_factor,
 };
 use crate::term_loan::TermLoan;
 use finstack_quant_cashflows::builder::RateSpec;
@@ -214,13 +213,13 @@ const DEFAULT_RATE_VOLATILITY: f64 = 0.01;
 enum PreparedTree {
     /// Joint rates-credit lattice with optional node-dependent coupons.
     RatesCredit {
-        tree: RatesCreditTree,
+        tree: Box<RatesCreditTree>,
         valuator: TermLoanValuator,
         node_coupons: Vec<NodeCoupon>,
     },
     /// Risk-free short-rate tree.
     ShortRate {
-        tree: ShortRateTree,
+        tree: Box<ShortRateTree>,
         valuator: TermLoanValuator,
     },
 }
@@ -254,11 +253,11 @@ struct TermLoanValuator {
     /// Coupon + fee cashflows by step (paid regardless of call decision).
     coupon_fee_vec: Vec<f64>,
     /// Coupon/fee pieces paired with true-time offsets from their assigned step.
-    coupon_fee_components: Vec<Vec<(f64, f64)>>,
+    coupon_fee_components: Vec<Vec<crate::tree_cash::DatedPiece>>,
     /// Scheduled principal cashflows by step (only received if not called).
     principal_vec: Vec<f64>,
     /// Principal pieces paired with true-time offsets from their assigned step.
-    principal_components: Vec<Vec<(f64, f64)>>,
+    principal_components: Vec<Vec<crate::tree_cash::DatedPiece>>,
     /// Dirty call redemption by step (pre-exercise outstanding × clean price
     /// plus cash accrued, DF-timed onto the step).
     call_vec: Vec<Option<f64>>,
@@ -294,6 +293,7 @@ struct TermLoanValuator {
     /// Uniform tree time grid, kept for node-coupon descriptor
     /// construction on the stochastic-rate rates-credit path.
     time_steps: Vec<f64>,
+    folded: Vec<NodeCoupon>,
     /// Settlement origin — the tree's `t = 0`.
     origin: Date,
     /// Pricing schedule (fixings applied) the step vectors were built from.
@@ -311,17 +311,17 @@ impl TermLoanValuator {
         recovery_rate: Option<f64>,
     ) -> Result<Self> {
         use finstack_quant_core::cashflow::CFKind;
-        let dt = time_to_maturity / tree_steps as f64;
-        let time_steps: Vec<f64> = (0..=tree_steps).map(|i| i as f64 * dt).collect();
+        let time_steps: Vec<f64> = (0..=tree_steps)
+            .map(|i| time_to_maturity * (i as f64 / tree_steps as f64))
+            .collect();
         let num_steps = tree_steps + 1;
 
         let raw_disc = market.get_discount(&loan.discount_curve_id)?;
-        let disc = if raw_disc.base_date() < origin {
-            std::borrow::Cow::Owned(raw_disc.condition(origin)?)
-        } else {
-            std::borrow::Cow::Borrowed(raw_disc.as_ref())
-        };
-        let dc_curve = disc.day_count();
+        let disc = finstack_quant_models::rates::clock::ModelDiscountCurve::new(
+            raw_disc.as_ref(),
+            origin,
+        )?;
+        let dc_curve = DayCount::Act365F;
         let step_dates = dates_on_time_grid(origin, loan.maturity, dc_curve, &time_steps)?;
 
         // DF timing correction for cashflows mapped onto the tree grid
@@ -332,11 +332,13 @@ impl TermLoanValuator {
         // Without this the floor/ceil linear split silently mis-times
         // discounting.
         let value_at_step_time = |amount: f64, event_time: f64, step_time: f64| -> Result<f64> {
-            let step_df = disc.df(step_time)?;
-            if step_df <= f64::EPSILON {
-                return Ok(amount);
+            let step_df = disc.get_df(step_time)?;
+            if !step_df.is_finite() || step_df <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "invalid loan step discount".into(),
+                ));
             }
-            Ok(amount * disc.df(event_time)? / step_df)
+            Ok(amount * disc.get_df(event_time)? / step_df)
         };
 
         let schedule =
@@ -390,7 +392,7 @@ impl TermLoanValuator {
         // across adjacent slices), carrying the DF timing correction to its
         // destination step time.
         let book = |vec: &mut Vec<f64>,
-                    components: &mut Vec<Vec<(f64, f64)>>,
+                    components: &mut Vec<Vec<crate::tree_cash::DatedPiece>>,
                     amount: f64,
                     t: f64,
                     raw_clamped: f64,
@@ -404,11 +406,42 @@ impl TermLoanValuator {
             let step = step.clamp(0, num_steps - 1);
             let adjusted = value_at_step_time(amount, t, time_steps[step])?;
             vec[step] += adjusted;
-            components[step].push((adjusted, t - time_steps[step]));
+            components[step].push((
+                adjusted,
+                t - time_steps[step],
+                disc.get_df(t)? / disc.get_df(time_steps[step])?,
+            ));
             Ok(())
         };
 
-        for cf in schedule.get_flows() {
+        let folded = if loan.credit_curve_id.is_some()
+            && loan
+                .instrument_pricing_overrides
+                .model_config
+                .hw1f_sigma
+                .is_some_and(|v| v > 0.0)
+            && matches!(loan.rate, RateSpec::Floating(_))
+        {
+            if crate::floating_reset_descriptors::has_future_pik(&schedule, origin) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "floating PIK under stochastic rates requires path-dependent principal".into(),
+                ));
+            }
+            crate::floating_reset_descriptors::build_node_coupons(
+                &schedule,
+                origin,
+                loan.maturity,
+                dc_curve,
+                &time_steps,
+            )?
+        } else {
+            Vec::new()
+        };
+        let parent_ids = schedule.get_coupon_parent_indices()?;
+        for (cf, parent) in schedule.get_flows().iter().zip(parent_ids) {
+            if parent.is_some_and(|id| folded.iter().any(|c| c.parent == id)) {
+                continue;
+            }
             // The tree is valued immediately after settlement. Contractual
             // funding and other flows on the settlement date have already
             // exchanged and must not enter the holder's forward value.
@@ -550,7 +583,17 @@ impl TermLoanValuator {
         let call_friction_cents = model_config.call_friction_cents.unwrap_or(0.0);
         let call_rate = model_config.call_rate;
 
+        if folded.iter().any(|c| {
+            call_vec[c.reset_step + 1..c.payment_step]
+                .iter()
+                .any(Option::is_some)
+        }) {
+            return Err(finstack_quant_core::Error::Validation(
+                "cannot fold a pending floating coupon across an intervening exercise right".into(),
+            ));
+        }
         let mut valuator = Self {
+            folded,
             loan,
             coupon_fee_vec,
             coupon_fee_components,
@@ -601,82 +644,6 @@ impl TermLoanValuator {
         self.call_rate_vec = rates;
     }
 
-    /// Build node-coupon descriptors for stochastic future floating resets.
-    fn stochastic_node_coupons(&self, market: &MarketContext) -> Result<Vec<NodeCoupon>> {
-        use crate::floating_reset_descriptors::{
-            NodeCouponBuildInputs, build_node_coupons, has_future_pik,
-        };
-
-        let RateSpec::Floating(ref float_spec) = self.loan.rate else {
-            return Ok(Vec::new());
-        };
-        let schedule = &self.schedule;
-        let disc = market.get_discount(&self.loan.discount_curve_id)?;
-
-        // PIK first: a 100% PIK floating leg emits no cash Floating flows
-        // at all, so an empty descriptor list must not be read as "nothing
-        // stochastic here" — the capitalized amounts themselves are
-        // node-dependent.
-        if has_future_pik(schedule, self.origin) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "TermLoan '{}' capitalizes coupons (PIK) after settlement while \
-                 pricing floating resets under stochastic rates. A future \
-                 floating PIK coupon makes outstanding principal \
-                 path-dependent, which the recombining rates-credit lattice \
-                 cannot represent. Price with deterministic rates (hw1f_sigma \
-                 unset) or remove the PIK feature.",
-                self.loan.id
-            )));
-        }
-
-        build_node_coupons(
-            &NodeCouponBuildInputs {
-                schedule,
-                params: finstack_quant_cashflows::builder::RateControls::try_from(float_spec)?,
-                grid_origin: self.origin,
-                time_steps: &self.time_steps,
-                day_count: disc.day_count(),
-                discount: disc.as_ref(),
-                strip_index_constraints: float_spec.applies_daily_index_bounds(),
-            },
-            |step| self.outstanding_at(step),
-        )
-    }
-
-    /// Restrict the standing call provision to reset/payment boundaries
-    /// inside node-dependent coupon periods.
-    ///
-    /// A term-loan call entry is an effective-dated **standing** provision:
-    /// the deterministic engine evaluates exercise at every tree step. With
-    /// node-dependent coupons, an exercise strictly inside a future
-    /// floating period would need the path-dependent fixing state the
-    /// recombining lattice does not carry, so in stochastic-rate mode the
-    /// exercise opportunity set is discretized to the periods' reset and
-    /// payment slices — the market-standard convention of evaluating loan
-    /// prepayment on coupon dates. Steps outside node-dependent periods
-    /// (in particular the current, already-fixed period) keep every-step
-    /// exercise, matching the deterministic engine.
-    ///
-    /// Under a call rate, each remaining step covers the time up to the next
-    /// one. A right that starts inside a floating period begins at that
-    /// period's payment date.
-    fn restrict_exercise_to_reset_boundaries(&mut self, coupons: &[NodeCoupon]) {
-        if coupons.is_empty() {
-            return;
-        }
-        for step in 0..self.call_vec.len() {
-            let interior = coupons
-                .iter()
-                .any(|c| step > c.reset_step && step < c.payment_step);
-            if interior {
-                self.call_vec[step] = None;
-                self.call_time_offset_vec[step] = None;
-                self.call_outstanding_vec[step] = None;
-            }
-        }
-        self.resolve_call_rates();
-    }
-
     /// A spread in basis points as the lattice applies it.
     fn lattice_spread(&self, bp: f64) -> LatticeSpread {
         LatticeSpread {
@@ -686,61 +653,16 @@ impl TermLoanValuator {
         }
     }
 
-    /// Whole OAS at a node, as a continuously compounded decimal rate.
     #[inline]
-    fn oas_rate(&self, state: &NodeState) -> f64 {
-        state.oas_bp / 10_000.0 + self.spread_in_factor
-    }
-
-    #[inline]
-    fn value_at_oas(
-        base: &[f64],
-        components: &[Vec<(f64, f64)>],
-        step: usize,
-        oas_rate: f64,
-    ) -> f64 {
-        if oas_rate == 0.0 {
-            return base.get(step).copied().unwrap_or(0.0);
-        }
-        components.get(step).map_or(0.0, |pieces| {
-            pieces
-                .iter()
-                .map(|(amount, offset)| amount * (-oas_rate * offset).exp())
-                .sum()
-        })
-    }
-
-    #[inline]
-    fn coupon_fee_at(&self, step: usize, oas_rate: f64) -> f64 {
-        Self::value_at_oas(
-            &self.coupon_fee_vec,
-            &self.coupon_fee_components,
-            step,
-            oas_rate,
-        )
-    }
-
-    #[inline]
-    fn principal_cf_at(&self, step: usize, oas_rate: f64) -> f64 {
-        Self::value_at_oas(
-            &self.principal_vec,
-            &self.principal_components,
-            step,
-            oas_rate,
-        )
-    }
-
-    #[inline]
-    fn call_at(&self, step: usize, oas_rate: f64) -> Option<f64> {
-        self.call_vec.get(step).copied().flatten().map(|amount| {
-            let offset = self
-                .call_time_offset_vec
-                .get(step)
-                .copied()
-                .flatten()
-                .unwrap_or(0.0);
-            amount * (-oas_rate * offset).exp()
-        })
+    fn call_at(&self, step: usize, oas_rate: f64) -> Result<Option<f64>> {
+        let Some(amount) = self.call_vec.get(step).copied().flatten() else {
+            return Ok(None);
+        };
+        let offset = self.call_time_offset_vec[step].ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing call settlement timing".into())
+        })?;
+        crate::tree_cash::dated_amount(&[(amount, offset, 1.0)], oas_rate, Compounding::Continuous)
+            .map(Some)
     }
 
     #[inline]
@@ -788,9 +710,16 @@ impl TermLoanValuator {
 impl TreeValuator for TermLoanValuator {
     fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
         let step = state.step;
-        let oas_rate = self.oas_rate(state);
+        let spread = finstack_quant_models::trees::tree_framework::tree_oas_rate(
+            state.oas_bp,
+            self.spread_compounding,
+        )?;
+        let amount = |pieces: &[crate::tree_cash::DatedPiece]| {
+            crate::tree_cash::dated_amount(pieces, spread, self.spread_compounding)
+        };
         Ok(NodeClaim {
-            cashflow: self.coupon_fee_at(step, oas_rate) + self.principal_cf_at(step, oas_rate),
+            cashflow: amount(&self.coupon_fee_components[step])?
+                + amount(&self.principal_components[step])?,
             ..NodeClaim::settled(0.0)
         })
     }
@@ -802,28 +731,44 @@ impl TreeValuator for TermLoanValuator {
         dt: f64,
     ) -> Result<NodeClaim> {
         let step = state.step;
-        let oas_rate = self.oas_rate(state);
-        let coupon_fee = self.coupon_fee_at(step, oas_rate);
-        let principal_cf = self.principal_cf_at(step, oas_rate);
+        let shift = state.shift.ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing applied spread".into())
+        })?;
+        let oas_rate = shift + self.spread_in_factor;
+        let (coupon_fee, principal_cf) = if oas_rate == 0.0 {
+            (self.coupon_fee_vec[step], self.principal_vec[step])
+        } else {
+            (
+                crate::tree_cash::dated_amount(
+                    &self.coupon_fee_components[step],
+                    oas_rate,
+                    Compounding::Continuous,
+                )?,
+                crate::tree_cash::dated_amount(
+                    &self.principal_components[step],
+                    oas_rate,
+                    Compounding::Continuous,
+                )?,
+            )
+        };
 
         // The tree has already rate/OAS-discounted `continuation_value`. Apply
         // survival and FRP recovery only to that hold value. Current coupon
         // and (if exercised) call proceeds are cash at this node and must not
         // be survival-weighted over the next interval.
         let (risky_continuation, recovery) = if let Some(hazard) = state.hazard_rate {
-            let hazard = hazard.max(0.0);
-            let survival = (-hazard * dt).exp();
-            let interval_df = state.df.ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "rates-credit rollback requires the applied interval discount factor".into(),
-                )
+            let rate = state.interest_rate.ok_or_else(|| {
+                finstack_quant_core::Error::Validation("missing departing short rate".into())
             })?;
-            let recovery_weight = continuous_frp_weight(interval_df, survival)?;
-            let recovery = self
-                .recovery_rate
-                .map(|rr| rr.clamp(0.0, 1.0) * self.recovery_outstanding_at(step) * recovery_weight)
-                .unwrap_or(0.0);
-            (survival * continuation_value + recovery, Some(recovery))
+            let integrated = hazard * dt;
+            let log_discount = -(rate + shift) * dt;
+            let par = self.recovery_outstanding_at(step);
+            let rr = self.recovery_rate.unwrap_or(0.0);
+            let recovery = recovery_pv(log_discount, integrated, par, rr)?;
+            (
+                state.survival_weighted(continuation_value, dt)? + recovery,
+                Some(recovery),
+            )
         } else {
             (continuation_value, None)
         };
@@ -837,7 +782,7 @@ impl TreeValuator for TermLoanValuator {
             recovery,
             floor: None,
             cap: self
-                .call_at(step, oas_rate)
+                .call_at(step, oas_rate)?
                 .zip(self.call_exercise_at(step))
                 .map(|(price, exercise)| CallCap { price, exercise }),
             cashflow: coupon_fee + principal_cf,
@@ -918,8 +863,7 @@ impl TermLoanTreePricer {
 
         let disc = market.get_discount(&loan.discount_curve_id)?;
         let time_to_maturity =
-            disc.day_count()
-                .year_fraction(origin, loan.maturity, DayCountContext::default())?;
+            DayCount::Act365F.year_fraction(origin, loan.maturity, DayCountContext::default())?;
         if time_to_maturity <= 0.0 {
             return Ok(None);
         }
@@ -1003,22 +947,9 @@ impl TermLoanTreePricer {
                 steps,
             )?;
             valuator.spread_in_factor = credit_factor.configure(&mut tree_cfg, &mut targets);
-            let mut tree = RatesCreditTree::new(tree_cfg);
+            let mut tree = Box::new(RatesCreditTree::new(tree_cfg));
             tree.calibrate(&targets)?;
-            let node_coupons = if tree.get_config().rate_vol > 0.0 {
-                let mut coupons = valuator.stochastic_node_coupons(market)?;
-                valuator.restrict_exercise_to_reset_boundaries(&coupons);
-                // A holiday can defer publication past settlement even when
-                // the accrual starts at the root. Keep that period's exercise
-                // boundaries. The unique root state has today's projected
-                // coupon already booked, so its stochastic increment is zero.
-                // Recomputing it by rollback introduces a spurious rate from
-                // floating-point cancellation against the market forward.
-                coupons.retain(|coupon| coupon.reset_step > 0);
-                coupons
-            } else {
-                Vec::new()
-            };
+            let node_coupons = std::mem::take(&mut valuator.folded);
             return Ok(Some(PreparedTree::RatesCredit {
                 tree,
                 valuator,
@@ -1026,17 +957,13 @@ impl TermLoanTreePricer {
             }));
         }
 
-        let calibration_curve = if disc.base_date() < origin {
-            std::borrow::Cow::Owned(disc.condition(origin)?)
-        } else {
-            std::borrow::Cow::Borrowed(disc.as_ref())
-        };
-        let mut tree = ShortRateTree::new(ShortRateTreeConfig {
+        let calibration_curve =
+            finstack_quant_models::rates::clock::ModelDiscountCurve::new(disc.as_ref(), origin)?;
+        let mut tree = Box::new(ShortRateTree::new(ShortRateTreeConfig::ho_lee(
             steps,
-            volatility: rate_volatility,
-            ..Default::default()
-        });
-        tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
+            rate_volatility,
+        )));
+        tree.calibrate(&calibration_curve, time_to_maturity)?;
         Ok(Some(PreparedTree::ShortRate { tree, valuator }))
     }
 
@@ -1447,11 +1374,11 @@ mod tests {
         TermLoanValuator {
             loan,
             coupon_fee_vec: vec![coupon_fee, coupon_fee],
-            coupon_fee_components: vec![vec![(coupon_fee, 0.0)]; 2],
+            coupon_fee_components: vec![vec![(coupon_fee, 0.0, 1.0)]; 2],
             principal_vec: principal.to_vec(),
             principal_components: principal
                 .iter()
-                .map(|amount| vec![(*amount, 0.0)])
+                .map(|amount| vec![(*amount, 0.0, 1.0)])
                 .collect(),
             call_vec: call.to_vec(),
             call_time_offset_vec: call.iter().map(|price| price.map(|_| 0.0)).collect(),
@@ -1466,6 +1393,7 @@ mod tests {
             call_rate_vec: Vec::new(),
             step_dates: vec![date!(2025 - 01 - 01), date!(2026 - 01 - 01)],
             time_steps: vec![0.0, 1.0],
+            folded: Vec::new(),
             origin: date!(2025 - 01 - 01),
             schedule: finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
@@ -1520,6 +1448,7 @@ mod tests {
             step: 0,
             interest_rate: Some(rate),
             hazard_rate: Some(hazard),
+            shift: Some(0.0),
             df: Some(interval_df),
             ..NodeState::default()
         };
@@ -1550,6 +1479,7 @@ mod tests {
             step: 0,
             interest_rate: Some(rate),
             hazard_rate: Some(hazard),
+            shift: Some(0.0),
             df: Some(interval_df),
             ..NodeState::default()
         };
@@ -1582,6 +1512,7 @@ mod tests {
             step: 0,
             interest_rate: Some(0.0),
             hazard_rate: Some(1.0),
+            shift: Some(0.0),
             df: Some(1.0),
             ..NodeState::default()
         };

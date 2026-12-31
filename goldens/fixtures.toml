@@ -915,6 +915,9 @@ files = [
     "finstack-quant/analytics/tests/data/rolling_w60.csv",
     "finstack-quant/calibration/benches/support/credit_smiles.json",
     "finstack-quant/calibration/tests/fixtures/flat_calendar.json",
+    # Four-name settlement rows from offline normal and gamma quadrature.
+    # See the dated cash tests in calibration/src/targets/student_t.rs.
+    "finstack-quant/calibration/tests/fixtures/student_t_daily_settlements.json",
     "finstack-quant/calibration/tests/fixtures/svi_calendar.json",
     "finstack-quant/calibration/tests/fixtures/svi_surface.json",
     "finstack-quant/calibration/tests/fixtures/vol_calendar.json",
@@ -1141,6 +1144,9 @@ files = [
     "finstack-quant/models/tests/fixtures/credit_paired_residuals.json",
     "finstack-quant/models/tests/fixtures/credit_student_t_mixing.json",
     "finstack-quant/models/tests/fixtures/dtsm_serde_yields.json",
+    # Independent NumPy moment matching and Arrow–Debreu propagation.
+    # See models/tests/models/hull_white_tree.rs.
+    "finstack-quant/models/tests/fixtures/hull_white_ou_states.json",
     "finstack-quant/models/tests/fixtures/hull_white_states.json",
     "finstack-quant/models/tests/fixtures/lmm_cases.json",
     "finstack-quant/models/tests/fixtures/lmm_drift.json",
@@ -1158,6 +1164,9 @@ files = [
     "finstack-quant/portfolio/tests/fixtures/fnma_payments.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_calibration_reference.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_count_reference.json",
+    # Daily finite-pool controls from offline integration and enumeration.
+    # The fixture records the methods, node counts and refinement error.
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_daily_reference.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_distribution.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_performance_reference.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_recovery_dispersion_reference.json",

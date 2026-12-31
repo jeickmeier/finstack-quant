@@ -29,30 +29,31 @@ pub struct PyEuropeanPricer {
 impl PyEuropeanPricer {
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.__init__")]
     #[new]
-    #[pyo3(signature = (num_paths=None, seed=None, use_parallel=None))]
+    #[pyo3(signature = (num_paths, seed, use_parallel, antithetic))]
     fn new(
-        #[pyo3(from_py_with = integer)] num_paths: Option<usize>,
-        #[pyo3(from_py_with = integer)] seed: Option<u64>,
-        use_parallel: Option<bool>,
+        #[pyo3(from_py_with = integer)] num_paths: usize,
+        #[pyo3(from_py_with = integer)] seed: u64,
+        use_parallel: bool,
+        antithetic: bool,
     ) -> PyResult<Self> {
-        convenience::european_pricer(num_paths, seed, use_parallel)
+        EuropeanPricer::new(num_paths, seed, use_parallel, antithetic)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "EuropeanPricer.price_gbm")]
-    #[pyo3(signature = (market, time_grid, currency=None, capture=None))]
+    #[pyo3(signature = (market, time_grid, currency, capture=None))]
     fn price_gbm(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
         time_grid: &Bound<'_, PyAny>,
-        currency: Option<&Bound<'_, PyAny>>,
+        currency: &Bound<'_, PyAny>,
         capture: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMonteCarloResult> {
         let market = option_market(market)?;
         let time_grid = py_to_serde(py, time_grid, "TimeGridSpec")?;
-        let ccy = currency.map(extract_currency).transpose()?;
+        let ccy = extract_currency(currency)?;
         let owned = opt_py_to_serde(py, capture, "PathRequest")?
             .map(|request| self.inner.clone().with_capture(request));
         let pricer = owned.as_ref().unwrap_or(&self.inner);
@@ -63,10 +64,11 @@ impl PyEuropeanPricer {
 
     fn __repr__(&self) -> String {
         format!(
-            "EuropeanPricer(num_paths={}, seed={}, use_parallel={})",
+            "EuropeanPricer(num_paths={}, seed={}, use_parallel={}, antithetic={})",
             self.inner.num_paths(),
             self.inner.seed(),
             py_bool(self.inner.use_parallel()),
+            py_bool(self.inner.antithetic()),
         )
     }
 }
@@ -75,6 +77,7 @@ py_getters!(PyEuropeanPricer("EuropeanPricer", module = "finstack_quant.models.m
     num_paths -> usize = s.inner.num_paths();
     seed -> u64 = s.inner.seed();
     use_parallel -> bool = s.inner.use_parallel();
+    antithetic -> bool = s.inner.antithetic();
 });
 
 #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer")]
@@ -121,18 +124,18 @@ impl PyPathDependentPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_asian")]
-    #[pyo3(signature = (market, settings, currency=None, capture=None))]
+    #[pyo3(signature = (market, settings, currency, capture=None))]
     fn price_asian(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
         settings: &Bound<'_, PyAny>,
-        currency: Option<&Bound<'_, PyAny>>,
+        currency: &Bound<'_, PyAny>,
         capture: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<PyMonteCarloResult> {
         let market = option_market(market)?;
         let settings = py_to_serde(py, settings, "AsianMcSettings")?;
-        let ccy = currency.map(extract_currency).transpose()?;
+        let ccy = extract_currency(currency)?;
         let owned = opt_py_to_serde(py, capture, "PathRequest")?
             .map(|request| self.inner.clone().with_capture(request));
         let pricer = owned.as_ref().unwrap_or(&self.inner);
@@ -142,17 +145,17 @@ impl PyPathDependentPricer {
     }
 
     #[doc = pydoc!("finstack_quant.models.monte_carlo._pricers", "PathDependentPricer.price_with_lrm_greeks")]
-    #[pyo3(signature = (market, settings, currency=None))]
+    #[pyo3(signature = (market, settings, currency))]
     fn price_with_lrm_greeks(
         &self,
         py: Python<'_>,
         market: &Bound<'_, PyAny>,
         settings: &Bound<'_, PyAny>,
-        currency: Option<&Bound<'_, PyAny>>,
+        currency: &Bound<'_, PyAny>,
     ) -> PyResult<PyLrmGreeks> {
         let market = option_market(market)?;
         let settings = py_to_serde(py, settings, "AsianMcSettings")?;
-        let ccy = currency.map(extract_currency).transpose()?;
+        let ccy = extract_currency(currency)?;
         let pricer = &self.inner;
         py.detach(|| pricer.price_with_lrm_greeks(&market, &settings, ccy))
             .map(PyLrmGreeks::from_inner)

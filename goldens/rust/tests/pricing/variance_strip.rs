@@ -4,10 +4,9 @@ use finstack_quant_core::dates::parse_iso_date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_goldens::pricing::resolve_market;
 use finstack_quant_goldens::schema::GoldenFixture;
-use finstack_quant_models::closed_form::bs_price;
-use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_models::volatility::{
-    get_surface_vol_clamped, variance_replication::carr_madan_forward_variance,
+    get_surface_vol_clamped,
+    variance_replication::{VarianceWings, carr_madan_forward_variance},
 };
 use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
@@ -71,22 +70,12 @@ fn continuous_strip_matches_original_quantlib_log_contract() {
     let actual = carr_madan_forward_variance(
         surface.secondary_values(),
         104.081_077_419_238_82, // forward from the QuantLib reference run
-        rate,
         time_to_expiry,
-        |time, strike| get_surface_vol_clamped(&surface, time, strike),
-        |strike, volatility, option_type| {
-            bs_price(&OptionMarketParams {
-                spot,
-                strike,
-                rate,
-                dividend_yield,
-                volatility,
-                time_to_expiry,
-                option_type,
-            })
-        },
+        VarianceWings::FlatBlack,
+        |strike| get_surface_vol_clamped(&surface, time_to_expiry, strike),
     )
-    .expect("continuous SPX replication");
+    .expect("continuous SPX replication")
+    .variance;
     assert!((actual - EXPECTED).abs() <= ABS, "{actual}");
 }
 

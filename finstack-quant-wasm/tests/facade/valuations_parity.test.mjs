@@ -34,6 +34,28 @@ const parity = JSON.parse(
 );
 const { instruments, composite, market: conventions, schema } = valuations;
 
+const trancheSchedule = {
+  type: 'quarterly',
+  first_accrual_day: '2024-06-20',
+  calendar_id: 'weekends_only',
+};
+const trancheTerms = {
+  first_covered_day: '2024-06-20',
+  settlement: {
+    protection: { type: 'civil_day' },
+    include_today: true,
+    quote: { type: 'dirty' },
+    claims: { type: 'scheduled' },
+    limits: {
+      normalized_tolerance: 1e-8,
+      max_depth: 20,
+      max_factor_evaluations: 100_000_000,
+      max_state_visits: 20_000_000_000,
+      grid_step: 0.001,
+    },
+  },
+};
+
 const CLASSES = {
   Bond: instruments.Bond,
   TermLoan: instruments.TermLoan,
@@ -324,6 +346,20 @@ test('interest-rate swap pricing and ValuationResult functions match Python', ()
   assert.equal(swaption.getUnderlyingMaturity(), rates.swaption_underlying_maturity);
 });
 
+test('swaption Black quotes require an explicit displaced family', () => {
+  const document = JSON.parse(parity.examples.Swaption);
+  const spec = document.instrument.spec;
+  spec.sabr_params = { alpha: 0.2, beta: 1, nu: 0, rho: 0, shift: 0.03 };
+  const trade = () => instruments.Swaption.fromJson(JSON.stringify(document));
+  const price = () => trade().price(parity.rates.market, '2024-01-15', 'black76', []);
+  assert.throws(price, /displacement/);
+  spec.vol_model = 'shifted_black';
+  assert.equal(trade().volModel, 'shifted_black');
+  assert.ok(Number(price().value.amount) > 0);
+  spec.sabr_params.shift = null;
+  assert.throws(price, /displacement/);
+});
+
 test('credit instruments match Python', () => {
   const credit = parity.credit;
   const asOf = '2024-06-20';
@@ -350,6 +386,16 @@ test('credit instruments match Python', () => {
     () => instruments.CreditDefaultSwap.fromConvention('isda_eu', 100, cdsTradeParams),
     { name: 'TypeError', kind: 'invalid_type' }
   );
+  for (const amount of ['0', '-1']) {
+    assert.throws(
+      () =>
+        instruments.CreditDefaultSwap.fromConvention('isda_eu', '100', {
+          ...cdsTradeParams,
+          notional: { amount, currency: 'EUR' },
+        }),
+      /notional must be finite and positive/
+    );
+  }
   const conventionCds = instruments.CreditDefaultSwap.fromConvention(
     'isda_eu',
     '100',
@@ -389,14 +435,19 @@ test('credit instruments match Python', () => {
   const paramFields = plain(params);
   paramFields.notional.amount = Number(paramFields.notional.amount);
   same(paramFields, parity.data.cds_tranche_params, 'CdsTrancheParams', LOOSE);
-  const tranche = instruments.CdsTranche.standard(
+  const tranche = instruments.CdsTranche.new(
     'CDX-42-3X7',
     params,
+    trancheSchedule,
+    trancheTerms,
     'USD-OIS',
     'CDX.NA.IG.HAZARD',
     'pay'
   );
   assert.equal(tranche.toJson(), credit.tranche);
+  assert.deepEqual(plain(tranche.schedule), trancheSchedule);
+  assert.deepEqual(plain(tranche.settlement), trancheTerms.settlement);
+  assert.equal(tranche.firstCoveredDay, trancheTerms.first_covered_day);
   same(plain(instruments.cdsIndexParamsCdxNaHy(42, 1, 500)), parity.data.cds_index_params, 'hy');
   const equityParams = instruments.cdsTrancheParamsGaussianEquityTranche(
     'CDX.NA.IG',
@@ -422,6 +473,47 @@ test('credit instruments match Python', () => {
   assert.throws(
     () => metricOf(example, parity.equity.market, '2024-06-20', 'jump_to_default'),
     (e) => e.kind === 'not_found'
+  );
+});
+
+test('authored tranche coupon covers maturity and retains later payment', () => {
+  const params = instruments.cdsTrancheParamsGaussianEquityTranche(
+    'CDX.NA.IG',
+    42,
+    { amount: '10000000', currency: 'USD' },
+    '2024-09-20',
+    100
+  );
+  const coupon = {
+    start: '2024-06-19',
+    end: '2024-09-21',
+    payment: '2024-09-23',
+    day_count: 'act_360',
+    context: {},
+  };
+  const tranche = instruments.CdsTranche.new(
+    'CDX-DATED',
+    params,
+    { type: 'bespoke', slices: [coupon] },
+    trancheTerms,
+    'USD-OIS',
+    'CDX',
+    'pay'
+  );
+  assert.equal(tranche.firstCoveredDay, '2024-06-20');
+  assert.equal(tranche.schedule.slices[0].payment, '2024-09-23');
+  assert.throws(
+    () =>
+      instruments.CdsTranche.new(
+        'CDX-DATED',
+        params,
+        { type: 'bespoke', slices: [{ ...coupon, end: '2024-09-20' }] },
+        trancheTerms,
+        'USD-OIS',
+        'CDX',
+        'pay'
+      ),
+    (error) => error.kind === 'validation' && /maturity day/.test(error.message)
   );
 });
 
@@ -457,9 +549,11 @@ test('CDS tranche parameter constructor validates its wire fields', () => {
   assert.deepEqual(instruments.cdsTrancheParams(fields).credit_events, []);
   for (const detach_pct of [0.5, 1, 1e-10]) {
     const params = instruments.cdsTrancheParams({ ...fields, attach_pct: 0, detach_pct });
-    const tranche = instruments.CdsTranche.standard(
+    const tranche = instruments.CdsTranche.new(
       'CDX-THIN',
       params,
+      trancheSchedule,
+      trancheTerms,
       'USD-OIS',
       'CDX.NA.IG.HAZARD',
       'pay'
@@ -596,8 +690,7 @@ test('structured-credit deal analytics match Python', () => {
     .stochasticPrepaySpec({
       model: 'factor_correlated',
       base_spec: { curve: 'constant', cpr: 0.2 },
-      factor_loading: 0.25,
-      cpr_volatility: 0.15,
+      log_loading: 0.0375,
     })
     .stochasticDefaultSpec({
       model: 'copula',
@@ -605,7 +698,7 @@ test('structured-credit deal analytics match Python', () => {
       base_cdr: 0.02,
       correlation: 0.2,
     })
-    .correlationStructure({ structure: 'sectored', intra_sector: 0.3, inter_sector: 0.1 })
+    .correlationStructure({ structure: 'flat', asset_correlation: 0.2 })
     .build();
   assert.equal(stochastic.toJson(), sc.stochastic_deal);
   const priced = stochastic.priceStochastic(sc.market, sc.as_of, 8);
@@ -695,6 +788,25 @@ test('structured-credit deal analytics match Python', () => {
   same(plain(instruments.calculatePoolStats(pool, sc.as_of)), analytics.pool_stats, 'pool stats');
   const report = plain(instruments.poolReport(sc.pool_report.pool, sc.as_of));
   same(report, sc.pool_report.report, 'pool report');
+  const ratingFactorTable = JSON.parse(
+    readFileSync(
+      new URL('../../../finstack-quant/models/tests/data/rating_factors.json', import.meta.url),
+      'utf8'
+    )
+  );
+  const rows = JSON.parse(sc.pool_report.pool);
+  const rated = { ...rows, assets: rows.assets.slice(0, 2) };
+  const selected = { ...rated, rating_factor_table: ratingFactorTable };
+  // Equal par at the selected synthetic BB and B factors.
+  assert.equal(plain(instruments.poolReport(selected, sc.as_of)).warf, 2035);
+  same(plain(instruments.poolReport(rated, sc.as_of)).warf, null, 'no selected snapshot');
+  same(
+    plain(instruments.poolReport({ ...rows, rating_factor_table: ratingFactorTable }, sc.as_of))
+      .warf,
+    null,
+    'incomplete ratings'
+  );
+
   assert.deepEqual(
     report.by_obligor.map((row) => [row.key, row.balance_pct, row.asset_count]),
     [
@@ -1205,10 +1317,10 @@ test('structured credit recovery-only specifications are reported and fully disa
   for (const recovery of [
     { type: 'constant', rate: 0.4 },
     {
-      type: 'market_correlated',
-      mean_recovery: 0.4,
-      recovery_volatility: 0.25,
-      factor_correlation: 0.4,
+      type: 'logistic_normal',
+      center: 0.4,
+      logit_scale: 0.25,
+      systematic_loading: 0.4,
     },
   ]) {
     const document = JSON.parse(instruments.StructuredCredit.example().toJson());
@@ -1449,6 +1561,32 @@ test('a CDS index keys its default metrics by constituent', () => {
     }
   } finally {
     index.free();
+  }
+});
+
+test('CdsOption preserves a confirmed exercise outcome', () => {
+  const state = { status: 'expired' };
+  const trade = instruments.CdsOption.example().toBuilder().outcome(state).build();
+  try {
+    same(plain(trade.outcome), state, 'confirmed exercise outcome');
+    same(JSON.parse(trade.toJson()).instrument.spec.outcome, state, 'outcome wire');
+  } finally {
+    trade.free();
+  }
+});
+
+test('CdsIndex preserves confirmed cash state at the valuation close', () => {
+  const state = { as_of: '2025-08-15', events: [], earned: [] };
+  const trade = instruments.CdsIndex.example()
+    .toBuilder()
+    .indexFactor(0.8)
+    .settlement(state)
+    .build();
+  try {
+    same(plain(trade.settlement), state, 'confirmed settlement');
+    same(JSON.parse(trade.toJson()).instrument.spec.settlement, state, 'settlement wire');
+  } finally {
+    trade.free();
   }
 });
 

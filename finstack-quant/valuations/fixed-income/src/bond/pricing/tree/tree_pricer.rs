@@ -19,7 +19,6 @@ use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
-use finstack_quant_models::trees::short_rate_tree::TreeCalibrationResult;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
 use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
@@ -258,26 +257,10 @@ impl TreePricer {
         }
     }
 
-    fn effective_steps_for_model(
-        &self,
-        bond: &Bond,
-        as_of: Date,
-        day_count: finstack_quant_core::dates::DayCount,
-        model: &TreeModelChoice,
-    ) -> usize {
-        if !matches!(
-            model,
-            TreeModelChoice::BlackDermanToy { .. } | TreeModelChoice::BlackKarasinski { .. }
-        ) {
-            return self.config.tree_steps;
-        }
-
+    fn lognormal_steps(&self, bond: &Bond, as_of: Date, time_to_maturity: f64) -> Result<usize> {
         let Some(call_put) = bond.call_put.as_ref() else {
-            return self.config.tree_steps;
+            return Ok(self.config.tree_steps);
         };
-        if !call_put.has_options() {
-            return self.config.tree_steps;
-        }
 
         // Window endpoints drive the step-count alignment, at the dates on
         // which those exercises settle. Interior coupon dates are also
@@ -289,32 +272,16 @@ impl TreePricer {
             .flat_map(|call| [call.start, call.end])
             .chain(call_put.puts.iter().flat_map(|put| [put.start, put.end]))
             .filter(|date| *date > as_of && *date < bond.maturity)
-            .filter_map(|date| BondValuator::exercise_settlement(bond, date).ok())
-            .filter_map(|date| {
-                day_count
-                    .year_fraction(
-                        as_of,
-                        date,
-                        finstack_quant_core::dates::DayCountContext::default(),
-                    )
-                    .ok()
+            .map(|date| {
+                let settlement = BondValuator::exercise_settlement(bond, date)?;
+                Ok(finstack_quant_models::rates::clock::model_time(
+                    as_of, settlement,
+                ))
             })
-            .collect();
+            .collect::<Result<Vec<_>>>()?;
         if exercise_times.is_empty() {
-            return self.config.tree_steps;
+            return Ok(self.config.tree_steps);
         }
-
-        let Ok(time_to_maturity) = day_count.year_fraction(
-            as_of,
-            bond.maturity,
-            finstack_quant_core::dates::DayCountContext::default(),
-        ) else {
-            return self.config.tree_steps;
-        };
-        if time_to_maturity <= 0.0 {
-            return self.config.tree_steps;
-        }
-
         // Search up to 4x the configured steps, capped at 1,000 but never
         // below the configured count.
         let max_steps = self
@@ -323,7 +290,7 @@ impl TreePricer {
             .saturating_mul(4)
             .min(1000)
             .max(self.config.tree_steps);
-        (self.config.tree_steps..=max_steps)
+        Ok((self.config.tree_steps..=max_steps)
             .min_by(|a, b| {
                 let score = |steps: usize| {
                     exercise_times
@@ -336,7 +303,7 @@ impl TreePricer {
                 };
                 score(*a).total_cmp(&score(*b)).then_with(|| a.cmp(b))
             })
-            .unwrap_or(self.config.tree_steps)
+            .unwrap_or(self.config.tree_steps))
     }
 
     /// Create a tree pricer with custom configuration.
@@ -472,11 +439,11 @@ impl TreePricer {
                     market_context,
                     as_of,
                     &schedule,
-                    discount_curve.day_count(),
+                    DayCount::Act365F,
                 )?,
             )));
         }
-        let time_to_maturity = discount_curve.day_count().year_fraction(
+        let time_to_maturity = DayCount::Act365F.year_fraction(
             as_of,
             bond.maturity,
             finstack_quant_core::dates::DayCountContext::default(),
@@ -524,33 +491,16 @@ impl TreePricer {
             )?;
             return Ok(pricer(PreparedTree::RatesCredit(tree, valuator)));
         }
-        if self.uses_deterministic_short_rate() {
-            let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
-            return Ok(pricer(PreparedTree::Deterministic(
-                Self::deterministic_short_rate_valuator(
-                    &tree_bond,
-                    market_context,
-                    as_of,
-                    &schedule,
-                    discount_curve.day_count(),
-                )?,
-            )));
-        }
-
-        let calibration_curve = if discount_curve.base_date() < as_of {
-            Cow::Owned(discount_curve.condition(as_of)?)
-        } else {
-            Cow::Borrowed(discount_curve.as_ref())
-        };
+        let calibration_curve = finstack_quant_models::rates::clock::ModelDiscountCurve::new(
+            discount_curve.as_ref(),
+            as_of,
+        )?;
 
         let prepared = match self.config.tree_model.clone() {
             TreeModelChoice::HullWhite { kappa, sigma } => {
                 let hw_config = HullWhiteTreeConfig {
-                    kappa,
-                    sigma,
-                    steps: self.config.tree_steps,
-                    volatility: None,
                     compounding: self.config.tree_compounding,
+                    ..HullWhiteTreeConfig::new(kappa, sigma, self.config.tree_steps)
                 };
                 // Thread coupon and call/put dates into the tree grid so
                 // exercise decisions and cashflows land exactly on nodes,
@@ -560,12 +510,16 @@ impl TreePricer {
                     &tree_bond,
                     &schedule,
                     as_of,
-                    discount_curve.day_count(),
+                    DayCount::Act365F,
                 )?;
                 let tree = HullWhiteTree::calibrate(
                     hw_config,
-                    calibration_curve.as_ref(),
-                    time_to_maturity,
+                    &calibration_curve,
+                    mandatory
+                        .last()
+                        .copied()
+                        .unwrap_or(time_to_maturity)
+                        .max(time_to_maturity),
                     &mandatory,
                 )?;
                 let time_grid = tree.time_grid().to_vec();
@@ -574,72 +528,40 @@ impl TreePricer {
                     market_context,
                     as_of,
                     time_grid,
-                    discount_curve.day_count(),
+                    DayCount::Act365F,
                     &schedule,
                     prepared_schedule,
                 )?;
                 PreparedTree::HullWhite(tree, valuator)
             }
-            model @ TreeModelChoice::BlackDermanToy { sigma } => {
-                let tree_steps = self.effective_steps_for_model(
-                    &tree_bond,
-                    as_of,
-                    discount_curve.day_count(),
-                    &model,
-                );
-                let tree_config = ShortRateTreeConfig::bdt(tree_steps, sigma)
-                    .with_compounding(self.config.tree_compounding);
-                let mut tree = ShortRateTree::new(tree_config);
-                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
-                validate_calibration_quality("BDT", tree.calibration_result())?;
-                let valuator = BondValuator::new(
-                    tree_bond.into_owned(),
-                    market_context,
-                    as_of,
-                    time_to_maturity,
-                    tree_steps,
-                )?;
-                PreparedTree::ShortRate { tree, valuator }
-            }
-            model @ TreeModelChoice::BlackKarasinski { sigma, kappa } => {
-                // Same uniform grid and exercise-date step alignment as BDT;
-                // only the lattice differs.
-                let tree_steps = self.effective_steps_for_model(
-                    &tree_bond,
-                    as_of,
-                    discount_curve.day_count(),
-                    &model,
-                );
-                let tree_config = ShortRateTreeConfig::black_karasinski(tree_steps, sigma, kappa)
-                    .with_compounding(self.config.tree_compounding);
-                let mut tree = ShortRateTree::new(tree_config);
-                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
-                validate_calibration_quality("Black-Karasinski", tree.calibration_result())?;
-                let valuator = BondValuator::new(
-                    tree_bond.into_owned(),
-                    market_context,
-                    as_of,
-                    time_to_maturity,
-                    tree_steps,
-                )?;
-                PreparedTree::ShortRate { tree, valuator }
-            }
-            TreeModelChoice::HoLee { sigma } => {
-                let tree_config = ShortRateTreeConfig {
-                    steps: self.config.tree_steps,
-                    volatility: sigma,
-                    mean_reversion: 0.0,
-                    compounding: self.config.tree_compounding,
-                    ..Default::default()
+            model => {
+                let tree_config = match model {
+                    TreeModelChoice::HoLee { sigma } => {
+                        ShortRateTreeConfig::ho_lee(self.config.tree_steps, sigma)
+                    }
+                    TreeModelChoice::BlackDermanToy { sigma } => ShortRateTreeConfig::bdt(
+                        self.lognormal_steps(&tree_bond, as_of, time_to_maturity)?,
+                        sigma,
+                    ),
+                    TreeModelChoice::BlackKarasinski { sigma, kappa } => {
+                        ShortRateTreeConfig::black_karasinski(
+                            self.lognormal_steps(&tree_bond, as_of, time_to_maturity)?,
+                            sigma,
+                            kappa,
+                        )
+                    }
+                    TreeModelChoice::HullWhite { .. } => {
+                        return Err(Error::Internal("Hull-White requires an event grid".into()));
+                    }
                 };
-                let mut tree = ShortRateTree::new(tree_config);
-                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
-                let valuator = BondValuator::new(
+                let mut tree =
+                    ShortRateTree::new(tree_config.with_compounding(self.config.tree_compounding));
+                tree.calibrate(&calibration_curve, time_to_maturity)?;
+                let valuator = BondValuator::new_with_time_steps(
                     tree_bond.into_owned(),
                     market_context,
                     as_of,
-                    time_to_maturity,
-                    self.config.tree_steps,
+                    tree.time_grid().to_vec(),
                 )?;
                 PreparedTree::ShortRate { tree, valuator }
             }
@@ -783,29 +705,6 @@ impl OasPricer<'_> {
     }
 }
 
-/// Reject a lognormal short-rate tree whose calibration missed the curve.
-///
-/// `model` names the lattice ("BDT", "Black-Karasinski") in the error.
-fn validate_calibration_quality(
-    model: &str,
-    quality: Option<&TreeCalibrationResult>,
-) -> Result<()> {
-    let quality = quality.ok_or_else(|| {
-        Error::Internal(format!(
-            "{model} calibration quality is unavailable after calibration"
-        ))
-    })?;
-
-    if quality.is_acceptable() {
-        return Ok(());
-    }
-
-    Err(Error::Validation(format!(
-        "{model} calibration quality is unacceptable: max_error_bp={:.6}, max_error_step={}",
-        quality.max_error_bp, quality.max_error_step
-    )))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -817,25 +716,6 @@ mod tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::CurveId;
-    use finstack_quant_models::trees::short_rate_tree::TreeCalibrationResult;
-
-    #[test]
-    fn bdt_calibration_quality_rejects_large_error() {
-        let poor = TreeCalibrationResult {
-            max_error_bp: 1.25,
-            max_error_step: 4,
-        };
-
-        let err = validate_calibration_quality("BDT", Some(&poor))
-            .expect_err("poor BDT calibration should be rejected");
-        let msg = err.to_string();
-
-        assert!(
-            msg.contains("BDT calibration quality is unacceptable"),
-            "unexpected error: {msg}"
-        );
-    }
-
     #[test]
     fn rates_only_tree_settles_maturity_exercise_with_rolled_cash_and_inverts_oas() {
         let issue = time::macros::date!(2024 - 03 - 01);

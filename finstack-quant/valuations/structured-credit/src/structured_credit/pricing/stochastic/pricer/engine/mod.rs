@@ -8,5 +8,5 @@ mod pricer;
 #[cfg(test)]
 mod tests;
 
-use pricer::{PreparedDefault, PreparedPrepayment};
+use pricer::PreparedPrepayment;
 pub(crate) use pricer::{PreparedRun, StochasticPricer};

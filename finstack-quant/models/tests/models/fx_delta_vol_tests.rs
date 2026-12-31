@@ -6,6 +6,7 @@ use finstack_quant_core::market_data::surfaces::{
     FxDeltaVolSurface, VolInterpolationMode, interpolate_fx_wing_vols,
 };
 use finstack_quant_core::money::fx::CurrencyPair;
+use finstack_quant_models::volatility::{VolBoundary, VolPoint};
 use finstack_quant_models::volatility::{
     VolSource, delta_to_strike, get_fx_delta_pillar_vols, get_fx_delta_vol,
     get_surface_vol_clamped, materialize_fx_delta_surface, strike_to_delta,
@@ -61,16 +62,30 @@ fn five_point_smile_evaluates_and_clamps_wings() {
     let delta_surface = delta_surface_5pt();
     let fwd_05 = 1.1110551837925848;
     let fwd_10 = 1.1222214740294314;
-    let materialized =
-        materialize_fx_delta_surface(&delta_surface, &[fwd_05, fwd_10], VolInterpolationMode::Vol)
-            .expect("materialization must succeed");
+    let materialized = materialize_fx_delta_surface(
+        &delta_surface,
+        &[fwd_05, fwd_10],
+        VolInterpolationMode::Vol,
+        "FX-STRIKES",
+        1e-3,
+    )
+    .expect("materialization must succeed");
     assert_eq!(materialized.expiries(), &[0.5, 1.0]);
     assert_eq!(materialized.interpolation_mode(), VolInterpolationMode::Vol);
 
     let pillars_1y = get_fx_delta_pillar_vols(&delta_surface, 1).expect("pillar vols at t=1");
     let [atm, sp25, sc25, sp10, sc10] = [0.11, 0.1055, 0.1205, 0.102, 0.130];
-    assert_eq!(pillars_1y.len(), 5);
-    for (actual, expected) in pillars_1y.iter().zip([atm, sp25, sc25, sp10, sc10]) {
+
+    for (actual, expected) in [
+        pillars_1y.atm,
+        pillars_1y.put_25d,
+        pillars_1y.call_25d,
+        pillars_1y.put_10d.expect("10d put"),
+        pillars_1y.call_10d.expect("10d call"),
+    ]
+    .iter()
+    .zip([atm, sp25, sc25, sp10, sc10])
+    {
         assert!((actual - expected).abs() < 1e-12);
     }
     let k_p10 = 0.9898458254187511;
@@ -84,7 +99,9 @@ fn five_point_smile_evaluates_and_clamps_wings() {
         (true, 0.25, sc25, k_c25),
         (true, 0.1, sc10, k_c10),
     ] {
-        assert!((delta_to_strike(call, delta, fwd_10, vol, 1.0).unwrap() - strike).abs() < 1e-12);
+        assert!(
+            (delta_to_strike(call, delta, fwd_10, vol, 1.0, 1e-3).unwrap() - strike).abs() < 1e-12
+        );
     }
     for &(k, expected) in &[
         (k_p10, sp10),
@@ -93,7 +110,9 @@ fn five_point_smile_evaluates_and_clamps_wings() {
         (k_c25, sc25),
         (k_c10, sc10),
     ] {
-        let got = get_fx_delta_vol(&delta_surface, 1.0, k, fwd_10).expect("direct vol at pillar");
+        let got = get_fx_delta_vol(&delta_surface, 1.0, k, fwd_10, VolBoundary::Flat, 1e-3)
+            .expect("direct vol at pillar")
+            .sigma;
         assert!((got - expected).abs() < 1e-12);
         let mat_got =
             get_surface_vol_clamped(&materialized, 1.0, k).expect("valid volatility lookup");
@@ -101,10 +120,26 @@ fn five_point_smile_evaluates_and_clamps_wings() {
     }
 
     // Flat wing extrapolation outside extreme 10d strikes.
-    let far_down =
-        get_fx_delta_vol(&delta_surface, 1.0, 0.49492291270937555, fwd_10).expect("downside wing");
-    let far_up =
-        get_fx_delta_vol(&delta_surface, 1.0, 2.4064401714626644, fwd_10).expect("upside wing");
+    let far_down = get_fx_delta_vol(
+        &delta_surface,
+        1.0,
+        0.49492291270937555,
+        fwd_10,
+        VolBoundary::Flat,
+        1e-3,
+    )
+    .expect("downside wing")
+    .sigma;
+    let far_up = get_fx_delta_vol(
+        &delta_surface,
+        1.0,
+        2.4064401714626644,
+        fwd_10,
+        VolBoundary::Flat,
+        1e-3,
+    )
+    .expect("upside wing")
+    .sigma;
     assert!((far_down - sp10).abs() < 1e-12);
     assert!((far_up - sc10).abs() < 1e-12);
 }
@@ -114,16 +149,21 @@ fn three_point_smile_evaluates_and_roundtrips_delta() {
     let delta_surface = build_surface_3pt("EURUSD-VOL-3PT", &[1.0], &[0.12], &[0.01], &[0.002]);
     let forward = 1.12;
     let pillars = get_fx_delta_pillar_vols(&delta_surface, 0).expect("3-pt pillars");
-    assert_eq!(pillars.len(), 3);
+    assert!(pillars.put_10d.is_none() && pillars.call_10d.is_none());
     let [atm, sp25, sc25] = [0.12, 0.117, 0.127];
-    for (actual, expected) in pillars.iter().zip([atm, sp25, sc25]) {
+    for (actual, expected) in [pillars.atm, pillars.put_25d, pillars.call_25d]
+        .iter()
+        .zip([atm, sp25, sc25])
+    {
         assert!((actual - expected).abs() < 1e-12);
     }
     let k_p25 = 1.0421208177371493;
     let k_atm = 1.1280931001985524;
     let k_c25 = 1.2300482344087535;
-    assert!((delta_to_strike(false, 0.25, forward, sp25, 1.0).unwrap() - k_p25).abs() < 1e-12);
-    assert!((delta_to_strike(true, 0.25, forward, sc25, 1.0).unwrap() - k_c25).abs() < 1e-12);
+    assert!(
+        (delta_to_strike(false, 0.25, forward, sp25, 1.0, 1e-3).unwrap() - k_p25).abs() < 1e-12
+    );
+    assert!((delta_to_strike(true, 0.25, forward, sc25, 1.0, 1e-3).unwrap() - k_c25).abs() < 1e-12);
     assert!(
         (strike_to_delta(false, k_p25, forward, sp25, 1.0).expect("put delta") - 0.25).abs() < 1e-9
     );
@@ -131,9 +171,15 @@ fn three_point_smile_evaluates_and_roundtrips_delta() {
         (strike_to_delta(true, k_c25, forward, sc25, 1.0).expect("call delta") - 0.25).abs() < 1e-9
     );
 
-    let vol_put = get_fx_delta_vol(&delta_surface, 1.0, k_p25, forward).expect("put 25d vol");
-    let vol_atm = get_fx_delta_vol(&delta_surface, 1.0, k_atm, forward).expect("atm vol");
-    let vol_call = get_fx_delta_vol(&delta_surface, 1.0, k_c25, forward).expect("call 25d vol");
+    let vol_put = get_fx_delta_vol(&delta_surface, 1.0, k_p25, forward, VolBoundary::Flat, 1e-3)
+        .expect("put 25d vol")
+        .sigma;
+    let vol_atm = get_fx_delta_vol(&delta_surface, 1.0, k_atm, forward, VolBoundary::Flat, 1e-3)
+        .expect("atm vol")
+        .sigma;
+    let vol_call = get_fx_delta_vol(&delta_surface, 1.0, k_c25, forward, VolBoundary::Flat, 1e-3)
+        .expect("call 25d vol")
+        .sigma;
     assert!((vol_put - sp25).abs() < 1e-12);
     assert!((vol_atm - atm).abs() < 1e-12);
     assert!((vol_call - sc25).abs() < 1e-12);
@@ -149,21 +195,58 @@ fn strict_expiry_bounds_and_singleton_expiry_behavior() {
         &[0.002, 0.003],
     );
     let forward = 1.10;
-    assert!(get_fx_delta_vol(&multi, 0.5, 1.10, forward).is_ok());
-    assert!(get_fx_delta_vol(&multi, 1.0, 1.10, forward).is_ok());
-    assert!(get_fx_delta_vol(&multi, 0.49, 1.10, forward).is_err());
-    assert!(get_fx_delta_vol(&multi, 1.01, 1.10, forward).is_err());
+    assert!(get_fx_delta_vol(&multi, 0.5, 0.01, forward, VolBoundary::Strict, 1e-3).is_err());
+    assert!(get_fx_delta_vol(&multi, 0.5, 1.10, forward, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&multi, 1.0, 1.10, forward, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&multi, 0.49, 1.10, forward, VolBoundary::Flat, 1e-3).is_err());
+    assert!(get_fx_delta_vol(&multi, 1.01, 1.10, forward, VolBoundary::Flat, 1e-3).is_err());
 
     let vol_source = VolSource::FxDelta(Arc::new(multi));
     // Clamped lookup extrapolates strike flat beyond wings, but still enforces strict expiry bounds.
-    assert!(vol_source.get_fx_vol_clamped(0.5, 0.10, forward).is_ok());
-    assert!(vol_source.get_fx_vol_clamped(0.49, 1.10, forward).is_err());
-    assert!(vol_source.get_fx_vol_clamped(1.01, 1.10, forward).is_err());
+    assert!(
+        vol_source
+            .quote(
+                VolPoint::FxDelta {
+                    expiry: 0.5,
+                    strike: 0.10,
+                    forward,
+                    delta_rel_tol: 1e-3
+                },
+                VolBoundary::Flat
+            )
+            .is_ok()
+    );
+    assert!(
+        vol_source
+            .quote(
+                VolPoint::FxDelta {
+                    expiry: 0.49,
+                    strike: 1.10,
+                    forward,
+                    delta_rel_tol: 1e-3
+                },
+                VolBoundary::Flat
+            )
+            .is_err()
+    );
+    assert!(
+        vol_source
+            .quote(
+                VolPoint::FxDelta {
+                    expiry: 1.01,
+                    strike: 1.10,
+                    forward,
+                    delta_rel_tol: 1e-3
+                },
+                VolBoundary::Flat
+            )
+            .is_err()
+    );
 
     let single = build_surface_3pt("EURUSD-SINGLE", &[1.0], &[0.12], &[0.01], &[0.002]);
-    assert!(get_fx_delta_vol(&single, 1.0, 1.10, forward).is_ok());
-    assert!(get_fx_delta_vol(&single, 0.99, 1.10, forward).is_err());
-    assert!(get_fx_delta_vol(&single, 1.01, 1.10, forward).is_err());
+    assert!(get_fx_delta_vol(&single, 1.0, 1.10, forward, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&single, 0.99, 1.10, forward, VolBoundary::Flat, 1e-3).is_err());
+    assert!(get_fx_delta_vol(&single, 1.01, 1.10, forward, VolBoundary::Flat, 1e-3).is_err());
 }
 
 #[test]
@@ -185,19 +268,22 @@ fn midpoint_cancellation_and_extreme_scalar_delta_checks() {
     let expected_atm = 0.15;
     let forward = 1.25;
     let k_dns = 1.2517590490414747;
-    let got = get_fx_delta_vol(&surface, t_query, k_dns, forward).expect("tight bracket interp");
+    let got = get_fx_delta_vol(&surface, t_query, k_dns, forward, VolBoundary::Flat, 1e-3)
+        .expect("tight bracket interp")
+        .sigma;
     assert!((got - expected_atm).abs() < 1e-15);
 
     // Extreme put tail (|delta_p| = 1e-20) round-trips cleanly within tolerance.
-    let k_tail = delta_to_strike(false, 1e-20, 1.0, 0.2, 1.0).expect("deep tail put strike");
+    let k_tail = delta_to_strike(false, 1e-20, 1.0, 0.2, 1.0, 1e-3).expect("deep tail put strike");
     let d_tail = strike_to_delta(false, k_tail, 1.0, 0.2, 1.0).expect("deep tail put delta");
     assert!((d_tail - 1e-20).abs() / 1e-20 < 1e-3);
 
     // Tiny vol*sqrt(T) = 1e-17 fails delta-roundtrip tolerance when K collapses to F.
-    assert!(delta_to_strike(true, 0.25, 1.0, 1e-17, 1.0).is_err());
+    assert!(delta_to_strike(true, 0.25, 1.0, 1e-17, 1.0, 1e-3).is_err());
 
     // Extreme small forward & large std dev (F = 1e-300, w = 40, put 0.50) avoids overflow/underflow.
-    let k_scaled = delta_to_strike(false, 0.5, 1e-300, 40.0, 1.0).expect("extreme forward strike");
+    let k_scaled =
+        delta_to_strike(false, 0.5, 1e-300, 40.0, 1.0, 1e-3).expect("extreme forward strike");
     assert!(k_scaled.is_finite() && k_scaled > 0.0);
     let d_scaled =
         strike_to_delta(false, k_scaled, 1e-300, 40.0, 1.0).expect("extreme forward delta");
@@ -217,9 +303,9 @@ fn crossed_interior_bracket_fails_smile_monotonicity() {
         &[-0.48, -0.18],
     );
     let fwd = 1.0;
-    assert!(get_fx_delta_vol(&surface, 1.0, 1.0, fwd).is_ok());
-    assert!(get_fx_delta_vol(&surface, 3.0, 1.0, fwd).is_ok());
-    assert!(get_fx_delta_vol(&surface, 2.0, 1.0, fwd).is_err());
+    assert!(get_fx_delta_vol(&surface, 1.0, 1.0, fwd, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&surface, 3.0, 1.0, fwd, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&surface, 2.0, 1.0, fwd, VolBoundary::Flat, 1e-3).is_err());
 }
 
 #[test]
@@ -237,9 +323,14 @@ fn materialized_strike_union_does_not_coalesce_close_strikes() {
     let k_atm_0 = 1.005012520859401;
 
     let fwd1 = 0.9950124791936774;
-    let materialized =
-        materialize_fx_delta_surface(&surface, &[fwd0, fwd1], VolInterpolationMode::Vol)
-            .expect("materialization succeeds");
+    let materialized = materialize_fx_delta_surface(
+        &surface,
+        &[fwd0, fwd1],
+        VolInterpolationMode::Vol,
+        "FX-STRIKES",
+        1e-3,
+    )
+    .expect("materialization succeeds");
     let strikes = materialized.secondary_values();
     let near_k0 = strikes
         .iter()
@@ -262,14 +353,21 @@ fn materialized_vol_grid_diverges_off_knot_from_direct_delta_eval() {
     );
     let fwd0 = 1.10;
     let fwd1 = 1.20;
-    let materialized =
-        materialize_fx_delta_surface(&surface, &[fwd0, fwd1], VolInterpolationMode::Vol)
-            .expect("materialization succeeds");
+    let materialized = materialize_fx_delta_surface(
+        &surface,
+        &[fwd0, fwd1],
+        VolInterpolationMode::Vol,
+        "FX-STRIKES",
+        1e-3,
+    )
+    .expect("materialization succeeds");
     assert_eq!(materialized.interpolation_mode(), VolInterpolationMode::Vol);
 
     // Exact match on stored expiry knot with matching delivery forward.
     let k_on_knot = 1.14;
-    let on_knot_direct = get_fx_delta_vol(&surface, 0.5, k_on_knot, fwd0).expect("knot direct");
+    let on_knot_direct = get_fx_delta_vol(&surface, 0.5, k_on_knot, fwd0, VolBoundary::Flat, 1e-3)
+        .expect("knot direct")
+        .sigma;
     let on_knot_grid =
         get_surface_vol_clamped(&materialized, 0.5, k_on_knot).expect("valid volatility lookup");
     assert!((on_knot_direct - 0.07520848078827716).abs() < 1e-12);
@@ -280,7 +378,9 @@ fn materialized_vol_grid_diverges_off_knot_from_direct_delta_eval() {
     let t_mid = 1.0;
     let fwd_mid = 1.15;
     let k_mid = 1.25;
-    let direct_mid = get_fx_delta_vol(&surface, t_mid, k_mid, fwd_mid).expect("direct mid");
+    let direct_mid = get_fx_delta_vol(&surface, t_mid, k_mid, fwd_mid, VolBoundary::Flat, 1e-3)
+        .expect("direct mid")
+        .sigma;
     let grid_mid =
         get_surface_vol_clamped(&materialized, t_mid, k_mid).expect("valid volatility lookup");
     assert!((direct_mid - 0.1579221624426965).abs() < 1e-12);
@@ -310,9 +410,9 @@ fn models_analytic_17_table_fixtures_hold() {
         &[-1.0, -0.6],
         &[0.6, 0.3],
     );
-    assert!(get_fx_delta_vol(&crossed, 1.0, 1.0, 1.0).is_ok());
-    assert!(get_fx_delta_vol(&crossed, 3.0, 1.0, 1.0).is_ok());
-    assert!(get_fx_delta_vol(&crossed, 2.0, 1.0, 1.0).is_err());
+    assert!(get_fx_delta_vol(&crossed, 1.0, 1.0, 1.0, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&crossed, 3.0, 1.0, 1.0, VolBoundary::Flat, 1e-3).is_ok());
+    assert!(get_fx_delta_vol(&crossed, 2.0, 1.0, 1.0, VolBoundary::Flat, 1e-3).is_err());
 
     // Fixture 3: direct quote interpolation at (T=2, K=exp(0.04)) returns flat ATM 0.20,
     // while the materialized strike grid returns ~0.20473735.
@@ -324,10 +424,18 @@ fn models_analytic_17_table_fixtures_hold() {
         &[0.05, 0.05],
     );
     let query_k = 1.0408107741923882;
-    let direct = get_fx_delta_vol(&div_surface, 2.0, query_k, 1.0).expect("direct eval at T=2");
+    let direct = get_fx_delta_vol(&div_surface, 2.0, query_k, 1.0, VolBoundary::Flat, 1e-3)
+        .expect("direct eval at T=2")
+        .sigma;
     assert!((direct - 0.20).abs() < 1e-12);
-    let mat = materialize_fx_delta_surface(&div_surface, &[1.0, 1.0], VolInterpolationMode::Vol)
-        .expect("materialization for ADR fixture 3 succeeds");
+    let mat = materialize_fx_delta_surface(
+        &div_surface,
+        &[1.0, 1.0],
+        VolInterpolationMode::Vol,
+        "FX-STRIKES",
+        1e-3,
+    )
+    .expect("materialization for ADR fixture 3 succeeds");
     let grid = get_surface_vol_clamped(&mat, 2.0, query_k).expect("valid volatility lookup");
     assert!((grid - 0.20473735).abs() < 1e-6);
 }
@@ -339,7 +447,8 @@ fn materialized_fx_grid_applies_the_selected_interpolation() {
         (VolInterpolationMode::Vol, 0.175),
         (VolInterpolationMode::TotalVariance, 0.16832508230603463),
     ] {
-        let grid = materialize_fx_delta_surface(&surface, &[1.0; 2], mode).unwrap();
+        let grid =
+            materialize_fx_delta_surface(&surface, &[1.0; 2], mode, "FX-STRIKES", 1e-3).unwrap();
         assert_eq!(grid.interpolation_mode(), mode);
         let vol = finstack_quant_models::volatility::get_surface_vol(&grid, 1.5, 1.0).unwrap();
         assert!((vol - expected).abs() < 1e-14);
@@ -354,8 +463,11 @@ fn delivery_forward_reconstructs_asymmetric_eurusd_delta_wings() {
     let surface = build_surface_3pt("EURUSD", &[1.0], &[0.12], &[0.02], &[0.005]);
     let forward = 1.2185567010309278;
     let vols = get_fx_delta_pillar_vols(&surface, 0).unwrap();
-    assert_eq!(vols.len(), 3);
-    for (actual, expected) in vols.iter().zip([0.12, 0.115, 0.135]) {
+    assert!(vols.put_10d.is_none() && vols.call_10d.is_none());
+    for (actual, expected) in [vols.atm, vols.put_25d, vols.call_25d]
+        .iter()
+        .zip([0.12, 0.115, 0.135])
+    {
         assert!((actual - expected).abs() < 1e-14);
     }
     for (strike, expected) in [
@@ -363,7 +475,41 @@ fn delivery_forward_reconstructs_asymmetric_eurusd_delta_wings() {
         (1.2273619702086604, 0.12),
         (1.3469405249548698, 0.135),
     ] {
-        let sigma = get_fx_delta_vol(&surface, 1.0, strike, forward).unwrap();
+        let sigma = get_fx_delta_vol(&surface, 1.0, strike, forward, VolBoundary::Flat, 1e-3)
+            .unwrap()
+            .sigma;
         assert!((sigma - expected).abs() < 1e-12);
     }
+}
+
+#[test]
+fn direct_quote_records_flat_wing_coordinates_and_checks_the_tail_budget() {
+    // Independent Decimal/NormalDist put pillar from the EUR/USD delivery example.
+    let surface = build_surface_3pt("EURUSD", &[1.0], &[0.12], &[0.02], &[0.005]);
+    let quote = get_fx_delta_vol(
+        &surface,
+        1.0,
+        0.50,
+        1.2185567010309278,
+        VolBoundary::Flat,
+        1e-3,
+    )
+    .unwrap();
+    assert_eq!(quote.source_id.as_str(), "EURUSD");
+    assert_eq!(quote.pair, eurusd_pair());
+    assert_eq!(quote.forward, 1.2185567010309278);
+    assert_eq!(quote.expiry, 1.0);
+    assert_eq!(quote.requested_strike, 0.50);
+    assert_eq!(quote.boundary, VolBoundary::Flat);
+    assert!(quote.expiry_clock.is_none());
+    assert!((quote.effective_strike - 1.1350915462799133).abs() < 1e-12);
+    assert!((quote.sigma - 0.115).abs() < 1e-14);
+    for tol in [0.0, 1.0, f64::NAN] {
+        assert!(get_fx_delta_vol(&surface, 1., 1., 1., VolBoundary::Flat, tol).is_err());
+        assert!(delta_to_strike(true, 0.25, 1., 0.12, 1., tol).is_err());
+    }
+    assert!(matches!(
+        delta_to_strike(true, 0.25, 1.0, 1e-17, 1.0, 1e-3),
+        Err(finstack_quant_core::Error::Computation(_))
+    ));
 }

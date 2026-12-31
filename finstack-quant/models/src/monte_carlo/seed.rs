@@ -44,13 +44,12 @@ fn fnv1a_extend(mut hash: u64, bytes: &[u8]) -> u64 {
 /// implementation detail of the Rust standard library, so changing toolchains
 /// could silently change Monte Carlo seeds.
 ///
-/// This ensures that:
-/// - Same instrument + same scenario → same seed
-/// - Different instruments → different seeds (high probability)
-/// - Different scenarios → different seeds
+/// Literal UTF-8 bytes and the invalid UTF-8 delimiter 0xff distinguish
+/// the two inputs before hashing. Different pairs can collide in 64 bits.
+/// A caller requiring distinct streams must compare the effective keys.
 ///
 /// # Arguments
-/// * `instrument_id` - The instrument identifier
+/// * `instrument_id` - Literal identifier bytes before the delimiter.
 /// * `scenario` - Scenario name (e.g., "base", "delta_up", "vega_down")
 ///
 /// # Returns

@@ -33,17 +33,19 @@ def test_option_profile_uses_native_batched_prices_and_greeks() -> None:
     ax = Figure().subplots()
     assert market.plot.profile(spots, ax=ax) is ax
     # Black–Scholes call, independently evaluated using the normal CDF and density.
-    # Daily decay uses ACT/365, vega and both rhos are per percentage point.
+    # MODELS-ANALYTIC-01 native derivatives. The independent daily ACT/365
+    # theta and per-point vega/rho controls were converted offline to annual
+    # decay and unit decimal moves, preserving the absolute comparison bound.
     np.testing.assert_allclose(
         ax.lines[0].get_ydata(), [5.091222078817552, 10.45058357218555, 21.790512528031144], rtol=0, atol=1e-12
     )
     controls = {
         "delta": [0.42983173188954316, 0.636830651175619, 0.8528671466462736],
         "gamma": [0.021819747579660095, 0.018762017345846895, 0.01000736802297332],
-        "vega": [0.3534799107904935, 0.3752403469169379, 0.26469488420764437],
-        "theta": [-0.014286248760183567, -0.01757267820941972, -0.017702491257235504],
-        "rho_r": [0.3359363379124133, 0.5323248154537634, 0.7628920933629033],
-        "rho_q": [-0.3868485587005888, -0.636830651175619, -0.9807972186432147],
+        "vega": [35.34799107904935, 37.52403469169379, 26.46948842076444],
+        "theta": [-5.214480797467002, -6.414027546438198, -6.461409308890959],
+        "rho_r": [33.59363379124133, 53.23248154537634, 76.28920933629033],
+        "rho_q": [-38.68485587005888, -63.6830651175619, -98.07972186432147],
     }
     for metric, values in controls.items():
         axis = market.plot.profile(spots, metric=metric, ax=Figure().subplots())
@@ -139,7 +141,10 @@ def test_price_profile_draws_references_on_a_log_axis() -> None:
 
 
 def test_estimate_profile_draws_engine_intervals_by_level() -> None:
-    marks = {spot: EuropeanPricer(64, 7).price_gbm({**_CALL, "spot": spot}, _GRID).estimate for spot in (110.0, 90.0)}
+    marks = {
+        spot: EuropeanPricer(64, 7, False, False).price_gbm({**_CALL, "spot": spot}, _GRID, currency="USD").estimate
+        for spot in (110.0, 90.0)
+    }
     ax = reporting.EstimateProfile(marks).plot(
         xlabel="Spot", label="Call", references={"Exact": 10.0}, ax=Figure().subplots()
     )
@@ -234,6 +239,9 @@ def test_paths_select_factor_and_keep_irregular_times() -> None:
             "rho": -0.6,
             "v0": 0.04,
         },
+        "scheme": "qe_m",
+        "use_parallel": False,
+        "antithetic": False,
         "initial_state": [100.0],
         "time_grid": _GRID,
         "num_paths": 18,
@@ -265,7 +273,7 @@ def test_paths_select_factor_and_keep_irregular_times() -> None:
 
 def test_terminal_distribution_labels_sampled_capture() -> None:
     sample = {"mode": "sample", "count": 4, "seed": "17"}
-    run = EuropeanPricer(32, 17).price_gbm(_CALL, _GRID, capture=sample)
+    run = EuropeanPricer(32, 17, False, False).price_gbm(_CALL, _GRID, capture=sample, currency="USD")
     ax = run.capture.paths.plot.terminal_distribution(bins=3, ax=Figure().subplots())
     assert "4 retained" in ax.get_title()
     # Rank the unsigned capture scores at seed 17. Independent Philox
@@ -287,12 +295,16 @@ def test_convergence_preserves_physical_path_counts_and_missing_intervals() -> N
         "history": [],
         "fixings": [{"step": i, "multiplier": 1.0} for i in range(1, 4)],
     }
-    pair = PathDependentPricer(16, seed=7, antithetic=True).price_asian(_CALL, schedule).estimate
+    pair = (
+        PathDependentPricer(16, seed=7, antithetic=True, use_parallel=False)
+        .price_asian(_CALL, schedule, currency="USD")
+        .estimate
+    )
     sobol = (
         PathDependentPricer(
             sobol={"replicates": 3, "points_per_replicate": 4, "construction": "chronological", "seed": "9"}
         )
-        .price_asian(_CALL, schedule)
+        .price_asian(_CALL, schedule, currency="USD")
         .estimate
     )
     curve = reporting.McConvergence([pair, sobol])
@@ -304,7 +316,7 @@ def test_convergence_preserves_physical_path_counts_and_missing_intervals() -> N
     np.testing.assert_array_equal(
         ax.collections[0].get_segments()[0], [[32, pair.ci_lower.amount], [32, pair.ci_upper.amount]]
     )
-    euro = EuropeanPricer(8, 7).price_gbm(_CALL, _GRID, currency="EUR").estimate
+    euro = EuropeanPricer(8, 7, False, False).price_gbm(_CALL, _GRID, currency="EUR").estimate
     with pytest.raises(ValueError, match="currency"):
         reporting.McConvergence([pair, euro]).plot(ax=ax)
     seeds = reporting.McConvergence([pair, pair]).plot(intervals=False, logx=True, ax=Figure().subplots())

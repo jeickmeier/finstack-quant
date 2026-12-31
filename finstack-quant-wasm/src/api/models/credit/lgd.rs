@@ -20,7 +20,7 @@ use wasm_bindgen::prelude::*;
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const recovery = new models.credit.lgd.BetaRecovery(0.4, 0.2);
-/// console.log(recovery.alpha, recovery.quantile(0.05), recovery.sampleSeeded(3, 42));
+/// console.log(recovery.alpha, recovery.quantile(0.05), recovery.sampleSeeded(3, 42, 0));
 /// recovery.free();
 /// ```
 #[wasm_bindgen(js_name = BetaRecovery)]
@@ -85,6 +85,7 @@ impl JsBetaRecovery {
     /// Draw recovery rates with a seeded generator.
     /// @param nSamples - Number of draws; a safe non-negative integer.
     /// @param seed - Seed for reproducible draws, as a safe integer or a decimal string.
+    /// @param stream - PCG stream identifier as an unsigned safe integer or exact decimal u64 string.
     /// @returns The sampled recovery rates.
     ///
     /// # Errors
@@ -97,18 +98,19 @@ impl JsBetaRecovery {
         &self,
         #[wasm_bindgen(js_name = "nSamples", unchecked_param_type = "number")] n_samples: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number | string")] seed: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] stream: JsValue,
     ) -> Result<Box<[f64]>, JsValue> {
         let n_samples: usize = js_uint(&n_samples, "nSamples")?;
         let seed = js_u64(&seed, "seed")?;
         self.inner
-            .sample_seeded(n_samples, seed)
+            .sample_seeded(n_samples, seed, js_u64(&stream, "stream")?)
             .map(Vec::into_boxed_slice)
             .map_err(to_js_err)
     }
 }
 
 /// Seniority recovery calibration IDs held by the embedded credit registry.
-/// @returns Exact calibration IDs, each accepted unchanged by `seniorityRecoveryStats`: the registry's default calibration first, then the others in registry order.
+/// @returns Exact calibration IDs, each accepted unchanged by `seniorityRecoveryStats`: authored order implies no default selection.
 ///
 /// # Errors
 ///
@@ -120,7 +122,7 @@ pub fn seniority_calibration_ids() -> Result<Vec<String>, JsValue> {
 
 /// Historical Beta recovery distribution for a debt seniority class.
 /// @param seniority - Seniority class label such as `"senior_secured"`, `"senior_unsecured"` or `"subordinated"`.
-/// @param calibrationId - Exact registry methodology ID, such as `"moodys_recovery_1982_2023"` or `"sp_recovery_historical"`; aliases are rejected.
+/// @param calibrationId - Exact registry methodology ID, such as `"illustrative_recovery_a_v1"` or `"illustrative_recovery_b_v1"`; aliases are rejected.
 /// @returns The calibrated `BetaRecovery` handle.
 ///
 /// # Errors
@@ -159,11 +161,12 @@ json_round_trip!(JsWorkoutCosts, WorkoutCosts);
 
 wasm_getters!(JsWorkoutCosts, WorkoutCosts |s| {
     /// Direct cost rate, as a fraction of EAD.
-    direct_cost_rate as directCostRate -> f64 = s.inner.direct_cost_rate;
+    direct_cost_rate as directCostRate -> f64 = s.inner.direct_cost_rate();
     /// Indirect cost rate, as a fraction of EAD.
-    indirect_cost_rate as indirectCostRate -> f64 = s.inner.indirect_cost_rate;
+    indirect_cost_rate as indirectCostRate -> f64 = s.inner.indirect_cost_rate();
     /// Direct plus indirect cost rate, as a fraction of EAD.
-    total_rate as totalRate -> f64 = s.inner.total_rate();
+    /// @throws A computation error if the sum overflows.
+    total_rate as totalRate -> Result<f64,JsValue> = s.inner.total_rate().map_err(to_js_err);
 });
 
 #[wasm_bindgen(js_class = WorkoutCosts)]
@@ -197,18 +200,6 @@ impl JsWorkoutCosts {
             inner: WorkoutCosts::zero(),
         }
     }
-
-    /// Standard workout costs from the embedded credit-assumption registry.
-    /// @returns The registry's default direct and indirect cost rates.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the registry cannot supply the defaults.
-    pub fn standard() -> Result<JsWorkoutCosts, JsValue> {
-        WorkoutCosts::standard()
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
 }
 
 /// Workout LGD model: collateral waterfall, resolution costs and time value.
@@ -218,7 +209,7 @@ impl JsWorkoutCosts {
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const workout = models.credit.lgd.WorkoutLgd.builder()
-///   .collateral({ collateral_type: "real_estate", book_value: 800000, haircut: 0.3 })
+///   .collateral({ id: 1, collateral_type: "real_estate", book_value: 800000, haircut: 0.3 })
 ///   .workoutYears(2)
 ///   .discountRate(0.05)
 ///   .costs(new models.credit.lgd.WorkoutCosts(0.05, 0.03))
@@ -249,7 +240,7 @@ wasm_getters!(JsWorkoutLgd, WorkoutLgd |s| {
 #[wasm_bindgen(js_class = WorkoutLgd)]
 impl JsWorkoutLgd {
     /// Start a fluent `WorkoutLgdBuilder`.
-    /// @returns An empty builder; workout years, discount rate and costs default to the registry values.
+    /// @returns An empty builder; supply workout years, discount rate and costs.
     pub fn builder() -> JsWorkoutLgdBuilder {
         JsWorkoutLgdBuilder {
             inner: WorkoutLgd::builder(),
@@ -258,7 +249,7 @@ impl JsWorkoutLgd {
 
     /// Net recovery, LGD and recovery rate for an exposure.
     /// @param ead - Exposure at default in monetary units; positive.
-    /// @returns The `WorkoutLgdResult` object (`net_recovery`, `lgd`, `recovery_rate`).
+    /// @returns The `WorkoutLgdResult` object (`signed_proceeds`, bounded `net_recovery`, `lgd`, `recovery_rate`).
     ///
     /// # Errors
     ///
@@ -285,9 +276,10 @@ impl JsWorkoutLgd {
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
 /// const workout = models.credit.lgd.WorkoutLgd.builder()
-///   .collateral({ collateral_type: "real_estate", book_value: 800000, haircut: 0.3 })
+///   .collateral({ id: 1, collateral_type: "real_estate", book_value: 800000, haircut: 0.3 })
 ///   .workoutYears(2)
 ///   .discountRate(0.05)
+///   .costs(models.credit.lgd.WorkoutCosts.zero())
 ///   .build();
 /// console.log(workout.evaluate(1000000).lgd);
 /// workout.free();
@@ -300,7 +292,7 @@ pub struct JsWorkoutLgdBuilder {
 #[wasm_bindgen(js_class = WorkoutLgdBuilder)]
 impl JsWorkoutLgdBuilder {
     /// Add one collateral piece to the waterfall.
-    /// @param piece - `CollateralPiece` object or JSON: `collateral_type` (for example `"real_estate"`), `book_value` (non-negative) and `haircut` in `[0, 1]`.
+    /// @param piece - `CollateralPiece` object or JSON: unique unsigned 32-bit `id`, `collateral_type` (for example `"real_estate"`), `book_value` (non-negative) and `haircut` in `[0, 1]`.
     /// @returns The updated builder.
     ///
     /// # Errors
@@ -340,7 +332,7 @@ impl JsWorkoutLgdBuilder {
     }
 
     /// Set the expected workout duration.
-    /// @param years - Workout duration in years; non-negative (registry default when not set).
+    /// @param years - Workout duration in years; non-negative.
     /// @returns The updated builder.
     ///
     /// # Errors
@@ -358,7 +350,7 @@ impl JsWorkoutLgdBuilder {
     }
 
     /// Set the discount rate applied over the workout period.
-    /// @param rate - Annual discount rate as a decimal; non-negative (registry default when not set).
+    /// @param rate - Annual discount rate as a decimal; non-negative.
     /// @returns The updated builder.
     ///
     /// # Errors
@@ -376,7 +368,7 @@ impl JsWorkoutLgdBuilder {
     }
 
     /// Set the workout cost rates.
-    /// @param costs - `WorkoutCosts` handle (registry default costs when not set).
+    /// @param costs - `WorkoutCosts` handle.
     /// @returns The updated builder.
     pub fn costs(self, costs: &JsWorkoutCosts) -> JsWorkoutLgdBuilder {
         Self {
@@ -411,14 +403,14 @@ checked_inputs! {
 ///
 /// Twin of the Rust `CollateralPiece::liquidation_value` and the Python
 /// property `CollateralPiece.liquidation_value`.
-/// @param piece - `CollateralPiece` object or JSON (`collateral_type`, `book_value`, `haircut`), as held by `WorkoutLgd.collateral`.
+/// @param piece - `CollateralPiece` object or JSON (`id`, `collateral_type`, `book_value`, `haircut`), as held by `WorkoutLgd.collateral`.
 /// @returns `book_value * (1 - haircut)`, in the book value's monetary units.
 ///
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const piece = { collateral_type: "real_estate" as const, book_value: 800_000, haircut: 0.25 };
+/// const piece = { id: 1, collateral_type: "real_estate" as const, book_value: 800_000, haircut: 0.25 };
 /// console.log(models.credit.lgd.collateralPieceLiquidationValue(piece)); // 600000
 /// ```
 ///
@@ -436,13 +428,13 @@ pub fn collateral_piece_liquidation_value(
     Ok(piece.liquidation_value())
 }
 
-/// Downturn LGD adjustment: Frye-Jacobs style stress or a regulatory add-on with a floor.
+/// Downturn LGD scenario using a systematic stress heuristic or an explicit add-on and floor.
 ///
 /// @example
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const downturn = models.credit.lgd.DownturnLgd.regulatoryFloor(0.08, 0.1);
+/// const downturn = models.credit.lgd.DownturnLgd.addOnAndFloor(0.08, 0.1);
 /// console.log(downturn.method, downturn.adjust(0.35));
 /// downturn.free();
 /// ```
@@ -458,7 +450,7 @@ impl JsDownturnLgd {
     /// Stressed-factor downturn adjustment.
     /// @param assetCorrelation - Asset correlation with the systematic factor, from 0 to 1.
     /// @param lgdSensitivity - Sensitivity of LGD to the systematic factor; non-negative.
-    /// @param stressQuantile - Stress quantile of the systematic factor, strictly between 0 and 1 (for example 0.999).
+    /// @param stressQuantile - Stress quantile of the systematic factor, in `[0.5, 1)` (for example 0.999).
     /// @returns The stressed downturn adjustment.
     ///
     /// # Errors
@@ -481,49 +473,20 @@ impl JsDownturnLgd {
         .map_err(to_js_err)
     }
 
-    /// Regulatory downturn adjustment: `max(baseLgd + addOn, floor)`.
-    /// @param addOn - Additive LGD add-on as a fraction; non-negative.
+    /// Scenario downturn LGD is `min(1, max(baseLgd + addOn, floor))`.
+    /// @param addOn - Additive LGD increment as a fraction from 0 through 1.
     /// @param floor - Minimum downturn LGD as a fraction from 0 through 1.
-    /// @returns The regulatory-floor downturn adjustment.
+    /// @returns The add-on and floor downturn adjustment.
     ///
     /// # Errors
     ///
     /// Throws a `validation` error on out-of-range inputs.
-    #[wasm_bindgen(js_name = regulatoryFloor)]
-    pub fn regulatory_floor(
+    #[wasm_bindgen(js_name = addOnAndFloor)]
+    pub fn add_on_and_floor(
         #[wasm_bindgen(js_name = "addOn", unchecked_param_type = "number")] add_on: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] floor: JsValue,
     ) -> Result<JsDownturnLgd, JsValue> {
-        DownturnLgd::regulatory_floor(js_f64(&add_on, "addOn")?, js_f64(&floor, "floor")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
-    /// Downturn adjustment registered under an explicit registry identifier.
-    /// @param id - Registry identifier of the downturn calibration.
-    /// @returns The registered downturn adjustment.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `not_found` error if no calibration is registered under `id`.
-    #[wasm_bindgen(js_name = fromRegistryId)]
-    pub fn from_registry_id(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-    ) -> Result<JsDownturnLgd, JsValue> {
-        DownturnLgd::from_registry_id(&js_string(&id, "id")?)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
-    /// Load the calibration selected by the embedded registry's default ID.
-    /// @returns The registry-selected calibration handle.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `validation` error if the registry or its configured default is malformed.
-    #[wasm_bindgen(js_name = defaultCalibration)]
-    pub fn default_calibration() -> Result<JsDownturnLgd, JsValue> {
-        DownturnLgd::default_calibration()
+        DownturnLgd::add_on_and_floor(js_f64(&add_on, "addOn")?, js_f64(&floor, "floor")?)
             .map(|inner| Self { inner })
             .map_err(to_js_err)
     }
@@ -546,7 +509,7 @@ impl JsDownturnLgd {
 }
 
 wasm_getters!(JsDownturnLgd, DownturnLgd |s| {
-    /// Canonical name of the adjustment method: `"stressed_approximation"` or `"regulatory_floor"`.
+    /// Canonical name of the adjustment method: `"stressed_approximation"` or `"add_on_and_floor"`.
     method -> Result<String, JsValue> = finstack_quant_core::wire::serde_tag(s.inner.method()).map_err(to_js_err);
     /// Method parameters as a plain object in canonical JSON form.
     params returns "generated.models.DownturnMethod" -> Result<JsValue, JsValue> = to_js_value(s.inner.method());

@@ -580,14 +580,16 @@ fn embedded_option_vega_scales_with_lots_and_converts_once() {
                 .unwrap(),
         )
     };
-    // Independent 100-step Hull-White lattice (a=0.03, sigma=0.01 +/- 0.00999999
-    // per vega.rs sigma_endpoints, flat 0% EUR discounts, usny ModifiedFollowing
-    // 30/360 coupons, call at par on 2026-01-02): 1-lot EUR vega is
-    // -474.1238961150819 per +0.01 sigma; at EUR/USD = 1.25, 1-lot USD total
-    // is -592.6548701438524 and -3-lot totals negate and scale by 3.
+    // Independent 100-step Hull-White state prices with exact OU moments,
+    // kappa 0.03, flat EUR discounts and USNY ModifiedFollowing 30/360
+    // coupons. At the Jan 2, 2026 par call, integrating the corrected
+    // positive part of the coupon strip gives EUR 150,000 and
+    // 150,944.4326538604 at the 0% and 2% sigma endpoints. Each fixed
+    // USD total includes the signed holding and EUR/USD = 1.25 once.
+    // Euler transitions and the old 0.00999999 bump gave EUR -474.1238961150819.
     for (lots, expected_eur, expected_usd) in [
-        (1.0, -474.123_896_115_081_9, -592.654_870_143_852_4),
-        (-3.0, 1_422.371_688_345_245_6, 1_777.964_610_431_557),
+        (1.0, -472.216_326_930_371, -590.270_408_662_963_7),
+        (-3.0, 1_416.648_980_791_113, 1_770.811_225_988_891_2),
     ] {
         let (row, total) = vega(lots);
         assert!(
@@ -1026,13 +1028,16 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     assert_eq!(groups[0].basis.shock, ShockBasis::WorkoutYield);
     assert_eq!(groups[1].basis.shock, ShockBasis::CallableOas);
     // The Friday 2027-01-01 (New Year) call settles Monday 2027-01-04 at par,
-    // beside that day's coupon. Offline 100-step Hull-White lattice: the
-    // workout line is the Street-yield DV01 of the lattice value at the T+1
-    // quote date (portfolio_workout_dv01.py); the callable-OAS line is the
-    // central 1 bp curve-bump difference of the lattice value
-    // (portfolio_callable_dv01.py).
-    assert!((groups[0].total + 432.594296).abs() < 1e-5);
-    assert!((groups[1].total - 345.226938).abs() < 1e-5);
+    // beside that day's coupon. Independent NumPy 100-step exact-OU
+    // state-price integration through the Jan 2, 2030 payment gives
+    // USD 990,731.70425254. Carry to T+1 and solve the Street annuity
+    // with 179/180 periods to the next coupon, giving 0.0521372779211513
+    // yield. Differentiate that annuity for the workout line. A parallel
+    // +/-1 bp zero bump gives 990,386.1818166664 and 991,076.6280042059.
+    // Euler with a Jan 1 horizon reproduced the retired 432.594296 and
+    // 345.226938 controls (portfolio_workout_dv01.py, portfolio_callable_dv01.py).
+    assert!((groups[0].total + 432.593_486_537_759_2).abs() < 1e-5);
+    assert!((groups[1].total - 345.223_093_769_745_9).abs() < 1e-5);
     for bp in [1.0, -1.0] {
         let shocked = market
             .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())

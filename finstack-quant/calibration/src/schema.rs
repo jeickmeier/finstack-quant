@@ -109,6 +109,15 @@ fn cds_tranche_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
         "fit_tolerance": 0.001,
         "upfront_basis": "actual_cash",
         "settlement_date": "2025-01-20",
+        "schedule": {
+            "type": "quarterly",
+            "first_accrual_day": "2024-12-20",
+            "calendar_id": "nyse"
+        },
+        "terms": {
+            "first_covered_day": "2024-12-20",
+            "settlement": finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day()
+        },
         "credit_events": [],
         "index_version": 1,
         "index": "CDX.NA.IG",

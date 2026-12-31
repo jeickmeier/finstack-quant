@@ -1,7 +1,7 @@
 {
  "source": "generate_tranche_distribution.py, CPython binary64 with statistics.NormalDist and math.fsum. Probabilities and losses are fractions of original pool face, except tail input caps in percentage points.",
  "notes": {
-  "conditional": "Gaussian one-factor conditional default probabilities at the listed nodes after exponential correlation wing smoothing (1%, 99%, width 0.5%). Marginals 0, 1, then 0.01 + 0.4 i/N for i >= 2. Enumerate all subsets by count. Tolerance 1e-12 covers binary64 CDF and summation error.",
+  "conditional": "Gaussian one-factor conditional default probabilities at the listed nodes using literal asset correlations. Marginals 0, 1, then 0.01 + 0.4 i/N for i >= 2. Enumerate all subsets by count. Tolerance 1e-12 covers binary64 CDF and summation error.",
   "cohorts": "Convolution of two independent binomial PMFs with 60 names at 3% and 65 names at 72%. Same 1e-12 absolute tolerance.",
   "caps": "Exposure, cap, expected payoff. Exhaust all 1,024 subsets with independent probabilities 0.01 + 0.08 i for i=0..9, contractual weight 0.10000000005. Include both adjacent binary64 values at the third-default kink. Absolute tolerance 1e-13.",
   "tails": "Correlation, cap (%), capped loss, absolute error limit of 1e-5 times cap in fractions. Each of 16 default states is integrated against the normal density on [-10,10] at 512, 1024 and 2048 Simpson intervals. Finest grid shown. All agree within 1e-14.",
@@ -14,15 +14,15 @@
    "z": -2,
    "pmf": [
     0.0,
-    0.05703482612874159,
-    0.20389840551302107,
-    0.3079441292948459,
-    0.25606639508232076,
-    0.12792021895331887,
-    0.03920975368848821,
-    0.007180594356701974,
-    0.0007160186900062635,
-    2.9658292555327616e-05,
+    0.07259796333988915,
+    0.23336450415644341,
+    0.31678388974899896,
+    0.23665661986991518,
+    0.10615756719785284,
+    0.029199955693396912,
+    0.004795210327992678,
+    0.00042840709147224304,
+    1.5882574038750905e-05,
     0.0
    ]
   },
@@ -68,15 +68,15 @@
    "z": -1,
    "pmf": [
     0.0,
-    2.8435953818285325e-28,
-    4.031615213985725e-18,
-    1.0189253048907617e-10,
-    1.0513591717425669e-05,
-    0.011005308598336039,
-    0.3231844758438018,
-    0.6018876153043637,
-    0.06388632382681235,
-    2.5762733076173958e-05,
+    0.0,
+    5.791832311524917e-34,
+    3.7263334886553455e-19,
+    2.21118112801756e-09,
+    0.0008987508246971613,
+    0.2623422027216733,
+    0.7119051178850153,
+    0.02485391135218128,
+    1.50052518171888e-08,
     0.0
    ]
   },

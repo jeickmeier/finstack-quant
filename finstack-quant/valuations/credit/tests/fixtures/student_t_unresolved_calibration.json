@@ -22,7 +22,6 @@
         "correlation": 0.3,
         "base_date": "2025-01-01",
         "notional": 25.0,
-        "date_regime": "standard",
         "fit_id": "TR1-DF"
       }
     ]
@@ -57,7 +56,34 @@
       "settlement_date": "2025-01-06",
       "upfront_basis": "actual_cash",
       "fit_tolerance": 0.001,
-      "credit_events": []
+      "credit_events": [],
+      "schedule": {
+        "type": "quarterly",
+        "first_accrual_day": "2024-12-20",
+        "calendar_id": "nyse"
+      },
+      "terms": {
+        "first_covered_day": "2024-12-20",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        }
+      }
     }
   ],
   "prior_market": [

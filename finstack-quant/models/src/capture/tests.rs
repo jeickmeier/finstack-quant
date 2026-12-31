@@ -363,6 +363,26 @@ fn capture_rejects_invalid_or_oversized_requests_before_pricing() -> Result<()> 
             .storage_bytes(100_000, 1000, 3, false)
             .is_ok()
     );
+    // Even scalar-only observations own an execution header. Attaching
+    // a 4097-knot grid needs 32776 bytes, more than the remaining 20000.
+    let mut recorder = PathRecorder::new(
+        outcomes_only().paths.unwrap(),
+        2,
+        Currency::USD,
+        "GBM",
+        &["spot"],
+    )?;
+    assert!(recorder.storage_with_header(511_980_000).is_ok());
+    recorder.dataset_mut().run = Some(crate::monte_carlo::results::RunMetadata {
+        seed: Some(0),
+        use_parallel: false,
+        antithetic: false,
+        chunk_size: 100,
+        num_steps: 4096,
+        times: (0..=4096).map(f64::from).collect(),
+    });
+    assert!(recorder.storage_with_header(511_980_000).is_err());
+    assert!(recorder.storage_with_header(usize::MAX).is_err());
     let mut budget = CaptureBudget::default();
     budget.charge(CaptureBudget::MAX_BYTES)?;
     assert!(budget.charge(1).is_err());
@@ -468,8 +488,8 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
         times: vec![0., 0.4, 1.],
     };
     let n = super::paths::CHUNK_PATHS * 2 + 7;
-    let pricer = EuropeanPricer::new(n)?.with_seed(57).with_parallel(true);
-    let base = pricer.price_gbm(&market, &grid, Some(Currency::USD))?;
+    let pricer = EuropeanPricer::new(n, 57, true, false)?;
+    let base = pricer.price_gbm(&market, &grid, Currency::USD)?;
     assert!(base.capture.is_none());
     // Closed-form lognormal call with unit discount. The fixed limit is five
     // standard errors at 2,055 paths using the analytical payoff SD 21.614284.
@@ -484,7 +504,7 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
                 ..market
             },
             &grid,
-            Some(Currency::USD),
+            Currency::USD,
         )?;
     // Zero rates and zero volatility leave spot at 100 and the call pays 2.
     assert!((deterministic.estimate.mean.amount() - 2.0).abs() < 1e-10);
@@ -493,11 +513,11 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
     for path in fixed_paths.paths {
         assert!((path.states[2] - 100.).abs() < 1e-10);
         assert!((path.pv - 2.).abs() < 1e-10);
-        assert!((path.settlement.expect("maturity payment") - 2.).abs() < 1e-10);
+        assert!((path.settlement.expect("maturity payment").amount() - 2.).abs() < 1e-10);
     }
     let captured = pricer.with_capture(PathRequest::all().with_payoffs());
     let retained = captured
-        .price_gbm(&market, &grid, Some(Currency::USD))?
+        .price_gbm(&market, &grid, Currency::USD)?
         .capture
         .unwrap()
         .paths
@@ -517,12 +537,12 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
                 assert_eq!(path.times, [0., 0.4, 1.]);
                 assert_eq!(path.states[0], 100.);
                 assert_eq!(path.payoffs, vec![None, None, Some(path.pv)]);
-                assert_eq!(path.settlement, Some(path.pv));
+                assert_eq!(path.settlement.map(|v| v.amount()), Some(path.pv));
                 count.set(count.get() + 1);
             }
             Ok(())
         },
-        || captured.price_gbm(&market, &grid, Some(Currency::USD)),
+        || captured.price_gbm(&market, &grid, Currency::USD),
     )?;
     assert_eq!(observed.get(), n);
     assert_eq!(result.capture.unwrap().streamed_paths, n);
@@ -539,7 +559,7 @@ fn capture_streaming_gbm_preserves_settlements_and_full_run_statistics() -> Resu
         },
         || {
             with_capture(Some(&outcomes_only()), || {
-                let local = captured.price_gbm(&market, &grid, Some(Currency::USD))?;
+                let local = captured.price_gbm(&market, &grid, Currency::USD)?;
                 let trace = local.capture.expect("direct result");
                 assert_eq!(trace.streamed_paths, 0);
                 assert_eq!(trace.paths.unwrap().paths.len(), n);

@@ -1,565 +1,299 @@
-//! SABR smile calibrator and deterministic calibration outcome.
-
-use super::super::expansion::PreparedSabrStrike;
+//! Explicit fit controls, observations and accepted slice diagnostics.
 use super::super::parameters::SabrParameters;
-use super::fit::{PreparedSabrFit, normalized_quote_weights};
-use super::multi_start::{
-    bounded_to_unconstrained, compute_sabr_jacobian, deterministic_sabr_starts,
-    run_deterministic_sabr_starts, unconstrained_to_bounded,
-};
-use finstack_quant_core::market_data::surfaces::SabrParameterData;
-use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
-use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
+use super::fit::PreparedSabrFit;
+use super::multi_start::{axis, fit_starts};
+use crate::volatility::{VolatilityConvention, same_number};
+use finstack_quant_core::math::{solver::BrentSolver, solver_multi::LevenbergMarquardtSolver};
+use finstack_quant_core::{Error, Result};
 
-/// SABR calibration with normalized relative quote residuals.
-///
-/// `tolerance` is the maximum accepted relative error of any final volatility
-/// quote (1e-4 means 0.01% of the quoted volatility). Vega weights sum to one,
-/// residuals are divided by each quote, and alpha is optimized in log space.
-/// These choices preserve calibration behavior when rate/volatility units scale.
-/// Final diagnostics contain signed errors in the original quote units.
-#[derive(Clone)]
-pub struct SabrCalibrator {
-    /// Tolerance for calibration convergence.
-    ///
-    /// Lower values give more accurate calibration but take longer.
-    /// See struct-level docs for guidance on choosing tolerance.
-    tolerance: f64,
-    /// Maximum iterations for the optimizer.
-    max_iterations: usize,
-    /// Model displacement applied to the forward and strikes before fitting.
-    shift: Option<f64>,
-    /// Whether alpha is solved numerically for an exact ATM match.
-    atm_pinning: bool,
+/// Local solver budgets and open physical search intervals.
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SabrFitControls {
+    /// Positive stopping threshold for the weighted relative residual norm.
+    pub residual_tolerance: f64,
+    /// Positive Euclidean step threshold in log-alpha ratio (free fits only) and sinh of the nu and rho logits.
+    pub step_tolerance: f64,
+    /// Positive attempted step budget per deterministic start.
+    pub max_iterations: usize,
+    /// Strictly ordered nonnegative endpoints in inverse square root years.
+    pub nu_bounds: [f64; 2],
+    /// Strictly ordered correlation endpoints in [-1,1].
+    pub rho_bounds: [f64; 2],
 }
 
-/// Calibrated SABR parameters and deterministic solver diagnostics.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+/// Free alpha or a root on the supplied increasing branch of the observed ATM quote.
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum SabrFitMode {
+    /// Optimize log alpha relative to the nearest quote's leading-order seed.
+    Free,
+    /// Solve for alpha on every physical nu/rho trial.
+    Pinned {
+        /// Positive closed alpha bracket in model scale units.
+        alpha_bracket: [f64; 2],
+        /// Positive absolute root tolerance in alpha units.
+        alpha_tolerance: f64,
+        /// Positive maximum Brent updates per pin.
+        max_updates: usize,
+        /// Positive ATM volatility error budget, no greater than the slice cap.
+        quote_tolerance: f64,
+    },
+}
+
+/// One smile at fixed beta. All observations use the same annualization clock.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SabrCalibrationRequest {
+    /// Original forward in decimal rates or price units.
+    pub forward: f64,
+    /// Distinct unshifted strikes in forward units, aligned with market vols.
+    pub strikes: Vec<f64>,
+    /// Positive annual volatilities, absolute decimals for Normal and relative decimals for Black.
+    pub market_vols: Vec<f64>,
+    /// Positive model expiry in years.
+    pub time_to_expiry: f64,
+    /// Fixed CEV exponent in [0,1].
+    pub beta: f64,
+    /// Source annual volatility convention including any quote displacement.
+    pub convention: VolatilityConvention,
+    /// Optional signed displacement in original forward units.
+    pub shift: Option<f64>,
+    /// Free or observed ATM pinned alpha.
+    pub mode: SabrFitMode,
+    /// Positive absolute error limit on each original volatility.
+    pub max_abs_quote_error: f64,
+    /// Additional observations at optimizer strikes checked before ranking, excluded from the objective.
+    #[serde(default)]
+    pub companion_quotes: Vec<(f64, f64)>,
+}
+
+/// Checked deterministic nine-start fit.
+#[derive(Clone, Debug)]
+pub struct SabrCalibrator(pub(super) SabrFitControls);
+
+/// Accepted fit with complete request provenance and actual work across all starts.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct SabrCalibrationOutcome {
-    /// Calibrated model parameters.
+    /// Original observations and native error policy.
+    pub request: SabrCalibrationRequest,
+    /// Solver controls and physical search bounds.
+    pub controls: SabrFitControls,
+    /// Calibrated parameters with literal beta and displacement.
     pub parameters: SabrParameters,
-    /// Total iterations consumed across all attempted starts.
-    pub total_iterations: usize,
-    /// Iterations consumed by the selected start.
+    /// Attempted steps across starts, unavailable when a solver aborted without statistics.
+    pub total_iterations: Option<usize>,
+    /// Attempted steps at the selected start.
     pub winning_iterations: usize,
-    /// Actual objective residual invocations across all deterministic starts,
-    /// including attempts rejected by the solver or final quote-fit checks.
-    pub residual_evaluations: usize,
-    /// Initial alpha, nu, and rho values for the selected start.
+    /// Accepted steps at the selected start.
+    pub accepted_steps: usize,
+    /// Literal LM termination reason of the selected start.
+    pub termination: String,
+    /// Zero-based nu-major schedule index.
+    pub winning_index: usize,
+    /// Actual physical alpha, nu and rho at the selected start.
     pub winning_start: [f64; 3],
-    /// Signed model-minus-market errors, in the original quote units: decimal
-    /// absolute rate volatility for normal quotes, relative decimals for Black.
+    /// Residual callback invocations including aborted work.
+    pub residual_evaluations: usize,
+    /// Analytic Jacobian callback invocations including aborted work.
+    pub jacobian_evaluations: usize,
+    /// Attempted inner alpha solves excluding cache hits.
+    pub pin_solves: usize,
+    /// ATM evaluations for pinning including bracket and final checks.
+    pub atm_evaluations: usize,
+    /// Final candidate quote evaluations across all starts.
+    pub candidate_reprices: usize,
+    /// Signed model minus observed annual volatilities in caller order.
     pub quote_errors: Vec<f64>,
-    /// Largest absolute quote error divided by its positive market quote.
-    pub max_relative_quote_error: f64,
-    /// Parameter names whose calibrated values landed on configured bounds.
-    pub parameters_at_bounds: Vec<String>,
+    /// Largest absolute original quote error, including companions.
+    pub max_abs_quote_error: f64,
+    /// Norm of the final weighted relative volatility residuals.
+    pub weighted_norm: f64,
+    /// Start indices and causes for each failed or rejected start.
+    pub rejections: Vec<String>,
 }
 
 impl SabrCalibrator {
-    fn validate_settings(&self) -> Result<()> {
-        if !self.tolerance.is_finite() || self.tolerance <= 0.0 || self.max_iterations == 0 {
-            return Err(Error::Validation("SABR calibration requires positive finite relative tolerance and nonzero iteration budget".to_owned()));
-        }
-        Ok(())
-    }
-
-    /// Create a calibrator accepting at most 1e-4 relative quote error.
-    ///
-    /// Uses nine deterministic starts and up to 2000 iterations per start.
-    pub fn new() -> Self {
-        Self {
-            tolerance: 1e-4,
-            max_iterations: 2000,
-            shift: None,
-            atm_pinning: false,
-        }
-    }
-
-    /// Create a calibrator accepting at most 1e-8 relative quote error.
-    pub fn high_precision() -> Self {
-        Self {
-            tolerance: 1e-8,
-            max_iterations: 200,
-            shift: None,
-            atm_pinning: false,
-        }
-    }
-
-    /// Set the model displacement applied before fitting.
+    /// Validate explicit local solver and search controls.
     ///
     /// # Arguments
     ///
-    /// * `shift` - Signed finite displacement in forward and strike units.
-    ///   Shifted Black requires an explicit value, including zero. Black
-    ///   requires `None`. Normal admits either. Calibration checks the quote type.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for a non-finite displacement.
-    pub fn with_shift(mut self, shift: Option<f64>) -> Result<Self> {
-        if shift.is_some_and(|value| !value.is_finite()) {
+    /// * `controls` - Finite strictly ordered physical search intervals, positive numerical tolerances and attempted steps per start.
+    pub fn new(controls: SabrFitControls) -> Result<Self> {
+        let c = controls;
+        LevenbergMarquardtSolver::new(c.residual_tolerance, c.step_tolerance, c.max_iterations)?;
+        if c.nu_bounds[0] < 0. || c.rho_bounds[0] < -1. || c.rho_bounds[1] > 1. {
             return Err(Error::Validation(
-                "SABR model displacement must be finite".into(),
+                "SABR bounds require nonnegative nu and correlation in [-1,1]".into(),
             ));
         }
-        self.shift = shift;
-        Ok(self)
-    }
-
-    /// Enable or disable exact ATM pinning.
-    ///
-    /// # Arguments
-    ///
-    /// * `atm_pinning` - When `true`, alpha is solved numerically so the
-    ///   model reproduces the ATM volatility interpolated from the quotes
-    ///   exactly, and only nu and rho are fitted to the smile.
-    pub fn with_atm_pinning(mut self, atm_pinning: bool) -> Self {
-        self.atm_pinning = atm_pinning;
-        self
-    }
-
-    /// Set the maximum accepted relative error of every final volatility quote.
-    ///
-    /// # Arguments
-    ///
-    /// * `tolerance` - Finite positive dimensionless error limit; 1e-4 accepts at most 0.01% of each quoted volatility.
-    pub fn with_tolerance(mut self, tolerance: f64) -> Self {
-        self.tolerance = tolerance;
-        self
-    }
-
-    /// Set maximum iterations
-    ///
-    /// # Arguments
-    ///
-    /// * `max_iterations` - Positive cap on solver iterations before convergence failure.
-    pub fn with_max_iterations(mut self, max_iterations: usize) -> Self {
-        self.max_iterations = max_iterations;
-        self
-    }
-
-    /// Maximum accepted dimensionless relative error of every fitted volatility quote.
-    pub fn tolerance(&self) -> f64 {
-        self.tolerance
-    }
-
-    /// Iteration cap before the solver reports non-convergence.
-    pub fn max_iterations(&self) -> usize {
-        self.max_iterations
-    }
-
-    /// Model displacement applied before fitting.
-    pub fn shift(&self) -> Option<f64> {
-        self.shift
-    }
-
-    /// Whether alpha is pinned to the interpolated ATM volatility.
-    pub fn atm_pinning(&self) -> bool {
-        self.atm_pinning
-    }
-
-    /// Calibrate SABR and return the parameters with solver diagnostics.
-    ///
-    /// Applies the configured shift and ATM-pinning policy and runs a
-    /// deterministic multi-start fit. The selected quote type sets the units
-    /// and the pricing formula for the objective and residual checks.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for invalid settings, fewer than three
-    /// aligned positive quotes, invalid shifted rates, or a fit outside the
-    /// configured per-quote error tolerance.
-    ///
-    /// # Arguments
-    ///
-    /// * `forward` - Unshifted forward price or decimal rate.
-    /// * `strikes` - Unshifted strikes in the same units as `forward`; at
-    ///   least three distinct strikes, aligned with `market_vols`.
-    /// * `market_vols` - Implied volatilities aligned with `strikes`.
-    /// * `time_to_expiry` - Time to expiry in years.
-    /// * `beta` - Fixed SABR elasticity parameter in `[0, 1]`.
-    /// * `quote_type` - Input annualized Normal or Black quote type. Shifted Black requires an explicit
-    ///   model displacement.
-    pub fn calibrate(
-        &self,
-        forward: f64,
-        strikes: &[f64],
-        market_vols: &[f64],
-        time_to_expiry: f64,
-        beta: f64,
-        quote_type: VolQuoteType,
-    ) -> Result<SabrCalibrationOutcome> {
-        if strikes.len() != market_vols.len() || strikes.len() < 3 {
-            return Err(Error::Validation(format!(
-                "SABR calibration requires at least three aligned strike/vol quotes; strikes={}, vols={}",
-                strikes.len(),
-                market_vols.len()
-            )));
-        }
-        let mut sorted_strikes = strikes.to_vec();
-        sorted_strikes.sort_by(f64::total_cmp);
-        if sorted_strikes.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(Error::Validation(
-                "SABR optimizer strikes must be distinct".into(),
-            ));
-        }
-        if self.atm_pinning {
-            self.fit_atm_pinned(
-                forward,
-                strikes,
-                market_vols,
-                time_to_expiry,
-                beta,
-                quote_type,
-            )
-        } else {
-            self.fit_free(
-                forward,
-                strikes,
-                market_vols,
-                time_to_expiry,
-                beta,
-                quote_type,
-            )
-        }
-    }
-
-    fn prepare_sabr_fit<'a>(
-        &self,
-        forward: f64,
-        strikes: &'a [f64],
-        market_vols: &'a [f64],
-        time_to_expiry: f64,
-        beta: f64,
-        quote_type: VolQuoteType,
-    ) -> Result<PreparedSabrFit<'a>> {
-        self.validate_settings()?;
-        let solver =
-            LevenbergMarquardtSolver::new(self.tolerance.min(1e-10), 1e-12, self.max_iterations)?;
-        let template =
-            SabrParameters::from(SabrParameterData::new(1.0, beta, 0.4, 0.0, self.shift)?);
-        let prepared: Vec<_> = strikes
-            .iter()
-            .map(|&strike| {
-                PreparedSabrStrike::new(&template, forward, strike, time_to_expiry, quote_type)
-            })
-            .collect::<Result<_>>()?;
-        let atm = PreparedSabrStrike::new(&template, forward, forward, time_to_expiry, quote_type)?;
-        let weights = normalized_quote_weights(
-            forward,
-            strikes,
-            market_vols,
-            time_to_expiry,
-            &template,
-            quote_type,
-        )?;
-        let atm_vol = self.find_atm_vol(forward, strikes, market_vols)?;
-        let starts = deterministic_sabr_starts(atm.leading_alpha(atm_vol)?);
-        Ok(PreparedSabrFit {
-            forward,
-            strikes,
-            market_vols,
-            time_to_expiry,
-            quote_type,
-            tolerance: self.tolerance,
-            weights,
-            atm_vol,
-            atm,
-            template,
-            starts,
-            prepared,
-            solver,
-        })
-    }
-
-    /// Fit alpha, nu, and rho freely (no ATM pinning) on positive inputs.
-    fn fit_free(
-        &self,
-        forward: f64,
-        strikes: &[f64],
-        market_vols: &[f64],
-        time_to_expiry: f64,
-        beta: f64,
-        quote_type: VolQuoteType,
-    ) -> Result<SabrCalibrationOutcome> {
-        let fit = self.prepare_sabr_fit(
-            forward,
-            strikes,
-            market_vols,
-            time_to_expiry,
-            beta,
-            quote_type,
-        )?;
-        let outcome = run_deterministic_sabr_starts(
-            fit.starts.clone(),
-            fit.tolerance,
-            "SABR",
-            beta,
-            |physical_start| {
-                let initial = [
-                    physical_start[0].ln(),
-                    bounded_to_unconstrained(physical_start[1], 0.001, 2.0),
-                    bounded_to_unconstrained(physical_start[2], -0.99, 0.99),
-                ];
-                let calls = std::cell::Cell::new(0);
-                let residuals = |unconstrained: &[f64],
-                                 output: &mut [f64]|
-                 -> finstack_quant_core::Result<()> {
-                    calls.set(calls.get() + 1);
-                    let alpha = unconstrained[0].exp();
-                    let nu = unconstrained_to_bounded(unconstrained[1], 0.001, 2.0);
-                    let rho = unconstrained_to_bounded(unconstrained[2], -0.99, 0.99);
-                    let parameters = fit.template.with_fit_coordinates(alpha, nu, rho)?;
-                    fit.evaluate_residuals(&parameters, output)
-                };
-                let jacobian =
-                    |coordinates: &[f64], output: &mut [f64]| -> finstack_quant_core::Result<()> {
-                        compute_sabr_jacobian(
-                            &fit.prepared,
-                            &fit.weights,
-                            &fit.template,
-                            coordinates,
-                            output,
-                        )
-                    };
-                let solution = fit.solver.solve_least_squares_with_jacobian(
-                    residuals,
-                    jacobian,
-                    &initial,
-                    fit.prepared.len(),
-                );
-                (solution, calls.get())
-            },
-            |solution| {
-                let physical = [
-                    solution.params[0].exp(),
-                    unconstrained_to_bounded(solution.params[1], 0.001, 2.0),
-                    unconstrained_to_bounded(solution.params[2], -0.99, 0.99),
-                ];
-                let parameters = fit
-                    .template
-                    .with_fit_coordinates(physical[0], physical[1], physical[2])
-                    .ok()?;
-                fit.candidate_fits(&parameters).then_some(physical)
-            },
-        )?
-        .into_outcome();
-        fit.validate_quote_fit(outcome)
-    }
-
-    /// Find the ATM volatility (volatility at `strike == forward`) from a
-    /// discrete market smile.
-    ///
-    /// The smile rarely carries a quote exactly at the forward, so this
-    /// **interpolates** the two bracketing quotes rather than snapping to the
-    /// nearest strike. Interpolation is linear in total variance `σ²·T`; since
-    /// every quote in a single-expiry slice shares the same `T`, that is
-    /// equivalent to interpolating `σ²` linearly in strike. Snapping to the
-    /// nearest strike (the previous behaviour) pins the ATM-calibration target
-    /// to a genuinely off-ATM quote whenever the grid omits the forward.
-    ///
-    /// Outside the quoted strike range the nearest endpoint vol is used (flat
-    /// extrapolation) — extrapolating an ATM level past the wings is not
-    /// meaningful.
-    pub(super) fn find_atm_vol(&self, forward: f64, strikes: &[f64], vols: &[f64]) -> Result<f64> {
-        if strikes.is_empty() || vols.is_empty() {
-            return Err(Error::Validation(
-                "SABR find_atm_vol: empty strikes/vols".to_string(),
-            ));
-        }
-        if strikes.len() != vols.len() {
-            return Err(Error::Validation(format!(
-                "SABR find_atm_vol: strikes length ({}) must match vols length ({})",
-                strikes.len(),
-                vols.len()
-            )));
-        }
-
-        // Pair and sort by strike so bracketing works regardless of input order.
-        let mut quotes: Vec<(f64, f64)> =
-            strikes.iter().copied().zip(vols.iter().copied()).collect();
-        quotes.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        // Single quote: nothing to interpolate.
-        let first = quotes
-            .first()
-            .ok_or_else(|| Error::Validation("SABR find_atm_vol: no quotes".to_string()))?;
-        let last = quotes
-            .last()
-            .ok_or_else(|| Error::Validation("SABR find_atm_vol: no quotes".to_string()))?;
-        if quotes.len() == 1 || forward <= first.0 {
-            return Ok(first.1);
-        }
-        if forward >= last.0 {
-            return Ok(last.1);
-        }
-
-        for window in quotes.windows(2) {
-            let (k_lo, v_lo) = window[0];
-            let (k_hi, v_hi) = window[1];
-            if forward >= k_lo && forward <= k_hi {
-                if (forward - k_lo).abs() == 0.0 {
-                    return Ok(v_lo);
-                }
-                if (forward - k_hi).abs() == 0.0 {
-                    return Ok(v_hi);
-                }
-                // Linear-in-variance interpolation.
-                let w = (forward - k_lo) / (k_hi - k_lo);
-                let var_lo = v_lo * v_lo;
-                let var_hi = v_hi * v_hi;
-                let var_atm = var_lo + (var_hi - var_lo) * w;
-                if var_atm < 0.0 {
-                    return Err(Error::Validation(format!(
-                        "SABR find_atm_vol: interpolated variance {var_atm:.6e} is negative \
-                         (k_lo={k_lo}, k_hi={k_hi}, v_lo={v_lo}, v_hi={v_hi})"
-                    )));
-                }
-                return Ok(var_atm.sqrt());
+        for bounds in [c.nu_bounds, c.rho_bounds] {
+            let [a, b, c] = axis(bounds)?;
+            if !(a < b && b < c) {
+                return Err(Error::Validation(
+                    "SABR requires distinct interior starts".into(),
+                ));
             }
         }
-
-        Ok(first.1)
+        Ok(Self(controls))
     }
 
-    /// Fit nu and rho with alpha solved numerically for an exact ATM match.
+    /// Fit one complete observed smile using the checked expansion and native quote gate.
     ///
-    /// The ATM target is the volatility interpolated (linearly in variance)
-    /// to the forward from the quoted smile; see [`Self::find_atm_vol`].
-    fn fit_atm_pinned(
+    /// # Arguments
+    ///
+    /// * `request` - Original paired annual volatility observations, conventions, mode and positive native quote limit.
+    pub fn calibrate(&self, request: &SabrCalibrationRequest) -> Result<SabrCalibrationOutcome> {
+        fit_starts(&self.prepare(request)?)
+    }
+
+    fn prepare<'a>(&self, request: &'a SabrCalibrationRequest) -> Result<PreparedSabrFit<'a>> {
+        let cap = request.max_abs_quote_error;
+        if !cap.is_finite() || cap <= 0. {
+            return Err(Error::Validation(
+                "SABR requires a finite positive native quote cap".into(),
+            ));
+        }
+        let pin_work = match request.mode {
+            SabrFitMode::Free => Some(0),
+            SabrFitMode::Pinned {
+                alpha_bracket: [lo, hi],
+                alpha_tolerance,
+                max_updates,
+                quote_tolerance,
+            } => {
+                if !(lo > 0.
+                    && lo < hi
+                    && hi.is_finite()
+                    && quote_tolerance > 0.
+                    && quote_tolerance <= cap)
+                {
+                    return Err(Error::Validation("SABR pin requires a positive ordered alpha bracket and a positive ATM limit within the quote cap".into()));
+                }
+                BrentSolver::new(alpha_tolerance, max_updates)?;
+                max_updates.checked_add(3)
+            }
+        };
+        let callbacks = self
+            .0
+            .max_iterations
+            .checked_mul(2)
+            .and_then(|x| x.checked_add(3));
+        let rows = request
+            .strikes
+            .len()
+            .checked_add(request.companion_quotes.len());
+        let _budget = (|| {
+            callbacks?.checked_mul(9)?.checked_mul(
+                pin_work?
+                    .checked_add(rows?.checked_mul(3)?)?
+                    .checked_add(1)?,
+            )
+        })()
+        .ok_or_else(|| Error::Validation("SABR calibration work budget overflow".into()))?;
+        PreparedSabrFit::new(request, self.0)
+    }
+}
+
+impl serde::Serialize for SabrCalibrationOutcome {
+    fn serialize<S: serde::Serializer>(
         &self,
-        forward: f64,
-        strikes: &[f64],
-        market_vols: &[f64],
-        time_to_expiry: f64,
-        beta: f64,
-        quote_type: VolQuoteType,
-    ) -> Result<SabrCalibrationOutcome> {
-        let fit = self.prepare_sabr_fit(
-            forward,
-            strikes,
-            market_vols,
-            time_to_expiry,
-            beta,
-            quote_type,
-        )?;
-        let outcome = run_deterministic_sabr_starts(
-            fit.starts.clone(),
-            fit.tolerance,
-            "ATM-pinned SABR",
-            beta,
-            |physical_start| {
-                let initial = [
-                    bounded_to_unconstrained(physical_start[1], 0.001, 2.0),
-                    bounded_to_unconstrained(physical_start[2], -0.99, 0.99),
-                ];
-                let calls = std::cell::Cell::new(0);
-                let residuals = |unconstrained: &[f64],
-                                 output: &mut [f64]|
-                 -> finstack_quant_core::Result<()> {
-                    calls.set(calls.get() + 1);
-                    let nu = unconstrained_to_bounded(unconstrained[0], 0.001, 2.0);
-                    let rho = unconstrained_to_bounded(unconstrained[1], -0.99, 0.99);
-                    let alpha = solve_alpha_for_atm(
-                        &fit.atm,
-                        &fit.template,
-                        fit.atm_vol,
-                        nu,
-                        rho,
-                        self.tolerance.min(1e-10),
-                    )?;
-                    let parameters = fit.template.with_fit_coordinates(alpha, nu, rho)?;
-                    fit.evaluate_residuals(&parameters, output)
-                };
-                let solution =
-                    fit.solver
-                        .solve_least_squares(residuals, &initial, market_vols.len());
-                (solution, calls.get())
-            },
-            |solution| {
-                let nu = unconstrained_to_bounded(solution.params[0], 0.001, 2.0);
-                let rho = unconstrained_to_bounded(solution.params[1], -0.99, 0.99);
-                solve_alpha_for_atm(
-                    &fit.atm,
-                    &fit.template,
-                    fit.atm_vol,
-                    nu,
-                    rho,
-                    self.tolerance.min(1e-10),
-                )
-                .ok()
-                .map(|alpha| [alpha, nu, rho])
-                .filter(|&physical| {
-                    fit.template
-                        .with_fit_coordinates(physical[0], physical[1], physical[2])
-                        .ok()
-                        .is_some_and(|parameters| fit.candidate_fits(&parameters))
-                })
-            },
-        )?
-        .into_outcome();
-        fit.validate_quote_fit(outcome)
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
     }
 }
 
-/// Solve for alpha that matches target ATM volatility given other SABR parameters.
-///
-/// Uses Newton iteration on the shared checked quote and alpha derivative.
-pub(in crate::volatility::sabr) fn solve_alpha_for_atm(
-    atm: &PreparedSabrStrike,
-    template: &SabrParameters,
-    target_atm_vol: f64,
-    nu: f64,
-    rho: f64,
-    tolerance: f64,
-) -> Result<f64> {
-    let alpha_start = atm.leading_alpha(target_atm_vol)?;
-    let mut alpha = alpha_start;
-
-    const MAX_ITER: usize = 50;
-
-    let mut last_error = f64::INFINITY;
-    for _ in 0..MAX_ITER {
-        let params = template.with_fit_coordinates(alpha, nu, rho)?;
-        let model_vol = atm.evaluate(&params)?;
-
-        let error = model_vol - target_atm_vol;
-        last_error = error;
-        if error.abs() <= tolerance * target_atm_vol {
-            return Ok(alpha);
-        }
-
-        let [d_vol_d_alpha, ..] = atm.gradient(&params)?;
-        if d_vol_d_alpha.abs() < 1e-14 {
-            break; // Can't continue Newton iteration
-        }
-
-        // Newton step with damping for stability
-        let step = -error / d_vol_d_alpha;
-        alpha += step.clamp(-alpha * 0.5, alpha * 0.5);
-
-        if alpha <= 0.0 {
-            alpha = alpha_start * 0.5;
-        }
+impl<'de> serde::Deserialize<'de> for SabrCalibrationOutcome {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = Self::deserialize(deserializer)?;
+        value
+            .validate_restored()
+            .map_err(serde::de::Error::custom)?;
+        Ok(value)
     }
-
-    // Non-convergence is an error: silently returning the last iterate breaks
-    // the ATM-pinning contract (the final quote budget may be looser than the pin tolerance).
-    Err(Error::Calibration {
-        message: format!(
-            "solve_alpha_for_atm did not converge within {MAX_ITER} Newton iterations: \
-             last alpha {alpha:.6e} leaves ATM vol error {last_error:.3e} \
-             (tolerance {tolerance:.1e}) for beta {}, nu {nu}, rho {rho}.",
-            template.beta
-        ),
-        category: "sabr_atm_alpha".to_string(),
-    })
 }
 
-impl Default for SabrCalibrator {
-    fn default() -> Self {
-        Self::new()
+impl SabrCalibrationOutcome {
+    // Recheck the native gate without repeating the optimization or fabricating
+    // solver statistics. Failed solves can leave the aggregate count unknown.
+    fn validate_restored(&self) -> Result<()> {
+        let r = &self.request;
+        let c = self.controls;
+        let fit = SabrCalibrator::new(c)?.prepare(r)?;
+        let p = &self.parameters;
+        let error = || Error::Validation("SABR fit and reported evidence disagree".into());
+        if self.winning_index >= 9
+            || self.rejections.len() > 8
+            || self.winning_iterations > c.max_iterations
+            || self.accepted_steps > self.winning_iterations
+            || self
+                .total_iterations
+                .is_some_and(|n| n < self.winning_iterations || n > 9 * c.max_iterations)
+            || !matches!(
+                self.termination.as_str(),
+                "ConvergedResidualNorm" | "StepTooSmall" | "DampingLimit" | "MaxIterations"
+            )
+            || self.residual_evaluations == 0
+            || self.residual_evaluations > 9 * (c.max_iterations + 1)
+            || self.jacobian_evaluations > 9 * c.max_iterations
+            || self.candidate_reprices < r.strikes.len() + r.companion_quotes.len()
+            || self.candidate_reprices > 9 * (r.strikes.len() + r.companion_quotes.len())
+            || !same_number(p.beta(), r.beta)
+            || p.shift() != r.shift
+            || !(c.nu_bounds[0] < p.nu()
+                && p.nu() < c.nu_bounds[1]
+                && c.rho_bounds[0] < p.rho()
+                && p.rho() < c.rho_bounds[1])
+            || self.quote_errors.len() != r.strikes.len()
+            || !self.weighted_norm.is_finite()
+            || self.weighted_norm < 0.
+            || !self.max_abs_quote_error.is_finite()
+            || self.max_abs_quote_error > r.max_abs_quote_error
+            || self
+                .quote_errors
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > self.max_abs_quote_error)
+        {
+            return Err(error());
+        }
+        let [a, n, h] = self.winning_start;
+        if !a.is_finite()
+            || a <= 0.
+            || !same_number(n, axis(c.nu_bounds)?[self.winning_index / 3])
+            || !same_number(h, axis(c.rho_bounds)?[self.winning_index % 3])
+        {
+            return Err(error());
+        }
+        match r.mode {
+            SabrFitMode::Free if self.pin_solves != 0 || self.atm_evaluations != 0 => {
+                return Err(error());
+            }
+            SabrFitMode::Pinned {
+                alpha_bracket: [lo, hi],
+                max_updates,
+                ..
+            } => {
+                if self.pin_solves == 0
+                    || self.pin_solves > 9 * (2 * c.max_iterations + 3)
+                    || self.atm_evaluations > self.pin_solves * (max_updates + 3)
+                    || !(lo..=hi).contains(&p.alpha())
+                    || !(lo..=hi).contains(&a)
+                {
+                    return Err(error());
+                }
+                fit.atm.check_pin_branch(lo, hi, p.nu(), p.rho())?;
+            }
+            SabrFitMode::Free => {}
+        }
+        fit.candidate(p)?;
+        Ok(())
     }
 }

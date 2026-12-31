@@ -912,8 +912,8 @@ fn capture_contains_only_held_out_paths_through_the_actual_exercise_date() {
         assert_eq!((event.step, event.time), (step, time));
         assert_eq!(step + 1, path.times.len());
         assert_eq!(path.termination_step, (step < 8).then_some(step));
-        assert_eq!(path.payoffs[step], path.settlement);
-        assert!((path.settlement.unwrap() - cash).abs() < 1e-12);
+        assert_eq!(path.payoffs[step], path.settlement.map(|v| v.amount()));
+        assert!((path.settlement.unwrap().amount() - cash).abs() < 1e-12);
         assert_eq!(path.cashflows.len(), 1);
         let payment = &path.cashflows[0];
         assert_eq!(payment.payment_time, Some(time));
@@ -1098,7 +1098,7 @@ fn zero_volatility_replay_can_request_capture_after_fitting() {
         let path = &paths.paths[0];
         // Zero-volatility forward curve at eighth-year intervals and its
         // maturity cash/PV from the independent lognormal worksheet.
-        assert!((path.settlement.unwrap() - 5.127109637602412).abs() < 1e-11);
+        assert!((path.settlement.unwrap().amount() - 5.127109637602412).abs() < 1e-11);
         assert!((path.pv - 4.877057549928598).abs() < 1e-12);
         assert!((price.estimate.mean.amount() - 4.877057549928598).abs() < 1e-12);
         if request.states {
@@ -1126,7 +1126,36 @@ fn zero_volatility_replay_can_request_capture_after_fitting() {
             assert!(path.states.is_empty() && path.cashflows.is_empty() && path.events.is_empty());
         }
         if request.payoffs {
-            assert_eq!(path.payoffs[8], path.settlement);
+            assert_eq!(path.payoffs[8], path.settlement.map(|v| v.amount()));
         }
     }
+}
+
+#[test]
+fn held_out_half_year_put_agrees_with_independent_exercise_grid_integral() {
+    // Record 23. Independent integration over the half-year exercise
+    // boundary and terminal payoff gives 6.4896326729. The $0.10 band
+    // covers over four held-out SEs (unpaired SD below 10) on 200k
+    // pairs, plus small exercise-policy approximation error.
+    let config = LsmcSettings {
+        time_grid: TimeGridSpec::Times {
+            times: vec![0., 0.5, 1.],
+        },
+        exercise_at_start: false,
+        training_paths: 20_000,
+        num_paths: 200_000,
+        basis_degree: 3,
+        ..settings()
+    };
+    let market = OptionMarketParams {
+        dividend_yield: 0.02,
+        ..put()
+    };
+    let result = LsmcPricer::new(config)
+        .unwrap()
+        .price_american(&market)
+        .unwrap();
+    assert_eq!(result.training_groups, 20_000);
+    assert_eq!(result.estimate.num_paths, 200_000);
+    assert!((result.estimate.mean.amount() - 6.4896326729).abs() < 0.10);
 }

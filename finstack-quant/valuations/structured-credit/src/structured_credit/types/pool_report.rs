@@ -51,20 +51,16 @@ pub struct PoolReport {
     /// a decimal, `weighted_avg_spread_bp` basis points and
     /// `defaulted_balance_pct` percent points.
     pub stats: PoolStats,
-    /// Moody's weighted-average rating factor, the number the `clo_warf` metric
-    /// and `PeriodDiagnostics::warf` report: weighted by balance over the
-    /// performing rows only (defaulted and non-positive-balance rows are out of
-    /// both numerator and denominator). An unrated asset takes the Moody's table
-    /// factor for `NR`. `None` when no performing balance remains; the
-    /// `clo_warf` metric, which must return a number, reports `0.0` there.
+    /// Dimensionless WARF on positive performing par, using the selected
+    /// pool rating-factor snapshot. Unavailable without a selection, a positive
+    /// performing balance and complete coverage of its ratings.
     pub warf: Option<f64>,
     /// Balance per `PoolAsset::obligor_id`.
     pub by_obligor: Vec<PoolConcentrationEntry>,
     /// Balance per `PoolAsset::industry`.
     pub by_industry: Vec<PoolConcentrationEntry>,
     /// Balance per `PoolAsset::rating` wire form. An asset with no rating is in
-    /// the null-key row, not in an explicit `"NR"` row, although WARF weights
-    /// both with the `NR` factor.
+    /// the null-key row, separate from an explicit `"NR"` row.
     pub by_rating: Vec<PoolConcentrationEntry>,
 }
 
@@ -144,7 +140,7 @@ impl PoolReport {
 ///
 /// Representative lines and instrument collateral are first normalized to asset
 /// rows (see [`AssetPool::normalized`]); they carry no obligor, industry or
-/// rating, so they land in the null-key rows and `warf` weights them as unrated.
+/// rating, so they land in the null-key rows and leave WARF unavailable.
 ///
 /// # Arguments
 ///
@@ -162,7 +158,7 @@ impl PoolReport {
 ///
 /// Returns an error when the pool cannot be normalized, an asset is not in the
 /// pool's base currency, the weighted-average maturity cannot be measured, or
-/// the Moody's table has no factor for a performing asset's rating.
+/// the weighted factor cannot be represented.
 pub fn pool_report(pool: &AssetPool, as_of: Date) -> Result<PoolReport> {
     let pool = pool.normalized_view(as_of)?;
     let assets = &pool.assets;
@@ -174,6 +170,7 @@ pub fn pool_report(pool: &AssetPool, as_of: Date) -> Result<PoolReport> {
         total_balance,
         stats: calculate_pool_stats(&pool, as_of)?,
         warf: weighted_avg_rating_factor(
+            pool.rating_factor_table.as_ref(),
             assets
                 .iter()
                 .filter(|asset| !asset.defaulted)

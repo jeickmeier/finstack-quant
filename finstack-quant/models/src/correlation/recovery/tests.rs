@@ -7,16 +7,18 @@ fn invalid_recovery_inputs_fail_every_construction_path() {
         (-0.1, 0.2, 0.4),
         (1.1, 0.2, 0.4),
         (0.4, -0.1, 0.4),
-        (0.4, 0.6, 0.4),
+        (0.4, 0.0, 0.4),
+        (0.0, 0.25, 0.4),
+        (1.0, 0.25, 0.4),
         (0.4, 0.2, -1.1),
         (0.4, 0.2, 1.1),
     ] {
         assert!(CorrelatedRecovery::new(mean, vol, corr).is_err());
-        assert!(RecoverySpec::market_correlated(mean, vol, corr).is_err());
-        let spec = RecoverySpec::MarketCorrelated {
-            mean_recovery: mean,
-            recovery_volatility: vol,
-            factor_correlation: corr,
+        assert!(RecoverySpec::logistic_normal(mean, vol, corr).is_err());
+        let spec = RecoverySpec::LogisticNormal {
+            center: mean,
+            logit_scale: vol,
+            systematic_loading: corr,
         };
         assert!(spec.build().is_err());
         let wire = serde_json::to_value(spec).expect("wire");
@@ -28,7 +30,8 @@ fn invalid_recovery_inputs_fail_every_construction_path() {
         assert!(CorrelatedRecovery::new(0.4, 0.2, bad).is_err());
     }
     for corr in [-1.0, 1.0] {
-        let model = CorrelatedRecovery::new(0.4, 0.5, corr).expect("boundary inputs");
+        let model =
+            CorrelatedRecovery::new(0.4, 2.0833333333333335, corr).expect("boundary inputs");
         // Independent composite Gauss-Legendre logistic-normal integration.
         assert!((model.expected_recovery() - 0.44034219193628366).abs() < 1e-10);
         assert_eq!(model.conditional_recovery(0.0).unwrap(), 0.4);
@@ -38,7 +41,7 @@ fn invalid_recovery_inputs_fail_every_construction_path() {
 #[test]
 fn building_preserves_every_accepted_recovery_location() {
     for mean in [0.0, 0.01, 0.03, 0.40, 0.98, 1.0] {
-        let spec = RecoverySpec::market_correlated(mean, 0.0, 0.4).expect("valid recovery");
+        let spec = RecoverySpec::constant(mean).expect("valid recovery");
         let model = spec.build().expect("valid recovery model");
         assert!((model.conditional_recovery(0.0).expect("conditional mean") - mean).abs() < 1e-12);
         assert!((model.expected_recovery() - mean).abs() < 1e-12);
@@ -46,22 +49,13 @@ fn building_preserves_every_accepted_recovery_location() {
 }
 
 #[test]
-fn test_recovery_spec_default() {
-    let spec = RecoverySpec::default();
-    assert!(matches!(spec, RecoverySpec::Constant { rate } if (rate - 0.40).abs() < 1e-10));
-}
-
-#[test]
 fn test_recovery_spec_builders() {
     let constant = RecoverySpec::constant(0.35).expect("valid recovery rate");
     assert!((constant.build().expect("model").expected_recovery() - 0.35).abs() < 1e-10);
 
-    let correlated =
-        RecoverySpec::market_correlated(0.40, 0.25, 0.40).expect("valid recovery inputs");
+    let correlated = RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.40)
+        .expect("valid recovery inputs");
     assert!((correlated.build().expect("model").expected_recovery() - 0.40).abs() < 0.05);
-
-    let market_std = RecoverySpec::market_standard_stochastic().expect("valid model inputs");
-    assert!((market_std.build().expect("model").expected_recovery() - 0.40).abs() < 0.05);
 }
 
 #[test]
@@ -81,7 +75,7 @@ fn test_recovery_spec_build() {
     let specs = [
         (RecoverySpec::constant(0.40).unwrap(), 0.4, 0.4),
         (
-            RecoverySpec::market_correlated(0.40, 0.25, 0.40).unwrap(),
+            RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.40).unwrap(),
             0.4179341099624816,
             0.41579596812139974,
         ),
@@ -133,7 +127,7 @@ fn constant_recovery_ignores_the_market_factor() {
     assert_eq!(model.expected_recovery(), 0.40);
     assert!((model.lgd() - 0.60).abs() < 1e-10);
     assert!(!model.is_stochastic());
-    assert_eq!(model.recovery_volatility(), 0.0);
+    assert_eq!(model.get_logit_scale(), 0.0);
     for z in [-3.0, -1.0, 0.0, 1.0, 3.0] {
         assert_eq!(model.conditional_recovery(z).expect("finite factor"), 0.40);
     }

@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-09: Heston QE variance, integrated-variance approximation and martingale correction
 
 - Decision status: **Accepted — complete checked Heston QE-M package, 2026-11-11**.
-- Implementation status: Existing Heston QE spot and variance paths observed. Checked QE-M, exact deterministic limits and caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent moment, pole, small-volatility, deterministic-variance and carry examples checked. Runtime, host and pricing qualification are pending.
+- Implementation status: Checked QE-M with a fixed switch, conditional normalization, exact deterministic integral and explicit simulation settings implemented.
+- Validation status: Tests cover divergent moments in both regimes, compensation at the atom, deterministic variance, small positive volatility and actual carry endpoints. Wider product and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -166,30 +166,29 @@
     integrated variance and the joint transition approximate.
     [Heston and Broadie–Kaya references](../../../REFERENCES.md#checked-heston-qe-m-spot-paths).
 
-## Observed choice and domain
+## Implementation
 
-Heston carries spot and instantaneous variance, with correlated spot/variance Brownian drivers. Checked model inputs come from `HestonPricingParams`: finite decimal r/q, strictly positive finite kappa/theta/sigma_v/v0, and rho strictly between -1 and 1; generic process constructors trust the supplied object. Variance v/theta/v0 is annualized volatility squared, kappa is inverse years and time is a year fraction. Default and convenience paths use QE with threshold 1.5 and trapezoidal integrated variance. Explicit Euler uses engine correlation and full-truncation coefficient evaluation. Feller is an inclusive diagnostic, not an enforcement gate.
+The [Heston process](../../../../finstack-quant/models/src/monte_carlo/process/heston.rs)
+requires the [dedicated transition](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_heston.rs).
+Prepared carry uses stored adjacent endpoints. The receiving event carries
+the full integrated variance, before the orthogonal noise split. The
+[shared law](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_common.rs)
+uses its own draw for the conditional normalization and distinguishes
+a pole from arithmetic failure. At zero volatility of variance, the
+[analytic integral](../../../../finstack-quant/models/src/volatility/heston.rs)
+also supplies the scalar Fourier and PDE paths.
 
-## Observed algorithm and selection
-
-1. Sample v_next from the shared [QE kernel](08-cir-qe.md) using z[1]. Use independent z[0] for the orthogonal spot innovation; the scheme marks correlation internal.
-2. Approximate integrated variance as I=c0+c1*v+c2*v_next with the trapezoidal coefficients (0,dt/2,dt/2). The mean-reversion-adjusted alternative, `exact_variance()` and the method selector were removed 2026-12-10 (decision 5).
-3. Clamp rho to [-1,1] and I at zero. Define Apre=−c2/2+(rho/sigma_v)(kappa*c2+1), A=Apre+(1-rho²)c2/2. If the QE distribution MGF at A is finite and positive, set K0*=−ln(MGF)−(1-rho²)(c0+c1*v)/2 and log-spot increment to drift_increment+K0*+Apre*v_next+sqrt((1-rho²)I)z[0].
-4. If that MGF does not exist, silently use the uncorrected approximation `drift_increment-I/2+(rho/sigma_v)(v_next-v-kappa*theta*dt+kappa*I)+orthogonal_noise`. For |sigma_v|≤1e-10 use the deterministic-variance lognormal step with full spot noise. Exact/QE drift increments may use the optional cumulative drift schedule; Euler drift ignores that schedule.
-
-## Observed limitations
-
-The moment-failure fallback changes the spot law without
-reporting the change. At a true pole the uncorrected formula
-has the same divergent tilt in the ideal conditional stock
-mean. Finite-grid draws can still produce finite paths.
-The current zero-vol-of-vol branch uses the selected
-approximate endpoint-based integral, and the small-sigma
-threshold also routes positive vol-of-vol to that branch.
+[European pricing](../../../../finstack-quant/models/src/monte_carlo/pricer/heston.rs)
+requires the grid, number of independent estimators, seed, pairing,
+execution mode and currency in Rust, Python and WASM. [Raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs)
+takes spot once and obtains the opening variance from the model block.
+The [dated pricer](../../../../finstack-quant/valuations/core/src/instruments/pricing/heston_market.rs)
+uses that same process and model block. [Asian observations](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/heston_mc_pricer.rs)
+retain their dated fixing multipliers with flat carry.
 
 ## Independent examples and qualification
 
-| Example | Expected behavior under the proposal |
+| Example | Expected behavior under the accepted contract |
 | --- | --- |
 | Exponential regime with `kappa=sigma_v=1,theta=0.01,v=0,rho=0.5,h=20` | `psi=50`, `A=4.25` and `A*B≈1.083749998`. This is a true moment divergence. The run errors. |
 | Quadratic regime with `kappa=sigma_v=theta=v=1,rho=0.9,h=12` | The model satisfies Feller. `psi≈0.5`, `A=3.87` and `2*A*a_q≈1.037`. The run errors at the quadratic moment pole. |
@@ -205,20 +204,16 @@ actual paths and product prices on model-specific grids before sign-off.
 
 ## Evidence
 
-Existing tests cover conditional martingale behavior, branch
-positivity and comparisons between production methods. The live
-equity, Asian and barrier routes use the trapezoidal profile.
-[Heston process](../../../../finstack-quant/models/src/monte_carlo/process/heston.rs),
-[QE spot update](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_heston.rs),
-[convenience pricing](../../../../finstack-quant/models/src/monte_carlo/pricer/heston.rs),
-[raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
-[equity vanilla](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/heston_mc.rs),
-[Asian](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/heston_mc_pricer.rs),
-[barrier](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/heston_mc_pricer.rs),
-[Python](../../../../finstack-quant-py/src/bindings/models/monte_carlo/engine.rs),
-[WASM](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs).
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+[Transition tests](../../../../finstack-quant/models/src/monte_carlo/discretization/tests/qe_heston.rs)
+include the two pole regimes, atom and positive mixture draws, centered
+small-volatility behavior, deterministic integrated variance and barrier
+event values. [Pricing tests](../../../../finstack-quant/models/src/monte_carlo/pricer/heston.rs)
+compare with analytic benchmarks. The one-year ATM call check uses
+8,192 Philox pairs at each of 2, 8 and 32 steps. With spot and strike 100,
+rates 3% and 1%, initial and mean variance 0.04 and reversion 2, independent
+Lewis inversion gives 8.5995881013 at (volatility of variance 0.3, correlation
+−0.7) and 7.6697767877 at (0.8, +0.6). The budget adds five estimated pair
+standard errors to one step width in price units. It screens these two
+laws without establishing a weak order or controlling tail losses. [Python](../../../../finstack-quant-py/tests/models/test_closed_form_rust_owned.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/models_rust_owned.test.mjs)
+cover the same explicit control block and deterministic limit.

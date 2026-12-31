@@ -5,10 +5,9 @@ use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSu
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::stable_positive_log_ratio;
 use finstack_quant_core::math::stats::RealizedVarMethod;
-use finstack_quant_models::closed_form::bs_price;
-use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::variance_replication::{
-    carr_madan_forward_variance, carr_madan_option_evaluations, replication_quote_time,
+    VarianceWings, carr_madan_forward_variance, carr_madan_option_evaluations,
+    replication_quote_time,
 };
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
     OhlcHistory, OhlcSeriesIds, PendingVarianceInterval, PendingVarianceSummary,
@@ -534,37 +533,22 @@ fn cumulative_variation(
         t,
         inst.theta_observations.opening,
     )?;
-    let r = finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-        df_mat,
-        t,
-        "variance-swap replication rate",
-    )?;
     let fwd = spot / df_mat * (-q * t).exp();
     let strikes = surface.secondary_values();
 
     let adjustment = (quote_time / t).sqrt();
-    let vol_fn = |_: f64, k: f64| {
+    let vol_fn = |k: f64| {
         finstack_quant_models::volatility::get_surface_vol_clamped(surface, quote_time, k)
             .map(|sigma| sigma * adjustment)
     };
-    let bs_fn = |k: f64, v: f64, opt: OptionType| {
-        bs_price(&finstack_quant_models::types::OptionMarketParams {
-            spot,
-            strike: k,
-            rate: r,
-            dividend_yield: q,
-            volatility: v,
-            time_to_expiry: t,
-            option_type: opt,
-        })
-    };
-    let annualized =
-        carr_madan_forward_variance(strikes, fwd, r, t, vol_fn, bs_fn).map_err(|error| {
+    let annualized = carr_madan_forward_variance(strikes, fwd, t, VarianceWings::FlatBlack, vol_fn)
+        .map_err(|error| {
             finstack_quant_core::Error::Validation(format!(
                 "variance-swap surface '{}' cannot support Carr-Madan replication: {error}",
                 inst.vol_surface_id
             ))
-        })?;
+        })?
+        .variance;
     let integrated = annualized * t;
     if !integrated.is_finite() || (integrated == 0.0 && annualized != 0.0) {
         return Err(finstack_quant_core::Error::Validation(format!(

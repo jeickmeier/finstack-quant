@@ -8,7 +8,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, hw1f_delayed_coupon_adjustment,
+    CouponAccumulation, HullWhiteCalibrationParams, HullWhiteParams, hw1f_delayed_coupon_adjustment,
 };
 use finstack_quant_models::rates::hw1f::Hw1fTermForward;
 use finstack_quant_models::trees::hull_white_tree::HullWhiteTree;
@@ -59,6 +59,29 @@ pub(crate) struct HwSwaptionCashflows {
 }
 
 impl HwSwaptionCashflows {
+    /// The term underlier rolls on each leg's elected convention. Its
+    /// zero-lag fixing and benchmark interval must share the rolled start.
+    /// Continuous accumulation retains the contractual interval and the
+    /// separate payment date used for the delayed-payment adjustment.
+    pub(crate) fn bermudan(
+        swaption: &crate::swaption::BermudanSwaption,
+        exercise: Date,
+        as_of: Date,
+    ) -> Result<Self> {
+        Self::new(
+            &swaption.underlying_fixed_leg,
+            &swaption.underlying_float_leg,
+            exercise,
+            as_of,
+            swaption.settlement,
+            CashSettlementMethod::CollateralizedCashPrice,
+            matches!(
+                swaption.underlying_float_leg.compounding,
+                finstack_quant_cashflows::builder::FloatingLegCompounding::Simple
+            ),
+        )
+    }
+
     /// Build exercise cashflows for one exercise date.
     ///
     /// `settlement` and `cash_method` select the payoff annuity. Only cash
@@ -163,9 +186,9 @@ impl HwSwaptionCashflows {
             discount,
         } = node;
         let (_, _, moneyness, payoff_annuity) = self.exercise_terms(
-            tree.time_at_step(step),
+            tree.time_at_step(step)?,
             tree.config().kappa,
-            tree.config().sigma,
+            tree.config().get_sigma()?,
             |t| tree.bond_price(step, index, t, discount),
             terms,
         )?;
@@ -206,17 +229,21 @@ impl HwSwaptionCashflows {
             fixed.push((intern(pay)?, tau));
         }
 
+        let model = HullWhiteParams::try_from(hw_params)?;
         let mut float = Vec::with_capacity(self.float.len());
         for &(start, end, pay, tau, reset) in &self.float {
             let adjustment = hw1f_delayed_coupon_adjustment(
-                hw_params,
+                &model,
                 t,
                 start,
                 end,
                 pay,
-                reset,
-                self.compounded,
-            );
+                if self.compounded {
+                    CouponAccumulation::Continuous
+                } else {
+                    CouponAccumulation::Term { fixing: reset }
+                },
+            )?;
             float.push((
                 intern(start)?,
                 intern(end)?,
@@ -249,14 +276,14 @@ impl HwSwaptionCashflows {
     ///
     /// Returns the swap rate, the fixed-leg annuity and the exercise payoff
     /// floored at zero.
-    pub(crate) fn evaluate<E>(
+    pub(crate) fn evaluate(
         &self,
         t: f64,
         kappa: f64,
         sigma: f64,
-        bond: impl Fn(f64) -> std::result::Result<f64, E>,
+        bond: impl Fn(f64) -> Result<f64>,
         terms: HwExerciseTerms,
-    ) -> std::result::Result<(f64, f64, f64), E> {
+    ) -> Result<(f64, f64, f64)> {
         let (swap_rate, annuity, moneyness, payoff_annuity) =
             self.exercise_terms(t, kappa, sigma, bond, terms)?;
         Ok((
@@ -271,14 +298,14 @@ impl HwSwaptionCashflows {
     ///
     /// The moneyness is `swap_rate - strike` for a payer and its negative for
     /// a receiver, so it is negative when the swap is out of the money.
-    fn exercise_terms<E>(
+    fn exercise_terms(
         &self,
         t: f64,
         kappa: f64,
         sigma: f64,
-        bond: impl Fn(f64) -> std::result::Result<f64, E>,
+        bond: impl Fn(f64) -> Result<f64>,
         terms: HwExerciseTerms,
-    ) -> std::result::Result<(f64, f64, f64, f64), E> {
+    ) -> Result<(f64, f64, f64, f64)> {
         let mut annuity = 0.0;
         for &(pay, tau) in &self.fixed {
             annuity += tau * bond(pay)?;
@@ -286,17 +313,21 @@ impl HwSwaptionCashflows {
         if annuity <= 0.0 {
             return Ok((0.0, 0.0, 0.0, 0.0));
         }
+        let model = HullWhiteParams::constant(kappa, sigma)?;
         let mut floating = 0.0;
         for &(start, end, pay, tau, reset) in &self.float {
             let adjustment = hw1f_delayed_coupon_adjustment(
-                HullWhiteCalibrationParams { kappa, sigma },
+                &model,
                 t,
                 start,
                 end,
                 pay,
-                reset,
-                self.compounded,
-            );
+                if self.compounded {
+                    CouponAccumulation::Continuous
+                } else {
+                    CouponAccumulation::Term { fixing: reset }
+                },
+            )?;
             floating +=
                 (bond(start)? / bond(end)? * adjustment - 1.0 + self.spread * tau) * bond(pay)?;
         }
@@ -472,15 +503,7 @@ pub(super) fn exercise_today_value(
     discount: &dyn Discounting,
     as_of: Date,
 ) -> Result<f64> {
-    let flows = HwSwaptionCashflows::new(
-        &swaption.underlying_fixed_leg,
-        &swaption.underlying_float_leg,
-        as_of,
-        as_of,
-        swaption.settlement,
-        CashSettlementMethod::default(),
-        false,
-    )?;
+    let flows = HwSwaptionCashflows::bermudan(swaption, as_of, as_of)?;
     let curve = finstack_quant_models::rates::clock::ModelDiscountCurve::new(discount, as_of)?;
     let terms = HwExerciseTerms {
         strike: swaption.strike_f64()?,
@@ -567,7 +590,8 @@ mod tests {
                 .build()
                 .expect("dated curve");
         let params = HullWhiteCalibrationParams { kappa, sigma };
-        let forward = Hw1fTermForward::new(params, &curve, as_of).expect("term forward");
+        let forward = Hw1fTermForward::new(params.try_into().expect("model"), &curve, as_of)
+            .expect("term forward");
         let terms = HwExerciseTerms {
             strike: 0.042,
             notional: 10_000_000.0,
@@ -636,12 +660,10 @@ mod tests {
                     kappa,
                     sigma,
                     |maturity| {
-                        Ok::<_, std::convert::Infallible>(
-                            bonds[[1., 2., 3., 4.]
-                                .iter()
-                                .position(|&t| t == maturity)
-                                .expect("fixture maturity")],
-                        )
+                        Ok(bonds[[1., 2., 3., 4.]
+                            .iter()
+                            .position(|&t| t == maturity)
+                            .expect("fixture maturity")])
                     },
                     terms,
                 )
@@ -693,7 +715,7 @@ mod tests {
                     0.1,
                     0.0,
                     |date| {
-                        Ok::<_, std::convert::Infallible>(if date == start {
+                        Ok(if date == start {
                             start_df
                         } else {
                             assert_eq!(date, end);
@@ -735,7 +757,7 @@ mod tests {
                     kappa,
                     sigma,
                     |maturity| {
-                        Ok::<_, std::convert::Infallible>(match maturity {
+                        Ok(match maturity {
                             2. => 0.9704455335485082,
                             3. => 0.9417645335842487,
                             3.2 => 0.9361308642916188,

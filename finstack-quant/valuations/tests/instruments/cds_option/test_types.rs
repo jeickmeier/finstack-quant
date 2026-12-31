@@ -225,7 +225,7 @@ fn test_physical_settlement_is_rejected_at_exercise_boundary() {
     option.settlement = SettlementType::Physical;
 
     // At (or after) expiry the physical exercise lifecycle boundary is
-    // reached; delivery is not modelled, so valuation must fail closed.
+    // reached. No confirmed delivery has been provided.
     let err = option
         .value(&market, option.expiry)
         .expect_err("physical valuation at expiry must be rejected");

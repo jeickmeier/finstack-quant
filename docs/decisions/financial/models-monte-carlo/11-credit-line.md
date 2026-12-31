@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-11: Bounded utilization, short-rate and CIR spread joint process
 
 - Decision status: **Accepted — complete checked revolving-credit paths package, 2026-11-11**.
-- Implementation status: Dedicated joint paths and shared component kernels exist. Checked stepping, explicit modes and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent arithmetic and integration examples reviewed. Runtime, host and product qualification are pending.
+- Implementation status: Checked joint transition, explicit rate and spread modes, dated fitted bank and pool kernel migration implemented.
+- Validation status: Independent step examples and error cases added. Full runtime, host, grid-dependence and product qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -177,7 +177,7 @@
     scenario stability and product acceptance need separate
     evidence. [Utilization references](../../../REFERENCES.md#revolving-credit-utilization-and-joint-paths).
 
-## Observed behavior and limitations
+## Observed behavior and limitations at the audit revision
 
 The dedicated step applies correlated normals, uses the opening
 spread for the capped target, clamps an OU draw, updates fixed,
@@ -209,19 +209,46 @@ own systematic and idiosyncratic shocks.
 
 ## Evidence
 
-Located tests cover the unclipped OU mean, spread-linked target,
-CIR tails and the old curve-clock theta integration.
+The dedicated scheme validates the opening state, schedule coverage and
+process correlation, then commits all coordinates together. Explicit
+Hull–White levels use the same prepared endpoint kernel as record 07.
+The step tests cover the scaled reference-spread response, extreme
+mean-reversion loading, half-life deterministic transition, invalid
+opening level, closed schedule and literal zero spread. Observable
+tests distinguish utilization and fixed rates from spot and short rate.
+A near-zero final pivot in strict three-dimensional factorization is
+recomputed as the exact Schur ratio of binary inputs. The
+[boundary tests](../../../../finstack-quant/core/src/math/linalg/tests.rs)
+distinguish rank two, rank three and rejection at and one representable
+step either side of equicorrelation −0.5.
 [Process](../../../../finstack-quant/models/src/monte_carlo/process/credit_line.rs),
 [dedicated stepping](../../../../finstack-quant/models/src/monte_carlo/discretization/credit_line.rs).
 
-Existing production and host paths were traced.
+The dated path binds index observations on the forward curve's own clock.
+Fitted Hull–White uses the centered process and joint bank normal through
+zero volatility. The wire specification drops the former initial and theta
+overrides. A literal spread remains constant, while CIR uses the checked
+QE law including the deterministic case. Standalone and pool utilization
+share the bounded transition with opening spread response.
+
+Additional fixed-seed samples check both clamp atoms and the one- and
+two-cell means against independent integrals. The dated path tests
+compare the one-year Ho–Lee endpoint, integrated rate and utilization
+shock covariance against integrated Brownian moments.
+
+The [typed facility checks](../../../../finstack-quant-py/tests/test_typed_revolving_credit.py)
+retain the seeded market-anchored PV, draw cost, standard errors and
+per-path values. With a literal spread at the contractual margin the
+ordinary eight-path sample has zero draw cost on every path. In the
+paired eight-estimator case the positive PV sampling error loses an
+interval endpoint at binary64 precision, which record 01 rejects.
+The same inputs reproduced both outcomes through the WASM facade.
+
+Empirical linkage calibration, joint clamped moments and convergence of
+credit-line PV with grid refinement still need qualification. Full
+product and host acceptance remains open. The low-level process is Rust-only.
 [Standalone paths](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs),
 [standalone discounting](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_pricing.rs),
 [pool paths](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_paths.rs),
-[Python](../../../../finstack-quant-py/src/bindings/valuations/typed_revolving_credit/revolving_credit.rs),
-[WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income.rs).
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+[Python](../../../../finstack-quant-py/src/bindings/valuations/instruments/revolving_credit/facility.rs),
+[WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/fixed_income/revolving_credit.rs).

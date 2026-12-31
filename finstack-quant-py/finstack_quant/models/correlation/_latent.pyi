@@ -15,7 +15,7 @@ class LatentFactorSpec(_FactoryOnly):
     Example
     -------
     >>> from finstack_quant.models.correlation import LatentFactorSpec
-    >>> spec = LatentFactorSpec.single_factor(0.2, 0.05)
+    >>> spec = LatentFactorSpec.single_factor(0.2)
     >>> model = spec.build()
     >>> model.num_factors
     1
@@ -23,14 +23,14 @@ class LatentFactorSpec(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.correlation import LatentFactorSpec
-    >>> spec = LatentFactorSpec.single_factor(0.2, 0.05)
+    >>> spec = LatentFactorSpec.single_factor(0.2)
     >>> (spec.num_factors, spec.build().model_name)
     (1, 'Single Factor Model')
 
     """
 
     @classmethod
-    def single_factor(cls, volatility: float, mean_reversion: float) -> LatentFactorSpec:
+    def single_factor(cls, volatility: float) -> LatentFactorSpec:
         """
         Single-factor model specification.
 
@@ -38,8 +38,6 @@ class LatentFactorSpec(_FactoryOnly):
         ----------
         volatility : float
             Finite, non-negative decimal volatility of the single latent factor; no upper cap.
-        mean_reversion : float
-            Finite, non-negative mean-reversion speed per year; no upper cap.
 
         Returns
         -------
@@ -49,12 +47,12 @@ class LatentFactorSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the volatility or mean-reversion speed is negative or non-finite.
+            If the volatility is negative or non-finite.
 
         Examples
         --------
         >>> from finstack_quant.models.correlation import LatentFactorSpec
-        >>> model = LatentFactorSpec.single_factor(0.2, 0.05).build()
+        >>> model = LatentFactorSpec.single_factor(0.2).build()
         >>> (model.num_factors, model.factor_names)
         (1, ['Market'])
         """
@@ -167,7 +165,7 @@ class LatentFactorSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.correlation import LatentFactorSpec
-        >>> spec = LatentFactorSpec.single_factor(0.2, 0.05)
+        >>> spec = LatentFactorSpec.single_factor(0.2)
         >>> LatentFactorSpec.from_json(spec.to_json()).num_factors
         1
         """
@@ -197,7 +195,7 @@ class LatentFactorKind(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.correlation import LatentFactorSpec
-    >>> model = LatentFactorSpec.single_factor(0.2, 0.05).build()
+    >>> model = LatentFactorSpec.single_factor(0.2).build()
     >>> (model.model_name, model.volatilities)
     ('Single Factor Model', [0.2])
 
@@ -283,25 +281,48 @@ class LatentFactorKind(_FactoryOnly):
         """
         ...
 
-    def diagonal_factor_contribution(self, factor_index: int, z: float) -> float:
-        """
-        Diagonal factor contribution for a single standard-normal draw.
+    def generate_correlated_factors(self, independent_z: Sequence[float]) -> list[float]:
+        """Apply the complete standardized correlation and scale transform.
 
         Parameters
         ----------
-        factor_index : int
-            Index of the factor.
-        z : float
-            Standard normal draw.
+        independent_z : Sequence[float]
+            One finite standard normal innovation per factor. For a pair give
+            credit then the independent prepayment residual.
+
+        Returns
+        -------
+        list[float]
+            Scaled results in factor_names order, prepayment then credit for a pair.
+
+        Raises
+        ------
+        ValueError
+            If a coordinate is nonfinite or the vector has the wrong dimension.
+        RuntimeError
+            If the transformed values exceed numerical range.
+        """
+        ...
+
+    def systematic_variance(self, loadings: Sequence[float]) -> float:
+        """Compute the variance of a standardized linear factor exposure.
+
+        Parameters
+        ----------
+        loadings : Sequence[float]
+            Finite weights in factor_names order before output scaling.
 
         Returns
         -------
         float
-            Factor contribution.
+            Quadratic form of the weights and standardized correlation matrix.
 
-        Notes
-        -----
-        This method does not raise; out-of-domain or non-finite inputs yield ``NaN`` or ``inf`` rather than an exception.
+        Raises
+        ------
+        ValueError
+            If the vector is nonfinite or has the wrong length.
+        RuntimeError
+            If the variance cannot be resolved in numerical range.
         """
         ...
 
@@ -312,20 +333,20 @@ class LatentSingleFactor:
     Example
     -------
     >>> from finstack_quant.models.correlation import LatentSingleFactor
-    >>> m = LatentSingleFactor(volatility=0.2, mean_reversion=0.05)
+    >>> m = LatentSingleFactor(volatility=0.2)
     >>> m.num_factors
     1
 
     Examples
     --------
     >>> from finstack_quant.models.correlation import LatentSingleFactor
-    >>> model = LatentSingleFactor(0.2, 0.05)
-    >>> (model.volatility, model.mean_reversion, model.num_factors)
-    (0.2, 0.05, 1)
+    >>> model = LatentSingleFactor(0.2)
+    >>> (model.volatility, model.num_factors)
+    (0.2, 1)
 
     """
 
-    def __init__(self, volatility: float, mean_reversion: float) -> None:
+    def __init__(self, volatility: float) -> None:
         """
         Create a single-factor model.
 
@@ -333,24 +354,21 @@ class LatentSingleFactor:
         ----------
         volatility : float
             Finite, non-negative decimal volatility of the single latent factor; no upper cap.
-        mean_reversion : float
-            Finite, non-negative mean-reversion speed per year; no upper cap.
 
         Raises
         ------
         ValueError
-            If a volatility or mean-reversion speed is negative or non-finite.
+            If a volatility is negative or non-finite.
         """
         ...
 
-    def __reduce__(self) -> tuple[type[LatentSingleFactor], tuple[float, float]]:
+    def __reduce__(self) -> tuple[type[LatentSingleFactor], tuple[float]]:
         """Return the pickle reconstruction tuple for this model.
 
         Returns
         -------
-        tuple[type[LatentSingleFactor], tuple[float, float]]
-            The validating constructor with the decimal factor volatility and
-            annual mean-reversion speed.
+        tuple[type[LatentSingleFactor], tuple[float]]
+            The validating constructor with the supplied factor scale.
 
         Notes
         -----
@@ -367,22 +385,6 @@ class LatentSingleFactor:
         -------
         float
             Finite, non-negative decimal volatility of the single latent factor; no upper cap.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def mean_reversion(self) -> float:
-        """
-        Finite, non-negative mean-reversion speed per year; no upper cap.
-
-        Returns
-        -------
-        float
-            Finite, non-negative mean-reversion speed per year; no upper cap.
 
         Notes
         -----
@@ -444,52 +446,6 @@ class LatentTwoFactor:
         ValueError
             If either volatility is negative or non-finite, or correlation is
             non-finite or outside ``[-1, 1]``.
-        """
-        ...
-
-    @classmethod
-    def rmbs_standard(cls) -> LatentTwoFactor:
-        """
-        Standard RMBS calibration.
-
-        Returns
-        -------
-        LatentTwoFactor
-            Pre-calibrated RMBS model.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.correlation import LatentTwoFactor
-        >>> model = LatentTwoFactor.rmbs_standard()
-        >>> (model.prepay_vol, model.credit_vol, model.correlation)
-        (0.2, 0.25, -0.3)
-        """
-        ...
-
-    @classmethod
-    def clo_standard(cls) -> LatentTwoFactor:
-        """
-        Standard CLO calibration.
-
-        Returns
-        -------
-        LatentTwoFactor
-            Pre-calibrated CLO model.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.correlation import LatentTwoFactor
-        >>> model = LatentTwoFactor.clo_standard()
-        >>> (model.prepay_vol, model.credit_vol, model.correlation)
-        (0.15, 0.3, -0.2)
         """
         ...
 
@@ -592,10 +548,8 @@ class LatentTwoFactor:
     def credit_loadings(self, asset_correlation: float) -> list[float]:
         """Loadings of a name on the two independent shocks, given its asset correlation.
 
-        The credit factor is ``L10 z1 + L11 z2``; a name with asset correlation
-        ``rho`` loads ``sqrt(rho)`` on it, so its loadings on ``(z1, z2)`` are
-        ``[sqrt(rho) * L10, sqrt(rho) * L11]``. Pass them as
-        ``CreditExposure.factor_loadings`` for a two-factor copula.
+        Credit is the first innovation. The independent prepayment residual
+        carries no credit loading.
 
         Parameters
         ----------
@@ -616,8 +570,8 @@ class LatentTwoFactor:
         Examples
         --------
         >>> from finstack_quant.models.correlation import LatentTwoFactor
-        >>> [round(x, 6) for x in LatentTwoFactor.clo_standard().credit_loadings(0.25)]
-        [-0.1, 0.489898]
+        >>> [round(x, 6) for x in LatentTwoFactor(0.15, 0.30, -0.20).credit_loadings(0.25)]
+        [0.5, 0.0]
         """
         ...
 
@@ -645,7 +599,8 @@ class LatentMultiFactor:
     -------
     >>> from finstack_quant.models.correlation import LatentMultiFactor
     >>> m = LatentMultiFactor(
-    ...     num_factors=2,
+    ...     labels=["A", "B"],
+    ...     psd_tolerance=1e-10,
     ...     volatilities=[0.2, 0.15],
     ...     correlations=[1.0, 0.3, 0.3, 1.0],
     ... )
@@ -655,7 +610,7 @@ class LatentMultiFactor:
     Examples
     --------
     >>> from finstack_quant.models.correlation import LatentMultiFactor
-    >>> model = LatentMultiFactor(2, [0.2, 0.15], [1.0, 0.3, 0.3, 1.0])
+    >>> model = LatentMultiFactor(["A", "B"], 1e-10, [0.2, 0.15], [1.0, 0.3, 0.3, 1.0])
     >>> (model.num_factors, model.volatilities, model.correlation_matrix)
     (2, [0.2, 0.15], [1.0, 0.3, 0.3, 1.0])
 
@@ -663,7 +618,8 @@ class LatentMultiFactor:
 
     def __init__(
         self,
-        num_factors: int,
+        labels: Sequence[str],
+        psd_tolerance: float,
         volatilities: Sequence[float],
         correlations: Sequence[float],
     ) -> None:
@@ -672,8 +628,10 @@ class LatentMultiFactor:
 
         Parameters
         ----------
-        num_factors : int
-            Count of latent factors in this multi-factor specification.
+        labels : Sequence[str]
+            Unique nonblank names in original variable and innovation order.
+        psd_tolerance : float
+            Finite nonnegative tolerance for numerical PSD factorization.
         volatilities : list[float]
             Per-factor volatilities (length ``num_factors``).
         correlations : list[float]
@@ -687,14 +645,18 @@ class LatentMultiFactor:
         ...
 
     @classmethod
-    def uncorrelated(cls, num_factors: int, volatilities: Sequence[float]) -> LatentMultiFactor:
+    def uncorrelated(
+        cls, labels: Sequence[str], psd_tolerance: float, volatilities: Sequence[float]
+    ) -> LatentMultiFactor:
         """
         Create an uncorrelated (identity) multi-factor model.
 
         Parameters
         ----------
-        num_factors : int
-            Positive count of latent factors; zero is rejected.
+        labels : Sequence[str]
+            Unique nonblank names in original variable and innovation order.
+        psd_tolerance : float
+            Finite nonnegative tolerance for numerical PSD factorization.
         volatilities : list[float]
             One finite, non-negative decimal volatility per factor; zero and large
             finite values are preserved without an upper cap.
@@ -713,9 +675,24 @@ class LatentMultiFactor:
         Examples
         --------
         >>> from finstack_quant.models.correlation import LatentMultiFactor
-        >>> model = LatentMultiFactor.uncorrelated(2, [0.2, 0.15])
+        >>> model = LatentMultiFactor.uncorrelated(["A", "B"], 1e-10, [0.2, 0.15])
         >>> model.correlation_matrix
         [1.0, 0.0, 0.0, 1.0]
+        """
+        ...
+
+    @property
+    def factor_names(self) -> list[str]:
+        """Return the authored labels in original variable and innovation order.
+
+        Returns
+        -------
+        list[str]
+            Ordered factor names copied from the validated model.
+
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 

@@ -12,6 +12,9 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
  *   time_grid: { type: "uniform", expiry: 1, num_steps: 52 },
  *   num_paths: 5000,
  *   seed: "42",
+ *   currency: "USD",
+ *   antithetic: false,
+ *   use_parallel: false,
  * });
  * console.log(estimate.mean.amount, estimate.mean.currency);
  * ```
@@ -24,7 +27,6 @@ export const monteCarlo = {
   priceHeston: wasm.priceHeston,
   simulatePaths: wasm.simulatePaths,
   strongError: wasm.strongError,
-  strongErrorTable: wasm.strongErrorTable,
   pathStatistics: wasm.pathStatistics,
   estimatePanel: wasm.estimatePanel,
   finiteDiffDelta: wasm.finiteDiffDelta,

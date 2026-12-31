@@ -30,7 +30,7 @@ Import path:
 | `McConfig`, `CreditSpreadProcessSpec`, `InterestRateProcessSpec` | Optional multi-factor dynamics: correlation matrix, credit-spread and short-rate processes. |
 | `ValuationDetails::RevolvingCredit` | Full-run PV and draw option cost estimates, available even when capture is disabled. |
 | `cashflow_engine::{PathAwareCashflowSchedule, ThreeFactorPathData}` | Cashflow schedule carrying the simulated factor path. |
-| `INTERPOLATION_TOLERANCE`, `MIN_CIR_SPREAD`, `MAX_RECOVERY_RATE`, `MC_CLOCK_DAY_COUNT` | Module numerical constants; the last is the ACT/365F Monte Carlo clock. |
+| `INTERPOLATION_TOLERANCE`, `MAX_RECOVERY_RATE`, `MC_CLOCK_DAY_COUNT` | Module numerical constants; the last is the ACT/365F Monte Carlo clock. |
 
 Note that `pricer` and `types` are `pub(crate)` submodules — import the names
 above from the module root, not from `revolving_credit::types::…`.
@@ -301,18 +301,13 @@ Factors, when `McConfig` is supplied:
   simulated spread, `θ(t) = clamp(theta + β · (s(t)/s(0) − 1), 0, 1)`:
   a borrower whose spread doubles draws toward `theta + β`. This is the
   "draw on spread level" channel, on top of the shock correlation below; it
-  needs a stochastic spread process to have any effect. Zero `sigma`
-  freezes utilization (parity mode) in both the standalone facility and the
-  structured-credit pool engine.
-- **Short rate** — `InterestRateProcessSpec::HullWhite1F`. With `sigma > 0` the
-  pricer fits θ(t) to the facility's discount curve and reads the initial rate
-  from it, ignoring the supplied `initial`/`theta`. The simulated rate is the
-  OIS numeraire (pathwise bank-account discounting); a term-index fixing is
-  rebuilt as `F_index(t) + (r_t − f_OIS(t))`, so the OIS/index basis is kept
-  and the σ → 0 limit reproduces the deterministic-forward valuation. With
-  `sigma == 0` the supplied constants are used verbatim (deterministic parity
-  mode), which does **not** coincide with the σ → 0 limit unless the supplied
-  constants are curve-consistent.
+  requires a positive initial spread for nonzero sensitivity. Zero `sigma`
+  preserves deterministic reversion and the opening spread response.
+- **Rate** — fixed facilities retain the contract level. Floating facilities use
+  dated index forwards unless `InterestRateProcessSpec::HullWhite1F` is set.
+  The fitted model reads the initial short rate and shift from the discount
+  curve, including at zero volatility. Its joint endpoint and integral draw
+  uses the correlated rate normal and an independent fourth bank normal.
 - **Credit spread** — `CreditSpreadProcessSpec::{Cir, Constant, MarketAnchored}`.
   `MarketAnchored` anchors the initial spread and mean level to a hazard curve
   and scales volatility from a CDS index implied vol.
@@ -328,10 +323,9 @@ utilization–credit correlation and a genuinely stochastic credit spread, so
 spread up ⇒ utilization up ⇒ higher exposure at default. Pass an explicit
 `McConfig` with `util_credit_corr: Some(0.0)` to disable it.
 
-**Determinism**: the seed is `derive_seed(facility_id, mc_seed_scenario)`
-(label `"base"` when unset), so bump-and-reprice sensitivities reuse the same
-variates for base and bumped runs (common random numbers) and finite-difference
-Greeks carry no MC noise.
+The seed is `derive_seed(facility_id, mc_seed_scenario)` (label `"base"`
+when unset). Bump-and-reprice sensitivities reuse common random numbers
+on matching grids and draw layouts. Sampling error remains.
 
 **Clock**: simulation time, pathwise survival and the pathwise bank account run
 on the ACT/365F model clock (`MC_CLOCK_DAY_COUNT`), the clock the rate and
@@ -391,6 +385,10 @@ actual utilization, rate and spread at each refined model knot. For
 seasoned facilities the contractual series still includes past reset
 dates. These rows do not represent simulated history.
 
+Path parameters include `model_days_per_year` (365 on ACT/365F) and
+`normals_per_step` (three latent normals plus an independent fourth for
+the fitted rate integral, even at zero volatility). The three correlated
+coordinates follow utilization, rate and spread order.
 The `rate_type` parameter identifies a fixed rate (0), Hull–White (1)
 or a deterministic forward curve (2). Fitted Hull–White reports the
 curve-implied `rate_initial`, `rate_kappa` in inverse years and

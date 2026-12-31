@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-16: Cheyette rough-volatility rate state and deterministic shift
 
 - Decision status: **Accepted — complete checked rough Cheyette paths package, 2026-11-11**.
-- Implementation status: The legacy Euler step and raw simulation route exist. Checked frozen-amplitude stepping, curve inputs and host reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent transition, covariance and curve examples reviewed. Runtime, host, grid-convergence and financial qualification are pending.
+- Implementation status: The checked frozen-amplitude transition now uses actual-grid projected leverage and compensated RL amplitude. Raw paths publish x and y separately from the deterministic shift.
+- Validation status: Independent grid, leverage and tail evidence is recorded below. Cross-host and product pricing qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -176,7 +176,41 @@
     estimator evidence. Endpoint and sample-moment checks alone
     cannot close those gates.
 
-## Observed behavior and limitations
+## Implementation and numerical evidence
+
+The Rust mean check passed for 200,000 paths with 50 steps, seed 24680,
+flat amplitude .005, H=.1, kappa=.03, eta=1.5 and rho=1. The expected
+auxiliary variance at step 50 is .000024264777673229703 under the
+compensated Gaussian law and the exact frozen OU integral. The Python
+and WASM cases use an independent two-cell Philox reference at rho=-.3,
+including both rate-state coordinates.
+
+For T=1, initial x=y=0, kappa=1, H=.25, eta=1.5, base
+volatility .1 and rho=±.8, an independent NumPy calculation propagated
+each frozen cell directly to maturity using integrated exponential
+kernels. The RL matrix used cell power differences and independent
+newest residuals. For each grid, PCG64DXSM seed 20261230 generated
+65,536 paths in 16 batches, drawing drive, residual and independent
+normal matrices in that order. Both signs shared the draws.
+The last-cell covariance comparison used base amplitude .1, integrating
+the unprojected kernel via 30 terms of the exponential series. The
+relative shortfall is the same for either sign.
+
+| Knots | Steps | Covariance shortfall | RL variance at T | Mean y | 99% y | 1% / 99% x, positive rho | 1% / 99% x, negative rho |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| i/n | 4 | 1.786% | .999296 | .004310 | .02870 | -.1149 / .2365 | -.2215 / .1255 |
+| i/n | 16 | .447% | .999601 | .004308 | .02944 | -.0954 / .2450 | -.2356 / .1018 |
+| i/n | 64 | .112% | .999798 | .004349 | .03058 | -.0921 / .2534 | -.2416 / .0958 |
+| (i/n)² | 4 | 3.120% | .999666 | .004323 | .03022 | -.1297 / .2266 | -.2122 / .1413 |
+| (i/n)² | 16 | .865% | .999574 | .004307 | .02950 | -.1009 / .2451 | -.2324 / .1070 |
+| (i/n)² | 64 | .221% | .999735 | .004338 | .03046 | -.0927 / .2541 | -.2387 / .0972 |
+
+For example the last uniform 64th cell gives covariance .00331112246
+before projection and .00330742677 after it for positive leverage.
+The observed tails depend materially on leverage. These are rate-state
+scenarios. They do not validate a curve fit or a discounted payoff.
+
+## Historical audit observations and limitations
 
 The current implementation requires positive `kappa` and `eta` and only warns
 when `H>=1/2`. It accepts a `ForwardVarianceCurve` for `sigma_base` and consumes
@@ -189,9 +223,9 @@ shock. The available fractional generators differ in covariance. The process
 uses a separate shift for projected short rates, while raw dispatch publishes
 `[x,y]` and its process metadata says `[rate,variance]`. The observed
 source supplies no Cheyette valuation product or discount-curve calibration.
-[Process](../../../../finstack-quant/models/src/monte_carlo/process/cheyette_rough.rs),
+[Process](../../../../finstack-quant/models/src/monte_carlo/process/cheyette_rough/process.rs),
 [stepper](../../../../finstack-quant/models/src/monte_carlo/discretization/cheyette_rough.rs),
-[raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
+[raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
 [non-Markov tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/non_markov.rs).
 
 ## Independent review evidence
@@ -226,13 +260,7 @@ source supplies no Cheyette valuation product or discount-curve calibration.
 - Primary references establish the separable Cheyette state and
   the hybrid Volterra construction. The combination of this RL law,
   left amplitude freezing and the endpoint covariance projection is
-  a model decision here. Existing tests inspect legacy interpolation,
-  left-node stepping, compensation and seeded raw replay. The
-  independent examples check formulas and limits. Runtime and pricing
-  benchmarks for the proposal are pending.
+  a model decision here. The independent refinement and tail panel
+  above covers the raw state. It provides no product price or
+  discounting benchmark.
   [Primary references](../../../REFERENCES.md#cheyette-state-and-rough-volatility-extension).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

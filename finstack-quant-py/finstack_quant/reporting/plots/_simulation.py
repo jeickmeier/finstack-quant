@@ -7,7 +7,7 @@ Examples:
 >>> from finstack_quant import reporting
 >>> call = dict(spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call")
 >>> grid = {"type": "times", "times": [0.0, 1.0]}
->>> marks = [EuropeanPricer(n, 7).price_gbm(call, grid).estimate for n in [128, 512]]
+>>> marks = [EuropeanPricer(n, 7, False, False).price_gbm(call, grid, currency="USD").estimate for n in [128, 512]]
 >>> ax = Figure().subplots()
 >>> reporting.McConvergence(marks).plot(ax=ax) is ax
 True
@@ -116,7 +116,7 @@ class McConvergencePlots(_ObjectPlots):
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ... )
     >>> grid = {"type": "times", "times": [0.0, 1.0]}
-    >>> marks = [EuropeanPricer(n, 7).price_gbm(call, grid).estimate for n in [128, 512]]
+    >>> marks = [EuropeanPricer(n, 7, False, False).price_gbm(call, grid, currency="USD").estimate for n in [128, 512]]
     >>> ax = reporting.McConvergence(marks).plot(ax=Figure().subplots())
     >>> list(ax.lines[0].get_xdata()) == [128, 512]
     True
@@ -169,7 +169,9 @@ class McConvergencePlots(_ObjectPlots):
         ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
-        >>> marks = [EuropeanPricer(n, 7).price_gbm(call, grid).estimate for n in [128, 512]]
+        >>> marks = [
+        ...     EuropeanPricer(n, 7, False, False).price_gbm(call, grid, currency="USD").estimate for n in [128, 512]
+        ... ]
         >>> ax = reporting.McConvergence(marks).plot(ax=Figure().subplots())
         >>> list(ax.lines[0].get_xdata()) == [128, 512]
         True
@@ -219,7 +221,10 @@ class EstimateProfilePlots(_ObjectPlots):
     ...     return dict(
     ...         spot=spot, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ...     )
-    >>> marks = {s: EuropeanPricer(512, 7).price_gbm(call(s), grid).estimate for s in (90.0, 110.0)}
+    >>> marks = {
+    ...     s: EuropeanPricer(512, 7, False, False).price_gbm(call(s), grid, currency="USD").estimate
+    ...     for s in (90.0, 110.0)
+    ... }
     >>> ax = reporting.EstimateProfile(marks).plot(xlabel="Spot", label="Call", ax=Figure().subplots())
     >>> ax.get_ylabel()
     'Price (USD)'
@@ -289,7 +294,10 @@ class EstimateProfilePlots(_ObjectPlots):
         ...         time_to_expiry=1,
         ...         option_type="call",
         ...     )
-        >>> marks = {s: EuropeanPricer(512, 7).price_gbm(call(s), grid).estimate for s in (90.0, 110.0)}
+        >>> marks = {
+        ...     s: EuropeanPricer(512, 7, False, False).price_gbm(call(s), grid, currency="USD").estimate
+        ...     for s in (90.0, 110.0)
+        ... }
         >>> ax = reporting.EstimateProfile(marks).plot(xlabel="Spot", label="Call", ax=Figure().subplots())
         >>> ax.get_ylabel()
         'Price (USD)'

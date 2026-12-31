@@ -54,7 +54,7 @@ impl PyRatingScale {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.custom")]
     #[staticmethod]
-    #[pyo3(signature = (labels, default_label=None), text_signature = "(labels, default_label=None)")]
+    #[pyo3(signature = (labels, default_label), text_signature = "(labels, default_label)")]
     fn custom(labels: Vec<String>, default_label: Option<&str>) -> PyResult<Self> {
         RatingScale::custom(labels, default_label)
             .map(Self::from_inner)
@@ -89,21 +89,6 @@ impl PyRatingScale {
     #[pyo3(text_signature = "($self)")]
     fn labels(&self) -> Vec<String> {
         self.inner.labels().to_vec()
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.warf")]
-    #[pyo3(text_signature = "($self, label)")]
-    fn warf(&self, label: &str) -> PyResult<f64> {
-        self.inner.warf(label).map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.rating_from_warf")]
-    #[pyo3(text_signature = "($self, warf)")]
-    fn rating_from_warf(&self, warf: f64) -> PyResult<String> {
-        self.inner
-            .rating_from_warf(warf)
-            .map(str::to_owned)
-            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingScale.__len__")]
@@ -157,12 +142,12 @@ impl PyTransitionMatrix {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.from_dataframe")]
     #[staticmethod]
-    #[pyo3(signature = (df, horizon, scale = None))]
-    #[pyo3(text_signature = "(df, horizon, scale=None)")]
+    #[pyo3(signature = (df, horizon, scale))]
+    #[pyo3(text_signature = "(df, horizon, scale)")]
     fn from_dataframe(
         df: &Bound<'_, PyAny>,
         horizon: f64,
-        scale: Option<&PyRatingScale>,
+        scale: &PyRatingScale,
     ) -> PyResult<Self> {
         use crate::bindings::dataframe_utils::{
             LabeledSquareMatrix, extract_labeled_square_dataframe,
@@ -182,7 +167,7 @@ impl PyTransitionMatrix {
             &column_labels,
             &data,
             horizon,
-            scale.map(|scale| scale.inner.clone()),
+            scale.inner.clone(),
         )
         .map(Self::from_inner)
         .map_err(core_to_py)
@@ -190,13 +175,13 @@ impl PyTransitionMatrix {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "TransitionMatrix.from_labeled")]
     #[staticmethod]
-    #[pyo3(signature = (row_labels, column_labels, data, horizon, scale = None))]
+    #[pyo3(signature = (row_labels, column_labels, data, horizon, scale))]
     fn from_labeled(
         row_labels: Vec<String>,
         column_labels: Vec<String>,
         data: &Bound<'_, PyAny>,
         horizon: f64,
-        scale: Option<&PyRatingScale>,
+        scale: &PyRatingScale,
     ) -> PyResult<Self> {
         let data = extract_labeled_square_matrix(data, &row_labels, &column_labels, "data")?;
         TransitionMatrix::from_labeled(
@@ -204,7 +189,7 @@ impl PyTransitionMatrix {
             &column_labels,
             &data,
             horizon,
-            scale.map(|scale| scale.inner.clone()),
+            scale.inner.clone(),
         )
         .map(Self::from_inner)
         .map_err(core_to_py)
@@ -256,6 +241,12 @@ serde_repr!(PyTransitionMatrix, "TransitionMatrix");
 
 py_getters!(PyTransitionMatrix("TransitionMatrix", module = "finstack_quant.models.credit.migration") |s| {
     horizon -> f64 = s.inner.horizon();
+    row_correction -> Option<f64> = s.inner.row_correction();
+    terminal_counts -> Option<Vec<Vec<usize>>> = s.inner.get_terminal_counts().map(<[_]>::to_vec);
+    paths_per_state -> Option<usize> = s.inner.get_paths_per_state();
+    seed -> Option<u64> = s.inner.get_seed();
+    stream -> Option<u64> = s.inner.get_stream();
+    work_budget -> Option<u64> = s.inner.get_work_budget();
     n_states -> usize = s.inner.n_states();
     scale -> PyRatingScale = PyRatingScale::from_inner(s.inner.scale().clone());
 });
@@ -306,16 +297,20 @@ impl PyGeneratorMatrix {
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.from_transition_matrix")]
     #[staticmethod]
-    #[pyo3(signature = (p, round_trip_tol = None))]
-    #[pyo3(text_signature = "(p, round_trip_tol=None)")]
+    #[pyo3(text_signature = "(p, mode, max_correction, max_residual)")]
     fn from_transition_matrix(
         py: Python<'_>,
         p: &PyTransitionMatrix,
-        round_trip_tol: Option<f64>,
+        mode: &str,
+        max_correction: f64,
+        max_residual: f64,
     ) -> PyResult<Self> {
-        py.detach(|| GeneratorMatrix::from_transition_matrix(&p.inner, round_trip_tol))
-            .map(Self::from_inner)
-            .map_err(core_to_py)
+        let mode = finstack_quant_core::wire::serde_parse(mode).map_err(core_to_py)?;
+        py.detach(|| {
+            GeneratorMatrix::from_transition_matrix(&p.inner, mode, max_correction, max_residual)
+        })
+        .map(Self::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "GeneratorMatrix.intensity")]
@@ -342,8 +337,14 @@ serde_repr!(PyGeneratorMatrix, "GeneratorMatrix");
 py_getters!(PyGeneratorMatrix("GeneratorMatrix", module = "finstack_quant.models.credit.migration") |s| {
     n_states -> usize = s.inner.n_states();
     scale -> PyRatingScale = PyRatingScale::from_inner(s.inner.scale().clone());
-    regularization_l1 -> f64 = s.inner.regularization_l1();
-    round_trip_error -> f64 = s.inner.round_trip_error();
+    mode -> Option<String> = s.inner.get_mode().map(|mode| mode.as_str().to_owned());
+    source_horizon -> Option<f64> = s.inner.get_source_horizon();
+    max_correction -> Option<f64> = s.inner.get_max_correction();
+    max_residual -> Option<f64> = s.inner.get_max_residual();
+    correction -> Option<f64> = s.inner.get_correction();
+    residual -> Option<f64> = s.inner.get_residual();
+    removed_mass -> Option<f64> = s.inner.get_removed_mass();
+    projection_correction -> Option<f64> = s.inner.get_projection_correction();
 });
 
 tabular_methods!(
@@ -381,14 +382,17 @@ impl PyRatingPath {
 impl PyRatingPath {
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.state_at")]
     #[pyo3(text_signature = "($self, t)")]
-    fn state_at(&self, t: f64) -> usize {
-        self.inner.state_at(t)
+    fn state_at(&self, t: f64) -> PyResult<usize> {
+        self.inner.state_at(t).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.label_at")]
     #[pyo3(text_signature = "($self, t)")]
-    fn label_at(&self, t: f64) -> String {
-        self.inner.label_at(t).to_owned()
+    fn label_at(&self, t: f64) -> PyResult<String> {
+        self.inner
+            .label_at(t)
+            .map(str::to_owned)
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "RatingPath.defaulted")]
@@ -469,9 +473,9 @@ impl PyRatingPaths {
 
     fn __repr__(&self) -> String {
         format!(
-            "RatingPaths(n_paths={}, default_rate={})",
+            "RatingPaths(n_paths={}, default_frequency={:?})",
             self.inner.len(),
-            self.inner.default_rate()
+            self.inner.default_frequency()
         )
     }
 }
@@ -484,7 +488,7 @@ py_getters!(PyRatingPaths("RatingPaths", module = "finstack_quant.models.credit.
         .cloned()
         .map(PyRatingPath::from_inner)
         .collect();
-    default_rate -> f64 = s.inner.default_rate();
+    default_frequency -> Option<f64> = s.inner.default_frequency();
 });
 
 tabular_methods!(
@@ -529,29 +533,39 @@ impl PyMigrationSimulator {
     }
 
     #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.simulate")]
-    #[pyo3(text_signature = "($self, initial_state, n_paths, seed)")]
+    #[pyo3(text_signature = "($self, initial_state, n_paths, seed, stream, work_budget)")]
     fn simulate(
         &self,
         py: Python<'_>,
         initial_state: usize,
         n_paths: usize,
         seed: u64,
+        stream: u64,
+        work_budget: u64,
     ) -> PyResult<PyRatingPaths> {
         let paths = py
-            .detach(|| self.inner.simulate(initial_state, n_paths, seed))
+            .detach(|| {
+                self.inner
+                    .simulate(initial_state, n_paths, seed, stream, work_budget)
+            })
             .map_err(core_to_py)?;
         Ok(PyRatingPaths { inner: paths })
     }
 
-    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.empirical_matrix")]
-    #[pyo3(text_signature = "($self, n_paths_per_state, seed)")]
-    fn empirical_matrix(
+    #[doc = pydoc!("finstack_quant.models.credit.migration", "MigrationSimulator.simulated_transition_matrix")]
+    #[pyo3(text_signature = "($self, n_paths_per_state, seed, stream, work_budget)")]
+    fn simulated_transition_matrix(
         &self,
         py: Python<'_>,
         n_paths_per_state: usize,
         seed: u64,
+        stream: u64,
+        work_budget: u64,
     ) -> PyResult<PyTransitionMatrix> {
-        let matrix = py.detach(|| self.inner.empirical_matrix(n_paths_per_state, seed));
+        let matrix = py.detach(|| {
+            self.inner
+                .simulated_transition_matrix(n_paths_per_state, seed, stream, work_budget)
+        });
         matrix
             .map(PyTransitionMatrix::from_inner)
             .map_err(core_to_py)

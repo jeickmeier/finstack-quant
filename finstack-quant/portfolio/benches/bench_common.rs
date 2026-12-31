@@ -9,7 +9,6 @@
 #![allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
 
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::VolatilityClock;
@@ -40,7 +39,9 @@ use finstack_quant_valuations::instruments::credit_derivatives::CreditParams;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+    CdsTrancheParams, TrancheSchedule, TrancheSettlement, TrancheTerms,
+};
 use finstack_quant_valuations::instruments::credit_derivatives::{
     PremiumLegSpec, ProtectionLegSpec,
 };
@@ -266,6 +267,15 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         .build()
         .unwrap();
     let credit_index = CreditIndexData::builder()
+        .numeric_tranche(
+            42,
+            1,
+            maturity_5y(),
+            base,
+            finstack_quant_models::correlation::CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("Gaussian copula fingerprint"),
+        )
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard_for_index))
         .base_correlation_curve(Arc::new(base_corr_for_index))
@@ -1083,23 +1093,17 @@ fn institutional_portfolio(
             500.0,
         )
         .expect("valid tranche parameters");
-        let schedule_params =
-            ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-                frequency: Tenor::quarterly(),
-                day_count: DayCount::Act360,
-                business_day_convention: BusinessDayConvention::Following,
-                calendar_id: Some("weekends_only".into()),
-                stub: StubKind::ShortBack,
-                grid: finstack_quant_core::dates::GridMode::Natural,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-            })
-            .expect("valid schedule conventions");
         let tranche = CdsTranche::new(
             tranche_id.clone(),
             &tranche_params,
-            &schedule_params,
-            finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
+            TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2024 - 12 - 20),
+                calendar_id: "weekends_only".into(),
+            },
+            TrancheTerms {
+                first_covered_day: time::macros::date!(2024 - 12 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             "USD-OIS",
             "CORP-HAZARD",
             PayReceive::Pay,

@@ -80,36 +80,22 @@ pub trait ExerciseBoundaryPayoff: Payoff {
         false
     }
 
-    /// Time-0 pathwise PV of the cashflows occurring strictly **after** the
-    /// specified exercise date (same pathwise-numeraire discounting as
-    /// [`Payoff::value`]).
-    ///
-    /// The LSMC harness uses this to decompose the pathwise value into a
-    /// pre-exercise component (coupons already paid, kept regardless of the
-    /// exercise decision) and a post-exercise component (regressed against
-    /// the continuation basis and replaced by the call amount on exercise).
-    ///
-    /// The harness calls this once per exercise-date index after the full
-    /// forward pass, so implementations may rely on complete path state.
-    ///
-    /// The default returns the full [`Payoff::value`], which is exact for
-    /// bullet payoffs (a single cashflow at maturity, after every exercise
-    /// date). Payoffs with intermediate coupons MUST override this so that
-    /// coupons paid before an exercise date are neither fed into the
-    /// continuation regression nor dropped when the issuer calls.
+    /// Scheduled cash payable at this event, before any issuer decision.
+    /// The driver discounts each amount at its own payment node. A later
+    /// payment extinguished by exercise must appear only at its later event.
+    /// Return `None` at an observation with no scheduled payment.
     ///
     /// # Arguments
     ///
-    /// * `exercise_idx` - Decision index separating retained cash from subsequent continuation cash.
-    /// * `currency` - Denomination of the subsequent cashflows' time-zero present value.
-    fn value_after(
+    /// * `event_idx` - Ordered contractual event just processed on this path.
+    /// * `log_bank` - Natural logarithm of the bank account from origin to this event, for indexed cash.
+    /// * `currency` - Requested denomination of the undiscounted cash.
+    fn scheduled_cash(
         &self,
-        exercise_idx: usize,
+        event_idx: usize,
+        log_bank: f64,
         currency: Currency,
-    ) -> finstack_quant_core::Result<Money> {
-        let _ = exercise_idx;
-        self.value(currency)
-    }
+    ) -> finstack_quant_core::Result<Option<Money>>;
 }
 
 /// Fixed-date polynomial in the product's short-rate coordinate.

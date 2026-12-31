@@ -9,6 +9,7 @@ use super::{ModelInputs, stochastic_vol_inputs};
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
@@ -22,32 +23,7 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 ///
 /// Rough Heston parameters are read from market scalars with the `ROUGH_HESTON_*`
 /// prefix — see [`super::rough_heston_fourier`] for the full key listing.
-pub(crate) struct EquityOptionRoughHestonMcPricer {
-    /// Number of Monte Carlo paths.
-    num_paths: usize,
-    /// Number of time steps per path.
-    num_steps: usize,
-}
-
-impl EquityOptionRoughHestonMcPricer {
-    /// Create a new rough Heston MC pricer with explicit configuration.
-    pub(crate) fn new(num_paths: usize, num_steps: usize) -> Self {
-        Self {
-            num_paths,
-            num_steps,
-        }
-    }
-}
-
-impl Default for EquityOptionRoughHestonMcPricer {
-    fn default() -> Self {
-        use crate::mc_defaults;
-        Self::new(
-            mc_defaults::DEFAULT_MC_PATHS,
-            mc_defaults::DEFAULT_ROUGH_VOL_STEPS,
-        )
-    }
-}
+pub(crate) struct EquityOptionRoughHestonMcPricer;
 
 impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonMcPricer {
     fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
@@ -64,8 +40,6 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
         fields(
             inst_id = %instrument.id(),
             as_of = %as_of,
-            num_paths = self.num_paths,
-            num_steps = self.num_steps,
         ),
         err,
     )]
@@ -124,13 +98,11 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             s.rho,
         )
         .map_err(to_pricing_error)?;
-        let params = finstack_quant_models::monte_carlo::process::rough_heston::RoughHestonParams {
-            r,
-            q,
-            hurst: hurst_exp,
-            model,
-        };
-        params.validate().map_err(to_pricing_error)?;
+        let params =
+            finstack_quant_models::monte_carlo::process::rough_heston::RoughHestonParams::new(
+                r, q, hurst_exp, model,
+            )
+            .map_err(to_pricing_error)?;
         let process =
             finstack_quant_models::monte_carlo::process::rough_heston::RoughHestonProcess::new(
                 params,
@@ -138,35 +110,19 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
 
         // Use the exact knots the engine will visit. Recomputing i * t / n
         // independently can move an interior knot by one binary64 ULP.
-        let time_grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(t, self.num_steps)
-            .map_err(to_pricing_error)?;
+        let super::rough_mc::Run {
+            seed: seed_val,
+            groups: num_paths,
+            grid: time_grid,
+            parallel,
+            paired,
+        } = super::rough_mc::prepare(equity_option, t, &[]).map_err(to_pricing_error)?;
         let disc =
             finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid::new(
                 time_grid.get_times(),
-                process.params().hurst.get_value(),
+                &process,
             )
             .map_err(to_pricing_error)?;
-
-        // Derive deterministic seed from instrument id
-        let seed_val = equity_option
-            .instrument_pricing_overrides
-            .model_config
-            .mc_seed(&equity_option.id);
-
-        // Resolve and cap the path count via the workspace helper before
-        // allocating, so a malicious or typo'd `mc_paths` override can't OOM
-        // the host.
-        let num_paths =
-            finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths(
-                equity_option
-                    .instrument_pricing_overrides
-                    .model_config
-                    .mc_paths,
-                self.num_paths,
-            )
-            .map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
 
         let dates =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
@@ -175,9 +131,10 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                 equity_option.expiry,
                 [],
             );
-        let mut config =
-            finstack_quant_models::monte_carlo::engine::McEngineConfig::new(num_paths, time_grid)
-                .parallel(false);
+        let actual_times = time_grid.get_times().to_vec();
+        let mut config = finstack_quant_models::monte_carlo::engine::McEngineConfig::new(
+            num_paths, time_grid, parallel, paired,
+        );
         config.seed = Some(seed_val);
         config.settlement_date = Some(equity_option.expiry);
         let engine = finstack_quant_models::monte_carlo::engine::McEngine::new(
@@ -185,16 +142,23 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
         );
 
         let ccy = equity_option.currency;
-        let discount_factor = (-r * t).exp();
+        let discount_factor = market
+            .get_discount(equity_option.discount_curve_id.as_str())
+            .and_then(|curve| curve.df_between_dates(as_of, equity_option.expiry))
+            .map_err(to_pricing_error)?;
         let initial_state = [spot, s.v0];
-        let rng = finstack_quant_models::monte_carlo::rng::philox::PhiloxRng::new(seed_val);
+        let rng =
+            finstack_quant_models::monte_carlo::rng::philox::PhiloxRng::with_stream(seed_val, 0);
 
         let payoff = finstack_quant_models::monte_carlo::payoff::vanilla::European::new(
             equity_option.option_type,
             equity_option.strike,
             equity_option.quantity,
-            self.num_steps,
+            actual_times.len() - 1,
         )
+        .map_err(|e| {
+            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+        })?
         .with_observation_dates(dates);
         let result = engine
             .price(McPricingInputs {
@@ -210,19 +174,14 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                 finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
             })?;
 
-        let pv = result.estimate.mean;
-        let mut vr = finstack_quant_valuations_core::results::ValuationResult::stamped(
-            equity_option.id(),
+        super::rough_mc::finish(
+            equity_option,
             as_of,
-            pv,
-        );
-        if let Some(stderr) = result.estimate.stderr {
-            vr.set_measure(
-                finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-                stderr,
-            )?;
-        }
-        Ok(vr)
+            finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston,
+            seed_val,
+            actual_times,
+            result.estimate,
+        )
     }
 }
 
@@ -300,7 +259,7 @@ mod tests {
         let mut inst = option(date(2025, 12, 31));
         inst.discrete_dividends = vec![(date(2025, 6, 15), 2.0)];
 
-        let err = EquityOptionRoughHestonMcPricer::default()
+        let err = EquityOptionRoughHestonMcPricer
             .price_dyn(&inst, &market(as_of), as_of)
             .expect_err("discrete dividend must be rejected");
         assert!(
@@ -316,7 +275,7 @@ mod tests {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2025, 12, 31));
         inst.discrete_dividends = vec![(date(2024, 6, 15), 2.0)];
-        let error = EquityOptionRoughHestonMcPricer::default()
+        let error = EquityOptionRoughHestonMcPricer
             .price_dyn(&inst, &market(as_of), as_of)
             .expect_err("the past dividend must allow parameter resolution");
         assert!(

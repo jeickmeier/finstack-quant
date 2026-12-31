@@ -10,35 +10,37 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::payoff::autocallable::AutocallableParams;
 use finstack_quant_models::monte_carlo::payoff::autocallable::AutocallablePayoff;
+use finstack_quant_models::monte_carlo::payoff::autocallable::TriggerConvention::ContractDecimal;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
 use finstack_quant_valuations_core::metrics::PeriodCash;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
 };
 use finstack_quant_valuations_core::results::ValuationResult;
+use rust_decimal::Decimal;
 
 /// Cash fixed by the observations on or before one date, per unit of notional.
 struct ObservedHistory {
     /// Number of observation dates passed.
     observed: usize,
-    /// Coupons earned, as `(payment date, amount)` in observation order.
-    coupons: Vec<(Date, f64)>,
+    /// Earned coupons by fixing row, payment date and signed fraction.
+    coupons: Vec<(usize, Date, Decimal)>,
     /// Payment date of an early redemption at par. Observation stops there.
     called: Option<Date>,
     /// Lowest observed level.
-    min_spot: f64,
+    min_spot: Option<f64>,
     /// Coupons missed so far that a later observation can still pay.
-    unpaid_memory: f64,
+    unpaid_memory: Decimal,
 }
 
 impl ObservedHistory {
     /// Redemption paid at expiry, once the last observation passed uncalled.
     fn redemption_ratio(&self, inst: &Autocallable, s0: Option<f64>) -> Result<Option<f64>> {
-        let Some(&last) = inst
-            .observation_dates
+        let Some(last) = inst
+            .observations
             .last()
-            .filter(|_| self.called.is_none() && self.observed == inst.observation_dates.len())
+            .filter(|_| self.called.is_none() && self.observed == inst.observations.len())
         else {
             return Ok(None);
         };
@@ -49,12 +51,11 @@ impl ObservedHistory {
             ))
         })?;
         Ok(Some(inst.final_payoff_type.redemption_ratio(
-            observed_level(inst, last, last)?,
+            observed_level(inst, last.date, last.date)?,
             self.min_spot,
             s0,
-            inst.final_barrier,
-            inst.cap_level,
-        )))
+            ContractDecimal,
+        )?))
     }
 }
 
@@ -76,16 +77,16 @@ fn observed_history(
     through: Date,
 ) -> Result<ObservedHistory> {
     let observed = inst
-        .observation_dates
+        .observations
         .iter()
-        .take_while(|&&date| date <= through)
+        .take_while(|row| row.date <= through)
         .count();
     let mut history = ObservedHistory {
         observed,
         coupons: Vec::new(),
         called: None,
-        min_spot: f64::INFINITY,
-        unpaid_memory: 0.0,
+        min_spot: None,
+        unpaid_memory: Decimal::ZERO,
     };
     if observed == 0 {
         return Ok(history);
@@ -98,28 +99,50 @@ fn observed_history(
         ))
     })?;
     for idx in 0..observed {
-        let level = observed_level(inst, inst.observation_dates[idx], through)?;
-        let payment_date = inst.payment_dates[idx];
-        history.min_spot = history.min_spot.min(level);
-        if level >= s0 * inst.coupon_barriers[idx] {
-            let memory = if inst.memory_coupons {
-                history.unpaid_memory
-            } else {
-                0.0
-            };
-            history
-                .coupons
-                .push((payment_date, inst.coupons[idx] + memory));
-            history.unpaid_memory = 0.0;
-        } else if inst.memory_coupons {
-            history.unpaid_memory += inst.coupons[idx];
+        let row = inst.observations[idx];
+        let level = observed_level(inst, row.date, through)?;
+        let payment_date = || {
+            row.payment_date.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "missing payment date for earned autocall cash".into(),
+                )
+            })
+        };
+        let decision = row.terms().observe(
+            level,
+            s0,
+            inst.memory_coupons.then_some(history.unpaid_memory),
+            ContractDecimal,
+        )?;
+        history.min_spot = Some(history.min_spot.map_or(level, |min| min.min(level)));
+        history.unpaid_memory = decision.memory;
+        if let Some(earned) = decision.earned {
+            history.coupons.push((idx, payment_date()?, earned));
         }
-        if level >= s0 * inst.autocall_barriers[idx] {
-            history.called = Some(payment_date);
+        if decision.called {
+            history.called = Some(payment_date()?);
             break;
         }
     }
     Ok(history)
+}
+
+/// Discharge only the legs included in the held-spot roll's cash ledger.
+pub(super) fn settle_roll(inst: &mut Autocallable, start: Date, end: Date) -> Result<bool> {
+    let history = observed_history(inst, inst.initial_level, end)?;
+    let mut changed = false;
+    for &(row, date, _) in &history.coupons {
+        if date > start && date <= end {
+            inst.observations[row].coupon_status = Some(PaymentDisposition::Discharged);
+            changed = true;
+        }
+    }
+    let due = history.called.unwrap_or(inst.expiry);
+    if due > start && due <= end {
+        inst.principal_status = Some(PaymentDisposition::Discharged);
+        changed = true;
+    }
+    Ok(changed)
 }
 
 /// Coupons and redemption paid in `(start, end]`.
@@ -142,10 +165,8 @@ pub(crate) fn paid_cash(
     };
     let inst = held.as_ref().unwrap_or(inst);
     let mut cash = PeriodCash::zero(base_currency);
-    let mut pay = |date: Date, ratio: f64, is_income: bool| -> Result<()> {
+    let mut pay = |date: Date, paid: Money, is_income: bool| -> Result<()> {
         if date > start && date <= end {
-            let paid =
-                Money::from_model_value(ratio * inst.notional.amount(), inst.notional.currency())?;
             let paid = PeriodCash::paid_on(paid, is_income, market, date, base_currency)?;
             cash = cash.checked_add(paid)?;
         }
@@ -153,13 +174,13 @@ pub(crate) fn paid_cash(
     };
     let s0 = inst.initial_level;
     let history = observed_history(inst, s0, end)?;
-    for &(date, coupon) in &history.coupons {
-        pay(date, coupon, true)?;
+    for &(_, date, coupon) in &history.coupons {
+        pay(date, inst.notional.checked_mul(coupon)?, true)?;
     }
     if let Some(date) = history.called {
-        pay(date, 1.0, false)?;
+        pay(date, inst.notional, false)?;
     } else if let Some(ratio) = history.redemption_ratio(inst, s0)? {
-        pay(inst.expiry, ratio, false)?;
+        pay(inst.expiry, inst.notional.checked_mul_f64(ratio)?, false)?;
     }
     Ok(cash)
 }
@@ -173,7 +194,10 @@ impl AutocallableMcPricer {
     /// Create an autocallable MC pricer with antithetic variance reduction.
     pub fn new() -> Self {
         Self {
-            config: PathDependentPricerConfig::default().with_antithetic(true),
+            config: PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), true)
+            },
         }
     }
 
@@ -188,83 +212,90 @@ impl AutocallableMcPricer {
         Option<finstack_quant_models::monte_carlo::results::MoneyEstimate>,
     )> {
         inst.validate()?;
-        if as_of >= inst.expiry {
-            return Ok((Money::from((0_i64, inst.notional.currency())), None));
-        }
-        let initial_spot =
-            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                curves.get_price(&inst.spot_id)?,
-                inst.notional.currency(),
-            )?;
-
-        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
 
         // Use explicit expiry as the contractual settlement/maturity date.
         //
-        // Two-clock convention (INVARIANTS.md §4): model/vol time is measured on
-        // the instrument's day count (the vol-surface calibration basis,
-        // typically Act/365F for equity), while discounting uses exact
-        // date-based factors on the curve's own basis.
+        // The instrument clock measures process time and scalar volatility.
+        // Surface variance and discounting each use their own dated basis.
         let final_date = inst.expiry;
         let model_day_count = inst.day_count;
-        let discount_factor = disc_curve.df_between_dates(as_of, final_date)?;
-
-        // Reference (strike-set) level S_0 for barrier and payoff ratios.
-        // For a new trade this is the spot at as_of; seasoned trades must
-        // carry the observed initial fixing.
-        let s0 = inst.initial_level.unwrap_or(initial_spot);
 
         // Every observation date on or before as_of must have an observed
         // fixing: evaluating past dates against simulated spot would both
         // randomize already-known outcomes and future-value past cashflows
         // (df_ratio > 1).
+        if inst.strike_setting_date.is_some_and(|date| date > as_of)
+            || (inst.initial_level.is_none() && inst.strike_setting_date != Some(as_of))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Autocallable requires a known initial_level except on the strike-setting date"
+                    .into(),
+            ));
+        }
         let history = observed_history(inst, inst.initial_level, as_of)?;
         let n_past = history.observed;
         let past_min_spot = history.min_spot;
         let prior_memory_coupons = history.unpaid_memory;
-        let mut fixed_coupon_expiry_ratio = 0.0;
+        let mut fixed_coupons = Money::zero(inst.notional.currency());
+        let redemption = history.redemption_ratio(inst, inst.initial_level)?;
+        let known = history.called.is_some() || redemption.is_some();
+        let principal_date = history.called.unwrap_or(final_date);
+        let principal_due =
+            PaymentDisposition::payable(inst.principal_status, principal_date, as_of)?;
+        let factor_on = |date| {
+            if date == as_of {
+                Ok(1.0)
+            } else {
+                curves
+                    .get_discount(inst.discount_curve_id.as_str())?
+                    .df_between_dates(as_of, date)
+            }
+        };
+        // A known note is priced directly on the payment dates. Only live
+        // simulation needs an equivalent amount at the expiry reference.
+        let discount_factor = if known { 1.0 } else { factor_on(final_date)? };
         let capture_cash =
             finstack_quant_models::capture::path_request().is_some_and(|req| req.cashflows);
         let mut pending_coupons = Vec::new();
-        for &(payment_date, coupon) in &history.coupons {
-            if payment_date > as_of {
-                let payment_df = disc_curve.df_between_dates(as_of, payment_date)?;
-                fixed_coupon_expiry_ratio += coupon * payment_df / discount_factor;
+        for &(row, payment_date, coupon) in &history.coupons {
+            let status = inst.observations[row].coupon_status;
+            if PaymentDisposition::payable(status, payment_date, as_of)? {
+                let payment_df = factor_on(payment_date)?;
+                let factor = if known {
+                    payment_df
+                } else {
+                    payment_df / discount_factor
+                };
+                let cash = inst.notional.checked_mul(coupon)?.checked_mul_f64(factor)?;
+                fixed_coupons = fixed_coupons.checked_add(cash)?;
                 if capture_cash {
                     pending_coupons.push((payment_date, coupon, payment_df));
                 }
             }
         }
-        if let Some(payment_date) = history.called {
-            if payment_date <= as_of {
-                return Ok((Money::from((0_i64, inst.notional.currency())), None));
+        if known {
+            if principal_due {
+                let principal = inst
+                    .notional
+                    .checked_mul_f64(redemption.unwrap_or(1.0))?
+                    .checked_mul_f64(factor_on(principal_date)?)?;
+                fixed_coupons = fixed_coupons.checked_add(principal)?;
             }
-            let payment_df = disc_curve.df_between_dates(as_of, payment_date)?;
-            let pv =
-                inst.notional.amount() * (payment_df + fixed_coupon_expiry_ratio * discount_factor);
-            return Ok((Money::from_model_value(pv, inst.notional.currency())?, None));
+            return Ok((fixed_coupons, None));
         }
 
-        if let Some(redemption_ratio) = history.redemption_ratio(inst, inst.initial_level)? {
-            let pv = (redemption_ratio + fixed_coupon_expiry_ratio)
-                * inst.notional.amount()
-                * discount_factor;
-            return Ok((Money::from_model_value(pv, inst.notional.currency())?, None));
-        }
-
-        let future_dates = &inst.observation_dates[n_past..];
-        let future_payment_dates = &inst.payment_dates[n_past..];
-        let future_barriers = inst.autocall_barriers[n_past..].to_vec();
-        let future_coupon_barriers = inst.coupon_barriers[n_past..].to_vec();
-        let future_coupons = inst.coupons[n_past..].to_vec();
+        let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+        let initial_spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(curves.get_price(&inst.spot_id)?,inst.notional.currency())?;
+        let s0 = inst.initial_level.unwrap_or(initial_spot);
+        let future = &inst.observations[n_past..];
+        let future_dates: Vec<_> = future.iter().map(|row| row.date).collect();
 
         let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
             curves,
             inst.div_yield_id.as_ref(),
         )?;
 
-        // Map remaining (future) observation dates to model times on the
-        // instrument clock (matches the vol-surface calibration basis).
+        // Map future observations to the instrument's process clock.
         let observation_times: Vec<f64> = future_dates
             .iter()
             .map(|&date| model_day_count.year_fraction(as_of, date, DayCountContext::default()))
@@ -297,35 +328,29 @@ impl AutocallableMcPricer {
         // Convert each observation's contractual payment to expiry-value units
         // because the engine applies `DF(as_of, expiry)` once to the path payoff.
         let mut future_payments = Vec::new();
-        let payment_df_ratios: Vec<f64> = future_payment_dates
+        let payment_df_ratios: Vec<f64> = future
             .iter()
-            .map(|&payment_date| {
-                let payment_df = disc_curve.df_between_dates(as_of, payment_date)?;
+            .map(|row| {
+                let factor = row.payment_date.map(factor_on).transpose()?;
                 if capture_cash {
-                    future_payments.push((payment_date, payment_df));
+                    future_payments.push(row.payment_date.zip(factor));
                 }
-                Ok(payment_df / discount_factor)
+                // A pure observation has no intermediate payment to convert.
+                Ok(factor.map_or(1., |df| df / discount_factor))
             })
-            .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>>>()?;
 
         let payoff = AutocallablePayoff::new(AutocallableParams {
+            trigger_convention: ContractDecimal,
             observation_dates: observation_times.clone(),
-            autocall_barriers: future_barriers,
-            coupon_barriers: future_coupon_barriers,
-            coupons: future_coupons,
+            observations: future.iter().map(|row| row.terms()).collect(),
             memory_coupons: inst.memory_coupons,
-            final_barrier: inst.final_barrier,
             final_payoff_type: inst.final_payoff_type,
-            cap_level: inst.cap_level,
-            notional: inst.notional.amount(),
+            notional: inst.notional,
             initial_spot: s0,
             payment_df_ratios,
         })?
-        .with_seasoned_state(
-            past_min_spot,
-            prior_memory_coupons,
-            fixed_coupon_expiry_ratio,
-        );
+        .with_seasoned_state(past_min_spot, prior_memory_coupons, fixed_coupons)?;
 
         let payoff = if capture_cash {
             payoff.with_payment_schedule(future_payments, final_date, pending_coupons)?
@@ -338,6 +363,7 @@ impl AutocallableMcPricer {
                 &self.config,
                 &inst.instrument_pricing_overrides,
                 &inst.id,
+                Some("base"),
             )?;
 
         let time_grid = merged_cfg.build_time_grid(t, &observation_times)?;

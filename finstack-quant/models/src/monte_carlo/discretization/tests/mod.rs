@@ -1,4 +1,4 @@
-use super::cheyette_rough::CheyetteRoughEuler;
+use super::cheyette_rough::CheyetteRoughFrozenAmplitude;
 use super::exact::ExactGbm;
 use super::lmm_predictor_corrector::LmmPredictorCorrector;
 use super::rough_bergomi::RoughBergomiEuler;
@@ -18,6 +18,7 @@ use finstack_quant_core::math::fractional::HurstExponent;
 
 #[test]
 fn work_size_matches_scheme_layout() {
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(1., 1).unwrap();
     let hurst = HurstExponent::new(0.1).expect("valid hurst");
 
     let gbm = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.2).expect("valid gbm"));
@@ -34,7 +35,12 @@ fn work_size_matches_scheme_layout() {
         )
         .expect("valid cheyette"),
     );
-    assert_eq!(CheyetteRoughEuler::new().work_size(&cheyette), 1);
+    assert_eq!(
+        CheyetteRoughFrozenAmplitude::new(&cheyette, &grid)
+            .unwrap()
+            .work_size(&cheyette),
+        3
+    );
 
     let bergomi = RoughBergomiProcess::new(
         RoughBergomiParams::new(
@@ -47,7 +53,12 @@ fn work_size_matches_scheme_layout() {
         )
         .expect("valid bergomi"),
     );
-    assert_eq!(RoughBergomiEuler::new().work_size(&bergomi), 1);
+    assert_eq!(
+        RoughBergomiEuler::new(&bergomi, &grid)
+            .unwrap()
+            .work_size(&bergomi),
+        3
+    );
 
     let lmm = LmmProcess::new(LmmParams {
         num_forwards: 3,
@@ -62,23 +73,21 @@ fn work_size_matches_scheme_layout() {
             [0.10, 0.10, 0.0],
         ]],
         initial_forwards: vec![0.03, 0.03, 0.03],
-    });
+    })
+    .expect("valid LMM");
     assert_eq!(LmmPredictorCorrector::new().work_size(&lmm), 9);
 
-    let heston = RoughHestonProcess::new(RoughHestonParams {
-        r: 0.05,
-        q: 0.02,
-        hurst,
-        model: HestonParams {
-            v0: 0.04,
-            kappa: 2.0,
-            theta: 0.04,
-            vol_of_vol: 0.3,
-            rho: -0.7,
-        },
-    });
+    let heston = RoughHestonProcess::new(
+        RoughHestonParams::new(
+            0.05,
+            0.02,
+            hurst,
+            HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid Heston parameters"),
+        )
+        .expect("valid rough model"),
+    );
     let times: Vec<f64> = (0..=50).map(|i| i as f64 / 50.0).collect();
-    let hybrid = RoughHestonHybrid::new(&times, 0.1).expect("valid hybrid");
-    // 50 cell rates + 1 counter
-    assert_eq!(hybrid.work_size(&heston), 51);
+    let hybrid = RoughHestonHybrid::new(&times, &heston).expect("valid hybrid");
+    // One history rate per cell.
+    assert_eq!(hybrid.work_size(&heston), 50);
 }

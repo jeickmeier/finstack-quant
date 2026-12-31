@@ -25,10 +25,10 @@ use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::volatility::{
     FxVolatilityRequest, resolve_fx_sigma, resolve_sigma_at,
 };
+use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -56,7 +56,7 @@ fn asset_growth(
     curves: &MarketContext,
     as_of: Date,
     date: Date,
-    sigma: f64,
+    quanto_yield: f64,
 ) -> Result<f64> {
     let t = inst
         .terms
@@ -66,13 +66,36 @@ fn asset_growth(
         curves,
         inst.terms.div_yield_id.as_ref(),
     )?;
+    let curve = inst
+        .terms
+        .quanto
+        .as_ref()
+        .map_or(&inst.terms.discount_curve_id, |quanto| {
+            &quanto.asset_discount_curve_id
+        });
+    let asset_df = curves
+        .get_discount(curve.as_str())?
+        .df_between_dates(as_of, date)?;
+    Ok((-(q + quanto_yield) * t).exp() / asset_df)
+}
+
+/// Freeze both volatilities at the selected quote horizon. The GBM owner
+/// selects its last fixing once, while static replication selects each date.
+fn quanto_yield(
+    inst: &RangeAccrual,
+    curves: &MarketContext,
+    as_of: Date,
+    date: Date,
+    t: f64,
+    sigma: f64,
+) -> Result<f64> {
+    let Some(quanto) = &inst.terms.quanto else {
+        return Ok(0.0);
+    };
+    quanto.validate()?;
     let payoff_df = curves
         .get_discount(inst.terms.discount_curve_id.as_str())?
         .df_between_dates(as_of, date)?;
-    let Some(quanto) = &inst.terms.quanto else {
-        return Ok((-q * t).exp() / payoff_df);
-    };
-    quanto.validate()?;
     let asset_df = curves
         .get_discount(quanto.asset_discount_curve_id.as_str())?
         .df_between_dates(as_of, date)?;
@@ -94,6 +117,7 @@ fn asset_growth(
     let fx_overrides =
         finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteOverrides::default();
     let sigma_fx = resolve_fx_sigma(FxVolatilityRequest {
+        delta_rel_tol: 1e-3,
         overrides: &fx_overrides,
         curves,
         vol_surface_id: quanto.fx_vol_surface_id.as_str(),
@@ -104,7 +128,7 @@ fn asset_growth(
         strike: fx_forward,
         forward: fx_forward,
     })?;
-    Ok((-(q + quanto.correlation * sigma * sigma_fx) * t).exp() / asset_df)
+    Ok(quanto.correlation * sigma * sigma_fx)
 }
 
 /// Range accrual Monte Carlo pricer.
@@ -113,7 +137,7 @@ fn asset_growth(
 ///
 /// This pricer simulates the underlying with a **single, constant** GBM
 /// volatility — the active unshifted Black quote at the initial spot and
-/// final maturity. Geometric Brownian motion is a constant-volatility process,
+/// last live observation. Geometric Brownian motion is a constant-volatility process,
 /// so the Monte Carlo path-set cannot represent a volatility **skew** or
 /// **term structure**. On a non-flat surface this MC therefore diverges from
 /// [`RangeAccrualStaticReplicationPricer`], which samples the surface
@@ -133,7 +157,10 @@ impl RangeAccrualMcPricer {
     /// Create a new range accrual MC pricer with default config.
     pub fn new() -> Self {
         Self {
-            config: PathDependentPricerConfig::default(),
+            config: PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            },
         }
     }
 
@@ -152,7 +179,7 @@ impl RangeAccrualMcPricer {
             )));
         }
         let final_date = inst.last_payment_date(curves, as_of)?.unwrap_or(as_of);
-        if final_date <= as_of {
+        if !PaymentDisposition::payable(inst.payment_status, final_date, as_of)? {
             return Ok(Money::from((0_i64, inst.terms.notional.currency())));
         }
         inst.terms
@@ -181,19 +208,24 @@ impl RangeAccrualMcPricer {
 
         let (effective_lower, effective_upper) = inst.terms.effective_bounds()?;
 
+        let last_fixing = *future_dates.last().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing last range fixing".into())
+        })?;
         let t =
             inst.terms
                 .day_count
-                .year_fraction(as_of, final_date, DayCountContext::default())?;
+                .year_fraction(as_of, last_fixing, DayCountContext::default())?;
+        if observation_times
+            .iter()
+            .any(|time| !time.is_finite() || *time <= 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "a future range fixing requires a positive model time for GBM".into(),
+            ));
+        }
 
         let disc_curve = curves.get_discount(inst.terms.discount_curve_id.as_str())?;
         let discount_factor = disc_curve.df_between_dates(as_of, final_date)?;
-        let r =
-            finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-                discount_factor,
-                t,
-                "range-accrual Monte Carlo drift",
-            )?;
 
         // FLAT-VOL APPROXIMATION (audit item 9 — see the struct-level doc):
         // GBM is a constant-volatility process, so the whole simulation uses a
@@ -211,56 +243,41 @@ impl RangeAccrualMcPricer {
 
         // Match the asset's dated forward at every observation. The payment
         // horizon sets discounting; it does not replace earlier financing.
-        let mut drift_dates = future_dates.clone();
-        drift_dates.push(final_date);
-        drift_dates.sort_unstable();
-        drift_dates.dedup();
         let mut drift_times = vec![0.0];
         let mut cumulative_growth = vec![0.0];
-        let mut drift_log_growths = Vec::with_capacity(drift_dates.len());
-        for &date in &drift_dates {
-            let time =
-                inst.terms
-                    .day_count
-                    .year_fraction(as_of, date, DayCountContext::default())?;
-            let growth = asset_growth(inst, curves, as_of, date, sigma)?.ln();
-            drift_log_growths.push(growth);
+        let mut observation_multipliers = Vec::with_capacity(future_dates.len());
+        let adjustment = quanto_yield(inst, curves, as_of, last_fixing, t, sigma)?;
+        for (&date, &time) in future_dates.iter().zip(&observation_times) {
+            let growth = asset_growth(inst, curves, as_of, date, adjustment)?.ln();
             let last = drift_times.len() - 1;
-            if time.total_cmp(&drift_times[last]) != std::cmp::Ordering::Equal {
+            if time.total_cmp(&drift_times[last]).is_eq() {
+                observation_multipliers.push((growth - cumulative_growth[last]).exp());
+            } else {
                 drift_times.push(time);
                 cumulative_growth.push(growth);
+                observation_multipliers.push(1.0);
             }
         }
         let drift = finstack_quant_models::monte_carlo::process::gbm::DriftSchedule::new(
             drift_times,
             cumulative_growth,
         )?;
-        let observation_multipliers = future_dates
-            .iter()
-            .zip(&observation_times)
-            .map(|(&date, &time)| {
-                let idx = drift_dates.binary_search(&date).map_err(|_| {
-                    finstack_quant_core::Error::Internal(
-                        "range accrual observation date missing from drift cache".into(),
-                    )
-                })?;
-                Ok((drift_log_growths[idx] - drift.cumulative(time)).exp())
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let process = GbmProcess::new(GbmParams::new(r, 0.0, sigma)?)
+        // The dated schedule supplies the entire drift, including financing.
+        let process = GbmProcess::new(GbmParams::new(0.0, 0.0, sigma)?)
             .with_drift_schedule(std::sync::Arc::new(drift));
         let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
                 &inst.id,
+                Some("base"),
             )?;
         let time_grid = config.build_time_grid(t, &observation_times)?;
         let dates =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
                 &time_grid,
                 as_of,
-                final_date,
+                last_fixing,
                 observation_times.iter().copied().zip(future_dates),
             );
 
@@ -270,7 +287,7 @@ impl RangeAccrualMcPricer {
             effective_lower,
             effective_upper,
             inst.terms.coupon_rate * inst.terms.accrual_year_fraction()?,
-            inst.terms.notional.amount(),
+            inst.terms.notional,
             inst.terms.past_observations_in_range.unwrap_or(0),
             inst.terms.total_past_observations.unwrap_or(0),
         )?
@@ -299,10 +316,13 @@ fn compute_known_value(
     payment_date: Date,
 ) -> Result<Money> {
     let coupon = inst.terms.fixed_coupon("RangeAccrual", &inst.id)?;
+    if as_of == payment_date {
+        return Ok(coupon);
+    }
     let discount_factor = curves
         .get_discount(inst.terms.discount_curve_id.as_str())?
         .df_between_dates(as_of, payment_date)?;
-    Money::from_model_value(coupon * discount_factor, inst.terms.notional.currency())
+    coupon.checked_mul_f64(discount_factor)
 }
 
 impl Default for RangeAccrualMcPricer {
@@ -380,8 +400,7 @@ pub(crate) fn compute_pv(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
-    use finstack_quant_core::math::special_functions::norm_cdf;
-    use finstack_quant_models::closed_form::d1_d2_black76;
+    use finstack_quant_models::{closed_form::black76_price, types::OptionType};
 
     inst.validate()?;
     if inst.terms.index_id.is_some() {
@@ -392,7 +411,7 @@ pub(crate) fn compute_pv(
     }
 
     let final_date = inst.last_payment_date(market, as_of)?.unwrap_or(as_of);
-    if final_date <= as_of {
+    if !PaymentDisposition::payable(inst.payment_status, final_date, as_of)? {
         return Ok(Money::from((0_i64, inst.terms.notional.currency())));
     }
     inst.terms
@@ -443,7 +462,8 @@ pub(crate) fn compute_pv(
             t_obs,
             initial_spot,
         )?;
-        let forward = initial_spot * asset_growth(inst, market, as_of, date, sigma)?;
+        let adjustment = quanto_yield(inst, market, as_of, date, t_obs, sigma)?;
+        let forward = initial_spot * asset_growth(inst, market, as_of, date, adjustment)?;
 
         // A zero quote at one strike does not establish a point mass. Require
         // an explicit flat zero override or an entirely zero quoted surface.
@@ -488,20 +508,16 @@ pub(crate) fn compute_pv(
                 t_obs,
                 k,
             )?;
-            let std_dev = vol * t_obs.sqrt();
-            if std_dev < 1e-6 {
-                return Ok((forward - k).max(0.0));
-            }
-            let (d1, d2) = d1_d2_black76(forward, k, vol, t_obs);
-            Ok(forward * norm_cdf(d1)? - k * norm_cdf(d2)?)
+            black76_price(forward, k, vol, t_obs, OptionType::Call)
         };
 
-        // Digital call probability using finite-width call spread.
-        // The spread half-width is clipped so K - h/2 ≥ DIGITAL_SPREAD_FLOOR.
-        let calc_prob_above = |strike: f64| -> finstack_quant_core::Result<f64> {
+        let spread_edges = |strike: f64| {
             let half_h = 0.5 * strike * DIGITAL_SPREAD_REL;
-            let k_lo = (strike - half_h).max(DIGITAL_SPREAD_FLOOR);
-            let k_hi = strike + half_h;
+            ((strike - half_h).max(DIGITAL_SPREAD_FLOOR), strike + half_h)
+        };
+        // Digital call probability using finite-width call spread.
+        let calc_prob_above = |strike: f64| -> finstack_quant_core::Result<f64> {
+            let (k_lo, k_hi) = spread_edges(strike);
             // Effective spread width (may be narrower near zero)
             let spread = k_hi - k_lo;
             if spread < 1e-12 {
@@ -513,6 +529,26 @@ pub(crate) fn compute_pv(
         };
 
         let p_lower = calc_prob_above(effective_lower)?;
+        // With a single positive override, the upper call spread is
+        // bounded by P(S > K_lo) = Phi(d2(K_lo)). If even that bound
+        // cannot affect the rounded difference, avoid materializing two
+        // strictly positive but unrepresentable standalone premiums.
+        // This bound does not apply to independent strike quotes.
+        if let Some(vol) = quotes.implied_volatility
+            && vol > 0.0
+            && p_lower > 0.0
+        {
+            let (k_lo, _) = spread_edges(effective_upper);
+            let (_, d2) =
+                finstack_quant_models::closed_form::d1_d2_black76(forward, k_lo, vol, t_obs)?;
+            // Chernoff bound Phi(d2) <= exp(-d2²/2) for d2 < 0.
+            // Compare in logs to half the exact binary64 gap below p_lower.
+            let half_gap_log = (p_lower - p_lower.next_down()).ln() - std::f64::consts::LN_2;
+            if d2 < 0.0 && -0.5 * d2 * d2 < half_gap_log {
+                total_expected_in_range += p_lower;
+                continue;
+            }
+        }
         let p_upper = calc_prob_above(effective_upper)?;
 
         // Prob in range [L, U] = P(S > L) - P(S > U)

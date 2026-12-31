@@ -547,8 +547,12 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
     // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
     // beside that day's coupon (no accrued: the coupon is paid on settlement).
     // (a) Independent closed-form Jamshidian accuracy check (hw_base_settle.py;
-    // 1.43 bp OAS / ~96 USD call discretization offset vs 100-step lattice),
-    // and (b) 100-step Hull–White lattice regression pin (hw_settle_reference.py).
+    // ~0.11 bp OAS / ~72 USD call discretization offset vs lattice),
+    // and (b) offline exact-OU 100-step Hull–White reference. Form the
+    // coupon strip from discounted transition matrices at the exercise,
+    // integrate the kink-corrected positive part against state prices and
+    // bisect at 103 clean. Euler hw_settle_reference.py previously gave
+    // 0.003794214450947897 OAS and -79253.25348915144 USD.
     assert!(
         (oas - 0.003_808_555_291_963_126_3).abs() < 2e-4,
         "Jamshidian OAS check: {oas}"
@@ -557,8 +561,8 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
         (actual - -79_156.904_923_580_82).abs() < 150.0,
         "Jamshidian call check: {actual}"
     );
-    assert!((oas - 0.003_794_214_450_947_897).abs() < 1e-11, "{oas}");
-    assert!((actual - -79_253.253_489_151_44).abs() < 1e-6, "{actual}");
+    assert!((oas - 0.003_797_812_201_902_252).abs() < 1e-11, "{oas}");
+    assert!((actual - -79_229.081_233_057_98).abs() < 1e-6, "{actual}");
 }
 
 #[test]
@@ -707,13 +711,14 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
     assert!(!result.get_measures().contains_key("vega"));
     // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
     // beside that day's coupon. (a) Independent closed-form Jamshidian vega at
-    // 30 bp OAS (hw_base_settle.py: -17,475.03 USD), and (b) 100-step lattice
-    // regression pin (hw_settle_reference.py).
+    // 30 bp OAS (hw_base_settle.py: -17,475.03 USD), and (b) the same independent 100-step
+    // exact-OU strip calculation at 1% and 3% sigma. This replaces the
+    // Euler reference -17514.727672628578 USD from hw_settle_reference.py.
     assert!(
         (vega - -17_475.033_226_503_874).abs() < 60.0,
         "Jamshidian vega check: {vega}"
     );
-    assert!((vega - -17_514.727_672_628_578).abs() < 1e-6, "{vega}");
+    assert!((vega - -17_505.495_977_163_52).abs() < 1e-6, "{vega}");
     let mut straight = bond.clone();
     straight.call_put = None;
     let straight_result = straight

@@ -281,7 +281,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             79.29148444851168,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             1,
@@ -292,7 +292,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             62.59367467002117,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             1,
@@ -303,7 +303,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             64.97499621680204,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             1,
@@ -314,7 +314,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             62.78194987369306,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             2,
@@ -325,7 +325,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             90.11215464897012,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             2,
@@ -336,7 +336,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             91.87475034254138,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             2,
@@ -347,7 +347,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             90.37412925228871,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             3,
@@ -358,7 +358,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             111.01075524914245,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             3,
@@ -369,7 +369,7 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             112.50623009578318,
         ),
         (
-            VolatilityModel::Black,
+            VolatilityModel::ShiftedBlack,
             0.02,
             0.2,
             3,
@@ -382,7 +382,9 @@ fn positive_time_greeks_match_fixed_annuity_references() {
     ] {
         let market = match model {
             VolatilityModel::Normal => create_normal_market(as_of, 0.05, sigma),
-            VolatilityModel::Black => create_flat_market(as_of, 0.05, sigma),
+            VolatilityModel::Black | VolatilityModel::ShiftedBlack => {
+                create_flat_market(as_of, 0.05, sigma)
+            }
         };
         let expiry = as_of + time::Duration::days(days);
         let maturity = expiry.replace_year(2030).unwrap();
@@ -391,13 +393,10 @@ fn positive_time_greeks_match_fixed_annuity_references() {
             option.vol_model = model;
             option.option_type = side;
             if shift > 0.0 {
-                option.sabr_params = Some(SabrParameters {
-                    alpha: 0.20,
-                    beta: 1.0,
-                    rho: 0.0,
-                    nu: 0.0,
-                    shift: Some(shift),
-                });
+                option.sabr_params = Some(
+                    SabrParameters::new(0.20, 1.0, 0.0, 0.0, Some(shift))
+                        .expect("valid SABR parameters"),
+                );
             }
             let result = option
                 .price_with_metrics(

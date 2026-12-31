@@ -1,4 +1,4 @@
-use std::ops::Range;
+use crate::trees::tree_framework::ou_spacing;
 
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
@@ -14,51 +14,18 @@ use super::{ShortRateModel, ShortRateTreeConfig};
 pub struct TreeCalibrationResult {
     /// Maximum calibration error in basis points.
     pub max_error_bp: f64,
-    /// Step at which maximum error occurred.
+    /// First maturity attaining the maximum, numbered from one.
     pub max_error_step: usize,
-}
-
-impl TreeCalibrationResult {
-    /// Returns true when the maximum fitted-curve error is below one basis point.
-    #[must_use]
-    pub fn is_acceptable(&self) -> bool {
-        self.max_error_bp < 1.0
-    }
-
-    /// Keep the largest relative curve error, in basis points, and return this
-    /// step's.
-    pub(super) fn record(&mut self, step: usize, model_df: f64, target_df: f64) -> f64 {
-        let error_bp = ((model_df - target_df) / target_df).abs() * 10_000.0;
-        if error_bp > self.max_error_bp {
-            self.max_error_bp = error_bp;
-            self.max_error_step = step;
-        }
-        error_bp
-    }
-}
-
-/// Nodes a level's drift solve needs: each tail left out holds less than
-/// `1e-22` of the target, far below the rounding of the sum it belongs to.
-pub(super) fn active_nodes(state_prices: &[f64], target_df: f64) -> Range<usize> {
-    fn tail<'a>(prices: impl Iterator<Item = &'a f64>, budget: f64) -> usize {
-        let mut mass = 0.0;
-        prices
-            .take_while(|&&price| {
-                mass += price;
-                mass <= budget
-            })
-            .count()
-    }
-    let budget = 1e-22 * target_df;
-    let low = tail(state_prices.iter(), budget);
-    let high = tail(state_prices[low..].iter().rev(), budget);
-    low..state_prices.len() - high
 }
 
 /// Short-rate tree for valuing bonds with embedded options
 #[derive(Debug, Clone)]
 pub struct ShortRateTree {
     pub(super) config: ShortRateTreeConfig,
+    /// Declared uniform model interval.
+    pub(super) interval: f64,
+    /// One signed-index unit in the additive or log coordinate.
+    spacing: f64,
     /// Calibrated short rates at each node: `rates[step][node]`
     pub(super) rates: Vec<Vec<f64>>,
     /// Time steps in years
@@ -72,9 +39,15 @@ pub struct ShortRateTree {
 
 impl ShortRateTree {
     /// Create a new short-rate tree with the given configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Model, quote basis and work limits validated on calibration.
     pub fn new(config: ShortRateTreeConfig) -> Self {
         Self {
             config,
+            interval: 0.0,
+            spacing: 0.0,
             rates: Vec::new(),
             time_steps: Vec::new(),
             calibration_quality: None,
@@ -154,77 +127,132 @@ impl ShortRateTree {
                 "short-rate tree step size must be finite and positive".into(),
             ));
         }
+        let steps = self.config.steps;
+        if steps > 1_000_000
+            || steps >= self.config.max_pricing_nodes
+            || self.config.max_calibration_work == 0
+        {
+            return Err(Error::Validation(
+                "short-rate grid exceeds work or storage limits".into(),
+            ));
+        }
         let mut candidate = Self::new(self.config.clone());
-        candidate.time_steps = (0..=self.config.steps).map(|i| i as f64 * dt).collect();
-        let mut target_dfs = Vec::with_capacity(self.config.steps + 1);
-        for &time in &candidate.time_steps {
+        candidate.interval = dt;
+        let sigma = self.config.volatility;
+        let kappa = self.config.mean_reversion;
+        let spacing = match self.config.model {
+            ShortRateModel::BlackKarasinski => {
+                if kappa <= 0.0 {
+                    return Err(Error::Validation(
+                        "Black-Karasinski mean reversion must be positive".into(),
+                    ));
+                }
+                if sigma == 0.0 {
+                    0.0
+                } else {
+                    let dx = ou_spacing(sigma, kappa, dt)?;
+                    candidate.bk_trinomial =
+                        Some(BkTrinomialLattice::prepare(steps, kappa, dt, dx)?);
+                    dx
+                }
+            }
+            model => {
+                if kappa != 0.0 {
+                    let name = if model == ShortRateModel::HoLee {
+                        "Ho-Lee"
+                    } else {
+                        "Black-Derman-Toy"
+                    };
+                    return Err(Error::Validation(format!(
+                        "{name} has no mean reversion; use Black-Karasinski for mean-reverting log rates"
+                    )));
+                }
+                sigma * dt.sqrt()
+            }
+        };
+        if !spacing.is_finite()
+            || (sigma > 0.0 && spacing <= 0.0)
+            || !(spacing * candidate.width(steps) as f64).is_finite()
+        {
+            return Err(Error::Validation(
+                "unresolved short-rate lattice spacing".into(),
+            ));
+        }
+        let mut remaining = self.config.max_pricing_nodes.min(10_000_000);
+        for i in 0..=steps {
+            remaining = remaining.checked_sub(candidate.width(i)).ok_or_else(|| {
+                Error::Validation("short-rate lattice exceeds pricing node budget".into())
+            })?;
+        }
+        let mut targets = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let time = time_to_maturity * (i as f64 / steps as f64);
+            if candidate
+                .time_steps
+                .last()
+                .is_some_and(|&last| time <= last)
+            {
+                return Err(Error::Validation(
+                    "short-rate tree grid is not strictly increasing".into(),
+                ));
+            }
             let target = discount_curve.df(time)?;
-            if !target.is_finite() || target <= 0.0 {
+            if !target.is_finite()
+                || target <= 0.0
+                || (i == 0 && target.to_bits() != 1.0_f64.to_bits())
+            {
                 return Err(Error::Validation(format!(
-                    "short-rate tree discount factor must be finite and positive at time {time}, got {target}"
+                    "short-rate tree discount factor must be finite and positive and start at one, got {target} at {time}"
                 )));
             }
-            target_dfs.push(target);
+            candidate.time_steps.push(time);
+            targets.push(target);
         }
-
-        let mut rates = vec![Vec::new(); self.config.steps + 1];
-
-        match self.config.model {
-            ShortRateModel::HoLee => candidate.calibrate_ho_lee(&mut rates, &target_dfs, dt)?,
-            ShortRateModel::BlackDermanToy => {
-                if self.config.mean_reversion != 0.0 {
-                    return Err(Error::Validation(format!(
-                        "Black-Derman-Toy has no mean reversion, got {}; use \
-                         ShortRateModel::BlackKarasinski for a mean-reverting lognormal \
-                         short rate",
-                        self.config.mean_reversion
-                    )));
-                }
-                candidate.calibrate_bdt(&mut rates, &target_dfs, dt)?;
-            }
-            ShortRateModel::BlackKarasinski => {
-                if self.config.volatility <= 0.0 {
-                    return Err(Error::Validation(format!(
-                        "Black-Karasinski volatility must be positive, got {}",
-                        self.config.volatility
-                    )));
-                }
-                let kappa = self.config.mean_reversion;
-                if kappa <= 0.0 {
-                    return Err(Error::Validation(format!(
-                        "Black-Karasinski mean reversion must be positive, got {kappa}; \
-                         use ShortRateModel::BlackDermanToy for a lognormal short rate \
-                         without mean reversion"
-                    )));
-                }
-                candidate.calibrate_bk_trinomial(&mut rates, &target_dfs, dt, kappa)?;
-            }
-        }
-
-        candidate.rates = rates;
+        candidate.spacing = spacing;
+        candidate.fit(&targets)?;
+        candidate.validate_lattice_geometry()?;
         *self = candidate;
-
         Ok(())
     }
 
-    /// Keep the fit of a finished calibration, or reject a lattice that misses
-    /// the curve by more than the configured tolerance.
-    pub(super) fn accept_fit(
-        &mut self,
-        model: &str,
-        fit: TreeCalibrationResult,
-        note: &str,
-    ) -> Result<()> {
-        let tolerance = self.config.curve_fit_tolerance_bp;
-        if !fit.max_error_bp.is_finite() || fit.max_error_bp > tolerance {
+    pub(super) fn dt(&self) -> f64 {
+        self.interval
+    }
+
+    pub(super) fn width(&self, step: usize) -> usize {
+        if self.config.volatility == 0.0 {
+            1
+        } else if let Some(bk) = &self.bk_trinomial {
+            2 * step.min(bk.j_max) + 1
+        } else {
+            step + 1
+        }
+    }
+
+    /// Return the centered state before applying the fitted drift.
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Calibrated grid level, including the terminal level.
+    /// * `node` - Zero-based position in stored order, ascending for Ho–Lee and
+    ///   Black–Karasinski, descending for Black–Derman–Toy.
+    ///
+    /// # Returns
+    ///
+    /// An additive decimal rate for Ho–Lee or a log-rate offset for the positive-rate models.
+    pub fn centered_state(&self, step: usize, node: usize) -> Result<f64> {
+        if step >= self.time_steps.len() || node >= self.width(step) {
             return Err(Error::Validation(format!(
-                "{model} calibration did not converge: max curve error {:.4} bp at step {}, \
-                 tolerance {tolerance:.4} bp.{note}",
-                fit.max_error_bp, fit.max_error_step
+                "invalid short-rate node at step {step}, node {node}"
             )));
         }
-        self.calibration_quality = Some(fit);
-        Ok(())
+        let index = 2.0 * node as f64 - (self.width(step) - 1) as f64;
+        Ok(self.spacing
+            * match self.config.model {
+                ShortRateModel::BlackDermanToy => -index,
+                ShortRateModel::BlackKarasinski => 0.5 * index,
+                ShortRateModel::HoLee => index,
+            })
     }
 
     /// Get the short rate at a specific node.
@@ -238,6 +266,11 @@ impl ShortRateTree {
     /// | Ho-Lee | **lowest** rate | **highest** rate |
     /// | Black-Derman-Toy (binomial) | **highest** rate (`α·u^(n-1)`) | **lowest** rate (`α·u^(-(n-1))`) |
     /// | Black-Karasinski (trinomial) | **lowest** rate (j = −j_max) | **highest** rate (j = +j_max) |
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Departing row, strictly before maturity.
+    /// * `node` - Zero-based location in the model's stored order.
     pub fn rate_at_node(&self, step: usize, node: usize) -> Result<f64> {
         if step >= self.rates.len() || node >= self.rates[step].len() {
             return Err(Error::Internal(format!(
@@ -247,7 +280,17 @@ impl ShortRateTree {
         Ok(self.rates[step][node])
     }
 
+    /// Captured time labels in model years, including origin and maturity.
+    /// Before calibration there are no admitted times.
+    pub fn time_grid(&self) -> &[f64] {
+        &self.time_steps
+    }
+
     /// Get time at step
+    ///
+    /// # Arguments
+    ///
+    /// * `step` - Grid index including the terminal level, in model years from origin.
     pub fn time_at_step(&self, step: usize) -> Result<f64> {
         if step >= self.time_steps.len() {
             return Err(Error::Internal(format!(
@@ -258,45 +301,18 @@ impl ShortRateTree {
     }
 
     pub(super) fn validate_lattice_geometry(&self) -> Result<()> {
-        if self.rates.len() != self.config.steps + 1 {
-            return Err(Error::Internal(format!(
-                "short-rate tree lattice geometry mismatch: expected {} rate rows, got {}",
-                self.config.steps + 1,
-                self.rates.len()
-            )));
+        if self.rates.len() != self.config.steps
+            || self.time_steps.len() != self.config.steps + 1
+            || self
+                .rates
+                .iter()
+                .enumerate()
+                .any(|(step, row)| row.len() != self.width(step))
+        {
+            return Err(Error::Internal(
+                "short-rate tree lattice geometry mismatch".into(),
+            ));
         }
-
-        // Black-Karasinski trinomial lattice: width grows 2·step+1 until the
-        // j_max cap, then stays at 2·j_max+1. Binomial lattices grow step+1.
-        let j_max = match self.config.model {
-            ShortRateModel::BlackKarasinski => Some(
-                self.bk_trinomial
-                    .as_ref()
-                    .ok_or_else(|| {
-                        Error::Internal(
-                            "Black-Karasinski tree has no calibrated trinomial lattice".into(),
-                        )
-                    })?
-                    .j_max,
-            ),
-            ShortRateModel::HoLee | ShortRateModel::BlackDermanToy => None,
-        };
-        let expected_width = |step: usize| match j_max {
-            Some(j_max) => 2 * step.min(j_max) + 1,
-            None => step + 1,
-        };
-        for (step, rates_at_step) in self.rates.iter().enumerate() {
-            let expected = expected_width(step);
-            if rates_at_step.len() != expected {
-                return Err(Error::Internal(format!(
-                    "short-rate tree lattice geometry mismatch: step {} expected {} nodes, got {}",
-                    step,
-                    expected,
-                    rates_at_step.len()
-                )));
-            }
-        }
-
         Ok(())
     }
 }

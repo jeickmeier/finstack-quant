@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-20: Autocall observation ordering, coupon memory and redemption
 
 - Decision status: **Accepted — complete checked Monte Carlo autocallable payoff package, 2026-11-11**.
-- Implementation status: Existing Rust payoff and dated asset GBM route observed. Exact event binding, shared replay, checked cash handling and caller reconciliation are pending.
-- Validation status: Source, selected tests, issuer terms and independent observation, redemption and discount examples reviewed. Runtime, host and dated product qualification are pending.
+- Implementation status: Rust autocall rows have independent optional coupon and call terms. Dated replay and live paths use the same checked transition. Known cash can resolve before spot lookup.
+- Validation status: Historical and live inclusive thresholds, scheduled cash, and single settlement of the final observation. See the [implementation evidence](#implementation-evidence) for the covered cases.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -76,6 +76,15 @@
    geometry in checked scale, with exact inclusive equality and
    no tolerance. A dated owner must qualify any term-sheet rounding
    or fixed-level rule before preparing the comparisons.
+
+   **Dated ratio clarification accepted 2026-12-30.** Dated autocallable
+   trigger ratios use their exact shortest round-trip contractual decimal
+   representation. Use the shared checked decimal conversion and reject
+   unsupported ratios before simulation. Compare the observed or simulated
+   level against the unrounded product of the reference and this decimal
+   ratio, including the inclusive down touch. Preserve exact binary64
+   ratios for a raw model using the binary convention. Neither convention
+   permits a tolerance, tick adjustment or intermediate barrier rounding.
    [Inclusive touch](../core-conventions/020-barrier-classification.md#accepted-decision-barrier-classification-touch-and-conditional-payment-timing).
 
 6. **Pay one principal on the first eligible call.** After the
@@ -199,7 +208,17 @@
     independently benchmark prices and barrier risk, separately
     from fixed-grid sampling uncertainty.
 
+## Implementation evidence
+
+`AutocallRow` carries the fixing, optional coupon and call, payment date and coupon disposition. The dated owner and both typed bindings expose the row schedule, explicit strike setting, memory selection and principal disposition. `call_and_memory_release_have_independent_triggers` separates coupon and call outcomes. `capture_preserves_coupon_memory_payment_dates_and_stops_at_call` checks settlement and termination. `autocallable_prices_only_undischarged_legs_on_expiry` checks independent principal and coupon settlement.
+
+`live_trigger_geometry_distinguishes_contract_decimal_from_binary` and `recorded_decimal_barrier_is_inclusive_only_through_the_published_level` pin a USD 1,000 note at 70% of a USD 100 reference. Exactly 70 pays USD 700 on the knocked-in put. The adjacent higher level pays par. The adjacent lower level remains knocked in.
+
+All 20 autocallable payoff tests passed, including `rejected_final_payment_does_not_consume_the_observation`. The dated Rust history test, Python redemption profile and WASM decimal knock-in test passed at 70 and its two adjacent levels. A direct Python and WASM capture replay of `AUTO-SPX-QTR` on 2023-12-28 retained three sampled paths out of 128 antithetic legs. Both hosts returned the same price with capture enabled and disabled.
+
 ## Observed behavior and limitations
+
+The observations below describe the audit revision listed above.
 
 The [payoff](../../../../finstack-quant/models/src/monte_carlo/payoff/autocallable.rs)
 checks parallel vector lengths and ordering, reads spot before checking
@@ -223,7 +242,7 @@ currently forwards width-driven stopping.
 
 ## Independent review evidence
 
-| Example | Expected outcome under the proposed contract |
+| Example | Expected outcome under the accepted contract |
 | --- | --- |
 | `S0=100`, first coupon `2%` missed, next observation `112.5`, coupon `3%` qualifies, call threshold `1.125`, principal `1000` and row factor `0.97` | Equality calls. Pay `50` of coupon and memory plus `1000` of principal. PV is `1018.50`. A failed coupon test on the call row pays principal only, PV `970`. |
 | Same path with qualifying zero coupon on the call row, or with no coupon terms | Zero coupon releases `20` of memory and gives PV `989.40`. Absent coupon gives PV `970`. |
@@ -242,8 +261,3 @@ distinctions. Runtime, host and market-price qualification remain
 pending.
 [Settlement-gap tests](../../../../finstack-quant/valuations/equity/tests/autocallable/test_settlement_gap.rs),
 [issuer examples](../../../REFERENCES.md#autocallable-observation-eligibility-and-payment-terms).
-
-## Follow-up tracking
-
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

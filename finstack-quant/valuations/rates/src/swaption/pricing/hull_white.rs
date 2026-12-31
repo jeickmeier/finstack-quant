@@ -33,9 +33,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
 use finstack_quant_models::trees::kink_smoothing::smoothed_max;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
 };
@@ -165,7 +163,7 @@ impl SwaptionHullWhitePricer {
 
         // Resolve only complete explicit or pre-calibrated HW1F parameters.
         let hw_params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+            swaption.get_discount_curve_id().as_str(),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             &format!("Swaption {}", swaption.id),
@@ -197,7 +195,7 @@ impl SwaptionHullWhitePricer {
         let n = tree.num_steps();
 
         // Terminal values: zero (no exercise at terminal step for European)
-        let terminal: Vec<f64> = vec![0.0; tree.num_nodes(n)];
+        let terminal: Vec<f64> = vec![0.0; tree.num_nodes(n)?];
 
         // Backward induction with exercise at expiry step only
         let pv = tree.backward_induction(&terminal, |step, values, observed| {

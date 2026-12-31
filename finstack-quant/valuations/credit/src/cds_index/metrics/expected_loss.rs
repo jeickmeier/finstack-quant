@@ -1,69 +1,21 @@
-//! Expected Loss metric for CDS Index.
-//!
-//! Calculates the expected loss at maturity for a CDS index using:
-//! EL = Notional × PD × LGD
-//!
-//! For a CDS index, we use the index-level hazard curve and average recovery rate,
-//! which represents the expected loss across all constituents assuming equal weighting.
+//! Undiscounted expected protection cash on the same live slices as pricing.
 
-use crate::cds_index::{CdsIndex, IndexPricing};
+use crate::cds_index::CdsIndex;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Expected Loss calculator for CDS Index.
 pub(crate) struct ExpectedLossCalculator;
 
 impl MetricCalculator for ExpectedLossCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let index: &CdsIndex = context.instrument_as()?;
-
         let as_of = context.as_of;
-
-        // If already at/after maturity, no forward expected loss.
         if as_of >= index.premium_leg.end {
             return Ok(0.0);
         }
-
-        let scale = index.index_factor;
-        let notional = index.notional.amount() * scale;
-
-        if index.pricing == IndexPricing::Constituents {
-            // Defaulted constituents have already been settled and are
-            // removed from forward exposure (their notional is captured by
-            // `index_factor`). Exclude them from the forward EL and weight
-            // surviving names so they sum to 1.
-            let active: Vec<_> = index.constituents.iter().filter(|c| !c.defaulted).collect();
-            if active.is_empty() {
-                return Ok(0.0);
-            }
-            let sum_w: f64 = active.iter().map(|c| c.weight).sum();
-            if sum_w <= 0.0 {
-                return Ok(0.0);
-            }
-
-            let mut weighted_el = 0.0;
-            for constituent in active {
-                let hazard = context
-                    .curves
-                    .get_hazard(constituent.credit.credit_curve_id.as_str())?;
-                let default_prob =
-                    hazard.conditional_default_prob_on_dates(as_of, index.premium_leg.end)?;
-                let lgd = 1.0 - constituent.credit.recovery_rate;
-                weighted_el += (constituent.weight / sum_w) * default_prob * lgd;
-            }
-
-            return Ok(notional * weighted_el);
-        }
-
-        // Index-level expected loss using the index hazard curve and recovery.
-        let hazard = context
-            .curves
-            .get_hazard(index.protection_leg.credit_curve_id.as_str())?;
-        let default_prob =
-            hazard.conditional_default_prob_on_dates(as_of, index.premium_leg.end)?;
-        let lgd = 1.0 - index.protection_leg.recovery_rate;
-
-        Ok(notional * default_prob * lgd)
+        crate::cds_index::pricer::sum_f64(index, &context.curves, as_of, |cds, _, hazard| {
+            crate::cds::pricing::covered_loss(cds, hazard, as_of)
+        })
     }
 }
 
@@ -71,12 +23,13 @@ impl MetricCalculator for ExpectedLossCalculator {
 mod tests {
     use super::*;
     use crate::CreditParams;
-    use crate::cds_index::CdsIndexConstituent;
+    use crate::cds_index::{CdsIndexConstituent, CdsIndexSettlement, IndexEvent, IndexEventCash};
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::{
         context::MarketContext,
         term_structures::{DiscountCurve, HazardCurve},
     };
+    use finstack_quant_core::{currency::Currency, money::Money};
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::metrics::MetricId;
     use time::macros::date;
@@ -120,6 +73,11 @@ mod tests {
                 let mut index = CdsIndex::example().expect("index");
                 index.premium_leg.end = date!(2026 - 01 - 01);
                 index.index_factor = factor;
+                index.settlement = Some(CdsIndexSettlement {
+                    as_of: date!(2025 - 01 - 01),
+                    events: vec![],
+                    earned: vec![],
+                });
                 index.protection_leg.recovery_rate = 0.4;
                 let market = market()
                     .insert(hazard(
@@ -130,6 +88,13 @@ mod tests {
                     .expect("insert market curve");
                 let actual = expected_loss(&index, &market, date!(2025 - 01 - 01)).expect("EL");
                 assert!((actual - expected).abs() < 1e-8);
+                // The coupon on the Jan 1 holiday rolls to Jan 2. Its
+                // confirmed entitlement cannot affect future default mass.
+                index.settlement = Some(CdsIndexSettlement {
+                    as_of: date!(2026 - 01 - 01),
+                    events: vec![],
+                    earned: vec![(date!(2026 - 01 - 02), Money::from((0_i64, Currency::USD)))],
+                });
                 assert_eq!(
                     expected_loss(&index, &market, date!(2026 - 01 - 01)).expect("matured"),
                     0.0
@@ -160,6 +125,17 @@ mod tests {
         // Offline ACT/365F one-year exponential losses for USD 2m and USD 6m
         // at 80% and 50% LGD. The remaining USD 2m was already settled.
         let as_of = date!(2025 - 01 - 01);
+        let exited = |id: &str| IndexEvent {
+            id: id.into(),
+            reference_entity: Some(id.into()),
+            effective: as_of,
+            cash: IndexEventCash::Settled,
+        };
+        index.settlement = Some(CdsIndexSettlement {
+            as_of,
+            events: vec![exited("DEFAULTED")],
+            earned: vec![],
+        });
         let live = expected_loss(&index, &market, as_of).expect("live names");
         assert!((live - 149_313.805_252_222_08).abs() < 1e-8);
 
@@ -184,6 +160,11 @@ mod tests {
             "{error}"
         );
         index.index_factor = 0.0;
+        index.settlement = Some(CdsIndexSettlement {
+            as_of,
+            events: vec![exited("DEFAULTED"), exited("FIRST"), exited("SECOND")],
+            earned: vec![],
+        });
         assert_eq!(expected_loss(&index, &market, as_of).expect("settled"), 0.0);
     }
 }

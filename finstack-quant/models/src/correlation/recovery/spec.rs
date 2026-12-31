@@ -8,14 +8,17 @@ use crate::correlation::{Error, Result};
 /// Provides both unconditional expected recovery and recovery conditional on
 /// the systematic market factor without heap allocation or virtual dispatch.
 #[derive(Debug, Clone, Copy)]
-pub enum RecoveryModel {
+pub struct RecoveryModel(RecoveryKind);
+
+#[derive(Debug, Clone, Copy)]
+enum RecoveryKind {
     /// Fixed recovery rate invariant to market state.
     Constant {
         /// Recovery rate in [0, 1].
         rate: f64,
     },
     /// Logistic-normal recovery correlated with the systematic factor.
-    Correlated(CorrelatedRecovery),
+    LogisticNormal(CorrelatedRecovery),
 }
 
 impl RecoveryModel {
@@ -28,9 +31,9 @@ impl RecoveryModel {
     ///
     /// The unconditional recovery rate in decimal form.
     pub fn expected_recovery(&self) -> f64 {
-        match self {
-            Self::Constant { rate } => *rate,
-            Self::Correlated(model) => model.expected_recovery(),
+        match &self.0 {
+            RecoveryKind::Constant { rate } => *rate,
+            RecoveryKind::LogisticNormal(model) => model.expected_recovery(),
         }
     }
 
@@ -52,12 +55,12 @@ impl RecoveryModel {
     /// Returns a validation error for a non-finite factor, or a core computation
     /// error if conditional integration fails.
     pub fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
-        match self {
-            Self::Constant { rate } => {
+        match &self.0 {
+            RecoveryKind::Constant { rate } => {
                 validate_finite_recovery_input("market_factor", market_factor)?;
                 Ok(*rate)
             }
-            Self::Correlated(model) => model.conditional_recovery(market_factor),
+            RecoveryKind::LogisticNormal(model) => model.conditional_recovery(market_factor),
         }
     }
 
@@ -92,13 +95,15 @@ impl RecoveryModel {
     ///
     /// Returns a validation error if either factor is non-finite.
     pub fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
-        match self {
-            Self::Constant { rate } => {
+        match &self.0 {
+            RecoveryKind::Constant { rate } => {
                 validate_finite_recovery_input("market_factor", market_factor)?;
                 validate_finite_recovery_input("idiosyncratic_normal", idiosyncratic_normal)?;
                 Ok(*rate)
             }
-            Self::Correlated(model) => model.sample_recovery(market_factor, idiosyncratic_normal),
+            RecoveryKind::LogisticNormal(model) => {
+                model.sample_recovery(market_factor, idiosyncratic_normal)
+            }
         }
     }
 
@@ -106,9 +111,9 @@ impl RecoveryModel {
     ///
     /// False for constant distributions and perfect systematic correlation.
     pub fn has_idiosyncratic_dispersion(&self) -> bool {
-        match self {
-            Self::Constant { .. } => false,
-            Self::Correlated(model) => model.has_idiosyncratic_dispersion(),
+        match &self.0 {
+            RecoveryKind::Constant { .. } => false,
+            RecoveryKind::LogisticNormal(model) => model.has_idiosyncratic_dispersion(),
         }
     }
 
@@ -118,9 +123,9 @@ impl RecoveryModel {
     ///
     /// The unconditional LGD in decimal form.
     pub fn lgd(&self) -> f64 {
-        match self {
-            Self::Constant { rate } => 1.0 - rate,
-            Self::Correlated(model) => model.lgd(),
+        match &self.0 {
+            RecoveryKind::Constant { rate } => 1.0 - rate,
+            RecoveryKind::LogisticNormal(model) => model.lgd(),
         }
     }
 
@@ -138,23 +143,23 @@ impl RecoveryModel {
     ///
     /// Propagates validation and computation errors from conditional recovery.
     pub fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
-        match self {
-            Self::Constant { .. } => Ok(1.0 - self.conditional_recovery(market_factor)?),
-            Self::Correlated(model) => model.conditional_lgd(market_factor),
+        match &self.0 {
+            RecoveryKind::Constant { .. } => Ok(1.0 - self.conditional_recovery(market_factor)?),
+            RecoveryKind::LogisticNormal(model) => model.conditional_lgd(market_factor),
         }
     }
 
-    /// Recovery-rate volatility scale used by the model.
+    /// Logit scale of the selected logistic-normal law.
     ///
     /// Returns `0.0` for constant models.
     ///
     /// # Returns
     ///
-    /// The recovery-volatility scale in decimal form.
-    pub fn recovery_volatility(&self) -> f64 {
-        match self {
-            Self::Constant { .. } => 0.0,
-            Self::Correlated(model) => model.recovery_volatility(),
+    /// The scale in log-odds units, or zero for a constant.
+    pub fn get_logit_scale(&self) -> f64 {
+        match &self.0 {
+            RecoveryKind::Constant { .. } => 0.0,
+            RecoveryKind::LogisticNormal(model) => model.get_logit_scale(),
         }
     }
 
@@ -164,51 +169,53 @@ impl RecoveryModel {
     ///
     /// A static human-readable model name.
     pub fn model_name(&self) -> &'static str {
-        match self {
-            Self::Constant { .. } => "Constant Recovery",
-            Self::Correlated(model) => model.model_name(),
+        match &self.0 {
+            RecoveryKind::Constant { .. } => "Constant Recovery",
+            RecoveryKind::LogisticNormal(model) => model.model_name(),
         }
     }
 
-    /// Whether the recovery distribution is nonconstant.
-    ///
-    /// # Returns
-    ///
-    /// Constant models return false; correlated endpoint locations and zero
-    /// scales are constant even if configured with a non-zero local scale.
+    /// Whether the recovery law has positive dispersion.
     pub fn is_stochastic(&self) -> bool {
-        match self {
-            Self::Constant { .. } => false,
-            Self::Correlated(model) => model.is_stochastic(),
+        matches!(self.0, RecoveryKind::LogisticNormal(_))
+    }
+
+    pub(in crate::correlation) fn uses_systematic_factor(&self) -> bool {
+        matches!(self.0, RecoveryKind::LogisticNormal(model) if model.uses_systematic_factor())
+    }
+
+    pub(in crate::correlation) fn sample_loss_amount(
+        &self,
+        notional: f64,
+        market: f64,
+        residual: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        match self.0 {
+            RecoveryKind::Constant { rate } => fixed_loss_amount(notional, 1.0 - rate),
+            RecoveryKind::LogisticNormal(model) => {
+                model.sample_loss_amount(notional, market, residual)
+            }
         }
     }
 }
 
-/// Recovery model specification for configuration and serialization.
-///
-/// Allows recovery model selection without constructing the full model.
+/// An explicitly selected common recovery law.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", try_from = "RawRecoverySpec")]
 pub enum RecoverySpec {
-    /// Constant recovery rate (current default behavior).
+    /// Deterministic recovery.
     Constant {
-        /// Recovery rate ∈ [0, 1]
+        /// Decimal recovery fraction in [0, 1].
         rate: f64,
     },
-
-    /// Logistic-normal recovery with independent systematic and obligor shocks.
-    ///
-    /// Uses the canonical law documented by [`CorrelatedRecovery`].
-    MarketCorrelated {
-        /// Zero-total-shock recovery location in [0, 1], not the unconditional mean.
-        mean_recovery: f64,
-        /// Local recovery shock scale in [0, 0.5], not the realized standard deviation.
-        recovery_volatility: f64,
-        /// Correlation with the systematic factor. Under the canonical
-        /// low-factor-stress convention this is typically POSITIVE: recovery
-        /// falls when the factor falls, so defaults (high in stress) and
-        /// recoveries co-move negatively.
-        factor_correlation: f64,
+    /// Recovery with affine log-odds driven by independent normal shocks.
+    LogisticNormal {
+        /// Zero-shock recovery and unconditional median in (0, 1).
+        center: f64,
+        /// Positive standard deviation of log odds.
+        logit_scale: f64,
+        /// Signed loading on the common normal coordinate in [-1, 1].
+        systematic_loading: f64,
     },
 }
 
@@ -219,171 +226,109 @@ enum RawRecoverySpec {
         #[schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")]
         rate: f64,
     },
-    MarketCorrelated {
-        #[schemars(with = "finstack_quant_core::wire::ClosedUnitIntervalF64Wire")]
-        /// Zero-total-shock recovery location in [0, 1], not the unconditional mean.
-        mean_recovery: f64,
-        #[schemars(range(min = 0.0, max = 0.5))]
-        /// Local shock scale in [0, 0.5], not realized recovery standard deviation.
-        recovery_volatility: f64,
+    LogisticNormal {
+        #[schemars(with = "finstack_quant_core::wire::OpenUnitIntervalF64Wire")]
+        center: f64,
+        #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
+        logit_scale: f64,
         #[schemars(with = "finstack_quant_core::wire::CorrelationWire")]
-        /// Systematic standard-normal loading in [-1, 1]; positive means low recovery in stress.
-        factor_correlation: f64,
+        systematic_loading: f64,
     },
 }
 
 impl TryFrom<RawRecoverySpec> for RecoverySpec {
     type Error = Error;
-
     fn try_from(raw: RawRecoverySpec) -> Result<Self> {
-        let spec = match raw {
-            RawRecoverySpec::Constant { rate } => RecoverySpec::Constant { rate },
-            RawRecoverySpec::MarketCorrelated {
-                mean_recovery,
-                recovery_volatility,
-                factor_correlation,
-            } => RecoverySpec::MarketCorrelated {
-                mean_recovery,
-                recovery_volatility,
-                factor_correlation,
-            },
-        };
-        spec.validate()?;
-        Ok(spec)
-    }
-}
-
-impl Default for RecoverySpec {
-    fn default() -> Self {
-        RecoverySpec::Constant { rate: 0.40 }
+        match raw {
+            RawRecoverySpec::Constant { rate } => Self::constant(rate),
+            RawRecoverySpec::LogisticNormal {
+                center,
+                logit_scale,
+                systematic_loading,
+            } => Self::logistic_normal(center, logit_scale, systematic_loading),
+        }
     }
 }
 
 impl RecoverySpec {
-    /// Create constant recovery specification.
+    /// Select constant recovery.
     ///
     /// # Arguments
-    /// * `rate` - Recovery rate in [0.0, 1.0]
     ///
-    /// # Returns
-    ///
-    /// A [`RecoverySpec::Constant`] configuration.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::correlation::Error`] if `rate` is not finite or lies
-    /// outside `[0.0, 1.0]`.
+    /// * `rate` - Finite decimal recovery fraction in [0, 1].
     pub fn constant(rate: f64) -> Result<Self> {
         validate_recovery_input("rate", rate, 0.0, 1.0)?;
-        Ok(RecoverySpec::Constant { rate })
+        Ok(Self::Constant { rate })
     }
 
-    /// Create market-correlated recovery specification.
+    /// Select a logistic-normal recovery distribution.
     ///
     /// # Arguments
-    /// * `mean` - Recovery at zero total shock in [0.0, 1.0]. Endpoints produce
-    ///   constant zero or full recovery. Typical: 0.40.
-    /// * `vol` - Local recovery shock scale (not realized standard deviation), finite and in [0.0, 0.5]. Typical: 0.20-0.30
-    /// * `corr` - Correlation with factor, finite and in [-1.0, 1.0]. Typical: +0.30 to +0.50
-    ///   (positive under the canonical low-factor-stress convention)
     ///
-    /// # Returns
-    ///
-    /// A [`RecoverySpec::MarketCorrelated`] configuration.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::correlation::Error`] if `mean` is not finite or lies
-    /// outside `[0.0, 1.0]`, or if `vol` is outside `[0, 0.5]`, `corr` is outside `[-1, 1]`,
-    /// or either is non-finite.
-    pub fn market_correlated(mean: f64, vol: f64, corr: f64) -> Result<Self> {
-        validate_correlated_inputs(mean, vol, corr)?;
-        Ok(RecoverySpec::MarketCorrelated {
-            mean_recovery: mean,
-            recovery_volatility: vol,
-            factor_correlation: corr,
+    /// * `center` - Zero-shock recovery and median, a decimal in (0, 1).
+    /// * `logit_scale` - Positive finite standard deviation in log-odds units.
+    /// * `systematic_loading` - Signed common Gaussian loading in [-1, 1].
+    pub fn logistic_normal(center: f64, logit_scale: f64, systematic_loading: f64) -> Result<Self> {
+        validate_correlated_inputs(center, logit_scale, systematic_loading)?;
+        Ok(Self::LogisticNormal {
+            center,
+            logit_scale,
+            systematic_loading,
         })
     }
 
-    /// Create market-standard stochastic recovery.
-    ///
-    /// Uses typical calibration from CDX equity tranche:
-    /// - Mean: 40%
-    /// - Vol: 25%
-    /// - Correlation: +40% (recovery falls when the systematic factor falls,
-    ///   per the canonical low-factor-stress convention)
-    ///
-    /// # Returns
-    ///
-    /// The default stochastic-recovery specification used by this crate.
-    pub fn market_standard_stochastic() -> Result<Self> {
-        Self::market_correlated(0.40, 0.25, 0.40)
-    }
-
-    /// Validate the recovery specification without constructing a model.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::correlation::Error`] when any recovery parameter is
-    /// non-finite or outside its documented range.
+    /// Check every parameter before model construction.
     pub fn validate(&self) -> Result<()> {
-        match self {
-            RecoverySpec::Constant { rate } => validate_recovery_input("rate", *rate, 0.0, 1.0),
-            RecoverySpec::MarketCorrelated {
-                mean_recovery,
-                recovery_volatility,
-                factor_correlation,
-            } => validate_correlated_inputs(
-                *mean_recovery,
-                *recovery_volatility,
-                *factor_correlation,
-            ),
+        match *self {
+            Self::Constant { rate } => validate_recovery_input("rate", rate, 0.0, 1.0),
+            Self::LogisticNormal {
+                center,
+                logit_scale,
+                systematic_loading,
+            } => validate_correlated_inputs(center, logit_scale, systematic_loading),
         }
     }
 
-    /// Build the recovery model instance from this specification.
-    ///
-    /// # Returns
-    ///
-    /// A concrete [`RecoveryModel`] matching the specification.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error for invalid inputs, or a core computation
-    /// error if expected-recovery integration fails.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_models::correlation::RecoverySpec;
-    ///
-    /// let model = RecoverySpec::constant(0.40)?.build()?;
-    /// assert_eq!(model.expected_recovery(), 0.40);
-    /// # Ok::<(), finstack_quant_models::correlation::Error>(())
-    /// ```
+    /// Construct a checked law and cache its unconditional expectations.
     pub fn build(&self) -> Result<RecoveryModel> {
-        Ok(match self {
-            RecoverySpec::Constant { rate } => {
+        Ok(RecoveryModel(match *self {
+            Self::Constant { rate } => {
                 self.validate()?;
-                RecoveryModel::Constant { rate: *rate }
+                RecoveryKind::Constant { rate }
             }
-            RecoverySpec::MarketCorrelated {
-                mean_recovery,
-                recovery_volatility,
-                factor_correlation,
-            } => RecoveryModel::Correlated(CorrelatedRecovery::new(
-                *mean_recovery,
-                *recovery_volatility,
-                *factor_correlation,
+            Self::LogisticNormal {
+                center,
+                logit_scale,
+                systematic_loading,
+            } => RecoveryKind::LogisticNormal(CorrelatedRecovery::new(
+                center,
+                logit_scale,
+                systematic_loading,
             )?),
-        })
+        }))
     }
 }
 
-pub(super) fn validate_correlated_inputs(mean: f64, vol: f64, corr: f64) -> Result<()> {
-    validate_recovery_input("mean_recovery", mean, 0.0, 1.0)?;
-    validate_recovery_input("recovery_volatility", vol, 0.0, 0.5)?;
-    validate_recovery_input("factor_correlation", corr, -1.0, 1.0)
+pub(super) fn validate_correlated_inputs(
+    center: f64,
+    logit_scale: f64,
+    systematic_loading: f64,
+) -> Result<()> {
+    if !(center > 0.0 && center < 1.0) {
+        return Err(Error::InvalidRecoveryInput {
+            field: "center".into(),
+            value: center,
+            requirement: "must be in (0, 1)".into(),
+        });
+    }
+    if !logit_scale.is_finite() || logit_scale <= 0.0 {
+        return Err(Error::InvalidRecoveryInput {
+            field: "logit_scale".into(),
+            value: logit_scale,
+            requirement: "must be positive and finite".into(),
+        });
+    }
+    validate_recovery_input("systematic_loading", systematic_loading, -1.0, 1.0)
 }
 
 pub(super) fn validate_finite_recovery_input(field: &str, value: f64) -> Result<()> {

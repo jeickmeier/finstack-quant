@@ -162,13 +162,13 @@ mod tests {
                 )),
             )
             .expiries(&[1.0])
-            .secondary_values(&[100.0])
+            .secondary_values(&[95.0, 100.0, 105.0])
             .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
             .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
             .interpolation_mode(
                 finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
             )
-            .row(&[0.20])
+            .row(&[0.20; 3])
             .build()
             .expect("surface");
         let mut market = MarketContext::new()
@@ -270,6 +270,10 @@ mod tests {
         let (mut option, mut market) = fixture();
         let config = &mut option.instrument_pricing_overrides.model_config;
         config.mc_paths = Some(512);
+        config.rough_steps = Some(100);
+        config.rough_history_budget = Some(1_000_000_000);
+        config.rough_use_parallel = Some(false);
+        config.mc_antithetic = Some(false);
         config.mc_seed_scenario = Some("greeks_crn".into());
         // A tenth of a cent per share and 0.1% of time value per stencil price.
         config.rough_heston_fourier =
@@ -288,7 +292,9 @@ mod tests {
             market =
                 market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
         }
-        // Deterministic regression pin: Philox4x32-10 stream
+        // Bergomi uses a NumPy dense kernel matrix, bounded puts and parity
+        // at spots 99, 100 and 101. See the rough equity integration tests.
+        // Other deterministic regression pins use Philox4x32-10 stream
         // 4803100025750112026 (512 paths, QE-M Heston 252 steps, hybrid
         // Volterra Heston and BLP Bergomi 100 steps) and Lewis Fourier inversion
         // (128 Legendre nodes, 1,024 fractional Adams steps).
@@ -319,9 +325,9 @@ mod tests {
             ),
             (
                 ModelKey::MonteCarloRoughBergomi,
-                8.156114272679806,
-                0.6635158076398842,
-                0.01523232335519964,
+                7.422313233859754,
+                0.5801924011972446,
+                0.022959128681335983,
                 1e-9,
                 1e-9,
             ),

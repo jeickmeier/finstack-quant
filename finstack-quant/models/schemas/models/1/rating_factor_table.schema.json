@@ -1,64 +1,236 @@
 {
+  "$defs": {
+    "CalibrationSnapshot": {
+      "additionalProperties": false,
+      "description": "Caller-selected immutable calibration identity and intended use.",
+      "properties": {
+        "applicability": {
+          "description": "Population, purpose and restrictions on use.",
+          "type": "string"
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective date of this version."
+        },
+        "id": {
+          "description": "Scale or table identifier, trimmed and normalized to ASCII lowercase on admission.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Citation or provenance of the supplied data.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Explicit source revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "source",
+        "effective_date",
+        "applicability"
+      ],
+      "type": "object"
+    },
+    "CreditRating": {
+      "description": "Unified credit rating scale with notch-level precision (agency-agnostic).\n\nEach variant represents a specific notch in the rating scale. Ratings\nwithout a `Plus`/`Minus` suffix represent the \"flat\" (middle) notch.\n\n| Variant     | S&P/Fitch | Moody's |\n|-------------|-----------|---------|\n| `AAA`       | AAA       | Aaa     |\n| `AAPlus`    | AA+       | Aa1     |\n| `AA`        | AA        | Aa2     |\n| `AAMinus`   | AA-       | Aa3     |\n| `APlus`     | A+        | A1      |\n| `A`         | A         | A2      |\n| `AMinus`    | A-        | A3      |\n| `BBBPlus`   | BBB+      | Baa1    |\n| `BBB`       | BBB       | Baa2    |\n| `BBBMinus`  | BBB-      | Baa3    |\n| `BBPlus`    | BB+       | Ba1     |\n| `BB`        | BB        | Ba2     |\n| `BBMinus`   | BB-       | Ba3     |\n| `BPlus`     | B+        | B1      |\n| `B`         | B         | B2      |\n| `BMinus`    | B-        | B3      |\n| `CCCPlus`   | CCC+      | Caa1    |\n| `CCC`       | CCC       | Caa2    |\n| `CCCMinus`  | CCC-      | Caa3    |\n| `CC`        | CC        | Ca      |\n| `C`         | C         | C       |\n| `D`         | D         | (none)  |\n| `NR`        | NR        | NR      |\n\n# Ladder, ordering and grades\n\nThe rated ladder is consecutive, `AAA` = 0 through `C` = 20 and `D` = 21:\nlibrary notch positions, not equally spaced risks. `NR` is explicit\nunrated status outside the ladder (CORE-CONVENTIONS-019). Ratings are\npartially ordered: rated values compare by ladder position (`<` means\nbetter quality), `NR` is incomparable with every rated value and equal to\nitself. There is no total order, so a rating cannot key an ordered map.\n\nInvestment grade is `AAA` through `BBB-`; speculative grade is `BB+`\nthrough `D`, so `D` is both speculative and the generic default marker.\n`NR` is neither.\n\n```rust\nuse finstack_quant_core::types::CreditRating;\n\nassert!(CreditRating::A.is_investment_grade());\nassert!(CreditRating::BBBMinus.is_investment_grade());\nassert!(!CreditRating::BBPlus.is_investment_grade());\nassert!(CreditRating::C < CreditRating::D);\nassert_eq!(CreditRating::C.partial_cmp(&CreditRating::NR), None);\n```",
+      "oneOf": [
+        {
+          "const": "AAA",
+          "description": "AAA / Aaa — Highest quality, minimal credit risk",
+          "type": "string"
+        },
+        {
+          "const": "AA+",
+          "description": "AA+ / Aa1",
+          "type": "string"
+        },
+        {
+          "const": "AA",
+          "description": "AA / Aa2 — Very high quality, very low credit risk",
+          "type": "string"
+        },
+        {
+          "const": "AA-",
+          "description": "AA- / Aa3",
+          "type": "string"
+        },
+        {
+          "const": "A+",
+          "description": "A+ / A1",
+          "type": "string"
+        },
+        {
+          "const": "A",
+          "description": "A / A2 — High quality, low credit risk",
+          "type": "string"
+        },
+        {
+          "const": "A-",
+          "description": "A- / A3",
+          "type": "string"
+        },
+        {
+          "const": "BBB+",
+          "description": "BBB+ / Baa1",
+          "type": "string"
+        },
+        {
+          "const": "BBB",
+          "description": "BBB / Baa2 — Medium grade, moderate credit risk",
+          "type": "string"
+        },
+        {
+          "const": "BBB-",
+          "description": "BBB- / Baa3 — lowest investment grade",
+          "type": "string"
+        },
+        {
+          "const": "BB+",
+          "description": "BB+ / Ba1",
+          "type": "string"
+        },
+        {
+          "const": "BB",
+          "description": "BB / Ba2 — Speculative, substantial credit risk",
+          "type": "string"
+        },
+        {
+          "const": "BB-",
+          "description": "BB- / Ba3",
+          "type": "string"
+        },
+        {
+          "const": "B+",
+          "description": "B+ / B1",
+          "type": "string"
+        },
+        {
+          "const": "B",
+          "description": "B / B2 — Highly speculative, high credit risk",
+          "type": "string"
+        },
+        {
+          "const": "B-",
+          "description": "B- / B3",
+          "type": "string"
+        },
+        {
+          "const": "CCC+",
+          "description": "CCC+ / Caa1",
+          "type": "string"
+        },
+        {
+          "const": "CCC",
+          "description": "CCC / Caa2 — Poor standing, very high credit risk",
+          "type": "string"
+        },
+        {
+          "const": "CCC-",
+          "description": "CCC- / Caa3",
+          "type": "string"
+        },
+        {
+          "const": "CC",
+          "description": "CC / Ca — Highly vulnerable, near default",
+          "type": "string"
+        },
+        {
+          "const": "C",
+          "description": "C — lowest rated quality",
+          "type": "string"
+        },
+        {
+          "const": "D",
+          "description": "D — the generic default marker; ladder position 21, after `C`.",
+          "type": "string"
+        },
+        {
+          "const": "NR",
+          "description": "NR — explicit unrated status, outside the rated ladder.",
+          "type": "string"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "RatingFactorRow": {
+      "additionalProperties": false,
+      "description": "One supplied source-to-canonical mapping and dimensionless factor.",
+      "properties": {
+        "factor": {
+          "description": "Finite nonnegative factor, in the selected methodology's units.",
+          "format": "double",
+          "type": "number"
+        },
+        "rating": {
+          "$ref": "#/$defs/CreditRating",
+          "description": "Rated, non-default grade."
+        },
+        "source_symbol": {
+          "description": "Source symbol mapped explicitly to the canonical rating.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_symbol",
+        "rating",
+        "factor"
+      ],
+      "type": "object"
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/models/1/rating_factor_table.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Rating factor table for a specific rating-agency methodology.",
   "examples": [
     {
-      "agency": "Moody's",
-      "default_factor": 3650.0,
-      "factors": {
-        "A": 120.0,
-        "A+": 70.0,
-        "A-": 180.0,
-        "AA": 20.0,
-        "AA+": 10.0,
-        "AA-": 40.0,
-        "AAA": 1.0,
-        "B": 2720.0,
-        "B+": 2220.0,
-        "B-": 3490.0,
-        "BB": 1350.0,
-        "BB+": 940.0,
-        "BB-": 1766.0,
-        "BBB": 360.0,
-        "BBB+": 260.0,
-        "BBB-": 610.0,
-        "C": 10000.0,
-        "CC": 10000.0,
-        "CCC": 6500.0,
-        "CCC+": 4770.0,
-        "CCC-": 8070.0,
-        "D": 10000.0,
-        "NR": 3650.0
+      "methodology": "Illustrative factor",
+      "rows": [
+        {
+          "factor": 2720.0,
+          "rating": "B",
+          "source_symbol": "B"
+        }
+      ],
+      "snapshot": {
+        "applicability": "Synthetic corporate credits",
+        "effective_date": "2026-11-11",
+        "id": "example",
+        "source": "Illustrative rows",
+        "version": "1"
       },
-      "methodology": "IDEALIZED DEFAULT RATES"
+      "units": "dimensionless"
     }
   ],
   "properties": {
-    "agency": {
+    "methodology": {
       "type": "string"
     },
-    "default_factor": {
-      "format": "double",
-      "type": "number"
-    },
-    "factors": {
-      "additionalProperties": {
-        "format": "double",
-        "type": "number"
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/RatingFactorRow"
       },
-      "description": "Factors in rating-ladder order (`NR` first); ratings have no total\norder, so the map keeps a deterministic storage order instead.",
-      "type": "object"
+      "type": "array"
     },
-    "methodology": {
+    "snapshot": {
+      "$ref": "#/$defs/CalibrationSnapshot"
+    },
+    "units": {
       "type": "string"
     }
   },
   "required": [
-    "factors",
-    "agency",
+    "snapshot",
     "methodology",
-    "default_factor"
+    "units",
+    "rows"
   ],
   "title": "RatingFactorTable",
   "type": "object"

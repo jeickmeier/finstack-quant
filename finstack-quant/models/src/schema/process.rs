@@ -16,7 +16,7 @@ use crate::monte_carlo::{
         schwartz_smith::SchwartzSmithParams,
     },
     results::Sampling,
-    simulate::{FbmSpec, PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec},
+    simulate::{PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec},
 };
 use crate::volatility::{heston::HestonParams, local_vol::LocalVolSurface};
 use finstack_quant_core::Result;
@@ -32,7 +32,8 @@ fn gbm() -> Result<GbmParams> {
 fn simulation() -> Result<PathSimulationSpec> {
     Ok(PathSimulationSpec {
         process: ProcessSpec::Gbm(gbm()?),
-        scheme: SchemeSpec::LogEuler,
+        scheme: SchemeSpec::Exact,
+        use_parallel: false,
         initial_state: vec![100.0],
         time_grid: TimeGridSpec::Uniform {
             expiry: 1.0,
@@ -41,12 +42,7 @@ fn simulation() -> Result<PathSimulationSpec> {
         num_paths: 2,
         seed: 42,
         antithetic: false,
-        fbm: None,
     })
-}
-
-pub(super) fn fbm_spec() -> Result<Vec<Value>> {
-    example(&FbmSpec::Volterra {})
 }
 
 pub(super) fn path_simulation_spec() -> Result<Vec<Value>> {
@@ -55,6 +51,7 @@ pub(super) fn path_simulation_spec() -> Result<Vec<Value>> {
 
 pub(super) fn path_summary() -> Result<Vec<Value>> {
     let summary = PathSummary {
+        replay: simulation()?,
         num_paths: 2,
         num_simulated_paths: 2,
         dim: 1,
@@ -126,7 +123,12 @@ pub(super) fn local_vol_params() -> Result<Vec<Value>> {
         vec![90.0, 100.0, 110.0],
         vec![0.22, 0.20, 0.19, 0.23, 0.21, 0.20],
     )?;
-    example(&LocalVolParams::new(0.03, 0.01, surface)?)
+    example(&LocalVolParams::new(
+        0.03,
+        0.01,
+        surface,
+        crate::volatility::VolBoundary::Flat,
+    )?)
 }
 
 pub(super) fn multi_ou_params() -> Result<Vec<Value>> {
@@ -135,6 +137,7 @@ pub(super) fn multi_ou_params() -> Result<Vec<Value>> {
         vec![0.03, 0.04],
         vec![0.01, 0.02],
         Some(vec![1.0, 0.25, 0.25, 1.0]),
+        Some(0.0),
     )?)
 }
 
@@ -150,18 +153,16 @@ pub(super) fn rough_bergomi_params() -> Result<Vec<Value>> {
 }
 
 pub(super) fn rough_heston_params() -> Result<Vec<Value>> {
-    let params = RoughHestonParams {
-        r: 0.03,
-        q: 0.01,
-        hurst: HurstExponent::new(0.1)?,
-        model: HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)?,
-    };
-    params.validate()?;
-    example(&params)
+    example(&RoughHestonParams::new(
+        0.03,
+        0.01,
+        HurstExponent::new(0.1)?,
+        HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)?,
+    )?)
 }
 
 pub(super) fn schwartz_smith_params() -> Result<Vec<Value>> {
-    example(&SchwartzSmithParams::new(1.5, 0.25, 0.02, 0.15, 0.3)?)
+    example(&SchwartzSmithParams::new(1.5, 0.25, 0.02, 0.15, 0.3, 0.0)?)
 }
 
 pub(super) fn sampling() -> Result<Vec<Value>> {

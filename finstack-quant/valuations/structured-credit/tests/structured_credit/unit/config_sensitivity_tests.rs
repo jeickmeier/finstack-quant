@@ -137,12 +137,10 @@ fn price(sc: &StructuredCredit, market: &MarketContext) -> StochasticPricingResu
     .expect("stochastic pricing")
 }
 
-/// The deal-level `CorrelationStructure` must reach the copula: higher asset
-/// correlation concentrates defaults on bad factor paths, widening the loss
-/// distribution (Vasicek 2002). Exercises the `asset_correlation_override`
-/// conduit end-to-end from the public deal type.
+/// Higher selected copula correlation concentrates defaults on adverse
+/// paths even with a fixed flat spread coefficient (Vasicek 2002).
 #[test]
-fn correlation_structure_widens_the_loss_distribution() {
+fn copula_correlation_widens_the_loss_distribution() {
     let market = fixed_market();
 
     let mut low = structured_credit();
@@ -151,13 +149,13 @@ fn correlation_structure_widens_the_loss_distribution() {
         .structured_credit_pool_granularity =
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     low.credit_model.stochastic_default_spec =
-        Some(StochasticDefaultSpec::gaussian_copula(0.25, 0.10));
+        Some(StochasticDefaultSpec::gaussian_copula(0.25, 0.05));
     low.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.05).expect("valid correlation"));
+        Some(CorrelationStructure::flat(0.10).expect("valid correlation"));
 
     let mut high = low.clone();
-    high.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.60).expect("valid correlation"));
+    high.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::gaussian_copula(0.25, 0.60));
 
     let low_result = price(&low, &market);
     let high_result = price(&high, &market);
@@ -170,6 +168,23 @@ fn correlation_structure_widens_the_loss_distribution() {
     );
 }
 
+#[test]
+fn scalar_spread_route_rejects_sector_dependence() {
+    let mut deal = structured_credit();
+    deal.credit_model.correlation_structure =
+        Some(CorrelationStructure::sectored(0.30, 0.10).expect("sector inputs"));
+    let result = deal.price_stochastic_with_mode(
+        &fixed_market(),
+        as_of(),
+        StructuredCreditPricingMode::MonteCarlo {
+            num_paths: 10,
+            antithetic: false,
+        },
+        None,
+    );
+    assert!(result.is_err());
+}
+
 /// The intensity-process mean reversion κ must reach the systematic factor:
 /// κ sets the factor autocorrelation `φ = e^{−κ/12}`, so κ=0 (persistent
 /// factor) and κ=5 (fast mean reversion) must produce different loss
@@ -180,14 +195,12 @@ fn intensity_mean_reversion_changes_the_loss_distribution() {
     let market = fixed_market();
 
     let mut persistent = structured_credit();
-    persistent.credit_model.stochastic_default_spec = Some(
-        StochasticDefaultSpec::intensity_process(0.10, 1.0, 0.0, 0.5).expect("valid intensity"),
-    );
+    persistent.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::lognormal_intensity(0.10, 0.5, 0.0).expect("valid intensity"));
 
     let mut mean_reverting = persistent.clone();
-    mean_reverting.credit_model.stochastic_default_spec = Some(
-        StochasticDefaultSpec::intensity_process(0.10, 1.0, 5.0, 0.5).expect("valid intensity"),
-    );
+    mean_reverting.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::lognormal_intensity(0.10, 0.5, 5.0).expect("valid intensity"));
 
     let persistent_result = price(&persistent, &market);
     let reverting_result = price(&mean_reverting, &market);

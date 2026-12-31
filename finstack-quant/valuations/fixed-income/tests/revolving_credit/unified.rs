@@ -321,12 +321,10 @@ fn single_path_mc_is_rejected() {
     );
 }
 
-/// Zero utilization volatility must freeze ONLY the utilization factor:
-/// the credit-spread (and rate) factors keep their own dynamics. The
-/// previous behavior skipped the discretization step entirely, silently
-/// freezing all three factors.
+/// Record MC 11 retains the OU drift at zero utilization volatility.
+/// The spread diffusion has a separate innovation.
 #[test]
-fn zero_util_vol_freezes_only_the_utilization_factor() {
+fn zero_util_vol_preserves_deterministic_reversion_and_spread_diffusion() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let end = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
 
@@ -402,14 +400,23 @@ fn zero_util_vol_freezes_only_the_utilization_factor() {
         .map(|s| s[2])
         .collect();
 
-    // Utilization frozen at its initial value across the whole path…
-    let u0 = utilization[0];
-    assert!(
-        utilization.iter().all(|&u| (u - u0).abs() < 1e-12),
-        "utilization must be frozen with zero vol: {:?}",
-        utilization
-    );
-    // …while the credit spread still diffuses.
+    // Python Decimal at 60 digits, .5 - .1 exp(-.75 t) at ACT/365F days
+    // 0, 90, 181, 273 and 365 from 2025-01-01. No spread link.
+    let reference = [
+        0.4,
+        0.416_883_878_924_739_66,
+        0.431_058_909_589_444_1,
+        0.442_933_840_834_132_8,
+        0.452_763_344_725_898_5,
+    ];
+    assert_eq!(utilization.len(), reference.len());
+    for (level, expected) in utilization.iter().zip(reference) {
+        assert!(
+            (level - expected).abs() < 1e-12,
+            "utilization {level}, expected {expected}"
+        );
+    }
+    // The credit spread still diffuses.
     let s0 = spreads[0];
     assert!(
         spreads.iter().any(|&s| (s - s0).abs() > 1e-6),

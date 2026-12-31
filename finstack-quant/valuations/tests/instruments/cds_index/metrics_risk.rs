@@ -11,6 +11,9 @@
 use super::test_utils::*;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
+    CdsIndexSettlement, IndexEvent, IndexEventCash,
+};
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::assert_positive;
@@ -764,6 +767,16 @@ fn recovery01_skips_defaulted_constituents_without_curves() {
     let mut idx = standard_constituents_index("CDX-DEFAULTED", start, end, 10_000_000.0, 5);
     idx.constituents[4].defaulted = true;
     idx.index_factor = 0.8;
+    idx.settlement = Some(CdsIndexSettlement {
+        as_of,
+        events: vec![IndexEvent {
+            id: "NAME5-1".into(),
+            reference_entity: Some("NAME5".into()),
+            effective: as_of,
+            cash: IndexEventCash::Settled,
+        }],
+        earned: vec![],
+    });
 
     let recovery01 = metric(
         &idx,

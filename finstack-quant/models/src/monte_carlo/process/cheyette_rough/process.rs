@@ -2,9 +2,9 @@
 
 use super::base_volatility::BaseVolatility;
 use crate::monte_carlo::paths::ProcessParams;
-use crate::monte_carlo::process::credit_line::interpolate_rate;
 use crate::monte_carlo::traits::{PathState, ProcessMetadata, StateKey, StochasticProcess};
 use finstack_quant_core::math::fractional::HurstExponent;
+use finstack_quant_core::math::{interp::Interpolator, summation::scaled_sum};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_CHEYETTE_ROUGH_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
@@ -16,19 +16,19 @@ static NEXT_CHEYETTE_ROUGH_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 /// and initial-forward curve; deserialization validates the complete model
 /// through the same constructor used for market inputs.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(try_from = "RawCheyetteRoughVolParams")]
+#[serde(deny_unknown_fields, try_from = "RawCheyetteRoughVolParams")]
 #[schemars(!try_from)]
 pub struct CheyetteRoughVolParams {
-    /// Mean reversion of the short rate (κ > 0).
-    pub kappa: f64,
+    /// Mean reversion of the short rate (κ ≥ 0).
+    pub(crate) kappa: f64,
     /// Base volatility term structure σ₀(t) for the rate process.
-    pub sigma_base: BaseVolatility,
+    pub(crate) sigma_base: BaseVolatility,
     /// Hurst exponent H ∈ (0, 0.5) for the rough vol driver.
-    pub hurst: HurstExponent,
-    /// Vol-of-vol scaling (η > 0).
-    pub eta: f64,
+    pub(crate) hurst: HurstExponent,
+    /// Vol-of-vol scaling (η ≥ 0).
+    pub(crate) eta: f64,
     /// Correlation between rate and vol innovations ρ ∈ [-1, 1].
-    pub rho: f64,
+    pub(crate) rho: f64,
     /// Time knots for the initial forward rate curve φ(t) = f(0, t).
     phi_times: Vec<f64>,
     /// Value knots for the initial forward rate curve φ(t) = f(0, t).
@@ -73,10 +73,10 @@ impl CheyetteRoughVolParams {
     ///
     /// # Arguments
     ///
-    /// * `kappa` - Mean reversion speed (must be positive and finite)
+    /// * `kappa` - Mean reversion speed (must be nonnegative and finite)
     /// * `sigma_base` - Deterministic rate volatility σ₀(t), in decimal rate units per square-root model year.
-    /// * `hurst` - Hurst exponent; warns if not rough (H ≥ 0.5)
-    /// * `eta` - Vol-of-vol (must be positive and finite)
+    /// * `hurst` - Hurst exponent; must be strictly between zero and one half
+    /// * `eta` - Vol-of-vol (must be nonnegative and finite)
     /// * `rho` - Rate-vol correlation (must be in \[-1, 1\] and finite)
     /// * `phi_points` - Initial forward rate curve as (time, rate) pairs;
     ///   must have at least one point, times non-negative and increasing
@@ -107,9 +107,7 @@ impl CheyetteRoughVolParams {
         Ok(params)
     }
 
-    /// Check the parameter domains that [`Self::new`] enforces, for a value
-    /// whose public fields may have been edited after construction; logs the
-    /// non-rough Hurst warning as [`Self::new`] does.
+    /// Check the parameter domains and complete shift schedule.
     ///
     /// # Errors
     ///
@@ -123,14 +121,14 @@ impl CheyetteRoughVolParams {
             rho,
             ..
         } = *self;
-        if kappa <= 0.0 || !kappa.is_finite() {
+        if kappa < 0.0 || !kappa.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CheyetteRoughVol parameter kappa must be positive and finite, got {kappa}"
+                "CheyetteRoughVol parameter kappa must be nonnegative and finite, got {kappa}"
             )));
         }
-        if eta <= 0.0 || !eta.is_finite() {
+        if eta < 0.0 || !eta.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CheyetteRoughVol parameter eta must be positive and finite, got {eta}"
+                "CheyetteRoughVol parameter eta must be nonnegative and finite, got {eta}"
             )));
         }
         if !(-1.0..=1.0).contains(&rho) || !rho.is_finite() {
@@ -146,13 +144,9 @@ impl CheyetteRoughVolParams {
         )?;
 
         if !hurst.is_rough() {
-            tracing::warn!(
-                h = hurst.get_value(),
-                "CheyetteRoughVol Hurst exponent H = {:.4} is not rough (H >= 0.5). \
-                 The model is designed for rough volatility; results may not \
-                 match empirical behavior.",
-                hurst.get_value()
-            );
+            return Err(finstack_quant_core::Error::Validation(
+                "rough paths require 0 < H < 0.5".into(),
+            ));
         }
 
         Ok(())
@@ -162,9 +156,25 @@ impl CheyetteRoughVolParams {
     ///
     /// Uses linear interpolation between knots and flat extrapolation at the
     /// boundaries.
-    pub fn phi(&self, t: f64) -> f64 {
-        debug_assert!(!self.phi_times.is_empty());
-        interpolate_rate(t, &self.phi_times, &self.phi_values)
+    ///
+    /// # Arguments
+    ///
+    /// * `t` - Finite nonnegative time in model years for the signed annual rate.
+    pub fn phi(&self, t: f64) -> finstack_quant_core::Result<f64> {
+        if !t.is_finite() || t < 0. {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid Cheyette shift time".into(),
+            ));
+        }
+        let i = self.phi_times.partition_point(|&v| v <= t);
+        if i == 0 || i == self.phi_times.len() {
+            return Ok(self.phi_values[i.saturating_sub(1)]);
+        }
+        Interpolator::linear_segment(
+            (self.phi_times[i - 1], self.phi_values[i - 1]),
+            (self.phi_times[i], self.phi_values[i]),
+            t,
+        )
     }
 }
 
@@ -173,10 +183,7 @@ impl CheyetteRoughVolParams {
 /// State: \[x, y\] where x is the rate deviation from the initial forward
 /// curve and y is the accumulated variance state.
 ///
-/// Factors: 3 — one independent standard normal for the uncorrelated rate
-/// component, one Riemann-Liouville Volterra increment `ΔỸ`, and one
-/// unit-variance driving Brownian normal `Z̃` (the rate–vol correlation
-/// target), both supplied by the engine's fractional noise integration.
+/// Factors are Brownian drive, newest-cell residual and independent innovation.
 ///
 /// The short rate is reconstructed as r(t) = x(t) + φ(t) and written to
 /// [`crate::monte_carlo::traits::StateKey::ShortRate`] in [`populate_path_state`](StochasticProcess::populate_path_state).
@@ -189,7 +196,11 @@ pub struct CheyetteRoughVolProcess {
 }
 
 impl CheyetteRoughVolProcess {
-    /// Create a new Cheyette + rough vol process from validated parameters.
+    /// Create an immutable rough process.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Validated dynamics and schedules on the model-year clock.
     pub fn new(params: CheyetteRoughVolParams) -> Self {
         Self {
             id: NEXT_CHEYETTE_ROUGH_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
@@ -215,44 +226,48 @@ impl StochasticProcess for CheyetteRoughVolProcess {
     }
 
     fn num_factors(&self) -> usize {
-        // z[0] = independent normal (uncorrelated rate),
-        // z[1] = RL Volterra increment ΔỸ,
-        // z[2] = unit-variance driving Brownian normal Z̃
         3
-    }
-
-    fn requires_injected_noise(&self) -> bool {
-        // z[1]/z[2] must be Volterra increments and their driving normals,
-        // generated jointly on the full grid; i.i.d. engine noise is invalid.
-        true
-    }
+    } // Brownian drive, near residual, independent model draw
 
     fn hurst_exponent(&self) -> Option<f64> {
         Some(self.params.hurst.get_value())
     }
 
     fn dedicated_scheme(&self) -> Option<&'static str> {
-        Some("cheyette_rough_euler")
+        Some("cheyette_rough_frozen_amplitude")
     }
 
-    /// Formal no-op: actual drift is applied by the Cheyette rough vol discretization.
-    fn drift(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
-        out[0] = 0.0;
-        out[1] = 0.0;
+    fn drift(&self, _t: f64, _x: &[f64], _out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        Err(finstack_quant_core::Error::Validation(
+            "rough drift requires a grid-bound history".into(),
+        ))
     }
 
-    /// Formal no-op: actual diffusion is applied by the Cheyette rough vol discretization.
-    fn diffusion(&self, _t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        out[0] = 0.0;
-        out[1] = 0.0;
-        Ok(())
+    fn diffusion(&self, _t: f64, _x: &[f64], _out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        Err(finstack_quant_core::Error::Validation(
+            "rough diffusion requires a grid-bound history".into(),
+        ))
     }
 
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        let t = state.time;
-        let phi_t = self.params.phi(t);
-        state.set(StateKey::ShortRate, x[0] + phi_t);
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        self.validate_initial_state(x)?;
+        let rate = scaled_sum(&[x[0], self.params.phi(state.time)?])?;
+        state.set(StateKey::ShortRate, rate);
+        Ok(())
+    }
+
+    fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
+        if initial_state[1] < 0. {
+            return Err(finstack_quant_core::Error::Validation(
+                "Cheyette y must be nonnegative".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -264,6 +279,6 @@ impl ProcessMetadata for CheyetteRoughVolProcess {
         params.add_param("eta", self.params.eta);
         params.add_param("rho", self.params.rho);
 
-        params.with_factors(vec!["rate".to_string(), "variance".to_string()])
+        params.with_factors(vec!["x".to_string(), "y".to_string()])
     }
 }

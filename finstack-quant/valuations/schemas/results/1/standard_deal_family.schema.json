@@ -461,12 +461,25 @@
                   "description": "Volatility of log-jump size.",
                   "format": "double",
                   "type": "number"
+                },
+                "max_terms": {
+                  "description": "Maximum conditional normal components, from 1 through 1,000,000.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omitted_mass_budget": {
+                  "description": "Maximum omitted Poisson probability, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
                 }
               },
               "required": [
                 "jump_intensity",
                 "jump_mean",
-                "jump_vol"
+                "jump_vol",
+                "omitted_mass_budget",
+                "max_terms"
               ],
               "type": "object"
             }
@@ -576,6 +589,17 @@
             }
           ],
           "description": "Original (cut-off) pool balance the deal's cumulative-loss triggers,\nclean-up call factor and cumulative-loss/timing default curves are\nstated against. `None` reconstructs it as the current balance plus\n`cumulative_defaults`, `cumulative_prepayments` and\n`cumulative_scheduled_amortization` (see\n[`Self::original_balance_or_reconstructed`]); supply it when those\ntallies are incomplete. Target curves require an explicit positive balance.\nCurrent collateral may exceed it following par build."
+        },
+        "rating_factor_table": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RatingFactorTable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Selected dimensionless rating-factor snapshot for performing collateral.\nA missing selection leaves optional WARF unavailable."
         },
         "reinvestment_period": {
           "anyOf": [
@@ -1951,6 +1975,40 @@
           "type": "string"
         }
       ]
+    },
+    "CalibrationSnapshot": {
+      "additionalProperties": false,
+      "description": "Caller-selected immutable calibration identity and intended use.",
+      "properties": {
+        "applicability": {
+          "description": "Population, purpose and restrictions on use.",
+          "type": "string"
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective date of this version."
+        },
+        "id": {
+          "description": "Scale or table identifier, trimmed and normalized to ASCII lowercase on admission.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Citation or provenance of the supplied data.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Explicit source revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "source",
+        "effective_date",
+        "applicability"
+      ],
+      "type": "object"
     },
     "CallExercisePolicy": {
       "description": "Rule the pool engine applies to issuer call options on the collateral.\n\nSet at the deal level on [`InstrumentCollateral::call_exercise`] and\noverridable per instrument through [`InstrumentExerciseOverride`].",
@@ -4289,6 +4347,7 @@
           "description": "`R(t) = R_0 * (N_0 / N(t))^alpha`, `alpha in (0, 1]` -- softened decline.",
           "properties": {
             "inverse_power": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power exponent (`alpha`).",
@@ -4312,6 +4371,7 @@
           "description": "`R(t) = max(floor, R_0 * (N_0 / N(t)))`.",
           "properties": {
             "floored_inverse": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -4335,6 +4395,7 @@
           "description": "`R(t) = clamp(R_0 * (1 - beta * (N(t)/N_0 - 1)), floor, R_0)`.",
           "properties": {
             "linear_decline": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -4366,9 +4427,13 @@
       "description": "Specification for dynamic (notional-dependent) recovery rate.\n\nModels the relationship between the accreted notional and the recovery\nrate in default. As PIK accrual increases the notional relative to the\noriginal base, recovery declines according to the chosen [`DynamicRecoveryModel`].\nDeserialization enforces the same parameter invariants as the constructors.",
       "properties": {
         "base_notional": {
+          "default": null,
           "description": "Base (reference) notional `N_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "base_recovery": {
           "description": "Base (reference) recovery rate `R_0`.",
@@ -4382,7 +4447,6 @@
       },
       "required": [
         "base_recovery",
-        "base_notional",
         "model"
       ],
       "type": "object"
@@ -4392,14 +4456,22 @@
       "description": "Specification for endogenous (leverage-dependent) hazard rate.\n\nModels the relationship between a firm's leverage and its instantaneous\nhazard rate, allowing PIK accretion to change the hazard through the\nupdated debt balance.\nDeserialization validates the parameters and rejects incomplete or\ninconsistent tabular calibrations before they can be evaluated.",
       "properties": {
         "base_hazard_rate": {
+          "default": null,
           "description": "Base (reference) hazard rate `lambda_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "base_leverage": {
+          "default": null,
           "description": "Base (reference) leverage level `L_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "leverage_hazard_map": {
           "$ref": "#/$defs/LeverageHazardMap",
@@ -4407,8 +4479,6 @@
         }
       },
       "required": [
-        "base_hazard_rate",
-        "base_leverage",
         "leverage_hazard_map"
       ],
       "type": "object"
@@ -4944,12 +5014,13 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nTwo calibration modes, selected by `hw1f_sigma`:\n- `hw1f_sigma > 0` (stochastic): the pricer fits a time-dependent θ(t)\n  to the facility's discount curve and reads the initial short rate\n  from that curve; the supplied `initial`/`theta` are ignored.\n- `hw1f_sigma == 0` (deterministic parity mode): the supplied constant\n  `initial` and `theta` are used verbatim, with no curve fitting.\n\nConsequently the σ → 0 limit of the stochastic mode does **not**\nconverge to the σ = 0 branch unless the supplied `initial`/`theta`\nare themselves curve-consistent. When running a volatility ladder\ndown to zero, keep σ strictly positive for curve-fitted dynamics.",
+          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nThe discount curve determines the initial rate and fitted shift,\nincluding the deterministic zero-volatility limit.",
           "properties": {
             "hull_white_1f": {
+              "additionalProperties": false,
               "properties": {
                 "hw1f_mean_reversion": {
-                  "description": "Hull-White 1F mean reversion speed κ, per year.",
+                  "description": "Hull-White 1F mean reversion speed κ per year. Zero selects the Ho–Lee limit.",
                   "format": "double",
                   "type": "number"
                 },
@@ -4957,23 +5028,11 @@
                   "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
                   "format": "double",
                   "type": "number"
-                },
-                "initial": {
-                  "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
-                  "format": "double",
-                  "type": "number"
-                },
-                "theta": {
-                  "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
-                  "format": "double",
-                  "type": "number"
                 }
               },
               "required": [
                 "hw1f_mean_reversion",
-                "hw1f_sigma",
-                "initial",
-                "theta"
+                "hw1f_sigma"
               ],
               "type": "object"
             }
@@ -5122,6 +5181,7 @@
           "description": "`lambda(t) = lambda_0 * (L(t) / L_0)^beta`",
           "properties": {
             "power_law": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power-law exponent (`beta`).",
@@ -5145,6 +5205,7 @@
           "description": "`lambda(t) = lambda_0 * exp(beta * (L(t) - L_0))`",
           "properties": {
             "exponential": {
+              "additionalProperties": false,
               "properties": {
                 "sensitivity": {
                   "description": "Exponential sensitivity (`beta`).",
@@ -5168,6 +5229,7 @@
           "description": "Tabular: linear interpolation from empirical calibration.",
           "properties": {
             "tabular": {
+              "additionalProperties": false,
               "properties": {
                 "hazard_points": {
                   "description": "Corresponding hazard rates at each breakpoint.",
@@ -5497,7 +5559,7 @@
               "type": "null"
             }
           ],
-          "description": "Interest rate process specification (for floating rates).\n\nIf None, assumes fixed rate (no stochastic dynamics)."
+          "description": "Interest rate process specification (for floating rates).\n\nIf absent, floating facilities use deterministic index forwards."
         },
         "util_credit_corr": {
           "default": null,
@@ -5679,7 +5741,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))`, which hard-clamps\nthe result to `[0, base_recovery]`. The clamp introduces a small kink\nin recovery as a function of the accreted notional; paths far into\nthe clamped region all contribute the same (floored/capped) recovery.\nNo smoothed (e.g. logistic) recovery rule is applied."
+          "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))` with the selected\nbase plateau and contractual floor. A failed evaluation rejects pricing."
         },
         "endogenous_hazard": {
           "anyOf": [
@@ -5851,6 +5913,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -5928,7 +6000,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -5952,7 +6024,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -6030,7 +6102,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -6047,6 +6119,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -7329,6 +7426,59 @@
           "type": "object"
         }
       ]
+    },
+    "RatingFactorRow": {
+      "additionalProperties": false,
+      "description": "One supplied source-to-canonical mapping and dimensionless factor.",
+      "properties": {
+        "factor": {
+          "description": "Finite nonnegative factor, in the selected methodology's units.",
+          "format": "double",
+          "type": "number"
+        },
+        "rating": {
+          "$ref": "#/$defs/CreditRating",
+          "description": "Rated, non-default grade."
+        },
+        "source_symbol": {
+          "description": "Source symbol mapped explicitly to the canonical rating.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_symbol",
+        "rating",
+        "factor"
+      ],
+      "type": "object"
+    },
+    "RatingFactorTable": {
+      "additionalProperties": false,
+      "description": "Ordered factors for one explicitly selected methodology.",
+      "properties": {
+        "methodology": {
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/RatingFactorRow"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/CalibrationSnapshot"
+        },
+        "units": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot",
+        "methodology",
+        "units",
+        "rows"
+      ],
+      "type": "object"
     },
     "ReinvestmentAssumptions": {
       "additionalProperties": false,
@@ -8880,7 +9030,7 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {

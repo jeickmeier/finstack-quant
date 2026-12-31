@@ -4,6 +4,8 @@
 //! currency-aware result types for pricing APIs. All amounts here refer to
 //! discounted path values unless a field explicitly says otherwise.
 
+pub use super::replay::PricingReplay;
+
 use crate::capture::PricingCapture;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -389,40 +391,72 @@ impl std::fmt::Display for MoneyEstimate {
     }
 }
 
-/// Reproducibility metadata stamped on a Monte Carlo pricing run.
-///
-/// Records the execution policy that produced an estimate so results are
-/// auditable and replayable: the same `(seed, num_paths, num_steps,
-/// chunk_size)` reproduces the run bit-for-bit regardless of thread count on
-/// the same build target; cross-target bit identity is not promised (see the
-/// determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
-///
-/// A run record must include `use_parallel`, `antithetic`, `chunk_size` and
-/// `num_steps`. Only the seed may be unknown.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RunMetadata {
-    /// Root RNG seed, when the calling pricer derived the stream from one.
+finstack_quant_core::wire_fields! {
+    /// Reproducibility metadata stamped on a Monte Carlo pricing run.
     ///
-    /// `None` when the engine was driven by an externally constructed
-    /// [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
-    #[serde(default)]
-    #[serde(with = "finstack_quant_core::wire::optional_seed")]
-    #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
-    pub seed: Option<u64>,
-    /// Whether the run used the parallel execution path.
-    pub use_parallel: bool,
-    /// Whether antithetic variates were enabled.
-    pub antithetic: bool,
-    /// Effective chunk size of the deterministic reduction tree.
-    #[schemars(range(min = 1))]
-    #[serde(deserialize_with = "positive_count")]
-    pub chunk_size: usize,
-    /// Number of time-grid steps.
-    #[schemars(range(min = 1))]
-    #[serde(deserialize_with = "positive_count")]
-    pub num_steps: usize,
+    /// Records the execution policy that produced an estimate so results are
+    /// auditable and replayable: given the same model, payoff, scheme, stream profile,
+    /// inputs and execution settings, ordered reductions replay bit-for-bit on
+    /// the same build target; cross-target bit identity is not promised (see the
+    /// determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
+    ///
+    /// A run record must include `use_parallel`, `antithetic`, `chunk_size` and
+    /// `num_steps` and exact `times`. This describes execution only. Generic
+    /// callback implementations cannot be reconstructed from these fields.
+    #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct RunMetadata {
+        /// Root RNG seed, when the calling pricer derived the stream from one.
+        ///
+        /// `None` when the engine was driven by an externally constructed
+        /// [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
+        #[schemars(with = "Option<finstack_quant_core::wire::SeedWire>")]
+        #[serde(default, with = "finstack_quant_core::wire::optional_seed")]
+        pub seed: Option<u64>,
+        /// Whether the run used the parallel execution path.
+        pub use_parallel: bool,
+        /// Whether antithetic variates were enabled.
+        pub antithetic: bool,
+        /// Effective chunk size of the deterministic reduction tree.
+        #[schemars(range(min = 1))]
+        #[serde(deserialize_with = "positive_count")]
+        pub chunk_size: usize,
+        /// Number of time-grid steps.
+        #[schemars(range(min = 1))]
+        #[serde(deserialize_with = "positive_count")]
+        pub num_steps: usize,
+        /// Ordered simulation knots in years, including the origin and final horizon.
+        pub times: Vec<f64>,
+    }
+    #[serde(remote = "RunMetadata", deny_unknown_fields)]
+    struct RunMetadataWire;
 }
+
+impl RunMetadata {
+    /// Verify the effective chunk size and exact positive-horizon time grid.
+    ///
+    /// # Errors
+    ///
+    /// Rejects zero counts, missing intervals or invalid time knots.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.chunk_size == 0
+            || self.num_steps == 0
+            || self.num_steps.checked_add(1) != Some(self.times.len())
+            || self.times.first() != Some(&0.0)
+            || self
+                .times
+                .windows(2)
+                .any(|pair| !pair[1].is_finite() || pair[0] >= pair[1])
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid Monte Carlo execution counts or simulation grid".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+finstack_quant_core::checked_wire!(RunMetadata, RunMetadataWire, RunMetadata::validate);
 
 fn positive_count<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
     std::num::NonZeroUsize::deserialize(deserializer).map(std::num::NonZeroUsize::get)
@@ -436,6 +470,8 @@ finstack_quant_core::wire_fields! {
     #[derive(Debug, Clone, schemars::JsonSchema)]
     #[schemars(deny_unknown_fields)]
     pub struct MonteCarloResult {
+        /// Typed built-in contract and model inputs or explicit replay unavailability.
+        pub replay: PricingReplay,
         /// Discounted pricing estimate for the full simulation.
         pub estimate: MoneyEstimate,
         /// Requested diagnostics, including any capture failure independent of pricing.
@@ -471,7 +507,13 @@ impl MonteCarloResult {
     fn validate_owner(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::Error;
 
+        if self.run.is_none() && !matches!(self.estimate.sampling, Sampling::Deterministic) {
+            return Err(Error::Validation(
+                "sampled estimates require execution metadata".into(),
+            ));
+        }
         if let Some(run) = &self.run {
+            run.validate()?;
             let matching = match &self.estimate.sampling {
                 Sampling::Independent => !run.antithetic,
                 Sampling::Antithetic => run.antithetic,
@@ -481,10 +523,10 @@ impl MonteCarloResult {
                         && !run.use_parallel
                         && run.seed == Some(profile.seed)
                         && run.chunk_size == profile.points_per_replicate
-                        && run.num_steps.checked_add(1) == Some(times.len())
+                        && run.times == *times
                 }
             };
-            if !matching || run.chunk_size == 0 || run.num_steps == 0 {
+            if !matching {
                 return Err(Error::Validation(
                     "Monte Carlo run metadata conflicts with the sampling design".into(),
                 ));
@@ -502,7 +544,7 @@ impl MonteCarloResult {
                 "captured paths conflict with the run or sampling design".into(),
             ));
         }
-        Ok(())
+        self.replay.validate(self)
     }
 
     fn matches_paths(&self, data: &crate::capture::PathDataset) -> bool {
@@ -522,7 +564,12 @@ impl MonteCarloResult {
             Sampling::Sobol { times, profile, .. } => {
                 (times.as_slice(), Some(profile.points_per_replicate))
             }
-            _ => (reference.times.as_slice(), None),
+            _ => (
+                self.run
+                    .as_ref()
+                    .map_or(reference.times.as_slice(), |run| run.times.as_slice()),
+                None,
+            ),
         };
         if data.points_per_replicate != block {
             return false;
@@ -583,6 +630,7 @@ impl MonteCarloResult {
     /// * `estimate` - Full-run estimate in the pricing currency.
     pub fn new(estimate: MoneyEstimate) -> Self {
         Self {
+            replay: PricingReplay::Unavailable,
             estimate,
             capture: None,
             run: None,
@@ -659,6 +707,7 @@ mod tests {
             antithetic: false,
             chunk_size: 4,
             num_steps: 1,
+            times: vec![0., 1.],
         });
         let mut wire = MonteCarloResult::serialize(&result, Serializer).unwrap();
         assert!(MonteCarloResult::deserialize(wire.clone()).is_ok());
@@ -751,6 +800,7 @@ mod tests {
             antithetic: false,
             chunk_size: 4,
             num_steps: 1,
+            times: vec![0., 1.],
         };
         let result = MonteCarloResult::new(estimate).with_run_metadata(run);
         let raw = serde_json::to_value(result).unwrap();
@@ -787,6 +837,7 @@ mod tests {
             antithetic: true,
             chunk_size: 32,
             num_steps: 2,
+            times: vec![0., 0.5, 1.],
         });
         let mut raw = serde_json::to_value(result).unwrap();
         assert!(serde_json::from_value::<MonteCarloResult>(raw.clone()).is_ok());
@@ -795,6 +846,18 @@ mod tests {
             bad["run"][key] = serde_json::json!(0);
             assert!(serde_json::from_value::<MonteCarloResult>(bad).is_err());
         }
+        for times in [
+            serde_json::json!([0., 1.]),
+            serde_json::json!([0., 1., 1.]),
+            serde_json::json!([0., -1., 1.]),
+        ] {
+            let mut bad = raw.clone();
+            bad["run"]["times"] = times;
+            assert!(serde_json::from_value::<MonteCarloResult>(bad).is_err());
+        }
+        let mut missing = raw.clone();
+        missing.as_object_mut().unwrap().remove("run");
+        assert!(serde_json::from_value::<MonteCarloResult>(missing).is_err());
         raw["run"]["antithetic"] = serde_json::json!(false);
         assert!(serde_json::from_value::<MonteCarloResult>(raw).is_err());
     }
@@ -816,13 +879,14 @@ mod tests {
             }
             path.point(0., &[100.], None);
             path.point(1., &[101.], request.payoffs.then_some(1.));
-            path.settlement = Some(1.);
+            path.settlement = Some(Money::from((1_i64, Currency::USD)));
             path.pv = 1.;
             recorder.push(path);
         }
         let numeric =
             Estimate::new(1., 0., (1., 1.), if paired { 4 } else { 8 }).with_num_simulated_paths(8);
         MonteCarloResult {
+            replay: PricingReplay::Unavailable,
             estimate: MoneyEstimate::from_estimate(numeric, Currency::USD).unwrap(),
             capture: Some(recorder.finish()),
             run: Some(RunMetadata {
@@ -831,6 +895,7 @@ mod tests {
                 antithetic: paired,
                 chunk_size: 2,
                 num_steps: 1,
+                times: vec![0., 1.],
             }),
         }
     }
@@ -932,6 +997,7 @@ mod tests {
             false,
         );
         result.run.as_mut().unwrap().num_steps = 2;
+        result.run.as_mut().unwrap().times.push(2.);
         let paths = &mut result
             .capture
             .as_mut()
@@ -944,7 +1010,7 @@ mod tests {
             if row == 0 {
                 path.termination_step = Some(1);
             } else {
-                path.point(2., &[], path.settlement);
+                path.point(2., &[], path.settlement.map(|v| v.amount()));
             }
         }
         let valid = serde_json::to_value(&result).unwrap();
@@ -1004,7 +1070,7 @@ mod tests {
         data.request.payoffs = true;
         for path in &mut data.paths {
             path.states.clear();
-            path.payoffs = vec![None, path.settlement];
+            path.payoffs = vec![None, path.settlement.map(|v| v.amount())];
         }
         let mut bad_grid = serde_json::to_value(&snapshots).unwrap();
         bad_grid["estimate"]["sampling"]["times"][1] = 2.into();
@@ -1021,7 +1087,15 @@ mod tests {
         let mut wire = serde_json::to_value(&price).unwrap();
         wire["median"] = serde_json::json!(1.0);
         assert!(serde_json::from_value::<MoneyEstimate>(wire).is_err());
-        let mut wire = serde_json::to_value(MonteCarloResult::new(price)).unwrap();
+        let result = MonteCarloResult::new(price).with_run_metadata(RunMetadata {
+            seed: None,
+            antithetic: false,
+            use_parallel: false,
+            chunk_size: 100,
+            num_steps: 1,
+            times: vec![0., 1.],
+        });
+        let mut wire = serde_json::to_value(result).unwrap();
         wire["paths"] = serde_json::Value::Null;
         assert!(serde_json::from_value::<MonteCarloResult>(wire).is_err());
     }

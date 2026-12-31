@@ -31,13 +31,7 @@ pub(in super::super) fn hazard_period_default(
     recovery_override: Option<f64>,
 ) -> Result<(f64, f64)> {
     let hazard = context.get_hazard(curve_id)?;
-    let start = prev_date.max(hazard.base_date());
-    let sp = hazard.survival_at_dates(&[start, pay_date.max(start)])?;
-    let pd = if sp[0] > 0.0 {
-        (1.0 - sp[1] / sp[0]).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
+    let pd = hazard.conditional_default_prob_on_dates(prev_date, pay_date)?;
     Ok((pd, recovery_override.unwrap_or(hazard.recovery_rate())))
 }
 
@@ -365,4 +359,33 @@ pub(in super::super) fn run_period(
     flows.draw_from_principal = funding.from_principal;
     flows.reserve_replenished = replenished;
     Ok(flows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use time::macros::date;
+
+    #[test]
+    fn local_hazard_retains_rare_events_and_rejects_invalid_intervals() -> Result<()> {
+        let start = date!(2025 - 01 - 01);
+        let end = date!(2026 - 01 - 01);
+        let curve = HazardCurve::flat("RARE", start, 1e-20, 0.4, DayCount::Act365F)?;
+        let context = MarketContext::new().insert(curve)?;
+        // The one-year exponential survival complement rounds to 1e-20,
+        // although each absolute survival rounds to one.
+        assert_eq!(
+            hazard_period_default(&context, "RARE", start, end, None)?,
+            (1e-20, 0.4)
+        );
+        assert_eq!(
+            hazard_period_default(&context, "RARE", end, end, Some(0.25))?,
+            (0.0, 0.25)
+        );
+        assert!(hazard_period_default(&context, "RARE", date!(2024 - 12 - 31), end, None).is_err());
+        assert!(hazard_period_default(&context, "RARE", end, start, None).is_err());
+        Ok(())
+    }
 }

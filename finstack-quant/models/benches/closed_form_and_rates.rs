@@ -19,17 +19,17 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::closed_form::{
-    AsianPriceParams, AsianProjection, BarrierParams, DEFAULT_THETA_DAYS_PER_YEAR, IvControls,
-    OptionModel, asian_option_price, bachelier_price, barrier_price, black76_price, bs_greeks_many,
-    bs_price, bs_price_many, fixed_strike_lookback_call, fixed_strike_lookback_put,
-    floating_strike_lookback_call, floating_strike_lookback_put, implied_vol, quanto_option_price,
+    AsianPriceParams, AsianProjection, BarrierParams, IvControls, LookbackPriceParams, OptionModel,
+    QuantoPriceParams, asian_option_price, bachelier_price, barrier_price, black76_price,
+    bs_greeks_many, bs_price, bs_price_many, implied_vol, lookback_option_price,
+    quanto_option_price,
 };
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::dtsm::{DieboldLi, YieldPanel, YieldPca};
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, HullWhiteParams, hw1f_cap_floor_price, hw1f_zcb_option_price,
+    HullWhiteParams, hw1f_cap_floor_price, hw1f_zcb_option_price,
 };
 use finstack_quant_models::rates::hw1f::{
     ExerciseBoundaryPayoff, FittedHullWhite, Hw1fLsmcPricer, Hw1fMcConfig, Hw1fMcPricer,
@@ -144,7 +144,7 @@ impl Payoff for ForwardObservation {
             .coeffs
             .get(self.index)
             .ok_or_else(|| finstack_quant_core::Error::Validation("unexpected fixing".into()))?;
-        self.observed = Some(coeff.simple_forward(short));
+        self.observed = Some(coeff.simple_forward(short)?);
         self.index += 1;
         Ok(())
     }
@@ -186,6 +186,23 @@ impl Payoff for AccountUnits {
     fn reset(&mut self) {}
 }
 impl ExerciseBoundaryPayoff for AccountUnits {
+    fn scheduled_cash(
+        &self,
+        event_idx: usize,
+        log_bank: f64,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<Money>> {
+        // The thirteenth contractual event pays 100 bank-account units.
+        if event_idx == 12 {
+            return Money::from_model_value(
+                finstack_quant_core::math::scale_mul_exp(100.0, log_bank)?,
+                currency,
+            )
+            .map(Some);
+        }
+        Ok(None)
+    }
+
     fn intrinsic_at(
         &self,
         _exercise_idx: usize,
@@ -279,14 +296,10 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             ..call_mkt.clone()
         };
 
-        let cg1 = bs_greeks_many(&call_mkt, None, Some(&strikes), DEFAULT_THETA_DAYS_PER_YEAR)
-            .expect("BS call greeks");
-        let pg1 = bs_greeks_many(&put_mkt, None, Some(&strikes), DEFAULT_THETA_DAYS_PER_YEAR)
-            .expect("BS put greeks");
-        let cg2 = bs_greeks_many(&call_mkt, None, Some(&strikes), DEFAULT_THETA_DAYS_PER_YEAR)
-            .expect("BS call greeks repeat");
-        let pg2 = bs_greeks_many(&put_mkt, None, Some(&strikes), DEFAULT_THETA_DAYS_PER_YEAR)
-            .expect("BS put greeks repeat");
+        let cg1 = bs_greeks_many(&call_mkt, None, Some(&strikes)).expect("BS call greeks");
+        let pg1 = bs_greeks_many(&put_mkt, None, Some(&strikes)).expect("BS put greeks");
+        let cg2 = bs_greeks_many(&call_mkt, None, Some(&strikes)).expect("BS call greeks repeat");
+        let pg2 = bs_greeks_many(&put_mkt, None, Some(&strikes)).expect("BS put greeks repeat");
         let controls = reference();
         assert_eq!(cg1.len(), controls.call.len());
         assert_eq!(pg1.len(), controls.put.len());
@@ -323,26 +336,15 @@ fn bench_closed_form_batch(c: &mut Criterion) {
                 assert_eq!(got.get_rho_q().to_bits(), rep.get_rho_q().to_bits());
             }
         }
-        let atm = bs_greeks_many(&call_mkt, None, Some(&[100.0]), DEFAULT_THETA_DAYS_PER_YEAR)
-            .expect("ATM Greeks")[0]
+        let atm = bs_greeks_many(&call_mkt, None, Some(&[100.0])).expect("ATM Greeks")[0]
             .expect("regular domain");
         assert!((atm.get_delta() - 0.586_851_146_134_764_9).abs() < 1e-12);
-        assert!((atm.get_vega() - 0.379_011_575_100_174_2).abs() < 1e-12);
+        assert!((atm.get_vega() - 37.901_157_510_017_42).abs() < 1e-12);
         b.iter(|| {
-            let c_out = bs_greeks_many(
-                black_box(&call_mkt),
-                None,
-                Some(black_box(&strikes)),
-                DEFAULT_THETA_DAYS_PER_YEAR,
-            )
-            .expect("bench: BS call greeks");
-            let p_out = bs_greeks_many(
-                black_box(&put_mkt),
-                None,
-                Some(black_box(&strikes)),
-                DEFAULT_THETA_DAYS_PER_YEAR,
-            )
-            .expect("bench: BS put greeks");
+            let c_out = bs_greeks_many(black_box(&call_mkt), None, Some(black_box(&strikes)))
+                .expect("bench: BS call greeks");
+            let p_out = bs_greeks_many(black_box(&put_mkt), None, Some(black_box(&strikes)))
+                .expect("bench: BS put greeks");
             black_box((c_out, p_out))
         });
     });
@@ -368,7 +370,6 @@ fn bench_closed_form_batch(c: &mut Criterion) {
                             div_yield: div,
                             expiry: t,
                             is_call: opt,
-                            theta_days_per_year: None,
                         },
                         px,
                         &controls,
@@ -540,27 +541,27 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let div = 0.02_f64;
         let vol = 0.20_f64;
         let strikes = linspace(85.0, 115.0, 8);
-        let specs: Vec<(BarrierParams, BarrierType, OptionType)> = strikes
+        let specs: Vec<(BarrierParams,f64, BarrierType, OptionType)> = strikes
             .iter()
             .flat_map(|&k| {
-                let down = BarrierParams::new(spot, k, 80.0, t, rate, div, vol);
-                let up = BarrierParams::new(spot, k, 125.0, t, rate, div, vol);
+                let down = BarrierParams::new(spot, 80.0, t, rate, div, vol).unwrap();
+                let up = BarrierParams::new(spot, 125.0, t, rate, div, vol).unwrap();
                 [
-                    (down, BarrierType::DownAndOut, OptionType::Call),
-                    (down, BarrierType::DownAndIn, OptionType::Call),
-                    (down, BarrierType::DownAndOut, OptionType::Put),
-                    (down, BarrierType::DownAndIn, OptionType::Put),
-                    (up, BarrierType::UpAndOut, OptionType::Call),
-                    (up, BarrierType::UpAndIn, OptionType::Call),
-                    (up, BarrierType::UpAndOut, OptionType::Put),
-                    (up, BarrierType::UpAndIn, OptionType::Put),
+                    (down,k, BarrierType::DownAndOut, OptionType::Call),
+                    (down,k, BarrierType::DownAndIn, OptionType::Call),
+                    (down,k, BarrierType::DownAndOut, OptionType::Put),
+                    (down,k, BarrierType::DownAndIn, OptionType::Put),
+                    (up,k, BarrierType::UpAndOut, OptionType::Call),
+                    (up,k, BarrierType::UpAndIn, OptionType::Call),
+                    (up,k, BarrierType::UpAndOut, OptionType::Put),
+                    (up,k, BarrierType::UpAndIn, OptionType::Put),
                 ]
             })
             .collect();
 
-        let eval = |xs: &[(BarrierParams, BarrierType, OptionType)]| -> Vec<f64> {
+        let eval = |xs: &[(BarrierParams,f64, BarrierType, OptionType)]| -> Vec<f64> {
             xs.iter()
-                .map(|&(p, bt, ot)| barrier_price(&p, bt, ot))
+                .map(|&(p,k,bt,ot)| barrier_price(&p,k,bt,ot).unwrap())
                 .collect()
         };
 
@@ -568,21 +569,21 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let out2 = eval(&specs);
         assert_eq!(out1.len(), 64);
         check_prices(&out1,&reference().barriers,1e-11);
-        let atm_down = BarrierParams::new(spot, 100.0, 80.0, t, rate, div, vol);
+        let atm_down = BarrierParams::new(spot, 80.0, t, rate, div, vol).unwrap();
         let c_di_ref=0.093_699_071_655_927_96;
         let c_do_ref=9.133_306_436_498_124;
-        let c_di_got = barrier_price(&atm_down, BarrierType::DownAndIn, OptionType::Call);
-        let c_do_got = barrier_price(&atm_down, BarrierType::DownAndOut, OptionType::Call);
+        let c_di_got = barrier_price(&atm_down,100.,BarrierType::DownAndIn, OptionType::Call).unwrap();
+        let c_do_got = barrier_price(&atm_down,100.,BarrierType::DownAndOut, OptionType::Call).unwrap();
         assert!(c_di_ref > 0.01 && c_do_ref > 5.0);
         assert!(
             (c_di_got - c_di_ref).abs() < 1e-10 && (c_do_got - c_do_ref).abs() < 1e-10,
             "Reiner-Rubinstein down call mismatch: DI={c_di_got} vs {c_di_ref}, DO={c_do_got} vs {c_do_ref}"
         );
-        let atm_up = BarrierParams::new(spot, 100.0, 125.0, t, rate, div, vol);
+        let atm_up = BarrierParams::new(spot, 125.0, t, rate, div, vol).unwrap();
         let p_ui_ref=0.077_317_880_674_496_74;
         let p_uo_ref=6.252_762_746_875_409;
-        let p_ui_got = barrier_price(&atm_up, BarrierType::UpAndIn, OptionType::Put);
-        let p_uo_got = barrier_price(&atm_up, BarrierType::UpAndOut, OptionType::Put);
+        let p_ui_got = barrier_price(&atm_up,100.,BarrierType::UpAndIn, OptionType::Put).unwrap();
+        let p_uo_got = barrier_price(&atm_up,100.,BarrierType::UpAndOut, OptionType::Put).unwrap();
         assert!(p_ui_ref > 0.01 && p_uo_ref > 5.0);
         assert!(
             (p_ui_got - p_ui_ref).abs() < 1e-10 && (p_uo_got - p_uo_ref).abs() < 1e-10,
@@ -616,10 +617,26 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let eval = |xs: &[(f64, f64, f64, f64, f64, f64)]| -> Vec<f64> {
             let mut out = Vec::with_capacity(xs.len() * 4);
             for &(k, r, q, vol, s_max, s_min) in xs {
-                out.push(fixed_strike_lookback_call(spot, k, t, r, q, vol, s_max));
-                out.push(fixed_strike_lookback_put(spot, k, t, r, q, vol, s_min));
-                out.push(floating_strike_lookback_call(spot, t, r, q, vol, s_min));
-                out.push(floating_strike_lookback_put(spot, t, r, q, vol, s_max));
+                for (strike, option_type, extremum) in [
+                    (Some(k), OptionType::Call, s_max),
+                    (Some(k), OptionType::Put, s_min),
+                    (None, OptionType::Call, s_min),
+                    (None, OptionType::Put, s_max),
+                ] {
+                    out.push(
+                        lookback_option_price(&LookbackPriceParams {
+                            spot,
+                            strike,
+                            option_type,
+                            extremum,
+                            time: t,
+                            carry: r - q,
+                            discount: (-r * t).exp(),
+                            volatility: vol,
+                        })
+                        .unwrap(),
+                    );
+                }
             }
             out
         };
@@ -649,21 +666,22 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let eval = |ks: &[f64]| -> Vec<f64> {
             let mut out = Vec::with_capacity(ks.len() * 2);
             for &k in ks {
-                let call_mkt = OptionMarketParams {
-                    spot,
-                    strike: k,
-                    rate: r_dom,
-                    dividend_yield: div,
-                    volatility: vol_s,
-                    time_to_expiry: t,
-                    option_type: OptionType::Call,
-                };
-                let put_mkt = OptionMarketParams {
-                    option_type: OptionType::Put,
-                    ..call_mkt.clone()
-                };
-                out.push(quanto_option_price(&call_mkt, r_for, vol_fx, rho).unwrap());
-                out.push(quanto_option_price(&put_mkt, r_for, vol_fx, rho).unwrap());
+                for option_type in [OptionType::Call, OptionType::Put] {
+                    out.push(
+                        quanto_option_price(&QuantoPriceParams {
+                            spot,
+                            strike: k,
+                            time: t,
+                            volatility: vol_s,
+                            fx_volatility: vol_fx,
+                            correlation: rho,
+                            option_type,
+                            foreign_log_carry: (r_for - div) * t,
+                            payment_df: (-r_dom * t).exp(),
+                        })
+                        .unwrap(),
+                    );
+                }
             }
             out
         };
@@ -682,7 +700,18 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
             option_type: OptionType::Call,
         };
         let bs_atm = bs_price(&atm_mkt).expect("BS ATM");
-        let q_limit = quanto_option_price(&atm_mkt, r_dom, vol_fx, 0.0).unwrap();
+        let q_limit = quanto_option_price(&QuantoPriceParams {
+            spot,
+            strike: spot,
+            time: t,
+            volatility: vol_s,
+            fx_volatility: vol_fx,
+            correlation: 0.,
+            option_type: OptionType::Call,
+            foreign_log_carry: 0.035,
+            payment_df: 0.951229424500714,
+        })
+        .unwrap();
         assert!((q_limit - bs_atm).abs() < 1e-11);
         assert!((q_limit - 9.523_537_533_277_045).abs() < 1e-11);
         check_vec_bitwise_eq(&out1, &out2);
@@ -828,7 +857,7 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
 
         let event_times: Vec<f64> = (1..=20).map(|i| 0.25 * i as f64).collect();
         let term_fwd = Hw1fTermForward::new(
-            HullWhiteCalibrationParams::new(0.05, 0.015).expect("valid cal params"),
+            HullWhiteParams::constant(0.05, 0.015).expect("valid cal params"),
             curve.as_ref(),
             as_of,
         )
@@ -837,7 +866,7 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             .iter()
             .map(|&t| {
                 term_fwd
-                    .period_coeffs(t, 0.25, 0.25)
+                    .period_coeffs(t, t + 0.25, 0.25)
                     .expect("period coeffs")
             })
             .collect::<Vec<_>>()
@@ -855,7 +884,8 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
                 min_steps_between_events: 4,
                 basis_degree: 2,
                 oos_lsmc: false,
-            },
+            }
+            .sampling(),
             currency: Currency::USD,
         };
 
@@ -917,14 +947,18 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         )
         .expect("det fitted HW1F");
         let det_fwd = Hw1fTermForward::new(
-            HullWhiteCalibrationParams::new(0.05, 1e-12).expect("det cal"),
+            HullWhiteParams::constant(0.05, 1e-12).expect("det cal"),
             curve.as_ref(),
             as_of,
         )
         .expect("det term fwd");
         let det_coeffs: Arc<[PeriodForwardCoeffs]> = event_times
             .iter()
-            .map(|&t| det_fwd.period_coeffs(t, 0.25, 0.25).expect("det coeffs"))
+            .map(|&t| {
+                det_fwd
+                    .period_coeffs(t, t + 0.25, 0.25)
+                    .expect("det coeffs")
+            })
             .collect::<Vec<_>>()
             .into();
         let det_pricer = Hw1fMcPricer {
@@ -941,7 +975,8 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
                 min_steps_between_events: 4,
                 basis_degree: 2,
                 oos_lsmc: false,
-            },
+            }
+            .sampling(),
             currency: Currency::USD,
         };
         let det_est = det_pricer
@@ -1002,7 +1037,8 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
                 min_steps_between_events: 4,
                 basis_degree: 2,
                 oos_lsmc: false,
-            },
+            }
+            .sampling(),
             currency: Currency::USD,
         };
 
@@ -1077,13 +1113,13 @@ fn bench_rates_dtsm(c: &mut Criterion) {
     group.bench_function("diebold_li_fit_250x10", |b| {
         let panel = build_dtsm_panel();
 
-        let fit1 = DieboldLi::new(Some(0.7308))
+        let fit1 = DieboldLi::new(0.7308)
             .expect("valid lambda")
-            .fit(&panel)
+            .fit(&panel, "indexed")
             .expect("Diebold-Li fit");
-        let fit2 = DieboldLi::new(Some(0.7308))
+        let fit2 = DieboldLi::new(0.7308)
             .expect("valid lambda")
-            .fit(&panel)
+            .fit(&panel, "indexed")
             .expect("Diebold-Li fit repeat");
         assert!(
             fit1.factors()
@@ -1116,9 +1152,9 @@ fn bench_rates_dtsm(c: &mut Criterion) {
 
         b.iter(|| {
             black_box(
-                DieboldLi::new(Some(0.7308))
+                DieboldLi::new(0.7308)
                     .expect("valid lambda")
-                    .fit(black_box(&panel))
+                    .fit(black_box(&panel), "indexed")
                     .expect("bench: Diebold-Li fit"),
             )
         });
@@ -1127,17 +1163,20 @@ fn bench_rates_dtsm(c: &mut Criterion) {
     group.bench_function("pca_fit_250x10", |b| {
         let panel = build_dtsm_panel();
 
-        let pca1 = YieldPca::fit(&panel).expect("YieldPca fit");
-        let pca2 = YieldPca::fit(&panel).expect("YieldPca fit repeat");
-        assert_eq!(pca1.num_components(), 10);
-        let ev1 = pca1.eigenvalues();
-        let ev2 = pca2.eigenvalues();
+        let pca1 = YieldPca::fit(&panel, "indexed").expect("YieldPca fit");
+        let pca2 = YieldPca::fit(&panel, "indexed").expect("YieldPca fit repeat");
+        // Independent NumPy SVD of the centered 249 x 10 differences gives
+        // s[4]=0.00349424, s[5]=1.01021e-16. Only five axes clear the
+        // dimension-scaled cutoff. The full covariance references are unchanged.
+        assert_eq!(pca1.num_components(), 5);
+        let ev1 = pca1.eigenvalues().expect("panel variances");
+        let ev2 = pca2.eigenvalues().expect("panel variances");
         assert!(ev1[0] > 0.0);
         assert!(ev1.iter().all(|&v| v.is_finite() && v >= 0.0));
         assert!(ev1.windows(2).all(|w| w[0] + 1e-14 >= w[1]));
         let controls = yields();
-        check_prices(ev1, &controls.eigenvalues, 1e-14);
-        check_prices(pca1.variance_explained(), &controls.shares, 1e-12);
+        check_prices(&ev1, &controls.eigenvalues[..5], 1e-14);
+        check_prices(pca1.variance_explained(), &controls.shares[..5], 1e-12);
         let cum_last = *pca1.cumulative_variance().last().expect("nonempty cumvar");
         assert!((cum_last - 1.0).abs() < 1e-12);
         let load1 = pca1.loadings();
@@ -1155,7 +1194,9 @@ fn bench_rates_dtsm(c: &mut Criterion) {
                 .eq(load2.iter().map(|v| v.to_bits()))
         );
 
-        b.iter(|| black_box(YieldPca::fit(black_box(&panel)).expect("bench: YieldPca fit")));
+        b.iter(|| {
+            black_box(YieldPca::fit(black_box(&panel), "indexed").expect("bench: YieldPca fit"))
+        });
     });
 
     group.finish();

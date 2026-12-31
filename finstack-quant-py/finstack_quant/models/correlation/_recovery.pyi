@@ -60,67 +60,37 @@ class RecoverySpec(_FactoryOnly):
         ...
 
     @classmethod
-    def market_correlated(cls, mean: float, vol: float, correlation: float) -> RecoverySpec:
+    def logistic_normal(cls, center: float, logit_scale: float, systematic_loading: float) -> RecoverySpec:
         """
-        Market-correlated (Andersen-Sidenius) stochastic recovery.
+        Select logistic-normal recovery with independent Gaussian shocks.
 
         Parameters
         ----------
-        mean : float
-            Finite zero-total-shock recovery location (not the unconditional mean) in ``[0, 1]``; endpoints are constant.
-        vol : float
-            Finite local shock scale (not realized recovery standard deviation) in ``[0, 0.5]``.
-        correlation : float
-            Finite Gaussian correlation with the market factor in ``[-1, 1]``.
+        center : float
+            Decimal recovery at zero shock and unconditional median in (0, 1).
+        logit_scale : float
+            Positive finite standard deviation of recovery log odds.
+        systematic_loading : float
+            Signed loading on the common Gaussian coordinate in [-1, 1].
 
         Returns
         -------
         RecoverySpec
-            Stochastic recovery specification.
+            A validated specification that builds the stochastic recovery law.
 
         Raises
         ------
         ValueError
-            If ``mean`` is non-finite or outside ``[0, 1]``, or if ``vol`` or
-            ``correlation`` is non-finite, ``vol`` lies outside ``[0, 0.5]``,
-            or ``correlation`` lies outside ``[-1, 1]``.
+            If any parameter is nonfinite or outside the stated domain.
 
         Examples
         --------
         >>> from finstack_quant.models.correlation import RecoverySpec
-        >>> model = RecoverySpec.market_correlated(0.4, 0.2, 0.3).build()
-        >>> (model.is_stochastic, model.recovery_volatility)
-        (True, 0.2)
-
+        >>> model = RecoverySpec.logistic_normal(0.4, 1.2, 0.3).build()
+        >>> (model.is_stochastic, model.logit_scale)
+        (True, 1.2)
         """
         ...
-
-    @classmethod
-    def market_standard_stochastic(cls) -> RecoverySpec:
-        """
-        Market-standard stochastic recovery (40% mean, 25% vol, +40% corr).
-
-        Recovery falls in stress under the canonical low-factor-stress
-        convention.
-
-        Returns
-        -------
-        RecoverySpec
-            Standard stochastic recovery specification.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.correlation import RecoverySpec
-        >>> model = RecoverySpec.market_standard_stochastic().build()
-        >>> assert model.model_name == "Market-Correlated Stochastic Recovery"
-        >>> assert abs(model.expected_recovery - 0.41793410996248154) < 1e-10
-        """
-        ...
-
     def build(self) -> RecoveryModel:
         """
         Build a concrete :class:`RecoveryModel` from this specification.
@@ -216,12 +186,11 @@ class RecoveryModel(_FactoryOnly):
     """
     Concrete recovery model for credit portfolio pricing.
 
-    Obtain an instance via :meth:`RecoverySpec.build`. The stochastic law is
-    ``sigmoid(logit(m) + sigma/(m*(1-m)) * (rho*z + sqrt(1-rho**2)*e))``
-    for independent standard normals ``z`` and ``e``. The location ``m`` is
-    recovery at zero total shock, not the unconditional mean; ``sigma`` is a
-    local scale, not realized standard deviation. Conditional recovery averages
-    over ``e``. Endpoint locations and zero scale give exact constants.
+    Obtain an instance via :meth:`RecoverySpec.build`. For independent standard
+    normals ``z`` and ``e``, log odds are
+    ``logit(center) + logit_scale * (a*z + sqrt(1-a**2)*e)``.
+    The center is the median. Conditional recovery averages over ``e`` with
+    the selected systematic loading ``a``. Use a constant law for fixed recovery.
 
     Examples
     --------
@@ -381,14 +350,14 @@ class RecoveryModel(_FactoryOnly):
         ...
 
     @property
-    def recovery_volatility(self) -> float:
+    def logit_scale(self) -> float:
         """
-        Local recovery shock scale in decimals, not realized recovery standard deviation.
+        Standard deviation of recovery log odds, zero for constant recovery.
 
         Returns
         -------
         float
-            Local recovery shock scale in decimals, not realized recovery standard deviation.
+            Standard deviation of recovery log odds, zero for constant recovery.
 
         Notes
         -----

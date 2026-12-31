@@ -28,18 +28,21 @@ def test_simulation_integer_controls_reject_boolean_counts_and_seeds() -> None:
     for factory in (EuropeanPricer, PathDependentPricer):
         for flag in (True, False, np.bool_(True), np.bool_(False)):
             with pytest.raises(TypeError, match="integer"):
-                factory(num_paths=flag)
+                factory(num_paths=flag, seed=7, use_parallel=False, antithetic=False)
             with pytest.raises(TypeError, match="integer"):
-                factory(seed=flag)
-        assert factory(num_paths=None, seed=None).seed == factory().seed
-        pricer = factory(num_paths=np.int64(16), seed=np.uint64(7))
+                factory(num_paths=16, seed=flag, use_parallel=False, antithetic=False)
+        pricer = factory(num_paths=np.int64(16), seed=np.uint64(7), use_parallel=False, antithetic=False)
         assert (pricer.num_paths, pricer.seed) == (16, 7)
+    with pytest.raises(TypeError):
+        EuropeanPricer(num_paths=None, seed=None, use_parallel=False, antithetic=False)
+    with pytest.raises(ValueError, match="explicit"):
+        PathDependentPricer(num_paths=None, seed=None, use_parallel=False, antithetic=False)
 
 
 def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
     """Both runtime paths return the same estimate, interval, and sample counts."""
     estimates = [
-        EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel)
+        EuropeanPricer(num_paths=4096, seed=17, use_parallel=parallel, antithetic=False)
         .price_gbm(
             {
                 "spot": 100.0,
@@ -51,6 +54,7 @@ def test_european_serial_parallel_and_seed_replay_are_identical() -> None:
                 "option_type": "call",
             },
             time_grid={"type": "uniform", "expiry": 1.0, "num_steps": 1},
+            currency="USD",
         )
         .estimate
         for parallel in (False, True, False)
@@ -128,26 +132,25 @@ def test_structured_note_redemption_profiles_through_supported_json_route() -> N
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.0, "act_365f"))
     market.insert_price("SPX-SPOT", Money(100.0, "USD"))
     spec.update(
-        observation_dates=["2025-12-30", "2025-12-31"],
-        payment_dates=["2026-01-02", "2026-01-02"],
+        observations=[
+            {"date": "2025-12-30", "payment_date": "2026-01-02", "call": 3.0, "coupon": [0.0, 0.0]},
+            {"date": "2025-12-31", "payment_date": "2026-01-02", "call": 3.0, "coupon": [0.0, 0.0]},
+        ],
         expiry="2026-01-02",
         initial_level=100.0,
-        autocall_barriers=[3.0, 3.0],
-        coupon_barriers=[0.0, 0.0],
-        coupons=[0.0, 0.0],
-        final_barrier=0.7,
-        cap_level=1.5,
         notional={"amount": "1000", "currency": "USD"},
     )
     contracts = (
-        {"capital_protection": {"floor": 1.0, "participation_rate": 1.0}},
-        {"participation": {"participation_rate": 0.5}},
-        {"knock_in_put": {"strike_ratio": 1.0}},
+        {"capital_protection": {"floor": 1.0, "participation_rate": 1.0, "cap_level": 1.5}},
+        {"participation": {"participation_rate": 0.5, "cap_level": 1.5}},
+        {"knock_in_put": {"strike_ratio": 1.0, "final_barrier": 0.7}},
     )
     # USD term sheet examples in contract order. The 70% barrier is inclusive.
     for terminal, redemptions in (
         (50.0, (1000.0, 1000.0, 500.0)),
+        (69.99999999999999, (1000.0, 1000.0, 699.9999999999999)),
         (70.0, (1000.0, 1000.0, 700.0)),
+        (70.00000000000001, (1000.0, 1000.0, 1000.0)),
         (90.0, (1000.0, 1000.0, 1000.0)),
         (100.0, (1000.0, 1000.0, 1000.0)),
         (125.0, (1250.0, 1125.0, 1000.0)),
@@ -160,7 +163,7 @@ def test_structured_note_redemption_profiles_through_supported_json_route() -> N
             assert result.price == pytest.approx(expected_redemption, abs=1e-10)
 
     # A prior knock-in with full spot recovery returns principal, not put intrinsic.
-    spec["final_payoff_type"] = {"knock_in_put": {"strike_ratio": 1.0}}
+    spec["final_payoff_type"] = {"knock_in_put": {"strike_ratio": 1.0, "final_barrier": 0.7}}
     spec["past_fixings"] = [["2025-12-30", 50.0], ["2025-12-31", 100.0]]
     assert price_instrument(envelope, market, as_of).price == pytest.approx(1000.0)
 
@@ -180,6 +183,7 @@ def test_nested_barrier_monitoring_prices() -> None:
         prices.append(actual.price)
 
     spec["monitoring"] = {"type": "continuous"}
+    spec["monitoring_start_date"] = case["as_of"]
     analytical = price_instrument(envelope, market, as_of, "barrier_bs_continuous")
     assert analytical.price == pytest.approx(1.1760653996503567, abs=1e-10)
     continuous = barrier_option_price(
@@ -243,7 +247,7 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
         })
         assert actual == pytest.approx(10.450583572185565, abs=1e-12)
     time_grid = {"type": "uniform", "expiry": 1.0, "num_steps": 1}
-    european = EuropeanPricer(4096, 17, False).price_gbm(call, time_grid).estimate
+    european = EuropeanPricer(4096, 17, False, False).price_gbm(call, time_grid, currency="USD").estimate
     asian = (
         PathDependentPricer(4096, 17, False, False)
         .price_asian(
@@ -254,6 +258,7 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
                 "fixings": [{"step": 1, "multiplier": 1.0}],
                 "history": [],
             },
+            currency="USD",
         )
         .estimate
     )
@@ -278,6 +283,7 @@ def test_asian_exact_one_fixing_and_geometric_benchmark() -> None:
                 "history": [],
             },
             capture={"mode": "all"},
+            currency="USD",
         )
         assert result.estimate.mean.amount == pytest.approx(expected, abs=1e-12)
         assert result.estimate.stderr == pytest.approx(stderr, abs=1e-12)

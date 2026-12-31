@@ -22,7 +22,7 @@ test('the trajectory renderer displays a single observed instant as a point', ()
 });
 
 test('the trajectory renderer can plot twelve paths of 16,384 steps', () => {
-  const pricer = new models.monteCarlo.EuropeanPricer(12, '11', false);
+  const pricer = new models.monteCarlo.EuropeanPricer(12, '11', false, false);
   const result = pricer.priceGbm(
     {
       spot: 100,

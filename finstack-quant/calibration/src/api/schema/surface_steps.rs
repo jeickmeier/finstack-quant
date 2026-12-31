@@ -1,6 +1,6 @@
 //! Volatility surface, correlation, and Hull-White calibration step parameters.
 
-use super::steps::{default_sabr_beta, default_unit_notional};
+use super::steps::default_unit_notional;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::types::{CurveId, IndexId};
@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VolSurfaceParams {
+    /// Explicit solver thresholds, physical bounds and work per start.
+    pub sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls,
+    /// Free or observed ATM pinned alpha fit.
+    pub sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode,
     /// Identifier for the volatility surface being built.
     #[serde(default)]
     #[schemars(!default)]
@@ -23,7 +27,6 @@ pub struct VolSurfaceParams {
     #[serde(default)]
     pub discount_curve_id: Option<CurveId>,
     /// SABR Beta parameter.
-    #[serde(default = "default_sabr_beta")]
     pub beta: f64,
     /// Target expiries for calibration.
     #[serde(default)]
@@ -58,6 +61,10 @@ pub enum FittedExpiryExtrapolation {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwaptionVolParams {
+    /// Explicit solver thresholds, physical bounds and work per start.
+    pub sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls,
+    /// Free or observed ATM pinned alpha fit.
+    pub sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode,
     /// Identifier for the volatility surface.
     #[serde(default)]
     #[schemars(!default)]
@@ -73,10 +80,8 @@ pub struct SwaptionVolParams {
     /// Currency for the swaption surface.
     pub currency: Currency,
     /// Volatility quoting convention (normal or lognormal).
-    #[serde(default)]
     pub vol_convention: SwaptionVolConvention,
     /// SABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).
-    #[serde(default = "default_sabr_beta")]
     pub sabr_beta: f64,
     /// Target option expiry times in ACT/365F years from `base_date`, independent
     /// of the fixed-leg coupon day-count convention.
@@ -115,13 +120,6 @@ pub struct SwaptionVolParams {
     /// expiry–tenor grid for target points that do not have a directly calibrated bucket.
     #[serde(default)]
     pub sabr_extrapolation: SurfaceExtrapolationPolicy,
-
-    /// Allow deterministic fallbacks when SABR grid corners are missing during interpolation.
-    ///
-    /// If `false` (default), missing corner buckets are treated as an error instead of
-    /// silently substituting a nearby bucket.
-    #[serde(default)]
-    pub allow_sabr_missing_bucket_fallback: bool,
 }
 
 /// Extrapolation policy for volatility surface construction.
@@ -168,11 +166,6 @@ pub struct BaseCorrelationParams {
     /// Each tranche receives the pool amount times its exact fractional width.
     #[serde(default = "default_unit_notional")]
     pub notional: f64,
-    /// Contractual date regime of the synthetic tranches (record
-    /// CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-    /// Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-    /// frequency and stub. Required; there is no default regime.
-    pub date_regime: finstack_quant_valuations_credit::CdsDateRegime,
 }
 
 /// Parameters for Student-t copula degrees of freedom calibration.
@@ -197,8 +190,6 @@ pub struct StudentTParams {
     pub base_date: Date,
     /// Positive original pool notional in the tranche quote currency.
     pub notional: f64,
-    /// Contractual tranche schedule, matching the terms of the observed quote.
-    pub date_regime: finstack_quant_valuations_credit::CdsDateRegime,
     /// Authored market ID for the fitted degrees of freedom and companion correlation basis.
     pub fit_id: String,
     /// Identifier for the reference tranche instrument.
@@ -333,6 +324,8 @@ pub struct SviSurfaceParams {
     /// Maximum absolute annual Black volatility error on each original fitted-slice quote.
     /// Must be finite and nonnegative. Zero requires exact agreement.
     pub slice_vol_tolerance: f64,
+    /// Explicit raw seed, LM controls and sampled density support used on each quoted expiry.
+    pub fit_controls: finstack_quant_models::volatility::svi::SviFitControls,
     /// Optional spot price override.
     #[serde(default)]
     pub spot_override: Option<f64>,

@@ -4,7 +4,12 @@ use finstack_quant_models::trees::binomial_tree::BinomialTree;
 
 #[test]
 fn b6_raw_lr_preserves_the_literal_requested_step_count() {
-    assert_eq!(BinomialTree::new(200).steps, 200);
+    assert_eq!(
+        BinomialTree::new(200, 10_000_000)
+            .expect("valid lattice count")
+            .steps(),
+        200
+    );
 }
 
 #[test]
@@ -32,7 +37,7 @@ fn m12_grid_knot_dividend_is_applied_exactly_once() {
                 grid.get_time(i).unwrap(),
                 grid.get_dt(i).unwrap(),
                 &mut spot,
-                &[0.0, 0.0],
+                &[0.0],
                 &mut [],
             )
             .expect("valid simulation step");

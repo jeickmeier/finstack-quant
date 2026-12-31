@@ -6,10 +6,7 @@ use crate::capture::{
 };
 use crate::monte_carlo::{
     estimate::{Estimate, independent_estimator_stats},
-    greeks::{
-        gbm_european::{GbmEuropeanFdSpec, finite_diff_delta},
-        lrm::{LrmGreeks, lrm_delta, lrm_vega_from_scores},
-    },
+    greeks::gbm_european::{GbmEuropeanFdSpec, finite_diff_delta},
     payoff::asian::{AsianFixing, AveragingMethod},
     pricer::{
         heston::HestonMcSettings,
@@ -168,13 +165,15 @@ pub(super) fn lsmc_settings() -> Result<Vec<Value>> {
 
 pub(super) fn heston_mc_settings() -> Result<Vec<Value>> {
     example(&HestonMcSettings {
-        num_paths: Some(2048),
-        seed: Some(42),
+        num_paths: 2048,
+        seed: 42,
         time_grid: TimeGridSpec::Uniform {
             expiry: 1.0,
             num_steps: 52,
         },
-        currency: Some(Currency::USD),
+        currency: Currency::USD,
+        antithetic: false,
+        use_parallel: false,
         capture: None,
     })
 }
@@ -257,17 +256,46 @@ pub(super) fn finite_diff_estimate() -> Result<Vec<Value>> {
 }
 
 pub(super) fn lrm_greeks() -> Result<Vec<Value>> {
-    // At zero carry and 20% volatility only the last shock finishes in the money.
-    let shocks = [-2.0, -1.0, 0.0, 2.0];
-    let scores = shocks.map(|z| (z * z - 1.0) / 0.2 - z);
-    example(&LrmGreeks {
-        price: price()?,
-        price_distribution: payoffs_distribution()?,
-        delta: lrm_delta(&PAYOFFS, &shocks, 100.0, 0.2, 1.0, 1.0)?,
-        vega: lrm_vega_from_scores(&PAYOFFS, &scores, 1.0)?,
-    })
+    use crate::monte_carlo::pricer::path_dependent::{
+        PathDependentPricer, PathDependentPricerConfig,
+    };
+    // A deep OTM call gives a stable zero sample across target math libraries.
+    let pricer = PathDependentPricer::new(PathDependentPricerConfig::new(4, 42, false, false));
+    example(&pricer.price_with_lrm_greeks(
+        &crate::types::OptionMarketParams {
+            spot: 100.,
+            strike: 10000.,
+            rate: 0.,
+            dividend_yield: 0.,
+            volatility: 0.2,
+            time_to_expiry: 1.,
+            option_type: OptionType::Call,
+        },
+        &AsianMcSettings {
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.,
+                num_steps: 1,
+            },
+            averaging: AveragingMethod::Arithmetic,
+            fixings: vec![AsianFixing {
+                step: 1,
+                multiplier: 1.,
+            }],
+            history: vec![],
+        },
+        Currency::USD,
+    )?)
 }
 
 pub(super) fn monte_carlo_result() -> Result<Vec<Value>> {
-    example(&MonteCarloResult::new(price()?))
+    example(&MonteCarloResult::new(price()?).with_run_metadata(
+        crate::monte_carlo::results::RunMetadata {
+            seed: None,
+            use_parallel: false,
+            antithetic: false,
+            chunk_size: 100,
+            num_steps: 1,
+            times: vec![0., 1.],
+        },
+    ))
 }

@@ -3,7 +3,7 @@
 Product-independent equations of the Hull-White (1990) one-factor short-rate
 model: the parameter set (:class:`HullWhiteParams`) and the scalar kernels for
 convexity adjustments, bond-price volatility, zero-coupon bond options, the
-caplet normal-vol proxy and cap/floor pricing. Quote preparation and fitting
+ATM caplet Normal quote and cap/floor pricing. Quote preparation and fitting
 live in :mod:`finstack_quant.calibration`.
 
 Units: ``kappa`` is a mean-reversion speed in inverse years; ``sigma`` is a
@@ -325,41 +325,48 @@ class HullWhiteParams:
         ...
     def __repr__(self) -> str: ...
 
-def hw1f_convexity_adjustment(kappa: float, sigma: float, t_settle: float, t_end: float) -> float:
-    """Approximate the simple-deposit futures-minus-forward bias under Hull-White.
+def hw1f_convexity_adjustment(
+    params: HullWhiteParams,
+    valuation_time: float,
+    t_settle: float,
+    t_end: float,
+    accrual: float,
+    futures_rate: float,
+) -> float:
+    """Compute the exact simple-rate futures bias for a fixing at settlement.
 
     Parameters
     ----------
-    kappa : float
-        Finite non-negative mean-reversion speed in inverse years; zero uses
-        the Ho-Lee limit.
-    sigma : float
-        Finite non-negative short-rate volatility in absolute decimal rate
-        units per square-root year.
+    params : HullWhiteParams
+        Gaussian model including the absolute volatility schedule.
+    valuation_time : float
+        Nonnegative observation in model years.
     t_settle : float
-        Settlement/fixing time in years using the deposit day-count convention.
+        Fixing and index start in model years at or after observation.
     t_end : float
-        End of the accrual period on the same day-count basis; ``t_end -
-        t_settle`` is the deposit accrual fraction.
+        Index maturity on the same clock, strictly after settlement.
+    accrual : float
+        Positive contractual index year fraction.
+    futures_rate : float
+        Signed decimal simple quote with positive gross accumulation.
 
     Returns
     -------
     float
-        Approximate futures-minus-forward bias in decimal rate units; ``0.0``
-        for non-positive fixing time or accrual. Non-finite inputs or negative
-        ``kappa``/``sigma`` return ``NaN`` before degenerate-period handling.
+        Decimal adjustment to subtract from the futures rate.
 
-    Notes
-    -----
-    This low-rate, small-variance approximation does not perform the exact
-    conversion from a simple forward rate to a futures quote. The Ho-Lee
-    limit is ``0.5 * sigma**2 * t_settle * (2*t_end - t_settle)``.
-    This helper does not raise.
+    Raises
+    ------
+    ValueError
+        If the dates, accrual or quote violate the domain.
+    RuntimeError
+        If the requested adjustment is outside numerical range.
 
     Examples
     --------
-    >>> from finstack_quant.models.rates.hull_white import hw1f_convexity_adjustment
-    >>> assert abs(hw1f_convexity_adjustment(0.0, 0.01, 1.0, 2.0) - 0.00015) < 1e-12
+    >>> from finstack_quant.models.rates.hull_white import HullWhiteParams, hw1f_convexity_adjustment
+    >>> bias = hw1f_convexity_adjustment(HullWhiteParams(0.03, 0.015), 0.0, 5.0, 5.25, 0.25, 0.06)
+    >>> assert abs(bias - 0.0026963448010039874) < 1e-12
     """
     ...
 
@@ -408,39 +415,50 @@ def hw1f_zcb_option_price(
     """
     ...
 
-def hw1f_caplet_forward_rate_normal_vol(kappa: float, sigma: float, t_fix: float, accrual: float) -> float:
-    """Approximate caplet normal volatility from the annualized log bond-ratio deviation.
+def hw1f_caplet_forward_rate_normal_vol(
+    params: HullWhiteParams,
+    period: tuple[float, float, float, float, float],
+    factors: tuple[float, float, float],
+    price_abs_tol: float,
+    price_rel_tol: float,
+) -> float:
+    """Match the payment-measure ATM term caplet premium with a Normal quote.
 
     Parameters
     ----------
-    kappa : float
-        Finite nonnegative mean-reversion speed in inverse years.
-    sigma : float
-        Finite nonnegative short-rate volatility in absolute rate units per square-root year.
-    t_fix : float
-        Finite nonnegative caplet fixing time in years.
-    accrual : float
-        Finite positive accrual fraction of the underlying rate in years.
+    params : HullWhiteParams
+        Gaussian model including the absolute volatility schedule.
+    period : tuple[float, float, float, float, float]
+        Fixing, index start, index end and payment in model years followed by
+        the contractual index year fraction. Fixing and accrual must be positive.
+        Fixing is at or before start. Payment is at or after start.
+    factors : tuple[float, float, float]
+        Positive projection factors to start and end followed by the payment
+        discount factor. The latter cancels from the premium replay.
+    price_abs_tol : float
+        Nonnegative tolerance in undiscounted premium per unit notional.
+    price_rel_tol : float
+        Relative tolerance strictly between zero and one against that premium.
 
     Returns
     -------
     float
-        Normal volatility proxy in absolute rate units per square-root year.
-        Zero fixing time or zero short-rate volatility gives ``0.0``.
+        Annual Normal volatility in absolute decimal rate units.
 
     Raises
     ------
     ValueError
-        If a parameter is negative or nonfinite, or the accrual fraction is zero.
+        If the period, factors or tolerances violate the domain.
     RuntimeError
-        If the positive volatility is outside the representable range.
+        If the volatility is outside numerical range or premium replay fails.
 
     Examples
     --------
-    >>> from finstack_quant.models.rates.hull_white import hw1f_caplet_forward_rate_normal_vol
-    >>> # Closed-form OU variance and three-month bond loading, evaluated at 48 digits.
-    >>> vol = hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25)
-    >>> assert abs(vol - 0.009694414737133921) < 1e-14
+    >>> from finstack_quant.models.rates.hull_white import HullWhiteParams, hw1f_caplet_forward_rate_normal_vol
+    >>> model = HullWhiteParams(0.05, 0.012)
+    >>> period = (4.0, 4.0, 5.0, 5.0, 1.0)
+    >>> vol = hw1f_caplet_forward_rate_normal_vol(model, period, (1.04, 1.0, 0.97), 1e-14, 1e-12)
+    >>> assert abs(vol - 0.011051228604663598) < 1e-14
     """
     ...
 

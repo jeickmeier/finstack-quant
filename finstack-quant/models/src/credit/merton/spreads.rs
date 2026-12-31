@@ -1,117 +1,15 @@
 use std::f64::consts::LN_2;
 
-use finstack_quant_core::dates::DayCount;
-use finstack_quant_core::market_data::term_structures::HazardCurve;
+use super::hazard_curve::SurvivalBasis;
 use finstack_quant_core::math::special_functions::log_norm_cdf;
 use finstack_quant_core::math::summation::log_add_exp;
+use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
 
 use crate::closed_form::{black_log_time_value, mills_quotient};
 
 use super::default_probability::{LOG_DENSITY_AT_ZERO, scaled_log_normal_tail};
 use super::{AssetDynamics, MertonBarrierType, MertonModel};
-
-/// Premium payments per year on a standard CDS contract (quarterly, ISDA).
-const CDS_PREMIUM_PERIODS_PER_YEAR: f64 = 4.0;
-
-/// Scale factor converting an ACT/365F year fraction into an ACT/360 premium
-/// accrual. CDS premium legs accrue ACT/360 while survival and discount times
-/// are measured ACT/365F, so the two axes differ by this ratio.
-const ACT365F_TO_ACT360: f64 = 365.0 / 360.0;
-
-/// Base date used for the throwaway survival curves built during CDS
-/// calibration. The curves are only ever queried by year fraction, so the
-/// anchor is immaterial; it exists because `HazardCurveBuilder` rejects the
-/// 1970 sentinel to stop callers from accidentally anchoring real curves
-/// there.
-const CDS_CALIBRATION_ANCHOR: finstack_quant_core::dates::Date =
-    time::macros::date!(2000 - 01 - 01);
-
-/// ISDA-style CDS par spread implied by a survival curve.
-///
-/// Prices both legs on a uniform quarterly premium grid running to
-/// `maturity`, using a flat continuously compounded discount rate:
-///
-/// - **Protection leg**: `(1 - R) * Σ DF(t_mid) * [S(t_{i-1}) - S(t_i)]`,
-///   discounting each period's default mass at the period midpoint.
-/// - **Premium leg (risky annuity)**: `Σ Δ * DF(t_i) * S(t_i)` plus the
-///   standard half-period accrual-on-default term
-///   `0.5 * Δ * DF(t_mid) * [S(t_{i-1}) - S(t_i)]`.
-///
-/// The par spread is the ratio, so the two legs balance at inception. This is
-/// the O'Kane (2008) discretization of the ISDA Standard Model on a flat
-/// curve; it deliberately does not model IMM roll dates, holiday calendars,
-/// or settlement lags, because the structural model it serves is expressed
-/// purely in year fractions.
-///
-/// # Arguments
-///
-/// * `hazard` - Survival curve to price against; its `recovery_rate()`
-///   supplies the loss given default and its `sp(t)` the survival
-///   probabilities, both keyed by year fraction from the curve base date
-/// * `risk_free_rate` - Flat continuously compounded discount rate as a
-///   decimal fraction
-/// * `maturity` - Contract maturity in years; must be finite and strictly
-///   positive
-/// * `use_interval_defaults` - Use checked interval default mass from the
-///   curve, preserving small defaults in the CreditGrades path.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] if `maturity` is not finite and positive, or
-/// if the risky annuity collapses to zero (survival has already decayed to
-/// nothing), which would make the par spread infinite.
-fn par_spread_from_survival(
-    hazard: &HazardCurve,
-    risk_free_rate: f64,
-    maturity: f64,
-    use_interval_defaults: bool,
-) -> Result<f64> {
-    if !(maturity.is_finite() && maturity > 0.0) {
-        return Err(Error::Validation(format!(
-            "par_spread_from_survival: maturity must be > 0, got {maturity}"
-        )));
-    }
-    let periods = (maturity * CDS_PREMIUM_PERIODS_PER_YEAR).round().max(1.0);
-    let dt = maturity / periods;
-    let accrual = dt * ACT365F_TO_ACT360;
-    let lgd = 1.0 - hazard.recovery_rate();
-
-    let mut protection = 0.0;
-    let mut annuity = 0.0;
-    let (mut prev_t, mut prev_survival) = (0.0, 1.0);
-    for i in 1..=(periods as usize) {
-        let t = i as f64 * dt;
-        let survival = hazard.sp(t)?;
-        let default_mass = if use_interval_defaults {
-            hazard.default_prob(prev_t, t)?
-        } else {
-            (prev_survival - survival).max(0.0)
-        };
-        let df_end = (-risk_free_rate * t).exp();
-        let df_mid = (-risk_free_rate * (t - 0.5 * dt)).exp();
-
-        protection += df_mid * default_mass;
-        annuity += accrual * df_end * survival;
-        annuity += 0.5 * accrual * df_mid * default_mass;
-
-        (prev_t, prev_survival) = (t, survival);
-    }
-
-    if !(annuity.is_finite() && annuity > 0.0) {
-        return Err(Error::Validation(format!(
-            "par_spread_from_survival: risky annuity must be > 0, got {annuity}; \
-             survival has decayed to zero over the contract life"
-        )));
-    }
-    let spread = lgd * protection / annuity;
-    if use_interval_defaults && !spread.is_finite() {
-        return Err(Error::Validation(
-            "CreditGrades CDS proxy spread is not representable".into(),
-        ));
-    }
-    Ok(spread)
-}
 
 fn zero_coupon_spread(log_loss: f64, log_factor: f64, horizon: f64) -> Result<f64> {
     let spread = if log_loss < f64::MIN_POSITIVE.ln() {
@@ -201,7 +99,7 @@ impl MertonModel {
     ///   by a factor of two or more for the same model;
     /// - a CDS par spread, which has a premium leg, accrual on default, and
     ///   discounting of the protection payment at the default time — see
-    ///   [`Self::cds_par_spread`] for the model's time-only approximation.
+    ///   [`Self::cds_proxy_spread`] for the model's time-only approximation.
     ///
     /// With a first-passage barrier the underlying PD refers to a default
     /// that can occur at any time before `T`, while this formula still
@@ -234,16 +132,7 @@ impl MertonModel {
                 "implied_spread: recovery must be in [0, 1], got {recovery}"
             )));
         }
-        let (log_pd, log_survival) = if let AssetDynamics::CreditGrades {
-            barrier_uncertainty,
-            ..
-        } = self.dynamics
-        {
-            self.credit_grades_log_tails(horizon, barrier_uncertainty)?
-        } else {
-            let pd = self.default_probability(horizon)?;
-            (pd.ln(), (-pd).ln_1p())
-        };
+        let (log_pd, log_survival) = self.log_tails(horizon)?;
         let log_lgd = (-recovery).ln_1p();
         zero_coupon_spread(
             log_pd + log_lgd,
@@ -294,91 +183,79 @@ impl MertonModel {
             } else {
                 "debt_spread: the endogenous Merton (1974) debt spread is defined for \
                  MertonBarrierType::Terminal only; a first-passage claim pays recovery at the \
-                 hitting time. Use cds_par_spread or implied_spread instead."
+                 hitting time. Use cds_proxy_spread or implied_spread instead."
             };
             return Err(Error::Validation(message.into()));
         }
         let log_moneyness = self.log_moneyness()?;
-        let (mut log_factor, mut log_loss, mut log_mass) =
-            (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-        for (weight, mean, width) in
-            self.terminal_log_components(self.log_drift(self.risk_free_rate)?, horizon)?
-        {
-            if weight == 0.0 {
-                continue;
-            }
-            if !(0.0..=1.0).contains(&weight) {
-                return Err(Error::Internal("invalid terminal mixture weight".into()));
-            }
-            let log_weight = weight.ln();
+        let (mut log_factor, mut log_loss) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for (weight, mean, width) in self.terminal_log_components(self.risk_free_rate, horizon)? {
+            let log_weight = super::default_probability::log_weight(weight);
             let (factor, loss) = terminal_debt_log_tails(log_moneyness + mean, width)?;
             log_factor = log_add_exp(log_factor, log_weight + factor);
             log_loss = log_add_exp(log_loss, log_weight + loss);
-            log_mass = log_add_exp(log_mass, log_weight);
         }
-        zero_coupon_spread(log_loss - log_mass, log_factor - log_mass, horizon)
+        let (loss, factor) = super::default_probability::complementary_tails(log_loss, log_factor)?;
+        zero_coupon_spread(loss, factor, horizon)
     }
 
-    /// Approximate time-only CDS par spread implied by the model's survival curve.
-    ///
-    /// The model's risk-neutral survival probabilities are exported to a
-    /// [`HazardCurve`] on the quarterly premium grid — the same object
-    /// [`Self::to_hazard_curve`] hands to downstream pricers — and both CDS
-    /// legs are priced against it on a quarterly premium grid: a protection
-    /// leg discounting each period's default mass at the period midpoint, and
-    /// a risky annuity carrying the standard half-period accrual on default.
-    /// Because the curve is built through the standard
-    /// bootstrap, a model whose survival curve cannot produce a usable hazard
-    /// curve fails here rather than silently returning a spread no pricer
-    /// could reproduce.
-    ///
-    /// Unlike [`Self::implied_spread`], this proxy includes the premium leg,
-    /// accrual on default, and the timing of protection payments. It does not
-    /// use a contractual CDS schedule or replace a CDS instrument pricer.
+    /// Price a time-only CDS proxy with midpoint default and half-period premium on default.
+    /// Discount at the model's continuous flat rate. No contractual calendar or settlement rules apply.
     ///
     /// # Arguments
     ///
-    /// * `maturity` - CDS maturity in years from the valuation date; must be
-    ///   finite and strictly positive
-    /// * `recovery` - Recovery rate as a decimal fraction of notional
-    ///   (`0.40` is the senior-unsecured market convention); must lie in
-    ///   `[0, 1]`, independent of CreditGrades barrier mean recovery
-    ///
-    /// # Returns
-    ///
-    /// Par spread as a decimal fraction per annum (multiply by 10,000 for
-    /// basis points).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] if `maturity` is not positive, if
-    /// `recovery` is outside `[0, 1]`, if CreditGrades has origin default mass,
-    /// if the implied survival curve is non-monotonic, or if the risky
-    /// annuity collapses to zero. Propagates [`HazardCurve`] builder errors.
-    pub fn cds_par_spread(&self, maturity: f64, recovery: f64) -> Result<f64> {
-        if !(maturity.is_finite() && maturity > 0.0) {
-            return Err(Error::Validation(format!(
-                "cds_par_spread: maturity must be > 0, got {maturity}"
-            )));
+    /// * `maturity` - Positive finite elapsed ACT/365F years.
+    /// * `recovery` - Independent obligation recovery as a fraction of par in [0,1].
+    /// * `intervals` - Positive number of uniform steps with ACT/360 premium accrual.
+    /// * `survival_basis` - Explicit survival law and treatment of the origin atom.
+    pub fn cds_proxy_spread(
+        &self,
+        maturity: f64,
+        recovery: f64,
+        intervals: usize,
+        survival_basis: SurvivalBasis,
+    ) -> Result<f64> {
+        if !(0.0..=1.0).contains(&recovery) {
+            return Err(Error::Validation(
+                "CDS proxy recovery must be in [0,1]".into(),
+            ));
         }
-        self.require_unit_credit_grades_origin()?;
-        let periods = (maturity * CDS_PREMIUM_PERIODS_PER_YEAR).round().max(1.0);
-        let tenors: Vec<f64> = (1..=(periods as usize))
-            .map(|i| i as f64 * maturity / periods)
-            .collect();
-        let hazard = self.to_hazard_curve(
-            "MERTON-CDS-PAR",
-            CDS_CALIBRATION_ANCHOR,
-            &tenors,
-            recovery,
-            DayCount::Act365F,
-        )?;
-        par_spread_from_survival(
-            &hazard,
-            self.risk_free_rate,
-            maturity,
-            matches!(self.dynamics, AssetDynamics::CreditGrades { .. }),
-        )
+        let (_, origin) = self.survival_origin(survival_basis)?;
+        let grid = TimeGrid::uniform(maturity, intervals)?;
+        let mut previous = origin;
+        let (mut protection, mut annuity) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for pair in grid.get_times().windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            let log = self.next_log_survival(end, previous)?;
+            let discount_mid = -self.risk_free_rate * start.midpoint(end);
+            let discount_end = -self.risk_free_rate * end;
+            let default = if log.partial_cmp(&previous) == Some(std::cmp::Ordering::Equal) {
+                f64::NEG_INFINITY
+            } else {
+                discount_mid + (previous - origin) + (-(log - previous).exp_m1()).ln()
+            };
+            let premium = log_add_exp(discount_end + (log - origin), default - LN_2);
+            let accrual_log = (end - start).ln() + (365.0_f64 / 360.0).ln();
+            protection = log_add_exp(protection, default);
+            annuity = log_add_exp(annuity, accrual_log + premium);
+            previous = log;
+        }
+        let pv = annuity.exp();
+        if !(pv.is_finite() && pv > 0.0) {
+            return Err(Error::Validation(
+                "CDS proxy requires finite positive annuity".into(),
+            ));
+        }
+        if recovery.to_bits() == 1.0f64.to_bits() || protection == f64::NEG_INFINITY {
+            return Ok(0.0);
+        }
+        let spread = (protection - annuity + (-recovery).ln_1p()).exp();
+        if !spread.is_finite() || spread == 0.0 {
+            return Err(Error::Validation(
+                "CDS proxy spread is not representable".into(),
+            ));
+        }
+        Ok(spread)
     }
 }
 
@@ -386,10 +263,20 @@ impl MertonModel {
 mod tests {
 
     use super::super::{AssetDynamics, MertonBarrierType, MertonModel};
+    use super::SurvivalBasis;
 
     #[test]
     fn implied_spread_rejects_invalid_inputs() {
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
+        let m = MertonModel::new(
+            100.0,
+            0.25,
+            80.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .unwrap();
         assert!(m.implied_spread(0.0, 0.40).is_err(), "horizon = 0");
         assert!(m.implied_spread(-1.0, 0.40).is_err(), "horizon < 0");
         assert!(m.implied_spread(5.0, -0.1).is_err(), "recovery < 0");
@@ -398,9 +285,36 @@ mod tests {
 
     #[test]
     fn implied_spread_monotonic_in_leverage() {
-        let low_lev = MertonModel::new(100.0, 0.25, 40.0, 0.04, None, None, None).expect("valid");
-        let mid_lev = MertonModel::new(100.0, 0.25, 70.0, 0.04, None, None, None).expect("valid");
-        let high_lev = MertonModel::new(100.0, 0.25, 95.0, 0.04, None, None, None).expect("valid");
+        let low_lev = MertonModel::new(
+            100.0,
+            0.25,
+            40.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
+        let mid_lev = MertonModel::new(
+            100.0,
+            0.25,
+            70.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
+        let high_lev = MertonModel::new(
+            100.0,
+            0.25,
+            95.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
 
         let s_low = low_lev.implied_spread(5.0, 0.40).expect("spread");
         let s_mid = mid_lev.implied_spread(5.0, 0.40).expect("spread");
@@ -433,14 +347,14 @@ mod tests {
             100.0,
             1.0,
             0.04,
-            None,
-            Some(MertonBarrierType::FirstPassage {
+            0.0,
+            MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            }),
-            Some(AssetDynamics::CreditGrades {
+            },
+            AssetDynamics::CreditGrades {
                 barrier_uncertainty: 0.1,
                 mean_recovery: 0.4,
-            }),
+            },
         )
         .unwrap();
         assert_eq!(model.default_probability(1.0).unwrap(), 1.0);
@@ -453,36 +367,72 @@ mod tests {
         let model = MertonModel::credit_grades(25.0, 0.13, 80.0, 0.04, 0.0, 0.40).unwrap();
         // Standalone Decimal Gaussian survival and quarterly ACT/360 midpoint
         // calculation. Tolerance covers the far-tail and curve rounding.
-        let spread = model.cds_par_spread(1.0, 0.60).unwrap();
+        let spread = model
+            .cds_proxy_spread(1.0, 0.60, 4, SurvivalBasis::Unconditional)
+            .unwrap();
         assert!((spread - 2.224_946_356_333_012_5e-24).abs() < 2e-37);
     }
 
     #[test]
-    fn cds_par_spread_exceeds_zero_coupon_spread() {
+    fn cds_proxy_spread_exceeds_zero_coupon_spread() {
         // The zero-coupon formula ignores the premium leg, accrual on
         // default, and discounting of the protection payment. For a name
-        // with a material cumulative PD the true par spread is visibly
+        // with a material cumulative PD the proxy spread is visibly
         // higher, which is why calibration must not use implied_spread.
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
+        let m = MertonModel::new(
+            100.0,
+            0.25,
+            80.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
         let zero_coupon = m.implied_spread(5.0, 0.40).expect("zc");
         // Independent Gaussian survival worksheet with quarterly ACT/360 premium
         // and midpoint default payments. Allow compounded binary64 roundoff.
         assert!((zero_coupon - 0.04212346579703016).abs() < 1e-12);
-        let par = m.cds_par_spread(5.0, 0.40).expect("R=40%");
+        let par = m
+            .cds_proxy_spread(5.0, 0.40, 20, SurvivalBasis::TerminalProxy)
+            .expect("R=40%");
         assert!((par - 0.05141992454779549).abs() < 1e-13);
 
         // Halving LGD halves the protection leg and leaves the annuity unchanged.
-        let lgd_30 = m.cds_par_spread(5.0, 0.70).expect("R=70%");
+        let lgd_30 = m
+            .cds_proxy_spread(5.0, 0.70, 20, SurvivalBasis::TerminalProxy)
+            .expect("R=70%");
         assert!((lgd_30 - 0.025709962273897744).abs() < 1e-14);
     }
 
     #[test]
-    fn cds_par_spread_increases_with_leverage() {
-        let low = MertonModel::new(100.0, 0.25, 60.0, 0.04, None, None, None).expect("valid");
-        let high = MertonModel::new(100.0, 0.25, 90.0, 0.04, None, None, None).expect("valid");
+    fn cds_proxy_spread_increases_with_leverage() {
+        let low = MertonModel::new(
+            100.0,
+            0.25,
+            60.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
+        let high = MertonModel::new(
+            100.0,
+            0.25,
+            90.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
         assert!(
-            high.cds_par_spread(5.0, 0.40).expect("high")
-                > low.cds_par_spread(5.0, 0.40).expect("low")
+            high.cds_proxy_spread(5.0, 0.40, 20, SurvivalBasis::TerminalProxy)
+                .expect("high")
+                > low
+                    .cds_proxy_spread(5.0, 0.40, 20, SurvivalBasis::TerminalProxy)
+                    .expect("low")
         );
     }
 
@@ -493,7 +443,16 @@ mod tests {
         // D = B e^{-rT} - Put(V, B), so the endogenous spread must agree with
         // an independently computed Black-Scholes put.
         let (v, sigma, b, r, t) = (100.0_f64, 0.25_f64, 80.0_f64, 0.04_f64, 5.0_f64);
-        let m = MertonModel::new(v, sigma, b, r, None, None, None).expect("valid");
+        let m = MertonModel::new(
+            v,
+            sigma,
+            b,
+            r,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
 
         // QuantLib 1.43 BlackCalculator put, spread in continuously compounded units.
         let expected = 0.018317779298837183;
@@ -502,8 +461,16 @@ mod tests {
 
     #[test]
     fn zero_coupon_spreads_preserve_near_par_loss() {
-        let model =
-            MertonModel::new(7.538_324_933_661_922, 0.2, 1.0, 0.0, None, None, None).unwrap();
+        let model = MertonModel::new(
+            7.538_324_933_661_922,
+            0.2,
+            1.0,
+            0.0,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .unwrap();
         // Credit record 04 tail case, evaluated at 95-digit Decimal precision
         // for the represented inputs. The two losses differ by recovery basis.
         assert!((model.debt_spread(1.0).unwrap() - 1.466_402_797_233_999e-25).abs() < 1e-37);
@@ -514,11 +481,36 @@ mod tests {
 
     #[test]
     fn terminal_debt_spread_survives_price_factor_underflow() {
-        let model = MertonModel::new(1e-300, 0.2, 1e300, 0.0, None, None, None).unwrap();
+        let model = MertonModel::new(
+            1e-300,
+            0.2,
+            1e300,
+            0.0,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .unwrap();
         // The normalized terminal payoff is the undiscounted asset/face ratio
         // to the shown precision; the -log of that ratio is finite.
         assert!((model.debt_spread(1.0).unwrap() - 1_381.551_055_796_427_4).abs() < 1e-11);
-        assert!(model.implied_spread(1.0, 0.0).is_err());
+        // 80-digit continued fraction for Mills' ratio at z=(600 ln(10)+.02)/.2.
+        // The price underflows, but log survival resolves the zero-recovery spread.
+        // Allow rounding in the squared tail coordinate (roughly ten ulps).
+        assert!((model.implied_spread(1.0, 0.0).unwrap() - 23_859_242.037_033_733).abs() < 4e-8);
+        let defaulted = MertonModel::new(
+            1.0,
+            0.2,
+            2.0,
+            0.0,
+            0.0,
+            MertonBarrierType::FirstPassage {
+                barrier_growth_rate: 0.0,
+            },
+            AssetDynamics::GeometricBrownian,
+        )
+        .unwrap();
+        assert!(defaulted.implied_spread(1.0, 0.0).is_err());
         // Positive obligation recovery makes the price factor positive.
         assert!((model.implied_spread(1.0, 1e-300).unwrap() - 690.775_527_898_213_7).abs() < 1e-11);
     }
@@ -530,13 +522,15 @@ mod tests {
             0.25,
             80.0,
             0.04,
-            None,
-            None,
-            Some(AssetDynamics::JumpDiffusion {
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::JumpDiffusion {
                 jump_intensity: 0.6,
                 jump_mean: -0.12,
                 jump_vol: 0.2,
-            }),
+                omitted_mass_budget: 1e-16,
+                max_terms: 1_000_000,
+            },
         )
         .unwrap();
         // Standalone 90-digit Decimal Poisson/Gaussian integration over
@@ -548,7 +542,16 @@ mod tests {
     fn debt_spread_below_exogenous_forty_percent_recovery_spread() {
         // Endogenous recovery in the Merton model is the firm's own terminal
         // asset value, which for a moderately levered firm is far above 40%.
-        let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
+        let m = MertonModel::new(
+            100.0,
+            0.25,
+            80.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("valid");
         assert!(m.debt_spread(5.0).expect("endogenous") < m.implied_spread(5.0, 0.40).expect("zc"));
     }
 
@@ -559,11 +562,11 @@ mod tests {
             0.25,
             80.0,
             0.04,
-            Some(0.0),
-            Some(MertonBarrierType::FirstPassage {
+            0.0,
+            MertonBarrierType::FirstPassage {
                 barrier_growth_rate: 0.0,
-            }),
-            Some(AssetDynamics::GeometricBrownian),
+            },
+            AssetDynamics::GeometricBrownian,
         )
         .expect("valid");
         assert!(m.debt_spread(5.0).is_err());

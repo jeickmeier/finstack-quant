@@ -13,8 +13,7 @@
 //! shocks and variance values, a standard one-step scheme cannot be
 //! applied.  This discretization computes the Volterra integral at every step
 //! by summing over all previous steps — an O(n²) algorithm per path.
-//! Construction logs a warning for grids above 200 steps because the
-//! quadratic Volterra cost can dominate large production runs.
+//! Plans admit at most 8,000 intervals and bind every model input.
 //!
 //! # One Step
 //!
@@ -50,7 +49,6 @@
 //! | Offset | Content |
 //! |--------|---------|
 //! | `0 .. num_steps` | `κ(θ − V_{j+1}) + (X₁ − ξ/2)(1 + κD)/D` — drift and noise rate of cell j |
-//! | `num_steps` | Step counter (as `f64`) |
 //!
 //! # Noise Layout
 //!
@@ -59,19 +57,6 @@
 //! - `z[0]` — spot component independent of the variance
 //! - `z[1]` — variance draw `X₁` correlated with the spot
 //! - `z[2]` — variance draw `X₂` for the remainder of the singular kernel
-//!
-//! # Construction
-//!
-//! The discretization must be constructed with the time grid so it can
-//! precompute the kernel weights and determine the work buffer size:
-//!
-//! ```
-//! use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
-//!
-//! let times = vec![0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0];
-//! let hurst = 0.1;
-//! let disc = RoughHestonHybrid::new(&times, hurst).unwrap();
-//! ```
 //!
 //! # References
 //!
@@ -84,8 +69,18 @@
 //!   Heston models." *Mathematical Finance*, 29(1), 3–38. `docs/REFERENCES.md#el-euch-rosenbaum-2019`
 
 use super::super::process::rough_heston::RoughHestonProcess;
-use super::super::traits::Discretization;
+use super::super::traits::{Discretization, StepInterval, StochasticProcess};
 use super::qe_common::{QeStepConstants, qe_regime_from_constants};
+use crate::monte_carlo::{
+    process::rough_heston::RoughHestonParams,
+    rng::volterra::{power_average_factor, reserve},
+};
+use finstack_quant_core::math::{
+    scale_mul_exp,
+    scaled::ScaledFloat as S,
+    summation::{scaled_dot, scaled_sum},
+};
+use std::sync::Arc;
 
 /// Andersen's (2008) switch between the quadratic and exponential branches.
 const PSI_C: f64 = 1.5;
@@ -127,8 +122,7 @@ impl VolterraKernel {
 /// previous cells with the kernel `(t − s)^{α−1} / Γ(α)` and samples the
 /// variance from two non-negative draws that match its conditional mean and
 /// variance (see the [module-level documentation](self)). This is O(n²) per
-/// path. Grids above 200 steps log a construction-time warning to make this cost
-/// visible before the simulation starts.
+/// path. The inclusive resource ceiling is 8,000 cells.
 ///
 /// The discretization must be constructed with the full time grid because the
 /// work buffer size depends on the number of steps, and the kernel evaluation
@@ -136,12 +130,12 @@ impl VolterraKernel {
 #[derive(Debug, Clone)]
 pub struct RoughHestonHybrid {
     times: Vec<f64>,
-    hurst: f64,
+    params: RoughHestonParams,
     /// Number of time steps in the grid.
     num_steps: usize,
     /// Precomputed Volterra kernel representation (1D Toeplitz for uniform grids,
     /// lower-triangular for arbitrary non-uniform grids).
-    kernel: VolterraKernel,
+    kernel: Arc<VolterraKernel>,
 }
 
 /// Draw one half of the next variance.
@@ -155,12 +149,17 @@ fn half_draw(
     mean: f64,
     vol_of_vol: f64,
     load: f64,
-    a_times_sigma: f64,
+    a_times_sigma: S,
     z: f64,
 ) -> finstack_quant_core::Result<(f64, f64)> {
+    if mean > 0. && 0.5 * mean == 0. {
+        return Err(finstack_quant_core::Error::Computation(
+            "rough Heston half-mean underflow".into(),
+        ));
+    }
     let dt = 2.0 * load * load;
     let constants = QeStepConstants::new(0.0, 0.0, vol_of_vol, dt);
-    qe_regime_from_constants(0.5 * mean, vol_of_vol, dt, PSI_C, constants).sample_and_leverage(
+    qe_regime_from_constants(0.5 * mean, vol_of_vol, dt, PSI_C, constants)?.sample_and_leverage(
         z,
         a_times_sigma,
         vol_of_vol,
@@ -168,33 +167,27 @@ fn half_draw(
 }
 
 impl RoughHestonHybrid {
-    const LARGE_GRID_WARNING_STEPS: usize = 200;
-
     /// Create a new rough Heston discretization for the given time grid.
     ///
     /// # Arguments
     ///
     /// * `times` - Finite, strictly increasing times in years starting at 0.
-    ///   Must have at least two points.
-    /// * `hurst` - Finite Hurst exponent H ∈ (0, 0.5).
+    ///   A singleton zero admits an origin-only path.
+    /// * `process` - Validated rough law, including its flat carry and fractional clock.
     ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if the time grid is too
     /// short, non-finite, does not start at zero, or is not strictly increasing,
     /// or if the Hurst exponent is non-finite or out of range.
-    pub fn new(times: &[f64], hurst: f64) -> finstack_quant_core::Result<Self> {
-        if times.len() < 2 {
+    pub fn new(times: &[f64], process: &RoughHestonProcess) -> finstack_quant_core::Result<Self> {
+        process.params().validate()?;
+        let hurst = process.params().hurst.get_value();
+        if times.is_empty() || times.len() > 8001 {
             return Err(finstack_quant_core::Error::Validation(
-                "RoughHestonHybrid requires at least 2 time points".to_string(),
+                "rough Heston needs at least one knot and at most 8000 steps".into(),
             ));
         }
-        if !hurst.is_finite() || hurst <= 0.0 || hurst >= 0.5 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "RoughHestonHybrid Hurst exponent must be in (0, 0.5), got {hurst}"
-            )));
-        }
-
         if times[0] != 0.0
             || times.iter().any(|time| !time.is_finite())
             || times.windows(2).any(|pair| pair[1] <= pair[0])
@@ -209,14 +202,6 @@ impl RoughHestonHybrid {
         let gamma = finstack_quant_core::math::special_functions::ln_gamma(1.0 + alpha)?.exp();
 
         let num_steps = times.len() - 1;
-        if num_steps > Self::LARGE_GRID_WARNING_STEPS {
-            tracing::warn!(
-                num_steps,
-                estimated_kernel_ops_per_path = num_steps.saturating_mul(num_steps + 1) / 2,
-                "RoughHestonHybrid evaluates the Volterra integral with O(n²) work per path; \
-                 consider this cost before running large path counts"
-            );
-        }
 
         // Var(∫K dW | ΔW) = dt^(2H) [1/(2H) − 1/α²] / Γ(α)².
         // The factored form avoids cancellation as H approaches 0.5.
@@ -224,29 +209,39 @@ impl RoughHestonHybrid {
 
         // A common kernel by lag is valid only for equal represented widths.
         // Canonical uniform knots can have unequal adjacent differences.
-        let dt_uniform = times[1];
+        let dt_uniform = times.get(1).copied().unwrap_or(0.);
         let is_uniform = times
             .windows(2)
             .all(|pair| (pair[1] - pair[0]).to_bits() == dt_uniform.to_bits());
 
+        let weight = |a: f64, b: f64, width: f64| {
+            let factor = if b == 0. {
+                1.
+            } else {
+                alpha * power_average_factor(hurst, a, b, width)
+            };
+            // Use H directly for the exponent, even if alpha rounds to one.
+            S::new(width)
+                .mul_scaled(S::new(a.powf(hurst - 0.5)))
+                .mul_scaled(S::new(factor / gamma))
+                .checked_value()
+        };
         let kernel = if is_uniform {
-            let scale = dt_uniform.powf(alpha) / gamma;
-            let mut weights = vec![0.0; num_steps];
-            let mut prev_pow = 0.0_f64;
-            for lag in 1..=num_steps {
-                let curr_pow = (lag as f64).powf(alpha);
-                weights[num_steps - lag] = (curr_pow - prev_pow) * scale;
-                prev_pow = curr_pow;
+            let mut weights = reserve(num_steps)?;
+            for w in times.windows(2).rev() {
+                weights.push(weight(w[1], w[0], dt_uniform)?);
             }
             VolterraKernel::Uniform {
                 residual: dt_uniform.powf(hurst) * residual_factor,
                 weights,
             }
         } else {
-            let residual = times
-                .windows(2)
-                .map(|w| (w[1] - w[0]).powf(hurst) * residual_factor)
-                .collect();
+            let mut residual = reserve(num_steps)?;
+            residual.extend(
+                times
+                    .windows(2)
+                    .map(|w| (w[1] - w[0]).powf(hurst) * residual_factor),
+            );
             let cells = num_steps.checked_mul(times.len()).ok_or_else(|| {
                 finstack_quant_core::Error::Validation("rough Heston kernel size overflow".into())
             })? / 2;
@@ -260,18 +255,42 @@ impl RoughHestonHybrid {
                 let t_next = times[step + 1];
                 for j in 0..=step {
                     let a = t_next - times[j]; // lag to interval start (> 0)
-                    let b = (t_next - times[j + 1]).max(0.0); // lag to interval end
-                    weights.push((a.powf(alpha) - b.powf(alpha)) / gamma);
+                    let b = t_next - times[j + 1]; // exactly zero on the newest cell
+                    let width = times[j + 1] - times[j];
+                    weights.push(weight(a, b, width).map_err(|error| {
+                        finstack_quant_core::Error::Computation(format!(
+                            "unresolved rough Heston weight in cell {j} at step {step}: {error}"
+                        ))
+                    })?);
                 }
             }
             VolterraKernel::General { residual, weights }
         };
 
+        let mut knots = reserve(times.len())?;
+        knots.extend_from_slice(times);
+        let m = process.params().model;
+        for step in 0..num_steps {
+            let (row, residual) = kernel.cells(step);
+            let newest = row[step];
+            if !newest.is_finite()
+                || newest <= 0.
+                || !residual.is_finite()
+                || residual <= 0.
+                || (m.get_kappa() * newest).is_infinite()
+                || 5. * m.get_rho() * m.get_vol_of_vol() * newest
+                    >= 3. * (1. + m.get_kappa() * newest)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "rough Heston spot may have no finite mean or unresolved kernel on grid step {step}"
+                )));
+            }
+        }
         Ok(Self {
-            times: times.to_vec(),
-            hurst,
+            times: knots,
+            params: process.params().clone(),
             num_steps,
-            kernel,
+            kernel: Arc::new(kernel),
         })
     }
 }
@@ -280,25 +299,51 @@ impl Discretization<RoughHestonProcess> for RoughHestonHybrid {
     fn step(
         &self,
         process: &RoughHestonProcess,
-        _t: f64,
+        t: f64,
         dt: f64,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        let index = self
+            .times
+            .binary_search_by(|v| v.total_cmp(&t))
+            .map_err(|_| {
+                finstack_quant_core::Error::Validation(
+                    "rough Heston step requires an exact knot".into(),
+                )
+            })?;
+        self.step_at(StepInterval { index, t, dt }, process, x, z, work)
+    }
+
+    fn step_at(
+        &self,
+        interval: StepInterval,
+        process: &RoughHestonProcess,
         x: &mut [f64],
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
         let p = process.params();
         let m = &p.model;
-
-        // The engine zero-initialises `work` before every path
-        // (see `run_path_loop` in engine/simulation.rs), so the step
-        // counter starts at 0.0 cleanly without resorting to `t < ε`
-        // heuristics to detect path boundaries.
-        let n = self.num_steps;
-        let step = work[n] as usize;
-        if step >= n {
+        let StepInterval { index: step, t, dt } = interval;
+        if p != &self.params
+            || step >= self.num_steps
+            || !t.eq(&self.times[step])
+            || !dt.eq(&(self.times[step + 1] - t))
+            || work.len() != self.num_steps
+            || x.len() != 2
+            || !x[0].is_finite()
+            || x[0] <= 0.
+            || z.len() != 3
+            || z.iter().any(|v| !v.is_finite())
+        {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "rough Heston step {step} exceeds prepared grid of {n} steps"
+                "incompatible rough Heston plan, state or draws at cell {step}"
             )));
+        }
+        if step == 0 {
+            process.validate_initial_state(x)?;
         }
         let v = x[1];
         if !v.is_finite() || v < 0.0 {
@@ -309,48 +354,79 @@ impl Discretization<RoughHestonProcess> for RoughHestonHybrid {
 
         let (weights, residual) = self.kernel.cells(step);
         let newest = weights[step];
-        let history = crate::monte_carlo::rng::fbm::dot_product(&work[..step], &weights[..step]);
-        let damping = 1.0 / (1.0 + m.kappa * newest);
+        let history = scaled_dot(&work[..step], &weights[..step])?;
+        let damping = 1.0 / (1.0 + m.get_kappa() * newest);
         // Zero is the limit law of both draws as the mean falls to zero.
-        let mean = (damping * (m.v0 + history + m.kappa * m.theta * newest)).max(0.0);
+        let mean = (damping
+            * scaled_sum(&[m.get_v0(), history, m.get_kappa() * newest * m.get_theta()])?)
+        .max(0.0);
 
         // The draws carry `ρ ∫√V dW̃ − ρ²/2 ∫V ds` into the log spot. Subtracting
         // their exact log moments leaves the forward unbiased.
         let sqrt_dt = dt.sqrt();
         let load = damping * newest / sqrt_dt;
-        let convexity = -0.25 * m.rho * m.rho * dt * m.vol_of_vol;
+        let rho = S::new(m.get_rho());
+        let convexity = rho
+            .mul_scaled(rho)
+            .mul_scaled(S::new(dt))
+            .mul_scaled(S::new(m.get_vol_of_vol()))
+            .mul_scaled(S::new(-0.25));
         let (driven, driven_leverage) = half_draw(
             mean,
-            m.vol_of_vol,
+            m.get_vol_of_vol(),
             load,
-            m.rho * sqrt_dt / load + convexity,
+            rho.mul_scaled(S::new(sqrt_dt))
+                .div_scaled(S::new(load))
+                .add_scaled(convexity),
             z[1],
         )?;
-        let (remainder, remainder_leverage) =
-            half_draw(mean, m.vol_of_vol, damping * residual, convexity, z[2])?;
+        let (remainder, remainder_leverage) = half_draw(
+            mean,
+            m.get_vol_of_vol(),
+            damping * residual,
+            convexity,
+            z[2],
+        )?;
         let v_next = driven + remainder;
 
-        let independent_variance = (1.0 - m.rho) * (1.0 + m.rho) * 0.5 * dt * (v + v_next);
-        let spot = x[0]
-            * ((p.r - p.q) * dt + driven_leverage + remainder_leverage
-                - 0.5 * independent_variance
-                + independent_variance.sqrt() * z[0])
-                .exp();
-        if !spot.is_finite() || spot <= 0.0 {
-            return Err(finstack_quant_core::Error::Internal(
-                "rough Heston spot is not representable".into(),
-            ));
-        }
-
-        work[step] = m.kappa * (m.theta - v_next) + (driven - 0.5 * mean) / (damping * newest);
-        work[n] = (step + 1) as f64;
+        let h = S::new(dt);
+        let independent_variance = S::new(v)
+            .add_scaled(S::new(v_next))
+            .mul_scaled(h)
+            .mul_scaled(S::new(0.5 * (1. - m.get_rho()) * (1. + m.get_rho())));
+        let log_return = finstack_quant_core::math::scaled::scaled_float_sum([
+            S::new(p.r).mul_scaled(h),
+            S::new(-p.q).mul_scaled(h),
+            S::new(driven_leverage),
+            S::new(remainder_leverage),
+            independent_variance.mul_scaled(S::new(-0.5)),
+            independent_variance.sqrt()?.mul_scaled(S::new(z[0])),
+        ])?
+        .to_f64()?;
+        let spot = scale_mul_exp(x[0], log_return)?;
+        let rate = scaled_sum(&[
+            m.get_kappa() * (m.get_theta() - v_next),
+            (driven - 0.5 * mean) / (damping * newest),
+        ])?;
+        work[step] = rate;
         x[0] = spot;
         x[1] = v_next;
         Ok(())
     }
 
+    fn preparation_bytes(&self, _process: &RoughHestonProcess, _steps: usize) -> usize {
+        // Counts have already passed the 8000-interval admission.
+        let coefficients = match self.kernel.as_ref() {
+            VolterraKernel::Uniform { weights, .. } => weights.capacity() + 1,
+            VolterraKernel::General { weights, residual } => {
+                weights.capacity() + residual.capacity()
+            }
+        };
+        (coefficients + self.times.capacity()) * size_of::<f64>()
+    }
+
     fn work_size(&self, _process: &RoughHestonProcess) -> usize {
-        self.num_steps + 1 // cell rates + step counter
+        self.num_steps
     }
 
     fn applies_correlation_internally(&self) -> bool {
@@ -366,26 +442,10 @@ impl Discretization<RoughHestonProcess> for RoughHestonHybrid {
         process: &RoughHestonProcess,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> finstack_quant_core::Result<()> {
-        if self.times.as_slice() != grid.get_times()
-            || self.hurst.to_bits() != process.params().hurst.get_value().to_bits()
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "rough Heston kernel was precomputed for {} steps and H={} and requires identical grid knots and Hurst exponent",
-                self.num_steps, self.hurst
-            )));
-        }
-        // Largest `A·σᵥ` times the exponential branch's scale over all states:
-        // that branch starts at a conditional mean of 8/3 · σᵥ²·load².
-        let m = process.params().model;
-        for step in 0..self.num_steps {
-            let newest = self.kernel.cells(step).0[step];
-            if 5.0 * m.rho * m.vol_of_vol * newest >= 3.0 * (1.0 + m.kappa * newest) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "rough Heston spot may have no finite mean on grid step {step} \
-                     with correlation {}; use more time steps",
-                    m.rho
-                )));
-            }
+        if self.times.as_slice() != grid.get_times() || &self.params != process.params() {
+            return Err(finstack_quant_core::Error::Validation(
+                "rough Heston kernel requires identical grid knots and model parameters".into(),
+            ));
         }
         Ok(())
     }

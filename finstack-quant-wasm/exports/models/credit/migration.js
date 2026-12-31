@@ -8,7 +8,7 @@ import * as wasm from '../../../pkg/finstack_quant_wasm.js';
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"]);
+ * const scale = models.credit.migration.RatingScale.custom(["A", "B", "D"], "D");
  * const generator = new models.credit.migration.GeneratorMatrix(scale, [
  *   -0.1, 0.08, 0.02, 0.1, -0.2, 0.1, 0, 0, 0,
  * ]);

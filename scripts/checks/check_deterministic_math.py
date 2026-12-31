@@ -45,7 +45,7 @@ OWNERS = {
     "cashflows": ("builder/overnight.rs", "builder/emission/amortization.rs"),
     "econ": (".",),
     "features": ("timeseries.rs",),
-    "models": ("credit/lgd/workout.rs", "credit/pool/smm.rs", "credit/pool/default/intensity_process.rs"),
+    "models": ("credit/lgd/workout.rs", "credit/pool/smm.rs", "credit/pool/default/lognormal.rs"),
     "portfolio": ("allocation/engine.rs", "carino.rs"),
     "scenarios": ("adapters/statements.rs", "horizon.rs"),
     "statements": ("evaluator/formula_dispatch.rs", "forecast/fade.rs", "forecast/statistical.rs"),

@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-13: Fractional Brownian and Riemann–Liouville noise generation
 
 - Decision status: **Accepted — complete checked fractional-noise and Volterra driver package, 2026-11-11**.
-- Implementation status: The fBM and Volterra generators and their consumers exist. Checked generation, sampled-variance normalization and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent covariance, conditioning and grid examples reviewed. Runtime, host and pricing qualification are pending.
+- Implementation status: Standard fBM now uses its own checked Cholesky plan. The two RL model routes share actual-grid projection, sampled variance and chronological triples.
+- Validation status: The checked vectors below supplement the historical audit. Full host and resource qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -172,7 +172,21 @@
     tail sampling and monitoring under records 14–16 and their
     product owners.
 
-## Observed behavior and limitations
+## Implementation and numerical evidence
+
+The Rust RL plan returns levels and row variances. Raw Bergomi and
+Cheyette paths consume the same three normal slots per step as the
+model-specific steppers. The old injection and alternate-generator
+selectors have been removed. Stationary fBM is a separate Rust API.
+
+Fixed tests cover irregular widths, the half-Hurst limit, mismatched
+grids and causal path reset. Raw Bergomi paths use independent Random123
+Philox4x32-10 vectors with open-midpoint reflected Box–Muller normals
+and direct power-integral weights. The vectors include every reported
+node on six paths with seed 77. The host fixture uses seed 42. These
+are discrete-law references. They do not establish continuum accuracy.
+
+## Historical audit observations and limitations
 
 The current raw selector defaults to nominally uniform RL and
 accepts exact or windowed stationary fBM as alternatives for
@@ -206,14 +220,9 @@ tests exempt short-window Cheyette compensation. The current replay
 fixture exercises the shared helper with manually split streams.
 [fBM](../../../../finstack-quant/models/src/monte_carlo/rng/fbm.rs),
 [RL kernel](../../../../finstack-quant/models/src/monte_carlo/rng/volterra.rs),
-[selection and budgets](../../../../finstack-quant/models/src/monte_carlo/simulate/fractional.rs),
-[injection](../../../../finstack-quant/models/src/monte_carlo/engine/fractional.rs),
+[selection and budgets](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
+[shared driver](../../../../finstack-quant/models/src/monte_carlo/discretization/rough.rs),
 [non-Markov tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/non_markov.rs),
 [equity pricing loop](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_bergomi_mc.rs),
 [Python parity](../../../../finstack-quant-py/tests/test_models_wasm_parity.py),
 [WASM parity](../../../../finstack-quant-wasm/tests/facade/models_parity.test.mjs).
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

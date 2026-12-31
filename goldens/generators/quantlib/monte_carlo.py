@@ -352,6 +352,11 @@ def build_cliquet_option() -> dict[str, Any]:
     deviation = discount * math.sqrt(variance)
     bound = 3.0 * notional * deviation / math.sqrt(CLIQUET_PATHS)
     name = "spx_additive_cliquet_1y_quantlib"
+    surface = constant_vol_surface(
+        "SPX-CLIQUET-VOL-QL", VOLATILITY, strikes=[50.0, SPOT, 150.0], reference_date=VALUATION_DATE
+    )
+    # The first quarterly reset occurs 91 ACT/365F days from valuation.
+    surface["expiries"] = [times[0], 1.0, 2.0]
     reason = (
         f"Three standard errors of a plain {CLIQUET_PATHS}-path estimator, from the closed-form variance of the "
         "independent period payoffs; Finstack's antithetic sampling can only reduce the error."
@@ -377,7 +382,7 @@ def build_cliquet_option() -> dict[str, Any]:
                 "SPX-DIVYIELD": {"unitless": DIVIDEND_YIELD},
                 "SPX-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("SPX-CLIQUET-VOL-QL", VOLATILITY, strikes=[50.0, SPOT, 150.0])],
+            surfaces=[surface],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",
@@ -398,7 +403,7 @@ def build_cliquet_option() -> dict[str, Any]:
                     "spot_id": "SPX-SPOT",
                     "vol_surface_id": "SPX-CLIQUET-VOL-QL",
                     "div_yield_id": "SPX-DIVYIELD",
-                    "initial_level": None,
+                    "initial_level": SPOT,
                     "past_fixings": [],
                     "payoff_type": "additive",
                     "instrument_pricing_overrides": {"model_config": {"mc_paths": CLIQUET_PATHS}},

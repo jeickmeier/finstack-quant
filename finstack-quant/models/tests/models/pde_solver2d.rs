@@ -5,9 +5,13 @@ use finstack_quant_models::pde::{
 };
 use finstack_quant_models::types::OptionType;
 
-struct ConstantSource;
+struct Source {
+    at_expiry: f64,
+    at_valuation: f64,
+    terminal: f64,
+}
 
-impl PdeProblem2D for ConstantSource {
+impl PdeProblem2D for Source {
     fn diffusion_xx(&self, _x: f64, _y: f64, _t: f64) -> f64 {
         0.0
     }
@@ -26,11 +30,15 @@ impl PdeProblem2D for ConstantSource {
     fn reaction(&self, _x: f64, _y: f64, _t: f64) -> f64 {
         0.0
     }
-    fn source(&self, _x: f64, _y: f64, _t: f64) -> f64 {
-        2.0
+    fn source(&self, _x: f64, _y: f64, t: f64) -> f64 {
+        if t == 0. {
+            self.at_valuation
+        } else {
+            self.at_expiry
+        }
     }
     fn terminal_condition(&self, _x: f64, _y: f64) -> f64 {
-        1.0
+        self.terminal
     }
     fn boundary_x_lower(&self, _y: f64, _t: f64) -> BoundaryCondition {
         BoundaryCondition::Neumann(0.0)
@@ -52,15 +60,47 @@ fn source_is_integrated_once_by_mcs_and_implicit_start() {
         let grid = Grid2D::new(
             Grid1D::uniform(0.0, 1.0, 5).expect("x grid"),
             Grid1D::uniform(0.0, 1.0, 5).expect("y grid"),
-        );
+        )
+        .expect("valid tensor");
         let solution = Solver2D::new(grid, McsStepper::with_damping(damping, 10))
-            .solve(&ConstantSource, 0.5)
+            .solve(
+                &Source {
+                    at_expiry: 2.,
+                    at_valuation: 2.,
+                    terminal: 1.,
+                },
+                0.5,
+            )
             .expect("constant source solve");
-        for value in solution.values {
+        for &value in solution.get_values() {
             assert!(
                 (value - 2.0).abs() < 1e-12,
                 "source integrated to {value}, expected 2"
             );
+        }
+    }
+}
+
+#[test]
+fn subnormal_intervals_retain_implicit_and_corrector_source_weights() {
+    // The linear source falls from 2^1020 to zero. Its exact integral
+    // on one or two binary64 ticks is 2^-55 or 2^-54 respectively.
+    let source = Source {
+        at_expiry: 0.,
+        at_valuation: 1.1235582092889474e307,
+        terminal: 0.,
+    };
+    for (ticks, reference) in [(1, 2.7755575615628914e-17), (2, 5.551115123125783e-17)] {
+        let grid = Grid2D::new(
+            Grid1D::uniform(0., 1., 5).expect("x"),
+            Grid1D::uniform(0., 1., 5).expect("y"),
+        )
+        .expect("grid");
+        let result = Solver2D::new(grid, McsStepper::new(1))
+            .solve(&source, f64::from_bits(ticks))
+            .expect("single MCS interval");
+        for &value in result.get_values() {
+            assert!((value - reference).abs() <= 2e-32, "{value}");
         }
     }
 }
@@ -122,7 +162,7 @@ fn degenerate_drift() -> DegenerateDrift {
 fn degenerate_lower_edge_is_solved_with_the_interior() {
     let gx = Grid1D::from_points(vec![0.0, 0.1, 0.4, 0.65, 1.0]).expect("x grid");
     let gy = Grid1D::from_points(vec![0.0, 0.2, 0.3, 0.7, 1.0]).expect("y grid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
     let maturity = 0.5;
     for damping in [0, 2] {
         let solution = Solver2D::new(grid.clone(), McsStepper::with_damping(damping, 20))
@@ -134,8 +174,8 @@ fn degenerate_lower_edge_is_solved_with_the_interior() {
             1.6, 2.0, 2.2, 3.0, 3.6, 1.7, 2.1, 2.3, 3.1, 3.7, 2.0, 2.4, 2.6, 3.4, 4.0, 2.25, 2.65,
             2.85, 3.65, 4.25, 2.6, 3.0, 3.2, 4.0, 4.6,
         ];
-        assert_eq!(solution.values.len(), expected.len());
-        for (actual, reference) in solution.values.iter().zip(expected) {
+        assert_eq!(solution.get_values().len(), expected.len());
+        for (actual, reference) in solution.get_values().iter().zip(expected) {
             assert!(
                 (actual - reference).abs() < 1e-10,
                 "damping={damping}, {actual} != {reference}"
@@ -164,7 +204,7 @@ fn degenerate_edge_is_rejected_where_it_cannot_be_imposed() {
     rejected(
         solve(
             &degenerate_drift(),
-            Grid2D::new(uniform(0.0, 6), uniform(0.1, 6)),
+            Grid2D::new(uniform(0.0, 6), uniform(0.1, 6)).expect("valid tensor"),
         ),
         "lower y",
     );
@@ -174,7 +214,10 @@ fn degenerate_edge_is_rejected_where_it_cannot_be_imposed() {
         ..degenerate_drift()
     };
     rejected(
-        solve(&outward, Grid2D::new(uniform(0.0, 6), uniform(0.0, 6))),
+        solve(
+            &outward,
+            Grid2D::new(uniform(0.0, 6), uniform(0.0, 6)).expect("valid tensor"),
+        ),
         "lower y",
     );
     // Only the lower y-edge is solved.
@@ -183,14 +226,17 @@ fn degenerate_edge_is_rejected_where_it_cannot_be_imposed() {
         ..degenerate_drift()
     };
     rejected(
-        solve(&x_edge, Grid2D::new(uniform(0.0, 6), uniform(0.0, 6))),
+        solve(
+            &x_edge,
+            Grid2D::new(uniform(0.0, 6), uniform(0.0, 6)).expect("valid tensor"),
+        ),
         "lower x",
     );
     // The one-sided difference needs three nodes above the edge.
     rejected(
         solve(
             &degenerate_drift(),
-            Grid2D::new(uniform(0.0, 6), uniform(0.0, 3)),
+            Grid2D::new(uniform(0.0, 6), uniform(0.0, 3)).expect("valid tensor"),
         ),
         "lower y",
     );
@@ -245,7 +291,7 @@ fn solver2d_heat_equation() {
 
     let gx = Grid1D::uniform(0.0, pi, 41).expect("valid");
     let gy = Grid1D::uniform(0.0, pi, 41).expect("valid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
 
     let solver = Solver2D::new(grid, McsStepper::new(200));
 
@@ -253,7 +299,9 @@ fn solver2d_heat_equation() {
         .solve(&Heat2D, t_mat)
         .expect("pure-diffusion 2D heat solve is stable");
     let exact = 0.6065306597126334; // exp(-2T) for the (1,1) heat mode
-    let computed = solution.interpolate(pi / 2.0, pi / 2.0);
+    let computed = solution
+        .interpolate(pi / 2.0, pi / 2.0)
+        .expect("within domain");
     let error = (computed - exact).abs();
     assert!(
         error < 0.01,
@@ -314,7 +362,10 @@ fn solver2d_solves_convection_dominated_grid_via_upwinding() {
     let pi = std::f64::consts::PI;
     let gx = Grid1D::uniform(0.0, pi, 41).expect("valid grid");
     let gy = Grid1D::uniform(0.0, pi, 41).expect("valid grid");
-    let solver = Solver2D::new(Grid2D::new(gx, gy), McsStepper::new(100));
+    let solver = Solver2D::new(
+        Grid2D::new(gx, gy).expect("valid tensor"),
+        McsStepper::new(100),
+    );
 
     let solution = solver
         .solve(&ConvectionDominated2D, 0.25)
@@ -322,7 +373,7 @@ fn solver2d_solves_convection_dominated_grid_via_upwinding() {
     // Terminal condition sin(x)·sin(y) ∈ [0, 1] on this domain with
     // zero Dirichlet boundaries and zero reaction: the solution must
     // stay finite and produce no new extrema.
-    for &v in &solution.values {
+    for &v in solution.get_values() {
         assert!(v.is_finite(), "upwinded 2D solution must stay finite");
         assert!(
             (-1e-6..=1.0 + 1e-6).contains(&v),
@@ -339,7 +390,10 @@ fn solver2d_solve_rejects_invalid_maturity_and_zero_steps() {
     let gx = Grid1D::uniform(0.0, pi, 21).expect("valid grid");
     let gy = Grid1D::uniform(0.0, pi, 21).expect("valid grid");
 
-    let solver = Solver2D::new(Grid2D::new(gx.clone(), gy.clone()), McsStepper::new(50));
+    let solver = Solver2D::new(
+        Grid2D::new(gx.clone(), gy.clone()).expect("valid tensor"),
+        McsStepper::new(50),
+    );
     assert!(
         matches!(
             solver.solve(&Heat2D, 0.0),
@@ -356,7 +410,7 @@ fn solver2d_solve_rejects_invalid_maturity_and_zero_steps() {
     );
 
     let oversized = Solver2D::new(
-        Grid2D::new(gx.clone(), gy.clone()),
+        Grid2D::new(gx.clone(), gy.clone()).expect("valid tensor"),
         McsStepper::new(64_000_000),
     );
     assert!(matches!(
@@ -364,7 +418,10 @@ fn solver2d_solve_rejects_invalid_maturity_and_zero_steps() {
         Err(Error::Validation(_))
     ));
 
-    let zero_step_solver = Solver2D::new(Grid2D::new(gx, gy), McsStepper::new(0));
+    let zero_step_solver = Solver2D::new(
+        Grid2D::new(gx, gy).expect("valid tensor"),
+        McsStepper::new(0),
+    );
     assert!(
         matches!(
             zero_step_solver.solve(&Heat2D, 1.0),
@@ -426,7 +483,10 @@ impl PdeProblem2D for TimeVaryingDirichlet2D<'_> {
 fn time_homogeneous_cache_refreshes_time_varying_boundaries_2d() {
     let gx = Grid1D::uniform(0.0, 2.0, 15).expect("valid x-grid");
     let gy = Grid1D::uniform(0.0, 1.0, 11).expect("valid y-grid");
-    let solver = Solver2D::new(Grid2D::new(gx, gy), McsStepper::new(20));
+    let solver = Solver2D::new(
+        Grid2D::new(gx, gy).expect("valid tensor"),
+        McsStepper::new(20),
+    );
 
     let curve = DiscountCurve::flat(
         "USD-OIS",
@@ -477,15 +537,21 @@ fn time_homogeneous_cache_refreshes_time_varying_boundaries_2d() {
         0.0,
     ];
     for solution in [&cached, &uncached] {
-        assert_eq!(solution.values.len(), 165);
-        for (line, reference) in solution.values.as_chunks::<11>().0.iter().zip(expected) {
+        assert_eq!(solution.get_values().len(), 165);
+        for (line, reference) in solution
+            .get_values()
+            .as_chunks::<11>()
+            .0
+            .iter()
+            .zip(expected)
+        {
             for &value in line {
                 assert!((value - reference).abs() < 2e-4, "{value} vs {reference}");
             }
         }
     }
 
-    for (a, b) in cached.values.iter().zip(uncached.values.iter()) {
+    for (a, b) in cached.get_values().iter().zip(uncached.get_values().iter()) {
         assert!((a - b).abs() < 1e-14, "cached {a} != uncached {b}");
     }
 }

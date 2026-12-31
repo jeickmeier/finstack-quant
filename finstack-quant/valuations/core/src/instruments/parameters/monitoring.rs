@@ -4,6 +4,156 @@ use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring as McBarrierMonitoring;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 
+/// Evidence for the cash earned at an observed qualifying barrier hit.
+/// Only complete payment and a fully outstanding amount are represented.
+#[derive(
+    PartialEq, Eq, Clone, Copy, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AtHitPayment {
+    /// The entire contractual amount remains due.
+    Unpaid {
+        /// Eligible first hit, on the contract calendar.
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
+        hit_date: Date,
+        /// Confirmed cash date, including any separately established lag.
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
+        due_date: Date,
+    },
+    /// Payment or another complete discharge is confirmed.
+    Discharged {
+        /// Eligible first hit, on the contract calendar.
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
+        hit_date: Date,
+        /// Effective settlement or discharge date.
+        #[schemars(with = "finstack_quant_core::wire::DateWire")]
+        discharge_date: Date,
+    },
+}
+
+impl AtHitPayment {
+    /// Check payment evidence against the eligible monitoring window.
+    ///
+    /// # Arguments
+    ///
+    /// * `evidence` - Claim state for an already observed at-hit cash event.
+    /// * `earned` - Whether the known qualifying hit earned nonzero at-hit cash.
+    /// * `monitoring` - Contractual observation schedule or continuous monitoring.
+    /// * `start` - First eligible continuous monitoring date, if applicable.
+    /// * `expiry` - Last possible qualifying observation.
+    pub fn validate(
+        evidence: Option<Self>,
+        earned: bool,
+        monitoring: &Monitoring,
+        start: Option<Date>,
+        expiry: Date,
+    ) -> finstack_quant_core::Result<()> {
+        if earned != evidence.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "at_hit_payment is required exactly for a recorded hit with nonzero at-hit cash"
+                    .into(),
+            ));
+        }
+        let Some(claim) = evidence else {
+            return Ok(());
+        };
+        let (hit, date) = match claim {
+            Self::Unpaid { hit_date, due_date } => (hit_date, due_date),
+            Self::Discharged {
+                hit_date,
+                discharge_date,
+            } => (hit_date, discharge_date),
+        };
+        let eligible = match monitoring {
+            Monitoring::Continuous => start.is_none_or(|s| s <= hit),
+            Monitoring::Discrete { observation_dates } => observation_dates.contains(&hit),
+        };
+        if !eligible || hit > expiry || date < hit {
+            return Err(finstack_quant_core::Error::Validation(
+                "ineligible at-hit event or inconsistent payment date".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Resolve a qualifying outstanding payment date or a confirmed discharge.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Evidence cutoff. Future evidence and overdue amounts are unresolved.
+    pub fn outstanding_date(self, as_of: Date) -> finstack_quant_core::Result<Option<Date>> {
+        match self {
+            Self::Discharged {
+                hit_date,
+                discharge_date,
+            } if hit_date <= discharge_date && discharge_date <= as_of => Ok(None),
+            Self::Unpaid { hit_date, due_date } if hit_date <= as_of && due_date >= as_of => {
+                Ok(Some(due_date))
+            }
+            _ => Err(finstack_quant_core::Error::Validation(
+                "at-hit evidence is future-dated or outstanding cash is overdue".into(),
+            )),
+        }
+    }
+
+    /// Remaining contractual settlement after a known first hit.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - Total contractual cash in settlement currency before discounting.
+    /// * `as_of` - Evidence cutoff. A payment due on this date is retained.
+    pub fn schedule(
+        self,
+        amount: finstack_quant_core::money::Money,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        let (rows, representation) = match self.outstanding_date(as_of)? {
+            Some(due) => (
+                vec![
+                    CashFlowParams::new(due, None, amount, CFKind::DerivativeSettlement, 0., None)
+                        .build()?,
+                ],
+                CashflowRepresentation::Contractual,
+            ),
+            None => (Vec::new(), CashflowRepresentation::NoResidual),
+        };
+        CashFlowSchedule::from_flows(rows, None, CashFlowMeta::new(representation))
+    }
+
+    /// Resolve a confirmed at-hit cash claim independently of option exposure.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount` - Contractual total in the settlement currency, before discounting.
+    /// * `market` - Supplies the discount curve only for a future payment.
+    /// * `discount_curve_id` - Settlement currency curve identifier.
+    /// * `as_of` - Valuation date. Same-day outstanding cash is due at par.
+    pub fn value(
+        self,
+        amount: finstack_quant_core::money::Money,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        discount_curve_id: &str,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        use finstack_quant_core::market_data::traits::Discounting;
+        use finstack_quant_core::money::Money;
+        let Some(due_date) = self.outstanding_date(as_of)? else {
+            return Ok(Money::zero(amount.currency()));
+        };
+        if due_date == as_of {
+            return Ok(amount);
+        }
+        let df = market
+            .get_discount(discount_curve_id)?
+            .df_between_dates(as_of, due_date)?;
+        Money::from_model_value(amount.amount() * df, amount.currency())
+    }
+}
+
 /// Contractual barrier-monitoring convention.
 #[derive(
     PartialEq, Eq, Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
@@ -22,6 +172,28 @@ pub enum Monitoring {
 }
 
 impl Monitoring {
+    /// Whether a discrete barrier has exhausted its last eligible observation.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Live valuation date. An observation today remains open.
+    pub fn closed_before(&self, as_of: Date) -> bool {
+        matches!(self, Self::Discrete { observation_dates } if observation_dates.last().is_some_and(|last| *last < as_of))
+    }
+
+    /// Whether current spot qualifies for a live barrier observation.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date strictly before contractual expiry.
+    /// * `start` - Continuous start date. Absent for an already active window.
+    pub fn observes(&self, as_of: Date, start: Option<Date>) -> bool {
+        match self {
+            Self::Continuous => start.is_none_or(|date| date <= as_of),
+            Self::Discrete { observation_dates } => observation_dates.binary_search(&as_of).is_ok(),
+        }
+    }
+
     /// Retain contractual dates on their actual simulation steps when capturing states.
     ///
     /// # Arguments
@@ -163,7 +335,10 @@ mod tests {
         let config = PathDependentPricerConfig {
             min_steps: 2,
             steps_per_year: 1.0,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         };
         let (grid, monitoring) = Monitoring::Discrete {
             observation_dates: vec![observation],

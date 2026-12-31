@@ -58,6 +58,9 @@ pub enum CorrelationStructure {
         correlations: Vec<f64>,
         /// Labels for matrix rows/columns
         labels: Vec<String>,
+        /// Explicit PSD pivot tolerance in [0, 1) for unit-diagonal coefficients.
+        #[schemars(range(min=0.0), extend("exclusiveMaximum"=1.0))]
+        psd_tolerance: f64,
     },
 }
 
@@ -74,6 +77,9 @@ enum RawCorrelationStructure {
     Matrix {
         correlations: Vec<f64>,
         labels: Vec<String>,
+        /// Explicit PSD pivot tolerance in [0, 1) for unit-diagonal coefficients.
+        #[schemars(range(min=0.0), extend("exclusiveMaximum"=1.0))]
+        psd_tolerance: f64,
     },
 }
 
@@ -90,15 +96,8 @@ impl TryFrom<RawCorrelationStructure> for CorrelationStructure {
             RawCorrelationStructure::Matrix {
                 correlations,
                 labels,
-            } => Self::matrix(correlations, labels),
-        }
-    }
-}
-
-impl Default for CorrelationStructure {
-    fn default() -> Self {
-        CorrelationStructure::Flat {
-            asset_correlation: 0.10,
+                psd_tolerance,
+            } => Self::matrix(correlations, labels, psd_tolerance),
         }
     }
 }
@@ -108,7 +107,7 @@ impl CorrelationStructure {
     ///
     /// # Arguments
     ///
-    /// * `asset_correlation` - Pairwise default correlation in `[0, 0.99]`.
+    /// * `asset_correlation` - Pairwise default correlation in `[0, 1.0]`.
     ///
     /// # Errors
     ///
@@ -123,8 +122,8 @@ impl CorrelationStructure {
     ///
     /// # Arguments
     ///
-    /// * `intra_sector` - Same-sector default correlation in `[0, 0.99]`.
-    /// * `inter_sector` - Cross-sector default correlation in `[0, 0.99]`.
+    /// * `intra_sector` - Same-sector default correlation in `[0, 1.0]`.
+    /// * `inter_sector` - Cross-sector default correlation in `[0, 1.0]`.
     ///
     /// # Errors
     ///
@@ -143,7 +142,9 @@ impl CorrelationStructure {
     /// # Arguments
     ///
     /// * `correlations` - Flattened row-major square correlation matrix.
-    /// * `labels` - Row/column labels aligned with the matrix dimensions.
+    /// * `labels` - Unique nonblank row and column labels in the matrix order.
+    /// * `psd_tolerance` - Finite pivot tolerance in [0, 1), in unit-diagonal
+    ///   coordinates. The same threshold applies on restore and after shocks.
     ///
     /// # Errors
     ///
@@ -151,51 +152,26 @@ impl CorrelationStructure {
     pub fn matrix(
         correlations: Vec<f64>,
         labels: Vec<String>,
+        psd_tolerance: f64,
     ) -> finstack_quant_core::Result<Self> {
         let structure = Self::Matrix {
             correlations,
             labels,
+            psd_tolerance,
         };
         structure.validate()?;
         Ok(structure)
     }
 
-    /// Get the asset (default) correlation.
-    ///
-    /// For sectored structures, returns the average correlation.
-    pub fn asset_correlation(&self) -> f64 {
+    /// Return the pair correlation for an explicitly flat structure.
+    /// A scalar pricer cannot preserve a sector split or an ordered matrix.
+    pub fn asset_correlation(&self) -> finstack_quant_core::Result<f64> {
+        self.validate()?;
         match self {
-            CorrelationStructure::Flat { asset_correlation } => *asset_correlation,
-            CorrelationStructure::Sectored {
-                intra_sector,
-                inter_sector,
-            } => {
-                // Average correlation (simplified)
-                0.5 * intra_sector + 0.5 * inter_sector
-            }
-            CorrelationStructure::Matrix {
-                correlations,
-                labels,
-            } => {
-                // Average off-diagonal correlation
-                let n = labels.len();
-                if n < 2 {
-                    return 0.0;
-                }
-                let mut sum = 0.0;
-                let mut count = 0;
-                for i in 0..n {
-                    for j in 0..n {
-                        if i != j
-                            && let Some(value) = correlations.get(i * n + j)
-                        {
-                            sum += *value;
-                            count += 1;
-                        }
-                    }
-                }
-                if count > 0 { sum / count as f64 } else { 0.0 }
-            }
+            Self::Flat { asset_correlation } => Ok(*asset_correlation),
+            _ => Err(finstack_quant_core::Error::Validation(
+                "scalar pool pricing requires flat asset correlation".into(),
+            )),
         }
     }
 
@@ -219,79 +195,55 @@ impl CorrelationStructure {
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if `delta` is
     /// non-finite, the existing structure is invalid when `delta == 0.0`, any
-    /// nonzero bumped parameter leaves its valid range (`[0, 0.99]` for
-    /// flat/sectored, `[-0.99, 0.99]` for matrix off-diagonals), a sectored
+    /// nonzero bumped parameter leaves its valid range (`[0, 1.0]` for
+    /// flat/sectored, `[-1.0, 1.0]` for matrix off-diagonals), a sectored
     /// bump yields `inter_sector > intra_sector`, or a matrix bump fails
     /// symmetry, bounds, or positive-semidefiniteness validation.
     pub fn bump_asset(&self, delta: f64) -> finstack_quant_core::Result<Self> {
-        const LO: f64 = 0.0;
-        const HI: f64 = 0.99;
+        self.validate()?;
         if !delta.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Correlation bump delta must be finite, got {delta}"
-            )));
+            return Err(finstack_quant_core::Error::Validation(
+                "finite asset correlation shock required".into(),
+            ));
         }
         if delta == 0.0 {
-            self.validate()?;
             return Ok(self.clone());
         }
-        match self {
-            CorrelationStructure::Flat { asset_correlation } => {
-                let new_asset = asset_correlation + delta;
-                validate_correlation_value(new_asset, LO, HI, "asset_correlation")?;
-                Ok(CorrelationStructure::Flat {
-                    asset_correlation: new_asset,
-                })
+        let shift = |rho: f64| {
+            let moved = rho + delta;
+            if moved.to_bits() == rho.to_bits() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "asset correlation shock lost to rounding".into(),
+                ));
             }
-            CorrelationStructure::Sectored {
+            Ok(moved)
+        };
+        match self {
+            Self::Flat { asset_correlation } => Self::flat(shift(*asset_correlation)?),
+            Self::Sectored {
                 intra_sector,
                 inter_sector,
-            } => {
-                let new_intra = intra_sector + delta;
-                let new_inter = inter_sector + delta;
-                validate_correlation_value(new_intra, LO, HI, "intra_sector")?;
-                validate_correlation_value(new_inter, LO, HI, "inter_sector")?;
-                if new_inter > new_intra {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Correlation inter_sector = {new_inter} cannot exceed intra_sector = {new_intra}"
-                    )));
-                }
-                Ok(CorrelationStructure::Sectored {
-                    intra_sector: new_intra,
-                    inter_sector: new_inter,
-                })
-            }
-            CorrelationStructure::Matrix {
+            } => Self::sectored(shift(*intra_sector)?, shift(*inter_sector)?),
+            Self::Matrix {
                 correlations,
                 labels,
+                psd_tolerance,
             } => {
-                const MATRIX_LO: f64 = -0.99;
                 let n = labels.len();
-                let mut new_corrs = correlations.clone();
+                if n < 2 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "matrix has no off-diagonal to shock".into(),
+                    ));
+                }
+                let mut candidate = correlations.clone();
                 for i in 0..n {
-                    for j in 0..n {
-                        if i != j {
-                            let idx = i * n + j;
-                            if let Some(rho) = new_corrs.get_mut(idx) {
-                                let bumped = *rho + delta;
-                                validate_correlation_value(
-                                    bumped,
-                                    MATRIX_LO,
-                                    HI,
-                                    "matrix off-diagonal",
-                                )?;
-                                *rho = bumped;
-                            }
-                        }
+                    for j in 0..i {
+                        let rho = shift(correlations[i * n + j])?;
+                        candidate[i * n + j] = rho;
+                        candidate[j * n + i] = rho;
                     }
                 }
-                finstack_quant_core::math::linalg::validate_correlation_matrix(
-                    &new_corrs, n, 1e-10,
-                )?;
-                Ok(CorrelationStructure::Matrix {
-                    correlations: new_corrs,
-                    labels: labels.clone(),
-                })
+                Self::matrix(candidate, labels.clone(), *psd_tolerance)
             }
         }
     }
@@ -299,7 +251,7 @@ impl CorrelationStructure {
     /// Validate the correlation structure.
     ///
     /// For `Flat` and `Sectored` variants, checks that correlations are within
-    /// \[0, 0.99\] (and `inter_sector <= intra_sector`). For `Matrix`, verifies that:
+    /// \[0, 1.0\] (and `inter_sector <= intra_sector`). For `Matrix`, verifies that:
     /// - diagonal elements are 1.0
     /// - the matrix is symmetric
     /// - all entries are within \[-1, 1\]
@@ -311,14 +263,14 @@ impl CorrelationStructure {
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         match self {
             CorrelationStructure::Flat { asset_correlation } => {
-                validate_correlation_value(*asset_correlation, 0.0, 0.99, "asset_correlation")
+                validate_correlation_value(*asset_correlation, 0.0, 1.0, "asset_correlation")
             }
             CorrelationStructure::Sectored {
                 intra_sector,
                 inter_sector,
             } => {
-                validate_correlation_value(*intra_sector, 0.0, 0.99, "intra_sector")?;
-                validate_correlation_value(*inter_sector, 0.0, 0.99, "inter_sector")?;
+                validate_correlation_value(*intra_sector, 0.0, 1.0, "intra_sector")?;
+                validate_correlation_value(*inter_sector, 0.0, 1.0, "inter_sector")?;
                 if inter_sector > intra_sector {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "Correlation inter_sector = {inter_sector} cannot exceed intra_sector = {intra_sector}"
@@ -329,12 +281,43 @@ impl CorrelationStructure {
             CorrelationStructure::Matrix {
                 correlations,
                 labels,
-            } => finstack_quant_core::math::linalg::validate_correlation_matrix(
-                correlations,
-                labels.len(),
-                1e-10,
-            )
-            .map_err(Into::into),
+                psd_tolerance,
+            } => {
+                let n = labels.len();
+                let mut seen = std::collections::HashSet::new();
+                if n == 0
+                    || n.checked_mul(n) != Some(correlations.len())
+                    || labels
+                        .iter()
+                        .any(|l| l.trim().is_empty() || !seen.insert(l))
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "expected a square matrix with unique nonblank labels".into(),
+                    ));
+                }
+                for i in 0..n {
+                    if correlations[i * n + i].to_bits() != 1.0_f64.to_bits() {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Diagonal correlation must equal one".into(),
+                        ));
+                    }
+                    for j in 0..i {
+                        let value = correlations[i * n + j];
+                        validate_correlation_value(value, -1.0, 1.0, "matrix off-diagonal")?;
+                        if (value - correlations[j * n + i]).abs() != 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(
+                                "correlation matrix must be exactly symmetric".into(),
+                            ));
+                        }
+                    }
+                }
+                finstack_quant_core::math::linalg::validate_correlation_matrix(
+                    correlations,
+                    n,
+                    *psd_tolerance,
+                )
+                .map_err(Into::into)
+            }
         }
     }
 }
@@ -362,7 +345,7 @@ mod tests {
     fn test_flat_correlation() {
         let corr = CorrelationStructure::flat(0.10).expect("valid flat correlation");
 
-        assert!((corr.asset_correlation() - 0.10).abs() < 1e-10);
+        assert!((corr.asset_correlation().unwrap() - 0.10).abs() < 1e-10);
         assert!(matches!(corr, CorrelationStructure::Flat { .. }));
     }
 
@@ -389,6 +372,7 @@ mod tests {
             CorrelationStructure::matrix(
                 vec![1.0, 0.2, 0.2],
                 vec!["A".to_string(), "B".to_string()],
+                1e-10,
             )
             .is_err()
         );
@@ -403,10 +387,16 @@ mod tests {
     }
 
     #[test]
-    fn test_default() {
-        let corr = CorrelationStructure::default();
-        assert!(matches!(corr, CorrelationStructure::Flat { .. }));
-        assert!(corr.asset_correlation() > 0.0);
+    fn flat_endpoints_are_literal_and_lost_moves_fail() {
+        let one = CorrelationStructure::flat(1.0).unwrap();
+        assert_eq!(one.asset_correlation().unwrap(), 1.0);
+        assert!(one.bump_asset(-1e-30).is_err());
+        assert!(
+            CorrelationStructure::sectored(0.8, 0.1)
+                .unwrap()
+                .asset_correlation()
+                .is_err()
+        );
     }
 
     #[test]
@@ -414,7 +404,7 @@ mod tests {
         let corr = CorrelationStructure::flat(0.20).expect("valid flat correlation");
         let bumped = corr.bump_asset(0.05).expect("valid bump");
 
-        assert!((bumped.asset_correlation() - 0.25).abs() < 1e-10);
+        assert!((bumped.asset_correlation().unwrap() - 0.25).abs() < 1e-10);
     }
 
     #[test]
@@ -449,6 +439,7 @@ mod tests {
         let identity = CorrelationStructure::matrix(
             vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
             vec!["A".into(), "B".into(), "C".into()],
+            1e-10,
         )
         .expect("identity matrix");
         assert!(identity.bump_asset(-0.60).is_err());
@@ -465,6 +456,7 @@ mod tests {
         let corr = CorrelationStructure::matrix(
             vec![1.0, 0.5, 0.5, 1.0],
             vec!["A".to_string(), "B".to_string()],
+            1e-10,
         )
         .expect("valid correlation matrix");
         assert!(corr.validate().is_ok());
@@ -472,10 +464,10 @@ mod tests {
 
     #[test]
     fn test_validate_matrix_diagonal_not_one() {
-        // Bypass constructor fallback by building directly
         let corr = CorrelationStructure::Matrix {
             correlations: vec![0.9, 0.5, 0.5, 1.0],
             labels: vec!["A".to_string(), "B".to_string()],
+            psd_tolerance: 1e-10,
         };
         let result = corr.validate();
         assert!(result.is_err());
@@ -492,6 +484,7 @@ mod tests {
         let corr = CorrelationStructure::Matrix {
             correlations: vec![1.0, 0.5, 0.3, 1.0],
             labels: vec!["A".to_string(), "B".to_string()],
+            psd_tolerance: 1e-10,
         };
         let result = corr.validate();
         assert!(result.is_err());
@@ -504,13 +497,21 @@ mod tests {
     }
 
     #[test]
-    fn test_matrix_asset_correlation_uses_label_count() {
-        let corr = CorrelationStructure::Matrix {
-            correlations: vec![1.0, 0.3, 0.5],
-            labels: vec!["A".to_string(), "B".to_string()],
-        };
-
-        assert!((corr.asset_correlation() - 0.4).abs() < 1e-10);
+    fn matrix_admission_rejects_label_and_symmetry_errors_and_scalar_reduction() {
+        for labels in [vec!["A".into(), "A".into()], vec!["A".into(), " ".into()]] {
+            assert!(CorrelationStructure::matrix(vec![1.0, 0.2, 0.2, 1.0], labels, 1e-10).is_err());
+        }
+        let labels = vec!["A".into(), "B".into()];
+        assert!(
+            CorrelationStructure::matrix(
+                vec![1.0, 0.2, 0.2_f64.next_up(), 1.0],
+                labels.clone(),
+                1e-10
+            )
+            .is_err()
+        );
+        let matrix = CorrelationStructure::matrix(vec![1.0, 0.2, 0.2, 1.0], labels, 1e-10).unwrap();
+        assert!(matrix.asset_correlation().is_err());
     }
 
     #[test]
@@ -518,6 +519,7 @@ mod tests {
         let corr = CorrelationStructure::matrix(
             vec![1.0, 1.0, 1.0, 1.0],
             vec!["A".to_string(), "B".to_string()],
+            1e-10,
         )
         .expect("PSD matrix with unit off-diagonals is valid");
         let unchanged = corr
@@ -525,5 +527,38 @@ mod tests {
             .expect("zero delta must remain a no-op on valid PSD matrix");
         assert_eq!(unchanged, corr);
         assert!(corr.bump_asset(0.01).is_err());
+    }
+
+    #[test]
+    fn matrix_requires_a_selected_psd_tolerance_and_preserves_it_through_shocks() {
+        let input = serde_json::json!({"structure":"matrix","labels":["A","B"],"correlations":[1.0,0.25,0.25,1.0]});
+        assert!(serde_json::from_value::<CorrelationStructure>(input).is_err());
+        for bad in [-0.1, 1.0, f64::NAN] {
+            assert!(
+                CorrelationStructure::matrix(
+                    vec![1.0, 0.25, 0.25, 1.0],
+                    vec!["A".into(), "B".into()],
+                    bad
+                )
+                .is_err()
+            );
+        }
+        let matrix = CorrelationStructure::matrix(
+            vec![1.0, 0.25, 0.25, 1.0],
+            vec!["A".into(), "B".into()],
+            1e-12,
+        )
+        .unwrap();
+        let shocked = matrix.bump_asset(0.125).unwrap();
+        let wire = serde_json::to_value(&shocked).unwrap();
+        assert_eq!(wire["psd_tolerance"], 1e-12);
+        assert_eq!(
+            wire["correlations"],
+            serde_json::json!([1.0, 0.375, 0.375, 1.0])
+        );
+        assert_eq!(
+            serde_json::from_value::<CorrelationStructure>(wire).unwrap(),
+            shocked
+        );
     }
 }

@@ -312,16 +312,26 @@ class CreditIndexData:
     Credit index data bundle for synthetic tranche pricing.
 
     Groups index hazard and base-correlation curves with a homogeneous
-    pool or a named roster. The bundle holds shared
-    curve handles and has no JSON form of its own; serialize the
-    :class:`MarketContext` it is inserted into instead.
+    pool or a named roster. Bind each source to the contracts and copulas
+    it supports. The bundle shares curve handles. Serialize the enclosing
+    :class:`MarketContext` to retain the complete pool and its bindings.
 
     Examples
     --------
     >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
     >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
     >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-    >>> data = CreditIndexData(125, 0.4, hazard, base_corr)
+    >>> from finstack_quant.models.correlation import CopulaSpec
+    >>> source = {
+    ...     "series": 43,
+    ...     "index_version": 1,
+    ...     "maturity": "2029-12-20",
+    ...     "market_origin": "2025-01-01",
+    ...     "curve_id": "CDX-IG-BC",
+    ...     "quote_ids": [],
+    ...     "copula_fingerprint": CopulaSpec.gaussian().fingerprint(),
+    ... }
+    >>> data = CreditIndexData(125, 0.4, hazard, base_corr, [source])
     >>> (data.num_constituents, data.index_credit_curve.id)
     (125, 'CDX-IG')
 
@@ -333,6 +343,7 @@ class CreditIndexData:
         recovery_rate: float,
         index_credit_curve: HazardCurve,
         base_correlation_curve: BaseCorrelationCurve,
+        correlation_bindings: list[TrancheCorrelationBinding],
     ) -> None:
         """
         Construct a homogeneous credit pool with equal-weight anonymous members.
@@ -349,11 +360,15 @@ class CreditIndexData:
             Hazard curve for the index as a whole.
         base_correlation_curve : BaseCorrelationCurve
             Base correlations by detachment point.
+        correlation_bindings : list[TrancheCorrelationBinding]
+            Bind each curve ID to an index series, version, maturity, market origin and
+            ``CopulaSpec.fingerprint()``. Supply empty ``quote_ids`` for numeric sources.
+            An empty binding list leaves the pool unqualified for tranche pricing.
 
         Raises
         ------
         ValueError
-            If the count is outside 1 to 65535 or recovery is outside [0, 1].
+            If count or recovery is out of range, or a source binding is invalid or repeated.
         TypeError
             If the count is not an integer or recovery is not a real number.
 
@@ -362,7 +377,7 @@ class CreditIndexData:
         >>> from finstack_quant.core.market_data import BaseCorrelationCurve, CreditIndexData, HazardCurve
         >>> hazard = HazardCurve.flat("CDX-IG", "2025-01-01", 0.01, 0.4, "act_365f")
         >>> base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
-        >>> CreditIndexData(125, 0.4, hazard, base_corr).recovery_rate
+        >>> CreditIndexData(125, 0.4, hazard, base_corr, []).recovery_rate
         0.4
 
         """
@@ -418,13 +433,13 @@ class CreditIndexData:
 
     @property
     def correlation_bindings(self) -> list[TrancheCorrelationBinding]:
-        """Read the qualified correlation curves for calibrated tranche markets.
+        """Read the qualified numeric and calibrated tranche sources.
 
         Returns
         -------
         list[TrancheCorrelationBinding]
             Each entry names the stored curve for an index series, version, contractual
-            maturity and copula fingerprint. An unqualified input index has an empty list.
+            maturity, market origin and copula fingerprint. Numeric sources carry empty quote IDs.
 
         Raises
         ------
@@ -489,6 +504,7 @@ class CreditIndexData:
         ...     },
         ...     hazard.id,
         ...     base_corr.id,
+        ...     [],
         ... )
         >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.get_issuer_curve("A").id, data.get_issuer_curve("B").id
@@ -528,6 +544,7 @@ class CreditIndexData:
         ...     },
         ...     hazard.id,
         ...     base_corr.id,
+        ...     [],
         ... )
         >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.has_issuer_curves()
@@ -567,6 +584,7 @@ class CreditIndexData:
         ...     },
         ...     hazard.id,
         ...     base_corr.id,
+        ...     [],
         ... )
         >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.issuer_ids()
@@ -614,6 +632,7 @@ class CreditIndexData:
         ...     },
         ...     hazard.id,
         ...     base_corr.id,
+        ...     [],
         ... )
         >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.get_issuer_recovery("A"), data.get_issuer_recovery("B")
@@ -661,6 +680,7 @@ class CreditIndexData:
         ...     },
         ...     hazard.id,
         ...     base_corr.id,
+        ...     [],
         ... )
         >>> data = market.insert_credit_index_state(state).get_credit_index("CDX")
         >>> data.get_issuer_weight("A"), data.get_issuer_weight("B")
@@ -684,7 +704,11 @@ class CreditIndexState:
     --------
     >>> from finstack_quant.core.market_data import CreditIndexState
     >>> index = CreditIndexState(
-    ...     "CDX-IG", {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4}, "CDX-HAZ", "CDX-BASE-CORR"
+    ...     "CDX-IG",
+    ...     {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
+    ...     "CDX-HAZ",
+    ...     "CDX-BASE-CORR",
+    ...     [],
     ... )
     >>> (index.id, index.composition["num_constituents"], index.base_correlation_curve_id)
     ('CDX-IG', 125, 'CDX-BASE-CORR')
@@ -697,6 +721,7 @@ class CreditIndexState:
         composition: CreditCompositionState,
         index_credit_curve_id: str,
         base_correlation_curve_id: str,
+        correlation_bindings: list[TrancheCorrelationBinding],
     ) -> None:
         """
         Describe an anonymous or named credit index by its curve identifiers.
@@ -715,6 +740,10 @@ class CreditIndexState:
             Identifier of the index hazard curve.
         base_correlation_curve_id : str
             Identifier of the base-correlation curve.
+        correlation_bindings : list[TrancheCorrelationBinding]
+            Bind each curve ID to an index series, version, maturity, market origin and
+            ``CopulaSpec.fingerprint()``. Supply empty ``quote_ids`` for numeric sources.
+            An empty binding list leaves the pool unqualified for tranche pricing.
 
         Raises
         ------
@@ -732,8 +761,26 @@ class CreditIndexState:
         ...     {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
         ...     "CDX-HAZ",
         ...     "CDX-BASE-CORR",
+        ...     [],
         ... ).composition["recovery_rate"]
         0.4
+        """
+        ...
+
+    @property
+    def correlation_bindings(self) -> list[TrancheCorrelationBinding]:
+        """Read the qualified numeric and calibrated tranche sources.
+
+        Returns
+        -------
+        list[TrancheCorrelationBinding]
+            Each entry names the stored curve for an index series, version, contractual
+            maturity, market origin and copula fingerprint. Numeric sources carry empty quote IDs.
+
+        Raises
+        ------
+        ValueError
+            If the stored records cannot be encoded as wire values.
         """
         ...
 
@@ -840,6 +887,7 @@ class CreditIndexState:
         ...     {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
         ...     "CDX-HAZ",
         ...     "CDX-BASE-CORR",
+        ...     [],
         ... )
         >>> CreditIndexState.from_json(index.to_json()).index_credit_curve_id
         'CDX-HAZ'

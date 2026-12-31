@@ -110,80 +110,120 @@ fn test_build_cds_upfront() {
 
 #[test]
 fn tranches_keep_trade_date_rolls_and_share_the_cds_cash_settlement() {
-    use time::Month::{December, June, March, September};
+    use time::Month::{December as Dec, June as Jun, March as Mar, September as Sep};
 
-    // Tranche anchors on either side of every 2026 roll: the unadjusted
-    // roll on or before the trade date.
-    for (month, days, tranche_start) in [
-        (March, 15..=19, date!(2025 - 12 - 20)),
-        (March, 20..=25, date!(2026 - 03 - 20)),
-        (June, 15..=19, date!(2026 - 03 - 20)),
-        (June, 20..=25, date!(2026 - 06 - 20)),
-        (September, 15..=19, date!(2026 - 06 - 20)),
-        (September, 20..=25, date!(2026 - 09 - 20)),
-        (December, 15..=19, date!(2026 - 09 - 20)),
-        (December, 20..=25, date!(2026 - 12 - 20)),
+    // Independent civil-calendar worksheet. T+3 skips USNY weekends, Jun 19
+    // and Dec 25. CDS ACT/360 runs from the latest Following roll through
+    // valuation close, resetting at step-in on Mar 20, Jun 22, Sep 21, Dec 21.
+    // Tranche premiums retain the authored unadjusted twentieth in every row.
+    for (month, day, cash_day, tranche_start, accrued) in [
+        (Mar, 15, 18, date!(2025 - 12 - 20), 0.23333333333333334),
+        (Mar, 16, 19, date!(2025 - 12 - 20), 0.2361111111111111),
+        (Mar, 17, 20, date!(2025 - 12 - 20), 0.2388888888888889),
+        (Mar, 18, 23, date!(2025 - 12 - 20), 0.24166666666666667),
+        (Mar, 19, 24, date!(2025 - 12 - 20), 0.0),
+        (Mar, 20, 25, date!(2026 - 03 - 20), 0.002777777777777778),
+        (Mar, 21, 25, date!(2026 - 03 - 20), 0.005555555555555556),
+        (Mar, 22, 25, date!(2026 - 03 - 20), 0.008333333333333333),
+        (Mar, 23, 26, date!(2026 - 03 - 20), 0.011111111111111112),
+        (Mar, 24, 27, date!(2026 - 03 - 20), 0.013888888888888888),
+        (Mar, 25, 30, date!(2026 - 03 - 20), 0.016666666666666666),
+        (Jun, 15, 18, date!(2026 - 03 - 20), 0.24444444444444444),
+        (Jun, 16, 22, date!(2026 - 03 - 20), 0.24722222222222223),
+        (Jun, 17, 23, date!(2026 - 03 - 20), 0.25),
+        (Jun, 18, 24, date!(2026 - 03 - 20), 0.25277777777777777),
+        (Jun, 19, 24, date!(2026 - 03 - 20), 0.25555555555555554),
+        (Jun, 20, 24, date!(2026 - 06 - 20), 0.25833333333333336),
+        (Jun, 21, 24, date!(2026 - 06 - 20), 0.0),
+        (Jun, 22, 25, date!(2026 - 06 - 20), 0.002777777777777778),
+        (Jun, 23, 26, date!(2026 - 06 - 20), 0.005555555555555556),
+        (Jun, 24, 29, date!(2026 - 06 - 20), 0.008333333333333333),
+        (Jun, 25, 30, date!(2026 - 06 - 20), 0.011111111111111112),
+        (Sep, 15, 18, date!(2026 - 06 - 20), 0.2388888888888889),
+        (Sep, 16, 21, date!(2026 - 06 - 20), 0.24166666666666667),
+        (Sep, 17, 22, date!(2026 - 06 - 20), 0.24444444444444444),
+        (Sep, 18, 23, date!(2026 - 06 - 20), 0.24722222222222223),
+        (Sep, 19, 23, date!(2026 - 06 - 20), 0.25),
+        (Sep, 20, 23, date!(2026 - 09 - 20), 0.0),
+        (Sep, 21, 24, date!(2026 - 09 - 20), 0.002777777777777778),
+        (Sep, 22, 25, date!(2026 - 09 - 20), 0.005555555555555556),
+        (Sep, 23, 28, date!(2026 - 09 - 20), 0.008333333333333333),
+        (Sep, 24, 29, date!(2026 - 09 - 20), 0.011111111111111112),
+        (Sep, 25, 30, date!(2026 - 09 - 20), 0.013888888888888888),
+        (Dec, 15, 18, date!(2026 - 09 - 20), 0.2388888888888889),
+        (Dec, 16, 21, date!(2026 - 09 - 20), 0.24166666666666667),
+        (Dec, 17, 22, date!(2026 - 09 - 20), 0.24444444444444444),
+        (Dec, 18, 23, date!(2026 - 09 - 20), 0.24722222222222223),
+        (Dec, 19, 23, date!(2026 - 09 - 20), 0.25),
+        (Dec, 20, 23, date!(2026 - 12 - 20), 0.0),
+        (Dec, 21, 24, date!(2026 - 12 - 20), 0.002777777777777778),
+        (Dec, 22, 28, date!(2026 - 12 - 20), 0.005555555555555556),
+        (Dec, 23, 29, date!(2026 - 12 - 20), 0.008333333333333333),
+        (Dec, 24, 30, date!(2026 - 12 - 20), 0.011111111111111112),
+        (Dec, 25, 30, date!(2026 - 12 - 20), 0.013888888888888888),
     ] {
-        for day in days {
-            let trade = Date::from_calendar_date(2026, month, day).unwrap();
-            let ctx = CreditBuildCtx::new(trade, 1_000_000.0, "USD-OIS", "CDX.NA.IG");
-            let convention = CdsConventionKey {
-                currency: Currency::USD,
-                doc_clause: CdsDocClause::IsdaNa,
-            };
-            let cds_quote = CdsQuote::CdsUpfront {
-                id: "CDS-ROLL".into(),
-                entity: "CDX.NA.IG".to_string(),
-                convention: convention.clone(),
-                pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
-                coupon_bp: 100.0,
-                upfront_fraction: 0.02,
-                upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
-                recovery_rate: 0.40,
-            };
-            let cds = build_cds_instrument(&cds_quote, &ctx).unwrap();
-            let settlement = cds.upfront.unwrap().0;
-            assert!(settlement > trade, "CDS trade {trade}");
-            let discount = DiscountCurve::flat("USD-OIS", trade, 0.0, DayCount::Act365F).unwrap();
-            let schedule = IsdaCdsSchedule::new(&cds, &discount, trade, settlement).unwrap();
-            assert_eq!(
-                cds.clean_quote_accrual(trade).unwrap(),
-                schedule.accrued(),
-                "CDS trade {trade}"
-            );
+        let trade = Date::from_calendar_date(2026, month, day).unwrap();
+        let settlement = Date::from_calendar_date(2026, month, cash_day).unwrap();
+        let ctx = CreditBuildCtx::new(trade, 1_000_000.0, "USD-OIS", "CDX.NA.IG");
+        let convention = CdsConventionKey {
+            currency: Currency::USD,
+            doc_clause: CdsDocClause::IsdaNa,
+        };
+        let cds_quote = CdsQuote::CdsUpfront {
+            id: "CDS-ROLL".into(),
+            entity: "CDX.NA.IG".to_string(),
+            convention: convention.clone(),
+            pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
+            coupon_bp: 100.0,
+            upfront_fraction: 0.02,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
+            recovery_rate: 0.40,
+        };
+        let cds = build_cds_instrument(&cds_quote, &ctx).unwrap();
+        assert_eq!(cds.upfront.unwrap().0, settlement, "CDS trade {trade}");
+        let discount = DiscountCurve::flat("USD-OIS", trade, 0.0, DayCount::Act365F).unwrap();
+        let schedule = IsdaCdsSchedule::new(&cds, &discount, trade, settlement).unwrap();
+        assert_eq!(
+            cds.clean_quote_accrual(trade).unwrap(),
+            accrued,
+            "CDS trade {trade}"
+        );
 
-            let tranche_quote = CdsTrancheQuote {
-                fit_tolerance: 1e-3,
-                upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
-                settlement_date: settlement,
-                credit_events: Vec::new(),
-                id: "TRANCHE-ROLL".into(),
-                index: "CDX.NA.IG".to_string(),
-                series: 46,
-                index_version: 1,
-                attachment: 0.03,
-                detachment: 0.07,
-                maturity: Date::from_calendar_date(2031, December, 20).unwrap(),
-                upfront_fraction: 0.02,
-                coupon_bp: 100.0,
-                convention,
-            };
-            let tranche = build_cds_tranche_instrument(
-                &tranche_quote,
-                &ctx,
-                finstack_quant_valuations_credit::CdsDateRegime::Standard,
-            )
-            .unwrap();
-            assert_eq!(
-                tranche.start_date,
-                Some(tranche_start),
-                "tranche trade {trade}"
-            );
-            assert_eq!(
-                tranche.upfront.unwrap().0,
-                settlement,
-                "shared cash settlement for trade {trade}"
-            );
-        }
+        assert_eq!(schedule.accrued(), accrued, "CDS schedule {trade}");
+        let tranche_quote = CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: tranche_start,
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: tranche_start,
+                settlement:
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(),
+            },
+            fit_tolerance: 1e-3,
+            upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
+            settlement_date: settlement,
+            credit_events: Vec::new(),
+            id: "TRANCHE-ROLL".into(),
+            index: "CDX.NA.IG".to_string(),
+            series: 46,
+            index_version: 1,
+            attachment: 0.03,
+            detachment: 0.07,
+            maturity: date!(2031 - 12 - 20),
+            upfront_fraction: 0.02,
+            coupon_bp: 100.0,
+            convention,
+        };
+        let tranche = build_cds_tranche_instrument(&tranche_quote, &ctx).unwrap();
+        assert_eq!(
+            tranche.schedule, tranche_quote.schedule,
+            "tranche trade {trade}"
+        );
+        assert_eq!(
+            tranche.upfront.unwrap().0,
+            settlement,
+            "shared cash settlement for trade {trade}"
+        );
     }
 }

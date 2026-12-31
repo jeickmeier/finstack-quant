@@ -1,6 +1,7 @@
 {
   "$id": "https://finstack_quant.dev/schemas/models/1/pd_cycle_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Parameters for the Merton-Vasicek single-factor PiT/TtC conversion.",
   "examples": [
     {
@@ -10,12 +11,12 @@
   ],
   "properties": {
     "asset_correlation": {
-      "description": "Asset correlation rho in (0, 1).\n\nBasel II uses rho in [0.12, 0.24] for corporates.",
+      "description": "Fraction of latent variance attributed to the systematic factor, in [0, 1).",
       "format": "double",
       "type": "number"
     },
     "cycle_index": {
-      "description": "Systematic risk factor (cycle index).\n\n- z = 0 corresponds to average conditions (PiT == TtC).\n- z < 0 corresponds to downturn (stressed PiT > TtC).\n- z > 0 corresponds to benign conditions (PiT < TtC).",
+      "description": "Finite standardized systematic factor. Zero gives the median conditional\nprobability. Increasing the factor lowers PIT for positive correlation.",
       "format": "double",
       "type": "number"
     }

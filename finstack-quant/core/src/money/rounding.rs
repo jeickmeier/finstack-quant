@@ -205,10 +205,45 @@ pub(crate) fn repr_mul_f64(a: Decimal, rhs: f64) -> Result<Decimal, Error> {
 /// Round `(-1)^negative * exact / 10^raw_scale` once, half-even, at the greatest
 /// fitting Decimal scale in `0..=28`.
 fn round_exact_product(exact: BigInt, negative: bool, raw_scale: u32) -> Result<Decimal, Error> {
+    round_fraction(exact, negative, raw_scale, 1)
+}
+
+pub(super) fn repr_mul_fraction(
+    a: Decimal,
+    factor: Decimal,
+    numerator: usize,
+    denominator: usize,
+) -> Result<Decimal, Error> {
+    if denominator == 0 {
+        return Err(Error::Validation("division by zero".into()));
+    }
+    if numerator == 0 || a.is_zero() || factor.is_zero() {
+        return Ok(Decimal::ZERO);
+    }
+    // Extend integral inputs so a repeating fraction can fill all available digits.
+    let scale = a.scale() + factor.scale();
+    let exact = BigInt::from(a.mantissa().unsigned_abs())
+        * factor.mantissa().unsigned_abs()
+        * numerator
+        * pow10(Decimal::MAX_SCALE.saturating_sub(scale));
+    round_fraction(
+        exact,
+        a.is_sign_negative() ^ factor.is_sign_negative(),
+        scale.max(Decimal::MAX_SCALE),
+        denominator,
+    )
+}
+
+fn round_fraction(
+    exact: BigInt,
+    negative: bool,
+    raw_scale: u32,
+    denominator: usize,
+) -> Result<Decimal, Error> {
     let max_target = Decimal::MAX_SCALE.min(raw_scale);
     for target in (0..=max_target).rev() {
         let drop = raw_scale - target;
-        let divisor = pow10(drop);
+        let divisor = pow10(drop) * denominator;
         let quotient = &exact / &divisor;
         let remainder = &exact % &divisor;
         let twice_remainder = remainder * 2_u8;

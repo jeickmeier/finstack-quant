@@ -61,7 +61,7 @@ fn market(as_of: Date) -> MarketContext {
 }
 
 #[test]
-fn analytic_range_accrual_returns_zero_when_all_observations_are_past_and_no_history_is_supplied() {
+fn same_day_range_coupon_needs_evidence_and_history_until_discharged() {
     let as_of = date(2024, 4, 30);
     let mut inst = RangeAccrual::example().expect("example");
     inst.terms.start_date = date(2023, 12, 31);
@@ -70,8 +70,32 @@ fn analytic_range_accrual_returns_zero_when_all_observations_are_past_and_no_his
     inst.terms.past_observations_in_range = None;
     inst.terms.total_past_observations = None;
 
-    let pv = compute_pv(&inst, &market(as_of), as_of).expect("pv");
+    let curves = MarketContext::new();
+    let mc = RangeAccrualMcPricer::new();
+    assert!(compute_pv(&inst, &curves, as_of).is_err());
+    assert!(mc.price_internal(&inst, &curves, as_of).is_err());
+    inst.payment_status = Some(PaymentDisposition::Pending);
+    assert!(compute_pv(&inst, &curves, as_of).is_err());
+    assert!(mc.price_internal(&inst, &curves, as_of).is_err());
+    inst.payment_status = Some(PaymentDisposition::Discharged);
+    let pv = compute_pv(&inst, &curves, as_of).expect("pv");
     assert_eq!(pv.amount(), 0.0);
+    assert_eq!(
+        mc.price_internal(&inst, &curves, as_of).unwrap().amount(),
+        0.0
+    );
+
+    // One full ACT/365F year with one qualifying fixing on USD 100,000 at 8%.
+    inst.terms.start_date = date(2023, 5, 1);
+    inst.payment_status = Some(PaymentDisposition::Pending);
+    inst.terms.total_past_observations = Some(1);
+    inst.terms.past_observations_in_range = Some(1);
+    assert_eq!(compute_pv(&inst, &curves, as_of).unwrap().amount(), 8_000.);
+    assert_eq!(
+        mc.price_internal(&inst, &curves, as_of).unwrap().amount(),
+        8_000.
+    );
+    assert!(compute_pv(&inst, &curves, date(2024, 5, 1)).is_err());
 }
 
 #[test]
@@ -105,6 +129,10 @@ fn fully_observed_unpaid_range_accrual_is_discounted() {
     // One of two observations, 60-day Act/365F accrual, 0.97 payment DF.
     let expected = 637.8082191780821;
     assert!((pv.amount() - expected).abs() < 1e-10);
+    let mc = RangeAccrualMcPricer::new()
+        .price_internal(&inst, &curves, as_of)
+        .unwrap();
+    assert!((mc.amount() - expected).abs() < 1e-10);
 }
 
 #[test]
@@ -138,6 +166,7 @@ fn last_observation_ends_option_risk_before_cash_settlement() {
     for id in RANGE_GREEKS {
         assert_eq!(result.metric(id), Some(0.0));
     }
+    inst.payment_status = Some(PaymentDisposition::Discharged);
     assert_eq!(
         compute_pv(&inst, &curves, payment)
             .expect("settled")
@@ -207,6 +236,7 @@ fn paid_range_accrual_has_zero_value_without_live_market_inputs() {
     inst.terms.past_observations_in_range = Some(1);
     inst.terms.total_past_observations = Some(1);
 
+    inst.payment_status = Some(PaymentDisposition::Discharged);
     let pv = compute_pv(&inst, &MarketContext::new(), as_of).expect("settled pv");
     assert_eq!(pv.amount(), 0.0);
 }
@@ -397,24 +427,24 @@ fn capture_range_keeps_real_dates_and_leaves_numerical_steps_undated() {
     assert_eq!(value, reference);
     let data = capture.unwrap().paths.unwrap();
     let observation = inst.terms.observation_dates[0];
-    let time = inst
-        .terms
-        .day_count
-        .year_fraction(as_of, observation, DayCountContext::default())
-        .unwrap();
     for path in &data.paths {
         assert_eq!(path.dates.len(), path.times.len());
         assert!(path.dates.iter().any(Option::is_none));
         assert_eq!(
             path.dates.iter().flatten().copied().collect::<Vec<_>>(),
-            [as_of, observation, inst.terms.payment_date.unwrap()]
+            [as_of, observation]
         );
         let step = path
             .dates
             .iter()
             .position(|d| *d == Some(observation))
             .unwrap();
-        assert_eq!(path.times[step], time);
+        // The last GBM knot is July 2 (182 ACT/360 days). January 1 is
+        // present only on the cashflow, with no additional asset step.
+        assert_eq!(path.times[step], 0.5055555555555555);
+        assert_eq!(path.times.last(), Some(&0.5055555555555555));
+        assert_eq!(path.cashflows.len(), 1);
+        assert_eq!(path.cashflows[0].payment_date, Some(date(2026, 1, 1)));
     }
 }
 
@@ -617,7 +647,10 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             min_steps: 1,
             use_parallel: false,
             antithetic: false,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     };
     // Offline lognormal interval probability with quanto drift, 182/360
@@ -734,10 +767,10 @@ fn rho_reprices_with_the_requested_model() {
         .metric(MetricId::Rho)
         .expect("rho present");
 
-    // Independent offline tally of the 256 seeded GBM paths for the
-    // +/-1 bp scenarios. Each has 131 in-range observations. Discounted
-    // 366-day accrual paid on day 367, USD per basis point.
-    let expected = -0.2001478115153077_f64;
+    // Independent offline NumPy/Decimal tally of 256 Philox paths, ending
+    // on day 365 (last fixing). Both ±1 bp scenarios have 76 hits on day
+    // 181 and 53 on day 365. ACT/365F accrual is 366 days, payment day 367.
+    let expected = -0.197_092_119_736_521_06_f64;
     assert!(
         (rho - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
         "MC rho {rho} must match the same-model central bump {expected}"
@@ -812,6 +845,11 @@ fn validates_positive_bounds_phantom_history_and_thirty_e360_observation() {
     phantom_hist.terms.past_observations_in_range = Some(1);
     phantom_hist.terms.total_past_observations = Some(1);
     assert!(compute_pv(&phantom_hist, &market(as_of), as_of).is_err());
+    let mc = RangeAccrualMcPricer::new();
+    let error = mc
+        .price_internal(&phantom_hist, &market(as_of), as_of)
+        .unwrap_err();
+    assert!(error.to_string().contains("historical"), "{error}");
 
     // Invalid settled contract must still error before returning 0.0.
     let mut bad_settled = RangeAccrual::example().expect("example");
@@ -833,6 +871,8 @@ fn validates_positive_bounds_phantom_history_and_thirty_e360_observation() {
         .implied_volatility = Some(0.0);
 
     let curves = market(jan30);
+    let error = mc.price_internal(&thirty, &curves, jan30).unwrap_err();
+    assert!(error.to_string().contains("positive model time"), "{error}");
     let pv = compute_pv(&thirty, &curves, jan30).expect("thirty e360 future obs");
     // Jan 31 in range and June 30 outside. One half of a 150-day
     // 30E/360 coupon, discounted on the Act/365F curve.

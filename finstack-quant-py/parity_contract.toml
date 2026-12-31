@@ -454,6 +454,7 @@ public = [
     "bs_greeks_many",
     "delta_hedge",
     "heston_price",
+    "satisfies_feller",
     "lookback_option_price",
     "merton_jump_cos_price",
     "option_calculation",
@@ -482,7 +483,7 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # Kwarg vocabulary is crate-wide: `spot, strike, rate, div_yield, vol, expiry,
 # is_call` (Rust parameter names == Python kwargs; WASM camelCase). The
 # functions whose Rust signature takes `&OptionMarketParams` (`bs_greeks`, the
-# barrier / lookback / quanto dispatchers) take its serde form as one
+# barrier dispatcher) take its serde form as one
 # `market` argument (OptionMarketParams or dict in Python, the schema-generated object /
 # JSON text in WASM: `spot, strike, rate, dividend_yield, volatility,
 # time_to_expiry, option_type`). The BS COS method uses the same market shape.
@@ -497,15 +498,12 @@ schema       = { python = "finstack_quant.models.schema", status = "missing", no
 # returns the typed `BsGreeks` (`rho_r`, not `rho`); `black76_greeks` /
 # `bachelier_greeks` return the typed `ForwardGreeks`. Each host function makes
 # one call into the same-named checked Rust entry point in `closed_form`
-# (`forward.rs`, `dispatch.rs`, `heston_price`). Host defaults come from Rust
-# constants: `theta_days_per_year` = `DEFAULT_THETA_DAYS_PER_YEAR`,
-# `strike_type` = `DEFAULT_LOOKBACK_STRIKE_TYPE`. The
-# option payoff direction is part of the validated `market` or `contract`.
-# Rust-only closed-form
-# items, deliberately not bound: `bs_price_unchecked`,
-# `barrier_rebate` / `PayoutTiming` /
-# `BarrierParams` / `barrier_touch_probability`,
-# `quanto_drift_adjustment` (use `quanto_option_price`),
+# (`forward.rs`, `dispatch.rs`, `heston_price`). Lookback and quanto take
+# `LookbackPriceParams` and `QuantoPriceParams` as schema objects or JSON.
+# A floating lookback requires a null strike. Both requests require the
+# independent payment discount and explicit path or terminal carry.
+# Rust-only closed-form items include `barrier_cash`, `BarrierCash`,
+# `PayoutTiming`, `BarrierParams` and `barrier_touch_probability`,
 # `ExerciseStyle` and `OptionType` (hosts pass
 # `is_call` or the serde `option_type`).
 # COS pricing controls are schema values passed to `*_cos_price`.
@@ -523,12 +521,11 @@ public = ["PricingCapture", "PathDataset", "TreeDataset", "with_path_chunks"]
 # engine/process/discretization/RNG/payoff
 # graph, `PathDependentPricerConfig`
 # (flattened into constructor kwargs),
-# `PathSimulationSpec` / `ProcessSpec` / `SchemeSpec` / `TimeGridSpec` / `FbmSpec` (plain
+# `PathSimulationSpec` / `ProcessSpec` / `SchemeSpec` / `TimeGridSpec` (plain
 # data: `simulate_paths` takes the spec as a dict in Python and
 # as the schema-typed object in WASM, validated by the Rust deserializer),
-# the registry defaults module, and `monte_carlo::convenience` (the one place
-# that resolves an omitted pricer setting or currency to its
-# registry default; both hosts build their pricers through it). The pricer
+# and `monte_carlo::convenience` (shared budget and sampling validation).
+# Both hosts require explicit Philox settings and pricing currency. The pricer
 # methods (`price_gbm`, `price_asian`, `price_with_lrm_greeks`,
 # `price_american`, `price_american_unbiased`) take the serde form of the Rust
 # `OptionMarketParams` as one `market` argument. `price_gbm` requires
@@ -539,7 +536,8 @@ public = ["PricingCapture", "PathDataset", "TreeDataset", "with_path_chunks"]
 # settings on both hosts. It prices on independent
 # stream IDs. The second method takes an explicit pricing stream start.
 # `price_heston` takes `OptionContractParams`, `HestonParams` and
-# `HestonMcSettings` with a required grid. These settings use the same
+# `HestonMcSettings` with an explicit grid, estimator count, seed, pairing,
+# execution and currency. These settings use the same
 # Python dict / WASM schema-object convention as `PathSimulationSpec`.
 # Heston and rough Heston paths author `[spot]` and derive opening variance
 # from the process `v0` in both hosts.
@@ -560,7 +558,6 @@ public = [
     "finite_diff_gamma",
     "price_heston",
     "simulate_paths",
-    "strong_error_table",
 ]
 
 # LiquidityTier uses labels, LiquidationHorizon and SpreadVolatility use tagged objects.
@@ -626,9 +623,7 @@ public = [
 # helpers (Heston pricing is `models.heston_price` / `models.monte_carlo`),
 # `source` (`VolSource`, `measure_vol_surface_shift`), the `black` helpers
 # (`d1` / `d1_d2` / `*_black76`),
-# `SabrParameters::quote_convention` (the hosts' `implied_vol` returns the
-# units explicitly selected through the quote type),
-# `SabrParameters::effective_rates` (the shift is on `SabrParameters.shift`),
+# `SabrParameters::validate_inputs` (each host evaluates the checked convention),
 # and `SviParams::validate` (validation runs in the constructor). `LocalVolSurface` is a class in Python
 # and a plain object with `localVol*` free functions in WASM; the Dupire
 # density check runs through `check_surface`.
@@ -661,7 +656,7 @@ public = [
 ]
 
 # Diebold-Li is one typed pipeline in Rust and both hosts:
-# `DieboldLi(lambda_=None)` (Rust `DieboldLi::new(Option<f64>)`, default 0.7308)
+# `DieboldLi(lambda_)` (Rust `DieboldLi::new(f64)`, explicit inverse-year decay)
 # `.extract_factors(panel)` / `.fit(panel)` / `.forecast(horizon)`, returning the
 # typed `FactorTimeSeries` / `YieldForecast`. The fitted `intercept` is the
 # one-step constant. `long_run_mean` / `longRunMean` and `q_cov` / `qCov`
@@ -760,7 +755,7 @@ composite    = { python = "finstack_quant.valuations.composite",    status = "ex
 schema       = { python = "finstack_quant.valuations.schema",       status = "exists", note = "Compiled-in schema discovery and selector-based validation; bound in WASM as the `schema` sub-namespace (plain objects instead of JSON text)." }
 # Rust-only infrastructure modules, listed for completeness so the module
 # inventory covers the whole crate root. None is surfaced as a host namespace.
-constants    = { python = "finstack_quant.valuations.constants",    status = "missing", note = "Rust-only numeric/convention constants; hosts see the values through APIs that consume them (e.g. theta_days_per_year defaults), not as a namespace" }
+constants    = { python = "finstack_quant.valuations.constants",    status = "missing", note = "Rust-only numeric/convention constants; hosts see the values through APIs that consume them, not as a namespace" }
 margin       = { python = "finstack_quant.valuations",              status = "flattened", note = "Instrument initial margin is exposed as calculate_simm and calculate_schedule_im directly under valuations." }
 market       = { python = "finstack_quant.valuations.market",       status = "exists", note = "Listed-product coverage metadata plus the read-only ConventionRegistry lookups (rate index, CDS, swaption, inflation swap, IR future, xccy) and their frozen convention records. Rust-only: resolve_vol_source internals and the market-object builders behind the calibration pipeline." }
 metrics      = { python = "finstack_quant.valuations.metrics",      status = "missing", note = "Rust-only MetricId/MetricRegistry plumbing; hosts enumerate metrics via list_standard_metrics* (the whole registry) and metrics_for_instrument (the grouped metrics registered for one instrument type, WASM valuations.instruments.metricsForInstrument) instead. MarketHistory is exposed under valuations.instruments. Multi-instrument historical VaR/ES is exposed as finstack_quant.valuations.calculate_var and valuations.calculateVar in WASM, with VarResult at the valuation root. VarConfig and VarMethod are represented structurally." }
@@ -1187,7 +1182,7 @@ public = [
     "ust_conversion_factor",
     "validate_instrument_json",
 ]
-note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreement, TermLoan, InterestRateSwap, Swaption, CapFloor) carry one getter per public Rust field, the Instrument trait surface (default_model, expiry, attributes, market_dependencies()) and to_dict(); they are priced by price_instrument and have no price()/metric() methods in Python (WASM keeps the typed price). InterestRateSwap.from_conventions(params) binds Rust ConventionSwapParams and Bond.floating(params)/floating_with_convention(params, convention) bind FloatingBondParams (serde form, no host class); Bond.with_convention binds the BondConvention presets and Bond.with_stub overrides a preset's stub. Leg specs (FixedLegSpec/FloatLegSpec/PremiumLegSpec/ProtectionLegSpec) carry to_json/from_json/pickle and field getters. PremiumLegSpec requires date_regime explicitly in its Python constructor and JSON: standard selects the quarterly CDS roll dates and bespoke honors the leg frequency/stub terms (record CALIBRATION-FRAMEWORK-007, O7). BondBuilder/TermLoanBuilder bind the Rust FinancialBuilder derives. Their WASM twins are accounted in the [parity] ledger. Typed credit/equity/FX wrappers (CreditDefaultSwap, CdsIndex, CdsTranche, ConvertibleBond, EquityOption, FxForward, FxOption) expose every public Rust field as a getter (Money -> Money, dates -> datetime.date, enums -> serde string, legs -> typed leg specs, mapping-valued specifications retain their Rust wire shape), the Instrument-trait surface (market_dependencies(), default_model, expiry, attributes), to_dict(), and the Rust accessors CreditDefaultSwap.doc_clause_effective/protection_start, ConvertibleBond.conversion_ratio/effective_conversion_ratio/parity/conversion_premium/greeks, EquityOption.implied_vol, FxOption.implied_vol, FxForward.market_forward_rate. standard_option_greeks computes the selected-model bundle through the canonical Rust pricing registry. Convenience constructors mirror Rust one-for-one: CreditDefaultSwap.example/from_convention(convention, coupon_bp, params: CdsTradeParams serde form), CdsIndex.example/from_preset(CdsIndexParams, params: CdsTradeParams serde form), CdsIndexParams.cdx_na_ig/cdx_na_hy/itraxx_europe, CdsTranche.example/standard(CdsTrancheParams, ...), CdsTrancheParams.gaussian_equity_tranche/gaussian_mezzanine_tranche, ConvertibleBond.example/example_mandatory, EquityOption.example/european(params: EquityOptionParams serde form, explicit discount_curve_id; spot and vol ids follow the ticker, other ids go through the builder), FxOption.example/european(params: FxOptionParams serde form), FxForward.example/from_trade_date(params: FxForwardTradeDateParams serde form)/with_forward_points/with_forward_pips. Builders carry one setter per Rust FinancialBuilder setter, including the typed instrument_pricing_overrides, metric_pricing_overrides and scenario_pricing_overrides builders, with matching dict getters on the typed instruments (WASM twins instrumentPricingOverrides/metricPricingOverrides/scenarioPricingOverrides); price_instrument(extras={\"metric_pricing_overrides\": ...}) merges only metric-time settings, so market quotes and model_config are set through instrument_pricing_overrides: CreditDefaultSwapBuilder.upfront/valuation_convention/margin_spec/attributes, CdsIndexBuilder.constituents (list[CdsIndexConstituent|dict])/upfront/margin_spec/attributes, CdsTrancheBuilder.business_day_convention/date_regime/stub/upfront/attributes, ConvertibleBondBuilder.conversion/call_put/soft_call_trigger/resolved_settlement/cashflow_spec (typed class | dict)/attributes, EquityOptionBuilder.quantity/currency/day_count/attributes, FxForwardBuilder.spot_basis/attributes, FxOptionBuilder.spot_basis/delivery/day_count/attributes. The FX spot basis and option delivery elections are tagged values on both hosts. Python build() runs only the Rust build() validation. Rust-only by design: the schema-backed constructor parameter types for FxSwap, Ndf, CapFloor, CmsSwap and BermudanSwaption, CdsIndex::with_constituents/with_constituents_equal_weight/with_index_factor (builder setters cover them), FxDeltaConvention as a type (its serde dict {premium_currency} inside FxOptionParams and as the one argument of FxOptionBuilder.delta_convention), PriceTrigger/CashflowSpec/DilutionEvent/CallPut as types (dict/JSON shapes). The MetricMetadata Rust DTO is represented as serialized records rather than a new Python runtime class. validate_instrument_json accepts a complete instrument envelope. Its optional type_tag constrains the envelope discriminator. Both hosts apply the canonical metric-pricing override merge before validation. CdsOption is typed like the rest of the CDS family (example, builder with one setter per Rust FinancialBuilder setter, one getter per public field including the three *_pricing_overrides dicts; delta/gamma/vega/theta/implied_vol are metric ids of price_instrument); CdsOptionStrike stays a dict. ProtectionStartConvention and CdsOptionSpreadModel use serde strings in both hosts. The spread_model (Python) and spreadModel (WASM) getters resolve the optional override through Rust effective_spread_model(). The discounted_cash_flow tag uses the instrument envelope. The other registered instrument tags have typed Python and WASM wrappers. Rust-only by design for those FI types: the carry breakdown dollar_roll::carry::CarryResult (implied_financing_rate and roll_specialness are reachable as metric ids), mbs_passthrough::pricer::{generate_cashflows, MbsCashflow} (instrument_cashflows exports the projected MBS rows), cmo::{PacCollar, PacSchedule, waterfall::execute_waterfall_with_principal_breakdown}, inflation_linked_bond::{IndexationMethod, DeflationProtection} (spec sub-shapes of the instrument JSON)."
+note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreement, TermLoan, InterestRateSwap, Swaption, CapFloor) carry one getter per public Rust field, the Instrument trait surface (default_model, expiry, attributes, market_dependencies()) and to_dict(); they are priced by price_instrument and have no price()/metric() methods in Python (WASM keeps the typed price). InterestRateSwap.from_conventions(params) binds Rust ConventionSwapParams and Bond.floating(params)/floating_with_convention(params, convention) bind FloatingBondParams (serde form, no host class); Bond.with_convention binds the BondConvention presets and Bond.with_stub overrides a preset's stub. Leg specs (FixedLegSpec/FloatLegSpec/PremiumLegSpec/ProtectionLegSpec) carry to_json/from_json/pickle and field getters. PremiumLegSpec requires date_regime explicitly in its Python constructor and JSON: standard selects the quarterly CDS roll dates and bespoke honors the leg frequency/stub terms (record CALIBRATION-FRAMEWORK-007, O7). BondBuilder/TermLoanBuilder bind the Rust FinancialBuilder derives. Their WASM twins are accounted in the [parity] ledger. Typed credit/equity/FX wrappers (CreditDefaultSwap, CdsIndex, CdsTranche, ConvertibleBond, EquityOption, FxForward, FxOption) expose every public Rust field as a getter (Money -> Money, dates -> datetime.date, enums -> serde string, legs -> typed leg specs, mapping-valued specifications retain their Rust wire shape), the Instrument-trait surface (market_dependencies(), default_model, expiry, attributes), to_dict(), and the Rust accessors CreditDefaultSwap.doc_clause_effective/protection_start, ConvertibleBond.conversion_ratio/effective_conversion_ratio/parity/conversion_premium/greeks, EquityOption.implied_vol, FxOption.implied_vol, FxForward.market_forward_rate. standard_option_greeks computes the selected-model bundle through the canonical Rust pricing registry. Convenience constructors mirror Rust one-for-one: CreditDefaultSwap.example/from_convention(convention, coupon_bp, params: CdsTradeParams serde form), CdsIndex.example/from_preset(CdsIndexParams, params: CdsTradeParams serde form), CdsIndexParams.cdx_na_ig/cdx_na_hy/itraxx_europe, CdsTranche.example/standard(CdsTrancheParams, ...), CdsTrancheParams.gaussian_equity_tranche/gaussian_mezzanine_tranche, ConvertibleBond.example/example_mandatory, EquityOption.example/european(params: EquityOptionParams serde form, explicit discount_curve_id; spot and vol ids follow the ticker, other ids go through the builder), FxOption.example/european(params: FxOptionParams serde form), FxForward.example/from_trade_date(params: FxForwardTradeDateParams serde form)/with_forward_points/with_forward_pips. Builders carry one setter per Rust FinancialBuilder setter, including the typed instrument_pricing_overrides, metric_pricing_overrides and scenario_pricing_overrides builders, with matching dict getters on the typed instruments (WASM twins instrumentPricingOverrides/metricPricingOverrides/scenarioPricingOverrides); price_instrument(extras={\"metric_pricing_overrides\": ...}) merges only metric-time settings, so market quotes and model_config are set through instrument_pricing_overrides: CreditDefaultSwapBuilder.upfront/valuation_convention/margin_spec/attributes, CdsIndexBuilder.constituents (list[CdsIndexConstituent|dict])/settlement (CdsIndexSettlement wire mapping, getter and builder on both hosts)/upfront/margin_spec/attributes, CdsTrancheBuilder.business_day_convention/date_regime/stub/upfront/attributes, ConvertibleBondBuilder.conversion/call_put/soft_call_trigger/resolved_settlement/cashflow_spec (typed class | dict)/attributes, EquityOptionBuilder.quantity/currency/day_count/attributes, FxForwardBuilder.spot_basis/attributes, FxOptionBuilder.spot_basis/delivery/day_count/attributes. The FX spot basis and option delivery elections are tagged values on both hosts. Python build() runs only the Rust build() validation. Rust-only by design: the schema-backed constructor parameter types for FxSwap, Ndf, CapFloor, CmsSwap and BermudanSwaption, CdsIndex::with_constituents/with_constituents_equal_weight/with_index_factor (builder setters cover them), FxDeltaConvention as a type (its serde dict {premium_currency} inside FxOptionParams and as the one argument of FxOptionBuilder.delta_convention), PriceTrigger/CashflowSpec/DilutionEvent/CallPut as types (dict/JSON shapes). The MetricMetadata Rust DTO is represented as serialized records rather than a new Python runtime class. validate_instrument_json accepts a complete instrument envelope. Its optional type_tag constrains the envelope discriminator. Both hosts apply the canonical metric-pricing override merge before validation. CdsOption is typed like the rest of the CDS family (outcome as an optional confirmed wire record on each host, example, builder with one setter per Rust FinancialBuilder setter, one getter per public field including the three *_pricing_overrides dicts; standalone implied_vol/impliedVol takes total premium and absolute premium tolerance as Money, plus an optional annual decimal initial guess); CdsOptionStrike stays a dict. ProtectionStartConvention and CdsOptionSpreadModel use serde strings in both hosts. The spread_model (Python) and spreadModel (WASM) getters resolve the optional override through Rust effective_spread_model(). The discounted_cash_flow tag uses the instrument envelope. The other registered instrument tags have typed Python and WASM wrappers. Rust-only by design for those FI types: the carry breakdown dollar_roll::carry::CarryResult (implied_financing_rate and roll_specialness are reachable as metric ids), mbs_passthrough::pricer::{generate_cashflows, MbsCashflow} (instrument_cashflows exports the projected MBS rows), cmo::{PacCollar, PacSchedule, waterfall::execute_waterfall_with_principal_breakdown}, inflation_linked_bond::{IndexationMethod, DeflationProtection} (spec sub-shapes of the instrument JSON)."
 
 # Symbol-level pinning for finstack_quant.models.credit. Rust-only
 # (deliberate, tracked as decisions rather than drift):
@@ -1213,7 +1208,7 @@ note = "Typed rates/fixed-income instruments (Bond, Deposit, ForwardRateAgreemen
 # DynamicRecoverySpec.linear_decline / linearDecline uses Rust's dimensionless
 # sensitivity in R0 * (1 - sensitivity * (N / N0 - 1)), bounded by floor and R0.
 # EndogenousHazardSpec.tabular accepts one or more points in both hosts.
-#   - MigrationSimulator::simulate / empirical_matrix with a caller-supplied
+#   - MigrationSimulator::simulate / simulated_transition_matrix with a caller-supplied
 #     RNG (hosts always use the seeded canonical Pcg64)
 # WASM binds the same typed handles under `models.credit` (MertonModel, the
 # PIK specifications, ToggleExerciseModel, RatingFactorTable) and nests the
@@ -1282,7 +1277,6 @@ public = [
     "AltmanZDoublePrimeInput",
     "AltmanZPrimeInput",
     "AltmanZScoreInput",
-    "CreditScoreReport",
     "OhlsonOScoreInput",
     "ScoringResult",
     "ZmijewskiInput",
@@ -1290,7 +1284,7 @@ public = [
     "altman_z_double_prime",
     "altman_z_prime",
     "altman_z_score",
-    "credit_score_report",
+    "credit_score",
     "ohlson_o_score",
     "zmijewski_score",
 ]
@@ -2985,7 +2979,7 @@ types = { LmeRecovery = "LmeRecovery" }
 [parity.modules."finstack_quant.models.credit.scoring"]
 js = "models.credit.scoring"
 constructors = { AltmanZScoreInput = "models.credit.scoring.altmanZScoreInput", AltmanZPrimeInput = "models.credit.scoring.altmanZPrimeInput", AltmanZDoublePrimeInput = "models.credit.scoring.altmanZDoublePrimeInput", OhlsonOScoreInput = "models.credit.scoring.ohlsonOScoreInput", ZmijewskiInput = "models.credit.scoring.zmijewskiInput" }
-types = { AltmanZDoublePrimeInput = "AltmanZDoublePrimeInput", AltmanZPrimeInput = "AltmanZPrimeInput", AltmanZScoreInput = "AltmanZScoreInput", CreditScoreReport = "CreditScoreReport", OhlsonOScoreInput = "OhlsonOScoreInput", ScoringResult = "ScoringResult", ZmijewskiInput = "ZmijewskiInput" }
+types = { AltmanZDoublePrimeInput = "AltmanZDoublePrimeInput", AltmanZPrimeInput = "AltmanZPrimeInput", AltmanZScoreInput = "AltmanZScoreInput", OhlsonOScoreInput = "OhlsonOScoreInput", ScoringResult = "ScoringResult", ZmijewskiInput = "ZmijewskiInput" }
 
 [parity.modules."finstack_quant.models.factor"]
 js = "models.factor"
@@ -3421,7 +3415,7 @@ renames = { total_size = { js = "valuations.instruments.trancheStructureTotalSiz
 
 [parity.members."finstack_quant.valuations.instruments.AssetPool"]
 renames = { assets_by_industry = { js = "valuations.instruments.assetPoolAssetsByIndustry", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, assets_by_obligor = { js = "valuations.instruments.assetPoolAssetsByObligor", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, diversity_score = { js = "valuations.instruments.assetPoolDiversityScore", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, performing_balance = { js = "valuations.instruments.assetPoolPerformingBalance", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, total_balance = { js = "valuations.instruments.assetPoolTotalBalance", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, wac = { js = "valuations.instruments.assetPoolWac", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, weighted_avg_maturity = { js = "valuations.instruments.assetPoolWeightedAvgMaturity", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, weighted_avg_spread_bp = { js = "valuations.instruments.assetPoolWeightedAvgSpreadBp", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, with_accounts = { js = "valuations.instruments.assetPoolWithAccounts", reason = "WASM `AssetPool` values are plain objects; the Rust partial-merge method is a free function" }, with_instruments = { js = "valuations.instruments.assetPoolWithInstruments", reason = "WASM `AssetPool` values are plain objects; the Rust constructor defaults exercise policies and parses shorthand labels" }, with_reserve = { js = "valuations.instruments.assetPoolWithReserve", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" } }
-excluded = { with_rep_lines = "literal", with_assets = "literal", with_reinvestment_period = "literal" }
+excluded = { with_rep_lines = "literal", with_assets = "literal", with_reinvestment_period = "literal", with_rating_factor_table = "literal" }
 
 [parity.members."finstack_quant.valuations.instruments.PikSchedule"]
 renames = { stepped = { js = "valuations.instruments.pikScheduleStepped", reason = "Checked constructor for a stepped schedule" }, mode_at = { js = "valuations.instruments.pikScheduleModeAt", reason = "WASM `PikSchedule` values are plain objects; the Rust constructor or method is a free function" } }
@@ -3668,7 +3662,7 @@ excluded = { id = "literal", type = "literal", volatility = "literal" }
 
 [parity.members."finstack_quant.models.credit.liability_management.LmeTerms"]
 # The union-wide field is lme_type. Branch-specific fields are literal wire data.
-excluded = { notional = "literal", participation_fraction = "literal", purchase_price_fraction = "literal", fee_fraction = "literal", ebitda = "literal", asset_basis = "literal", transfer_fraction = "literal" }
+excluded = { notional = "literal", participation_fraction = "literal", purchase_price_fraction = "literal", fee_fraction = "literal", gross_debt = "literal", currency = "literal", ebitda = "literal", asset_basis = "literal", transfer_fraction = "literal" }
 
 [parity.members."finstack_quant.models.factor.MarketMapping".excluded]
 curve_parallel = "literal"
@@ -3735,7 +3729,7 @@ to_scores_table = "arrow"
 total_violations = "literal"
 
 [parity.members."finstack_quant.models.volatility.LocalVolSurface"]
-renames = { calibrate = { js = "models.volatility.calibrateLocalVol", reason = "free-function twin of the Rust calibration method" }, from_implied_vol = { js = "models.volatility.localVolFromImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, from_implied_vol_smoothed = { js = "models.volatility.localVolFromImpliedVolSmoothed", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, value = { js = "models.volatility.localVolValue", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
+renames = { calibrate = { js = "models.volatility.calibrateLocalVol", reason = "free-function twin of the Rust calibration method" }, from_implied_vol = { js = "models.volatility.localVolFromImpliedVol", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" }, value = { js = "models.volatility.localVolValue", reason = "free-function twin of the Rust method: the type crosses the boundary as a plain object" } }
 excluded = { grid_shape = "literal" }
 
 [parity.members."finstack_quant.models.credit.lgd.CollateralPiece".renames]

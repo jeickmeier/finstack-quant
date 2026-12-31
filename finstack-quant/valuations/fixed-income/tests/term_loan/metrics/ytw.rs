@@ -78,10 +78,10 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
     let ytw = *result.get_measures().get("ytw").unwrap();
 
     // Independent ACT/360 XIRRs on the settlement value from a 100-step
-    // Ho-Lee rollback with a standing 101 call. The 2027 call is worst.
-    assert!((ytm - 0.055_380_076_135).abs() < 1e-9, "{ytm}");
-    assert!((ytc - 0.055_311_879_444).abs() < 1e-9, "{ytc}");
-    assert!((ytw - 0.055_311_879_444).abs() < 1e-9, "{ytw}");
+    // ACT/365F Ho-Lee rollback (HO_LEE_REFERENCES.md). The 2027 call at 101 is worst.
+    assert!((ytm - 0.055_317_823_926).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_194_110_190).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.055_194_110_190).abs() < 1e-9, "{ytw}");
 }
 
 /// Regression test: callable AMORTIZING loan where call falls on a coupon date.
@@ -155,9 +155,9 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
     // The same ACT/360 inversion on a 2.5%-of-remaining quarterly
     // amortizer includes July 1 cash interest and principal before
     // the 102 call. Maturity is the least favorable redemption date.
-    assert!((ytm - 0.054_179_053_144).abs() < 1e-9, "{ytm}");
-    assert!((ytc - 0.055_970_753_753).abs() < 1e-9, "{ytc}");
-    assert!((ytw - 0.054_179_053_144).abs() < 1e-9, "{ytw}");
+    assert!((ytm - 0.054_118_154_797).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_868_518_123).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.054_118_154_797).abs() < 1e-9, "{ytw}");
 }
 
 fn noncallable_ddtl_with_future_draws(second_draw_date: Date) -> TermLoan {

@@ -98,13 +98,12 @@ test('integer dimensions and canonical zero-size behavior remain valid, and zero
 
 test('checked latent construction preserves zero and uncapped finite inputs', () => {
   for (const vol of [0, 0.001, 3]) {
-    const model = new correlation.LatentSingleFactor(vol, 20);
+    const model = new correlation.LatentSingleFactor(vol);
     assert.equal(model.volatility, vol);
-    assert.equal(model.meanReversion, 20);
-    const spec = correlation.LatentFactorSpec.singleFactor(vol, 20);
+    const spec = correlation.LatentFactorSpec.singleFactor(vol);
     assert.deepEqual(Array.from(spec.build().volatilities), [vol]);
     assert.deepEqual(
-      Array.from(correlation.LatentMultiFactor.uncorrelated(1, [vol]).volatilities),
+      Array.from(correlation.LatentMultiFactor.uncorrelated(['A'], 1e-10, [vol]).volatilities),
       [vol]
     );
   }
@@ -119,10 +118,8 @@ test('checked latent construction preserves zero and uncapped finite inputs', ()
 
 test('invalid factor inputs fail direct and specification construction', () => {
   for (const bad of [-0.1, NaN, Infinity, -Infinity]) {
-    assert.throws(() => new correlation.LatentSingleFactor(bad, 0));
-    assert.throws(() => new correlation.LatentSingleFactor(0, bad));
-    assert.throws(() => correlation.LatentFactorSpec.singleFactor(bad, 0));
-    assert.throws(() => correlation.LatentFactorSpec.singleFactor(0, bad));
+    assert.throws(() => new correlation.LatentSingleFactor(bad));
+    assert.throws(() => correlation.LatentFactorSpec.singleFactor(bad));
   }
   for (const bad of [-1.1, 1.1, NaN, Infinity]) {
     assert.throws(() => new correlation.LatentTwoFactor(0.2, 0.3, bad));
@@ -135,24 +132,26 @@ test('recovery construction and JSON reject out-of-range inputs', () => {
     [-0.1, 0.2, 0.4],
     [1.1, 0.2, 0.4],
     [0.4, -0.1, 0.4],
-    [0.4, 0.6, 0.4],
+    [0.4, 0, 0.4],
+    [0, 0.2, 0.4],
+    [1, 0.2, 0.4],
     [0.4, 0.2, -1.1],
     [0.4, 0.2, 1.1],
   ]) {
-    assert.throws(() => correlation.RecoverySpec.marketCorrelated(mean, vol, rho));
+    assert.throws(() => correlation.RecoverySpec.logisticNormal(mean, vol, rho));
     assert.throws(() =>
       correlation.RecoverySpec.fromJson(
         JSON.stringify({
-          type: 'market_correlated',
-          mean_recovery: mean,
-          recovery_volatility: vol,
-          factor_correlation: rho,
+          type: 'logistic_normal',
+          center: mean,
+          logit_scale: vol,
+          systematic_loading: rho,
         })
       )
     );
   }
   for (const rho of [-1, 1]) {
-    const spec = correlation.RecoverySpec.marketCorrelated(0.4, 0.5, rho);
+    const spec = correlation.RecoverySpec.logisticNormal(0.4, 0.5, rho);
     assert.equal(correlation.RecoverySpec.fromJson(spec.toJson()).toJson(), spec.toJson());
     assert.ok(Number.isFinite(spec.build().expectedRecovery));
   }

@@ -6,10 +6,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_models::monte_carlo::process::cir::CirProcess;
 
-/// Utilization volatility below which the process is frozen (parity mode),
-/// mirroring the standalone facility's Monte Carlo path generator.
-pub(in super::super) const FROZEN_UTILIZATION_VOL: f64 = 1e-8;
-
 /// Instrument family, used where the engines treat the kinds differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in super::super) enum CollateralKind {
@@ -261,8 +257,7 @@ pub(in super::super) struct UtilizationTerms {
     pub(in super::super) kappa: f64,
     /// Unlinked target utilization.
     pub(in super::super) theta: f64,
-    /// Annualized utilization volatility; below [`FROZEN_UTILIZATION_VOL`]
-    /// the utilization is frozen.
+    /// Annualized utilization volatility. Zero gives deterministic reversion.
     pub(in super::super) sigma: f64,
     /// Target shift per unit of relative spread change.
     pub(in super::super) spread_sensitivity: f64,

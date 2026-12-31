@@ -2,7 +2,7 @@
 //!
 //! Tests for the specific edge cases identified in code review:
 //! 1. Recovery01 at boundary conditions (recovery near 0 or 1)
-//! 2. Survival probability floor handling
+//! 2. Conditional survival under distressed credit
 //! 3. CDS Greeks consistency checks
 
 use finstack_quant_core::currency::Currency;
@@ -230,7 +230,7 @@ fn test_recovery01_symmetry() {
     // Note: sign depends on the position side
 }
 
-/// Test expected loss with distressed credit (tests survival probability floor)
+/// Test expected loss with distressed credit.
 #[test]
 fn test_expected_loss_distressed_credit() {
     let base = base_date();

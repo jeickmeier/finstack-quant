@@ -12,9 +12,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_models::monte_carlo::pricer::polynomial::PolynomialDegree;
 use finstack_quant_models::trees::tree_framework::LatticeSpread;
-use finstack_quant_models::trees::two_factor_rates_credit::{
-    RatesCreditPathCheckpoint, RatesCreditTree,
-};
+use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 use time::Duration;
 
 use crate::bond::CallPutSchedule;
@@ -1235,9 +1233,10 @@ fn stochastic_test_tree(days: usize) -> RatesCreditTree {
         steps: days,
         rate_vol: 0.02,
         hazard_vol: 0.03,
-        correlation: -0.25,
+        correlation: Some(-0.25),
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.03,
+        ..Default::default()
     });
     tree.calibrate(&targets).expect("rates-credit calibration");
     tree
@@ -1261,7 +1260,8 @@ fn regression_samples(name: &str) -> (Vec<[f64; FEATURE_COUNT]>, Vec<f64>) {
 #[test]
 fn quadratic_interaction_policy_recovers_surface() {
     let (features, responses) = regression_samples("quadratic");
-    let policy = fit_policy(&features, &responses).expect("quadratic policy");
+    let policy =
+        fit_policy(&[0, 1], features.len(), &features, &responses).expect("quadratic policy");
     let mut probe = [0.0; FEATURE_COUNT];
     probe[0] = 0.7;
     probe[1] = -0.4;
@@ -1273,10 +1273,24 @@ fn quadratic_interaction_policy_recovers_surface() {
 #[test]
 fn bond_policy_cubic_refinement_recovers_nonquadratic_continuation() {
     let (features, responses) = regression_samples("cubic");
-    let quadratic = RegressionPolicy::fit(&features, &responses, PolynomialDegree::Quadratic)
-        .expect("quadratic bond policy");
-    let cubic = RegressionPolicy::fit(&features, &responses, PolynomialDegree::Cubic)
-        .expect("cubic bond policy refinement");
+    let quadratic = RegressionPolicy::fit(
+        &features,
+        &responses,
+        &[0, 1],
+        PolynomialDegree::Quadratic,
+        1e-10,
+        100,
+    )
+    .expect("quadratic bond policy");
+    let cubic = RegressionPolicy::fit(
+        &features,
+        &responses,
+        &[0, 1],
+        PolynomialDegree::Cubic,
+        1e-10,
+        100,
+    )
+    .expect("cubic bond policy refinement");
     for (x, y, expected) in [
         (0.35, -0.55, 9.8776625),
         (0.9, 0.45, 10.5274),
@@ -1292,10 +1306,11 @@ fn bond_policy_cubic_refinement_recovers_nonquadratic_continuation() {
 }
 
 #[test]
-fn constant_features_drop_to_intercept_without_realized_fallback() {
+fn intercept_is_selected_only_for_an_explicit_common_state() {
     let features = vec![[1.0; FEATURE_COUNT]; 8];
     let responses = vec![2.0, 4.0, 3.0, 5.0, 1.0, 7.0, 6.0, 4.0];
-    let policy = fit_policy(&features, &responses).expect("intercept policy");
+    assert!(fit_policy(&[0, 1], 8, &features, &responses).is_err());
+    let policy = fit_policy(&[], 8, &features, &responses).expect("intercept policy");
     assert_eq!(policy.num_terms(), 1);
     assert!((policy.predict(&[1.0; FEATURE_COUNT]).expect("prediction") - 4.0).abs() < 1e-12);
 }
@@ -1478,19 +1493,28 @@ fn captured_bond_redemption_distinguishes_proceeds_from_exercise_rights() {
     }
 }
 
-// Independent offline references condition on the seeded rate and hazard
-// observations only. Daily piecewise constant intensities give the integrated
-// recovery leg. Contractual payments are discounted with survival and OAS.
+// Independent 54-digit Decimal worksheet. Each daily axis uses the exact OU
+// deviation and conditional mean, with state-price recursions fitting flat
+// 3% discounts and 2% hazard (solve the active set at the intensity floor).
+// NumPy Philox4x32-10 replay uses the bond pricing address and -25% Pearson
+// joint draws. Recovery weights integrate daily default at the short rate
+// plus OAS. The day-177 reset projects the 92-day market gross by the ratio
+// of conditional to fitted origin discount ratios, then applies the
+// floor, margin and cap.
+// Use the tighter USD 1e-10 reconciliation limit for both captured totals.
+// A 1e-15 absolute weight budget contributes under USD 1.5e-11 over 365
+// intervals with USD 40 recovery, allowing binary64 calibration roundoff.
 #[derive(serde::Deserialize)]
-struct PathReference(f64, f64, usize, Vec<(usize, f64, f64)>);
+struct PathReference(f64, f64, usize, Vec<(usize, f64, f64)>, Vec<f64>);
 
 fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath, kind: &str) {
     use std::collections::BTreeMap;
     let rows: BTreeMap<String, BTreeMap<String, PathReference>> =
         serde_json::from_str(include_str!("cashflow_references.json")).unwrap();
-    let PathReference(pv, recovery_pv, count, payments) = &rows[kind][&path.path_id.to_string()];
+    let PathReference(pv, recovery_pv, count, payments, weights) =
+        &rows[kind][&path.path_id.to_string()];
     assert!(
-        (path.pv - pv).abs() < 1e-9,
+        (path.pv - pv).abs() < 1e-10,
         "{kind} {} PV {}, expected {pv}",
         path.path_id,
         path.pv
@@ -1503,15 +1527,21 @@ fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath, 
     );
     let mut expected = payments.iter();
     let mut recoveries = 0;
-    let mut recovery_sum = 0.0;
-    let mut total_pv = 0.0;
+    let mut daily = weights
+        .iter()
+        .enumerate()
+        .filter(|(_, weight)| **weight > 0.0);
     for flow in &path.cashflows {
         let df = flow.discount_factor.expect("discount factor");
-        let discounted = flow.amount.amount() * df;
-        total_pv += discounted;
         if flow.component == "expected_recovery" {
             recoveries += 1;
-            recovery_sum += discounted;
+            let (step, weight) = daily.next().expect("unexpected recovery");
+            assert_eq!(flow.step, step);
+            assert!(
+                (df - weight).abs() < 1e-15,
+                "{kind} {} day {step} {df} vs {weight}",
+                path.path_id
+            );
             assert_eq!(flow.payment_date, None);
             assert_eq!(flow.payment_time, None);
             assert_eq!(flow.amount.amount(), 40.0);
@@ -1527,18 +1557,7 @@ fn assert_captured_bond_pv(path: &finstack_quant_models::capture::CapturedPath, 
             assert!((df - factor).abs() < 1e-10, "{kind} {step} {df}");
         }
     }
-    assert!(
-        (path.outcomes["recovery_pv"] - recovery_sum).abs() < 1e-10,
-        "{kind} {} recovery_pv {} vs summed {recovery_sum}",
-        path.path_id,
-        path.outcomes["recovery_pv"]
-    );
-    assert!(
-        (total_pv - path.pv).abs() < 1e-10,
-        "{kind} {} total_pv {total_pv} vs path.pv {}",
-        path.path_id,
-        path.pv
-    );
+    assert!(daily.next().is_none());
     assert_eq!(recoveries, *count);
     assert!(expected.next().is_none());
 }
@@ -1611,7 +1630,10 @@ fn captured_bond_pricing_legs_follow_the_frozen_policy_only() {
                 .payment_date,
             Some(exercise)
         );
-        assert_eq!(path.payoffs.last().copied().flatten(), path.settlement);
+        assert_eq!(
+            path.payoffs.last().copied().flatten(),
+            path.settlement.map(|v| v.amount())
+        );
     }
 }
 
@@ -1709,7 +1731,7 @@ fn issue_date_initial_exchange_does_not_double_replay_outstanding() {
 }
 
 #[test]
-fn term_reset_base_forward_uses_discount_curve_date_axis() {
+fn term_reset_uses_quoted_index_gross_despite_shifted_discount_curve_axis() {
     let curve_base = time::macros::date!(2024 - 01 - 01);
     let as_of = time::macros::date!(2025 - 01 - 01);
     let maturity = time::macros::date!(2026 - 01 - 01);
@@ -1753,9 +1775,10 @@ fn term_reset_base_forward_uses_discount_curve_date_axis() {
         panic!("future reset should carry a conditional rate");
     };
     // The June 27 fixing settles July 1 and quotes the three months to October 1.
-    // 92 days on ACT/360 in the six percent forward segment.
+    // ACT/360 quote from a 4% ACT/365F index curve for 92 days. The
+    // independent market discount curve does not set the index quote.
     assert!((rate.accrual - 0.25555555555555554).abs() < 1e-14);
-    assert!((rate.base_discount_forward - 0.060462360151413104).abs() < 1e-14);
+    assert!((rate.base_index_rate - 0.03965160646136726).abs() < 1e-14);
 }
 
 #[test]
@@ -1789,11 +1812,13 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
         (coupon.reset_step, observation_start, observation_end),
         (177, 181, 273)
     );
-    // Independent additive binomial rollback on a daily grid, 3% flat curve,
-    // 2% rate volatility and 5% mean reversion. The table is in node order.
-    let factors: Vec<f64> = serde_json::from_str(include_str!("term_factors.json")).unwrap();
-    assert_eq!(rate.conditional_discount_factors.len(), factors.len());
-    for (actual, expected) in rate.conditional_discount_factors.iter().zip(factors) {
+    // Independent 54-digit Decimal OU rollback from nodes 181 and 273 to
+    // fixing 177. Flat 3% discounting, 2% volatility, 5% mean reversion.
+    // Each rate uses the node gross relative to the initial 3% gross and
+    // the 4% ACT/365F index projection over the same 92 days.
+    let factors: Vec<f64> = serde_json::from_str(include_str!("term_rates.json")).unwrap();
+    assert_eq!(rate.rates.len(), factors.len());
+    for (actual, expected) in rate.rates.iter().zip(factors) {
         assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
     }
     // First floating PIK period is 181 days at the 4% fixing plus 200 bp.
@@ -2148,7 +2173,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
 
     let initial_cursor = ReplayCursor::new(&template).expect("initial cursor");
     let checkpoint_zero = TrainingCheckpoint {
-        factor: RatesCreditPathCheckpoint::from(&full_path[0]),
+        factor: full_path[0].checkpoint().expect("sampled checkpoint"),
         product: initial_cursor.checkpoint(),
     };
     let mut boundary_cursor = ReplayCursor::new(&template).expect("boundary cursor");
@@ -2158,7 +2183,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
             .expect("prefix replay");
     }
     let checkpoint_two = TrainingCheckpoint {
-        factor: RatesCreditPathCheckpoint::from(&full_path[2]),
+        factor: full_path[2].checkpoint().expect("sampled checkpoint"),
         product: boundary_cursor.checkpoint(),
     };
     let mut segment = Vec::new();
@@ -2213,6 +2238,8 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
     assert_eq!(boundary_snapshot.call, Some(81.0));
 
     let policy = fit_policy(
+        &[],
+        2,
         &[full.snapshots[1].features, full.snapshots[1].features],
         &[100.0, 100.0],
     )
@@ -2416,8 +2443,9 @@ fn few_exercise_dates_train_in_one_block_without_a_checkpoint_pass() {
 }
 
 /// Fixed two-day risk and recovery factors for all reachable rate and
-/// hazard branches. Offline additive binomial calibration to the 3% and
-/// 2% curves, 125 bp OAS and 40% recovery on USD 100 then USD 90.
+/// hazard branches. The same offline OU worksheet integrates the 3% and
+/// 2% calibrated daily levels with 125 bp OAS and 40% recovery on USD 100
+/// then USD 90. The 1e-12 allowance covers binary64 exponentiation and fit.
 #[test]
 fn replay_terms_match_calibrated_interval_references() {
     let intervals: Vec<([usize; 5], f64, f64)> =
@@ -2466,8 +2494,8 @@ fn replay_terms_match_calibrated_interval_references() {
             assert_eq!(
                 snapshot.features,
                 [
-                    path[step].short_rate,
-                    path[step].hazard_rate,
+                    path[step].rate_factor,
+                    path[step].hazard_factor,
                     balance,
                     0.0,
                     0.0,

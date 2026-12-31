@@ -17,8 +17,8 @@ no other instrument family. The multi-asset `Basket` is not here: its legs are
 | Directory | Prices | Model |
 |-----------|--------|-------|
 | `asian_option/` | Fixed-strike calls and puts on a discrete average | Exact geometric pricing, two-moment lognormal approximation for arithmetic averaging, GBM and Heston Monte Carlo |
-| `barrier_option/` | Knock-in / knock-out options | Reiner-Rubinstein (continuous), Broadie-Glasserman correction (discrete), PDE, GBM and Heston Monte Carlo |
-| `lookback_option/` | Fixed- and floating-strike lookbacks | Conze-Viswanathan, Monte Carlo |
+| `barrier_option/` | Knock-in / knock-out options | Continuous first-passage pricing, PDE, GBM and Heston Monte Carlo. Discrete monitoring uses the contract dates. |
+| `lookback_option/` | Fixed- and floating-strike lookbacks | Continuous analytic pricing with observed extrema, Monte Carlo |
 | `range_accrual/`, `callable_range_accrual/` | Coupons accruing while an index stays in a range, optionally issuer-callable | Static replication, Hull-White 1F Monte Carlo (LSMC for the call) |
 | `tarn/`, `snowball/` | Target-redemption and snowball / inverse-floater notes | Hull-White 1F Monte Carlo (`finstack_quant_models::rates::hw1f`); term fixings through `instruments::pricing::term_fixings` |
 
@@ -35,6 +35,16 @@ For both `AsianOption` and `CommodityAsianOption`, supply strictly increasing
 scheduled observation on or before the valuation date. Only arithmetic
 commodity contracts allow zero or negative realized levels. The analytical
 pricers use each pending date's forward and discount once at payment.
+
+A fresh continuous barrier specifies `monitoring_start_date`. A seasoned
+contract supplies `observed_barrier_breached`. A historical knock-out
+earning nonzero immediate cash also requires `at_hit_payment` with the
+hit date and either an unpaid due date or a discharge date. Rebates
+are total amounts. A live no-hit state leaves today's observation open.
+
+Fresh continuous lookbacks supply `monitoring_start`. Seasoned lookbacks
+supply the relevant observed minimum or maximum. Discrete contracts
+observe only eligible dates and retain completed observations.
 
 ## Commodity (`src/commodity/`)
 

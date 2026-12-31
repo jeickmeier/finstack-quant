@@ -31,14 +31,8 @@ pub enum CreditScoringModel {
     AltmanEm,
     /// Zmijewski's accounting-ratio probit score.
     Zmijewski,
-    /// Ohlson's O-score, a nine-predictor logistic model with an implied PD.
-    ///
-    /// Its size predictor is `ln(total_assets / price_level_index)`, with
-    /// total assets in statement currency units. Ohlson (1980) deflated
-    /// assets by the GNP price-level index (1968 = 100); the published
-    /// coefficients, zones and probability assume that scale, so a different
-    /// index or unit shifts the score by a constant and the probability is
-    /// then not calibrated.
+    /// Ohlson Model 1 uses nominal USD assets in dollars divided by the
+    /// preceding year's US GNP price-level index (1968 = 100).
     OhlsonO {
         /// Positive finite divisor of total assets in the size predictor.
         price_level_index: f64,
@@ -55,7 +49,8 @@ pub enum CreditScoringModel {
 /// stock items at `period`.
 ///
 /// The inputs are standard taxonomy items read from `results` by id. Every
-/// model reads `total_assets` and `total_liabilities`. The Altman models add
+/// model reads `total_assets`. Zmijewski requires `total_debt`, while
+/// other models read `total_liabilities`. The Altman models add
 /// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
 /// and Z-prime add `revenue`; every Altman model but the original Z-score
 /// adds `total_equity` as book equity. Zmijewski adds `net_income`,
@@ -150,7 +145,7 @@ pub fn score_statement(
         finite_ratio(num, denom)
     };
     let assets = assets.amount();
-    let liabilities = stock_amount("total_liabilities")?;
+    let liabilities = || stock_amount("total_liabilities");
     let altman_factors = || -> Result<[f64; 3]> {
         Ok([
             ratio(stock_amount("working_capital")?, assets)?,
@@ -180,7 +175,7 @@ pub fn score_statement(
                 working_capital_to_total_assets,
                 retained_earnings_to_total_assets,
                 ebit_to_total_assets,
-                market_equity_to_total_liabilities: ratio(market_equity.amount(), liabilities)?,
+                market_equity_to_total_liabilities: ratio(market_equity.amount(), liabilities()?)?,
                 sales_to_total_assets: ratio(flow_ltm_amount("revenue")?, assets)?,
             })
         }
@@ -196,7 +191,7 @@ pub fn score_statement(
                 ebit_to_total_assets,
                 book_equity_to_total_liabilities: ratio(
                     stock_amount("total_equity")?,
-                    liabilities,
+                    liabilities()?,
                 )?,
                 sales_to_total_assets: ratio(flow_ltm_amount("revenue")?, assets)?,
             })
@@ -213,7 +208,7 @@ pub fn score_statement(
                 ebit_to_total_assets,
                 book_equity_to_total_liabilities: ratio(
                     stock_amount("total_equity")?,
-                    liabilities,
+                    liabilities()?,
                 )?,
             };
             if matches!(model, CreditScoringModel::AltmanEm) {
@@ -223,6 +218,12 @@ pub fn score_statement(
             }
         }
         CreditScoringModel::OhlsonO { price_level_index } => {
+            if currency != finstack_quant_core::currency::Currency::USD {
+                return Err(Error::invalid_input(
+                    "Ohlson SIZE requires nominal USD assets",
+                ));
+            }
+            let liabilities = liabilities()?;
             if !price_level_index.is_finite() || *price_level_index <= 0.0 {
                 return Err(Error::invalid_input(
                     "Ohlson price-level index must be positive and finite",
@@ -269,7 +270,7 @@ pub fn score_statement(
         }
         CreditScoringModel::Zmijewski => zmijewski_score(&ZmijewskiInput {
             net_income_to_total_assets: ratio(flow_ltm_amount("net_income")?, assets)?,
-            total_liabilities_to_total_assets: ratio(liabilities, assets)?,
+            total_debt_to_total_assets: ratio(stock_amount("total_debt")?, assets)?,
             current_assets_to_current_liabilities: ratio(
                 stock_amount("current_assets")?,
                 stock_amount("current_liabilities")?,
@@ -366,7 +367,7 @@ impl ScoreSeries {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
         self.validate()?;
         let Self { periods, scores } = self;
-        let zone = |score: &ScoringResult| match score.zone {
+        let zone = |zone| match zone {
             ScoringZone::Safe => "safe",
             ScoringZone::Grey => "grey",
             ScoringZone::Distress => "distress",
@@ -379,7 +380,12 @@ impl ScoreSeries {
                 ),
                 TableColumn::new(
                     "model",
-                    TableColumnData::String(scores.iter().map(|s| s.model.clone()).collect()),
+                    TableColumnData::String(
+                        scores
+                            .iter()
+                            .map(|s| finstack_quant_core::wire::serde_label(&s.model))
+                            .collect::<finstack_quant_core::Result<_>>()?,
+                    ),
                 ),
                 TableColumn::new(
                     "score",
@@ -387,11 +393,18 @@ impl ScoreSeries {
                 ),
                 TableColumn::new(
                     "zone",
-                    TableColumnData::String(scores.iter().map(|s| zone(s).to_owned()).collect()),
+                    TableColumnData::NullableString(
+                        scores
+                            .iter()
+                            .map(|s| s.zone.map(|z| zone(z).to_owned()))
+                            .collect(),
+                    ),
                 ),
                 TableColumn::new(
-                    "implied_pd",
-                    TableColumnData::NullableFloat64(scores.iter().map(|s| s.implied_pd).collect()),
+                    "model_probability",
+                    TableColumnData::NullableFloat64(
+                        scores.iter().map(|s| s.model_probability).collect(),
+                    ),
                 ),
             ],
             Default::default(),
@@ -438,7 +451,7 @@ mod tests {
         };
         let scored = score_statement(&results, &period, &model).unwrap();
         assert!((scored.score - -2.03589186472764).abs() < 1e-12);
-        assert!((scored.implied_pd.unwrap() - 0.11548571055142277).abs() < 1e-12);
+        assert!((scored.model_probability.unwrap() - 0.11548571055142277).abs() < 1e-12);
         // The first year has no prior year to compare with.
         assert!(score_statement(&results, &prior, &model).is_err());
         let bad_index = CreditScoringModel::OhlsonO {
@@ -454,7 +467,7 @@ mod tests {
         builder.periods("2025..2025", None).unwrap();
         for (node, amount) in [
             ("total_assets", 1000_i64),
-            ("total_liabilities", 500),
+            ("total_debt", 500),
             ("net_income", 75),
             ("current_assets", 200),
             ("current_liabilities", 125),
@@ -497,6 +510,7 @@ mod tests {
         let stocks = |v: i64| qs.iter().map(|&p| (p, usd(v))).collect::<Vec<_>>();
         builder.value_money("total_assets", &stocks(1000));
         builder.value_money("total_liabilities", &stocks(500));
+        builder.value_money("total_debt", &stocks(500));
         builder.value_money("total_equity", &stocks(500));
         builder.value_money("working_capital", &stocks(150));
         builder.value_money("retained_earnings", &stocks(200));
@@ -545,19 +559,24 @@ mod tests {
     #[test]
     fn score_series_table_pairs_each_period_with_its_score() {
         use finstack_quant_core::table::TableColumnData;
-        let score = |value, zone, pd| ScoringResult {
-            score: value,
-            zone,
-            implied_pd: pd,
-            model: "Zmijewski".into(),
-        };
         let periods = [
             PeriodId::annual(2024).unwrap(),
             PeriodId::annual(2025).unwrap(),
         ];
         let scores = [
-            score(-1.5, ScoringZone::Safe, Some(0.06)),
-            score(0.5, ScoringZone::Distress, None),
+            zmijewski_score(&ZmijewskiInput {
+                net_income_to_total_assets: 0.1,
+                total_debt_to_total_assets: 0.4,
+                current_assets_to_current_liabilities: 2.0,
+            })
+            .unwrap(),
+            altman_z_double_prime(&AltmanZDoublePrimeInput {
+                working_capital_to_total_assets: 0.0,
+                retained_earnings_to_total_assets: 0.0,
+                ebit_to_total_assets: 0.0,
+                book_equity_to_total_liabilities: 0.0,
+            })
+            .unwrap(),
         ];
         let series = ScoreSeries::new(periods.to_vec(), scores.to_vec()).unwrap();
         let table = series.to_table().unwrap();
@@ -567,11 +586,11 @@ mod tests {
         );
         assert_eq!(
             table.column("zone").unwrap().data,
-            TableColumnData::String(vec!["safe".into(), "distress".into()])
+            TableColumnData::NullableString(vec![None, Some("distress".into())])
         );
         assert_eq!(
-            table.column("implied_pd").unwrap().data,
-            TableColumnData::NullableFloat64(vec![Some(0.06), None])
+            table.column("model_probability").unwrap().data,
+            TableColumnData::NullableFloat64(vec![scores[0].model_probability, None])
         );
         assert!(ScoreSeries::new(periods[..1].to_vec(), scores.to_vec()).is_err());
         assert!(ScoreSeries::new(vec![periods[0], periods[0]], scores.to_vec()).is_err());

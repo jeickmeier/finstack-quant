@@ -225,7 +225,8 @@ def build_cds_index() -> dict[str, Any]:
         "expected": {
             "npv": cds.NPV(),
             "par_spread": cds.fairSpread() * 10_000.0,
-            "risky_pv01": risky_annuity * NOTIONAL * BUMP_BP,
+            "risky_pv01": abs(cds.couponLegBPS()),
+            "scheduled_pv01": risky_annuity * NOTIONAL * BUMP_BP,
             "protection_leg_pv": cds.defaultLegNPV(),
             "premium_leg_pv": abs(cds.couponLegNPV()),
             "dv01": dv01,
@@ -233,7 +234,8 @@ def build_cds_index() -> dict[str, Any]:
         "tolerances": {
             "npv": tolerance(1.0, quantlib_reason),
             "par_spread": tolerance(0.01, quantlib_reason),
-            "risky_pv01": tolerance(0.1, canonical_reason),
+            "risky_pv01": tolerance(0.1, quantlib_reason),
+            "scheduled_pv01": tolerance(0.1, canonical_reason),
             "protection_leg_pv": tolerance(1.0, quantlib_reason),
             "premium_leg_pv": tolerance(1.0, quantlib_reason),
             "dv01": tolerance(

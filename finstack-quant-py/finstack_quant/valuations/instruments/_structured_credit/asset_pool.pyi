@@ -6,6 +6,7 @@ import datetime
 from typing import Any, Literal
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
+from finstack_quant.models.credit import RatingFactorTable
 from finstack_quant.valuations.instruments._bond import Bond
 from finstack_quant.valuations.instruments._term_loan import TermLoan
 from finstack_quant.valuations.instruments._revolving_credit.facility import RevolvingCredit
@@ -63,6 +64,45 @@ class AssetPool:
         >>> pool = AssetPool("POOL-1", "abs", Currency("USD"))
         >>> "POOL-1" in repr(pool)
         True
+        """
+        ...
+
+    def with_rating_factor_table(self, table: RatingFactorTable) -> AssetPool:
+        """
+        Select the dimensionless factors used for reporting and simulation.
+
+        Parameters
+        ----------
+        table : RatingFactorTable
+            Validated snapshot applicable to the pool's ratings and date.
+            This replaces any earlier selection.
+
+        Returns
+        -------
+        AssetPool
+            A copy retaining the full snapshot for replay. WARF remains
+            unavailable when any positive performing row lacks a factor.
+
+        Raises
+        ------
+        TypeError
+            If ``table`` is not a ``RatingFactorTable``.
+        """
+        ...
+
+    @property
+    def rating_factor_table(self) -> RatingFactorTable | None:
+        """
+        Read the selected factor snapshot retained for replay.
+
+        Returns
+        -------
+        RatingFactorTable | None
+            The selected dimensionless factors, or ``None`` if unset.
+
+        Notes
+        -----
+        Reading the selection does not raise.
         """
         ...
 

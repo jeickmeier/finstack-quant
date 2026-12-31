@@ -11,6 +11,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    AtHitPayment,
     BarrierDirection,
     InstrumentPricingOverrides,
     PayoutTiming,
@@ -482,13 +483,28 @@ class FxTouchOption(_FactoryOnly):
         ...
 
     @property
+    def at_hit_payment(self) -> AtHitPayment | None:
+        """Read the dated disposition of earned at-hit cash.
+
+        Returns
+        -------
+        AtHitPayment | None
+            Supply status unpaid with hit_date and due_date, or discharged with hit_date and discharge_date. Dates use ISO format. Use None when no at-hit cash was earned.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def observed_barrier_breached(self) -> bool | None:
         """Read the contract's observed barrier breached.
 
         Returns
         -------
         bool | None
-            Observed barrier event state for expired valuations. Some(true) means the barrier was touched during the option life, Some(false) means it was observed not to have touched, and None means the historical touch state is unavailable. This is only required once the option has expired. Without it, a touched-and-reverted path cannot be distinguished from an untouched path using the terminal spot alone.
+            Processed breach history, independent of the settlement of earned cash.
 
         Notes
         -----
@@ -805,13 +821,33 @@ class FxTouchOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def at_hit_payment(self, value: AtHitPayment | None) -> FxTouchOptionBuilder:
+        """Set the dated disposition of earned at-hit cash.
+
+        Parameters
+        ----------
+        value : AtHitPayment | None
+            Supply status unpaid with hit_date and due_date, or discharged with hit_date and discharge_date. Dates use ISO format. Use None when no at-hit cash was earned.
+
+        Returns
+        -------
+        FxTouchOptionBuilder
+            Active builder carrying the supplied evidence.
+
+        Raises
+        ------
+        ValueError
+            If conversion fails or the builder was consumed.
+        """
+        ...
+
     def observed_barrier_breached(self, value: bool | None) -> FxTouchOptionBuilder:
         """Set the contract's observed barrier breached.
 
         Parameters
         ----------
         value : bool | None
-            Observed barrier event state for expired valuations. Some(true) means the barrier was touched during the option life, Some(false) means it was observed not to have touched, and None means the historical touch state is unavailable. This is only required once the option has expired. Without it, a touched-and-reverted path cannot be distinguished from an untouched path using the terminal spot alone.
+            Processed breach history, independent of the settlement of earned cash.
 
         Returns
         -------

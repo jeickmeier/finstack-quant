@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-08: CIR/CIR++ dynamics and quadratic-exponential sampling
 
 - Decision status: **Accepted — complete CIR and CIR++ quadratic-exponential package, 2026-11-11**.
-- Implementation status: Existing CIR and CIR++ transitions and shared QE kernel observed. The accepted checked sampling, projection and caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent moment, tail, boundary, log-moment and shift examples checked. Runtime, host and financial qualification are pending.
+- Implementation status: Checked CIR and CIR++ processes and shared sampling implemented. Raw inputs use the unshifted factor.
+- Validation status: Tests cover switch equality, rare tails, log moments, signed shifts, invalid states and exact endpoint benchmarks under refinement. Broader weak-error and product qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -148,25 +148,25 @@
     law require the respective owner's benchmarks.
     [CIR benchmark references](../../../REFERENCES.md#checked-cir-qe-and-deterministic-shifts).
 
-## Observed choice and domain
+## Implementation
 
-CIR uses `dx=kappa(theta-max(x,0))dt+sigma sqrt(max(x,0))dW`, with checked kappa/sigma>0 and theta≥0. Feller failure logs a warning and is allowed. CIR++ adds a deterministic piecewise constant shift to the published rate, while the internal state remains the unshifted factor. Default simulation uses QE; Euler is an explicit nonpositivity-preserving alternative.
+The [checked coefficients](../../../../finstack-quant/models/src/monte_carlo/process/cir.rs)
+admit zero diffusion and expose Feller as a diagnostic. The
+[shared QE kernel](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_common.rs)
+retains separate binary exponents for survival, immigration, conditional
+moments and positive-component mass. It samples the mixture by comparing
+the normal log tail directly against the log weight. A negative factor
+or unresolved positive output fails the transition.
 
-## Observed algorithm and controls
-
-Compute exact conditional mean m and variance s² with `exp(-kappa dt)` and `expm1`-stable immigration. If m or s² equals zero, return m. Otherwise psi=s²/m². For psi≤psi_c use `(sqrt(m-a)+sqrt(a)z)²`, where `a=m psi/[2(1+sqrt(1-psi/2))]`. Otherwise use a point mass p at zero plus exponential tail: `beta=2/(s²/m+m)`, `p=1-m beta`; u=normal-CDF(z), capped below one; return zero if u≤p, else `ln((1-p)/(1-u))/beta`, floored at zero. Default threshold=1.5; override must be in [1,2]. Shared code also exposes exact exponential moments of this approximating conditional distribution for Heston.
-
-CIR++ rate is x+shift(t), using the knot effective on equality and flat extrapolation. `simulate_paths` accepts the actual starting rate, subtracts initial shift, simulates the factor, and adds the shift back to every reported time. Low-level process stepping expects the unshifted factor.
-
-## Observed limitations
-
-The kernel truncates negative incoming state. Detached moments
-can round to zero and select the deterministic branch. The
-exponential branch forms a rounded atom probability and caps
-the CDF, so it can erase a positive tail. The shared exponential
-moment result merges divergent and out-of-range cases. Raw CIR++
-adds the shift after the factor finiteness check and can publish
-a nonfinite rate. Shift calibration is outside this implementation.
+The [CIR adapter](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_cir.rs)
+fixes the switch at 1.5 for both processes. The [raw runner](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs)
+uses unshifted initial state and checks the signed projection at every
+reported knot. [Replay validation](../../../../finstack-quant/models/src/monte_carlo/simulate/spec.rs)
+rejects reported values below the deterministic shift. The
+[joint step](../../../../finstack-quant/models/src/monte_carlo/discretization/credit_line.rs)
+and [pool](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_paths.rs)
+use the same spread law. The pool keeps its two draws, checks the opening
+spread before advancing and preserves the factor on equal dates.
 
 ## Independent examples and qualification
 
@@ -180,18 +180,11 @@ a nonfinite rate. Shift calibration is outside this implementation.
 
 ## Evidence
 
-Existing tests cover conditional moments, the numerical atom,
-small-scale examples and shared Heston/CIR kernel consistency.
-The independent examples check particular numerical and model
-boundaries. [Process](../../../../finstack-quant/models/src/monte_carlo/process/cir.rs),
-[QE moments and branches](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_common.rs),
-[CIR adapter](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_cir.rs),
-[raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
-[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
-[structured-credit paths](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_paths.rs),
-[credit-line step](../../../../finstack-quant/models/src/monte_carlo/discretization/credit_line.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+[Kernel tests](../../../../finstack-quant/models/src/monte_carlo/discretization/qe_common.rs)
+include the conditional-moment switch, genuine cancellation, a positive
+rare tail and a divergent moment. [Raw path tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs)
+compare one and sixteen steps against exact CIR moments and distinguish
+the approximation's atom from true absorption. The signed fixed-point
+case is also specified in [Python](../../../../finstack-quant-py/tests/models/test_audit_regressions.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/models_audit.test.mjs).
+These checks do not qualify integrated short rates or a discount law.

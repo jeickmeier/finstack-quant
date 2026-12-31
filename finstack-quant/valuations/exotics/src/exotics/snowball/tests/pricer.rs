@@ -177,6 +177,8 @@ fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
         HullWhiteCalibrationParams::new(0.05, 1e-12).expect("seeded sample"),
     )
     .with_config(Hw1fMcConfig {
+        // Literal FNV-1a seed for SNOWBALL-TEST and scenario base.
+        seed: 0x70f1_523c_7076_37d2,
         num_paths: 8,
         antithetic: false,
         min_steps_between_events: 1,
@@ -193,7 +195,9 @@ fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
     };
     let (estimate, result) = with_capture(Some(&request), price).unwrap();
     assert_eq!(estimate, plain);
-    let paths = result.unwrap().paths.unwrap().paths;
+    let data = result.unwrap().paths.unwrap();
+    assert_eq!(data.run.as_ref().unwrap().seed, Some(0x70f1_523c_7076_37d2));
+    let paths = data.paths;
     assert_eq!(paths.len(), 8);
     for path in paths {
         assert!(path.states.is_empty());
@@ -227,14 +231,25 @@ fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
             assert!((flow.amount.amount() - amount).abs() < 1e-8);
         }
         assert!((path.pv - pv).abs() < 1e-8);
-        // The captured payments, each at its captured discount factor, add
-        // up to the captured path PV.
-        let reconciled: f64 = path
+        // Independent 52-digit Hagan-West discount factors adjusted by
+        // the integrated OU process and half its variance, on streams 0–7.
+        let [first_df, second_df, last_df] = [
+            [0.9863468122062494, 0.9670204354529521, 0.9450623821507818],
+            [0.9863468122060963, 0.967020435452181, 0.945062382149772],
+            [0.9863468122058268, 0.9670204354514911, 0.9450623821488325],
+            [0.9863468122055166, 0.9670204354506806, 0.9450623821472989],
+            [0.9863468122060695, 0.9670204354518981, 0.9450623821490001],
+            [0.9863468122060847, 0.9670204354522614, 0.9450623821499098],
+            [0.9863468122059375, 0.9670204354515052, 0.9450623821485963],
+            [0.9863468122058026, 0.9670204354510835, 0.9450623821477958],
+        ][path.path_id];
+        for (flow, df) in path
             .cashflows
             .iter()
-            .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
-            .sum();
-        assert!((reconciled - path.pv).abs() < 1e-8);
+            .zip([first_df, second_df, last_df, last_df])
+        {
+            assert!((flow.discount_factor.unwrap() - df).abs() < 1e-14);
+        }
     }
 }
 
@@ -252,7 +267,8 @@ fn rate_exotic_defaults_match_explicit_estimator_configuration() {
     let explicit = pricer
         .with_config(Hw1fMcConfig {
             num_paths: 10_000,
-            seed: 42,
+            // FNV-1a of the instrument ID, byte 0xff and "base".
+            seed: 0x70f1_523c_7076_37d2,
             antithetic: true,
             min_steps_between_events: 4,
             basis_degree: 2,

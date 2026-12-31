@@ -46,19 +46,9 @@ impl StochasticPricer {
         }
     }
 
-    /// Asset correlation of a copula default model: the explicit deal
-    /// `CorrelationStructure` overrides the copula spec's scalar; `None` for
-    /// non-copula default models.
+    /// The selected copula alone determines systematic default dependence.
     pub(super) fn copula_rho(&self) -> Option<f64> {
-        match &self.config.tree_config.default_spec {
-            StochasticDefaultSpec::Copula { correlation, .. } => Some(
-                self.config
-                    .tree_config
-                    .asset_correlation_override
-                    .unwrap_or(*correlation),
-            ),
-            _ => None,
-        }
+        self.config.tree_config.default_spec.correlation()
     }
 
     /// Build the per-name copula default simulator, if the scenario uses a
@@ -131,7 +121,8 @@ impl StochasticPricer {
     /// `substream(k)` and the odd member negates its draws; independent
     /// paths use `substream(path_index)`.
     fn instrument_path_rng(&self, path_index: usize, antithetic: bool) -> (PhiloxRng, bool) {
-        let base = PhiloxRng::new(self.config.tree_config.seed ^ INSTRUMENT_PATH_SEED_SALT);
+        let base =
+            PhiloxRng::with_stream(self.config.tree_config.seed ^ INSTRUMENT_PATH_SEED_SALT, 0);
         if antithetic {
             (base.substream((path_index / 2) as u64), path_index % 2 == 1)
         } else {

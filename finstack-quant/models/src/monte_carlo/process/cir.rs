@@ -1,7 +1,7 @@
 //! CIR (Cox-Ingersoll-Ross) and CIR++ processes.
 //!
 //! Implements the square-root diffusion process used for modeling:
-//! - Short rates (Vasicek extension with mean-reverting variance)
+//! - Short rates (square-root mean reversion)
 //! - Stochastic volatility (variance component in Heston)
 //! - Credit intensities (default hazard rates)
 //!
@@ -19,26 +19,58 @@
 //!
 //! # Feller Condition
 //!
-//! For positivity: 2κθ ≥ σ²
-//! If violated, zero is attainable (but QE handles gracefully).
+//! With positive immigration and diffusion, 2κθ ≥ σ² prevents a positive
+//! factor from reaching zero. The QE approximation can have its own atom.
 
 use super::super::paths::ProcessParams;
 use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 
 /// CIR process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "RawCirParams")]
 pub struct CirParams {
-    /// Mean reversion speed (κ)
-    pub kappa: f64,
+    /// Mean reversion speed per model year.
+    kappa: f64,
     /// Long-term mean (θ)
-    pub theta: f64,
+    theta: f64,
     /// Volatility of volatility (σ)
-    pub sigma: f64,
+    sigma: f64,
 }
 
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RawCirParams {
+    /// Positive mean reversion speed per model year.
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    kappa: f64,
+    /// Nonnegative long-run level in factor units.
+    #[schemars(range(min = 0.0))]
+    theta: f64,
+    /// Diffusion in square-root factor units per square root model year.
+    #[schemars(range(min = 0.0))]
+    sigma: f64,
+}
+impl TryFrom<RawCirParams> for CirParams {
+    type Error = finstack_quant_core::Error;
+    fn try_from(raw: RawCirParams) -> Result<Self, Self::Error> {
+        Self::new(raw.kappa, raw.theta, raw.sigma)
+    }
+}
 impl CirParams {
+    /// Mean reversion speed in inverse model years.
+    pub fn get_kappa(&self) -> f64 {
+        self.kappa
+    }
+    /// Nonnegative long-run factor level.
+    pub fn get_theta(&self) -> f64 {
+        self.theta
+    }
+    /// Nonnegative diffusion in square-root factor units per square root model year.
+    pub fn get_sigma(&self) -> f64 {
+        self.sigma
+    }
+
     /// Create new CIR parameters with validation.
     ///
     /// # Errors
@@ -46,13 +78,13 @@ impl CirParams {
     /// Returns an error if:
     /// - `kappa <= 0` or non-finite
     /// - `theta < 0` or non-finite
-    /// - `sigma <= 0` or non-finite
+    /// - `sigma < 0` or non-finite
     ///
     /// # Arguments
     ///
     /// * `kappa` - Mean-reversion speed of the stochastic volatility or short-rate factor
     /// * `theta` - Long-run mean level of the mean-reverting stochastic factor
-    /// * `sigma` - Diffusion volatility of the process in decimal annual units
+    /// * `sigma` - Nonnegative diffusion in square-root factor units per square root model year
     pub fn new(kappa: f64, theta: f64, sigma: f64) -> finstack_quant_core::Result<Self> {
         if !kappa.is_finite() || kappa <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -64,9 +96,9 @@ impl CirParams {
                 "CIR theta (long-term mean) must be non-negative, got {theta}"
             )));
         }
-        if !sigma.is_finite() || sigma <= 0.0 {
+        if !sigma.is_finite() || sigma < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CIR sigma (volatility) must be positive, got {sigma}"
+                "CIR sigma (volatility) must be non-negative, got {sigma}"
             )));
         }
 
@@ -80,7 +112,7 @@ impl CirParams {
     /// Check if Feller condition is satisfied.
     ///
     /// Feller condition: 2κθ ≥ σ²
-    /// If satisfied, the process stays strictly positive.
+    /// A diagnostic only. The deterministic and absorbing limits are admitted.
     pub fn satisfies_feller(&self) -> bool {
         super::heston::satisfies_feller(self.kappa, self.theta, self.sigma)
     }
@@ -99,8 +131,7 @@ impl CirParams {
 ///
 /// # Discretization
 ///
-/// Use `QeCir` discretization (extracted from Heston QE) for best accuracy
-/// and guaranteed positivity.
+/// The dedicated QE discretization keeps the factor nonnegative.
 #[derive(Debug, Clone)]
 pub struct CirProcess {
     params: CirParams,
@@ -109,24 +140,10 @@ pub struct CirProcess {
 impl CirProcess {
     /// Create a new CIR process.
     ///
-    /// # Feller Condition Warning
+    /// # Arguments
     ///
-    /// If the Feller condition (2κθ ≥ σ²) is violated, a warning is logged.
-    /// When violated, the process can reach zero with positive probability,
-    /// though the QE scheme handles this gracefully via truncation.
+    /// * `params` - Checked coefficients for the unshifted square-root factor.
     pub fn new(params: CirParams) -> Self {
-        if !params.satisfies_feller() {
-            let feller_ratio = 2.0 * params.kappa * params.theta / (params.sigma * params.sigma);
-            tracing::warn!(
-                kappa = params.kappa,
-                theta = params.theta,
-                sigma = params.sigma,
-                feller_ratio = feller_ratio,
-                "CIR Feller condition violated (2κθ < σ²): process may reach zero. \
-                 Feller ratio = {:.4} (should be ≥ 1.0). QE scheme will truncate at zero.",
-                feller_ratio
-            );
-        }
         Self { params }
     }
 
@@ -137,10 +154,13 @@ impl CirProcess {
 }
 
 impl StochasticProcess for CirProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("qe_cir")
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
-        if initial_state.iter().any(|&x| x < 0.0) {
+        if initial_state.len() != 1 || !initial_state[0].is_finite() || initial_state[0] < 0.0 {
             return Err(finstack_quant_core::Error::Validation(
-                "initial_state CIR factor must be non-negative".into(),
+                "CIR requires a single finite non-negative factor".into(),
             ));
         }
         Ok(())
@@ -154,29 +174,31 @@ impl StochasticProcess for CirProcess {
         1
     }
 
-    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
-        // μ(v) = κ(θ − v⁺): full-truncation Euler (Lord, Koekkoek & van Dijk
-        // 2010) — both drift and diffusion read the truncated state v⁺ while
-        // the state itself may go negative. This matches the Heston variance
-        // leg; mixing truncated diffusion with raw-state drift ("partial
-        // truncation") is a different scheme with a different bias.
-        let v = x[0].max(0.0);
-        out[0] = self.params.kappa * (self.params.theta - v);
+    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        out[0] = self.params.kappa * (self.params.theta - x[0]);
+        Ok(())
     }
 
     fn diffusion(&self, _t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        // σ(v) = σ√(v⁺) — full truncation, see `drift`.
-        let v = x[0].max(0.0);
-        out[0] = self.params.sigma * v.sqrt();
+        self.validate_initial_domain(x)?;
+        out[0] = self.params.sigma * x[0].sqrt();
+        if !out[0].is_finite() {
+            return Err(finstack_quant_core::Error::Internal(
+                "CIR diffusion overflow".into(),
+            ));
+        }
         Ok(())
     }
 
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        if !x.is_empty() {
-            state.set(StateKey::ShortRate, x[0]);
-            state.set(StateKey::Spot, x[0]);
-        }
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        self.validate_initial_domain(x)?;
+        state.set(StateKey::ShortRate, x[0]);
+        Ok(())
     }
 }
 
@@ -201,7 +223,7 @@ impl ProcessMetadata for CirProcess {
 ///
 /// where φ(t) is chosen to fit the initial yield curve.
 ///
-/// State dimension: 1 (shifted rate x, actual rate is x + φ(t))
+/// State dimension: 1 (unshifted factor x, actual rate is x + φ(t))
 #[derive(Debug, Clone)]
 pub struct CirPlusPlusProcess {
     /// Base CIR process
@@ -220,7 +242,7 @@ impl CirPlusPlusProcess {
     /// * `cir` - Base CIR process
     /// * `shift_curve` - Deterministic shift values φ as decimal rates, one
     ///   per breakpoint; each applies from its breakpoint until the next
-    /// * `shift_times` - Strictly increasing finite time breakpoints in years
+    /// * `shift_times` - Strictly increasing finite start times in years from zero, with a flat tail
     ///
     /// # Errors
     ///
@@ -234,6 +256,11 @@ impl CirPlusPlusProcess {
     ) -> finstack_quant_core::Result<Self> {
         super::validate_piecewise_knots(&shift_times, &shift_curve, false, "CIR++ shift")?;
 
+        if shift_times[0] != 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "CIR++ shift must start at zero".into(),
+            ));
+        }
         Ok(Self {
             cir,
             shift_curve,
@@ -241,14 +268,39 @@ impl CirPlusPlusProcess {
         })
     }
 
-    /// Get φ(t) at a given time.
-    pub fn shift_at_time(&self, t: f64) -> f64 {
-        super::piecewise_constant_at(&self.shift_times, &self.shift_curve, t)
+    /// Right-continuous deterministic shift, constant beyond its last knot.
+    ///
+    /// # Arguments
+    ///
+    /// * `t` - Nonnegative finite model time in years.
+    pub fn shift_at_time(&self, t: f64) -> finstack_quant_core::Result<f64> {
+        if !t.is_finite() || t < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "CIR++ time must be finite and nonnegative".into(),
+            ));
+        }
+        Ok(super::piecewise_constant_at(
+            &self.shift_times,
+            &self.shift_curve,
+            t,
+        ))
     }
 
-    /// Get actual short rate r_t = x_t + φ(t).
-    pub fn actual_rate(&self, x: f64, t: f64) -> f64 {
-        x + self.shift_at_time(t)
+    /// Project the factor to a signed decimal short rate.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite nonnegative unshifted factor in decimal rate units.
+    /// * `t` - Nonnegative finite model time in years.
+    pub fn actual_rate(&self, x: f64, t: f64) -> finstack_quant_core::Result<f64> {
+        self.cir.validate_initial_domain(&[x])?;
+        let rate = x + self.shift_at_time(t)?;
+        if !rate.is_finite() {
+            return Err(finstack_quant_core::Error::Internal(
+                "CIR++ shifted rate overflow".into(),
+            ));
+        }
+        Ok(rate)
     }
 
     /// Get base CIR process.
@@ -258,13 +310,11 @@ impl CirPlusPlusProcess {
 }
 
 impl StochasticProcess for CirPlusPlusProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("qe_cir")
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
-        if initial_state.iter().any(|&x| x < 0.0) {
-            return Err(finstack_quant_core::Error::Validation(
-                "initial_state CIR factor must be non-negative".into(),
-            ));
-        }
-        Ok(())
+        self.cir.validate_initial_domain(initial_state)
     }
 
     fn dim(&self) -> usize {
@@ -275,9 +325,9 @@ impl StochasticProcess for CirPlusPlusProcess {
         1
     }
 
-    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         // The state x follows base CIR dynamics (shift doesn't affect SDE)
-        self.cir.drift(t, x, out);
+        self.cir.drift(t, x, out)
     }
 
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
@@ -286,12 +336,15 @@ impl StochasticProcess for CirPlusPlusProcess {
         Ok(())
     }
 
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        if !x.is_empty() {
-            let rate = self.actual_rate(x[0], state.time);
-            state.set(StateKey::ShortRate, rate);
-            state.set(StateKey::Spot, rate);
-        }
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        self.validate_initial_domain(x)?;
+        let rate = self.actual_rate(x[0], state.time)?;
+        state.set(StateKey::ShortRate, rate);
+        Ok(())
     }
 }
 
@@ -333,14 +386,14 @@ mod tests {
         // Above mean
         let x = vec![0.05];
         let mut drift = vec![0.0];
-        process.drift(0.0, &x, &mut drift);
+        process.drift(0.0, &x, &mut drift).expect("valid drift");
         assert!(drift[0] < 0.0); // Pull down
         // Conditional coefficients evaluated separately in binary64.
         assert_eq!(drift[0], -0.0030000000000000005);
 
         // Below mean
         let x2 = vec![0.03];
-        process.drift(0.0, &x2, &mut drift);
+        process.drift(0.0, &x2, &mut drift).expect("valid drift");
         assert!(drift[0] > 0.0); // Pull up
         assert_eq!(drift[0], 0.0030000000000000005);
     }
@@ -370,14 +423,14 @@ mod tests {
 
         let cir_pp = CirPlusPlusProcess::new(cir, shift_curve, shift_times).unwrap();
 
-        assert_eq!(cir_pp.shift_at_time(0.0), 0.01);
-        assert_eq!(cir_pp.shift_at_time(0.5), 0.01);
-        assert_eq!(cir_pp.shift_at_time(1.0), 0.02);
-        assert_eq!(cir_pp.shift_at_time(2.0), 0.02);
+        assert_eq!(cir_pp.shift_at_time(0.0).unwrap(), 0.01);
+        assert_eq!(cir_pp.shift_at_time(0.5).unwrap(), 0.01);
+        assert_eq!(cir_pp.shift_at_time(1.0).unwrap(), 0.02);
+        assert_eq!(cir_pp.shift_at_time(2.0).unwrap(), 0.02);
 
         // Actual rate
-        assert_eq!(cir_pp.actual_rate(0.03, 0.0), 0.04); // x + φ(0)
-        assert_eq!(cir_pp.actual_rate(0.03, 1.5), 0.05); // x + φ(1.5)
+        assert_eq!(cir_pp.actual_rate(0.03, 0.0).unwrap(), 0.04); // x + φ(0)
+        assert_eq!(cir_pp.actual_rate(0.03, 1.5).unwrap(), 0.05); // x + φ(1.5)
     }
 
     #[test]
@@ -388,10 +441,10 @@ mod tests {
         let cir_pp = CirPlusPlusProcess::new(cir, vec![0.01, 0.02], vec![0.0, 1.0]).unwrap();
         let mut state = PathState::new(1, 1.5);
 
-        cir_pp.populate_path_state(&[0.03], &mut state);
+        cir_pp.populate_path_state(&[0.03], &mut state).unwrap();
 
         assert_eq!(state.get(StateKey::ShortRate), Some(0.05));
-        assert_eq!(state.spot(), Some(0.05));
+        assert_eq!(state.spot(), None);
     }
 
     #[test]
@@ -404,7 +457,7 @@ mod tests {
         // The state x follows base CIR dynamics
         let x = vec![0.04];
         let mut drift = vec![0.0];
-        cir_pp.drift(0.0, &x, &mut drift);
+        cir_pp.drift(0.0, &x, &mut drift).expect("valid drift");
 
         // Drift should be same as base CIR
         // Hand-evaluated mean reversion at a one-point spread (binary64).
@@ -418,6 +471,12 @@ mod tests {
                 .map(CirProcess::new)
                 .unwrap()
         };
+        assert!(CirPlusPlusProcess::new(cir(), vec![0.01], vec![0.5]).is_err());
+        let signed = CirPlusPlusProcess::new(cir(), vec![-0.5, f64::MAX], vec![0., 1.]).unwrap();
+        assert_eq!(signed.actual_rate(0.125, 0.).unwrap(), -0.375);
+        assert!(signed.actual_rate(-0.01, 0.).is_err());
+        assert!(signed.actual_rate(f64::MAX, 1.).is_err());
+        assert!(signed.actual_rate(0.03, f64::NAN).is_err());
         assert!(CirPlusPlusProcess::new(cir(), vec![], vec![]).is_err());
         assert!(CirPlusPlusProcess::new(cir(), vec![0.01], vec![0.0, 1.0]).is_err());
         assert!(CirPlusPlusProcess::new(cir(), vec![0.01, 0.02], vec![1.0, 1.0]).is_err());

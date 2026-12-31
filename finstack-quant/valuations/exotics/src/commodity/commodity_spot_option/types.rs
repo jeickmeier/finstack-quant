@@ -419,7 +419,7 @@ impl CommoditySpotOption {
         } else {
             self.required_spot(market)?
         };
-        let q = implied_carry(spot, forward, r, t);
+        let q = implied_carry(spot, forward, r, t)?;
 
         Ok(CommoditySpotOptionInputs {
             forward,
@@ -503,43 +503,20 @@ impl CommoditySpotOption {
         }
         let t = self.time_to_expiry(as_of)?;
 
-        let p = &mc_params.params;
-
-        // Build risk-neutral Schwartz-Smith process. Schwartz & Smith
-        // (2000) risk-neutralize the short-term factor with a
-        // CONSTANT drift shift at unchanged mean-reversion speed:
-        //   dX = (-kappa·X - lambda_x) dt + sigma_x dW*_X
-        // (inflating kappa by lambda_x would distort the futures
-        // volatility term structure e^{-kappa·tau}).
-        let ss_params = SchwartzSmithParams::new(p.kappa, p.sigma_x, p.mu_y, p.sigma_y, p.rho_xy)?
-            .with_lambda_x(p.lambda_x)?;
-
-        let initial_spot = self.required_spot(market)?;
-
-        let mut process = SchwartzSmithProcess::from_spot(ss_params, initial_spot, None)?;
-
-        // Pin the simulated forward to the market: the closed-form
-        // futures curve F_model(0,T) (Schwartz-Smith 2000, eq. 9) is
-        // calibrated to the market forward by shifting the long-term
-        // drift — A(T) is linear in mu_y with coefficient T, so
-        //   mu_y* = mu_y + ln(F_mkt / F_model) / T
-        // makes E^Q[S_T] equal the same forward the Black-76 branch
-        // discounts. Without this, the SS-MC price embeds an
-        // arbitrary carry inconsistent with the price curve.
-        let market_forward = self.forward_price(market, as_of)?;
-        if market_forward > 0.0 && t > 0.0 {
-            let model_forward = process.futures_price(t);
-            let mu_adjustment = (market_forward / model_forward).ln() / t;
-            let pinned_params = SchwartzSmithParams::new(
-                p.kappa,
-                p.sigma_x,
-                p.mu_y + mu_adjustment,
-                p.sigma_y,
-                p.rho_xy,
-            )?
-            .with_lambda_x(p.lambda_x)?;
-            process = SchwartzSmithProcess::from_spot(pinned_params, initial_spot, None)?;
-        }
+        // One expiry under the supplied pricing law. The commodity owner uses
+        // the spot as the initial long level and no short deviation. The
+        // relative tolerance allows log/exp rounding while rejecting lost pins.
+        const PIN_RELATIVE_TOLERANCE: f64 = 1e-12;
+        let process = SchwartzSmithProcess::from_spot(
+            mc_params.params.clone(),
+            self.required_spot(market)?,
+            0.0,
+        )?
+        .pin_expected_spot(
+            t,
+            self.forward_price(market, as_of)?,
+            PIN_RELATIVE_TOLERANCE,
+        )?;
         let disc_scheme = ExactSchwartzSmith::new();
 
         // Discount factor
@@ -556,9 +533,15 @@ impl CommoditySpotOption {
                 self.expiry,
                 [],
             );
-        let mut engine_config = McEngineConfig::new(mc_params.num_paths, time_grid)
-            .parallel(true)
-            .with_process(&process);
+        // This registered pricer selects its execution mode. WASM runs the
+        // same independent Philox path streams serially.
+        let mut engine_config = McEngineConfig::new(
+            mc_params.num_paths,
+            time_grid,
+            !cfg!(target_arch = "wasm32"),
+            false,
+        )
+        .with_process(&process);
         engine_config.seed = Some(seed);
         engine_config.settlement_date = Some(self.expiry);
         if let Some(metadata) = &mut engine_config.process_params {
@@ -570,11 +553,11 @@ impl CommoditySpotOption {
         }
         let engine = McEngine::new(engine_config);
 
-        let rng = PhiloxRng::new(seed);
+        let rng = PhiloxRng::with_stream(seed, 0);
         let initial_state = process.initial_state().to_vec();
         let maturity_step = mc_params.num_steps;
 
-        let payoff = European::new(self.option_type, self.strike, 1.0, maturity_step)
+        let payoff = European::new(self.option_type, self.strike, 1.0, maturity_step)?
             .with_observation_dates(dates);
         let estimate = engine
             .price(McPricingInputs {

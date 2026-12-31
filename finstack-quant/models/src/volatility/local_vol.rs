@@ -27,11 +27,11 @@
 //!   [`check_surface`](crate::volatility::arbitrage::check_surface)
 //!   evaluates: central differences inside the grid, one-sided at its edges.
 //! - The local volatility is stored on the grid of the implied surface and
-//!   interpolated bilinearly, with flat extrapolation outside it.
+//!   interpolated bilinearly, with explicit strict or flat boundaries.
 //! - An implied surface with butterfly (`g ≤ 0`) or calendar (`∂w/∂T < 0`)
 //!   arbitrage has no local volatility; extraction returns an error naming the
 //!   first offending node. Smooth the quotes first
-//!   ([`LocalVolSurface::from_implied_vol_smoothed`]) or repair the surface.
+//!   ([`LocalVolSurface::from_implied_vol`]) or repair the surface.
 //!
 //! # Reference
 //!
@@ -39,8 +39,9 @@
 //! - Gatheral, J. (2006). *The Volatility Surface: A Practitioner's Guide*.
 //!   John Wiley & Sons. Chapters 1-2. `docs/REFERENCES.md#gatheral-volatility-surface`
 
+use super::VolBoundary;
 pub use crate::volatility::dupire::ImpliedWingPolicy;
-use crate::volatility::dupire::dupire_node;
+use crate::volatility::dupire::{finite_diff_time, node_density};
 use finstack_quant_core::InputError;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -94,10 +95,21 @@ pub enum LocalVolGridKind {
     Calibrated,
 }
 
+/// Exact inputs for replay of a pointwise Dupire extraction.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DupireInputs {
+    surface: VolSurface,
+    forwards: Vec<f64>,
+    wing_policy: ImpliedWingPolicy,
+    region: [usize; 4],
+    sigma_strikes: Option<f64>,
+}
+
 /// Local volatility surface `σ_loc(T, K)` on a rectangular expiry-by-strike
 /// grid. Explicit and pointwise grids interpolate bilinearly. Premium-calibrated
 /// rows are constant across each preceding tenor interval and linear in strike.
-/// Outside the grid the nearest boundary value applies.
+/// Outside the grid only an explicit flat policy extends the nearest boundary.
 ///
 /// # Invariants
 ///
@@ -133,11 +145,12 @@ pub enum LocalVolGridKind {
 ///
 /// // One forward per expiry: F(T) = S·exp((r − q)·T) with S = 100, r − q = 2%.
 /// let forwards = [100.5012520859401, 101.00501670841679, 102.02013400267558, 104.08107741923882];
-/// let local_vol = LocalVolSurface::from_implied_vol(&surface, &forwards, finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat)?;
+/// let local_vol = LocalVolSurface::from_implied_vol(&surface, &forwards, finstack_quant_models::volatility::local_vol::ImpliedWingPolicy::Flat, None, None)?;
 ///
 /// assert_eq!(local_vol.grid_shape(), (4, 5));
 /// // A negative skew is steeper in local than in implied volatility.
-/// assert!(local_vol.value(1.0, 90.0) > local_vol.value(1.0, 110.0));
+/// use finstack_quant_models::volatility::VolBoundary::Strict;
+/// assert!(local_vol.value(1.0, 90.0, Strict)? > local_vol.value(1.0, 110.0, Strict)?);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -145,6 +158,9 @@ pub enum LocalVolGridKind {
 pub struct LocalVolSurface {
     /// Grid construction and interpolation convention.
     kind: LocalVolGridKind,
+    /// Original implied quotes, forward association and query choices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dupire: Option<Box<DupireInputs>>,
     /// Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
     #[serde(skip_serializing_if = "Option::is_none")]
     calibration_forwards: Option<Vec<f64>>,
@@ -163,6 +179,9 @@ pub struct LocalVolSurface {
 struct RawLocalVolSurface {
     /// Source and time interpolation policy.
     kind: LocalVolGridKind,
+    /// Original implied quotes, forward association and query choices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dupire: Option<Box<DupireInputs>>,
     /// Calibration carry basis indexed by time: inception spot followed by one outright forward per tenor.
     #[serde(skip_serializing_if = "Option::is_none")]
     calibration_forwards: Option<Vec<f64>>,
@@ -193,6 +212,29 @@ impl TryFrom<RawLocalVolSurface> for LocalVolSurface {
             })
         {
             return Err(Error::Validation("calibrated local volatility requires its positive inception spot and one positive forward per tenor".into()));
+        }
+        if (raw.kind == LocalVolGridKind::Pointwise) != raw.dupire.is_some() {
+            return Err(Error::Validation(
+                "only pointwise local volatility requires Dupire inputs".into(),
+            ));
+        }
+        if let Some(inputs) = raw.dupire {
+            let derived = Self::from_implied_vol(
+                &inputs.surface,
+                &inputs.forwards,
+                inputs.wing_policy,
+                Some(inputs.region),
+                inputs.sigma_strikes,
+            )?;
+            if derived.expiries != grid.expiries
+                || derived.strikes != grid.strikes
+                || derived.local_vols != grid.local_vols
+            {
+                return Err(Error::Validation(
+                    "local volatility does not match its Dupire inputs".into(),
+                ));
+            }
+            return Ok(derived);
         }
         grid.calibration_forwards = raw.calibration_forwards;
         grid.kind = raw.kind;
@@ -298,6 +340,7 @@ impl LocalVolSurface {
         }
         Ok(Self {
             kind: LocalVolGridKind::Explicit,
+            dupire: None,
             calibration_forwards: None,
             expiries,
             strikes,
@@ -362,6 +405,11 @@ impl LocalVolSurface {
     ///   `F_T = S·exp((r − q)·T)`.
     /// * `wing_policy` - `Strict` requires matched strikes on observed support.
     ///   `Flat` extends the nearest boundary implied volatility beyond each wing.
+    /// * `region` - Half-open original index ranges [first row, end row, first
+    ///   column, end column], or `None` for the full grid. Stencils always
+    ///   use the full source even for singleton outputs.
+    /// * `sigma_strikes` - Positive finite Gaussian smoothing width in strike
+    ///   units. Select `None` to use the original implied quotes unchanged.
     ///
     /// # Returns
     ///
@@ -381,106 +429,129 @@ impl LocalVolSurface {
         surface: &VolSurface,
         forwards: &[f64],
         wing_policy: ImpliedWingPolicy,
+        region: Option<[usize; 4]>,
+        sigma_strikes: Option<f64>,
     ) -> Result<Self> {
         validate_diagnostic_grid(surface, forwards)?;
-        let expiries = surface.expiries().to_vec();
-        let strikes = surface.secondary_values().to_vec();
-
-        let mut local_vols = Vec::with_capacity(expiries.len() * strikes.len());
-        for (ei, &t) in expiries.iter().enumerate() {
-            for (si, &strike) in strikes.iter().enumerate() {
+        let expiries = surface.expiries();
+        let strikes = surface.secondary_values();
+        let region = super::dupire::checked_region(surface, region)?;
+        let [r0, r1, c0, c1] = region;
+        let size = (r1 - r0)
+            .checked_mul(c1 - c0)
+            .ok_or_else(|| Error::Validation("Dupire output size overflow".into()))?;
+        let mut local_vols = Vec::new();
+        local_vols
+            .try_reserve_exact(size)
+            .map_err(|_| Error::Internal("Dupire output allocation failed".into()))?;
+        let smoothed = sigma_strikes
+            .map(|width| Self::smooth(surface, width))
+            .transpose()?;
+        let effective = smoothed.as_ref().unwrap_or(surface);
+        for (ei, &t) in expiries.iter().enumerate().take(r1).skip(r0) {
+            for (si, &strike) in strikes.iter().enumerate().take(c1).skip(c0) {
                 let arbitrage = |what: String| {
                     Error::Validation(format!(
                         "cannot extract local volatility at expiry {t}, strike {strike}: {what}"
                     ))
                 };
-                let node = dupire_node(surface, forwards, ei, si, wing_policy)
+                let density = node_density(effective, forwards[ei], ei, si)
+                    .map_err(|err| arbitrage(err.to_string()))?
                     .ok_or_else(|| arbitrage("implied total variance is not positive".into()))?;
-                let dw_dt = node.dw_dt.ok_or_else(|| {
-                    arbitrage("matched strike outside implied volatility support".into())
-                })?;
-                if !(node.density.is_finite() && node.density > 0.0) {
-                    return Err(arbitrage(format!(
-                        "the Dupire density is {:e}, not positive (butterfly arbitrage)",
-                        node.density
-                    )));
+                let slope =
+                    finite_diff_time(effective, expiries, forwards, ei, strike, wing_policy)
+                        .map_err(|err| arbitrage(err.to_string()))?
+                        .ok_or_else(|| {
+                            arbitrage("matched strike outside implied volatility support".into())
+                        })?;
+                if density.significand() <= 0.0 {
+                    return Err(arbitrage(
+                        "nonpositive Dupire density (butterfly arbitrage)".into(),
+                    ));
                 }
-                if !dw_dt.is_finite() || dw_dt < 0.0 {
-                    return Err(arbitrage(format!(
-                        "total variance falls with expiry at fixed log-moneyness, slope {dw_dt:e} \
-                         (calendar arbitrage)"
-                    )));
+                if slope.significand() < 0.0 {
+                    return Err(arbitrage("total variance falls with expiry at fixed log-moneyness (calendar arbitrage)".into()));
                 }
-                let local_vol = (dw_dt / node.density).sqrt();
-                if !local_vol.is_finite() {
-                    return Err(arbitrage("the local variance is not finite".into()));
-                }
+                let local_vol = slope
+                    .div_scaled(density)
+                    .sqrt()
+                    .and_then(|s| s.checked_value())
+                    .map_err(|err| arbitrage(err.to_string()))?;
                 local_vols.push(local_vol);
             }
         }
 
-        let mut grid = Self::new(expiries, strikes, local_vols)?;
+        let mut grid = Self::new(
+            expiries[r0..r1].to_vec(),
+            strikes[c0..c1].to_vec(),
+            local_vols,
+        )?;
         grid.kind = LocalVolGridKind::Pointwise;
+        grid.dupire = Some(Box::new(DupireInputs {
+            surface: surface.clone(),
+            forwards: forwards.to_vec(),
+            wing_policy,
+            region,
+            sigma_strikes,
+        }));
         Ok(grid)
     }
 
-    /// Extract local volatility after Gaussian smoothing of the implied
-    /// volatilities along the strike axis.
-    ///
-    /// Each implied volatility is replaced by the Gaussian-kernel weighted
-    /// average of its expiry row before [`Self::from_implied_vol`] runs. This
-    /// regularises the second strike derivative, which is noisy on
-    /// market-calibrated grids and is the usual source of a non-positive
-    /// Dupire density.
-    ///
-    /// # Arguments
-    ///
-    /// * `surface` - Unshifted Black implied volatilities, as for
-    ///   [`Self::from_implied_vol`]; other quote conventions and axes are
-    ///   rejected before smoothing.
-    /// * `forwards` - Forward price of the underlying for each surface expiry,
-    ///   as for [`Self::from_implied_vol`].
-    /// * `sigma_strikes` - Standard deviation of the Gaussian kernel in strike
-    ///   (price) units, non-negative. Zero disables smoothing and equals
-    ///   [`Self::from_implied_vol`].
-    ///
-    /// * `wing_policy` - Require observed matched strikes or extend the boundary implied sigma flat.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if `sigma_strikes` is negative or not
-    /// finite, and every error of [`Self::from_implied_vol`], evaluated on
-    /// the smoothed surface.
-    pub fn from_implied_vol_smoothed(
-        surface: &VolSurface,
-        forwards: &[f64],
-        sigma_strikes: f64,
-        wing_policy: ImpliedWingPolicy,
-    ) -> Result<Self> {
-        validate_diagnostic_grid(surface, forwards)?;
-        if !(sigma_strikes.is_finite() && sigma_strikes >= 0.0) {
+    fn smooth(surface: &VolSurface, sigma_strikes: f64) -> Result<VolSurface> {
+        if !sigma_strikes.is_finite() || sigma_strikes <= 0. {
             return Err(Error::Validation(
-                "sigma_strikes must be finite and non-negative".to_string(),
+                "sigma_strikes must be finite and positive".into(),
             ));
         }
-        if sigma_strikes == 0.0 {
-            return Self::from_implied_vol(surface, forwards, wing_policy);
+        let width = surface.secondary_values().len();
+        if surface.vols().len().checked_mul(width).is_none()
+            || width
+                > finstack_quant_core::math::MAX_WORKSPACE_BYTES
+                    / size_of::<finstack_quant_core::math::scaled::ScaledFloat>()
+        {
+            return Err(Error::Validation(
+                "Dupire smoothing exceeds addressable workspace".into(),
+            ));
         }
-
         let expiries = surface.expiries();
         let strikes = surface.secondary_values();
-        let mut smoothed_vols = Vec::with_capacity(expiries.len() * strikes.len());
+        let mut smoothed_vols = Vec::new();
+        smoothed_vols
+            .try_reserve_exact(surface.vols().len())
+            .map_err(|_| Error::Internal("Dupire smoothing allocation failed".into()))?;
+        let mut terms = Vec::new();
+        terms
+            .try_reserve_exact(width)
+            .map_err(|_| Error::Internal("Dupire smoothing workspace allocation failed".into()))?;
+        let mut sum = finstack_quant_core::math::scaled::ScaledSum::default();
         for raw in surface.vols().chunks_exact(strikes.len()) {
+            if raw.iter().all(|vol| vol.to_bits() == raw[0].to_bits()) {
+                smoothed_vols.extend_from_slice(raw);
+                continue;
+            }
             for &k_center in strikes {
-                let mut weight_sum = 0.0;
-                let mut value_sum = 0.0;
+                use finstack_quant_core::math::scaled::ScaledFloat;
+                let mut weights = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+                terms.clear();
                 for (&k_j, &vol) in strikes.iter().zip(raw) {
                     let d = (k_j - k_center) / sigma_strikes;
-                    let w = (-0.5 * d * d).exp();
-                    weight_sum += w;
-                    value_sum += w * vol;
+                    let log_weight = -0.5 * d * d;
+                    let weight = log_weight.exp();
+                    weights.add(weight)?;
+                    let weighted = if weight.is_normal() {
+                        ScaledFloat::new(weight).mul_scaled(ScaledFloat::new(vol))
+                    } else {
+                        // Even a weight below the binary64 range can still
+                        // contribute after multiplication by a large quote.
+                        ScaledFloat::new((log_weight + vol.ln()).exp())
+                    };
+                    terms.push(weighted);
                 }
-                smoothed_vols.push(value_sum / weight_sum);
+                smoothed_vols.push(
+                    sum.sum(terms.iter().copied())?
+                        .div_scaled(ScaledFloat::new(weights.get_total()?))
+                        .checked_value()?,
+                );
             }
         }
 
@@ -499,7 +570,11 @@ impl LocalVolSurface {
             surface.displacements(),
         )?;
 
-        Self::from_implied_vol(&smoothed_surface, forwards, wing_policy)
+        let smoothed_surface = match surface.expiry_clock() {
+            Some(clock) => smoothed_surface.with_expiry_clock(clock.clone()),
+            None => smoothed_surface,
+        };
+        Ok(smoothed_surface)
     }
 
     /// Returns the origin and time interpolation convention of this grid.
@@ -534,49 +609,65 @@ impl LocalVolSurface {
         }
     }
 
-    fn bucket_vol(&self, idx: usize, spot: f64) -> f64 {
-        let width = self.strikes.len();
-        let start = idx.min(self.expiries.len() - 1) * width;
-        super::source::linear_clamped(&self.strikes, &self.local_vols[start..start + width], spot)
-    }
-
-    /// Evaluate the local volatility at a given (expiry, strike) point.
+    /// Evaluate annualized local sigma at an elapsed time and spot.
     ///
-    /// Calibrated rows apply from the preceding tenor (inclusive) to the row tenor (exclusive).
-    /// Explicit and pointwise grids interpolate bilinearly. For coordinates outside
-    /// the grid, clamps to the nearest boundary value (flat extrapolation).
+    /// Calibrated rows apply from the preceding tenor (inclusive) to the row
+    /// tenor (exclusive). Explicit and pointwise grids interpolate bilinearly.
     ///
     /// # Arguments
     ///
-    /// * `expiry` - Time in years from the surface's valuation date.
-    /// * `strike` - Level of the underlying in price units; in a simulation,
-    ///   the spot at that time.
+    /// * `expiry` - Finite nonnegative time in model years from inception.
+    /// * `strike` - Positive finite spot in the grid's price units.
+    /// * `boundary` - Reject unsupported coordinates or hold the nearest
+    ///   boundary flat. Calibrated time buckets start at zero.
     ///
-    /// # Returns
+    /// # Errors
     ///
-    /// Local volatility `σ_loc(T, K)` as an annualized decimal; `NaN` if
-    /// either coordinate is `NaN`.
-    pub fn value(&self, expiry: f64, strike: f64) -> f64 {
-        if expiry.is_nan() || strike.is_nan() {
-            return f64::NAN;
+    /// Rejects invalid coordinates, strict extrapolation and unresolved interpolation.
+    pub fn value(&self, expiry: f64, strike: f64, boundary: VolBoundary) -> Result<f64> {
+        if !expiry.is_finite() || expiry < 0. || !strike.is_finite() || strike <= 0. {
+            return Err(Error::Validation(
+                "local volatility requires finite nonnegative time and positive spot".into(),
+            ));
         }
+        let width = self.strikes.len();
+        let row = |index: usize| {
+            let start = index * width;
+            super::source::linear(
+                &self.strikes,
+                &self.local_vols[start..start + width],
+                strike,
+                boundary,
+            )
+        };
+        let last = self.expiries.len() - 1;
         if self.kind == LocalVolGridKind::Calibrated {
-            let idx = self.expiries.partition_point(|t| *t <= expiry);
-            return self.bucket_vol(idx, strike);
+            if boundary == VolBoundary::Strict && expiry > self.expiries[last] {
+                return Err(Error::Validation(
+                    "time beyond calibrated volatility support".into(),
+                ));
+            }
+            return row(self.expiries.partition_point(|t| *t <= expiry).min(last));
         }
-        let n_str = self.strikes.len();
-        let (e0, e1, u) = super::source::segment_clamped(&self.expiries, expiry);
-        let (s0, s1, v) = super::source::segment_clamped(&self.strikes, strike);
-        if e0 == e1 && s0 == s1 {
-            return self.local_vols[e0 * n_str + s0];
+        let time = match boundary {
+            VolBoundary::Strict => expiry,
+            VolBoundary::Flat => expiry.clamp(self.expiries[0], self.expiries[last]),
+        };
+        let (lo, hi) = super::source::segment(&self.expiries, time)?;
+        if lo == hi {
+            return row(lo);
         }
-        super::source::bilinear(
-            self.local_vols[e0 * n_str + s0],
-            self.local_vols[e1 * n_str + s0],
-            self.local_vols[e0 * n_str + s1],
-            self.local_vols[e1 * n_str + s1],
-            u,
-            v,
+        let spot = match boundary {
+            VolBoundary::Strict => strike,
+            VolBoundary::Flat => strike.clamp(self.strikes[0], self.strikes[width - 1]),
+        };
+        let (l, r) = super::source::segment(&self.strikes, spot)?;
+        let v = |i: usize, j: usize| self.local_vols[i * width + j];
+        super::source::blend(
+            [v(lo, l), v(hi, l), v(lo, r), v(hi, r)],
+            super::source::weights(self.expiries[lo], self.expiries[hi], time),
+            super::source::weights(self.strikes[l], self.strikes[r], spot),
+            false,
         )
     }
 

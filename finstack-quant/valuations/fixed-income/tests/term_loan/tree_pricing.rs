@@ -118,14 +118,14 @@ fn capture_reconciles_settlement_carry_across_coupon_outside_root_window() {
     assert!(tree.nodes.iter().all(|n| n.step >= 2));
     let df = tree.settlement_discount_factor.unwrap();
     let prior = tree.pre_settlement_pv.unwrap();
-    // Independent 40-step Ho-Lee rollback, using the closed-form log-cosh
+    // Independent 40-step ACT/365F Ho-Lee rollback using the log-cosh
     // drift on the flat curve and the level exercise boundary correction.
     // The $150k coupon settles one Act/360 day after the valuation date.
     // Check each USD component directly to microdollar precision.
     assert!((df - 0.999_861_120_755_726_3).abs() < 1e-15);
     assert!((prior - 149_979.168_113_358_96).abs() < 1e-6);
-    assert!((tree.root_value.unwrap() - 10_165_917.578_032_054).abs() < 1e-6);
-    assert!((pv.amount() - 10_314_484.911_194_827).abs() < 1e-6);
+    assert!((tree.root_value.unwrap() - 10_168_984.510_332_31).abs() < 1e-6);
+    assert!((pv.amount() - 10_317_551.417_561_842).abs() < 1e-6);
 }
 
 #[test]
@@ -216,14 +216,14 @@ fn oas_round_trip_near_zero_at_model_price() {
     let market = base_market(as_of);
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
 
-    // Offline 100-step Ho-Lee rollback using the analytical log-cosh
+    // Offline 100-step ACT/365F Ho-Lee rollback using analytical log-cosh
     // drift, 1% normal volatility and level exercise boundary correction.
     // Jan 2 settlement strips one Act/360 day of accrued from the root.
-    let clean_pct = 101.770_511_059_597_74;
+    let clean_pct = 101.802_877_775_495_56;
     let pv = pricer
         .price_callable(&loan, &market, as_of)
         .expect("callable PV");
-    assert!((pv.amount() - 10_177_304.159_994_502).abs() < 1e-6);
+    assert!((pv.amount() - 10_180_540.382_077_78).abs() < 1e-6);
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, clean_pct)
         .unwrap();
@@ -257,8 +257,6 @@ fn captured_joint_term_loan_is_the_same_rollback() {
         )
         .expect("market");
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
-    let price = || pricer.price_callable(&loan, &market, as_of);
-    let expected = price().expect("base");
     let request = CaptureRequest {
         paths: None,
         tree: Some(TreeWindow {
@@ -267,6 +265,31 @@ fn captured_joint_term_loan_is_the_same_rollback() {
             ..Default::default()
         }),
     };
+    // Absent factor volatilities give a single reachable state per level.
+    let (_, deterministic) = with_capture(Some(&request), || {
+        pricer.price_callable(&loan, &market, as_of)
+    })
+    .expect("deterministic");
+    let deterministic = deterministic.unwrap().tree.unwrap();
+    assert_eq!(
+        (deterministic.nodes.len(), deterministic.edges.len()),
+        (2, 1)
+    );
+    deterministic.validate().expect("deterministic transition");
+    assert!(
+        deterministic
+            .nodes
+            .iter()
+            .all(|n| n.recovery.is_some_and(|value| value > 0.))
+    );
+
+    // Two stochastic axes give the full Cartesian product.
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.01);
+    model.hazard_sigma = Some(0.01);
+    model.rate_credit_correlation = Some(0.0);
+    let price = || pricer.price_callable(&loan, &market, as_of);
+    let expected = price().expect("base");
     let (actual, capture) = with_capture(Some(&request), price).expect("capture");
     assert_eq!(actual, expected);
     let tree = capture.expect("requested").tree.expect("two levels");
@@ -274,11 +297,23 @@ fn captured_joint_term_loan_is_the_same_rollback() {
     assert_eq!(tree.nodes.len(), 925);
     assert_eq!(tree.edges.len(), 1_764);
     assert_eq!(tree.currency.as_deref(), Some("USD"));
+    // A floored state has no default cash. Both kinds of node occur
+    // within this window under the stochastic intensity specification.
+    assert!(tree.nodes.iter().any(|n| n.hazard_rate == Some(0.0)));
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.hazard_rate.is_some_and(|h| h > 0.0))
+    );
+    for n in &tree.nodes {
+        match n.hazard_rate.expect("departing hazard") {
+            0.0 => assert_eq!(n.recovery, Some(0.0)),
+            h => assert!(h > 0.0 && n.recovery.is_some_and(|value| value > 0.0)),
+        }
+    }
     assert!(tree.nodes.iter().all(|n| n.short_rate.is_some()
-        && n.hazard_rate.is_some()
         && n.call_value.is_some()
         && n.call_friction == Some(50_000.)
-        && n.recovery.is_some_and(|value| value > 0.)
         && n.continuation.is_some()
         && n.raw_value == n.value));
     tree.validate().expect("joint transitions");
@@ -593,8 +628,9 @@ fn quoted_oas_discounts_off_grid_cashflows_at_event_time() {
     let market = base_market(as_of);
     // Independent DCF of the twenty quarterly 6% Act/360 coupons plus
     // par, with modified-following payments. The continuous rate is
-    // 5%, plus a quarterly 200 bp from Jan 2 onward. USD, within one dollar.
-    let expected = 9_563_166.457_865;
+    // 5% ACT/360, converted to ACT/365F before applying a quarterly
+    // 200 bp shift from Jan 2 onward. USD, within one dollar.
+    let expected = 9_574_646.606_226;
     let actual = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
         .expect("tree OAS PV")
@@ -665,7 +701,7 @@ fn off_cycle_immediate_par_call_includes_accrued() {
 /// and the rates-credit lattice: the OAS reaches the valuator and the
 /// induction unchanged. Prices are pinned per libm. On the rates-credit lattice
 /// the OAS replaces the 3% default losses: an independent rollback of the
-/// promised cash at 5% plus a continuous 75 bp gives 10,090,821.879782.
+/// promised cash at 5% ACT/360 plus 75 bp ACT/365F gives 10,095,397.251338.
 #[test]
 fn term_loan_tree_prices_are_bit_pinned() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -704,8 +740,8 @@ fn term_loan_tree_prices_are_bit_pinned() {
 
     let got = [short_rate.to_bits(), rates_credit.to_bits()];
     // Single-step non-smearing placement pinned across macOS and Linux libm (<= 32 ULPs tolerance).
-    // The short-rate value includes the level-wide call correction.
-    const PINNED: [u64; 2] = [4_711_601_901_462_419_541, 4_711_679_079_347_596_481];
+    // HO_LEE_REFERENCES.md derives both controls, including the level-wide call correction.
+    const PINNED: [u64; 2] = [4_711_605_533_927_516_406, 4_711_681_535_731_496_534];
     assert!(
         got[0].abs_diff(PINNED[0]) <= 32 && got[1].abs_diff(PINNED[1]) <= 32,
         "term loan tree prices moved off the pinned single-step baseline: short_rate={short_rate} rates_credit={rates_credit} bits={got:?}"

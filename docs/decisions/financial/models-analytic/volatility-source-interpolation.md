@@ -2,16 +2,15 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** 2026-12-30. Typed coordinates and quote results for native volatility grids, SABR cubes, fixed-expiry slices and FX delta smiles.
 
-**Validation status:** Source and caller paths inspected. Independent scalar arithmetic checks support the proposed formulas. Production implementation, independent model qualification and end-to-end host checks remain pending.
+**Validation status:** The grid, cube and FX tests cover quote family, displacement, expiry and interpolation. Host examples exercise typed source selection.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for explicit volatility-source evaluation and materialization
 
-All 27 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 27 decisions were accepted on **2026-11-10**.
 
 1. **Resolve one active source.** Dated market use selects a source kind and
    exact ID in its namespace under CORE-MARKET-20. Propagate errors from
@@ -234,10 +233,10 @@ and independent complete-path qualification remain open.
 | Black SABR with beta=1, nu=0, expiry/alpha rows (1, 0.1), (3, 0.3), sampled at T=2 | ParameterSpace = 0.2, TotalVariance = √0.07 ≈ 0.2645751311065 |
 | Shifted sigma rows with displacements 0.01 and 0.02 | Each exact row retains its own shift, and a cross-row shifted quote blend errors |
 
-The scalar checks establish the distinctions above. Production code and
-independent pricing and host qualification remain pending.
+The scalar checks establish the distinctions above. The dated implementation
+evidence below lists the production paths and remaining qualification work.
 
-## Observed implementation and evidence
+## Original audit observations, 2026-11-05
 
 ### Scope and input domain
 
@@ -278,7 +277,7 @@ Taylor currently uses an opening expiry coordinate for both snapshots.
 See the [market resolver](../../../../finstack-quant/valuations/core/src/market/volatility.rs),
 [FX pricing and risk](../../../../finstack-quant/valuations/fx/src/fx_option/types.rs),
 [swaption resolver](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs),
-[Taylor](../../../../finstack-quant/attribution/src/taylor.rs),
+[Taylor](../../../../finstack-quant/attribution/src/taylor/engine.rs),
 [metrics attribution](../../../../finstack-quant/attribution/src/metrics_based/context.rs),
 [Dupire](../../../../finstack-quant/models/src/volatility/dupire.rs) and
 [arbitrage checks](../../../../finstack-quant/models/src/volatility/arbitrage/checks.rs).
@@ -332,7 +331,60 @@ not an automatic aged-smile or current-fit interpretation. Accepted record20
 does not adopt this record's complete off-grid, materialization,
 convention-conversion or volatility-aging models.
 
-## Follow-up tracking
+## Implementation evidence, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[Source evaluation](../../../../finstack-quant/models/src/volatility/source.rs)
+requires a `VolPoint` matching the active artifact. `VolSource::quote`
+returns the native sigma, convention and displacement, optional expiry
+clock, original artifact, boundary policy and both coordinate sets.
+The caller can require an exact convention before using the quote.
+Strike and tenor axes are distinct. A fixed slice never clamps its expiry.
+A cube requires the output quote family, including a separate shifted
+Black selection. Direct evaluations, sampled grids and swaption calibration
+use the same family check. Python and WASM take `normal`, `black_lognormal`
+or `shifted_black_lognormal`. Rust and both host suites include a negative
+strike of −0.01 with a 0.02 displacement, beta one and zero volatility of
+volatility. The displaced Black quote is 0.2 and unshifted Black must fail.
+The evaluator selects exact knot support before blending. Both endpoint distances and
+weighted sigma or total variance products retain their scale through the
+final conversion. SABR rows use validated parameters and an explicit
+normal, lognormal or shifted-lognormal output convention. Parameter-space
+and total-variance modes keep their separate row evaluation rules.
+
+[Grid regressions](../../../../finstack-quant/models/tests/models/vol_surface_tests.rs)
+cover singletons, exact knots, shocks before interpolation and a positive
+strike weight that would underflow if computed separately.
+[Cube cases](../../../../finstack-quant/models/tests/models/vol_cube_tests.rs)
+exercise both materialized shapes and shifted conventions. Each sampled
+grid carries an explicit output ID and the source cube, including its
+parameters, construction forwards and mode. The fixed-expiry round trip
+checks the independent total-variance midpoint and rejects an expiry
+outside the original grid. The retained inputs describe the construction
+basis, including when a later scenario changes the sampled quotes.
+
+[Rate resolution](../../../../finstack-quant/valuations/rates/src/vol_resolution.rs)
+keeps an absent underlying tenor distinct from any numeric tenor.
+The [European swaption](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs)
+now distinguishes `black` and `shifted_black` under the Black76 registry
+key. The former rejects a displaced source. The latter requires a
+displacement and carries the actual signed value into pricing and Greeks.
+An explicitly supplied shifted scalar needs an authored displacement
+and never reads an inactive market cube. An exact convention request
+checks the supplied displacement against the evaluated quote.
+The 2026-12-30 rates run passed 1,336 tests and skipped six. It covered
+the dated cube clock, an incompatible unshifted request, the matching
+shifted request and independent fixed-annuity Greek references.
+
+[Equity and FX resolution](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs)
+checks unshifted Black quotes and leaves unused sources inactive for
+explicit scalar overrides. A cash-settled [FX option](../../../../finstack-quant/valuations/fx/src/fx_option/pricer.rs)
+at exactly zero strike has a deterministic currency exposure. Its price,
+Greeks and roll need no volatility source. Strict opening and closing
+quotes govern measured changes, including the original strike domain
+and exact displacement. The
+[Taylor](../../../../finstack-quant/attribution/src/taylor/factors.rs) and
+[metrics](../../../../finstack-quant/attribution/src/metrics_based/context.rs)
+callers convert native changes to their reporting units locally.
+Ambiguous market IDs remain errors where product contracts carry only
+an identifier. Cross-namespace selection for those contracts and dated
+construction-forward qualification depend on their market and product owners.

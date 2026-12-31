@@ -87,10 +87,16 @@ fn portfolio_loss_result_handle_matches_rust() {
     let json = result.to_json().expect("json");
     let loaded = JsPortfolioLossResult::from_json(JsValue::from(&json)).expect("round trip");
     assert_eq!(loaded.to_json().unwrap(), json);
-    assert!(
-        JsPortfolioLossResult::from_json(JsValue::from(json.replace("\"var\":5.0", "\"var\":6.0")))
-            .is_err()
+    assert_eq!(loaded.var(), 5.0);
+    assert!((loaded.expected_shortfall() - 9.0).abs() < 1e-12);
+    // The snapshot stores observations only. A caller cannot supply a derived VaR.
+    let mut snapshot: serde_json::Value = serde_json::from_str(&json).expect("loss snapshot");
+    assert_eq!(
+        snapshot,
+        serde_json::json!({"losses": [0.0, 1.0, 2.0, 5.0, 10.0], "confidence": 0.75})
     );
+    snapshot["var"] = serde_json::json!(6.0);
+    assert!(JsPortfolioLossResult::from_json(JsValue::from(snapshot.to_string())).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -179,16 +185,16 @@ fn wasm_recovery_spec_and_model() {
     assert!(!m.is_stochastic());
     assert!(!m.model_name().is_empty());
 
-    let mc = JsRecoverySpec::market_correlated(
+    let mc = JsRecoverySpec::logistic_normal(
         JsValue::from(0.4),
-        JsValue::from(0.1),
+        JsValue::from(0.4166666666666667),
         JsValue::from(0.3),
     )
     .expect("valid market-correlated spec")
     .build()
     .expect("valid market-correlated recovery");
     assert!(mc.is_stochastic());
-    assert_eq!(mc.recovery_volatility(), 0.1);
+    assert_eq!(mc.logit_scale(), 0.4166666666666667);
     // Independent 96-node Gauss-Hermite integration at zero market shock.
     assert!(
         (mc.conditional_recovery(JsValue::from(0.0)).unwrap() - 0.403_535_808_992_145_86).abs()
@@ -197,13 +203,6 @@ fn wasm_recovery_spec_and_model() {
     assert!(
         (mc.conditional_lgd(JsValue::from(0.0)).unwrap() - 0.596_464_191_007_854_1).abs() < 1e-12
     );
-
-    let std = JsRecoverySpec::market_standard_stochastic()
-        .expect("valid standard spec")
-        .build()
-        .expect("valid standard recovery");
-    assert!(std.is_stochastic());
-    assert!((std.recovery_volatility() - 0.25).abs() < 1e-12);
 }
 
 #[wasm_bindgen_test]
@@ -228,18 +227,14 @@ fn wasm_recovery_spec_constant_rejects_out_of_range_and_nan() {
 }
 
 #[wasm_bindgen_test]
-fn wasm_recovery_spec_market_correlated_validates_inputs() {
+fn wasm_recovery_spec_logistic_normal_validates_inputs() {
     // Mean recovery outside [0, 1] or non-finite must be rejected.
     assert!(
-        JsRecoverySpec::market_correlated(
-            JsValue::from(1.5),
-            JsValue::from(0.1),
-            JsValue::from(0.3)
-        )
-        .is_err()
+        JsRecoverySpec::logistic_normal(JsValue::from(1.5), JsValue::from(0.1), JsValue::from(0.3))
+            .is_err()
     );
     assert!(
-        JsRecoverySpec::market_correlated(
+        JsRecoverySpec::logistic_normal(
             JsValue::from(f64::NAN),
             JsValue::from(0.1),
             JsValue::from(0.3)
@@ -248,7 +243,7 @@ fn wasm_recovery_spec_market_correlated_validates_inputs() {
     );
     // Non-finite vol / correlation must also be rejected.
     assert!(
-        JsRecoverySpec::market_correlated(
+        JsRecoverySpec::logistic_normal(
             JsValue::from(0.4),
             JsValue::from(f64::NAN),
             JsValue::from(0.3)
@@ -256,7 +251,7 @@ fn wasm_recovery_spec_market_correlated_validates_inputs() {
         .is_err()
     );
     assert!(
-        JsRecoverySpec::market_correlated(
+        JsRecoverySpec::logistic_normal(
             JsValue::from(0.4),
             JsValue::from(0.1),
             JsValue::from(f64::INFINITY)
@@ -265,7 +260,7 @@ fn wasm_recovery_spec_market_correlated_validates_inputs() {
     );
     // A fully valid spec is still accepted.
     assert!(
-        JsRecoverySpec::market_correlated(
+        JsRecoverySpec::logistic_normal(
             JsValue::from(0.4),
             JsValue::from(0.25),
             JsValue::from(-0.4)

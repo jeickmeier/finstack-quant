@@ -6,13 +6,13 @@
     "description": "Synthetic CDX IG 5Y 3-7 percent mezzanine tranche.",
     "valuation_date": "2026-04-30",
     "source": "formula",
-    "source_detail": "Finstack Quant canonical credit pricing calculation on deterministic synthetic market inputs Canonical typed market inputs are supplied directly; the pricing tolerance contract is preserved. Re-baselined 2026-06-09 after intentional tranche pricer corrections (2026-06-09 quant review Majors 4-6): accrual-on-default complement fix ((1-f)*dEL), discount-curve-axis relative discounting from as_of, and senior-side recovery amortization of the detachment. Formula self-test goldens track the canonical calculation; tolerance contract unchanged. Re-baselined 2026-07-11 after the seasoned premium-accrual boundary correction. Re-pinned expected outputs on 2026-07-23 for 0.6.0 release prep (small calibrate/price round-trip drift). Re-baselined 2026-09-04 from a replayable CDS par-spread calibration so cs01 measures canonical quote-space rebootstrap risk rather than a direct intensity shift. Re-baselined 2026-09-18: commit 413953021 replaced the tranche factor quadrature with partitioned adaptive Simpson under an explicit absolute integration budget, and commit 82937c4ea's large-homogeneous-pool shortcut (which mis-priced index-sized pools) was reverted so the exact conditional binomial applies at every pool size. The Hull-White (2004) Table 7 par-spread assertions are unchanged and pass; only the internal deterministic pins are re-captured. Re-blessed 2026-10-01: expected outputs re-captured from the canonical Python golden runner after master commits 03aec31fe/998ac2a88 (rate-calculation and interpolation changes) moved the library's deterministic outputs; the moves were reviewed and approved, inputs and tolerances are unchanged, and metrics not listed here still pass and were not retargeted. Old: npv=2453383.585027827, par_spread=704.950795902777, spread_dv01=-4055.5093102515675, dv01=-792.0223425144795, cs01=26204.307524086908. New: npv=2453525.037228399, par_spread=704.9903482460934, spread_dv01=-4055.477982981596, dv01=-792.0610391783994, cs01=26207.26066229795. 2026-10-11: refreshed internal deterministic anchors after the corrected contractual premium-period calculation; independent finite-pool reference tests are separate. Re-blessed 2026-10-26: commit a6636f92a gives the tranche the CDS-family DV01. After the parallel discount-curve bump, every calibrated constituent hazard curve is re-bootstrapped from its unchanged par spreads, and the rebuilt curves are swapped into the credit index, matching single-name CDS and index DV01. Holding spreads rather than hazard rates fixed offsets part of the rate move. Old: dv01=-792.0570529629476. New: dv01=-700.376881743083. npv, par_spread, spread_dv01 and cs01 are unchanged. Re-blessed 2026-11-13: bisected to E4b-2 (CORE-CONVENTIONS O7), which dates the index CDS tenor quotes by the post-2015 single-name maturity rule, moving the calibrated hazard pillars; the instrument, quotes and tolerances are unchanged. Old: npv=2453526.362831085, par_spread=705.016249357658, spread_dv01=-4055.306556536255, dv01=-700.376881743083, cs01=26207.044051547535. New: npv=2453935.87853481, par_spread=705.0924372619533, spread_dv01=-4055.472730148279, dv01=-699.7954485239461, cs01=26205.18290121015. Restored 2026-11-21: reverted to Bloomberg CDSW clean principal NPV and undiscounted clean par-spread calibration in hazard bootstrap (build_cds_instrument / clean_par_spread_denominator) to preserve Bloomberg CDSW parity; quotes, instrument terms and tolerances are unchanged. New: npv=2453935.878534809221, par_spread=705.092437261953, spread_dv01=-4055.472730148278, dv01=-699.795448521851, cs01=26205.182901205495. Re-blessed 2026-12-04: the North American CDS convention record (isda_na, convention registry data version 4) moved from Modified Following on the nyse calendar to Following on usny. The par-spread quotes that calibrate the hazard curve resolve that record, so the curve is solved on the new calendar; the instrument keeps the calendar it states (nyse), and quotes, instrument terms and tolerances are unchanged. Old: npv=2453935.878534809221, par_spread=705.092437261953, spread_dv01=-4055.472730148278, dv01=-699.795448521851, cs01=26205.182901205495. New: npv=2453942.359064292628, par_spread=705.094129253709, spread_dv01=-4055.472100003441, dv01=-699.781408824027, cs01=26205.203020114684. Repriced on 2026-12-16 with the shared clean ISDA schedule for CDS calibration. The tranche consumes the recalibrated hazard curve. Tranche terms and the loss model are unchanged. Both runners agree. The five input par quotes reprice within 0.000001 bp. Quote inputs and tolerances are unchanged.",
+    "source_detail": "Independent daily worksheet for CREDIT-17 and CREDIT-18. QuantLib 1.44.1 CDS2015 maturity dates and Federal Reserve calendar. Five clean CDS par spread roots solved by Brent with ten-point within-day quadrature, log-linear DFs, accrued rebate and ACT/360 hazards. SciPy 1.18.1 conditional binomial tails for 125 names at 40% recovery, integrated on [-10,10] with 192, 256 and 384 Legendre nodes. Daily protection and opening-balance ACT/360 coupons use the authored payment dates. Both one-bp central risks replay the hazard calibration, shifting every par spread for CS01 or continuously compounded discount rates for DV01. The original 25% / 35% skew implies -4.344962733e-10 pool loss on 2026-05-01 and is retained as an explicit rejection case. This pricing case uses 25% / 30% at the two strikes, with positive daily loss increments. All five original tolerances apply.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-01",
     "last_reviewed_by": "codex",
-    "last_reviewed_on": "2026-12-16",
+    "last_reviewed_on": "2026-12-30",
     "review_interval_months": 6,
-    "regen_command": "manual formula fixture; values captured from canonical pricing runner",
+    "regen_command": "Independent conditional binomial and calibrated CDS worksheet described in source_detail",
     "screenshots": []
   },
   "kind": "pricing",
@@ -157,7 +157,18 @@
             "mode": "homogeneous",
             "num_constituents": 125,
             "recovery_rate": 0.4
-          }
+          },
+          "correlation_bindings": [
+            {
+              "series": 42,
+              "index_version": 1,
+              "maturity": "2031-04-30",
+              "market_origin": "2026-04-30",
+              "quote_ids": [],
+              "copula_fingerprint": "sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f",
+              "curve_id": "CDX.NA.IG.BASECORR"
+            }
+          ]
         }
       ],
       "prior_market": [
@@ -312,7 +323,7 @@
           ],
           "correlations": [
             0.25,
-            0.35,
+            0.3,
             0.45,
             0.55
           ]
@@ -325,7 +336,12 @@
     "instrument": {
       "type": "cds_tranche",
       "spec": {
-        "copula": {"type":"explicit","spec":{"type":"gaussian"}},
+        "copula": {
+          "type": "explicit",
+          "spec": {
+            "type": "gaussian"
+          }
+        },
         "id": "CDX-IG-5Y-3-7-MEZZ-GOLDEN",
         "index_name": "CDX.NA.IG",
         "series": 42,
@@ -338,19 +354,175 @@
         },
         "maturity": "2031-04-30",
         "coupon_bp": 100.0,
-        "frequency": {
-          "count": 3,
-          "unit": "months"
+        "schedule": {
+          "type": "bespoke",
+          "slices": [
+            {
+              "start": "2026-04-30",
+              "end": "2026-07-30",
+              "payment": "2026-07-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2026-07-30",
+              "end": "2026-10-30",
+              "payment": "2026-10-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2026-10-30",
+              "end": "2027-01-30",
+              "payment": "2027-02-01",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2027-01-30",
+              "end": "2027-04-30",
+              "payment": "2027-04-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2027-04-30",
+              "end": "2027-07-30",
+              "payment": "2027-07-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2027-07-30",
+              "end": "2027-10-30",
+              "payment": "2027-11-01",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2027-10-30",
+              "end": "2028-01-30",
+              "payment": "2028-01-31",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2028-01-30",
+              "end": "2028-04-30",
+              "payment": "2028-05-01",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2028-04-30",
+              "end": "2028-07-30",
+              "payment": "2028-07-31",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2028-07-30",
+              "end": "2028-10-30",
+              "payment": "2028-10-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2028-10-30",
+              "end": "2029-01-30",
+              "payment": "2029-01-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2029-01-30",
+              "end": "2029-04-30",
+              "payment": "2029-04-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2029-04-30",
+              "end": "2029-07-30",
+              "payment": "2029-07-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2029-07-30",
+              "end": "2029-10-30",
+              "payment": "2029-10-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2029-10-30",
+              "end": "2030-01-30",
+              "payment": "2030-01-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2030-01-30",
+              "end": "2030-04-30",
+              "payment": "2030-04-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2030-04-30",
+              "end": "2030-07-30",
+              "payment": "2030-07-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2030-07-30",
+              "end": "2030-10-30",
+              "payment": "2030-10-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2030-10-30",
+              "end": "2031-01-30",
+              "payment": "2031-01-30",
+              "day_count": "act_360",
+              "context": {}
+            },
+            {
+              "start": "2031-01-30",
+              "end": "2031-05-01",
+              "payment": "2031-04-30",
+              "day_count": "act_360",
+              "context": {}
+            }
+          ]
         },
-        "day_count": "act_360",
-        "business_day_convention": "following",
-        "calendar_id": "nyse",
+        "first_covered_day": "2026-04-30",
+        "settlement": {
+          "protection": {
+            "type": "civil_day"
+          },
+          "include_today": true,
+          "quote": {
+            "type": "dirty"
+          },
+          "claims": {
+            "type": "scheduled"
+          },
+          "limits": {
+            "normalized_tolerance": 1e-08,
+            "max_depth": 20,
+            "max_factor_evaluations": 100000000,
+            "max_state_visits": 20000000000,
+            "grid_step": 0.001
+          }
+        },
         "discount_curve_id": "USD-OIS",
         "credit_index_id": "CDX.NA.IG.HAZARD",
         "side": "pay",
-        "start_date": "2026-04-30",
         "credit_events": [],
-        "date_regime": "bespoke",
         "attributes": {
           "tags": [
             "golden"
@@ -361,11 +533,11 @@
     }
   },
   "expected": {
-    "npv": 2452804.2679615533,
-    "par_spread": 704.777978533293,
-    "risky_pv01": 4055.710285467227,
-    "dv01": -702.969312812667,
-    "cs01": 26201.13865022175
+    "npv": 2928122.801173,
+    "par_spread": 840.5734444484,
+    "risky_pv01": 3953.858760564,
+    "dv01": -822.6270043373,
+    "cs01": 28479.0156681892
   },
   "tolerances": {
     "npv": {

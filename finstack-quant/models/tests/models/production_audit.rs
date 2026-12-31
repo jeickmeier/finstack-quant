@@ -1,5 +1,9 @@
 //! Production audit regressions against explicit quote conventions and formulas.
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface};
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrFitControls, SabrFitMode,
+};
+use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolatilityConvention};
 use finstack_quant_models::volatility::{
     VolSource,
     sabr::{SabrCalibrator, SabrParameters},
@@ -30,7 +34,7 @@ fn m1_hull_white_node_bond_uses_centered_state() {
         )
         .expect("tree");
         let step = tree.step_at_time(1.0).expect("step");
-        let middle = tree.num_nodes(step) / 2;
+        let middle = tree.num_nodes(step).expect("valid lattice index") / 2;
         // QuantLib HullWhite::A and analytical FittingParameter, evaluated
         // at the centered OU state x=0, independently of lattice alpha.
         let expected = 0.8659951660489992;
@@ -63,7 +67,7 @@ fn m1_scheduled_hw_bond_matches_integrated_ou_moments() {
         let schedule =
             PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, 0.025]).expect("schedule");
         let tree = HullWhiteTree::calibrate(
-            HullWhiteTreeConfig::new(kappa, 0.01, 40).with_volatility(schedule),
+            HullWhiteTreeConfig::scheduled(kappa, schedule, 40),
             &curve,
             5.0,
             &[t],
@@ -71,7 +75,12 @@ fn m1_scheduled_hw_bond_matches_integrated_ou_moments() {
         .expect("tree");
         let step = tree.step_at_time(t).expect("step");
         let actual = tree
-            .bond_price(step, tree.num_nodes(step) / 2, 3.0, &curve)
+            .bond_price(
+                step,
+                tree.num_nodes(step).expect("valid lattice index") / 2,
+                3.0,
+                &curve,
+            )
             .expect("valid node bond");
         assert!(
             (actual - expected).abs() < 1e-11,
@@ -93,9 +102,32 @@ fn b2_black_lookup_rejects_normal_surface() {
         .build()
         .expect("surface");
     let source = VolSource::Surface(Arc::new(surface));
-    assert!(source.get_vol(1.0, 0.0, 0.01).is_err());
+    assert!(
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: 1.0,
+                    strike: 0.01
+                },
+                VolBoundary::Strict
+            )
+            .expect("quote")
+            .require_convention(VolatilityConvention::Lognormal)
+            .is_err()
+    );
     assert_eq!(
-        source.get_normal_vol(1.0, 0.0, 0.01).expect("normal"),
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: 1.0,
+                    strike: 0.01
+                },
+                VolBoundary::Strict
+            )
+            .expect("quote")
+            .require_convention(VolatilityConvention::Normal)
+            .expect("normal")
+            .sigma,
         0.008
     );
 }
@@ -110,12 +142,25 @@ fn b4_normal_sabr_smile_is_translation_invariant_across_zero() {
     let rho: f64 = -0.35;
     let t: f64 = 2.0;
     let expected = 0.008025236866337973;
-    let params = SabrParameters::new(alpha, 0.0, nu, rho).expect("params");
+    let params = SabrParameters::new(alpha, 0.0, nu, rho, None).expect("params");
     for (f, k) in [(-0.02, -0.015), (-0.002, 0.003), (0.01, 0.015)] {
         let model = params
-            .implied_vol(f, k, t, VolQuoteType::Normal)
+            .implied_vol(
+                f,
+                k,
+                t,
+                finstack_quant_models::volatility::VolatilityConvention::Normal,
+            )
             .expect("model");
-        let expansion = params.implied_vol_normal(f, k, t).expect("expansion");
+        let expansion = finstack_quant_models::volatility::sabr::SabrSmile::new(
+            params.clone(),
+            f,
+            t,
+            finstack_quant_models::volatility::VolatilityConvention::Normal,
+        )
+        .expect("smile")
+        .implied_vol(k)
+        .expect("expansion");
         assert!(
             (model - expected).abs() < 1e-12,
             "F={f}, model={model}, expected={expected}"
@@ -155,13 +200,36 @@ fn b5_default_sabr_calibration_controls_relative_quote_error() {
             ],
         ),
     ] {
-        let fitted = SabrCalibrator::new()
-            .calibrate(forward, &strikes, &quotes, 2.0, 0.0, VolQuoteType::Normal)
-            .expect("fit");
+        let fitted = SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        })
+        .expect("fit controls")
+        .calibrate(&SabrCalibrationRequest {
+            forward,
+            strikes: strikes.to_vec(),
+            market_vols: quotes.to_vec(),
+            time_to_expiry: 2.0,
+            beta: 0.0,
+            convention: finstack_quant_models::volatility::VolatilityConvention::Normal,
+            shift: None,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1e-4,
+            companion_quotes: vec![],
+        })
+        .expect("fit");
         for (k, target) in strikes.into_iter().zip(quotes) {
             let vol = fitted
                 .parameters
-                .implied_vol(forward, k, 2.0, VolQuoteType::Normal)
+                .implied_vol(
+                    forward,
+                    k,
+                    2.0,
+                    finstack_quant_models::volatility::VolatilityConvention::Normal,
+                )
                 .expect("fit quote");
             assert!(
                 (vol / target - 1.0).abs() <= 1e-4,
@@ -177,9 +245,41 @@ fn b2_black_and_normal_outputs_are_distinct_for_beta_zero_cube() {
     let p = SabrParameterData::new(0.008, 0.0, 0.3, 0.0, None).expect("params");
     let cube = VolCube::from_grid("NORMAL", &[1.0], &[5.0], &[p], &[0.02]).expect("cube");
     let source = VolSource::Cube(Arc::new(cube));
-    assert!(source.get_convention(1.0, 5.0).is_err());
-    let black = source.get_vol(1.0, 5.0, 0.02).expect("Black quote");
-    let normal = source.get_normal_vol(1.0, 5.0, 0.02).expect("normal quote");
+    assert!(
+        source
+            .quote(
+                VolPoint::Tenor {
+                    expiry: 1.0,
+                    tenor: 5.0
+                },
+                VolBoundary::Strict
+            )
+            .is_err()
+    );
+    let black = source
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.02,
+                output: VolQuoteType::BlackLognormal,
+            },
+            VolBoundary::Strict,
+        )
+        .expect("Black quote")
+        .sigma;
+    let normal = source
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.02,
+                output: VolQuoteType::Normal,
+            },
+            VolBoundary::Strict,
+        )
+        .expect("normal quote")
+        .sigma;
     assert!((black - 0.4056666666666667).abs() < 1e-12);
     assert!((normal - 0.008060000000000001).abs() < 1e-12);
 }
@@ -190,22 +290,9 @@ fn b2_clamped_cube_preserves_small_valid_quote() {
     use finstack_quant_models::volatility::{get_cube_vol, get_cube_vol_clamped};
     let p = SabrParameterData::new(0.0001, 1.0, 0.3, 0.0, None).expect("params");
     let cube = VolCube::from_grid("LOW", &[1.0], &[5.0], &[p], &[0.02]).expect("cube");
-    let checked = get_cube_vol(
-        &cube,
-        1.0,
-        5.0,
-        0.02,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-    )
-    .expect("quote");
-    let clamped = get_cube_vol_clamped(
-        &cube,
-        1.0,
-        5.0,
-        0.02,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-    )
-    .unwrap();
+    let checked = get_cube_vol(&cube, 1.0, 5.0, 0.02, VolQuoteType::BlackLognormal).expect("quote");
+    let clamped =
+        get_cube_vol_clamped(&cube, 1.0, 5.0, 0.02, VolQuoteType::BlackLognormal).unwrap();
     assert!((checked - 0.00010075000000000001).abs() < 1e-14);
     assert!(
         (checked - clamped).abs() < 1e-14,
@@ -219,16 +306,7 @@ fn b2_clamped_cube_never_fabricates_volatility_for_invalid_black_rates() {
     use finstack_quant_models::volatility::get_cube_vol_clamped;
     let p = SabrParameterData::new(0.008, 0.5, 0.3, 0.0, None).expect("params");
     let cube = VolCube::from_grid("INVALID", &[1.0], &[5.0], &[p], &[-0.01]).expect("cube");
-    assert!(
-        get_cube_vol_clamped(
-            &cube,
-            1.0,
-            5.0,
-            -0.01,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal
-        )
-        .is_err()
-    );
+    assert!(get_cube_vol_clamped(&cube, 1.0, 5.0, -0.01, VolQuoteType::BlackLognormal).is_err());
 }
 
 #[test]
@@ -237,8 +315,30 @@ fn b4_normal_cube_rejects_signed_rates_with_fractional_beta() {
     let p = SabrParameterData::new(0.008, 0.00005, 0.3, -0.2, None).expect("params");
     let cube = VolCube::from_grid("SMALL-BETA", &[1.0], &[5.0], &[p], &[-0.01]).expect("cube");
     let source = VolSource::Cube(Arc::new(cube));
-    assert!(source.get_convention(1.0, 5.0).is_err());
-    assert!(source.get_normal_vol_clamped(1.0, 5.0, 0.001).is_err());
+    assert!(
+        source
+            .quote(
+                VolPoint::Tenor {
+                    expiry: 1.0,
+                    tenor: 5.0
+                },
+                VolBoundary::Strict
+            )
+            .is_err()
+    );
+    assert!(
+        source
+            .quote(
+                VolPoint::Cube {
+                    expiry: 1.0,
+                    tenor: 5.0,
+                    strike: 0.001,
+                    output: VolQuoteType::Normal
+                },
+                VolBoundary::Flat
+            )
+            .is_err()
+    );
 }
 
 #[test]
@@ -273,7 +373,9 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
             &[expiry],
         )
         .expect("tree");
-        let terminal: Vec<_> = (0..tree.num_nodes(tree.num_steps()))
+        let terminal: Vec<_> = (0..tree
+            .num_nodes(tree.num_steps())
+            .expect("valid lattice index"))
             .map(|j| {
                 let bond = tree
                     .bond_price(tree.num_steps(), j, maturity, &curve)
@@ -324,7 +426,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
     )
     .expect("tree");
     let last = tree.num_steps();
-    let bonds: Vec<f64> = (0..tree.num_nodes(last))
+    let bonds: Vec<f64> = (0..tree.num_nodes(last).expect("valid lattice index"))
         .map(|j| {
             tree.bond_price(last, j, maturity, &curve)
                 .expect("valid node bond")
@@ -405,7 +507,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
         let exercise: Vec<_> = bonds
             .iter()
             .map(|&bond| {
-                let mut forward = Forward::long(strike, 1.0, last);
+                let mut forward = Forward::new(strike, 1.0, last).expect("valid payoff");
                 let mut state = PathState::new(last, expiry);
                 state.set(StateKey::Spot, bond);
                 forward.on_event(&mut state).unwrap();

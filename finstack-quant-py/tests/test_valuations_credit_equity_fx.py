@@ -53,6 +53,7 @@ from finstack_quant.valuations.instruments import (
     price_instrument,
     standard_option_greeks,
 )
+from tests.tests_typed_helpers import TRANCHE_SCHEDULE, TRANCHE_SETTLEMENT
 
 USD = Currency("USD")
 EUR = Currency("EUR")
@@ -419,7 +420,8 @@ class TestCdsIndex:
 
     def test_constituents_accept_typed_and_dict_not_json_text(self) -> None:
         row = CdsIndexConstituent("ACME-CORP", 0.4, "CORP-HAZARD", 0.5)
-        as_dict = json.loads(row.to_json())
+        other = CdsIndexConstituent("BETA-CORP", 0.4, "BETA-HAZARD", 0.5)
+        as_dicts = [json.loads(row.to_json()), json.loads(other.to_json())]
         premium, protection = _cds_legs()
 
         def build(constituents: object) -> CdsIndex:
@@ -442,12 +444,14 @@ class TestCdsIndex:
                 .build()
             )
 
-        typed = build([row, row])
-        via_dict = build([as_dict, as_dict])
-        via_json = build(json.loads(json.dumps([as_dict, as_dict])))
+        with pytest.raises(ValueError, match="lists reference entity 'ACME-CORP' more than once"):
+            build([row, row])
+        typed = build([row, other])
+        via_dict = build(as_dicts)
+        via_json = build(json.loads(json.dumps(as_dicts)))
         assert typed.to_json() == via_dict.to_json() == via_json.to_json()
         with pytest.raises(ValueError, match="expected a sequence of CdsIndexConstituent objects or dicts, got str"):
-            build(json.dumps([as_dict, as_dict]))
+            build(json.dumps(as_dicts))
         assert len(typed.constituents) == 2
         assert typed.constituents[0].reference_entity == "ACME-CORP"
         assert typed.constituents[0].defaulted is False
@@ -469,6 +473,34 @@ class TestCdsIndex:
 
 
 class TestCdsTranche:
+    def test_authored_coupon_covers_maturity_and_retains_later_payment(self) -> None:
+        params = CdsTrancheParams.gaussian_equity_tranche(
+            "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2024-09-20", Bps(100.0)
+        )
+        terms = {"first_covered_day": "2024-06-20", "settlement": TRANCHE_SETTLEMENT}
+        coupon = {
+            "start": "2024-06-19",
+            "end": "2024-09-21",
+            "payment": "2024-09-23",
+            "day_count": "act_360",
+            "context": {},
+        }
+        tranche = CdsTranche.new(
+            "CDX-DATED", params, {"type": "bespoke", "slices": [coupon]}, terms, "USD-OIS", "CDX", "pay"
+        )
+        assert tranche.first_covered_day == datetime.date(2024, 6, 20)
+        assert tranche.schedule["slices"][0]["payment"] == "2024-09-23"
+        with pytest.raises(ValueError, match="maturity day"):
+            CdsTranche.new(
+                "CDX-DATED",
+                params,
+                {"type": "bespoke", "slices": [{**coupon, "end": "2024-09-20"}]},
+                terms,
+                "USD-OIS",
+                "CDX",
+                "pay",
+            )
+
     @pytest.mark.parametrize("detach_pct", [0.5, 1.0, 1e-10])
     def test_literal_subpercent_detachment(self, detach_pct: float) -> None:
         params = CdsTrancheParams(
@@ -483,20 +515,36 @@ class TestCdsTranche:
             coupon_bp=100.0,
             credit_events=[],
         )
-        tranche = CdsTranche.standard("CDX-THIN", params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
+        tranche = CdsTranche.new(
+            "CDX-THIN",
+            params,
+            TRANCHE_SCHEDULE,
+            {"first_covered_day": "2024-06-20", "settlement": TRANCHE_SETTLEMENT},
+            "USD-OIS",
+            "CDX.NA.IG.HAZARD",
+            "pay",
+        )
         assert CdsTranche.from_json(tranche.to_json()).detach_pct == detach_pct
 
-    def test_standard_and_example(self) -> None:
+    def test_new_and_example(self) -> None:
         params = CdsTrancheParams.gaussian_mezzanine_tranche(
             "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)
         )
         assert (params.attach_pct, params.detach_pct) == (3.0, 7.0)
         assert params.coupon_bp == 100.0
-        tranche = CdsTranche.standard("CDX-42-3X7", params, "USD-OIS", "CDX.NA.IG.HAZARD", "pay")
+        tranche = CdsTranche.new(
+            "CDX-42-3X7",
+            params,
+            TRANCHE_SCHEDULE,
+            {"first_covered_day": "2024-06-20", "settlement": TRANCHE_SETTLEMENT},
+            "USD-OIS",
+            "CDX.NA.IG.HAZARD",
+            "pay",
+        )
         assert tranche.side == "pay"
-        assert tranche.day_count == DayCount.ACT_360
-        assert tranche.frequency == Tenor.quarterly()
-        assert tranche.business_day_convention == "following"
+        assert tranche.schedule == TRANCHE_SCHEDULE
+        assert tranche.first_covered_day == datetime.date(2024, 6, 20)
+        assert tranche.settlement == TRANCHE_SETTLEMENT
         assert tranche.maturity == datetime.date(2029, 12, 20)
         assert tranche.upfront is None
 
@@ -518,20 +566,20 @@ class TestCdsTranche:
             .notional(Money(10_000_000.0, USD))
             .maturity("2029-06-20")
             .coupon_bp(Bps(100.0))
-            .frequency("3M")
-            .day_count("act_360")
-            .business_day_convention("modified_following")
+            .schedule(TRANCHE_SCHEDULE)
+            .first_covered_day(datetime.date(2024, 6, 20))
+            .settlement(TRANCHE_SETTLEMENT)
             .discount_curve_id("USD-OIS")
             .credit_index_id("CDX-IG-42-CURVE")
             .side("pay")
             .upfront(("2024-06-25", Money(100_000.0, USD)))
             .attributes(Attributes())
-            .date_regime("bespoke")
             .build()
         )
         assert tranche.coupon_bp == 100.0
         assert tranche.upfront[0] == datetime.date(2024, 6, 25)
-        assert tranche.business_day_convention == "modified_following"
+        assert tranche.schedule == TRANCHE_SCHEDULE
+        assert tranche.settlement == TRANCHE_SETTLEMENT
         with pytest.raises(ValueError, match=r"loss|event|principal"):
             CdsTrancheParams(
                 index_name="CDX.NA.IG",

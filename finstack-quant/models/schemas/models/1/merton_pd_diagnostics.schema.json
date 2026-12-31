@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "MertonPdMeasure": {
+      "description": "Drift used to infer a terminal default barrier.",
+      "oneOf": [
+        {
+          "const": "risk_neutral",
+          "description": "Use the model's continuously compounded risk-free rate.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use the firm's expected return while retaining its pricing rate.",
+          "properties": {
+            "physical": {
+              "additionalProperties": false,
+              "properties": {
+                "asset_drift": {
+                  "description": "Annual decimal asset return before continuous payouts.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "asset_drift"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "physical"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/models/1/merton_pd_diagnostics.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Measure and actual log-tail residual for the fitted debt barrier.",
+  "examples": [
+    {
+      "log_tail_error": 0.0,
+      "measure": "risk_neutral"
+    }
+  ],
+  "properties": {
+    "log_tail_error": {
+      "description": "Absolute error in log PD up to 50% PD, otherwise in log survival.",
+      "format": "double",
+      "type": "number"
+    },
+    "measure": {
+      "$ref": "#/$defs/MertonPdMeasure",
+      "description": "Measure used for both inversion and repricing."
+    }
+  },
+  "required": [
+    "measure",
+    "log_tail_error"
+  ],
+  "title": "MertonPdDiagnostics",
+  "type": "object"
+}

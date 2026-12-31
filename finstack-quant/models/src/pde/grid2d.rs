@@ -6,7 +6,8 @@
 //! `j` indexes the y-axis.
 
 use super::grid::Grid1D;
-use super::grid::find_interval;
+use finstack_quant_core::math::scaled::ScaledFloat as Scale;
+use finstack_quant_core::{Error, Result};
 
 /// Tensor-product 2D grid built from two [`Grid1D`] axes.
 ///
@@ -23,8 +24,19 @@ pub struct Grid2D {
 
 impl Grid2D {
     /// Create a tensor-product grid from two 1D grids.
-    pub fn new(x: Grid1D, y: Grid1D) -> Self {
-        Self { x, y }
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Outer spatial axis, typically log spot.
+    /// * `y` - Contiguous inner axis, typically variance.
+    pub fn new(x: Grid1D, y: Grid1D) -> Result<Self> {
+        if x.n()
+            .checked_mul(y.n())
+            .is_none_or(|n| n > finstack_quant_core::math::MAX_WORKSPACE_BYTES / size_of::<f64>())
+        {
+            return Err(Error::Validation("PDE tensor exceeds workspace".into()));
+        }
+        Ok(Self { x, y })
     }
 
     /// Reference to the x-axis grid.
@@ -63,46 +75,46 @@ impl Grid2D {
         self.x.n_interior()
     }
 
-    /// Bilinear interpolation of a 2D solution at point `(x, y)`.
+    /// Interpolate a finite field on the closed tensor domain.
     ///
-    /// `values` must have length `nx * ny` in row-major order.
-    /// Falls back to boundary values for points outside the grid domain.
-    pub fn interpolate(&self, values: &[f64], x: f64, y: f64) -> f64 {
-        debug_assert_eq!(values.len(), self.total());
-        let ny = self.ny();
+    /// # Arguments
+    ///
+    /// * `values` - Signed ordinates in x-major, y-contiguous order.
+    /// * `x` - Outer coordinate inside the closed x axis.
+    /// * `y` - Inner coordinate inside the closed y axis.
+    pub fn interpolate(&self, values: &[f64], x: f64, y: f64) -> Result<f64> {
+        if values.len() != self.total() || values.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation("Invalid PDE tensor field".into()));
+        }
+        self.interpolate_checked(values, x, y)
+    }
 
-        let x_pts = self.x.points();
-        let y_pts = self.y.points();
+    pub(super) fn interpolate_checked(&self, values: &[f64], x: f64, y: f64) -> Result<f64> {
+        let ix = self.x.bracket(x)?;
+        let iy = self.y.bracket(y)?;
+        ix.sample(|i| iy.sample(|j| [Scale::new(values[i * self.ny() + j])]))[0].checked_value()
+    }
 
-        let ix = find_interval(x_pts, x);
-        let jy = find_interval(y_pts, y);
+    /// Interpolate first and second x derivatives at fixed y.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - One finite ordinate per node in x-major, y-contiguous order.
+    /// * `x` - Query within the closed x axis, typically log spot.
+    /// * `y` - Query within the closed y axis, typically variance.
+    pub fn derivatives(&self, values: &[f64], x: f64, y: f64) -> Result<(f64, f64)> {
+        if values.len() != self.total() || values.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation("Invalid PDE tensor field".into()));
+        }
+        self.derivatives_checked(values, x, y)
+    }
 
-        let i0 = ix.min(x_pts.len().saturating_sub(2));
-        let j0 = jy.min(y_pts.len().saturating_sub(2));
-        let i1 = i0 + 1;
-        let j1 = j0 + 1;
-
-        let tx = if x_pts[i1] > x_pts[i0] {
-            ((x - x_pts[i0]) / (x_pts[i1] - x_pts[i0])).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let ty = if y_pts[j1] > y_pts[j0] {
-            ((y - y_pts[j0]) / (y_pts[j1] - y_pts[j0])).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-
-        // Bilinear: f(x,y) ≈ (1-tx)*(1-ty)*f00 + tx*(1-ty)*f10 + (1-tx)*ty*f01 + tx*ty*f11
-        let f00 = values[i0 * ny + j0];
-        let f10 = values[i1 * ny + j0];
-        let f01 = values[i0 * ny + j1];
-        let f11 = values[i1 * ny + j1];
-
-        (1.0 - tx) * (1.0 - ty) * f00
-            + tx * (1.0 - ty) * f10
-            + (1.0 - tx) * ty * f01
-            + tx * ty * f11
+    pub(super) fn derivatives_checked(&self, values: &[f64], x: f64, y: f64) -> Result<(f64, f64)> {
+        let ix = self.x.bracket(x)?;
+        let iy = self.y.bracket(y)?;
+        let [first, second] = iy
+            .sample(|j| ix.sample(|i| self.x.nodal_derivatives(|k| values[k * self.ny() + j], i)));
+        Ok((first.checked_value()?, second.checked_value()?))
     }
 }
 
@@ -111,10 +123,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tensor_derivatives_hold_variance_fixed_on_uneven_axes() {
+        // Tabulated f=(1+y)x²+2x at x=-1,0,2 and y=0,1,3.
+        let g = Grid2D::new(
+            Grid1D::from_points(vec![-1., 0., 2.]).expect("x"),
+            Grid1D::from_points(vec![0., 1., 3.]).expect("y"),
+        )
+        .expect("tensor");
+        let field = [-1., 0., 2., 0., 0., 0., 8., 12., 20.];
+        for (x, y, first, second) in [(-1., 0., 0., 2.), (0.5, 2., 5., 6.), (2., 3., 18., 8.)] {
+            let (dx, dxx) = g.derivatives(&field, x, y).expect("in domain");
+            assert!((dx - first).abs() < 1e-13);
+            assert!((dxx - second).abs() < 1e-13);
+        }
+        assert!(g.derivatives(&field, 0., 3.01).is_err());
+    }
+
+    #[test]
     fn grid2d_basics() {
         let gx = Grid1D::uniform(0.0, 1.0, 5).expect("valid grid");
         let gy = Grid1D::uniform(0.0, 2.0, 3).expect("valid grid");
-        let g = Grid2D::new(gx, gy);
+        let g = Grid2D::new(gx, gy).expect("valid tensor");
 
         assert_eq!(g.nx(), 5);
         assert_eq!(g.ny(), 3);
@@ -127,7 +156,7 @@ mod tests {
     fn grid2d_bilinear_interpolation() {
         let gx = Grid1D::uniform(0.0, 1.0, 3).expect("valid grid");
         let gy = Grid1D::uniform(0.0, 1.0, 3).expect("valid grid");
-        let g = Grid2D::new(gx, gy);
+        let g = Grid2D::new(gx, gy).expect("valid tensor");
 
         // f(x, y) = x + y
         let values: Vec<f64> = (0..9)
@@ -137,13 +166,13 @@ mod tests {
             })
             .collect();
 
-        let v = g.interpolate(&values, 0.0, 0.0);
+        let v = g.interpolate(&values, 0.0, 0.0).expect("valid query");
         assert!((v - 0.0).abs() < 1e-12);
 
-        let v = g.interpolate(&values, 1.0, 1.0);
+        let v = g.interpolate(&values, 1.0, 1.0).expect("valid query");
         assert!((v - 2.0).abs() < 1e-12);
 
-        let v = g.interpolate(&values, 0.5, 0.5);
+        let v = g.interpolate(&values, 0.5, 0.5).expect("valid query");
         assert!((v - 1.0).abs() < 1e-12);
     }
 
@@ -151,14 +180,13 @@ mod tests {
     fn grid2d_interpolation_outside_domain() {
         let gx = Grid1D::uniform(0.0, 1.0, 3).expect("valid grid");
         let gy = Grid1D::uniform(0.0, 1.0, 3).expect("valid grid");
-        let g = Grid2D::new(gx, gy);
+        let g = Grid2D::new(gx, gy).expect("valid tensor");
 
         let values = vec![1.0; 9];
 
-        let v = g.interpolate(&values, -1.0, -1.0);
-        assert!((v - 1.0).abs() < 1e-12);
-
-        let v = g.interpolate(&values, 2.0, 2.0);
-        assert!((v - 1.0).abs() < 1e-12);
+        assert!(g.interpolate(&values, -1., -1.).is_err());
+        assert!(g.interpolate(&values, 2., 2.).is_err());
+        assert!(g.interpolate(&values, f64::NAN, 0.).is_err());
+        assert!(g.interpolate(&values[..8], 0., 0.).is_err());
     }
 }

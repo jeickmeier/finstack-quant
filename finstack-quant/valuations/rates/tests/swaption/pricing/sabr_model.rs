@@ -9,13 +9,8 @@ fn test_sabr_pricing_runs() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let strike = 0.05;
 
-    let sabr_params = SabrParameters {
-        alpha: 0.20,
-        beta: 0.5,
-        rho: -0.3,
-        nu: 0.4,
-        shift: None,
-    };
+    let sabr_params =
+        SabrParameters::new(0.20, 0.5, 0.4, -0.3, None).expect("valid SABR parameters");
 
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
     swaption.sabr_params = Some(sabr_params);
@@ -35,13 +30,8 @@ fn test_sabr_smile_effect() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
 
     // SABR with negative rho creates volatility smile
-    let sabr_params = SabrParameters {
-        alpha: 0.25,
-        beta: 0.5,
-        rho: -0.4, // Negative correlation
-        nu: 0.5,   // Significant vol-of-vol
-        shift: None,
-    };
+    let sabr_params =
+        SabrParameters::new(0.25, 0.5, 0.5, -0.4, None).expect("valid SABR parameters");
 
     let market = create_flat_market(as_of, 0.05, 0.25);
 
@@ -75,22 +65,12 @@ fn test_sabr_beta_effect() {
     let market = create_flat_market(as_of, 0.05, 0.30);
 
     // Beta = 0.5 (CEV model) - more stable than pure normal
-    let sabr_normal = SabrParameters {
-        alpha: 0.15,
-        beta: 0.5, // Use 0.5 instead of 0.0 for better stability
-        rho: 0.0,
-        nu: 0.2,
-        shift: None,
-    };
+    let sabr_normal =
+        SabrParameters::new(0.15, 0.5, 0.2, 0.0, None).expect("valid SABR parameters");
 
     // Beta = 1 (lognormal model)
-    let sabr_lognormal = SabrParameters {
-        alpha: 0.25,
-        beta: 1.0,
-        rho: 0.0,
-        nu: 0.3,
-        shift: None,
-    };
+    let sabr_lognormal =
+        SabrParameters::new(0.25, 1.0, 0.3, 0.0, None).expect("valid SABR parameters");
 
     let mut swaption_normal = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
     swaption_normal.sabr_params = Some(sabr_normal);

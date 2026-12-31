@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 /// Map from leverage to hazard rate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum LeverageHazardMap {
     /// `lambda(t) = lambda_0 * (L(t) / L_0)^beta`
     PowerLaw {
@@ -51,9 +51,11 @@ pub enum LeverageHazardMap {
 #[serde(try_from = "RawEndogenousHazardSpec")]
 pub struct EndogenousHazardSpec {
     /// Base (reference) hazard rate `lambda_0`.
-    base_hazard_rate: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_hazard_rate: Option<f64>,
     /// Base (reference) leverage level `L_0`.
-    base_leverage: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_leverage: Option<f64>,
     /// Mapping function from leverage to hazard rate.
     leverage_hazard_map: LeverageHazardMap,
 }
@@ -68,39 +70,47 @@ pub struct EndogenousHazardSpec {
 #[serde(deny_unknown_fields)]
 struct RawEndogenousHazardSpec {
     /// Base (reference) hazard rate `lambda_0`.
-    base_hazard_rate: f64,
+    #[serde(default, deserialize_with = "deserialize_reference")]
+    base_hazard_rate: Option<f64>,
     /// Base (reference) leverage level `L_0`.
-    base_leverage: f64,
+    #[serde(default, deserialize_with = "deserialize_reference")]
+    base_leverage: Option<f64>,
     /// Mapping function from leverage to hazard rate.
     leverage_hazard_map: LeverageHazardMap,
+}
+
+fn deserialize_reference<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<f64>, D::Error> {
+    f64::deserialize(d).map(Some)
 }
 
 impl TryFrom<RawEndogenousHazardSpec> for EndogenousHazardSpec {
     type Error = Error;
 
     fn try_from(raw: RawEndogenousHazardSpec) -> Result<Self> {
-        match raw.leverage_hazard_map {
-            LeverageHazardMap::PowerLaw { exponent } => {
-                Self::power_law(raw.base_hazard_rate, raw.base_leverage, exponent)
+        match (
+            raw.leverage_hazard_map,
+            raw.base_hazard_rate,
+            raw.base_leverage,
+        ) {
+            (LeverageHazardMap::PowerLaw { exponent }, Some(h), Some(l)) => {
+                Self::power_law(h, l, exponent)
             }
-            LeverageHazardMap::Exponential { sensitivity } => {
-                Self::exponential(raw.base_hazard_rate, raw.base_leverage, sensitivity)
+            (LeverageHazardMap::Exponential { sensitivity }, Some(h), Some(l)) => {
+                Self::exponential(h, l, sensitivity)
             }
-            LeverageHazardMap::Tabular {
-                leverage_points,
-                hazard_points,
-            } => {
-                let spec = Self::tabular(leverage_points, hazard_points)?;
-                if raw.base_leverage.to_bits() != spec.base_leverage.to_bits()
-                    || raw.base_hazard_rate.to_bits() != spec.base_hazard_rate.to_bits()
-                {
-                    return Err(Error::Validation(
-                        "tabular hazard reference values must match the first calibration point"
-                            .into(),
-                    ));
-                }
-                Ok(spec)
-            }
+            (
+                LeverageHazardMap::Tabular {
+                    leverage_points,
+                    hazard_points,
+                },
+                None,
+                None,
+            ) => Self::tabular(leverage_points, hazard_points),
+            _ => Err(Error::Validation(
+                "reference hazard and leverage are required only for parametric hazard maps".into(),
+            )),
         }
     }
 }
@@ -140,8 +150,8 @@ impl EndogenousHazardSpec {
             ));
         }
         Ok(Self {
-            base_hazard_rate: base_hazard,
-            base_leverage,
+            base_hazard_rate: Some(base_hazard),
+            base_leverage: Some(base_leverage),
             leverage_hazard_map: LeverageHazardMap::PowerLaw { exponent },
         })
     }
@@ -169,8 +179,8 @@ impl EndogenousHazardSpec {
             ));
         }
         Ok(Self {
-            base_hazard_rate: base_hazard,
-            base_leverage,
+            base_hazard_rate: Some(base_hazard),
+            base_leverage: Some(base_leverage),
             leverage_hazard_map: LeverageHazardMap::Exponential { sensitivity },
         })
     }
@@ -216,11 +226,9 @@ impl EndogenousHazardSpec {
                     .to_string(),
             ));
         }
-        let base_leverage = leverage_points[0];
-        let base_hazard_rate = hazard_points[0];
         Ok(Self {
-            base_hazard_rate,
-            base_leverage,
+            base_hazard_rate: None,
+            base_leverage: None,
             leverage_hazard_map: LeverageHazardMap::Tabular {
                 leverage_points,
                 hazard_points,
@@ -244,28 +252,43 @@ impl EndogenousHazardSpec {
                 "hazard leverage must be finite and non-negative".into(),
             ));
         }
-        let log_multiplier = match &self.leverage_hazard_map {
-            LeverageHazardMap::PowerLaw { exponent } => {
-                if self.base_hazard_rate == 0.0 || *exponent == 0.0 {
-                    return Ok(self.base_hazard_rate);
+        let (h, log_multiplier) = match (
+            &self.leverage_hazard_map,
+            self.base_hazard_rate,
+            self.base_leverage,
+        ) {
+            (
+                LeverageHazardMap::Tabular {
+                    leverage_points,
+                    hazard_points,
+                },
+                None,
+                None,
+            ) => return tabular_interpolate(leverage_points, hazard_points, leverage),
+            (LeverageHazardMap::PowerLaw { exponent }, Some(h), Some(l)) => {
+                if h == 0.0
+                    || *exponent == 0.0
+                    || leverage.partial_cmp(&l) == Some(std::cmp::Ordering::Equal)
+                {
+                    return Ok(h);
                 }
                 if leverage == 0.0 {
                     return Ok(0.0);
                 }
-                exponent * stable_positive_log_ratio(leverage, self.base_leverage)?
+                (h, exponent * stable_positive_log_ratio(leverage, l)?)
             }
-            LeverageHazardMap::Exponential { sensitivity } => {
-                if self.base_hazard_rate == 0.0 || *sensitivity == 0.0 {
-                    return Ok(self.base_hazard_rate);
+            (LeverageHazardMap::Exponential { sensitivity }, Some(h), Some(l)) => {
+                if h == 0.0
+                    || *sensitivity == 0.0
+                    || leverage.partial_cmp(&l) == Some(std::cmp::Ordering::Equal)
+                {
+                    return Ok(h);
                 }
-                sensitivity * (leverage - self.base_leverage)
+                (h, sensitivity * (leverage - l))
             }
-            LeverageHazardMap::Tabular {
-                leverage_points,
-                hazard_points,
-            } => return tabular_interpolate(leverage_points, hazard_points, leverage),
+            _ => return Err(Error::Internal("inconsistent hazard reference pair".into())),
         };
-        scale_mul_exp(self.base_hazard_rate, log_multiplier)
+        scale_mul_exp(h, log_multiplier)
     }
 
     /// Compute the hazard rate after PIK accrual changes the notional.
@@ -309,13 +332,13 @@ impl EndogenousHazardSpec {
         self.hazard_at_leverage(leverage)
     }
 
-    /// Returns the base (reference) hazard rate.
-    pub fn base_hazard_rate(&self) -> f64 {
+    /// Returns the reference hazard rate for parametric maps only.
+    pub fn base_hazard_rate(&self) -> Option<f64> {
         self.base_hazard_rate
     }
 
-    /// Returns the base (reference) leverage level.
-    pub fn base_leverage(&self) -> f64 {
+    /// Returns the reference leverage for parametric maps only.
+    pub fn base_leverage(&self) -> Option<f64> {
         self.base_leverage
     }
 
@@ -440,10 +463,19 @@ mod tests {
     }
 
     #[test]
+    fn tabular_map_has_no_parametric_reference() {
+        let spec = EndogenousHazardSpec::tabular(vec![0.0, 0.5, 1.0], vec![0.1, 0.3, 0.2]).unwrap();
+        assert_eq!(spec.base_leverage(), None);
+        assert_eq!(spec.base_hazard_rate(), None);
+        let wire = serde_json::to_value(spec).unwrap();
+        assert!(wire.get("base_hazard_rate").is_none());
+        assert!(wire.get("base_leverage").is_none());
+        assert!(serde_json::from_str::<EndogenousHazardSpec>(r#"{"base_hazard_rate":0.1,"base_leverage":0.0,"leverage_hazard_map":{"tabular":{"leverage_points":[0.0],"hazard_points":[0.1]}}}"#).is_err());
+    }
+
+    #[test]
     fn deserialization_rejects_empty_tabular_instead_of_zeroing_hazard() {
         let json = r#"{
-            "base_hazard_rate": 0.05,
-            "base_leverage": 1.5,
             "leverage_hazard_map": { "tabular": {
                 "leverage_points": [],
                 "hazard_points": []
@@ -455,8 +487,6 @@ mod tests {
     #[test]
     fn deserialization_rejects_mismatched_tabular() {
         let json = r#"{
-            "base_hazard_rate": 0.05,
-            "base_leverage": 1.5,
             "leverage_hazard_map": { "tabular": {
                 "leverage_points": [1.0, 2.0, 3.0],
                 "hazard_points": [0.05]

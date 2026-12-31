@@ -11,7 +11,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::capture::PathRequest;
 use finstack_quant_models::closed_form::asian_option_price;
-use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
+use finstack_quant_models::monte_carlo::control_variate::{AsianControl, Coefficient};
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
@@ -248,15 +248,19 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     option
         .validate_past_fixings(as_of)
         .expect("historical fixing coverage");
-    let (bs, mut params) = live_inputs(&option, &market, as_of).expect("dated inputs");
+    let (bs, params) = live_inputs(&option, &market, as_of).expect("dated inputs");
     let rate = bs.r_eff().expect("GBM rate");
     let df = bs.df;
     let hist_count = params.observed_fixings.len();
     let mut config =
         finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
-            &PathDependentPricerConfig::default(),
+            &PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            },
             &option.instrument_pricing_overrides,
             &option.id,
+            Some("base"),
         )
         .expect("merged MC config");
     config.use_parallel = use_parallel;
@@ -384,7 +388,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         .price_asian_pair(
             &process,
             bs.spot,
-            fixing_grid.time_grid,
+            fixing_grid.time_grid.clone(),
             &payoff(AveragingMethod::Arithmetic),
             Currency::USD,
             df,
@@ -426,38 +430,48 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     ] {
         close(label, actual, reference);
     }
-    params.averaging = AveragingMethod::Geometric;
+    let mut geometric_params = params.clone();
+    geometric_params.averaging = AveragingMethod::Geometric;
     assert_eq!(option.quantity, 1.);
-    let analytic = asian_option_price(&params).expect("finite seasoned control");
+    let analytic = asian_option_price(&geometric_params).expect("finite seasoned control");
     let analytic_reference = batch.geometric_price;
     close(
         "independent geometric control",
         analytic,
         analytic_reference,
     );
-    // The low-level estimator gets independent moments as inputs. The full
-    // price below exercises live paired collection and control adjustment.
-    let estimate = apply_control_variate(
-        batch.mean_x,
-        batch.var_x,
-        batch.mean_y,
-        batch.var_y,
-        batch.covariance,
+    // Replay a fixed external regression slope to compare the historical
+    // panel's residual moments. The dated route below selects plain pricing.
+    let controlled = PathDependentPricer::new(config.clone())
+        .price_controlled_asian(
+            &process,
+            bs.spot,
+            fixing_grid.time_grid,
+            &payoff(AveragingMethod::Arithmetic),
+            Currency::USD,
+            AsianControl {
+                discount_factor: df,
+                coefficient: Coefficient::Fixed(batch.beta),
+            },
+        )
+        .expect("fixed external slope");
+    close(
+        "matched control PV",
+        controlled.expectation.amount(),
         batch.geometric_price,
-        case.paths,
-    )
-    .expect("valid reference moments");
+    );
+    let estimate = controlled.pricing.estimate;
     let candidate_beta = candidate
         .get_optimal_beta()
         .expect("paired")
         .expect("paired beta");
     close("candidate control beta", candidate_beta, batch.beta);
-    close("adjusted mean", estimate.mean, batch.adjusted_mean);
+    close("adjusted mean", estimate.mean.amount(), batch.adjusted_mean);
     assert!(
-        (estimate.stderr - batch.adjusted_stderr).abs() <= batch.stderr_tolerance,
+        (estimate.stderr.unwrap() - batch.adjusted_stderr).abs() <= batch.stderr_tolerance,
         "{} {scenario}: SE {} vs {}",
         case.id,
-        estimate.stderr,
+        estimate.stderr.unwrap(),
         batch.adjusted_stderr
     );
     let geometric_stderr = batch.geometric_stderr;
@@ -472,7 +486,10 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     let production = AsianOptionMcPricer {
         config: PathDependentPricerConfig {
             use_parallel,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     }
     .price_dyn(&option, &market, as_of)
@@ -481,7 +498,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     close(
         "public price vs independent seed reference",
         production.value.amount(),
-        batch.adjusted_mean,
+        batch.mean_x,
     );
     let candidate_bits = [
         candidate_mean_x.to_bits(),
@@ -510,8 +527,8 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
             "adjusted_variance": batch.residual_variance, "adjusted_stderr": batch.adjusted_stderr,
             "geometric_stderr": geometric_stderr, "arithmetic_stderr": batch.arithmetic_stderr
         },
-        "estimator_on_reference_moments": {
-            "adjusted_mean": estimate.mean, "adjusted_stderr": estimate.stderr, "adjusted_ci95": estimate.ci_95
+        "fixed_coefficient_replay": {
+            "adjusted_mean": estimate.mean.amount(), "adjusted_stderr": estimate.stderr, "adjusted_ci95": estimate.ci_95
         },
         "production_value": production.value.amount(), "currency": "USD",
         "candidate": { "source": "PathDependentPricer::price_asian_pair",
@@ -522,7 +539,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
             "analytic_control": analytic,
             "moment_estimate_f64_bits": candidate_bits },
         "tolerances": { "absolute_per_unit_moments": MOMENT_TOLERANCE, "geometric_sampling_standard_errors": 5.0 },
-        "uncertainty": "Pseudo-random independent paths; adjusted SE is the existing fitted-beta plug-in estimate, not an allowance for deterministic differences."
+        "uncertainty": "Fixed external slope for regression comparison only. The plain production run has no pilot."
     });
     Diagnostic {
         record,

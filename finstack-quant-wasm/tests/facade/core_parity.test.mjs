@@ -231,7 +231,7 @@ const market = () => {
   context.insert(hazard);
   context.insertCreditIndex(
     'CDX-IG-43',
-    new core.CreditIndexData(125, 0.4, hazard, baseCorrelation())
+    new core.CreditIndexData(125, 0.4, hazard, baseCorrelation(), [])
   );
   return context;
 };
@@ -860,9 +860,39 @@ test('MarketContext.len counts the FX matrix', () => {
   assert.deepEqual([fxOnly.len(), fxOnly.isEmpty()], [1, false]);
 });
 
+test('numeric correlation source has an exact law and contract', () => {
+  // Independent SHA-256 vectors for the c2 domain and compact key-sorted JSON.
+  const gaussian = 'sha256:6f738c110539bf59e97053345fcb0c241ab4a8213c4144ea52bd9477c065014f';
+  const student = 'sha256:25724f7828056f42f989b1dc217a65c40699e7e69291e0b0244c0aca6582b3b8';
+  assert.equal(models.correlation.CopulaSpec.gaussian().fingerprint(), gaussian);
+  assert.equal(models.correlation.CopulaSpec.studentT(6).fingerprint(), student);
+  const source = {
+    series: 42,
+    index_version: 1,
+    maturity: '2029-12-20',
+    market_origin: '2025-01-02',
+    curve_id: 'CDX-IG',
+    quote_ids: [],
+    copula_fingerprint: gaussian,
+  };
+  const hazard = core.HazardCurve.flat('CDX-IG-HZD', '2025-01-02', 0.01, 0.4, 'act_365f');
+  const data = new core.CreditIndexData(4, 0.4, hazard, baseCorrelation(), [source]);
+  assert.deepEqual(data.correlationBindings, [source]);
+  const context = new core.MarketContext();
+  context.insert(hazard);
+  context.insert(baseCorrelation());
+  context.insertCreditIndex('POOL', data);
+  const restored = core.MarketContext.fromJson(context.toJson());
+  assert.deepEqual(restored.getCreditIndex('POOL').correlationBindings, [source]);
+  assert.throws(
+    () => new core.CreditIndexData(4, 0.4, hazard, baseCorrelation(), [source, source]),
+    (error) => error.kind === 'validation' && /repeated/.test(error.message)
+  );
+});
+
 test('CreditIndexData issuer accessors require a named pool member', () => {
   const hazard = core.HazardCurve.flat('CDX-IG-HZD', '2025-01-02', 0.01, 0.4, 'act_365f');
-  const data = new core.CreditIndexData(4, 0.4, hazard, baseCorrelation());
+  const data = new core.CreditIndexData(4, 0.4, hazard, baseCorrelation(), []);
   assert.equal(data.hasIssuerCurves(), false);
   assert.deepEqual(data.issuerIds(), []);
   assert.equal(data.numConstituents, 4);
@@ -874,7 +904,7 @@ test('CreditIndexData issuer accessors require a named pool member', () => {
   context.insert(hazard);
   context.insert(core.HazardCurve.flat('A-HZD', '2025-01-02', 0.02, 0.3, 'act_365f'));
   context.insert(baseCorrelation());
-  context.insertCreditIndex('CDX', new core.CreditIndexData(2, 0.4, hazard, baseCorrelation()));
+  context.insertCreditIndex('CDX', new core.CreditIndexData(2, 0.4, hazard, baseCorrelation(), []));
   const state = JSON.parse(context.toJson());
   state.credit_indices[0].composition = {
     mode: 'named',

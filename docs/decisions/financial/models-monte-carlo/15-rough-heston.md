@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-15: Rough Heston Volterra-history hybrid discretization
 
 - Decision status: **Accepted — complete checked rough Heston paths and pricing package, 2026-11-11. Clauses 4–7, 9, 10 and 13 amended by the owner, 2026-12-22: moment-matched variance step**.
-- Implementation status: The hybrid quadratic-exponential Volterra scheme and equity route exist. The stored knots and Hurst exponent are bound to the grid. Resource admission and caller reconciliation are pending.
-- Validation status: Independent path references, conditional moments and at-the-money prices for seven parameter sets are tested. Runtime, host, tail and product pricing qualification are pending.
+- Implementation status: The hybrid plan binds the complete model and knots, checks the 8,000-cell ceiling and exponential moment before draws and indexes history by the engine interval.
+- Validation status: The existing independent references below remain the qualification basis. Wing bias, tail and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -208,7 +208,25 @@
     product-specific. Existing MC/Fourier agreement is
     cross-method evidence within the workspace.
 
-## Observed behavior and limitations
+## Implementation and numerical evidence
+
+The process validates the full rough parameter record on restoration.
+Setup now checks every cell before sampling and shares coefficient
+tables across legs. History stores the innovations alone. The engine
+supplies the integer interval index. Direct calls and puts retain the
+moment-matched law of the December amendment. In particular, a sampled
+call standard error is still only a diagnostic. The wing evidence
+below does not support a blanket accuracy claim at 100 steps.
+
+The equity route uses the [rough pricing controls](14-rough-bergomi.md#implementation-and-numerical-evidence)
+on its uniform grid. It applies the dated discount to the signed European
+payoff in the engine. All seven ATM comparisons passed with 200,000
+antithetic groups and 100 steps per case. These comparisons use the
+finite-H Riccati references in the [discretization tests](../../../../finstack-quant/models/src/monte_carlo/discretization/tests/rough_heston.rs).
+The host replay cases use independent Philox draws, gamma-normalized
+weights and exponential moments of the two conditional variance draws.
+
+## Historical audit observations and limitations
 
 The scheme uses the stored knots for kernel weights and requires
 identical knots and Hurst exponent from the engine. It uses a
@@ -281,13 +299,8 @@ Existing source and selected tests were inspected.
 [Process](../../../../finstack-quant/models/src/monte_carlo/process/rough_heston.rs),
 [hybrid](../../../../finstack-quant/models/src/monte_carlo/discretization/rough_heston.rs) and
 [tests](../../../../finstack-quant/models/src/monte_carlo/discretization/tests/rough_heston.rs),
-[raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
+[raw dispatch](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
 [equity MC route](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_mc.rs),
 [market scalars](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/rough_heston_market.rs),
 [Python raw route](../../../../finstack-quant-py/src/bindings/models/monte_carlo/engine.rs),
 [WASM raw route](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs).
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

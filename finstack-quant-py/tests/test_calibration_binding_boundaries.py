@@ -240,7 +240,20 @@ def test_omitted_optional_fields_take_the_rust_authoring_defaults() -> None:
         ),
     )
     assert hazard.params["seniority"] == "senior"
-    surface = {"base_date": "2026-05-08", "underlying_ticker": "AAPL", "expiry_extrapolation": "error"}
+    surface = {
+        "base_date": "2026-05-08",
+        "underlying_ticker": "AAPL",
+        "sabr_controls": {
+            "residual_tolerance": 1e-12,
+            "step_tolerance": 1e-12,
+            "max_iterations": 2000,
+            "nu_bounds": [0.001, 2.0],
+            "rho_bounds": [-0.99, 0.99],
+        },
+        "sabr_mode": "free",
+        "beta": 0.5,
+        "expiry_extrapolation": "error",
+    }
     assert "model" not in CalibrationStep("V", VolSurfaceParams(**surface)).params
     with pytest.raises(ValueError, match=r"unknown field.*model"):
         CalibrationStep("V", VolSurfaceParams(**surface, model="sabr"))
@@ -301,6 +314,23 @@ def test_typed_market_data_feeds_the_envelope() -> None:
             "index_version": 1,
             "upfront_basis": "clean",
             "settlement_date": "2026-05-13",
+            "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+            "terms": {
+                "first_covered_day": "2026-03-20",
+                "settlement": {
+                    "protection": {"type": "civil_day"},
+                    "include_today": True,
+                    "quote": {"type": "dirty"},
+                    "claims": {"type": "scheduled"},
+                    "limits": {
+                        "normalized_tolerance": 1e-8,
+                        "max_depth": 20,
+                        "grid_step": 0.001,
+                        "max_factor_evaluations": 100000000,
+                        "max_state_visits": 20000000000,
+                    },
+                },
+            },
             "credit_events": [],
             "fit_tolerance": 0.001,
             "attachment": 0.03,
@@ -359,6 +389,23 @@ def test_typed_quotes_expose_fields_and_reject_invalid_inputs() -> None:
             "index_version": 1,
             "upfront_basis": "clean",
             "settlement_date": "2026-05-13",
+            "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+            "terms": {
+                "first_covered_day": "2026-03-20",
+                "settlement": {
+                    "protection": {"type": "civil_day"},
+                    "include_today": True,
+                    "quote": {"type": "dirty"},
+                    "claims": {"type": "scheduled"},
+                    "limits": {
+                        "normalized_tolerance": 1e-8,
+                        "max_depth": 20,
+                        "grid_step": 0.001,
+                        "max_factor_evaluations": 100000000,
+                        "max_state_visits": 20000000000,
+                    },
+                },
+            },
             "credit_events": [],
             "fit_tolerance": 0.001,
             "attachment": 0.08,
@@ -501,6 +548,23 @@ def test_calibration_currency_conversion_uses_the_core_contract() -> None:
             "index_version": 1,
             "upfront_basis": "clean",
             "settlement_date": "2026-05-13",
+            "schedule": {"type": "quarterly", "first_accrual_day": "2026-03-20", "calendar_id": "nyse"},
+            "terms": {
+                "first_covered_day": "2026-03-20",
+                "settlement": {
+                    "protection": {"type": "civil_day"},
+                    "include_today": True,
+                    "quote": {"type": "dirty"},
+                    "claims": {"type": "scheduled"},
+                    "limits": {
+                        "normalized_tolerance": 1e-8,
+                        "max_depth": 20,
+                        "grid_step": 0.001,
+                        "max_factor_evaluations": 100000000,
+                        "max_state_visits": 20000000000,
+                    },
+                },
+            },
             "credit_events": [],
             "fit_tolerance": 0.001,
             "attachment": 0.03,

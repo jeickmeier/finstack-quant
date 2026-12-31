@@ -1,6 +1,6 @@
 use super::super::tree_framework::{LatticeSpread, NodeClaim, NodeState, TreeValuator};
-use super::tree::held_node_terms;
-use finstack_quant_core::{Error, Result};
+
+use finstack_quant_core::Result;
 
 use super::*;
 use finstack_quant_cashflows::builder::RateControls;
@@ -48,7 +48,7 @@ fn default_config_is_deterministic_in_both_factors() {
     let cfg = RatesCreditConfig::default();
     assert_eq!(cfg.rate_vol, 0.0);
     assert_eq!(cfg.hazard_vol, 0.0);
-    assert_eq!(cfg.correlation, 0.0);
+    assert_eq!(cfg.correlation, None);
     assert_eq!(cfg.rate_mean_reversion, 0.0);
     assert_eq!(cfg.hazard_mean_reversion, 0.0);
 }
@@ -58,6 +58,7 @@ fn calibrated_factors_retain_one_affine_descriptor_per_step() {
     let steps = 64;
     let targets = market("affine");
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        correlation: Some(0.0),
         steps,
         rate_vol: 0.01,
         hazard_vol: 0.005,
@@ -72,7 +73,7 @@ fn calibrated_factors_retain_one_affine_descriptor_per_step() {
     // solver's 1e-12 survival residual over a 0.15625 year interval.
     let rows: Vec<[f64; 3]> = serde_json::from_str(include_str!("affine_nodes.json")).unwrap();
     assert_eq!(rows.len(), 65);
-    for (step, [first, last, hazard]) in rows.into_iter().enumerate() {
+    for (step, [first, last, hazard]) in rows.into_iter().take(steps).enumerate() {
         let rate_row = tree.calibrated_rates[step];
         let hazard_row = tree.calibrated_hazards[step];
         assert_eq!(rate_row.nodes, step + 1);
@@ -122,6 +123,9 @@ fn calibration_rejects_origin_and_grid_ambiguity() {
     uneven.times[1] = 0.4;
     assert!(tree.calibrate(&uneven).is_err());
 
+    uneven.times[1] = 0.5_f64.next_up();
+    assert!(tree.calibrate(&uneven).is_err());
+
     let mut increasing_survival = valid;
     increasing_survival.integrated_hazards[1] = -0.01;
     assert!(tree.calibrate(&increasing_survival).is_err());
@@ -153,14 +157,14 @@ fn calibration_distinguishes_flat_and_tiny_positive_hazard() {
     assert!((tree.rate_at_node(0, 0).expect("rate") - (-0.019_802_627_296_179_713)).abs() < 1e-12);
     for node in 0..=1 {
         let state = tree.state_at(1, 0, node).expect("flat interval");
-        assert_eq!(state.default_to_next, 0.0);
-        assert_eq!(state.survival_to_next, 1.0);
+        assert_eq!(state.departing().unwrap().default_to_next, 0.0);
+        assert_eq!(state.departing().unwrap().survival_to_next, 1.0);
     }
     // The upper node has 1/4 of the incoming survival mass. It is the only
     // active node, so its default probability is 4*(1-exp(-2^-60)).
     let upper = tree.state_at(2, 0, 2).expect("tiny positive interval");
-    assert_eq!(upper.survival_to_next, 1.0);
-    assert!((upper.default_to_next - 3.469_446_951_953_614e-18).abs() < 1e-29);
+    assert_eq!(upper.departing().unwrap().survival_to_next, 1.0);
+    assert!((upper.departing().unwrap().default_to_next - 3.469_446_951_953_614e-18).abs() < 1e-29);
     let floor = tree.hazard_floor_saturation();
     assert_eq!(floor.zero_loss_steps, 1);
     assert_eq!(floor.max_mass_at_floor, 1.0);
@@ -183,16 +187,22 @@ fn calibration_preserves_local_hazard_after_cumulative_survival_underflows() {
     .expect("tail calibration");
 
     assert_eq!(
-        tree.state_at(0, 0, 0).expect("tail root").survival_to_next,
+        tree.state_at(0, 0, 0)
+            .expect("tail root")
+            .departing()
+            .unwrap()
+            .survival_to_next,
         0.0
     );
     // The first step sends half of the surviving mass to each node. Only
     // the upper node defaults next, with survival 2*exp(-0.02)-1.
     let upper = tree.state_at(1, 0, 1).expect("higher hazard");
-    assert!((upper.survival_to_next - 0.960_397_346_613_510_6).abs() < 1e-12);
+    assert!((upper.departing().unwrap().survival_to_next - 0.960_397_346_613_510_6).abs() < 1e-12);
     assert_eq!(
         tree.state_at(1, 0, 0)
             .expect("floored hazard")
+            .departing()
+            .unwrap()
             .survival_to_next,
         1.0
     );
@@ -200,8 +210,8 @@ fn calibration_preserves_local_hazard_after_cumulative_survival_underflows() {
     // intervals give weights .25/S, .5, (2*S-1)/(4*S) with S=exp(-.02).
     // A Decimal evaluation of the tail log-sum gives the top intensity.
     let last = tree.state_at(2, 0, 2).expect("stochastic tail");
-    assert!((last.hazard_rate - 1_000.211_994_780_464_9).abs() < 1e-11);
-    assert_eq!(last.survival_to_next, 0.0);
+    assert!((last.departing().unwrap().hazard_rate - 1_000.211_994_780_464_9).abs() < 1e-11);
+    assert_eq!(last.departing().unwrap().survival_to_next, 0.0);
 }
 
 #[test]
@@ -217,8 +227,9 @@ fn failed_discount_replay_preserves_previous_calibration() {
         recovery_rate: 0.4,
     };
     tree.calibrate(&targets).expect("initial calibration");
+    assert!(tree.state_at(1, 1, 1).is_err());
     let initial_fit = tree.fit();
-    let initial_state = tree.state_at(1, 1, 1).expect("initial state");
+    let initial_state = tree.state_at(1, 0, 0).expect("initial state");
 
     // The implied second-step discount is the smallest subnormal divided
     // by 0.7. No f64 departure factor matches it to the replay tolerance.
@@ -230,7 +241,7 @@ fn failed_discount_replay_preserves_previous_calibration() {
         "{error}"
     );
     assert_eq!(tree.fit(), initial_fit);
-    assert_eq!(tree.state_at(1, 1, 1).expect("old state"), initial_state);
+    assert_eq!(tree.state_at(1, 0, 0).expect("old state"), initial_state);
     assert_eq!(tree.recovery_rate(), 0.4);
 }
 
@@ -261,6 +272,7 @@ fn calibration_rejects_unrepresentable_positive_hazard_instead_of_flooring() {
 fn extrema_correlation_scan_matches_independent_exhaustive_bounds() {
     let steps = 16;
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        correlation: Some(0.0),
         steps,
         rate_vol: 0.012,
         hazard_vol: 0.05,
@@ -269,12 +281,22 @@ fn extrema_correlation_scan_matches_independent_exhaustive_bounds() {
         ..Default::default()
     });
     tree.calibrate(&market("sloped_5y_16")).expect("calibrate");
-    let (extrema_lo, extrema_hi, _) = tree.scan_correlation_feasibility(None);
-
-    // Exhaustive offline Frechet bounds over the independently fitted
-    // rate and hazard nodes. Tolerance reflects binary64 probability rounding.
-    assert!((extrema_lo - (-0.38665007946539004)).abs() < 1e-14);
-    assert!((extrema_hi - 0.35972575696433107).abs() < 1e-14);
+    // 54-digit evaluation of the Fréchet odds at the two opposite
+    // edge pairs of row fifteen. The centered law is symmetric.
+    let (lo, hi) = tree.feasible_correlation().unwrap();
+    assert!((lo + 0.4114582866335194).abs() < 1e-14);
+    assert!((hi - 0.4114582866335194).abs() < 1e-14);
+    let retention = tree.rate_variance_retention().unwrap();
+    assert!((retention.min_retention - 0.787016381322785).abs() < 1e-12);
+    assert_eq!(retention.worst_step, 15);
+    for k in 0..16 {
+        for i in 0..=k {
+            for j in 0..=k {
+                let law = tree.law(k, i, j).unwrap();
+                assert_eq!(law.get_correlation(), Some(0.0));
+            }
+        }
+    }
 }
 
 /// The node-terms tables are an optimization: every sampled state, in or out of
@@ -291,30 +313,37 @@ fn sampled_states_match_direct_node_terms_bit_for_bit() {
         let mut tree = RatesCreditTree::new(RatesCreditConfig {
             steps,
             rate_vol,
+            correlation: if rate_vol > 0.0 && hazard_vol > 0.0 {
+                Some(correlation)
+            } else {
+                None
+            },
             hazard_vol,
-            correlation,
             rate_mean_reversion,
             hazard_mean_reversion,
+            ..Default::default()
         });
         tree.calibrate(&targets).expect("calibrate");
         let dt = tree.calibrated_dt().expect("dt");
-        for step in 0..=steps {
-            let rate_row = tree.calibrated_rates[step];
+        for step in 0..steps {
             for node in tree.usual_rate_nodes(step) {
-                let held =
-                    held_node_terms(&tree.rate_terms, rate_row, step, node).expect("in-band rate");
+                let held = tree.rate_terms.get(step, node).expect("in-band rate");
                 assert_eq!(
                     held,
-                    tree.rate_node_terms(step, tree.rate_at_node(step, node).unwrap(), dt)
+                    tree.rate_node_terms(step, node, tree.rate_at_node(step, node).unwrap(), dt)
                 );
             }
             let hazard_row = tree.calibrated_hazards[step];
             for node in super::tree::usual_band(hazard_row, step) {
-                let held = held_node_terms(&tree.hazard_terms, hazard_row, step, node)
-                    .expect("in-band hazard");
+                let held = tree.hazard_terms.get(step, node).expect("in-band hazard");
                 assert_eq!(
                     held,
-                    tree.hazard_node_terms(step, tree.hazard_at_node(step, node).unwrap(), dt)
+                    tree.hazard_node_terms(
+                        step,
+                        node,
+                        tree.hazard_at_node(step, node).unwrap(),
+                        dt
+                    )
                 );
             }
         }
@@ -324,9 +353,10 @@ fn sampled_states_match_direct_node_terms_bit_for_bit() {
                 .expect("path");
             for state in &path {
                 assert_eq!(
-                    *state,
+                    state.interval,
                     tree.state_at(state.step, state.rate_node, state.hazard_node)
                         .expect("state")
+                        .interval
                 );
             }
         }
@@ -341,7 +371,7 @@ fn sampled_paths_are_seeded_weighted_and_antithetic() {
         steps,
         rate_vol: 0.01,
         hazard_vol: 0.01,
-        correlation: 1.0,
+        correlation: Some(1.0),
         ..Default::default()
     });
     tree.calibrate(&targets).expect("calibrate");
@@ -384,35 +414,37 @@ fn sampled_paths_are_seeded_weighted_and_antithetic() {
         assert_eq!((left.rate_node, left.hazard_node), (up, up));
         assert_eq!((right.rate_node, right.hazard_node), (mirror, mirror));
         for state in [left, right] {
+            if state.interval.is_none() {
+                assert_eq!(state.step, 12);
+                continue;
+            }
             let row = &controls[state.step];
-            assert!((state.discount_to_next - row[state.rate_node][0]).abs() < 1e-14);
-            assert!((state.survival_to_next - row[state.hazard_node][1]).abs() < 1e-12);
-            assert!((state.default_to_next - row[state.hazard_node][2]).abs() < 1e-12);
+            assert!(
+                (state.departing().unwrap().discount_to_next - row[state.rate_node][0]).abs()
+                    < 1e-14
+            );
+            assert!(
+                (state.departing().unwrap().survival_to_next - row[state.hazard_node][1]).abs()
+                    < 1e-12
+            );
+            assert!(
+                (state.departing().unwrap().default_to_next - row[state.hazard_node][2]).abs()
+                    < 1e-12
+            );
         }
     }
     let terminal = path.last().expect("terminal");
-    assert_eq!(terminal.discount_to_next, 1.0);
-    assert_eq!(terminal.survival_to_next, 1.0);
-    assert_eq!(terminal.default_to_next, 0.0);
-
-    let mut reused = vec![RatesCreditPathState {
-        step: usize::MAX,
-        time: f64::NAN,
-        rate_node: 0,
-        hazard_node: 0,
-        short_rate: 0.0,
-        hazard_rate: 0.0,
-        discount_to_next: 0.0,
-        survival_to_next: 0.0,
-        default_to_next: 0.0,
-    }];
+    assert!(terminal.interval.is_none());
+    assert!(tree.rate_at_node(steps, 0).is_err());
+    assert!(tree.hazard_at_node(steps, 0).is_err());
+    let mut reused = vec![*terminal];
     tree.sample_path_into(42, 7, false, &mut reused)
         .expect("reused path");
     assert_eq!(reused, path);
 
     for (source, mirrored) in [(&path, false), (&antithetic, true)] {
         for (start, end) in [(0, 3), (1, 7), (5, steps), (steps, steps)] {
-            let checkpoint = RatesCreditPathCheckpoint::from(&source[start]);
+            let checkpoint = source[start].checkpoint().unwrap();
             tree.sample_path_segment_into(42, 7, mirrored, checkpoint, end, &mut reused)
                 .expect("resumed segment");
             assert_eq!(reused, source[start..=end]);
@@ -421,267 +453,62 @@ fn sampled_paths_are_seeded_weighted_and_antithetic() {
 }
 
 #[test]
-fn sampled_joint_moves_preserve_skewed_correlated_marginals() {
-    let steps = 8;
+fn checkpoint_binds_model_path_and_leg_and_preserves_buffer_on_rejection() {
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
-        steps,
+        steps: 8,
         rate_vol: 0.01,
-        hazard_vol: 0.02,
-        correlation: 0.20,
-        rate_mean_reversion: 0.10,
-        hazard_mean_reversion: 0.08,
+        ..Default::default()
     });
-    tree.calibrate(&market("sloped_2y_8")).expect("calibrate");
-
-    // Independent marginal and joint probabilities at (4,0,4) are
-    // 0.5182147601940528, 0.4607131985778911, 0.28856070932517114.
-    // Compare event counts over 50,000 independent Philox substreams with
-    // the original one-percentage-point sampling tolerance (500 paths).
-    let checkpoint = RatesCreditPathCheckpoint {
-        step: 4,
-        rate_node: 0,
-        hazard_node: 4,
-    };
+    let targets = market("conditional");
+    tree.calibrate(&targets).unwrap();
     let mut path = Vec::new();
-    let mut rate_up = 0usize;
-    let mut hazard_up = 0usize;
-    let mut both_up = 0usize;
-    for index in 0..50_000 {
-        tree.sample_path_segment_into(0x5eed, index, false, checkpoint, 5, &mut path)
-            .expect("sample skewed node");
-        let next = path[1];
-        assert!(matches!(next.rate_node, 0 | 1));
-        assert!(matches!(next.hazard_node, 4 | 5));
-        rate_up += usize::from(next.rate_node == 1);
-        hazard_up += usize::from(next.hazard_node == 5);
-        both_up += usize::from((next.rate_node, next.hazard_node) == (1, 5));
-    }
-    assert!(rate_up.abs_diff(25911) < 500);
-    assert!(hazard_up.abs_diff(23036) < 500);
-    assert!(both_up.abs_diff(14428) < 500);
-}
-
-// Lattice safety: marginals, correlation feasibility, floor saturation
-
-/// The Fréchet construction preserves both marginals exactly and realizes
-/// the requested correlation, including at skewed marginals where the old
-/// clamp-and-renormalise formulation silently distorted them.
-#[test]
-fn joint_probabilities_preserve_marginals_at_skewed_nodes() {
-    // Independent Bernoulli contingency tables at the two Frechet endpoints,
-    // their midpoints to independence and zero. Columns are UU, UD, DU, DD.
-    for (p_r, p_h, lo, hi, rows) in [
-        (
-            0.5,
-            0.5,
-            -1.0,
-            1.0,
-            [
-                (-1.0, [0.0, 0.5, 0.5, 0.0]),
-                (-0.5, [0.125, 0.375, 0.375, 0.125]),
-                (0.0, [0.25, 0.25, 0.25, 0.25]),
-                (0.5, [0.375, 0.125, 0.125, 0.375]),
-                (1.0, [0.5, 0.0, 0.0, 0.5]),
-            ],
-        ),
-        (
-            0.2,
-            0.8,
-            -1.0000000000000002,
-            0.24999999999999986,
-            [
-                (-1.0000000000000002, [0.0, 0.2, 0.8, 0.0]),
-                (
-                    -0.5000000000000001,
-                    [0.08000000000000002, 0.12, 0.72, 0.08000000000000002],
-                ),
-                (
-                    0.0,
-                    [
-                        0.16000000000000003,
-                        0.03999999999999998,
-                        0.64,
-                        0.16000000000000003,
-                    ],
-                ),
-                (
-                    0.12499999999999993,
-                    [
-                        0.18000000000000002,
-                        0.01999999999999999,
-                        0.62,
-                        0.18000000000000002,
-                    ],
-                ),
-                (0.24999999999999986, [0.2, 0.0, 0.6000000000000001, 0.2]),
-            ],
-        ),
-        (
-            0.12,
-            0.5,
-            -0.36927447293799814,
-            0.36927447293799814,
-            [
-                (-0.36927447293799814, [0.0, 0.12, 0.5, 0.38]),
-                (
-                    -0.18463723646899907,
-                    [0.03, 0.09, 0.47, 0.41000000000000003],
-                ),
-                (0.0, [0.06, 0.06, 0.44, 0.44]),
-                (0.18463723646899907, [0.09, 0.03, 0.41000000000000003, 0.47]),
-                (0.36927447293799814, [0.12, 0.0, 0.38, 0.5]),
-            ],
-        ),
-        (
-            0.875,
-            0.125,
-            -1.0,
-            0.14285714285714285,
-            [
-                (-1.0, [0.0, 0.875, 0.125, 0.0]),
-                (-0.5, [0.0546875, 0.8203125, 0.0703125, 0.0546875]),
-                (0.0, [0.109375, 0.765625, 0.015625, 0.109375]),
-                (
-                    0.07142857142857142,
-                    [0.1171875, 0.7578125, 0.0078125, 0.1171875],
-                ),
-                (0.14285714285714285, [0.125, 0.75, 0.0, 0.125]),
-            ],
-        ),
-        (
-            0.35,
-            0.4,
-            -0.599144689515278,
-            0.898717034272917,
-            [
-                (-0.599144689515278, [0.0, 0.35, 0.4, 0.25]),
-                (
-                    -0.299572344757639,
-                    [0.06999999999999999, 0.27999999999999997, 0.33, 0.32],
-                ),
-                (0.0, [0.13999999999999999, 0.21, 0.26, 0.39]),
-                (
-                    0.4493585171364585,
-                    [0.245, 0.10499999999999998, 0.15500000000000003, 0.495],
-                ),
-                (0.898717034272917, [0.35, 0.0, 0.050000000000000044, 0.6]),
-            ],
-        ),
+    tree.sample_path_into(13, 9, false, &mut path).unwrap();
+    let token = path[3].checkpoint().unwrap();
+    let original = path.clone();
+    for (seed, id, leg, end) in [
+        (14, 9, false, 8),
+        (13, 10, false, 8),
+        (13, 9, true, 8),
+        (13, 9, false, 2),
     ] {
-        let (low, high) = RatesCreditTree::node_correlation_range(p_r, p_h).expect("nondegenerate");
-        assert!((low - lo).abs() < 1e-14 && (high - hi).abs() < 1e-14);
-        for (rho, expected) in rows {
-            let tree = RatesCreditTree::new(RatesCreditConfig {
-                rate_vol: 0.01,
-                hazard_vol: 0.20,
-                correlation: rho,
-                ..Default::default()
-            });
-            let (uu, ud, du, dd) = tree.joint_probabilities(p_r, p_h);
-            for (cell, reference) in [uu, ud, du, dd].into_iter().zip(expected) {
-                assert!(cell >= -1e-15 && (cell - reference).abs() < 1e-15);
-            }
-        }
+        assert!(
+            tree.sample_path_segment_into(seed, id, leg, token, end, &mut path)
+                .is_err()
+        );
+        assert_eq!(path, original);
     }
+    assert!(tree.state_at(2, 0, 1).is_err());
+    assert!(tree.state_at(2, 0, 0).unwrap().checkpoint().is_err());
+    tree.calibrate(&targets).unwrap();
+    assert!(
+        tree.sample_path_segment_into(13, 9, false, token, 8, &mut path)
+            .is_err()
+    );
+    assert_eq!(path, original);
 }
 
-/// A marginal clamped to exactly 1 leaves `p_r + p_h − 1` a rounding of the
-/// other marginal, which can land one ulp above `min(p_r, p_h)`. The inverted
-/// interval must not panic, and the factor that cannot move keeps both
-/// marginals exact.
 #[test]
-fn joint_probabilities_survive_a_rounded_frechet_interval() {
-    // The other marginal at the node where a callable bond's vega panicked.
-    let p = 0.4998626174292936_f64;
-    for &rho in &[-0.1, 0.0, 0.1] {
-        let tree = RatesCreditTree::new(RatesCreditConfig {
-            correlation: rho,
-            ..RatesCreditConfig::default()
-        });
-
-        assert_eq!(
-            tree.joint_probabilities(1.0, p),
-            (p, 0.5001373825707064, 0.0, 0.0)
-        );
-        assert_eq!(
-            tree.joint_probabilities(p, 1.0),
-            (p, 0.0, 0.5001373825707064, 0.0)
-        );
-    }
-}
-
-/// Without mean reversion every marginal is ½, so the whole `[-1, 1]`
-/// range stays feasible and calibration accepts extreme correlations.
-#[test]
-fn correlation_is_unconstrained_without_mean_reversion() {
-    for &rho in &[-1.0, -0.99, 0.0, 0.99, 1.0] {
+fn joint_calibration_rejects_undefined_missing_or_infeasible_dependence() {
+    for (rate_vol, hazard_vol, correlation) in [
+        (0.0, 0.0, Some(0.0)),
+        (0.01, 0.0, Some(0.0)),
+        (0.0, 0.01, Some(0.2)),
+        (0.01, 0.01, None),
+        (0.01, 0.01, Some(0.42)),
+        (0.01, 0.01, Some(-0.42)),
+    ] {
         let mut tree = RatesCreditTree::new(RatesCreditConfig {
-            steps: 30,
-            rate_vol: 0.012,
-            hazard_vol: 0.05,
-            correlation: rho,
-            ..RatesCreditConfig::default()
+            steps: 16,
+            rate_vol,
+            hazard_vol,
+            correlation,
+            rate_mean_reversion: 0.1,
+            hazard_mean_reversion: 0.08,
+            ..Default::default()
         });
-        tree.calibrate(&market("sloped_5y_30"))
-            .unwrap_or_else(|e| panic!("rho={rho} must calibrate without mean reversion: {e}"));
+        assert!(tree.calibrate(&market("sloped_5y_16")).is_err());
+        assert!(tree.fit().is_none());
     }
-}
-
-/// An infeasible correlation fails at `calibrate()` — before any pricing —
-/// and the message carries the offending node, its marginals, and the
-/// largest usable |ρ|. A request at that bound then calibrates and prices.
-#[test]
-fn infeasible_correlation_fails_at_calibration_with_bound() {
-    let strong_reversion = |rho: f64| RatesCreditConfig {
-        steps: 40,
-        rate_vol: 0.012,
-        hazard_vol: 0.05,
-        correlation: rho,
-        rate_mean_reversion: KAPPA_MAX,
-        hazard_mean_reversion: KAPPA_MAX,
-    };
-
-    let mut tree = RatesCreditTree::new(strong_reversion(0.9));
-    let err = tree
-        .calibrate(&market("sloped_5y_40"))
-        .expect_err("rho = 0.9 must be infeasible under strong mean reversion");
-    let msg = err.to_string();
-    for needle in [
-        "rate_credit_correlation",
-        "not attainable",
-        "step",
-        "largest usable",
-        "Fréchet",
-    ] {
-        assert!(msg.contains(needle), "message must mention {needle}: {msg}");
-    }
-
-    // The same bound is available programmatically, so a caller can pick a
-    // workable correlation without scraping the message. A tree calibrated
-    // at zero correlation exposes it; a request inside it then prices.
-    let mut probe = RatesCreditTree::new(strong_reversion(0.0));
-    probe
-        .calibrate(&market("sloped_5y_40"))
-        .expect("probe calibrates");
-    let bound = probe.max_feasible_correlation();
-    assert!((bound - 0.12182073264034808).abs() < 1e-10);
-    assert!(
-        (0.0..1.0).contains(&bound),
-        "reported bound {bound} must be a proper fraction"
-    );
-    assert!(
-        msg.contains(&format!("{bound:.4}")),
-        "the error must quote the same bound the accessor reports \
-         ({bound:.4}): {msg}"
-    );
-
-    let mut feasible = RatesCreditTree::new(strong_reversion(0.11572969600833068));
-    feasible
-        .calibrate(&market("sloped_5y_40"))
-        .expect("a correlation inside the reported bound must calibrate");
-    feasible
-        .price_with_node_coupons(LatticeSpread::continuous(0.0), &TerminalClaim(1.0), &[])
-        .expect("and must price");
 }
 
 /// The floor-saturation diagnostic is silent when the hazard lattice never
@@ -722,250 +549,30 @@ fn hazard_floor_saturation_reports_binding_floor() {
     );
 }
 
-/// `1 − (κ·T)²` is the lattice-edge variance-retention ceiling, and `κ·T`
-/// — not `κ` alone — is what binds. Realized retention sits at or below the
-/// ceiling because the calibrated theta pushes rows further from the
-/// reversion reference than the symmetric geometry alone would.
 #[test]
-fn variance_retention_matches_independent_node_scan() {
-    // All twelve grids, with exact node counts and the minimum
-    // conditional Bernoulli variance fraction from an offline node scan.
-    // `ceiling` is the lattice-edge bound 1 − (κ·T)² written out by hand:
-    // κT = 0.25, 0.5, 0.75 over five years and 0.8 over eight give
-    // 0.9375, 0.75, 0.4375 and 0.36.
-    let mut previous: Option<(f64, f64)> = None;
-    for (scenario, kappa, steps, rate_vol, count, expected, ceiling) in [
-        (
-            "sloped_5y_40",
-            0.05,
-            40,
-            0.012,
-            820,
-            0.9319391392756515,
-            0.9375,
-        ),
-        (
-            "sloped_5y_100",
-            0.05,
-            100,
-            0.012,
-            5050,
-            0.9332281741712762,
-            0.9375,
-        ),
-        (
-            "sloped_5y_200",
-            0.05,
-            200,
-            0.03,
-            20100,
-            0.9355127511403645,
-            0.9375,
-        ),
-        (
-            "sloped_5y_40",
-            0.1,
-            40,
-            0.012,
-            820,
-            0.7216624278209053,
-            0.75,
-        ),
-        (
-            "sloped_5y_100",
-            0.1,
-            100,
-            0.012,
-            5050,
-            0.7290599201408513,
-            0.75,
-        ),
-        (
-            "sloped_5y_200",
-            0.1,
-            200,
-            0.03,
-            20100,
-            0.7415609753497293,
-            0.75,
-        ),
-        (
-            "sloped_5y_40",
-            0.15,
-            40,
-            0.012,
-            820,
-            0.3596151617566642,
-            0.4375,
-        ),
-        (
-            "sloped_5y_100",
-            0.15,
-            100,
-            0.012,
-            5050,
-            0.38147744572894476,
-            0.4375,
-        ),
-        (
-            "sloped_5y_200",
-            0.15,
-            200,
-            0.03,
-            20100,
-            0.417097207030388,
-            0.4375,
-        ),
-        (
-            "sloped_8y_40",
-            0.1,
-            40,
-            0.012,
-            820,
-            0.2561935366645084,
-            0.36,
-        ),
-        (
-            "sloped_8y_100",
-            0.1,
-            100,
-            0.012,
-            5050,
-            0.28659972494958247,
-            0.36,
-        ),
-        (
-            "sloped_8y_200",
-            0.1,
-            200,
-            0.03,
-            20100,
-            0.32602774995171735,
-            0.36,
-        ),
-    ] {
+fn support_and_retention_use_the_grid_and_deterministic_axes_have_no_innovation() {
+    for (speed, threshold, admitted) in [(0.16, 0.25, true), (0.1, 0.80, false), (0.4, 0.01, false)]
+    {
         let mut tree = RatesCreditTree::new(RatesCreditConfig {
-            steps,
-            rate_vol,
-            rate_mean_reversion: kappa,
+            steps: 16,
+            rate_vol: 0.012,
+            rate_mean_reversion: speed,
+            hazard_mean_reversion: 1.0,
+            min_retention: threshold,
             ..Default::default()
         });
-        tree.calibrate(&market(scenario)).unwrap();
-        let retention = tree.rate_variance_retention();
-        assert_eq!(retention.total_nodes, count);
-        assert_eq!(retention.clamped_nodes, 0);
-        assert!(
-            (retention.min_retention - expected).abs() < 1e-12,
-            "{scenario} kappa={kappa} {retention:?}"
-        );
-        // Realized retention never exceeds the ceiling, and tracks it
-        // instead of collapsing towards zero.
-        assert!(
-            retention.min_retention <= ceiling + 1e-12,
-            "{scenario} kappa={kappa}: min_retention {} exceeds the \
-             1 - (kappa*T)^2 ceiling {ceiling}",
-            retention.min_retention
-        );
-        assert!(
-            retention.min_retention > 0.5 * ceiling,
-            "{scenario} kappa={kappa}: min_retention {} should track the \
-             ceiling {ceiling}",
-            retention.min_retention
-        );
-        // Within one (kappa, T) group the rows widen the lattice, and the
-        // gap to the ceiling must not widen with it.
-        let gap = ceiling - retention.min_retention;
-        if let Some((previous_ceiling, previous_gap)) = previous
-            && previous_ceiling == ceiling
-        {
-            assert!(
-                gap <= previous_gap + 1e-9,
-                "{scenario} kappa={kappa}: gap {gap} widened from {previous_gap}"
-            );
-        }
-        previous = Some((ceiling, gap));
+        assert_eq!(tree.calibrate(&market("sloped_5y_16")).is_ok(), admitted);
+        assert_eq!(tree.rate_variance_retention().is_some(), admitted);
+        assert_eq!(tree.hazard_variance_retention(), None);
+        assert_eq!(tree.feasible_correlation(), None);
     }
-}
-
-/// Past `κ·T = 1` the wing marginals clamp: those nodes carry zero
-/// conditional variance and, being degenerate Bernoullis, express no
-/// correlation at all. `KAPPA_MAX` does not bound this — only the
-/// diagnostic reports it.
-#[test]
-fn long_horizon_clamping_is_reported_not_silent() {
-    // kappa*T = 0.15 * 5 = 0.75 < 1: no clamping.
-    let mut short = RatesCreditTree::new(RatesCreditConfig {
-        steps: 40,
-        rate_vol: 0.012,
-        rate_mean_reversion: KAPPA_MAX,
-        ..RatesCreditConfig::default()
-    });
-    short
-        .calibrate(&market("sloped_5y_40"))
-        .expect("calibrate short");
-    assert_eq!(
-        short.rate_variance_retention().clamped_nodes,
-        0,
-        "kappa*T = 0.75 must not clamp: {:?}",
-        short.rate_variance_retention()
-    );
-
-    // kappa*T = 0.15 * 10 = 1.5 >= 1: the wings clamp, at a kappa the
-    // KAPPA_MAX guard accepts. This is the gap the diagnostic closes.
-    let mut long = RatesCreditTree::new(RatesCreditConfig {
-        steps: 40,
-        rate_vol: 0.012,
-        rate_mean_reversion: KAPPA_MAX,
-        ..RatesCreditConfig::default()
-    });
-    long.calibrate(&market("sloped_10y_40"))
-        .expect("calibrate long");
-    let retention = long.rate_variance_retention();
-    assert!(
-        retention.clamped_nodes > 0,
-        "kappa*T = 1.5 must clamp the lattice wings: {retention:?}"
-    );
-    assert_eq!(
-        retention.min_retention, 0.0,
-        "a clamped marginal has zero conditional variance"
-    );
-    assert!(
-        retention.clamped_nodes < retention.total_nodes,
-        "clamping must hit the wings, not the whole lattice: {retention:?}"
-    );
-}
-
-/// Without mean reversion every marginal is exactly one half, so the
-/// diagnostic reports the undistorted limit — and does so for the hazard
-/// factor independently of the rate factor.
-#[test]
-fn variance_retention_is_undistorted_without_mean_reversion() {
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps: 40,
-        rate_vol: 0.012,
-        hazard_vol: 0.01,
-        hazard_mean_reversion: 0.08,
-        ..RatesCreditConfig::default()
+        hazard_vol: 0.20,
+        max_floor_mass: 0.25,
+        ..Default::default()
     });
-    tree.calibrate(&market("sloped_5y_40")).expect("calibrate");
-
-    assert_eq!(tree.rate_variance_retention(), VarianceRetention::default());
-    let hazard = tree.hazard_variance_retention();
-    assert!(hazard.total_nodes > 0, "hazard factor must be scanned");
-    assert!(
-        hazard.min_retention < 1.0 && hazard.min_retention > 0.0,
-        "kappa*T = 0.4 must distort without clamping: {hazard:?}"
-    );
-
-    let fresh = RatesCreditTree::new(RatesCreditConfig::default());
-    assert_eq!(
-        fresh.rate_variance_retention(),
-        VarianceRetention::default()
-    );
-    assert_eq!(
-        fresh.hazard_variance_retention(),
-        VarianceRetention::default()
-    );
+    assert!(tree.calibrate(&market("sloped_5y_40")).is_err());
 }
 
 /// Deterministic limits: the zero-vol lattice is the deterministic
@@ -978,6 +585,11 @@ fn zero_volatility_factors_are_deterministic_limits() {
             steps: 40,
             rate_vol,
             hazard_vol,
+            correlation: if rate_vol > 0.0 && hazard_vol > 0.0 {
+                Some(0.0)
+            } else {
+                None
+            },
             ..RatesCreditConfig::default()
         });
         tree.calibrate(&market("sloped_5y_40")).expect("calibrate");
@@ -1037,13 +649,15 @@ fn joint_probabilities_realize_configured_correlation_when_unclamped() {
             [0.475, 0.025000000000000022, 0.025000000000000022, 0.475],
         ),
     ] {
-        let tree = RatesCreditTree::new(RatesCreditConfig {
+        let mut tree = RatesCreditTree::new(RatesCreditConfig {
+            steps: 8,
             rate_vol: 0.01,
             hazard_vol: 0.2,
-            correlation,
+            correlation: Some(correlation),
             ..Default::default()
         });
-        let (uu, ud, du, dd) = tree.joint_probabilities(0.5, 0.5);
+        tree.calibrate(&market("conditional")).unwrap();
+        let (uu, ud, du, dd) = tree.law(0, 0, 0).unwrap().get_joint();
         for (actual, reference) in [uu, ud, du, dd].into_iter().zip(expected) {
             assert!((actual - reference).abs() < 1e-14);
         }
@@ -1130,7 +744,7 @@ fn conditional_discount_factors_match_curve_at_zero_rate_vol() {
     let conditional = tree
         .conditional_discount_factors(n, m)
         .expect("conditional discounting");
-    assert_eq!(conditional.len(), n + 1);
+    assert_eq!(conditional.len(), 1);
     for (i, p) in conditional.iter().enumerate() {
         assert!(
             (p - market_fwd_df).abs() < 1e-9,
@@ -1191,18 +805,9 @@ fn conditional_discount_factors_decrease_in_rate_node() {
     assert!(conditional.iter().all(|p| *p > 0.0 && p.is_finite()));
 }
 
-/// The razor identity behind the whole floating-reset design: for an
-/// increment defined off the slice-interval market forward with identity
-/// composition, the fold prices to **zero** when rates and credit are
-/// uncorrelated — for any rate vol, hazard vol, and OAS. The increment
-/// `N·((1/P − 1) − f·τ)` satisfies
-/// `E[D·(1/P − 1 − f·τ)·P] = (DF(n) − DF(m)) − f·τ·DF(m) = 0`, and with
-/// `ρ = 0` the survival and OAS factors multiply out node-independently.
-/// A non-zero correlation breaks the factorization and must move the
-/// value — that is precisely the coupon/discount-survival covariance the
-/// milestone exists to capture.
+// 54-digit forward state-price propagation, solving hazard by its active floor set.
 #[test]
-fn pure_forward_increment_folds_to_zero_without_correlation() {
+fn full_coupon_prices_preserve_rate_credit_covariance() {
     let steps = 40;
     // Decimal simple forward from the 0.91 and 0.86 annual discount pillars.
     let (n, m) = (16usize, 20usize);
@@ -1212,10 +817,17 @@ fn pure_forward_increment_folds_to_zero_without_correlation() {
         reset_step: n,
         payment_step: m,
         accrual: tau,
-        notional: 1_000_000.0,
+        notional: finstack_quant_core::money::Money::new(
+            1_000_000.0,
+            finstack_quant_core::currency::Currency::USD,
+        )
+        .expect("USD principal"),
         base_index_rate: slice_fwd,
-        base_discount_forward: slice_fwd,
-        timing_scale: 1.0,
+        parent: n,
+        index_start: n,
+        index_end: m,
+        index_accrual: tau,
+        payer: false,
         params: unbounded_rate_controls(),
     };
     let valuator = TerminalClaim(0.);
@@ -1225,7 +837,7 @@ fn pure_forward_increment_folds_to_zero_without_correlation() {
             steps,
             rate_vol: 0.015,
             hazard_vol: 0.01,
-            correlation: rho,
+            correlation: Some(rho),
             ..Default::default()
         });
         tree.calibrate(&market("sloped_5y_40"))
@@ -1240,19 +852,13 @@ fn pure_forward_increment_folds_to_zero_without_correlation() {
     };
 
     let uncorrelated = price_with_rho(0.0);
-    assert!(
-        uncorrelated.abs() < 1e-2,
-        "pure forward increment must fold to ~zero at rho = 0 (got {uncorrelated})"
-    );
+    assert!((uncorrelated - 23994.55508278984).abs() < 1e-2);
 
     // Independent forward propagation on the two-factor grid. The fold
     // includes default exposure between reset and payment. The terminal
     // claim contributes zero. A cent is the cash tolerance in both cases.
     let correlated = price_with_rho(0.5);
-    assert!(
-        (correlated - (-23.716505198957293)).abs() < 1e-2,
-        "{correlated}"
-    );
+    assert!((correlated - 23972.7868518234).abs() < 1e-2, "{correlated}");
 }
 
 /// An interior payment is exposed to default from the first interval
@@ -1282,10 +888,17 @@ fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
         reset_step: n,
         payment_step: m,
         accrual: tau,
-        notional,
-        base_index_rate: 0.0,
-        base_discount_forward: 0.0,
-        timing_scale: 1.0,
+        notional: finstack_quant_core::money::Money::new(
+            notional,
+            finstack_quant_core::currency::Currency::USD,
+        )
+        .expect("USD principal"),
+        base_index_rate: 0.04991745979123201,
+        parent: n,
+        index_start: n,
+        index_end: m,
+        index_accrual: tau,
+        payer: false,
         params: unbounded_rate_controls(),
     };
 
@@ -1293,13 +906,16 @@ fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
     // Decimal log-linear discounting and 125 bp OAS with four 2.5%
     // hazard intervals. The 1e-8 cash tolerance covers binary64 rounding
     // of the one million notional on each independent route.
-    let reset_values = tree
-        .folded_increment_values(&coupon, &LatticeSpread::continuous(125.0))
-        .expect("folded claim");
-    assert_eq!(reset_values.len(), 9);
-    for value in reset_values {
-        assert!((value - 56393.94967676732).abs() < 1e-8, "{value}");
-    }
+    let folded = tree
+        .fold(
+            std::slice::from_ref(&coupon),
+            &LatticeSpread::continuous(125.0),
+            0.25,
+        )
+        .unwrap();
+    let reset_values = folded[2].as_ref().unwrap();
+    assert_eq!(reset_values.len(), 1);
+    assert!((reset_values[0] - 56393.94967676732).abs() < 1e-8);
     let price = tree
         .price_with_node_coupons(
             LatticeSpread::continuous(oas_bp),
@@ -1310,10 +926,50 @@ fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
     assert!((price - 54910.29645791807).abs() < 1e-8, "{price}");
 }
 
+#[test]
+fn coupon_remains_representable_after_unit_survival_underflows() -> Result<()> {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 2,
+        ..Default::default()
+    });
+    tree.calibrate(&RatesCreditCalibrationTargets {
+        times: vec![0.0, 1.0, 2.0],
+        discount_factors: vec![1.0; 3],
+        integrated_hazards: vec![0.0, 750.0],
+        recovery_rate: 0.0,
+    })?;
+    let coupon = NodeCoupon {
+        parent: 0,
+        reset_step: 0,
+        index_start: 0,
+        index_end: 1,
+        payment_step: 2,
+        accrual: 1.0,
+        index_accrual: 1.0,
+        notional: finstack_quant_core::money::Money::new(
+            1e25,
+            finstack_quant_core::currency::Currency::USD,
+        )?,
+        base_index_rate: 0.1,
+        payer: false,
+        params: unbounded_rate_controls(),
+    };
+    let price = tree.price_with_node_coupons(
+        LatticeSpread::continuous(0.0),
+        &TerminalClaim(0.0),
+        &[coupon],
+    )?;
+    // 60-digit Decimal reference for 10^24 times exp(-750). One unit
+    // alone rounds to zero. Allow 16 binary64 ulps on the full cash.
+    assert!((price - 1.901_684_963_475_006_4e-302).abs() < 4.15e-317);
+    Ok(())
+}
+
 /// Empty descriptor slices preserve the unmodified terminal redemption.
 #[test]
 fn empty_node_coupons_match_plain_price() {
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        correlation: Some(0.0),
         steps: 30,
         rate_vol: 0.012,
         hazard_vol: 0.015,
@@ -1348,10 +1004,17 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
         reset_step: 4,
         payment_step: 8,
         accrual: 1.0,
-        notional: 100.0,
+        notional: finstack_quant_core::money::Money::new(
+            100.0,
+            finstack_quant_core::currency::Currency::USD,
+        )
+        .expect("USD principal"),
         base_index_rate: 0.03,
-        base_discount_forward: 0.03,
-        timing_scale: 1.0,
+        parent: 4,
+        index_start: 4,
+        index_end: 8,
+        index_accrual: 1.0,
+        payer: false,
         params: unbounded_rate_controls(),
     };
 
@@ -1367,7 +1030,7 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
         )
         .expect_err("collapsed reset/payment must be rejected");
     assert!(
-        err.to_string().contains("too coarse"),
+        err.to_string().contains("ordered"),
         "unexpected error: {err}"
     );
 
@@ -1403,6 +1066,7 @@ fn rates_credit_calibrated_prices_positive() {
     // Both factors stochastic: stated explicitly now that the default is
     // deterministic.
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        correlation: Some(0.0),
         steps: 40,
         rate_vol: 0.01,
         hazard_vol: 0.20,
@@ -1452,19 +1116,36 @@ fn calibration_quality_zcb_repricing() {
 /// its survival separately. A 1e-8 cash tolerance on 100 covers accumulated
 /// 1e-12 hazard calibration residuals, including floored nodes.
 fn assert_survival_folds(tree: &RatesCreditTree, first_survival: f64, reference: &str) {
-    assert!((tree.state_at(0, 0, 0).unwrap().survival_to_next - first_survival).abs() < 1e-14);
-    let payments: Vec<(usize, f64, f64)> =
+    assert!(
+        (tree
+            .state_at(0, 0, 0)
+            .unwrap()
+            .departing()
+            .unwrap()
+            .survival_to_next
+            - first_survival)
+            .abs()
+            < 1e-14
+    );
+    let payments: Vec<(usize, f64, f64, f64)> =
         serde_json::from_str(reference).expect("step, accrual and price");
     assert_eq!(payments.len(), tree.get_config().steps);
-    for (payment_step, accrual, expected) in payments {
+    for (payment_step, accrual, quote, expected) in payments {
         let coupon = NodeCoupon {
             reset_step: 0,
             payment_step,
             accrual,
-            notional: 100.,
-            base_index_rate: 0.,
-            base_discount_forward: 0.,
-            timing_scale: 1.,
+            notional: finstack_quant_core::money::Money::new(
+                100.,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("USD principal"),
+            base_index_rate: quote,
+            parent: 0,
+            index_start: 0,
+            index_end: payment_step,
+            index_accrual: accrual,
+            payer: false,
             params: unbounded_rate_controls(),
         };
         let price = tree
@@ -1491,6 +1172,7 @@ fn calibration_quality_survival_matching() {
 #[test]
 fn near_zero_rates_with_mean_reversion_price_finitely() {
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        correlation: Some(0.0),
         steps: 20,
         rate_vol: 0.20,
         hazard_vol: 0.20,
@@ -1518,9 +1200,7 @@ fn near_zero_rates_with_mean_reversion_price_finitely() {
 /// mean-reversion-dependent probability, so the tree no longer repriced
 /// the curve once `rate_mean_reversion != 0`.
 ///
-/// κ values are capped at `KAPPA_MAX` (= 0.15) because above that threshold
-/// `calibrate()` returns a `Validation` error. The fix is still demonstrated
-/// by these values — the parent was off by > 1000 bp even at κ = 0.05.
+
 #[test]
 fn calibration_reprices_disc_curve_with_rate_mean_reversion() {
     for &kappa in &[0.05_f64, 0.10, 0.15] {
@@ -1602,91 +1282,6 @@ fn rate_factor_matches_short_rate_tree_at_zero_mean_reversion() {
     }
 }
 
-/// Calibration must reject mean-reversion speeds above `KAPPA_MAX` with a
-/// `Validation` error that names the offending value, the threshold, and
-/// the variance-degradation reason. Values at or below the threshold pass.
-#[test]
-fn mean_reversion_above_kappa_max_returns_validation_error() {
-    let mut tree_at_limit = RatesCreditTree::new(RatesCreditConfig {
-        steps: 20,
-        rate_vol: 0.01,
-        hazard_vol: 0.20,
-        rate_mean_reversion: KAPPA_MAX,
-        ..Default::default()
-    });
-    tree_at_limit
-        .calibrate(&market("sloped_5y_20"))
-        .expect("kappa == KAPPA_MAX must succeed");
-
-    let over_rate = 0.16;
-    let mut tree_over_rate = RatesCreditTree::new(RatesCreditConfig {
-        steps: 20,
-        rate_vol: 0.01,
-        hazard_vol: 0.20,
-        rate_mean_reversion: over_rate,
-        ..Default::default()
-    });
-    match tree_over_rate.calibrate(&market("sloped_5y_20")) {
-        Err(Error::Validation(msg)) => {
-            assert!(
-                msg.contains("rate_mean_reversion"),
-                "error message must name the field; got: {msg}"
-            );
-            assert!(
-                msg.contains("HullWhiteTree"),
-                "error message must point to HullWhiteTree; got: {msg}"
-            );
-        }
-        other => panic!("expected Validation error for rate κ={over_rate}, got: {other:?}"),
-    }
-
-    let over_hazard = 0.16;
-    let mut tree_over_hazard = RatesCreditTree::new(RatesCreditConfig {
-        steps: 20,
-        rate_vol: 0.01,
-        hazard_vol: 0.20,
-        hazard_mean_reversion: over_hazard,
-        ..Default::default()
-    });
-    match tree_over_hazard.calibrate(&market("sloped_5y_20")) {
-        Err(Error::Validation(msg)) => {
-            assert!(
-                msg.contains("hazard_mean_reversion"),
-                "error message must name the field; got: {msg}"
-            );
-            assert!(
-                msg.contains("HullWhiteTree"),
-                "error message must point to HullWhiteTree; got: {msg}"
-            );
-        }
-        other => panic!("expected Validation error for hazard κ={over_hazard}, got: {other:?}"),
-    }
-}
-
-/// The moment-matched up-probability is dimensionally coherent and reduces
-/// to `½` at zero mean reversion / at the reference level.
-#[test]
-fn mean_reverting_up_prob_is_coherent() {
-    // Independent Bernoulli moment match at a 0.05-year step.
-    let scale = RatesCreditTree::prob_scale(0.1, 0.01, 0.05);
-    assert!((scale + 1.118033988749895).abs() < 1e-15);
-    let neutral = RatesCreditTree::prob_scale(0., 0.01, 0.05);
-    assert_eq!(neutral, 0.);
-    assert_eq!(
-        RatesCreditTree::up_prob_from_scale(0.07, 0.03, neutral),
-        0.5
-    );
-    for (level, expected) in [
-        (0.03, 0.5),
-        (0.05, 0.4776393202250021),
-        (0.01, 0.5223606797749979),
-        (100.03, 0.),
-        (-99.97, 1.),
-    ] {
-        assert!((RatesCreditTree::up_prob_from_scale(level, 0.03, scale) - expected).abs() < 1e-15);
-    }
-}
-
 #[test]
 fn negative_departing_rate_prices_a_floorlet_and_terminal_has_no_departing_interval() {
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
@@ -1707,18 +1302,25 @@ fn negative_departing_rate_prices_a_floorlet_and_terminal_has_no_departing_inter
         reset_step: 1,
         payment_step: 2,
         accrual: 1.,
-        notional: -100_000_000.,
-        base_index_rate: 0.,
-        base_discount_forward: 0.,
-        timing_scale: 1.,
+        notional: finstack_quant_core::money::Money::new(
+            100_000_000.,
+            finstack_quant_core::currency::Currency::USD,
+        )
+        .expect("USD principal"),
+        base_index_rate: -0.009950166250831947,
+        parent: 1,
+        index_start: 1,
+        index_end: 2,
+        index_accrual: 1.,
+        payer: true,
         params: RateControls {
             index_cap_bp: Some(rust_decimal::Decimal::ZERO),
             ..unbounded_rate_controls()
         },
     };
     let state = tree.state_at(1, 0, 0).unwrap();
-    assert!((state.short_rate + 0.01).abs() < 1e-13);
-    assert!((state.discount_to_next - 1.010050167084168).abs() < 1e-14);
+    assert!((state.departing().unwrap().short_rate + 0.01).abs() < 1e-13);
+    assert!((state.departing().unwrap().discount_to_next - 1.010050167084168).abs() < 1e-14);
     let pv = tree
         .price_with_node_coupons(LatticeSpread::continuous(0.), &TerminalClaim(0.), &[coupon])
         .expect("floorlet");
@@ -1732,9 +1334,10 @@ fn captured_joint_topology_and_rollback_share_the_calibrated_states() -> Result<
         steps: 8,
         rate_vol: 0.015,
         hazard_vol: 0.01,
-        correlation: 0.5,
+        correlation: Some(0.5),
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.03,
+        ..RatesCreditConfig::default()
     });
     tree.calibrate(&market("sloped_1y_8"))?;
     let request = CaptureRequest {
@@ -1811,19 +1414,27 @@ fn rates_credit_rollback_matches_forward_state_prices() {
         reset_step: n,
         payment_step: m,
         accrual: tau,
-        notional: 100.0,
+        notional: finstack_quant_core::money::Money::new(
+            100.0,
+            finstack_quant_core::currency::Currency::USD,
+        )
+        .expect("USD principal"),
         base_index_rate: slice_fwd,
-        base_discount_forward: slice_fwd,
-        timing_scale: 1.0,
+        parent: n,
+        index_start: n,
+        index_end: m,
+        index_accrual: tau,
+        payer: false,
         params: unbounded_rate_controls(),
     };
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps,
         rate_vol: 0.015,
         hazard_vol: 0.01,
-        correlation: 0.5,
+        correlation: Some(0.5),
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.03,
+        ..RatesCreditConfig::default()
     });
     tree.calibrate(&market("sloped_5y_20"))
         .expect("calibration");
@@ -1844,11 +1455,8 @@ fn rates_credit_rollback_matches_forward_state_prices() {
             &[coupon],
         )
         .expect("pure reset");
-    assert!(
-        (reset - (-0.0014649248264687002)).abs() < 1e-12,
-        "reset {reset}"
-    );
-    assert!((price - 0.7131857950612158).abs() < 1e-12, "price {price}");
+    assert!((reset - 2.4071955111530144).abs() < 1e-12, "reset {reset}");
+    assert!((price - 3.121846231040699).abs() < 1e-12, "price {price}");
 }
 
 #[test]
@@ -1875,9 +1483,10 @@ fn band_table_edge_lookups_and_multi_batch_philox_segments_match_bit_for_bit() {
         steps,
         rate_vol: 0.012,
         hazard_vol: 0.015,
-        correlation: 0.25,
+        correlation: Some(0.25),
         rate_mean_reversion: 0.04,
         hazard_mean_reversion: 0.04,
+        ..RatesCreditConfig::default()
     });
     tree.calibrate(&targets).expect("calibrate");
 
@@ -1888,7 +1497,7 @@ fn band_table_edge_lookups_and_multi_batch_philox_segments_match_bit_for_bit() {
         tree.sample_path_into(77, path_index, antithetic, &mut full)
             .expect("full path");
         for &(start, end) in &[(0, 64), (63, 129), (64, 140), (128, 140)] {
-            let ckpt = RatesCreditPathCheckpoint::from(&full[start]);
+            let ckpt = full[start].checkpoint().unwrap();
             tree.sample_path_segment_into(77, path_index, antithetic, ckpt, end, &mut seg)
                 .expect("segment path");
             assert_eq!(
@@ -1898,4 +1507,44 @@ fn band_table_edge_lookups_and_multi_batch_philox_segments_match_bit_for_bit() {
             );
         }
     }
+}
+
+#[test]
+fn captured_joint_tree_retains_zero_and_one_active_axis() -> Result<()> {
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow::default()),
+    };
+    let targets = RatesCreditCalibrationTargets {
+        times: vec![0.0, 0.5, 1.0],
+        discount_factors: vec![1.0, 0.98, 0.95],
+        integrated_hazards: vec![0.01, 0.02],
+        recovery_rate: 0.4,
+    };
+    // A default-free unit claim at the last knot costs the quoted 0.95.
+    // The two intervals produce one state per row or widths 1, 2, 3.
+    for (rate_vol, hazard_vol, nodes, edges) in
+        [(0.0, 0.0, 3, 2), (0.01, 0.0, 6, 6), (0.0, 0.005, 6, 6)]
+    {
+        let mut tree = RatesCreditTree::new(RatesCreditConfig {
+            steps: 2,
+            rate_vol,
+            hazard_vol,
+            ..Default::default()
+        });
+        tree.calibrate(&targets)?;
+        let (_, topology) = with_capture(Some(&request), || tree.capture_topology())?;
+        let (price, rollback) = with_capture(Some(&request), || {
+            tree.price_with_node_coupons(LatticeSpread::continuous(0.0), &TerminalClaim(1.0), &[])
+        })?;
+        assert!((price - 0.95).abs() < 1e-12);
+        for capture in [topology, rollback] {
+            let data = capture.expect("captured").tree.expect("tree");
+            data.validate()?;
+            assert_eq!(data.nodes.len(), nodes);
+            assert_eq!(data.edges.len(), edges);
+        }
+    }
+    Ok(())
 }

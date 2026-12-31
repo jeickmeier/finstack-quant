@@ -7,6 +7,7 @@
     {
       "check_butterfly": false,
       "check_local_vol_density": false,
+      "dupire_region": null,
       "forward_prices": null,
       "max_volatility": 1.0,
       "price_abs_tol": null,
@@ -23,6 +24,21 @@
       "default": false,
       "description": "Check the signs of Dupire density and time slope on strict matched support.",
       "type": "boolean"
+    },
+    "dupire_region": {
+      "default": null,
+      "description": "Original half-open indices [first row, end row, first strike, end strike].\nAn enabled Dupire check without this field selects all nodes.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "forward_prices": {
       "default": null,

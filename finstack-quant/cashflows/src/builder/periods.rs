@@ -48,6 +48,57 @@ pub struct SchedulePeriod {
 }
 
 impl SchedulePeriod {
+    /// Resolve a single explicitly authored coupon with its original day-count context.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive first day of the contractual calculation period.
+    /// * `end` - Exclusive boundary strictly after the first accrual day.
+    /// * `payment_date` - Contractual settlement on or after the last accrual day.
+    /// * `day_count` - Coupon convention for full and cumulative partial fractions.
+    /// * `context` - Original reference period, frequency, calendar and termination election as required by the convention.
+    pub fn from_authored(
+        start: Date,
+        end: Date,
+        payment_date: Date,
+        day_count: DayCount,
+        context: &DayCountContextState,
+    ) -> Result<Self> {
+        if start >= end || end.previous_day().is_none_or(|last| payment_date < last) {
+            return Err(Error::Validation(
+                "authored coupon needs positive accrual and payment on or after its last day"
+                    .into(),
+            ));
+        }
+        let context = context.to_ctx()?;
+        if (day_count == DayCount::Act365L && context.coupon_period != Some((start, end)))
+            || (day_count == DayCount::ActActIsma && context.coupon_period.is_none())
+        {
+            return Err(Error::Validation(
+                "authored coupon requires its original day-count reference period".into(),
+            ));
+        }
+        let mut period = Self {
+            accrual_start: start,
+            accrual_end: end,
+            payment_date,
+            reset_date: None,
+            unadjusted_start: start,
+            unadjusted_end: end,
+            accrual_year_fraction: 0.0,
+            full_period: (start, end),
+            is_stub: context
+                .coupon_period
+                .is_some_and(|dates| dates != (start, end)),
+            day_count,
+            context,
+            anchor: context.coupon_period.map_or(start, |p| p.0),
+            grid: GridMode::Natural,
+        };
+        period.accrual_year_fraction = period_accrual(&period, start, end)?;
+        Ok(period)
+    }
+
     /// Actual start of interest accrual.
     pub fn get_accrual_start(&self) -> Date {
         self.accrual_start

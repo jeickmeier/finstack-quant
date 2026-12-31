@@ -3,6 +3,7 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, Result};
+use std::sync::{Arc, OnceLock};
 
 /// Convert a date to signed ACT/365F model years.
 ///
@@ -95,6 +96,7 @@ pub struct ModelDiscountCurve<'a> {
     as_of: Date,
     df_as_of: f64,
     source_offset: f64,
+    snapshot: OnceLock<Arc<[u8]>>,
 }
 
 impl<'a> ModelDiscountCurve<'a> {
@@ -125,6 +127,7 @@ impl<'a> ModelDiscountCurve<'a> {
             as_of,
             df_as_of,
             source_offset,
+            snapshot: OnceLock::new(),
         })
     }
 
@@ -138,18 +141,34 @@ impl<'a> ModelDiscountCurve<'a> {
     ///
     /// Returns a validation error for an invalid mapping or non-positive, non-finite factor.
     pub fn get_df(&self, time: f64) -> Result<f64> {
+        let df = self.absolute(time)? / self.df_as_of;
+        if !df.is_finite() || df <= 0.0 {
+            return Err(Error::Internal(
+                "model discount ratio outside numerical range".into(),
+            ));
+        }
+        Ok(df)
+    }
+
+    pub(crate) fn log_ratio(&self, num: f64, den: f64) -> Result<f64> {
+        finstack_quant_core::math::stable_positive_log_ratio(
+            self.absolute(num)?,
+            self.absolute(den)?,
+        )
+    }
+
+    fn absolute(&self, time: f64) -> Result<f64> {
         let days = (time * 365.0).round();
         let exact_date = time.is_finite()
             && time >= 0.0
             && days <= (Date::MAX - self.as_of).whole_days() as f64
             && (days / 365.0).to_bits() == time.to_bits();
-        let absolute = if exact_date {
+        let df = if exact_date {
             self.curve
                 .df_on_date(self.as_of + time::Duration::days(days as i64))?
         } else {
             self.curve.df(self.map(time)?.0 - self.source_offset)?
         };
-        let df = absolute / self.df_as_of;
         if !df.is_finite() || df <= 0.0 {
             return Err(Error::Validation(format!(
                 "invalid model discount factor at t={time}: {df}"
@@ -169,6 +188,17 @@ impl<'a> ModelDiscountCurve<'a> {
 }
 
 impl Discounting for ModelDiscountCurve<'_> {
+    fn source_snapshot(&self) -> Result<Arc<[u8]>> {
+        if let Some(snapshot) = self.snapshot.get() {
+            return Ok(Arc::clone(snapshot));
+        }
+        let native = self.curve.source_snapshot()?;
+        let mut bytes = b"ACT/365F".to_vec();
+        bytes.extend_from_slice(&self.as_of.to_julian_day().to_le_bytes());
+        bytes.extend_from_slice(&native);
+        Ok(Arc::clone(self.snapshot.get_or_init(|| bytes.into())))
+    }
+
     fn id(&self) -> &CurveId {
         self.curve.id()
     }

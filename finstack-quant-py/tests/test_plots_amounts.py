@@ -18,7 +18,7 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.margin import FrtbSensitivities
 from finstack_quant.models.correlation import PortfolioLossResult
-from finstack_quant.models.credit import MertonModel
+from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
 from finstack_quant.models.credit.entity_recovery import entity_recovery
 from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
 from finstack_quant.reporting import plots
@@ -156,7 +156,9 @@ def test_frtb_sensitivities_order_vertices_by_maturity_and_state_the_convention(
 
 
 def test_simulated_paths_draws_merton_asset_paths() -> None:
-    paths = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(6, 10, 1.0, seed=42, antithetic=False)
+    paths = MertonModel(
+        100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ).simulate_paths(6, 10, 1.0, seed=42, stream=0, antithetic=False)
     ax = paths.plot(count=4, ax=Figure().subplots())
     assert ax.get_ylabel() == "Asset value"
     assert len(ax.lines) == 4

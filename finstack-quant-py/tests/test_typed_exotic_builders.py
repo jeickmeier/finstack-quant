@@ -75,6 +75,39 @@ def test_builder_copies_all_contract_terms(instrument_type: type[_Exotic]) -> No
     assert contract.id != copy.id
 
 
+def test_payoff_payment_evidence_and_strike_setting_roundtrip() -> None:
+    from datetime import date
+
+    cliquet = (
+        CliquetOption
+        .example()
+        .to_builder()
+        .initial_level(None)
+        .strike_setting_date("2024-01-01")
+        .payment_status("pending")
+        .build()
+    )
+    assert cliquet.strike_setting_date == date(2024, 1, 1)
+    assert cliquet.payment_status == "pending"
+    assert cliquet.initial_level is None
+    rows = [
+        {
+            "date": "2024-06-28",
+            "payment_date": "2024-06-28",
+            "call": None,
+            "coupon": [0.7, 0.02],
+            "coupon_status": "discharged",
+        },
+        {"date": "2024-12-31", "payment_date": "2024-12-31", "call": 1.0, "coupon": None},
+    ]
+    note = Autocallable.example().to_builder().observations(rows).principal_status("pending").build()
+    assert note.observations == rows
+    assert note.principal_status == "pending"
+    coupon = RangeAccrual.example().to_builder().payment_status("discharged").build()
+    assert coupon.payment_status == "discharged"
+    assert coupon.to_builder().payment_status(None).build().payment_status is None
+
+
 def test_real_estate_builder_preserves_explicit_costs_and_optional_schedule() -> None:
     from datetime import date
     from decimal import Decimal

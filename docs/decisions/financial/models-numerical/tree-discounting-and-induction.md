@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-003: Tree discounting, OAS conversion and backward induction
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Source and callers inspected. Independent Decimal discount and OAS comparisons and exact rational rollback checks were executed. Production, external price and risk qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including interval discounts, spread conversion and checked callbacks. Source and callers inspected. Independent Decimal discount and OAS comparisons and exact rational rollback checks were executed. Production, external price and risk qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked tree discounting and rollback
@@ -235,7 +235,7 @@ exposes a floored rate while discount and projection use the raw rate.
 Bond and term-loan OAS objectives currently substitute a large positive
 residual for failed pricing. Bermudan swaption exercise diagnostics
 run a separate infallible discounted-expectation loop.
-[Bond rollback](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator.rs),
+[Bond rollback](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs),
 [bond OAS objective](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs),
 [rates-credit callback](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs),
 [term-loan pricing and risk](../valuations-other-fixed-income/08-term-loan-pricing.md),
@@ -245,7 +245,30 @@ run a separate infallible discounted-expectation loop.
 
 [short-rate tests](../../../../finstack-quant/models/src/trees/short_rate_tree/tests.rs) include `tree_compounding_rate_from_df_inverts_df` (roundtrip) and `periodic_oas_is_added_to_each_node_rate_on_its_own_compounding` (independent deterministic formula). Framework state-handoff tests verify callback fields. [Hull](../../../REFERENCES.md#hull-options-futures) supports discount conventions, not the floor thresholds. Model calibration is separately recorded in records 004–007.
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[NodeState and rollback](../../../../finstack-quant/models/src/trees/tree_framework.rs)
+separate the original bp quote, quote basis, continuous shift, base
+discount and applied factor. [Short-rate pricing](../../../../finstack-quant/models/src/trees/short_rate_tree/pricing.rs)
+uses departure intervals only. Hull–White combines the base and
+effective spread rate in one applied discount. Short-rate callbacks
+carry the centered state through maturity. [Dated terminal cash](../../../../finstack-quant/valuations/fixed-income/src/tree_cash.rs)
+uses the actual event-to-grid discount ratio in bond and loan pricing.
+The fixed callback panels retain outgoing interval controls and omit
+the obsolete terminal rate. Product-level qualification remains open.
+
+[Bond rollback](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs)
+uses the joint operator for a deterministic rates-credit request and
+requires identical grid labels. [Capture validation](../../../../finstack-quant/models/src/capture/tree.rs)
+recognizes one-state and one-active-axis joint rows and checks the
+deterministic arrival law on zero-noise Hull–White intervals.
+The dated cash regression uses the independent 12% Simple base and
+200 bp spread cases above, with 1e-14 absolute error per unit.
+
+The [bond owner](../valuations-bonds/04-rates-tree-exercise.md)
+still selects effective uniform counts for lognormal trees, assigns
+exercise to the nearest node, and splits some coupons. Its
+separate exact-date requirements remain open. The one-factor model
+checks apply to the actual prepared grid used for calibration and
+rollback. The bit-level continuation checks include a half-subnormal
+weighted payoff that becomes representable under a factor of two.

@@ -113,11 +113,7 @@ fn replay_workspace_is_checked_before_allocation() {
 
 fn test_engine(num_paths: usize) -> McEngine {
     let time_grid = TimeGrid::uniform(EXPIRY, 1).expect("valid time grid");
-    McEngine::new(
-        McEngineConfig::new(num_paths, time_grid)
-            .parallel(false)
-            .antithetic(false),
-    )
+    McEngine::new(McEngineConfig::new(num_paths, time_grid, false, false))
 }
 
 fn assert_validation_contains(result: Result<FiniteDiffEstimate>, expected: &str) {
@@ -202,12 +198,12 @@ fn deterministic_central_stencil_converges_to_analytic_greeks() {
 #[test]
 fn monte_carlo_estimators_match_the_black_scholes_stencil() {
     let engine = test_engine(20_000);
-    let rng = PhiloxRng::new(42);
+    let rng = PhiloxRng::with_stream(42, 0);
     let gbm = GbmProcess::new(
         GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
     );
     let disc = ExactGbm::new();
-    let call = European::new(OptionType::Call, STRIKE, 1.0, 1);
+    let call = European::new(OptionType::Call, STRIKE, 1.0, 1).expect("valid payoff");
     let discount_factor = 0.951229424500714;
     let bump_fraction = 0.01;
     let (reference_delta, reference_gamma) = (0.6367446949029123, 0.018759720697879345);
@@ -284,7 +280,7 @@ fn estimators_reject_invalid_or_collapsed_stencils() {
         GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY).expect("valid GBM parameters"),
     );
     let disc = ExactGbm::new();
-    let call = European::new(OptionType::Call, STRIKE, 1.0, 1);
+    let call = European::new(OptionType::Call, STRIKE, 1.0, 1).expect("valid payoff");
     let discount_factor = 0.951229424500714;
     let inputs = FiniteDiffInputs {
         engine: &engine,
@@ -345,7 +341,8 @@ fn paired_greeks_preserve_engine_validation() {
         (8, 1, 0.0, "discount_factor"),
     ] {
         let engine = test_engine(paths);
-        let payoff = European::new(OptionType::Call, STRIKE, 1.0, maturity_step);
+        let payoff =
+            European::new(OptionType::Call, STRIKE, 1.0, maturity_step).expect("valid payoff");
         let inputs = FiniteDiffInputs {
             engine: &engine,
             seed: 42,
@@ -374,7 +371,7 @@ fn paired_greeks_reject_missing_dedicated_dividend_scheme() {
         .and_then(|params| GbmWithDividends::new(params, vec![]))
         .unwrap();
     let disc = EulerMaruyama::new();
-    let payoff = European::new(OptionType::Call, STRIKE, 1.0, 1);
+    let payoff = European::new(OptionType::Call, STRIKE, 1.0, 1).expect("valid payoff");
     let inputs = FiniteDiffInputs {
         engine: &engine,
         seed: 42,
@@ -392,19 +389,14 @@ fn paired_greeks_reject_missing_dedicated_dividend_scheme() {
 
 #[test]
 fn paired_greeks_honor_the_same_antithetic_estimator_as_engine_prices() {
-    let engine = McEngine::new(
-        McEngineConfig::uniform(64, EXPIRY, 1)
-            .unwrap()
-            .parallel(false)
-            .antithetic(true),
-    );
-    let rng = PhiloxRng::new(42);
+    let engine = McEngine::new(McEngineConfig::uniform(64, EXPIRY, 1, false, true).unwrap());
+    let rng = PhiloxRng::with_stream(42, 0);
     let process =
         crate::monte_carlo::process::gbm::GbmParams::new(RATE, DIVIDEND_YIELD, VOLATILITY)
             .map(GbmProcess::new)
             .unwrap();
     let disc = ExactGbm::new();
-    let payoff = European::new(OptionType::Call, STRIKE, 1.0, 1);
+    let payoff = European::new(OptionType::Call, STRIKE, 1.0, 1).expect("valid payoff");
     let inputs = FiniteDiffInputs {
         engine: &engine,
         seed: 42,
@@ -478,7 +470,7 @@ fn crn_replay_matches_independent_references_across_plain_antithetic_and_barrier
         monitoring: BarrierMonitoring::Continuous { start_step: 0 },
     });
     assert!(barrier_payoff.needs_uniform_random());
-    let european_payoff = European::new(OptionType::Call, STRIKE, 1.0, 12);
+    let european_payoff = European::new(OptionType::Call, STRIKE, 1.0, 12).expect("valid payoff");
 
     // Independent NumPy path worksheet. Each group uses Random123 draws
     // in chronological order with a uniform per monitored interval. The
@@ -508,11 +500,7 @@ fn crn_replay_matches_independent_references_across_plain_antithetic_and_barrier
             ],
         ),
     ] {
-        let engine = McEngine::new(
-            McEngineConfig::new(64, grid.clone())
-                .parallel(false)
-                .antithetic(antithetic),
-        );
+        let engine = McEngine::new(McEngineConfig::new(64, grid.clone(), false, antithetic));
         let check = |estimate: FiniteDiffEstimate, (mean, se): (f64, f64)| {
             assert!(
                 (estimate.mean - mean).abs() < 1e-13,

@@ -12,7 +12,7 @@
 //! 2. Choose scaling factor s = max(0, ⌈log₂(‖A‖₁ / θ₁₃)⌉) where θ₁₃ = 5.371920…
 //! 3. Compute the \[13/13\] Padé approximant r₁₃(A / 2^s) ≈ exp(A / 2^s).
 //! 4. Square s times: P = r₁₃(A / 2^s)^{2^s}.
-//! 5. Post-process: clamp negative entries to 0, re-normalize rows to 1.
+//! 5. Measure row corrections and reject changes above the absolute L1 budget.
 //!
 //! # References
 //!
@@ -25,10 +25,7 @@
 use finstack_quant_core::{Error, Result};
 use nalgebra::DMatrix;
 
-use super::{
-    generator::GeneratorMatrix,
-    matrix::{TransitionMatrix, validate_transition_matrix},
-};
+use super::{generator::GeneratorMatrix, matrix::TransitionMatrix};
 
 /// Compute P(t) = exp(Q · t) using the default algorithm.
 ///
@@ -37,7 +34,7 @@ use super::{
 ///
 /// # Errors
 ///
-/// Returns a validation error if `t <= 0` or a computation error if matrix
+/// Returns a validation error if `t < 0` or a computation error if matrix
 /// inversion fails.
 ///
 /// # Examples
@@ -46,7 +43,7 @@ use super::{
 /// use finstack_quant_models::credit::migration::{RatingScale, GeneratorMatrix, project};
 ///
 /// // 2-state generator: AAA→D at rate 0.1
-/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], None)
+/// let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], Some("D"))
 ///     .expect("valid scale");
 /// let generator = GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0])
 ///     .expect("valid generator");
@@ -60,23 +57,37 @@ use super::{
 ///
 /// * `generator` - Valid continuous-time rating-transition generator whose
 ///   scale determines the output state ordering.
-/// * `t` - Positive projection horizon in years used in `exp(Q * t)`.
+/// * `t` - Nonnegative projection horizon in years used in `exp(Q * t)`.
 pub fn project(generator: &GeneratorMatrix, t: f64) -> Result<TransitionMatrix> {
-    if !t.is_finite() || t <= 0.0 {
+    if !t.is_finite() || t < 0.0 {
         return Err(Error::Validation(format!(
-            "horizon must be positive, got {t}"
+            "horizon must be nonnegative, got {t}"
         )));
     }
-    let a = generator.data.scale(t);
-    let result = pade_expm(&a)?;
-    let result = post_process(result);
-    let tm = TransitionMatrix {
-        data: result,
-        horizon: t,
-        scale: generator.scale.clone(),
+    let n = generator.n_states();
+    let result = if t == 0.0 || generator.data.iter().all(|&rate| rate == 0.0) {
+        DMatrix::identity(n, n)
+    } else {
+        let a = generator.data.scale(t);
+        check_scaled(&generator.data, &a)?;
+        pade_expm(&a)?
     };
-    validate_transition_matrix(&tm.data, &tm.scale)?;
-    Ok(tm)
+    TransitionMatrix::computed(generator.scale.clone(), result, t, |i| {
+        generator.data[(i, i)] == 0.0
+    })
+}
+
+fn check_scaled(raw: &DMatrix<f64>, scaled: &DMatrix<f64>) -> Result<()> {
+    if raw
+        .iter()
+        .zip(scaled.iter())
+        .any(|(&x, &y)| !y.is_finite() || (x != 0.0 && y == 0.0))
+    {
+        return Err(Error::Computation(
+            "migration scaling lost an intensity".into(),
+        ));
+    }
+    Ok(())
 }
 
 // Padé [13/13] scaling-and-squaring
@@ -110,22 +121,21 @@ const PADE_COEFF: [f64; 14] = [
 
 /// Compute exp(A) via Padé \[13/13\] scaling and squaring.
 ///
-/// Exposed as `pub(crate)` so `generator.rs` can call it for round-trip
-/// validation without going through the full `project()` pipeline.
-pub(crate) fn pade_expm(a: &DMatrix<f64>) -> Result<DMatrix<f64>> {
+fn pade_expm(a: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let n = a.nrows();
-    let norm1 = one_norm(a);
-
-    // Scaling: choose s such that ||A/2^s||_1 <= theta_13.
-    let s = if norm1 <= THETA_13 {
-        0i32
-    } else {
-        let raw = (norm1 / THETA_13).log2().ceil();
-        raw.max(0.0) as i32
-    };
-
-    let scale = (2.0_f64).powi(s);
-    let a_scaled = if s > 0 { a / scale } else { a.clone() };
+    let mut norm = one_norm(a)?;
+    let mut s = 0;
+    while norm > THETA_13 {
+        if s == 64 {
+            return Err(Error::Computation(
+                "migration exponential exceeds 64 halvings".into(),
+            ));
+        }
+        norm *= 0.5;
+        s += 1;
+    }
+    let a_scaled = a.scale(2.0_f64.powi(-s));
+    check_scaled(a, &a_scaled)?;
 
     let identity = DMatrix::identity(n, n);
     let a2 = &a_scaled * &a_scaled;
@@ -153,53 +163,36 @@ pub(crate) fn pade_expm(a: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let p = &v + &u;
     let q = &v - &u;
 
-    let r = q
-        .clone()
-        .lu()
-        .solve(&p)
-        .or_else(|| q.full_piv_lu().solve(&p))
-        .ok_or_else(|| {
-            Error::Internal(
-                "matrix is singular or numerically degenerate; cannot compute inverse".to_string(),
-            )
-        })?;
+    let r = q.clone().lu().solve(&p).ok_or_else(|| {
+        Error::Computation(
+            "matrix is singular or numerically degenerate; cannot compute inverse".to_string(),
+        )
+    })?;
 
+    let residual = one_norm(&(&q * &r - &p))?;
+    let scale = one_norm(&q)?.mul_add(one_norm(&r)?, one_norm(&p)?);
+    if !scale.is_finite() || scale <= 0.0 || residual / scale > 1e-12 {
+        return Err(Error::Computation(
+            "migration Padé solve failed its residual bound".into(),
+        ));
+    }
     // Squaring: r = r^{2^s}
     let mut result = r;
     for _ in 0..s {
         result = &result * &result;
+        if !result.iter().all(|entry| entry.is_finite()) {
+            return Err(Error::Computation("nonfinite migration squaring".into()));
+        }
     }
 
     Ok(result)
 }
 
-/// Clamp negative entries to 0 and re-normalize rows to sum to 1.
-///
-/// Necessary because floating-point arithmetic in the Padé approximant can
-/// produce small negative values or rows that do not sum to exactly 1.
-fn post_process(mut m: DMatrix<f64>) -> DMatrix<f64> {
-    let n = m.nrows();
-    for i in 0..n {
-        let mut row_sum = 0.0;
-        for j in 0..n {
-            if m[(i, j)] < 0.0 {
-                m[(i, j)] = 0.0;
-            }
-            row_sum += m[(i, j)];
-        }
-        // Re-normalize. Guard against zero row (degenerate).
-        if row_sum > 1e-15 {
-            for j in 0..n {
-                m[(i, j)] /= row_sum;
-            }
-        }
-    }
-    m
-}
-
-/// Column-sum norm (‖A‖₁ = max_j Σ_i |a_ij|).
-fn one_norm(m: &DMatrix<f64>) -> f64 {
-    m.column_iter()
-        .map(|col| col.iter().map(|x| x.abs()).sum::<f64>())
-        .fold(0.0_f64, f64::max)
+/// Maximum absolute column sum.
+fn one_norm(m: &DMatrix<f64>) -> Result<f64> {
+    m.column_iter().try_fold(0.0_f64, |norm, col| {
+        Ok(norm.max(finstack_quant_core::math::summation::neumaier_sum(
+            col.iter().map(|x| x.abs()),
+        )?))
+    })
 }

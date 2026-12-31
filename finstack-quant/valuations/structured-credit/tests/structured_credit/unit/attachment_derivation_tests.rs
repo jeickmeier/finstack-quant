@@ -335,15 +335,14 @@ fn derived_structure_prices_like_the_declared_one() {
         deal.credit_model.stochastic_prepay_spec = Some(
             finstack_quant_models::credit::pool::StochasticPrepaySpec::factor_correlated(
                 PrepaymentModelSpec::constant_cpr(0.20).expect("valid CPR"),
-                0.25,
-                0.15,
+                0.0375,
             ),
         );
         deal.credit_model.stochastic_default_spec = Some(
             finstack_quant_models::credit::pool::StochasticDefaultSpec::gaussian_copula(0.02, 0.20),
         );
         deal.credit_model.correlation_structure = Some(
-            finstack_quant_models::credit::pool::CorrelationStructure::sectored(0.30, 0.10)
+            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.20)
                 .expect("valid correlation"),
         );
     };
@@ -457,15 +456,14 @@ fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing
         changed.credit_model.stochastic_prepay_spec = Some(
             finstack_quant_models::credit::pool::StochasticPrepaySpec::factor_correlated(
                 PrepaymentModelSpec::constant_cpr(0.20).expect("valid CPR"),
-                0.25,
-                0.15,
+                0.0375,
             ),
         );
         changed.credit_model.stochastic_default_spec = Some(
             finstack_quant_models::credit::pool::StochasticDefaultSpec::gaussian_copula(0.02, 0.20),
         );
         changed.credit_model.correlation_structure = Some(
-            finstack_quant_models::credit::pool::CorrelationStructure::sectored(0.30, 0.10)
+            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.20)
                 .expect("valid correlation"),
         );
         changed.tranches.tranches[0].attach_pct = Some(attachment);

@@ -18,8 +18,6 @@
 
 use crate::structured_credit::assumptions::embedded_registry;
 use finstack_quant_core::Result;
-use finstack_quant_models::credit::pool::CorrelationStructure;
-#[cfg(test)]
 use finstack_quant_models::credit::pool::{StochasticDefaultSpec, StochasticPrepaySpec};
 
 /// RMBS standard calibration parameters.
@@ -37,9 +35,9 @@ pub(crate) struct RmbsCalibration {
     pub(crate) prepay_factor_loading: f64,
     /// CPR volatility
     pub(crate) cpr_volatility: f64,
-    /// Refinancing sensitivity (for Richard-Roll model)
+    /// Refinancing sensitivity (for RefinancingBurnout model)
     pub(crate) refi_sensitivity: f64,
-    /// Burnout rate (for Richard-Roll model)
+    /// Burnout rate (for RefinancingBurnout model)
     pub(crate) burnout_rate: f64,
 }
 
@@ -108,7 +106,6 @@ pub(crate) fn cmbs_standard() -> Result<CmbsCalibration> {
     embedded_registry()?.cmbs_stochastic_calibration("cmbs_standard")
 }
 
-#[cfg(test)]
 pub(crate) fn rmbs_default_spec() -> Result<StochasticDefaultSpec> {
     let calibration = rmbs_standard()?;
     Ok(StochasticDefaultSpec::gaussian_copula(
@@ -117,7 +114,6 @@ pub(crate) fn rmbs_default_spec() -> Result<StochasticDefaultSpec> {
     ))
 }
 
-#[cfg(test)]
 pub(crate) fn clo_default_spec() -> Result<StochasticDefaultSpec> {
     let calibration = clo_standard()?;
     Ok(StochasticDefaultSpec::gaussian_copula(
@@ -126,39 +122,27 @@ pub(crate) fn clo_default_spec() -> Result<StochasticDefaultSpec> {
     ))
 }
 
-#[cfg(test)]
 pub(crate) fn rmbs_prepay_spec(pool_coupon: f64) -> Result<StochasticPrepaySpec> {
     let calibration = rmbs_standard()?;
-    Ok(StochasticPrepaySpec::RichardRoll {
+    Ok(StochasticPrepaySpec::RefinancingBurnout {
         base_cpr: calibration.base_cpr,
         refi_sensitivity: calibration.refi_sensitivity,
         pool_coupon,
         burnout_rate: calibration.burnout_rate,
-        factor_loading: calibration.prepay_factor_loading,
-        cpr_volatility: calibration.cpr_volatility,
+        log_loading: calibration.prepay_factor_loading * calibration.cpr_volatility,
+        refi_slope: 20.0,
+        initial_burnout: 1.0,
+        baseline_controls: Some(finstack_quant_models::credit::pool::MonthlyControls {
+            cutoff: 10.0,
+            tail_budget: 1e-20,
+            order: 16,
+            tolerance: 1e-12,
+            max_depth: 24,
+            max_evaluations: 20_000,
+        }),
     })
 }
 
-pub(crate) fn rmbs_correlation_structure() -> Result<CorrelationStructure> {
-    let calibration = rmbs_standard()?;
-    CorrelationStructure::flat(calibration.default_correlation)
-}
-
-pub(crate) fn clo_correlation_structure() -> Result<CorrelationStructure> {
-    let calibration = clo_standard()?;
-    CorrelationStructure::sectored(calibration.default_correlation + 0.10, 0.10)
-}
-
-pub(crate) fn cmbs_correlation_structure() -> Result<CorrelationStructure> {
-    let calibration = cmbs_standard()?;
-    CorrelationStructure::flat(calibration.default_correlation + 0.05)
-}
-
-pub(crate) fn abs_auto_correlation_structure() -> Result<CorrelationStructure> {
-    CorrelationStructure::flat(0.08)
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

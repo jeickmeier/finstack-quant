@@ -3,8 +3,8 @@ use finstack_quant_core::{Error, Result};
 
 use crate::capture::{TreeNode, TreeRecorder};
 use crate::trees::tree_framework::{
-    LatticeSpread, LevelResolveScratch, NodeState, TreeValuator, checked_node,
-    resolve_level_with_scratch,
+    LatticeSpread, LevelResolveScratch, NodeState, TreeValuator, discounted_expectation,
+    resolve_level_with_scratch, tree_oas_rate,
 };
 
 use super::{ShortRateModel, ShortRateTree};
@@ -15,45 +15,34 @@ struct NodeDiscount {
     base: Compounding,
     dt: f64,
     spread: LatticeSpread,
-    /// The shift of every node when the spread moves them all alike.
-    constant: Option<(f64, f64)>,
 }
 
 impl NodeDiscount {
-    fn new(base: Compounding, dt: f64, spread: LatticeSpread) -> Result<Self> {
-        let constant = if spread.is_constant() {
-            // The quoted basis points, free of the round trip through a decimal.
-            Some((spread.shift(0.0)?, spread.bp - spread.in_factor * 10_000.0))
-        } else {
-            None
-        };
-        Ok(Self {
-            base,
-            dt,
-            spread,
-            constant,
-        })
-    }
-
-    /// Continuous shift of a node's rate for the spread, as a decimal and in
-    /// basis points.
-    fn shift(&self, continuous_rate: impl FnOnce() -> Result<f64>) -> Result<(f64, f64)> {
-        if let Some(shift) = self.constant {
-            return Ok(shift);
+    fn factors(&self, rate: f64) -> Result<(f64, f64, f64)> {
+        let df = self.base.df_from_rate(rate, self.dt)?;
+        if self.spread.bp == 0.0 && self.spread.in_factor == 0.0 {
+            return Ok((df, df, 0.0));
         }
-        let shift = self.spread.shift(continuous_rate()?)?;
-        Ok((shift, shift * 10_000.0))
+        let continuous = self
+            .base
+            .convert_rate(rate, self.dt, &Compounding::Continuous)?;
+        let shift = self.spread.shift(continuous)?;
+        let shifted = Compounding::Continuous.df_from_rate(continuous + shift, self.dt)?;
+        Ok((df, shifted, shift))
     }
 }
 
 impl ShortRateTree {
     fn recorder(&self) -> Option<TreeRecorder> {
-        let model = match self.config.model {
-            ShortRateModel::HoLee => "ho_lee",
-            ShortRateModel::BlackDermanToy => "black_derman_toy",
-            ShortRateModel::BlackKarasinski => "black_karasinski",
+        let model = match (self.config.model, self.config.volatility == 0.0) {
+            (ShortRateModel::HoLee, false) => "ho_lee",
+            (ShortRateModel::BlackDermanToy, false) => "black_derman_toy",
+            (ShortRateModel::BlackKarasinski, false) => "black_karasinski",
+            (ShortRateModel::HoLee, true) => "ho_lee_deterministic",
+            (ShortRateModel::BlackDermanToy, true) => "black_derman_toy_deterministic",
+            (ShortRateModel::BlackKarasinski, true) => "black_karasinski_deterministic",
         };
-        TreeRecorder::new(model, self.config.steps, |s| self.rates[s].len())
+        TreeRecorder::new(model, self.config.steps, |s| self.width(s))
     }
 
     fn terminal_values<V: TreeValuator>(
@@ -64,28 +53,24 @@ impl ShortRateTree {
     ) -> Result<Vec<f64>> {
         let step = self.config.steps;
         let mut retained = capture.filter(|rec| rec.includes(step));
-        self.rates[step]
-            .iter()
-            .enumerate()
-            .map(|(index, &rate)| {
-                let (_, oas_bp) = discount.shift(|| {
-                    discount
-                        .base
-                        .convert_rate(rate, discount.dt, &Compounding::Continuous)
-                })?;
+        (0..self.width(step))
+            .map(|index| {
                 let claim = valuator.claim_at_maturity(&NodeState {
                     step,
-                    oas_bp,
-                    interest_rate: Some(rate),
+                    index,
+                    centered: Some(self.centered_state(step, index)?),
+                    time: self.time_steps[step],
+                    oas_bp: discount.spread.bp,
+                    oas_basis: Some(discount.spread.compounding),
                     ..NodeState::default()
                 })?;
-                let value = checked_node(claim.value())?;
+                let value = claim.checked_value()?;
                 if let Some(rec) = retained.as_mut() {
                     let mut node = TreeNode {
                         step,
                         index,
                         time: self.time_steps[step],
-                        short_rate: Some(rate),
+
                         value: Some(value),
                         ..TreeNode::default()
                     };
@@ -99,14 +84,12 @@ impl ShortRateTree {
 
     /// Backward induction over a lattice whose nodes have `N` branches.
     ///
-    /// `node_df` splits a node's discount factor in two and adds the shift in
-    /// basis points; `children` lists a node's branches as next-level indices
+    /// `children` lists a node's branches as next-level indices
     /// and probabilities.
     fn roll_back<V: TreeValuator, const N: usize>(
         &self,
         discount: &NodeDiscount,
         valuator: &V,
-        node_df: impl Fn(f64) -> Result<(f64, f64, f64)>,
         children: impl Fn(usize, usize) -> [(usize, f64); N],
     ) -> Result<f64> {
         let mut capture = self.recorder();
@@ -120,21 +103,29 @@ impl ShortRateTree {
             discounts.clear();
             claims.clear();
             for (node, &rate) in self.rates[step].iter().enumerate() {
-                let (df, spread_df, oas_bp) = node_df(rate)?;
-                let mut expected = 0.0;
-                for (child, probability) in children(step, node) {
-                    expected += probability * values[child];
-                }
+                let (base_df, df, shift) = discount.factors(rate)?;
+                let continuation = discounted_expectation(
+                    df,
+                    children(step, node).map(|(child, p)| (p, values[child])),
+                )?;
                 if retain {
-                    discounts.push(df * spread_df);
+                    discounts.push(df);
                 }
                 let state = NodeState {
                     step,
-                    oas_bp,
+                    index: node,
+                    centered: Some(self.centered_state(step, node)?),
+                    centered_hazard: None,
+                    time: self.time_steps[step],
+                    oas_bp: discount.spread.bp,
+                    oas_basis: Some(discount.spread.compounding),
+                    shift: Some(shift),
+                    base_basis: Some(discount.base),
+                    base_df: Some(base_df),
+                    df: Some(df),
                     interest_rate: Some(rate),
-                    ..NodeState::default()
+                    hazard_rate: None,
                 };
-                let continuation = checked_node(expected * df * spread_df)?;
                 claims.push(valuator.claim_at_node(&state, continuation, discount.dt)?);
             }
             values.truncate(claims.len());
@@ -173,7 +164,7 @@ impl ShortRateTree {
     /// own compounding (see [`tree_oas_shift`]), so a semiannual
     /// bond-equivalent OAS discounts each node at `1 + (z + oas) / 2` per half
     /// year. The valuator receives the node's continuous shift as
-    /// [`NodeState::oas_bp`].
+    /// [`NodeState::shift`].
     ///
     /// [`tree_oas_shift`]: crate::trees::tree_framework::tree_oas_shift
     ///
@@ -190,8 +181,6 @@ impl ShortRateTree {
     /// lattice is inconsistent with its configuration, or the valuator fails.
     #[must_use = "pricing result should not be discarded"]
     pub fn price<V: TreeValuator>(&self, spread: LatticeSpread, valuator: &V) -> Result<f64> {
-        const CONTINUOUS: Compounding = Compounding::Continuous;
-
         if self.rates.is_empty() {
             tracing::debug!("ShortRateTree::price called before calibration (rates is empty)");
             return Err(Error::Internal(
@@ -199,58 +188,22 @@ impl ShortRateTree {
             ));
         }
         self.validate_lattice_geometry()?;
-        let time_to_maturity = self.time_steps.last().copied().ok_or_else(|| {
-            Error::Internal("short-rate tree must be calibrated before pricing".into())
-        })?;
-        if self.config.steps == 0 || !time_to_maturity.is_finite() || time_to_maturity <= 0.0 {
-            return Err(Error::Validation(format!(
-                "short-rate tree pricing requires steps > 0 and finite positive time_to_maturity \
-                 (got steps={}, time_to_maturity={time_to_maturity})",
-                self.config.steps
-            )));
+        tree_oas_rate(spread.bp, spread.compounding)?;
+        if !spread.in_factor.is_finite() {
+            return Err(Error::Validation("invalid spread component".into()));
         }
-
-        let base = self.config.compounding;
-        let dt = self.time_steps[1] - self.time_steps[0];
-        let discount = NodeDiscount::new(base, dt, spread)?;
-        if self.config.model == ShortRateModel::BlackKarasinski {
-            let lattice = self.bk_trinomial.as_ref().ok_or_else(|| {
-                Error::Internal("Black-Karasinski tree has no calibrated trinomial lattice".into())
-            })?;
-            let constant_df = match discount.constant {
-                Some((shift, _)) => Some(CONTINUOUS.df_from_rate(shift, dt)?),
-                None => None,
-            };
-            let node_df = |rate: f64| {
-                let df = base.df_from_rate(rate, dt)?;
-                let (shift, oas_bp) = discount.shift(|| CONTINUOUS.rate_from_df(df, dt))?;
-                let spread_df = match constant_df {
-                    Some(spread_df) => spread_df,
-                    None => CONTINUOUS.df_from_rate(shift, dt)?,
-                };
-                Ok((df, spread_df, oas_bp))
-            };
-            return self.roll_back(&discount, valuator, node_df, |step, node| {
-                lattice.children(step, node)
-            });
-        }
-
-        // The lattice is calibrated to node discount factors. Apply the spread
-        // to the continuous yield implied by that same factor.
-        let node_df = |rate: f64| {
-            let df = base.df_from_rate(rate, dt)?;
-            if let Some((0.0, oas_bp)) = discount.constant {
-                return Ok((df, 1.0, oas_bp));
-            }
-            let continuous = CONTINUOUS.rate_from_df(df, dt)?;
-            let (shift, oas_bp) = discount.shift(|| Ok(continuous))?;
-            Ok((
-                CONTINUOUS.df_from_rate(continuous + shift, dt)?,
-                1.0,
-                oas_bp,
-            ))
+        let discount = NodeDiscount {
+            base: self.config.compounding,
+            dt: self.dt(),
+            spread,
         };
-        self.roll_back(&discount, valuator, node_df, |_, node| {
+        if self.config.volatility == 0.0 {
+            return self.roll_back(&discount, valuator, |_, _| [(0, 1.0)]);
+        }
+        if let Some(bk) = &self.bk_trinomial {
+            return self.roll_back(&discount, valuator, |step, index| bk.children(step, index));
+        }
+        self.roll_back(&discount, valuator, |_, node| {
             [(node, 0.5), (node + 1, 0.5)]
         })
     }

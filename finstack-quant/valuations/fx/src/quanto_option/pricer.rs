@@ -9,20 +9,24 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
-use finstack_quant_models::closed_form::quanto_option_price;
-use finstack_quant_models::types::OptionMarketParams;
+use finstack_quant_models::closed_form::{QuantoPriceParams, quanto_option_price};
 
 /// Helper to collect inputs for quanto option pricing.
 pub(super) fn collect_quanto_inputs(
     inst: &QuantoOption,
     curves: &MarketContext,
     as_of: Date,
-) -> finstack_quant_core::Result<(f64, f64, f64, f64, f64, f64, f64)> {
+) -> finstack_quant_core::Result<(QuantoPriceParams, f64, f64)> {
     let t = inst
         .day_count
         .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
 
-    let (_df_dom, r_dom, _df_for, r_for) = crate::market_inputs::discount_rates_to(
+    if t <= 0. {
+        return Err(finstack_quant_core::Error::Validation(
+            "live quanto requires positive model time".into(),
+        ));
+    }
+    let (df_dom, r_dom, df_for, r_for) = crate::market_inputs::discount_rates_to(
         curves,
         &inst.domestic_discount_curve_id,
         &inst.foreign_discount_curve_id,
@@ -44,10 +48,27 @@ pub(super) fn collect_quanto_inputs(
         inst.div_yield_id.as_ref(),
     )?;
 
+    let prepared = |volatility, fx_volatility| {
+        (
+            QuantoPriceParams {
+                spot,
+                strike: inst.strike,
+                time: t,
+                foreign_log_carry: (-q).mul_add(t, -df_for.ln()),
+                payment_df: df_dom,
+                volatility,
+                fx_volatility,
+                correlation: inst.correlation,
+                option_type: inst.option_type,
+            },
+            r_dom,
+            r_for,
+        )
+    };
     // A held roll still uses the remaining time and conditioned rates.
     // Both effective volatilities belong to the opening surface clocks.
     if let Some((equity, fx)) = inst.theta_volatilities {
-        return Ok((spot, r_dom, r_for, q, equity, fx, t));
+        return Ok(prepared(equity, fx));
     }
 
     let sigma_equity =
@@ -83,6 +104,7 @@ pub(super) fn collect_quanto_inputs(
             finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteOverrides::default();
         finstack_quant_valuations_core::instruments::pricing::volatility::resolve_fx_sigma(
             finstack_quant_valuations_core::instruments::pricing::volatility::FxVolatilityRequest {
+                delta_rel_tol: 1e-3,
                 overrides: &fx_overrides,
                 curves,
                 vol_surface_id: fx_vol_surface_id.as_str(),
@@ -102,7 +124,7 @@ pub(super) fn collect_quanto_inputs(
         ));
     };
 
-    Ok((spot, r_dom, r_for, q, sigma_equity, sigma_fx, t))
+    Ok(prepared(sigma_equity, sigma_fx))
 }
 
 fn payoff_scale(inst: &QuantoOption) -> finstack_quant_core::Result<f64> {
@@ -151,30 +173,8 @@ pub(crate) fn compute_pv(
         return quanto_intrinsic(quanto, spot);
     }
 
-    let (spot, r_dom, r_for, q, sigma_equity, sigma_fx, t) =
-        collect_quanto_inputs(quanto, market, as_of)?;
-
-    if t <= 0.0 {
-        // Zero year fraction before expiry (e.g. 30/360 month ends):
-        // settle at intrinsic, consistent with the FxOption/digital/barrier
-        // siblings, rather than returning 0.
-        return quanto_intrinsic(quanto, spot);
-    }
-
-    let price = quanto_option_price(
-        &OptionMarketParams {
-            spot,
-            strike: quanto.strike,
-            rate: r_dom,
-            volatility: sigma_equity,
-            time_to_expiry: t,
-            dividend_yield: q,
-            option_type: quanto.option_type,
-        },
-        r_for,
-        sigma_fx,
-        quanto.correlation,
-    )?;
+    let (params, _, _) = collect_quanto_inputs(quanto, market, as_of)?;
+    let price = quanto_option_price(&params)?;
 
     let scale = payoff_scale(quanto)?;
     Money::from_model_value(price * scale, quanto.quote_currency)
@@ -289,7 +289,7 @@ mod tests {
             .build()
             .expect("quanto");
 
-        let (_spot, r_dom, r_for, _q, _se, _sf, t) =
+        let (QuantoPriceParams { time: t, .. }, r_dom, r_for) =
             collect_quanto_inputs(&quanto, &market, as_of).expect("inputs");
 
         // Offline Hagan-West integration between ACT/365F days 180 and 545
@@ -498,8 +498,14 @@ mod tests {
             .build()
             .expect("quanto");
 
-        let (_spot, _r_dom, _r_for, _q, _se, sigma_fx, _t) =
-            collect_quanto_inputs(&quanto, &market, as_of).expect("inputs");
+        let (
+            QuantoPriceParams {
+                fx_volatility: sigma_fx,
+                ..
+            },
+            _,
+            _,
+        ) = collect_quanto_inputs(&quanto, &market, as_of).expect("inputs");
 
         // ATM forward is 1.10 (flat curves), where the surface holds 0.20.
         assert!(

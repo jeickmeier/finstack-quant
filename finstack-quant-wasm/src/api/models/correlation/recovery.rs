@@ -46,39 +46,26 @@ impl JsRecoverySpec {
             .map_err(to_js_err)
     }
 
-    /// Market-correlated (Andersen-Sidenius) stochastic recovery.
-    /// @param mean - Zero-total-shock recovery location in `[0, 1]`; this is not the unconditional mean.
-    /// @param vol - Local shock scale, finite in `[0, 0.5]`; this is not the realized recovery standard deviation.
-    /// @param correlation - Correlation between recovery and the systematic factor, from -1 through 1; finite values outside that range are rejected.
-    ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if `mean` is not finite or lies outside
-    /// `[0, 1]`, or if `vol` or `correlation` is non-finite or outside its supported range.
-    /// @returns A `RecoverySpec` handle for deferred construction.
-    #[wasm_bindgen(js_name = marketCorrelated)]
-    pub fn market_correlated(
-        #[wasm_bindgen(unchecked_param_type = "number")] mean: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] vol: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] correlation: JsValue,
+    /// Select logistic-normal recovery with independent Gaussian shocks.
+    /// @param center - Decimal median and zero-shock recovery in (0, 1).
+    /// @param logitScale - Positive finite standard deviation of the recovery log odds.
+    /// @param systematicLoading - Signed loading on the common factor in [-1, 1].
+    /// @returns A validated specification for deferred model construction.
+    /// @throws Error - Throws a validation error if a parameter is nonfinite or outside its domain.
+    #[wasm_bindgen(js_name = logisticNormal)]
+    pub fn logistic_normal(
+        #[wasm_bindgen(unchecked_param_type = "number")] center: JsValue,
+        #[wasm_bindgen(js_name = logitScale, unchecked_param_type = "number")] logit_scale: JsValue,
+        #[wasm_bindgen(js_name = systematicLoading, unchecked_param_type = "number")]
+        systematic_loading: JsValue,
     ) -> Result<JsRecoverySpec, JsValue> {
-        let mean = js_f64(&mean, "mean")?;
-        let vol = js_f64(&vol, "vol")?;
-        let correlation = js_f64(&correlation, "correlation")?;
-        corr::RecoverySpec::market_correlated(mean, vol, correlation)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
-    }
-
-    /// Market-standard stochastic recovery (40% mean, 25% vol, +40% corr —
-    /// recovery falls in stress under the canonical low-factor-stress
-    /// convention).
-    /// @returns A `RecoverySpec` handle for deferred construction.
-    #[wasm_bindgen(js_name = marketStandardStochastic)]
-    pub fn market_standard_stochastic() -> Result<Self, JsValue> {
-        corr::RecoverySpec::market_standard_stochastic()
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
+        corr::RecoverySpec::logistic_normal(
+            js_f64(&center, "center")?,
+            js_f64(&logit_scale, "logitScale")?,
+            js_f64(&systematic_loading, "systematicLoading")?,
+        )
+        .map(|inner| Self { inner })
+        .map_err(to_js_err)
     }
 
     /// Build a concrete recovery model from this specification.
@@ -189,8 +176,8 @@ wasm_getters!(JsRecoveryModel, RecoveryModel |s| {
     lgd -> f64 = s.inner.lgd();
     /// Whether sampling needs an independent obligor recovery draw.
     has_idiosyncratic_dispersion as hasIdiosyncraticDispersion -> bool = s.inner.has_idiosyncratic_dispersion();
-    /// Local recovery shock scale in decimals, not realized recovery standard deviation.
-    recovery_volatility as recoveryVolatility -> f64 = s.inner.recovery_volatility();
+    /// Standard deviation of recovery log odds, zero for a constant law.
+    logit_scale as logitScale -> f64 = s.inner.get_logit_scale();
     /// Whether the recovery distribution is nonconstant, including obligor-only variation.
     is_stochastic as isStochastic -> bool = s.inner.is_stochastic();
     /// Model name for diagnostics.

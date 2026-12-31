@@ -51,30 +51,23 @@ fn metric_value<I: Instrument>(
 }
 
 #[test]
-fn test_zero_notional() {
-    let as_of = date!(2024 - 01 - 01);
-    let end = date!(2029 - 01 - 01);
-    let (disc, hazard) = build_curves(as_of);
-
-    let market = MarketContext::new()
-        .insert(disc)
-        .expect("insert market curve")
-        .insert(hazard)
-        .expect("insert market curve");
-
-    let cds = crate::instruments::test_support::credit::cds_buy_protection(
-        "ZERO_NOTIONAL",
-        Money::new(0.0, Currency::USD).expect("valid money fixture"),
-        100.0,
-        as_of,
-        end,
-        "USD_OIS",
-        "CORP",
-    )
-    .expect("CDS construction should succeed");
-
-    let npv = cds.value(&market, as_of).unwrap();
-    assert_eq!(npv.amount(), 0.0, "Zero notional should give zero NPV");
+fn test_nonpositive_notional() {
+    for amount in [0.0, -1.0] {
+        let err = crate::instruments::test_support::credit::cds_buy_protection(
+            "NONPOSITIVE_NOTIONAL",
+            Money::new(amount, Currency::USD).expect("money"),
+            100.0,
+            date!(2024 - 01 - 01),
+            date!(2029 - 01 - 01),
+            "USD_OIS",
+            "CORP",
+        )
+        .expect_err("CDS side and positive notional are separate terms");
+        assert!(
+            err.to_string()
+                .contains("notional must be finite and positive")
+        );
+    }
 }
 
 #[test]
@@ -481,9 +474,9 @@ fn test_metrics_with_zero_notional() {
     .expect("hazard calibration should succeed");
     let market = source.insert(hazard).expect("insert market curve");
 
-    let cds = crate::instruments::test_support::credit::cds_buy_protection(
+    let mut cds = crate::instruments::test_support::credit::cds_buy_protection(
         "ZERO_METRICS",
-        Money::new(0.0, Currency::USD).expect("valid money fixture"),
+        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         100.0,
         as_of,
         end,
@@ -492,7 +485,8 @@ fn test_metrics_with_zero_notional() {
     )
     .expect("CDS construction should succeed");
 
-    let result = cds
+    cds.notional = Money::zero(Currency::USD);
+    let error = cds
         .price_with_metrics(
             &market,
             as_of,
@@ -504,18 +498,12 @@ fn test_metrics_with_zero_notional() {
             ],
             crate::instruments::test_support::credit::pricing_options(),
         )
-        .unwrap();
-
-    // All notional-dependent metrics should be zero
-    for k in ["cs01", "risky_pv01", "expected_loss", "jump_to_default"] {
-        let v = *result.get_measures().get(k).unwrap();
-        assert!(
-            v.abs() < 1e-12,
-            "Expected metric {} to be 0.0 for zero notional, got {}",
-            k,
-            v
-        );
-    }
+        .expect_err("pricing validates an edited trade before any metric");
+    assert!(
+        error
+            .to_string()
+            .contains("notional must be finite and positive")
+    );
 }
 
 #[test]

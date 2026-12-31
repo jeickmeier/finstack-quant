@@ -39,13 +39,13 @@ mod scale_tests {
     }
 
     #[test]
-    fn custom_scale_default_is_last() {
+    fn custom_scale_without_default_leaves_last_state_unclassified() {
         let scale = RatingScale::custom(
             vec!["A".to_string(), "B".to_string(), "D".to_string()],
             None,
         )
         .unwrap();
-        assert_eq!(scale.default_state(), Some(2));
+        assert_eq!(scale.default_state(), None);
         assert_eq!(scale.index_of("D"), Some(2));
     }
 
@@ -81,87 +81,6 @@ mod scale_tests {
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(err.to_string().contains("DEFAULT"));
     }
-
-    #[test]
-    fn warf_standard_scale() {
-        let scale = RatingScale::standard();
-        assert_eq!(scale.warf("AAA").unwrap(), 1.0);
-        assert_eq!(scale.warf("BBB").unwrap(), 360.0);
-        assert_eq!(scale.warf("B").unwrap(), 2720.0);
-        assert_eq!(scale.warf("D").unwrap(), 10000.0);
-    }
-
-    #[test]
-    fn warf_notched_scale() {
-        let scale = RatingScale::notched();
-        assert_eq!(scale.warf("AA+").unwrap(), 10.0);
-        assert_eq!(scale.warf("BBB-").unwrap(), 610.0);
-        assert_eq!(scale.warf("B+").unwrap(), 2220.0);
-        assert_eq!(scale.warf("CCC-").unwrap(), 8070.0);
-    }
-
-    #[test]
-    fn warf_unknown_label() {
-        let scale = RatingScale::standard();
-        let err = scale.warf("XYZ").expect_err("unknown label");
-        assert_eq!(err.kind(), ErrorKind::NotFound);
-        assert!(err.to_string().contains("XYZ"));
-    }
-
-    #[test]
-    fn warf_unparseable_label() {
-        let scale = RatingScale::custom(
-            vec!["IG".to_string(), "HY".to_string(), "D".to_string()],
-            None,
-        )
-        .unwrap();
-        let err = scale.warf("IG").expect_err("no WARF factor");
-        assert_eq!(err.kind(), ErrorKind::NotFound);
-        assert!(err.to_string().contains("WARF"));
-        assert_eq!(scale.warf("D").unwrap(), 10000.0);
-    }
-
-    #[test]
-    fn rating_from_warf_exact() {
-        let scale = RatingScale::standard();
-        assert_eq!(scale.rating_from_warf(1.0).unwrap(), "AAA");
-        assert_eq!(scale.rating_from_warf(360.0).unwrap(), "BBB");
-        assert_eq!(scale.rating_from_warf(2720.0).unwrap(), "B");
-    }
-
-    #[test]
-    fn rating_from_warf_nearest() {
-        let scale = RatingScale::standard();
-        // 400 is between BBB (360) and BB (1350) — closer to BBB
-        assert_eq!(scale.rating_from_warf(400.0).unwrap(), "BBB");
-        // 1000 is between BBB (360) and BB (1350) — closer to BB
-        assert_eq!(scale.rating_from_warf(1000.0).unwrap(), "BB");
-    }
-
-    #[test]
-    fn rating_from_warf_notched() {
-        let scale = RatingScale::notched();
-        assert_eq!(scale.rating_from_warf(260.0).unwrap(), "BBB+");
-        assert_eq!(scale.rating_from_warf(500.0).unwrap(), "BBB-");
-    }
-
-    #[test]
-    fn rating_from_warf_no_valid_labels() {
-        let scale = RatingScale::custom(vec!["IG".to_string(), "HY".to_string()], None).unwrap();
-        let err = scale
-            .rating_from_warf(100.0)
-            .expect_err("no known WARF factors");
-        assert_eq!(err.kind(), ErrorKind::Validation);
-        assert!(err.to_string().contains("WARF"));
-    }
-
-    #[test]
-    fn rating_from_warf_rejects_non_finite_values() {
-        let scale = RatingScale::standard();
-        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(scale.rating_from_warf(invalid).is_err());
-        }
-    }
 }
 
 #[cfg(test)]
@@ -170,7 +89,7 @@ mod matrix_tests {
     use finstack_quant_core::ErrorKind;
 
     fn two_state_scale() -> RatingScale {
-        RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap()
+        RatingScale::custom(vec!["IG".to_string(), "D".to_string()], Some("D")).unwrap()
     }
 
     #[test]
@@ -212,8 +131,8 @@ mod matrix_tests {
     #[test]
     fn rejects_invalid_horizon() {
         let scale = two_state_scale();
-        let err =
-            TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 0.0).expect_err("zero horizon");
+        let err = TransitionMatrix::new(scale, &[0.9, 0.1, 0.0, 1.0], 0.0)
+            .expect_err("zero horizon needs identity");
         assert_eq!(err.kind(), ErrorKind::Validation);
         assert!(err.to_string().contains("horizon"));
         for horizon in [f64::NAN, f64::INFINITY] {
@@ -240,8 +159,10 @@ mod matrix_tests {
 
     #[test]
     fn compose_scale_mismatch() {
-        let scale_a = RatingScale::custom(vec!["A".to_string(), "D".to_string()], None).unwrap();
-        let scale_b = RatingScale::custom(vec!["B".to_string(), "D".to_string()], None).unwrap();
+        let scale_a =
+            RatingScale::custom(vec!["A".to_string(), "D".to_string()], Some("D")).unwrap();
+        let scale_b =
+            RatingScale::custom(vec!["B".to_string(), "D".to_string()], Some("D")).unwrap();
         let p1 = TransitionMatrix::new(scale_a, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         let p2 = TransitionMatrix::new(scale_b, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         let err = p1.compose(&p2).expect_err("scale mismatch");
@@ -265,7 +186,7 @@ mod generator_tests {
     use crate::credit::migration::{GeneratorMatrix, RatingScale, TransitionMatrix, project};
 
     fn two_state_scale() -> RatingScale {
-        RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap()
+        RatingScale::custom(vec!["IG".to_string(), "D".to_string()], Some("D")).unwrap()
     }
 
     #[test]
@@ -274,8 +195,13 @@ mod generator_tests {
         // Q = [[ln(0.9), -ln(0.9)], [0, 0]]
         let scale = two_state_scale();
         let p = TransitionMatrix::new(scale, &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
-        let r#gen = GeneratorMatrix::from_transition_matrix(&p, None)
-            .expect("generator extraction should succeed");
+        let r#gen = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .expect("generator extraction should succeed");
         let q_00 = r#gen.intensity("IG", "IG").unwrap();
         let q_01 = r#gen.intensity("IG", "D").unwrap();
         assert!((q_00 - (-0.105_360_515_657_826_28)).abs() < 1e-12);
@@ -294,7 +220,13 @@ mod generator_tests {
             let scale = two_state_scale();
             let p = TransitionMatrix::new(scale, &[survival, pd, 0.0, 1.0], horizon).unwrap();
 
-            let generator = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
+            let generator = GeneratorMatrix::from_transition_matrix(
+                &p,
+                crate::credit::migration::FitMode::DiagonalAdjustment,
+                1e-2,
+                1e-2,
+            )
+            .unwrap();
             assert!(
                 (generator.exit_rate("IG").unwrap() - annual_lambda).abs() < 1e-10,
                 "horizon={horizon}"
@@ -406,8 +338,13 @@ mod generator_tests {
             )
             .unwrap();
             let annual = TransitionMatrix::new(scale, &p, 1.0).unwrap();
-            let generator = GeneratorMatrix::from_transition_matrix(&annual, Some(1e-11))
-                .expect("an exact embeddable chain needs no economic regularization");
+            let generator = GeneratorMatrix::from_transition_matrix(
+                &annual,
+                crate::credit::migration::FitMode::DiagonalAdjustment,
+                1e-11,
+                1e-11,
+            )
+            .expect("an exact embeddable chain needs no economic regularization");
             for i in 0..4 {
                 for j in 0..4 {
                     let expected = q[4 * i + j];
@@ -417,7 +354,7 @@ mod generator_tests {
                     );
                 }
             }
-            assert!(generator.regularization_l1() < 1e-10);
+            assert!(generator.fit().unwrap().removed_mass < 1e-10);
             let projected = project(&generator, 5.0).unwrap();
             assert!((projected.probability("A", "D").unwrap() - exact_pd).abs() < 1e-11);
         }
@@ -573,8 +510,13 @@ mod generator_tests {
             .unwrap();
             let source = GeneratorMatrix::new(scale, &q).unwrap();
             let annual = project(&source, 1.0).unwrap();
-            let recovered = GeneratorMatrix::from_transition_matrix(&annual, Some(1e-11))
-                .expect("clustered positive eigenvalues must remain accurate");
+            let recovered = GeneratorMatrix::from_transition_matrix(
+                &annual,
+                crate::credit::migration::FitMode::DiagonalAdjustment,
+                1e-11,
+                1e-11,
+            )
+            .expect("clustered positive eigenvalues must remain accurate");
             for i in 0..4 {
                 for j in 0..4 {
                     assert!(
@@ -592,8 +534,13 @@ mod generator_tests {
     fn extraction_rejects_invalid_tolerances() {
         let matrix = TransitionMatrix::new(two_state_scale(), &[0.9, 0.1, 0.0, 1.0], 1.0).unwrap();
         for tolerance in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1] {
-            let err = GeneratorMatrix::from_transition_matrix(&matrix, Some(tolerance))
-                .expect_err("invalid tolerance");
+            let err = GeneratorMatrix::from_transition_matrix(
+                &matrix,
+                crate::credit::migration::FitMode::DiagonalAdjustment,
+                tolerance,
+                tolerance,
+            )
+            .expect_err("invalid tolerance");
             assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Validation);
             assert!(err.to_string().contains("tolerance"));
         }
@@ -646,8 +593,13 @@ mod generator_tests {
         )
         .expect("valid stochastic matrix with absorbing default");
 
-        let err = GeneratorMatrix::from_transition_matrix(&p, None)
-            .expect_err("negative eigenvalue has no real generator");
+        let err = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .expect_err("negative eigenvalue has no real generator");
         assert_eq!(err.kind(), finstack_quant_core::ErrorKind::Computation);
         assert!(err.to_string().contains("non-positive"));
     }
@@ -669,13 +621,36 @@ mod generator_tests {
             0.00, 0.00, 1.00,
         ];
         let p = TransitionMatrix::new(scale, data, 1.0).unwrap();
-        // The default policy rejects this non-embeddable chain. Verify
-        // the diagnostic stamps separately for an explicit 5% policy.
-        let error = GeneratorMatrix::from_transition_matrix(&p, None)
-            .expect_err("default tolerance rejects the regularization error");
+        // The principal log has a negative A-to-D intensity. Independent
+        // budgets below bind on the correction and projection respectively.
+        use crate::credit::migration::FitMode;
+        assert!(
+            GeneratorMatrix::from_transition_matrix(&p, FitMode::StrictPrincipal, 0.05, 0.05)
+                .is_err()
+        );
+        assert!(
+            GeneratorMatrix::from_transition_matrix(&p, FitMode::DiagonalAdjustment, 0.01, 0.05)
+                .is_err()
+        );
+        assert!(
+            GeneratorMatrix::from_transition_matrix(&p, FitMode::DiagonalAdjustment, 0.05, 0.01)
+                .is_err()
+        );
+        let error = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .expect_err("1% tolerance rejects the regularization error");
         assert!(error.to_string().contains("exceeds tolerance"));
-        let r#gen = GeneratorMatrix::from_transition_matrix(&p, Some(5e-2))
-            .expect("generator extraction should succeed");
+        let r#gen = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            5e-2,
+            5e-2,
+        )
+        .expect("generator extraction should succeed");
 
         // The divided difference of log gives Q_AB. Row sums of the
         // uncorrected log vanish, so −Q_AD = Q_AB + log(P_AA).
@@ -683,18 +658,18 @@ mod generator_tests {
         let removed = 0.008956312022070964;
         assert_eq!(r#gen.intensity("A", "D").unwrap(), 0.0);
         assert!((r#gen.intensity("A", "B").unwrap() - q_ab).abs() < 1e-12);
-        assert!((r#gen.regularization_l1() - removed).abs() < 1e-12);
+        assert!((r#gen.fit().unwrap().correction - 0.017_912_624_044_141_928).abs() < 1e-12);
+        assert!((r#gen.fit().unwrap().removed_mass - removed).abs() < 1e-12);
         // 60-digit Decimal matrix exponential of the regularized chain.
-        assert!((r#gen.round_trip_error() - 0.016_950_839_546_071_63).abs() < 1e-12);
+        assert!((r#gen.fit().unwrap().residual - 0.016_950_839_546_071_63).abs() < 1e-12);
     }
 
-    /// Directly constructed generators are unregularized: both stamps are zero.
+    /// A supplied generator makes no in-sample fit claims.
     #[test]
-    fn direct_construction_stamps_zero_regularization() {
+    fn direct_construction_has_no_fit_claims() {
         let scale = two_state_scale();
         let r#gen = GeneratorMatrix::new(scale, &[-0.05, 0.05, 0.0, 0.0]).unwrap();
-        assert_eq!(r#gen.regularization_l1(), 0.0);
-        assert_eq!(r#gen.round_trip_error(), 0.0);
+        assert!(r#gen.fit().is_none());
     }
 }
 
@@ -703,7 +678,8 @@ mod projection_tests {
     use crate::credit::migration::{GeneratorMatrix, RatingScale, TransitionMatrix, project};
 
     fn two_state_gen() -> (RatingScale, GeneratorMatrix) {
-        let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
+        let scale =
+            RatingScale::custom(vec!["IG".to_string(), "D".to_string()], Some("D")).unwrap();
         let r#gen = GeneratorMatrix::new(scale.clone(), &[-0.05, 0.05, 0.0, 0.0]).unwrap();
         (scale, r#gen)
     }
@@ -724,9 +700,34 @@ mod projection_tests {
     }
 
     #[test]
-    fn exp_at_zero_approaches_identity() {
+    fn supplied_rows_are_never_tolerance_repaired() {
+        let (scale, generator) = two_state_gen();
+        assert!(TransitionMatrix::new(scale.clone(), &[1.0, 1e-14, 0.0, 1.0], 1.0).is_err());
+        assert!(TransitionMatrix::new(scale.clone(), &[1.0, 0.0, 1e-30, 1.0], 1.0).is_err());
+        assert!(
+            GeneratorMatrix::new(scale.clone(), &[-0.1, 0.10000000000000002, 0.0, 0.0]).is_err()
+        );
+        assert!(GeneratorMatrix::new(scale.clone(), &[-0.1, 0.1, 1e-30, -1e-30]).is_err());
+        let identity = TransitionMatrix::new(scale, &[1.0, 0.0, 0.0, 1.0], 0.0).unwrap();
+        assert!(
+            GeneratorMatrix::from_transition_matrix(
+                &identity,
+                crate::credit::migration::FitMode::StrictPrincipal,
+                0.0,
+                0.0
+            )
+            .is_err()
+        );
+        assert!(project(&generator, 1e30).is_err());
+    }
+
+    #[test]
+    fn exp_at_zero_returns_identity() {
         let (_, r#gen) = two_state_gen();
-        assert!(project(&r#gen, 0.0).is_err());
+        assert_eq!(
+            project(&r#gen, 0.0).unwrap().to_rows(),
+            vec![vec![1.0, 0.0], vec![0.0, 1.0]]
+        );
         let p = project(&r#gen, 1e-10).unwrap();
         assert_probabilities(&p, [[0.999_999_999_995, 4.9999999999875e-12], [0.0, 1.0]]);
     }
@@ -792,8 +793,63 @@ mod simulation_tests {
     use crate::credit::migration::{GeneratorMatrix, MigrationSimulator, RatingScale};
 
     fn two_state_gen() -> GeneratorMatrix {
-        let scale = RatingScale::custom(vec!["IG".to_string(), "D".to_string()], None).unwrap();
+        let scale =
+            RatingScale::custom(vec!["IG".to_string(), "D".to_string()], Some("D")).unwrap();
         GeneratorMatrix::new(scale, &[-0.1, 0.1, 0.0, 0.0]).unwrap()
+    }
+
+    #[test]
+    fn a_positive_exit_has_no_floor_and_censored_holds_consume_work() {
+        let scale = RatingScale::custom(vec!["A".into(), "B".into()], None).unwrap();
+        let q = GeneratorMatrix::new(scale, &[-1e-20, 1e-20, 0.0, 0.0]).unwrap();
+        let sim = MigrationSimulator::new(q, 1.0).unwrap();
+        assert!(sim.simulate(0, 1, 7, 0, 1).is_err());
+        let paths = sim.simulate(0, 1, 7, 0, 2).unwrap();
+        assert_eq!(paths.default_frequency(), None);
+        assert_eq!(paths[0].transitions(), &[(0.0, 0)]);
+        assert!(paths[0].state_at(-0.01).is_err());
+        assert!(paths[0].label_at(f64::NAN).is_err());
+        assert!(paths[0].state_at(1.01).is_err());
+        let other = sim.simulate(1, 1, 7, 0, 1).unwrap();
+        assert!(
+            crate::credit::migration::default_frequency(&[paths[0].clone(), other[0].clone()])
+                .is_err()
+        );
+    }
+
+    // NumPy PCG64 seed 7, stream 0 gives k = 926431355615560. A
+    // 100-digit Decimal log at that midpoint rounds to 0.23030549233130096.
+    // At 9% the binary64 holding time is exactly this horizon. Multiplying
+    // it back by the rate rounds down and would incorrectly censor the jump.
+    #[test]
+    fn a_represented_jump_at_the_horizon_is_included() {
+        let scale = RatingScale::custom(vec!["IG".into(), "D".into()], Some("D")).unwrap();
+        let q = GeneratorMatrix::new(scale, &[-0.09, 0.09, 0.0, 0.0]).unwrap();
+        let sim = MigrationSimulator::new(q, 2.5589499147922328).unwrap();
+        let paths = sim.simulate(0, 1, 7, 0, 2).unwrap();
+        assert_eq!(paths[0].default_time(), Some(2.5589499147922328));
+        assert_eq!(paths[0].state_at(2.5589499147922328).unwrap(), 1);
+        let matrix = sim.simulated_transition_matrix(1, 7, 0, 3).unwrap();
+        assert_eq!(
+            matrix.sample().unwrap().terminal_counts,
+            vec![vec![0, 1], vec![0, 1]]
+        );
+    }
+
+    #[test]
+    fn zero_duration_and_initial_default_consume_no_draws() {
+        let sim = MigrationSimulator::new(two_state_gen(), 0.0).unwrap();
+        let paths = sim.simulate(1, 1, 7, 42, 1).unwrap();
+        assert_eq!(paths[0].default_time(), Some(0.0));
+        assert_eq!(paths.default_frequency(), Some(1.0));
+        let matrix = sim.simulated_transition_matrix(2, 7, 42, 4).unwrap();
+        assert_eq!(
+            matrix.sample().unwrap().terminal_counts,
+            vec![vec![2, 0], vec![0, 2]]
+        );
+        assert_eq!(matrix.row_correction(), Some(0.0));
+        assert!(sim.simulate(0, 0, 7, 42, 1).is_err());
+        assert!(sim.simulated_transition_matrix(2, 7, 42, 3).is_err());
     }
 
     #[test]
@@ -808,10 +864,10 @@ mod simulation_tests {
         let r#gen = two_state_gen();
         let sim = MigrationSimulator::new(r#gen, 10.0).unwrap();
         // Start from D (index 1), which is absorbing.
-        let paths = sim.simulate(1, 100, 42).unwrap();
+        let paths = sim.simulate(1, 100, 42, 0, 1000000).unwrap();
         for path in &paths {
             assert_eq!(path.n_transitions(), 0);
-            assert_eq!(path.state_at(10.0), 1);
+            assert_eq!(path.state_at(10.0).unwrap(), 1);
         }
     }
 
@@ -819,85 +875,85 @@ mod simulation_tests {
     fn deterministic_seed_reproducible() {
         let r#gen = two_state_gen();
         let sim = MigrationSimulator::new(r#gen, 5.0).unwrap();
-        let paths1 = sim.simulate(0, 10, 99).unwrap();
-        let paths2 = sim.simulate(0, 10, 99).unwrap();
+        let paths1 = sim.simulate(0, 10, 99, 0, 1000000).unwrap();
+        let paths2 = sim.simulate(0, 10, 99, 0, 1000000).unwrap();
         for (p1, p2) in paths1.iter().zip(paths2.iter()) {
             assert_eq!(p1.transitions(), p2.transitions());
         }
     }
 
-    // NumPy PCG64, raw seed 7 and stream 0, with exponential waiting
+    // NumPy PCG64, raw seed 7 and stream 0, with open 52-bit midpoint inverse-CDF waiting
     // times and one destination draw per realized jump. None means that
     // the path survives 20 years. Allow only libm log rounding in years.
     #[test]
     fn seeded_migration_matches_pcg_event_sequence() {
         let sim = MigrationSimulator::new(two_state_gen(), 20.0).unwrap();
-        let paths = sim.simulate(0, 64, 7).unwrap();
+        let paths = sim.simulate(0, 64, 7, 0, 1000000).unwrap();
         let expected = [
-            Some(15.812_923_202_073_88),
+            Some(2.3030549233130095),
+            Some(0.19463932037245038),
+            Some(17.754036431409165),
+            Some(17.417391819847296),
+            Some(7.217803495950042),
+            Some(1.4456676454803723),
+            Some(5.234810353556292),
+            Some(8.562499911425075),
+            Some(10.531569026746856),
+            Some(1.8336168234228793),
+            Some(8.277375342832682),
+            Some(4.004875191164108),
+            Some(8.764606239606895),
+            Some(14.432162444735308),
+            Some(16.763463263268424),
             None,
-            Some(4.640_616_056_979_297),
-            Some(2.190_211_500_820_153),
-            Some(5.470_587_028_592_791),
-            Some(7.009_886_613_828_15),
-            Some(10.879_639_241_841_367),
-            Some(5.369_574_169_901_532),
+            Some(9.687101701108553),
             None,
-            Some(4.289_918_619_223_749),
-            Some(17.865_750_077_774_095),
-            Some(5.745_412_830_826_134),
-            Some(11.086_424_181_962_489),
-            Some(5.382_886_121_664_502),
-            Some(2.694_060_545_268_67),
-            Some(2.070_932_631_243_473_5),
-            Some(0.354_371_079_168_983_9),
-            Some(8.055_170_700_118_927),
-            Some(14.328_227_856_902_085),
-            Some(3.281_275_009_092_459_6),
-            Some(0.443_575_280_218_875_8),
+            Some(2.726415594653185),
+            Some(12.739346401799036),
             None,
-            Some(13.252_267_900_045_464),
-            Some(10.333_321_336_429_34),
-            Some(11.999_209_870_999_856),
-            Some(11.045_444_481_862_658),
-            Some(10.463_557_344_012_184),
-            Some(4.436_388_342_267_994),
-            Some(2.265_671_762_035_739),
-            Some(5.384_606_800_728_465_5),
-            Some(0.260_851_056_554_434_25),
-            Some(8.275_209_582_309_976),
             None,
-            Some(6.960_439_149_130_856),
-            Some(17.965_364_636_627_22),
-            Some(0.646_897_842_141_188),
-            Some(17.719_373_716_941_5),
-            Some(10.212_157_457_526_462),
+            Some(0.4558198462655115),
             None,
-            Some(4.824_550_019_705_859),
-            Some(11.877_366_839_581_725),
-            Some(2.757_601_678_403_621_5),
-            Some(5.351_952_242_783_469),
-            Some(3.484_635_591_354_498_6),
-            Some(6.008_151_973_114_371),
-            Some(3.626_245_369_952_813_7),
-            Some(2.502_141_594_437_255_4),
-            Some(12.755_673_783_109_264),
-            Some(8.896_105_727_848_699),
-            Some(1.455_734_226_772_272),
-            Some(8.979_145_657_282_677),
+            Some(4.397760726665612),
+            Some(3.584164753539996),
+            Some(4.025121728157839),
+            Some(4.326544227944397),
+            Some(10.263766670493647),
+            Some(15.958594347652241),
+            Some(8.76219368939634),
             None,
-            Some(7.482_016_314_331_07),
-            Some(4.370_195_353_649_115),
-            Some(1.935_150_928_888_985),
+            Some(2.1292511113620924),
+            Some(2.557279791004659),
+            Some(6.9025881304604075),
+            Some(1.8136889017626983),
             None,
-            Some(7.121_425_881_649_225),
-            Some(0.571_190_770_542_556_6),
-            Some(0.603_906_392_806_692),
-            Some(4.363_546_562_828_864),
-            Some(0.255_066_953_500_103_83),
-            Some(9.848_636_260_252_87),
-            Some(12.025_433_911_538_997),
-            Some(11.965_892_933_958_237),
+            Some(19.082357942036676),
+            Some(0.1894116241933153),
+            Some(13.556838921224914),
+            Some(9.604154152860946),
+            Some(3.637147981285889),
+            Some(14.229373512313181),
+            Some(8.808149173978489),
+            Some(12.233990563051904),
+            Some(7.9487968238108415),
+            Some(11.90226550173159),
+            Some(15.079378991782486),
+            Some(3.2749411897330836),
+            Some(5.290162485527878),
+            Some(19.98978579432711),
+            Some(5.232667255792075),
+            Some(1.4231302375734463),
+            Some(0.07179547685442844),
+            Some(7.624925149506061),
+            Some(7.895640441804083),
+            Some(6.74505882459638),
+            None,
+            None,
+            None,
+            Some(3.0191984149555804),
+            Some(1.0957205624350141),
+            Some(1.011815684347851),
+            Some(11.940523003450158),
         ];
         assert_eq!(paths.len(), expected.len());
         for (index, (path, reference)) in paths.iter().zip(expected).enumerate() {
@@ -920,19 +976,19 @@ mod simulation_tests {
                 }
             }
         }
-        assert_eq!(paths.default_rate(), 0.890625);
-        let empirical = sim.empirical_matrix(200, 7).unwrap();
+        assert_eq!(paths.default_frequency(), Some(0.84375));
+        let empirical = sim.simulated_transition_matrix(200, 7, 0, 1000000).unwrap();
         assert_eq!(
             empirical.to_rows(),
-            vec![vec![0.165, 0.835], vec![0.0, 1.0]]
+            vec![vec![0.115, 0.885], vec![0.0, 1.0]]
         );
     }
 
     #[test]
     fn simulator_rejects_invalid_state_and_zero_empirical_paths() {
         let sim = MigrationSimulator::new(two_state_gen(), 1.0).unwrap();
-        assert!(sim.simulate(2, 1, 7).is_err());
-        assert!(sim.empirical_matrix(0, 7).is_err());
+        assert!(sim.simulate(2, 1, 7, 0, 1000000).is_err());
+        assert!(sim.simulated_transition_matrix(0, 7, 0, 1000000).is_err());
     }
 
     #[test]
@@ -940,7 +996,9 @@ mod simulation_tests {
         // P(1) for lambda=0.1: P(IG→D) = 1 - exp(-0.1) ≈ 0.09516
         let r#gen = two_state_gen();
         let sim = MigrationSimulator::new(r#gen, 1.0).unwrap();
-        let emp = sim.empirical_matrix(100_000, 12345).unwrap();
+        let emp = sim
+            .simulated_transition_matrix(100_000, 12345, 0, 1000000)
+            .unwrap();
         let empirical_pd = emp.probability_by_index(0, 1).unwrap();
         let analytical_pd = 0.09516258196404043;
         assert!(
@@ -953,9 +1011,9 @@ mod simulation_tests {
     fn default_time_recorded() {
         let r#gen = two_state_gen();
         let sim = MigrationSimulator::new(r#gen, 20.0).unwrap();
-        let paths = sim.simulate(0, 1000, 7).unwrap();
+        let paths = sim.simulate(0, 1000, 7, 0, 1000000).unwrap();
         // Offline PCG64 reference for the same 20-year generator.
-        assert_eq!(paths.default_rate(), 0.865);
+        assert_eq!(paths.default_frequency(), Some(0.855));
     }
 }
 
@@ -969,7 +1027,7 @@ mod reference_matrix_tests {
             .into_iter()
             .map(String::from)
             .collect();
-        let scale = RatingScale::custom(labels, None).unwrap();
+        let scale = RatingScale::custom(labels, Some("D")).unwrap();
 
         #[rustfmt::skip]
         let data: Vec<f64> = vec![
@@ -1013,15 +1071,26 @@ mod reference_matrix_tests {
     #[test]
     fn generator_extraction_succeeds() {
         let (_scale, p) = reference_matrix();
-        let r#gen = GeneratorMatrix::from_transition_matrix(&p, None)
-            .expect("generator extraction of reference matrix should succeed");
+        let r#gen = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .expect("generator extraction of reference matrix should succeed");
         assert_reference(r#gen.as_matrix(), include_str!("fixtures/generator.csv"));
     }
 
     #[test]
     fn six_month_projection() {
         let (_scale, p) = reference_matrix();
-        let r#gen = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
+        let r#gen = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .unwrap();
         let p_half = project(&r#gen, 0.5).unwrap();
         assert_reference(p_half.as_matrix(), include_str!("fixtures/six_month.csv"));
         assert!(p_half.as_matrix().iter().all(|value| *value >= 0.0));
@@ -1030,7 +1099,13 @@ mod reference_matrix_tests {
     #[test]
     fn five_year_projection() {
         let (_scale, p) = reference_matrix();
-        let r#gen = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
+        let r#gen = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .unwrap();
         let p5 = project(&r#gen, 5.0).unwrap();
         let pd_bbb = p5.probability_by_index(3, 6).unwrap();
         assert!((pd_bbb - 0.031_675_708_546_385_545).abs() < 1e-11);
@@ -1039,7 +1114,13 @@ mod reference_matrix_tests {
     #[test]
     fn semi_group_7x7() {
         let (_scale, p) = reference_matrix();
-        let r#gen = GeneratorMatrix::from_transition_matrix(&p, None).unwrap();
+        let r#gen = GeneratorMatrix::from_transition_matrix(
+            &p,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            1e-2,
+            1e-2,
+        )
+        .unwrap();
         let p1 = project(&r#gen, 1.0).unwrap();
         let p2 = project(&r#gen, 2.0).unwrap();
         let p3 = project(&r#gen, 3.0).unwrap();
@@ -1055,7 +1136,7 @@ mod serde_invariant_tests {
     use crate::credit::migration::{GeneratorMatrix, RatingPath, RatingScale, TransitionMatrix};
 
     fn scale() -> RatingScale {
-        RatingScale::custom(vec!["A".to_string(), "D".to_string()], None).expect("scale")
+        RatingScale::custom(vec!["A".to_string(), "D".to_string()], Some("D")).expect("scale")
     }
 
     #[test]
@@ -1067,12 +1148,7 @@ mod serde_invariant_tests {
         matrix_json["horizon"] = serde_json::json!(0.0);
         assert!(serde_json::from_value::<TransitionMatrix>(matrix_json).is_err());
         let mut non_stochastic_json = serde_json::to_value(&matrix).expect("serialize matrix");
-        non_stochastic_json["data"] = serde_json::to_value(nalgebra::DMatrix::from_row_slice(
-            2,
-            2,
-            &[0.8, 0.1, 0.0, 1.0],
-        ))
-        .expect("serialize invalid matrix");
+        non_stochastic_json["rows"] = serde_json::json!([[0.8, 0.1], [0.0, 1.0]]);
         assert!(serde_json::from_value::<TransitionMatrix>(non_stochastic_json).is_err());
 
         let mut scale_json = serde_json::to_value(&scale).expect("serialize scale");
@@ -1085,30 +1161,25 @@ mod serde_invariant_tests {
         assert!(serde_json::from_value::<GeneratorMatrix>(generator_json).is_err());
         let mut invalid_generator_json =
             serde_json::to_value(&generator).expect("serialize generator");
-        invalid_generator_json["data"] = serde_json::to_value(nalgebra::DMatrix::from_row_slice(
-            2,
-            2,
-            &[-0.1, 0.1, -0.1, 0.1],
-        ))
-        .expect("serialize invalid generator");
+        invalid_generator_json["rows"] = serde_json::json!([[-0.1, 0.1], [-0.1, 0.1]]);
         assert!(serde_json::from_value::<GeneratorMatrix>(invalid_generator_json).is_err());
     }
 
     #[test]
-    fn generator_round_trip_retains_diagnostics() {
+    fn generator_round_trip_retains_only_verified_matrix_state() {
         let matrix = TransitionMatrix::new(scale(), &[0.9, 0.1, 0.0, 1.0], 1.0).expect("matrix");
-        let generator =
-            GeneratorMatrix::from_transition_matrix(&matrix, Some(0.1)).expect("generator");
+        let generator = GeneratorMatrix::from_transition_matrix(
+            &matrix,
+            crate::credit::migration::FitMode::DiagonalAdjustment,
+            0.1,
+            0.1,
+        )
+        .expect("generator");
         let json = serde_json::to_string(&generator).expect("serialize");
         let restored: GeneratorMatrix = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(
-            restored.regularization_l1().to_bits(),
-            generator.regularization_l1().to_bits()
-        );
-        assert!(
-            (restored.round_trip_error() - generator.round_trip_error()).abs() < 1e-15,
-            "round-trip diagnostic changed during serde"
-        );
+        assert!(generator.fit().is_some());
+        assert!(restored.fit().is_none());
+        assert_eq!(restored.to_rows(), generator.to_rows());
     }
 
     #[test]
@@ -1119,8 +1190,8 @@ mod serde_invariant_tests {
             "scale": scale(),
         });
         let path: RatingPath = serde_json::from_value(valid.clone()).unwrap();
-        assert_eq!(path.state_at(0.25), 0);
-        assert_eq!(path.state_at(0.5), 1);
+        assert_eq!(path.state_at(0.25).unwrap(), 0);
+        assert_eq!(path.state_at(0.5).unwrap(), 1);
         assert_eq!(path.default_time(), Some(0.5));
         let restored: RatingPath =
             serde_json::from_str(&serde_json::to_string(&path).unwrap()).unwrap();
@@ -1132,6 +1203,7 @@ mod serde_invariant_tests {
             serde_json::json!([[0.0, 0], [2.0, 1]]),
             serde_json::json!([[0.0, 0], [-0.1, 1]]),
             serde_json::json!([[0.0, 0], [0.0, 1]]),
+            serde_json::json!([[0.0, 0], [0.5, 0]]),
             serde_json::json!([[0.0, 0], [0.5, 0], [0.25, 1]]),
             serde_json::json!([[0.0, 2]]),
             serde_json::json!([[0.0, 0], [0.5, 2]]),
@@ -1159,10 +1231,11 @@ mod labeled_matrix_tests {
     use finstack_quant_core::ErrorKind;
 
     #[test]
-    fn labeled_matrix_preserves_probabilities_and_infers_last_absorbing_state() {
+    fn labeled_matrix_preserves_probabilities_and_designated_default() {
         let labels = vec!["IG".into(), "HY".into(), "Loss".into()];
         let data = [0.90, 0.08, 0.02, 0.10, 0.80, 0.10, 0.0, 0.0, 1.0];
-        let matrix = TransitionMatrix::from_labeled(&labels, &labels, &data, 1.0, None)
+        let scale = RatingScale::custom(labels.clone(), Some("Loss")).unwrap();
+        let matrix = TransitionMatrix::from_labeled(&labels, &labels, &data, 1.0, scale)
             .expect("valid labels");
         assert_eq!(matrix.scale().labels(), labels);
         assert_eq!(matrix.scale().default_state(), Some(2));
@@ -1175,49 +1248,54 @@ mod labeled_matrix_tests {
                 vec![0.0, 0.0, 1.0]
             ]
         );
-        let explicit = TransitionMatrix::from_labeled(
-            &labels,
-            &labels,
-            &data,
-            1.0,
-            Some(matrix.scale().clone()),
-        )
-        .expect("matching scale");
+        let explicit =
+            TransitionMatrix::from_labeled(&labels, &labels, &data, 1.0, matrix.scale().clone())
+                .expect("matching scale");
         assert_eq!(explicit.to_rows(), matrix.to_rows());
     }
 
     #[test]
     fn labeled_matrix_rejects_every_label_order_mismatch() {
         let labels = vec!["A".into(), "B".into(), "D".into()];
+        let scale = RatingScale::custom(labels.clone(), Some("D")).unwrap();
         let permuted = vec!["B".into(), "A".into(), "D".into()];
         let data = [0.90, 0.08, 0.02, 0.10, 0.80, 0.10, 0.0, 0.0, 1.0];
-        let err = TransitionMatrix::from_labeled(&labels, &permuted, &data, 1.0, None)
+        let err = TransitionMatrix::from_labeled(&labels, &permuted, &data, 1.0, scale.clone())
             .expect_err("permuted columns");
         assert_eq!(err.kind(), ErrorKind::Validation);
         assert!(err.to_string().contains("scale mismatch"));
-        let scale = RatingScale::custom(labels.clone(), None).expect("scale");
-        let err = TransitionMatrix::from_labeled(&permuted, &permuted, &data, 1.0, Some(scale))
+        let err = TransitionMatrix::from_labeled(&permuted, &permuted, &data, 1.0, scale.clone())
             .expect_err("permuted scale");
         assert_eq!(err.kind(), ErrorKind::Validation);
         assert!(err.to_string().contains("scale mismatch"));
         let short = vec!["A".into(), "D".into()];
-        let scale = RatingScale::custom(labels.clone(), None).expect("full scale");
-        let err =
-            TransitionMatrix::from_labeled(&short, &short, &[0.9, 0.1, 0.0, 1.0], 1.0, Some(scale))
-                .expect_err("short scale");
+        let err = TransitionMatrix::from_labeled(
+            &short,
+            &short,
+            &[0.9, 0.1, 0.0, 1.0],
+            1.0,
+            scale.clone(),
+        )
+        .expect_err("short scale");
         assert_eq!(err.kind(), ErrorKind::Validation);
         assert!(err.to_string().contains("scale mismatch"));
         let duplicate = vec!["A".into(), "A".into(), "D".into()];
-        let err = TransitionMatrix::from_labeled(&duplicate, &duplicate, &data, 1.0, None)
+        let err = TransitionMatrix::from_labeled(&duplicate, &duplicate, &data, 1.0, scale.clone())
             .expect_err("duplicate labels");
         assert_eq!(err.kind(), ErrorKind::Validation);
-        assert!(err.to_string().contains("duplicate state label"));
-        assert!(TransitionMatrix::from_labeled(&labels, &labels, &data[..8], 1.0, None).is_err());
-        assert!(TransitionMatrix::from_labeled(&labels, &labels, &data, f64::NAN, None).is_err());
+        assert!(err.to_string().contains("scale mismatch"));
+        assert!(
+            TransitionMatrix::from_labeled(&labels, &labels, &data[..8], 1.0, scale.clone())
+                .is_err()
+        );
+        assert!(
+            TransitionMatrix::from_labeled(&labels, &labels, &data, f64::NAN, scale.clone())
+                .is_err()
+        );
         let mut nonabsorbing = data;
         nonabsorbing[6] = 0.1;
         nonabsorbing[8] = 0.9;
-        let err = TransitionMatrix::from_labeled(&labels, &labels, &nonabsorbing, 1.0, None)
+        let err = TransitionMatrix::from_labeled(&labels, &labels, &nonabsorbing, 1.0, scale)
             .expect_err("non-absorbing default");
         assert_eq!(err.kind(), ErrorKind::Validation);
         assert!(err.to_string().contains("absorbing"));

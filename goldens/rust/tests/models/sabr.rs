@@ -146,11 +146,13 @@ fn validate_fixture(fixture: &SabrFixture) -> Result<(), String> {
 
 fn run_fixture(fixture: &SabrFixture) -> Result<Vec<String>, String> {
     validate_fixture(fixture)?;
-    let params = if let Some(shift) = fixture.shift {
-        SabrParameters::new_with_shift(fixture.alpha, fixture.beta, fixture.nu, fixture.rho, shift)
-    } else {
-        SabrParameters::new(fixture.alpha, fixture.beta, fixture.nu, fixture.rho)
-    }
+    let params = SabrParameters::new(
+        fixture.alpha,
+        fixture.beta,
+        fixture.nu,
+        fixture.rho,
+        fixture.shift,
+    )
     .map_err(|error| format!("build SABR parameters: {error}"))?;
     let mut failures = Vec::new();
     for strike in &fixture.strikes {
@@ -159,7 +161,19 @@ fn run_fixture(fixture: &SabrFixture) -> Result<Vec<String>, String> {
                 fixture.forward,
                 strike.strike,
                 fixture.time_to_expiry,
-                fixture.quote_type,
+                match fixture.quote_type {
+                    VolQuoteType::BlackLognormal => {
+                        finstack_quant_models::volatility::VolatilityConvention::Lognormal
+                    }
+                    VolQuoteType::ShiftedBlackLognormal => {
+                        finstack_quant_models::volatility::VolatilityConvention::ShiftedLognormal {
+                            shift: fixture.shift.ok_or("required model displacement")?,
+                        }
+                    }
+                    VolQuoteType::Normal => {
+                        finstack_quant_models::volatility::VolatilityConvention::Normal
+                    }
+                },
             )
             .map_err(|error| format!("price strike '{}': {error}", strike.key))?;
         let expected = fixture.expected[&strike.key];

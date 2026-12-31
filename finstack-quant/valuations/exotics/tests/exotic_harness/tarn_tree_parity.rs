@@ -179,7 +179,7 @@ fn tarn_floating_note_mc_and_hw_tree_match_independent_values() {
     .expect("calibrated tree");
     for (time, expected) in times.into_iter().zip(dfs) {
         let step = tree.step_at_time(time).expect("mandatory payment date");
-        assert!(tree.num_nodes(step) > 0);
+        assert!(tree.num_nodes(step).expect("valid lattice index") > 0);
         let actual = tree
             .bond_price(0, 0, time, discount_curve.as_ref())
             .expect("zero price");
@@ -190,8 +190,8 @@ fn tarn_floating_note_mc_and_hw_tree_match_independent_values() {
         // The lattice's own forward induction, not only the input curve:
         // the Arrow-Debreu prices of the step add up to the discount factor
         // the drift was calibrated to.
-        let state_price_sum: f64 = (0..tree.num_nodes(step))
-            .map(|node| tree.state_price(step, node))
+        let state_price_sum: f64 = (0..tree.num_nodes(step).expect("valid lattice index"))
+            .map(|node| tree.state_price(step, node).expect("valid lattice index"))
             .sum();
         assert!(
             (state_price_sum - expected).abs() < 1e-10,

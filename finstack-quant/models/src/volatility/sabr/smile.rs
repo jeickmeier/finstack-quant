@@ -1,17 +1,73 @@
 //! Generate a SABR smile and check or repair its sampled call premiums.
 
+use super::expansion::{scaled_exp, scaled_ln_1p};
 use super::parameters::SabrParameters;
+use crate::closed_form::IvControls;
 use crate::volatility::VolatilityConvention;
 use crate::volatility::arbitrage::{ArbitrageReport, ArbitrageStatus};
 use crate::volatility::premium_grid::Grid;
-use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
+use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+use finstack_quant_core::{Error, Result};
+
+/// A sampled repair with its actual unit-premium replay. No statement about unsampled strikes.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct SabrRepair {
+    convention: VolatilityConvention,
+    shift: Option<f64>,
+    report: ArbitrageReport,
+    strikes: Vec<f64>,
+    vols: Vec<f64>,
+    changed: Vec<bool>,
+    targets: Vec<f64>,
+    prices: Vec<f64>,
+    reductions: Vec<f64>,
+}
+
+impl SabrRepair {
+    /// Annual output convention used for every quote and reprice.
+    pub fn convention(&self) -> VolatilityConvention {
+        self.convention
+    }
+    /// Actual optional model displacement in strike units.
+    pub fn shift(&self) -> Option<f64> {
+        self.shift
+    }
+    /// Sampled post-repricing checks with coverage.
+    pub fn report(&self) -> &ArbitrageReport {
+        &self.report
+    }
+    /// Original strikes in ascending order.
+    pub fn strikes(&self) -> &[f64] {
+        &self.strikes
+    }
+    /// Repaired annual quotes in the requested convention.
+    pub fn vols(&self) -> &[f64] {
+        &self.vols
+    }
+    /// Whether each exact target differs from the original call.
+    pub fn changed(&self) -> &[bool] {
+        &self.changed
+    }
+    /// Exact hull targets rounded to the nearest binary64 unit premium.
+    pub fn targets(&self) -> &[f64] {
+        &self.targets
+    }
+    /// Unit premiums repriced from the returned volatilities.
+    pub fn prices(&self) -> &[f64] {
+        &self.prices
+    }
+    /// Realized reductions from the original unit premiums.
+    pub fn reductions(&self) -> &[f64] {
+        &self.reductions
+    }
+}
 
 /// SABR smile generator for creating volatility surfaces
 pub struct SabrSmile {
     params: SabrParameters,
     forward: f64,
     time_to_expiry: f64,
-    quote_type: VolQuoteType,
+    convention: VolatilityConvention,
 }
 
 impl SabrSmile {
@@ -22,19 +78,26 @@ impl SabrSmile {
     /// * `params` - Validated SABR parameters (`alpha`, `beta`, `nu`, `rho`, optional `shift`).
     /// * `forward` - Forward price or rate in the same units as strikes.
     /// * `time_to_expiry` - Time to expiry in years; must be strictly positive.
-    /// * `quote_type` - Annualized Normal, Black, or shifted Black output for the smile and price checks.
+    /// * `convention` - Annualized Normal, Black, or shifted Black output for the smile and price checks.
     pub fn new(
         params: SabrParameters,
         forward: f64,
         time_to_expiry: f64,
-        quote_type: VolQuoteType,
-    ) -> Self {
-        Self {
+        convention: VolatilityConvention,
+    ) -> Result<Self> {
+        params.check_convention(convention)?;
+        params.checked_levels(
+            forward,
+            forward,
+            time_to_expiry,
+            convention == VolatilityConvention::Normal,
+        )?;
+        Ok(Self {
             params,
             forward,
             time_to_expiry,
-            quote_type,
-        }
+            convention,
+        })
     }
 
     /// Forward price or rate this smile is anchored on.
@@ -48,8 +111,8 @@ impl SabrSmile {
     }
 
     /// Convention determining the units of each implied volatility on this smile.
-    pub fn quote_type(&self) -> VolQuoteType {
-        self.quote_type
+    pub fn convention(&self) -> VolatilityConvention {
+        self.convention
     }
 
     /// Underlying SABR parameters.
@@ -69,7 +132,7 @@ impl SabrSmile {
     pub fn to_table(&self, strikes: &[f64]) -> Result<finstack_quant_core::table::TableEnvelope> {
         use finstack_quant_core::table::{TableColumn, TableEnvelope};
         let vols = self.generate_smile(strikes)?;
-        let axis = if self.quote_type == VolQuoteType::Normal {
+        let axis = if self.convention == VolatilityConvention::Normal {
             "strike_offset"
         } else {
             "log_moneyness"
@@ -101,13 +164,13 @@ impl SabrSmile {
     /// # Example
     ///
     /// ```
-    /// use finstack_quant_core::market_data::surfaces::VolQuoteType;
+    /// use finstack_quant_models::volatility::VolatilityConvention;
     /// use finstack_quant_models::volatility::sabr::{
     ///     SabrParameters, SabrSmile,
     /// };
     ///
-    /// let params = SabrParameters::new(0.2, 0.5, 0.3, -0.1).unwrap();
-    /// let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    /// let params = SabrParameters::new(0.2, 0.5, 0.3, -0.1, None).unwrap();
+    /// let smile = SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
     ///
     /// let atm_vol = smile.atm_vol().unwrap();
     /// assert!(atm_vol > 0.0);
@@ -118,7 +181,7 @@ impl SabrSmile {
             self.forward,
             self.forward,
             self.time_to_expiry,
-            self.quote_type,
+            self.convention,
         )
     }
 
@@ -136,7 +199,7 @@ impl SabrSmile {
     /// model domain or the Hagan expansion produces an invalid volatility.
     pub fn implied_vol(&self, strike: f64) -> Result<f64> {
         self.params
-            .implied_vol(self.forward, strike, self.time_to_expiry, self.quote_type)
+            .implied_vol(self.forward, strike, self.time_to_expiry, self.convention)
     }
 
     /// Generate volatility smile for given strikes.
@@ -163,29 +226,26 @@ impl SabrSmile {
     }
 
     // Use original differences when a shared shift can round nearby rates together.
-    fn display_coordinate(&self, strike: f64) -> Result<f64> {
-        let offset = strike - self.forward;
-        let coordinate = if self.quote_type == VolQuoteType::Normal {
-            offset
-        } else {
-            let (forward, level) = self.params.effective_rates(self.forward, strike);
-            if !forward.is_finite() || !level.is_finite() || forward <= 0.0 || level <= 0.0 {
-                return Err(Error::Validation(
-                    "invalid Black forward or strike after displacement".into(),
-                ));
-            }
-            if offset.abs() < 0.5 * forward {
-                (offset / forward).ln_1p()
-            } else {
-                level.ln() - forward.ln()
-            }
-        };
-        if !coordinate.is_finite() || (offset != 0.0 && coordinate == 0.0) {
-            return Err(Error::Validation(
-                "SABR smile coordinate is not representable".into(),
-            ));
+    fn coordinate(&self, strike: f64) -> Result<Scale> {
+        let normal = self.convention == VolatilityConvention::Normal;
+        let levels =
+            self.params
+                .checked_levels(self.forward, strike, self.time_to_expiry, normal)?;
+        let offset = Scale::new(strike).add_scaled(Scale::new(-self.forward));
+        if normal {
+            return Ok(offset);
         }
-        Ok(coordinate)
+        let (x, y) = levels.ok_or_else(|| Error::Internal("missing Black coordinates".into()))?;
+        let magnitude = scaled_ln_1p(offset.abs().div_scaled(Scale::new(x.min(y))))?;
+        Ok(if strike < self.forward {
+            magnitude.neg_scaled()
+        } else {
+            magnitude
+        })
+    }
+
+    fn display_coordinate(&self, strike: f64) -> Result<f64> {
+        self.coordinate(strike)?.checked_value()
     }
 
     /// Generate strike from absolute forward delta using the ATM volatility.
@@ -219,31 +279,41 @@ impl SabrSmile {
                 "delta_rel_tol must be strictly between zero and one".into(),
             ));
         }
-        let w = self.atm_vol()? * self.time_to_expiry.sqrt();
-        let side = if is_call { 1.0 } else { -1.0 };
+        let w = Scale::new(self.atm_vol()?).mul_scaled(Scale::new(self.time_to_expiry.sqrt()));
+        let side = if is_call { 1. } else { -1. };
         let z = finstack_quant_core::math::special_functions::standard_normal_inv_cdf(delta)?;
-        let normal = self.quote_type == VolQuoteType::Normal;
-        let strike = if normal {
-            (-side * z).mul_add(w, self.forward)
+        let normal = self.convention == VolatilityConvention::Normal;
+        let half = if normal {
+            Scale::new(0.)
         } else {
-            let shift = self.params.shift.unwrap_or(0.0);
-            let level = self.forward + shift;
-            let exponent = w * (0.5 * w - side * z);
-            if exponent.abs() < 0.5 {
-                level.mul_add(exponent.exp_m1(), self.forward)
-            } else {
-                (level.ln() + exponent).exp() - shift
-            }
+            w.mul_scaled(Scale::new(0.5))
         };
-        if !strike.is_finite() || !w.is_finite() || w <= 0.0 {
-            return Err(Error::Validation(
-                "delta strike calculation overflowed".into(),
-            ));
+        let exponent = half.add_scaled(Scale::new(-side * z)).mul_scaled(w);
+        let forward = Scale::new(self.forward);
+        let strike = if normal {
+            scaled_float_sum([forward, exponent])?
+        } else {
+            let shift = self.params.shift().unwrap_or(0.);
+            let level = Scale::new(self.forward + shift);
+            if exponent.exponent() < 0 {
+                let movement = if exponent.exponent() < -54 {
+                    exponent
+                } else {
+                    Scale::new(exponent.to_f64()?.exp_m1())
+                };
+                let [high, low] = level.mul_exact(movement);
+                scaled_float_sum([forward, high, low])?
+            } else {
+                let [high, low] = level.mul_exact(scaled_exp(exponent.checked_value()?)?);
+                scaled_float_sum([high, low, Scale::new(-shift)])?
+            }
         }
-        self.params
-            .validate_inputs(self.forward, strike, self.time_to_expiry)?;
-        let coordinate = self.display_coordinate(strike)?;
-        let d = side * (-coordinate / w + if normal { 0.0 } else { 0.5 * w });
+        .checked_value()?;
+        let coordinate = self.coordinate(strike)?;
+        let d = side
+            * half
+                .add_scaled(coordinate.div_scaled(w).neg_scaled())
+                .to_f64()?;
         let (tail, target) = if delta <= 0.5 {
             (d, delta)
         } else {
@@ -280,12 +350,18 @@ impl SabrSmile {
     /// * `strikes` - At least two strictly ascending finite strikes on the smile's quote axis.
     /// * `price_abs_tol` - Finite nonnegative tolerance for checking repriced unit-forward premiums.
     /// * `max_abs_reduction` - Maximum permitted decrease at any strike in unit-forward premium.
+    /// * `controls` - Explicit native annual-volatility inverse bracket, work limit and premium gates.
     pub fn repair_arbitrage(
         &self,
         strikes: &[f64],
         price_abs_tol: f64,
         max_abs_reduction: f64,
-    ) -> Result<Vec<f64>> {
+        controls: &IvControls,
+    ) -> Result<SabrRepair> {
+        strikes
+            .len()
+            .checked_mul(controls.get_max_iterations())
+            .ok_or_else(|| Error::Validation("SABR repair inverse work budget overflows".into()))?;
         validate_arbitrage_grid(strikes, price_abs_tol)?;
         if !max_abs_reduction.is_finite() || max_abs_reduction < 0.0 {
             return Err(Error::Validation(
@@ -295,29 +371,59 @@ impl SabrSmile {
         let mut vols = self.generate_smile(strikes)?;
         let raw = self.prices(strikes, &vols)?;
         let targets = self.grid(strikes, &raw)?.targets(max_abs_reduction)?;
-        for (i, target) in targets.into_iter().enumerate() {
+        let mut display = raw.clone();
+        let mut changed = vec![false; strikes.len()];
+        for (i, target) in targets.iter().enumerate() {
             if let Some(target) = target {
+                display[i] = target.display_price()?;
+                changed[i] = true;
                 vols[i] = match target.inverse_premium()? {
                     None => 0.0,
-                    Some(premium) => self.invert_call_price(strikes[i], premium)?,
+                    Some(premium) => crate::closed_form::implied_vol(
+                        &self.option_model(strikes[i])?,
+                        premium,
+                        controls,
+                    )?,
                 };
-                let actual = self.call_price(strikes[i], vols[i])?;
-                if !target.accepts(actual, raw[i], max_abs_reduction, price_abs_tol)? {
-                    return Err(Error::Validation(format!(
-                        "Repriced SABR repair at strike {} exceeds the premium tolerance or reduction limit",
-                        strikes[i]
-                    )));
-                }
             }
         }
-        let post = self.post_repair_validation(strikes, &vols, price_abs_tol)?;
+        let prices = self.prices(strikes, &vols)?;
+        let mut reductions = Vec::with_capacity(prices.len());
+        for (i, target) in targets.iter().enumerate() {
+            let accepted = match target {
+                Some(target) => {
+                    target.accepts(prices[i], raw[i], max_abs_reduction, price_abs_tol)?
+                }
+                None => prices[i].to_bits() == raw[i].to_bits(),
+            };
+            if !accepted {
+                return Err(Error::Internal(format!(
+                    "Repriced SABR repair at strike {} exceeds the premium tolerance or reduction limit",
+                    strikes[i]
+                )));
+            }
+            reductions.push(raw[i] - prices[i]);
+        }
+        let post = self
+            .grid(strikes, &prices)?
+            .report(self.time_to_expiry, price_abs_tol)?;
         if post.status != ArbitrageStatus::Passed {
-            return Err(Error::Validation(format!(
+            return Err(Error::Internal(format!(
                 "Repriced SABR grid has {} static arbitrage violations",
                 post.violations.len()
             )));
         }
-        Ok(vols)
+        Ok(SabrRepair {
+            strikes: strikes.to_vec(),
+            convention: self.convention,
+            shift: self.params.shift(),
+            vols,
+            changed,
+            targets: display,
+            prices,
+            reductions,
+            report: post,
+        })
     }
 
     fn prices(&self, strikes: &[f64], vols: &[f64]) -> Result<Vec<f64>> {
@@ -329,7 +435,7 @@ impl SabrSmile {
     }
 
     fn grid(&self, strikes: &[f64], prices: &[f64]) -> Result<Grid> {
-        let shift = match self.params.quote_convention(self.quote_type)? {
+        let shift = match self.convention {
             VolatilityConvention::Normal => None,
             VolatilityConvention::Lognormal => Some(0.0),
             VolatilityConvention::ShiftedLognormal { shift } => Some(shift),
@@ -357,7 +463,7 @@ impl SabrSmile {
         use crate::closed_form::OptionModel;
         let forward = self.forward;
         let expiry = self.time_to_expiry;
-        let model = match self.params.quote_convention(self.quote_type)? {
+        let model = match self.convention {
             VolatilityConvention::Normal => OptionModel::Bachelier {
                 forward,
                 strike,
@@ -383,15 +489,6 @@ impl SabrSmile {
 
     fn call_price(&self, strike: f64, vol: f64) -> Result<f64> {
         crate::closed_form::price_at(&self.option_model(strike)?, vol)
-    }
-
-    fn invert_call_price(&self, strike: f64, target_price: f64) -> Result<f64> {
-        use crate::closed_form::{IvControls, implied_vol};
-        implied_vol(
-            &self.option_model(strike)?,
-            target_price,
-            &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8)?,
-        )
     }
 }
 
@@ -424,13 +521,14 @@ mod smile_tests {
     /// positive forwards alike.
     #[test]
     fn log_moneyness_uses_the_displacement_shift() {
-        let shifted = SabrParameters::new_with_shift(0.01, 0.5, 0.3, -0.2, 0.02).expect("params");
+        let shifted = SabrParameters::new(0.01, 0.5, 0.3, -0.2, Some(0.02)).expect("params");
         let negative = SabrSmile::new(
             shifted.clone(),
             -0.001,
             1.0,
-            VolQuoteType::ShiftedBlackLognormal,
-        );
+            VolatilityConvention::ShiftedLognormal { shift: 0.02 },
+        )
+        .expect("valid smile");
         let got: Vec<f64> = [-0.005, 0.0, 0.005]
             .iter()
             .map(|&k| negative.display_coordinate(k).expect("coordinate"))
@@ -442,7 +540,13 @@ mod smile_tests {
         ]) {
             assert!((g - e).abs() < 1e-14, "{g} vs {e}");
         }
-        let positive = SabrSmile::new(shifted, 0.01, 1.0, VolQuoteType::ShiftedBlackLognormal);
+        let positive = SabrSmile::new(
+            shifted,
+            0.01,
+            1.0,
+            VolatilityConvention::ShiftedLognormal { shift: 0.02 },
+        )
+        .expect("valid smile");
         assert!(
             (positive.display_coordinate(0.005).expect("coordinate") - (-0.18232155679395462))
                 .abs()
@@ -453,18 +557,20 @@ mod smile_tests {
                 < 1e-15
         );
 
-        let unshifted = SabrParameters::new(0.2, 0.5, 0.3, -0.1).expect("params");
-        let smile = SabrSmile::new(unshifted, 100.0, 1.0, VolQuoteType::BlackLognormal);
+        let unshifted = SabrParameters::new(0.2, 0.5, 0.3, -0.1, None).expect("params");
+        let smile = SabrSmile::new(unshifted, 100.0, 1.0, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         assert!(
             (smile.display_coordinate(110.0).expect("coordinate") - 0.09531017980432487).abs()
                 < 1e-15
         );
         let normal = SabrSmile::new(
-            SabrParameters::new(0.01, 0.0, 0.3, -0.1).expect("params"),
+            SabrParameters::new(0.01, 0.0, 0.3, -0.1, None).expect("params"),
             -0.001,
             1.0,
-            VolQuoteType::Normal,
-        );
+            VolatilityConvention::Normal,
+        )
+        .expect("valid smile");
         assert_eq!(normal.display_coordinate(0.001).expect("offset"), 0.002);
         assert!(
             normal
@@ -473,11 +579,12 @@ mod smile_tests {
                 < 0.0
         );
         let positive_backbone = SabrSmile::new(
-            SabrParameters::new(0.5, 1.0, 0.0, 0.0).expect("params"),
+            SabrParameters::new(0.5, 1.0, 0.0, 0.0, None).expect("params"),
             0.01,
             1.0,
-            VolQuoteType::Normal,
-        );
+            VolatilityConvention::Normal,
+        )
+        .expect("valid smile");
         assert!(
             positive_backbone
                 .strike_from_atm_delta(0.99, true, 1e-10)
@@ -490,8 +597,9 @@ mod smile_tests {
 
     #[test]
     fn uneven_strike_grid_preserves_flat_arbitrage_free_smile() {
-        let params = SabrParameters::new(0.2, 1.0, 0.0, 0.0).expect("valid parameters");
-        let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+        let params = SabrParameters::new(0.2, 1.0, 0.0, 0.0, None).expect("valid parameters");
+        let smile = SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         for strikes in [[99.0, 100.0, 120.0], [80.0, 100.0, 101.0]] {
             assert!(
                 smile
@@ -501,8 +609,14 @@ mod smile_tests {
                     == ArbitrageStatus::Passed
             );
             let repaired = smile
-                .repair_arbitrage(&strikes, 1e-8, 10.0)
-                .expect("clean repair");
+                .repair_arbitrage(
+                    &strikes,
+                    1e-8,
+                    10.0,
+                    &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+                )
+                .expect("clean repair")
+                .vols;
             assert!(repaired.iter().all(|vol| (vol - 0.2).abs() < 1e-12));
             assert!(
                 smile
@@ -516,47 +630,67 @@ mod smile_tests {
 
     #[test]
     fn two_strike_repair_removes_monotonicity_arbitrage() {
-        let params = SabrParameters::new(0.01, 1.0, 1.0, 0.0).expect("valid parameters");
-        let smile = SabrSmile::new(params, 100.0, 10.0, VolQuoteType::BlackLognormal);
+        let params = SabrParameters::new(0.01, 1.0, 1.0, 0.0, None).expect("valid parameters");
+        let smile = SabrSmile::new(params, 100.0, 10.0, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         let strikes = [100.0, 120.0];
         let before = smile
             .validate_no_arbitrage(&strikes, 0.0)
             .expect("raw diagnostics");
         assert_eq!(before.counts_by_type[&ArbitrageType::VerticalSpread], 1);
         let repaired = smile
-            .repair_arbitrage(&strikes, 1e-8, 10.0)
+            .repair_arbitrage(
+                &strikes,
+                1e-8,
+                10.0,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
             .expect("two-strike monotonicity repair");
+        assert_eq!(repaired.strikes(), &strikes);
+        assert_eq!(repaired.changed(), &[false, true]);
+        assert_eq!(repaired.reductions()[0], 0.);
+        assert!(repaired.reductions()[1] > 0.);
+        assert_eq!(repaired.convention(), VolatilityConvention::Lognormal);
+        assert_eq!(repaired.shift(), None);
         // The independent ATM premium caps both calls after repair.
-        for price in smile.prices(&strikes, &repaired).unwrap() {
+        for &price in repaired.prices().iter().chain(repaired.targets()) {
             assert!((price - 2.312547610256058).abs() < 1e-8);
         }
-        let after = smile
-            .post_repair_validation(&strikes, &repaired, 1e-8)
-            .expect("repaired diagnostics");
-        assert!(after.status == ArbitrageStatus::Passed);
+        assert!(repaired.report().status == ArbitrageStatus::Passed);
     }
 
     #[test]
     fn arbitrage_repair_rejects_insufficient_grids() {
         let smile = SabrSmile::new(
-            SabrParameters::new(0.2, 1.0, 0.0, 0.0).unwrap(),
+            SabrParameters::new(0.2, 1.0, 0.0, 0.0, None).unwrap(),
             100.0,
             1.0,
-            VolQuoteType::BlackLognormal,
-        );
+            VolatilityConvention::Lognormal,
+        )
+        .expect("valid smile");
         for strikes in [vec![], vec![100.0]] {
-            assert!(smile.repair_arbitrage(&strikes, 1e-9, 1.0).is_err());
+            assert!(
+                smile
+                    .repair_arbitrage(
+                        &strikes,
+                        1e-9,
+                        1.0,
+                        &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap()
+                    )
+                    .is_err()
+            );
         }
     }
 
     #[test]
     fn repaired_vertical_spread_respects_payoff_and_move_limit() {
         let smile = SabrSmile::new(
-            SabrParameters::new(0.10, 1.0, 1.0, -0.25).unwrap(),
+            SabrParameters::new(0.10, 1.0, 1.0, -0.25, None).unwrap(),
             100.0,
             10.0,
-            VolQuoteType::BlackLognormal,
-        );
+            VolatilityConvention::Lognormal,
+        )
+        .expect("valid smile");
         let strikes = [80.0, 85.0, 90.0];
         let report = smile.validate_no_arbitrage(&strikes, 1e-8).unwrap();
         assert!(
@@ -564,8 +698,25 @@ mod smile_tests {
                 .counts_by_type
                 .contains_key(&ArbitrageType::VerticalSpread)
         );
-        assert!(smile.repair_arbitrage(&strikes, 1e-8, 0.01).is_err());
-        let repaired = smile.repair_arbitrage(&strikes, 1e-8, 10.0).unwrap();
+        assert!(
+            smile
+                .repair_arbitrage(
+                    &strikes,
+                    1e-8,
+                    0.01,
+                    &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap()
+                )
+                .is_err()
+        );
+        let repaired = smile
+            .repair_arbitrage(
+                &strikes,
+                1e-8,
+                10.0,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
+            .unwrap()
+            .vols;
         let p = smile.prices(&strikes, &repaired).expect("prices");
         // QuantLib Black calls on the independent Hagan quotes. The lower
         // convex envelope joins the (0,100) anchor to strike 90. Allow
@@ -580,15 +731,25 @@ mod smile_tests {
 
     #[test]
     fn arbitrage_diagnostics_reject_invalid_strikes_and_tolerance() {
-        let params = SabrParameters::new(0.2, 1.0, 0.0, 0.0).expect("valid parameters");
-        let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+        let params = SabrParameters::new(0.2, 1.0, 0.0, 0.0, None).expect("valid parameters");
+        let smile = SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         for strikes in [
             [100.0, 99.0, 120.0],
             [99.0, 100.0, 100.0],
             [99.0, f64::NAN, 120.0],
         ] {
             assert!(smile.validate_no_arbitrage(&strikes, 0.0).is_err());
-            assert!(smile.repair_arbitrage(&strikes, 1e-8, 10.0).is_err());
+            assert!(
+                smile
+                    .repair_arbitrage(
+                        &strikes,
+                        1e-8,
+                        10.0,
+                        &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap()
+                    )
+                    .is_err()
+            );
         }
         assert!(
             smile
@@ -606,8 +767,9 @@ mod smile_tests {
         let t = 1.0_f64;
         let expected = 7.965567455405804;
 
-        let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20).expect("valid SABR params");
-        let smile = SabrSmile::new(params, f, t, VolQuoteType::BlackLognormal);
+        let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20, None).expect("valid SABR params");
+        let smile =
+            SabrSmile::new(params, f, t, VolatilityConvention::Lognormal).expect("valid smile");
         let got = smile.call_price(k, vol).expect("call");
         assert!(
             (got - expected).abs() < 1e-10,
@@ -617,8 +779,10 @@ mod smile_tests {
 
     #[test]
     fn normal_and_shifted_sabr_arbitrage_validation_and_repair() {
-        let normal_params = SabrParameters::new(0.01, 0.0, 0.25, -0.15).expect("normal params");
-        let normal_smile = SabrSmile::new(normal_params, -0.002, 1.0, VolQuoteType::Normal);
+        let normal_params =
+            SabrParameters::new(0.01, 0.0, 0.25, -0.15, None).expect("normal params");
+        let normal_smile = SabrSmile::new(normal_params, -0.002, 1.0, VolatilityConvention::Normal)
+            .expect("valid smile");
         let strikes = [-0.010, -0.005, -0.002, 0.001, 0.005];
         assert!(
             normal_smile
@@ -628,8 +792,14 @@ mod smile_tests {
                 == ArbitrageStatus::Passed
         );
         let repaired_normal = normal_smile
-            .repair_arbitrage(&strikes, 1e-8, 10.0)
-            .expect("normal arbitrage repair");
+            .repair_arbitrage(
+                &strikes,
+                1e-8,
+                10.0,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
+            .expect("normal arbitrage repair")
+            .vols;
         assert_eq!(repaired_normal.len(), strikes.len());
         // Independent Decimal exact-CEV quotes on a clean grid.
         for (actual, expected) in repaired_normal.iter().zip([
@@ -643,13 +813,14 @@ mod smile_tests {
         }
 
         let shifted_params =
-            SabrParameters::new_with_shift(0.02, 0.5, 0.25, -0.15, 0.03).expect("shifted params");
+            SabrParameters::new(0.02, 0.5, 0.25, -0.15, Some(0.03)).expect("shifted params");
         let shifted_smile = SabrSmile::new(
             shifted_params,
             -0.002,
             1.0,
-            VolQuoteType::ShiftedBlackLognormal,
-        );
+            VolatilityConvention::ShiftedLognormal { shift: 0.03 },
+        )
+        .expect("valid smile");
         assert!(
             shifted_smile
                 .validate_no_arbitrage(&strikes, 0.0)
@@ -658,8 +829,14 @@ mod smile_tests {
                 == ArbitrageStatus::Passed
         );
         let repaired_shifted = shifted_smile
-            .repair_arbitrage(&strikes, 1e-8, 10.0)
-            .expect("shifted arbitrage repair");
+            .repair_arbitrage(
+                &strikes,
+                1e-8,
+                10.0,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
+            .expect("shifted arbitrage repair")
+            .vols;
         assert_eq!(repaired_shifted.len(), strikes.len());
         // Independent Decimal Hagan quotes on a clean grid.
         for (actual, expected) in repaired_shifted.iter().zip([
@@ -676,15 +853,22 @@ mod smile_tests {
     /// A clean smile retains its upper-wing premiums.
     #[test]
     fn test_repair_arbitrage_no_cascade_on_upper_wing() {
-        let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20).expect("valid SABR params");
+        let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20, None).expect("valid SABR params");
         let forward = 100.0_f64;
-        let smile = SabrSmile::new(params, forward, 1.0, VolQuoteType::BlackLognormal);
+        let smile = SabrSmile::new(params, forward, 1.0, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         let price_abs_tol = 1e-10;
 
         let strikes = [80., 90., 100., 110., 120.];
         let repaired = smile
-            .repair_arbitrage(&strikes, price_abs_tol, 10.)
-            .unwrap();
+            .repair_arbitrage(
+                &strikes,
+                price_abs_tol,
+                10.,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
+            .unwrap()
+            .vols;
         assert_eq!(repaired.len(), strikes.len());
         // Independent Gaussian Black premiums from Decimal exact-CEV quotes.
         let expected = [
@@ -714,16 +898,23 @@ mod smile_tests {
     /// silent Newton miss could hand back a still-arbitraged smile.
     #[test]
     fn test_repair_arbitrage_output_is_revalidated_arbitrage_free() {
-        let params = SabrParameters::new(0.22, 0.6, 0.45, -0.30).expect("valid SABR params");
+        let params = SabrParameters::new(0.22, 0.6, 0.45, -0.30, None).expect("valid SABR params");
         let forward = 100.0_f64;
-        let smile = SabrSmile::new(params, forward, 0.75, VolQuoteType::BlackLognormal);
+        let smile = SabrSmile::new(params, forward, 0.75, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         let price_abs_tol = 1e-10;
 
         let strikes: Vec<f64> = (70..=130).step_by(5).map(f64::from).collect();
 
         let repaired = smile
-            .repair_arbitrage(&strikes, price_abs_tol, 12.0)
-            .expect("repair should succeed on a well-behaved smile");
+            .repair_arbitrage(
+                &strikes,
+                price_abs_tol,
+                12.0,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
+            .expect("repair should succeed on a well-behaved smile")
+            .vols;
         assert_eq!(repaired.len(), strikes.len());
 
         let post = smile
@@ -759,13 +950,20 @@ mod smile_tests {
 
     #[test]
     fn test_repair_arbitrage_inversion_can_invert_clean_smile_targets() {
-        let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20).expect("valid SABR params");
-        let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+        let params = SabrParameters::new(0.20, 0.5, 0.30, -0.20, None).expect("valid SABR params");
+        let smile = SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal)
+            .expect("valid smile");
         let strikes: Vec<f64> = (80..=120).step_by(5).map(f64::from).collect();
 
         let repaired = smile
-            .repair_arbitrage(&strikes, 1e-8, 10.0)
-            .expect("inversion must converge for a clean, attainable smile");
+            .repair_arbitrage(
+                &strikes,
+                1e-8,
+                10.0,
+                &IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap(),
+            )
+            .expect("inversion must converge for a clean, attainable smile")
+            .vols;
 
         // Observe clean prices, and exercise the inversion itself on a
         // separately priced ATM call and a target above the Black cap.
@@ -788,7 +986,13 @@ mod smile_tests {
         {
             assert!((price - target).abs() < 1e-8);
         }
-        assert!((smile.invert_call_price(100.0, 7.965567455405804).unwrap() - 0.2).abs() < 1e-8);
-        assert!(smile.invert_call_price(100.0, 101.0).is_err());
+        let model = smile.option_model(100.0).unwrap();
+        let controls = IvControls::new(50.0, 1e-15, 200, 0.0, 1e-8).unwrap();
+        assert!(
+            (crate::closed_form::implied_vol(&model, 7.965567455405804, &controls).unwrap() - 0.2)
+                .abs()
+                < 1e-8
+        );
+        assert!(crate::closed_form::implied_vol(&model, 101.0, &controls).is_err());
     }
 }

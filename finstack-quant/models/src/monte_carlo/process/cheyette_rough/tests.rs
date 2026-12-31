@@ -29,7 +29,7 @@ fn serde_round_trip_preserves_required_curves_and_path_state() {
     let restored: CheyetteRoughVolParams =
         serde_json::from_str(&json).expect("deserialize parameters");
     for time in [0.0, 0.5, 2.0, 10.0, 35.0] {
-        assert_eq!(params.phi(time), restored.phi(time));
+        assert_eq!(params.phi(time).unwrap(), restored.phi(time).unwrap());
         assert_eq!(
             params.sigma_base.get_value(time).unwrap(),
             restored.sigma_base.get_value(time).unwrap()
@@ -37,11 +37,10 @@ fn serde_round_trip_preserves_required_curves_and_path_state() {
     }
     let process = CheyetteRoughVolProcess::new(restored);
     let mut state = PathState::new(1, 5.0);
-    process.populate_path_state(&[0.005, 0.001], &mut state);
-    assert_eq!(
-        state.get(StateKey::ShortRate),
-        Some(0.005 + params.phi(5.0))
-    );
+    process
+        .populate_path_state(&[0.005, 0.001], &mut state)
+        .unwrap();
+    assert_eq!(state.get(StateKey::ShortRate), Some(0.030000000000000002));
 }
 
 #[test]
@@ -75,7 +74,7 @@ fn serde_rejects_missing_or_invalid_required_curves() {
 }
 
 #[test]
-fn test_kappa_must_be_positive() {
+fn kappa_allows_zero() {
     let res = CheyetteRoughVolParams::new(
         0.0,
         make_sigma_base(),
@@ -84,7 +83,7 @@ fn test_kappa_must_be_positive() {
         -0.3,
         &make_phi_points(),
     );
-    assert!(res.is_err());
+    assert!(res.is_ok());
 
     let res = CheyetteRoughVolParams::new(
         -1.0,
@@ -111,7 +110,7 @@ fn test_kappa_must_be_finite() {
 }
 
 #[test]
-fn test_eta_must_be_positive() {
+fn eta_allows_zero() {
     let res = CheyetteRoughVolParams::new(
         0.03,
         make_sigma_base(),
@@ -120,7 +119,7 @@ fn test_eta_must_be_positive() {
         -0.3,
         &make_phi_points(),
     );
-    assert!(res.is_err());
+    assert!(res.is_ok());
 
     let res = CheyetteRoughVolParams::new(
         0.03,
@@ -272,9 +271,9 @@ fn test_phi_flat_extrapolation_at_both_ends() {
     )
     .expect("valid");
 
-    assert!((params.phi(0.0) - 0.02).abs() < 1e-15);
-    assert!((params.phi(0.5) - 0.02).abs() < 1e-15);
-    assert!((params.phi(10.0) - 0.03).abs() < 1e-15);
+    assert!((params.phi(0.0).unwrap() - 0.02).abs() < 1e-15);
+    assert!((params.phi(0.5).unwrap() - 0.02).abs() < 1e-15);
+    assert!((params.phi(10.0).unwrap() - 0.03).abs() < 1e-15);
 }
 
 #[test]
@@ -290,7 +289,7 @@ fn test_phi_linear_interpolation() {
     .expect("valid");
 
     // Midpoint: 0.02 + 0.5 * (0.03 - 0.02) = 0.025
-    assert!((params.phi(5.0) - 0.025).abs() < 1e-15);
+    assert!((params.phi(5.0).unwrap() - 0.025).abs() < 1e-15);
 }
 
 #[test]
@@ -305,8 +304,8 @@ fn test_phi_single_point() {
     )
     .expect("valid");
 
-    assert!((params.phi(0.0) - 0.02).abs() < 1e-15);
-    assert!((params.phi(10.0) - 0.02).abs() < 1e-15);
+    assert!((params.phi(0.0).unwrap() - 0.02).abs() < 1e-15);
+    assert!((params.phi(10.0).unwrap() - 0.02).abs() < 1e-15);
 }
 
 #[test]
@@ -328,7 +327,7 @@ fn test_process_dim() {
 }
 
 #[test]
-fn test_drift_diffusion_are_noop() {
+fn markov_coefficient_queries_are_rejected() {
     let params = CheyetteRoughVolParams::new(
         0.03,
         make_sigma_base(),
@@ -341,18 +340,9 @@ fn test_drift_diffusion_are_noop() {
     let process = CheyetteRoughVolProcess::new(params);
 
     let x = [0.0, 0.0];
-    let mut drift = [f64::NAN, f64::NAN];
-    let mut diff = [f64::NAN, f64::NAN];
-
-    process.drift(0.5, &x, &mut drift);
-    process
-        .diffusion(0.5, &x, &mut diff)
-        .expect("valid diffusion");
-
-    assert_eq!(drift[0], 0.0);
-    assert_eq!(drift[1], 0.0);
-    assert_eq!(diff[0], 0.0);
-    assert_eq!(diff[1], 0.0);
+    let mut diff = [0.; 2];
+    assert!(process.drift(0.5, &x, &mut diff).is_err());
+    assert!(process.diffusion(0.5, &x, &mut diff).is_err());
 }
 
 #[test]
@@ -371,7 +361,7 @@ fn test_populate_path_state_sets_short_rate() {
     // At t=5.0, phi(5.0) = 0.025, x[0] = 0.005 => r = 0.03
     let x = [0.005, 0.001];
     let mut state = PathState::new(5, 5.0);
-    process.populate_path_state(&x, &mut state);
+    process.populate_path_state(&x, &mut state).unwrap();
 
     let short_rate = state.get(StateKey::ShortRate).expect("short_rate set");
     assert!(
@@ -396,7 +386,7 @@ fn test_populate_path_state_at_t_zero() {
     // At t=0.0, phi(0.0) = 0.02, x[0] = 0.0 => r = 0.02
     let x = [0.0, 0.0];
     let mut state = PathState::new(0, 0.0);
-    process.populate_path_state(&x, &mut state);
+    process.populate_path_state(&x, &mut state).unwrap();
 
     let short_rate = state.get(StateKey::ShortRate).expect("short_rate set");
     assert!(

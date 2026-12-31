@@ -27,7 +27,10 @@ impl LookbackOptionMcPricer {
     /// Create a new lookback option MC pricer with default config.
     pub fn new() -> Self {
         Self {
-            config: PathDependentPricerConfig::default(),
+            config: PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            },
         }
     }
 
@@ -46,8 +49,7 @@ impl LookbackOptionMcPricer {
     )> {
         require_observed_extremum(inst, as_of)?;
         if as_of >= inst.expiry {
-            let payoff =
-                expired_lookback_payoff(inst, terminal_lookback_spot(inst, curves, as_of)?)?;
+            let payoff = completed_payoff(inst, curves, as_of)?;
             return Ok((
                 finstack_quant_core::money::Money::from_model_value(
                     payoff * inst.quantity,
@@ -60,15 +62,9 @@ impl LookbackOptionMcPricer {
         let t = inst
             .day_count
             .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
-        if t <= 0.0 {
-            let payoff =
-                expired_lookback_payoff(inst, terminal_lookback_spot(inst, curves, as_of)?)?;
-            return Ok((
-                finstack_quant_core::money::Money::from_model_value(
-                    payoff * inst.quantity,
-                    inst.currency,
-                )?,
-                None,
+        if t <= 0. {
+            return Err(finstack_quant_core::Error::Validation(
+                "live lookback requires positive model time".into(),
             ));
         }
 
@@ -90,6 +86,7 @@ impl LookbackOptionMcPricer {
                 &self.config,
                 &inst.instrument_pricing_overrides,
                 &inst.id,
+                Some("base"),
             )?;
 
         // Continuous monitoring samples bridge extrema between grid points.
@@ -113,8 +110,7 @@ impl LookbackOptionMcPricer {
                 as_of,
                 r,
                 q,
-                t,
-                num_steps,
+                &time_grid,
             )?,
         ));
 
@@ -130,19 +126,24 @@ impl LookbackOptionMcPricer {
         let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
         // Seed the tracked extremum with the observed one if seasoned.
         let initial_extremum = if tracks_max(inst) {
-            inst.observed_max.unwrap_or(f64::NEG_INFINITY)
+            inst.observed_max
         } else {
-            inst.observed_min.unwrap_or(f64::INFINITY)
+            inst.observed_min
         };
         let result = match inst.lookback_type {
             LookbackType::FloatingStrike => {
                 // Call pays S_T - S_min, put pays S_max - S_T.
-                let payoff = FloatingStrikeLookback::with_initial_extremum(
-                    inst.option_type,
-                    inst.quantity,
-                    maturity_step,
-                    initial_extremum,
-                )
+                let payoff = match initial_extremum {
+                    Some(level) => FloatingStrikeLookback::with_initial_extremum(
+                        inst.option_type,
+                        inst.quantity,
+                        maturity_step,
+                        level,
+                    ),
+                    None => {
+                        FloatingStrikeLookback::new(inst.option_type, inst.quantity, maturity_step)
+                    }
+                }
                 .with_monitoring(monitoring)
                 .with_observation_dates(dates);
                 let payoff = if matches!(
@@ -169,13 +170,16 @@ impl LookbackOptionMcPricer {
                         "FixedStrike lookback requires a strike".into(),
                     )
                 })?;
-                let payoff = Lookback::with_initial_extremum(
-                    inst.option_type,
-                    *strike,
-                    inst.quantity,
-                    maturity_step,
-                    initial_extremum,
-                )
+                let payoff = match initial_extremum {
+                    Some(level) => Lookback::with_initial_extremum(
+                        inst.option_type,
+                        *strike,
+                        inst.quantity,
+                        maturity_step,
+                        level,
+                    ),
+                    None => Lookback::new(inst.option_type, *strike, inst.quantity, maturity_step),
+                }
                 .with_monitoring(monitoring)
                 .with_observation_dates(dates);
                 let payoff = if matches!(
@@ -237,8 +241,7 @@ impl Pricer for LookbackOptionMcPricer {
     }
 }
 
-use finstack_quant_models::closed_form::lookback_option_price;
-use finstack_quant_models::types::OptionMarketParams;
+use finstack_quant_models::closed_form::{LookbackPriceParams, lookback_option_price};
 
 /// Whether the payoff depends on the running maximum (fixed-strike call,
 /// floating-strike put) rather than the running minimum.
@@ -251,13 +254,20 @@ pub(super) fn tracks_max(inst: &LookbackOption) -> bool {
     )
 }
 
-fn require_observed_extremum(
+pub(super) fn require_observed_extremum(
     inst: &LookbackOption,
     as_of: Date,
 ) -> finstack_quant_core::Result<()> {
     use finstack_quant_valuations_core::instruments::Monitoring;
     let has_history = match &inst.monitoring {
-        Monitoring::Continuous => as_of >= inst.expiry,
+        Monitoring::Continuous => {
+            if inst.monitoring_start.is_some_and(|date| date > as_of) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "continuous lookback monitoring has not started".into(),
+                ));
+            }
+            inst.monitoring_start != Some(as_of.min(inst.expiry))
+        }
         Monitoring::Discrete { observation_dates } => {
             observation_dates.iter().any(|date| *date < as_of)
         }
@@ -271,7 +281,7 @@ fn require_observed_extremum(
         }
     {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "LookbackOption '{}' requires {} when settled or for elapsed monitoring dates",
+            "LookbackOption '{}' requires {} for elapsed monitoring or explicit monitoring_start for a fresh continuous window",
             inst.id,
             if needs_max {
                 "observed_max"
@@ -314,6 +324,33 @@ fn terminal_lookback_spot(
     )))
 }
 
+fn completed_payoff(
+    inst: &LookbackOption,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
+    use finstack_quant_valuations_core::instruments::Monitoring;
+    if inst.lookback_type == LookbackType::FixedStrike
+        && matches!(&inst.monitoring,Monitoring::Discrete{observation_dates} if !observation_dates.contains(&inst.expiry))
+    {
+        // All scheduled observations precede expiry. The certified extremum
+        // fixes this payoff independently of any terminal underlying fixing.
+        let extremum = if tracks_max(inst) {
+            inst.observed_max
+        } else {
+            inst.observed_min
+        }
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing final fixed lookback extremum".into())
+        })?;
+        let strike = inst.strike.ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing fixed lookback strike".into())
+        })?;
+        return Ok(inst.option_type.intrinsic(extremum, strike));
+    }
+    expired_lookback_payoff(inst, terminal_lookback_spot(inst, market, as_of)?)
+}
+
 fn expired_lookback_payoff(inst: &LookbackOption, spot: f64) -> finstack_quant_core::Result<f64> {
     let observes_expiry = match &inst.monitoring {
         finstack_quant_valuations_core::instruments::Monitoring::Continuous => true,
@@ -321,7 +358,20 @@ fn expired_lookback_payoff(inst: &LookbackOption, spot: f64) -> finstack_quant_c
             observation_dates.contains(&inst.expiry)
         }
     };
+    // When expiry is the only eligible observation there is no earlier
+    // extremum to certify. The terminal fixing supplies the entire window.
+    let singleton = match &inst.monitoring {
+        finstack_quant_valuations_core::instruments::Monitoring::Continuous => {
+            inst.monitoring_start == Some(inst.expiry)
+        }
+        finstack_quant_valuations_core::instruments::Monitoring::Discrete { observation_dates } => {
+            observation_dates.as_slice() == [inst.expiry]
+        }
+    };
     let require_max = || {
+        if singleton {
+            return Ok(spot);
+        }
         inst.observed_max.ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "LookbackOption '{}' requires observed_max for settled payoff",
@@ -330,6 +380,9 @@ fn expired_lookback_payoff(inst: &LookbackOption, spot: f64) -> finstack_quant_c
         })
     };
     let require_min = || {
+        if singleton {
+            return Ok(spot);
+        }
         inst.observed_min.ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "LookbackOption '{}' requires observed_min for settled payoff",
@@ -479,8 +532,7 @@ impl Pricer for LookbackOptionAnalyticalPricer {
         require_observed_extremum(lookback, as_of)?;
 
         if as_of >= lookback.expiry {
-            let spot = terminal_lookback_spot(lookback, market, as_of)?;
-            let payoff = expired_lookback_payoff(lookback, spot)?;
+            let payoff = completed_payoff(lookback, market, as_of)?;
             return Ok(ValuationResult::stamped(
                 lookback.id(),
                 as_of,
@@ -499,20 +551,13 @@ impl Pricer for LookbackOptionAnalyticalPricer {
             q,
             sigma,
             t,
-            ..
+            df,
         } = collect_lookback_inputs(lookback, market, as_of)?;
 
-        if t <= 0.0 {
-            let payoff = expired_lookback_payoff(lookback, spot)?;
-            return Ok(ValuationResult::stamped(
-                lookback.id(),
-                as_of,
-                Money::from_model_value(payoff * lookback.quantity, lookback.currency).map_err(|error| {
-                    finstack_quant_valuations_core::pricer::PricingError::from_core(
-                        error,
-                        finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(lookback),
-                    )
-                })?,
+        if t <= 0. {
+            return Err(PricingError::invalid_input_with_context(
+                "live lookback requires positive model time",
+                PricingErrorContext::from_instrument(lookback),
             ));
         }
 
@@ -524,7 +569,7 @@ impl Pricer for LookbackOptionAnalyticalPricer {
             lookback.observed_min.unwrap_or(spot).min(spot)
         };
 
-        let (strike, strike_type) = match lookback.lookback_type {
+        let strike = match lookback.lookback_type {
             LookbackType::FixedStrike => {
                 let strike = lookback.strike.ok_or_else(|| {
                     PricingError::model_failure_with_context(
@@ -532,24 +577,21 @@ impl Pricer for LookbackOptionAnalyticalPricer {
                         PricingErrorContext::default(),
                     )
                 })?;
-                (strike, "fixed")
+                Some(strike)
             }
-            LookbackType::FloatingStrike => (spot, "floating"),
+            LookbackType::FloatingStrike => None,
         };
         let currency = lookback.currency;
-        let price = lookback_option_price(
-            &OptionMarketParams {
-                spot,
-                strike,
-                rate: r,
-                volatility: sigma,
-                time_to_expiry: t,
-                dividend_yield: q,
-                option_type: lookback.option_type,
-            },
-            spot_extremum,
-            strike_type,
-        )?;
+        let price = lookback_option_price(&LookbackPriceParams {
+            spot,
+            strike,
+            carry: r - q,
+            discount: df,
+            time: t,
+            volatility: sigma,
+            extremum: spot_extremum,
+            option_type: lookback.option_type,
+        })?;
         let pv = Money::from_model_value(price * lookback.quantity, currency).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(
                 error,

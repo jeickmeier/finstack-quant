@@ -36,8 +36,8 @@ use finstack_quant_models::monte_carlo::traits::RandomStream;
 
 use super::exercise::RateView;
 use super::instrument_flows::{
-    FROZEN_UTILIZATION_VOL, NamePeriod, NameState, PeriodDefaultSource, PeriodModel,
-    PreparedInstrumentSchedules, SpreadTerms, hazard_period_default, run_period,
+    NamePeriod, NameState, PeriodDefaultSource, PeriodModel, PreparedInstrumentSchedules,
+    SpreadTerms, hazard_period_default, run_period,
 };
 use super::pool_flow_source::{PerNameResolution, PeriodShockSource, period_mortality};
 use super::*;
@@ -81,7 +81,7 @@ pub(crate) struct InstrumentPathFlowSource<'a, S: PeriodShockSource> {
     /// realized pool-wide default rate.
     per_name: Option<PerNameDefaultEngine>,
     /// Deal asset correlation `ρ` loading each name's spread shock on `Z`.
-    asset_correlation: f64,
+    asset_correlation: Option<f64>,
     /// Path-local stream for the revolver process draws.
     rng: PhiloxRng,
     /// `true` ⇒ antithetic partner: idiosyncratic process draws are negated.
@@ -103,7 +103,7 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
     /// * `prepared` - Shared bucketed instrument schedules.
     /// * `shocks` - Per-period scenario inputs of this path.
     /// * `per_name` - Per-name copula engine when the deal default model is a copula.
-    /// * `asset_correlation` - Deal asset correlation `ρ` in `[0, 1)` loading
+    /// * `asset_correlation` - Explicit spread correlation `ρ` in `[0, 1]` loading
     ///   revolver spread shocks on the systematic factor.
     /// * `rng` - Path-local stream for revolver process draws; antithetic
     ///   partners share their pair's stream.
@@ -112,7 +112,7 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
         prepared: &'a PreparedInstrumentSchedules,
         shocks: S,
         per_name: Option<PerNameDefaultEngine>,
-        asset_correlation: f64,
+        asset_correlation: Option<f64>,
         rng: PhiloxRng,
         antithetic: bool,
     ) -> Self {
@@ -124,7 +124,7 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
             records: Vec::new(),
             counterfactual: None,
             per_name,
-            asset_correlation: asset_correlation.clamp(0.0, 1.0),
+            asset_correlation,
             rng,
             antithetic,
             next_period: 0,
@@ -222,7 +222,7 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
                 name: i,
                 period: k,
                 amount: name.period_draw,
-                spread_excess: name.spread.max(0.0) - utilization.spread.initial(),
+                spread_excess: name.spread - utilization.spread.initial(),
                 scale_at_draw: name.scale,
             });
         }
@@ -243,12 +243,16 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
         period_start: Date,
         pay_date: Date,
     ) -> Result<()> {
+        if pay_date < period_start {
+            return Err(finstack_quant_core::Error::Validation(
+                "reversed revolver accrual period".into(),
+            ));
+        }
         let dt = if pay_date > period_start {
             MC_CLOCK_DAY_COUNT.year_fraction(period_start, pay_date, DayCountContext::default())?
         } else {
             0.0
         };
-        let rho = self.asset_correlation;
         for slot in 0..self.alive.len() {
             let i = self.alive[slot];
             let schedule = &self.prepared.schedules[i];
@@ -262,30 +266,43 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
             if period_start >= schedule.maturity {
                 continue;
             }
+            let rho = self.asset_correlation.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "stochastic revolver utilization requires explicit flat spread correlation"
+                        .into(),
+                )
+            })?;
+            let spread_bop = self.names[i].spread;
+            if !spread_bop.is_finite() || spread_bop < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "invalid revolver spread factor".into(),
+                ));
+            }
+            let theta = spread_linked_target(
+                terms.theta,
+                terms.spread_sensitivity,
+                spread_bop,
+                terms.spread.initial(),
+            )?;
             // Two draws per live revolver per period, always consumed so the
             // stream stays order-stable whatever the states do.
             let eta_spread = self.draw()?;
             let eta_util = self.draw()?;
             let spread_shock = -(rho.sqrt() * systematic_z + (1.0 - rho).sqrt() * eta_spread);
             let c = terms.util_credit_corr;
-            let util_shock = c * spread_shock + (1.0 - c * c).max(0.0).sqrt() * eta_util;
+            let util_shock = c * spread_shock + ((1.0 - c) * (1.0 + c)).sqrt() * eta_util;
 
             let name = &mut self.names[i];
-            let spread_bop = name.spread;
-            if let SpreadTerms::Cir { process, .. } = &terms.spread {
-                let mut x = [spread_bop.max(0.0)];
+            if dt > 0.0
+                && let SpreadTerms::Cir { process, .. } = &terms.spread
+            {
+                let mut x = [spread_bop];
                 let mut work = [0.0_f64; 0];
                 self.cir
                     .step(process, 0.0, dt, &mut x, &[spread_shock], &mut work)?;
-                name.spread = x[0].max(0.0);
+                name.spread = x[0];
             }
-            if terms.sigma.abs() >= FROZEN_UTILIZATION_VOL {
-                let theta = spread_linked_target(
-                    terms.theta,
-                    terms.spread_sensitivity,
-                    spread_bop,
-                    terms.spread.initial(),
-                );
+            if dt > 0.0 {
                 name.utilization = ou_exact_step(
                     name.utilization,
                     theta,
@@ -293,8 +310,7 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
                     terms.sigma,
                     dt,
                     util_shock,
-                )
-                .clamp(0.0, 1.0);
+                )?;
             }
             self.inputs[i].utilization = Some(if pay_date >= schedule.maturity {
                 0.0
@@ -597,8 +613,8 @@ mod tests {
             &schedules,
             ConstantShift(shift),
             None,
-            0.0,
-            PhiloxRng::new(7),
+            None,
+            PhiloxRng::with_stream(7, 0),
             false,
         );
         simulate_prepared(&resolved, market, &prepared, &mut source, None).expect("path run")

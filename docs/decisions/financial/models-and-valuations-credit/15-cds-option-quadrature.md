@@ -2,7 +2,8 @@
 
 - Decision status: **Accepted — complete checked CDS option valuation package, 2026-11-13**.
 - Amended 2026-12-16 to select the spread convention by underlying and knockout terms.
-- Validation status: Source, selected tests and primary references inspected. Independent forward, calibration and exercise examples evaluated. Production, host and external-reference qualification remain pending.
+- Implementation status: See the [2026-12-30 implementation update](#implementation-update-2026-12-30).
+- Validation status: The Rust cases cover the specific inputs and rejection paths described below. External comparisons apply only to their stated terms.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -327,6 +328,32 @@ The remaining lifecycle and market qualification requirements still apply.
 The [CDX comparison](../../../../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
 records the instrument results and the outstanding Bloomberg inputs.
 
+## Implementation update, 2026-12-30
+
+The [option pricer](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs)
+accepts a depleted non-knockout index. Exercise compares confirmed loss
+with fixed strike cash, without dividing by the remaining factor or
+requesting volatility. The [depletion case](../../../../finstack-quant/valuations/credit/src/cds_option/spread_quadrature/tests.rs)
+checks both spread models and both sides of exercise at zero rates with
+a price strike. The last-name jump uses the same state.
+
+A [confirmed outcome](../../../../finstack-quant/valuations/credit/src/cds_option/outcome.rs)
+is mandatory at and after expiry. It can also record an earlier knockout
+or default cash entitlement. Signed cash is discounted through its due
+date, physical delivery delegates to the delivered product, and transfer
+or settled status leaves no value in the option. The same outcome is
+available in the typed Rust, Python and WASM instruments. The exercise
+owner supplies the fixing and actual cash. Partial exercise is outside
+this contract.
+
+The [theta survey](../../../../goldens/rust/tests/pricing/theta.rs)
+checks the opening, expiry and settlement dates of 20 Bloomberg CDS
+option tickets and the QuantLib front-end protection case. Each has
+an opening quote with no exercise outcome. The one-day and one-month
+rolls precede expiry. The six-month roll requires the diagnostic for
+missing exercise and settlement state, with the opening price still
+required.
+
 ## Observed behavior
 
 The following observations describe the November audit revision above.
@@ -419,8 +446,3 @@ The November audit did not run production tests or vendor comparisons.
 - These calculations check model choices, signs and numerical
   boundaries independently. Production work includes model-premium
   and strike data, tail behavior, dated settlement and host parity.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

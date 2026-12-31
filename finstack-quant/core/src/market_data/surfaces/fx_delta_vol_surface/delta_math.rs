@@ -212,31 +212,6 @@ pub fn checked_ln_ratio(num: f64, den: f64) -> f64 {
     (m_n / m_d).ln() + exp_diff * std::f64::consts::LN_2
 }
 
-fn fx_atm_dns_strike_checked(forward: f64, vol: f64, expiry: f64) -> crate::Result<f64> {
-    if !forward.is_finite()
-        || forward <= 0.0
-        || !vol.is_finite()
-        || vol <= 0.0
-        || !expiry.is_finite()
-        || expiry <= 0.0
-    {
-        return Err(InputError::NonPositiveValue.into());
-    }
-    let std_dev = vol * expiry.sqrt();
-    if !std_dev.is_finite() || std_dev <= 0.0 {
-        return Err(crate::Error::Validation(
-            "FX volatility standard deviation underflowed or overflowed".to_string(),
-        ));
-    }
-    let half_var = 0.5 * std_dev * std_dev;
-    if !half_var.is_finite() {
-        return Err(crate::Error::Validation(
-            "FX strike variance term overflowed binary64".to_string(),
-        ));
-    }
-    scaled_exp_product(forward, half_var)
-}
-
 /// Convert an option side and absolute forward delta into a strike with relative tail verification.
 ///
 /// Uses direct lower/upper tail inversion (`standard_normal_inv_cdf(p)` for `p <= 0.5` and
@@ -251,7 +226,7 @@ fn fx_atm_dns_strike_checked(forward: f64, vol: f64, expiry: f64) -> crate::Resu
 /// * `forward` - Finite positive FX forward in quote currency per base unit.
 /// * `vol` - Finite positive annualized Black volatility as a decimal.
 /// * `expiry` - Finite positive time to expiry in years.
-/// * `delta_rel_tol` - Finite strictly positive relative delta acceptance tolerance (for example `1e-3`).
+/// * `delta_rel_tol` - Relative delta acceptance tolerance strictly inside (0,1) (for example `1e-3`).
 ///
 /// # Errors
 ///
@@ -281,9 +256,9 @@ pub fn fx_option_delta_to_strike(
             "FX forward delta magnitude must lie strictly in (0, 1), got {delta_abs}"
         )));
     }
-    if !delta_rel_tol.is_finite() || delta_rel_tol <= 0.0 {
+    if !delta_rel_tol.is_finite() || delta_rel_tol <= 0.0 || delta_rel_tol >= 1.0 {
         return Err(crate::Error::Validation(format!(
-            "FX delta relative tolerance must be finite and positive, got {delta_rel_tol}"
+            "FX delta relative tolerance must lie in (0,1), got {delta_rel_tol}"
         )));
     }
 
@@ -311,7 +286,7 @@ pub fn fx_option_delta_to_strike(
         ));
     }
     let signed_z = if is_call { -z_q } else { z_q };
-    let log_ratio = signed_z.mul_add(std_dev, half_var);
+    let log_ratio = std_dev * (0.5 * std_dev + signed_z);
     let strike = scaled_exp_product(forward, log_ratio)?;
 
     let d1_actual = checked_ln_ratio(forward, strike) / std_dev + 0.5 * std_dev;
@@ -331,9 +306,10 @@ pub fn fx_option_delta_to_strike(
             "FX represented strike log-delta is non-finite".to_string(),
         ));
     }
-    let rel_err = (log_p_actual - log_p_target).exp_m1().abs();
-    if !rel_err.is_finite() || rel_err > delta_rel_tol {
-        return Err(crate::Error::Validation(format!(
+    let log_error = log_p_actual - log_p_target;
+    if log_error < (-delta_rel_tol).ln_1p() || log_error > delta_rel_tol.ln_1p() {
+        let rel_err = log_error.exp_m1().abs();
+        return Err(crate::Error::Computation(format!(
             "FX represented strike {strike} delta relative error {rel_err} exceeds tolerance {delta_rel_tol}"
         )));
     }
@@ -365,7 +341,7 @@ pub fn fx_smile_pillars_checked(
     delta_rel_tol: f64,
 ) -> crate::Result<(Vec<f64>, Vec<f64>)> {
     let (sigma_put_25d, sigma_call_25d) = wings_25d;
-    let k_atm = fx_atm_dns_strike_checked(forward, atm, expiry)?;
+    let k_atm = fx_option_delta_to_strike(true, 0.5, forward, atm, expiry, delta_rel_tol)?;
     let k_put_25d =
         fx_option_delta_to_strike(false, 0.25, forward, sigma_put_25d, expiry, delta_rel_tol)?;
     let k_call_25d =

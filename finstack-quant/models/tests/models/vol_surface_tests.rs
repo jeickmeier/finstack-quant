@@ -4,6 +4,7 @@ use finstack_quant_core::market_data::bumps::{BumpMode, BumpSpec, BumpType, Bump
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
+use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolatilityConvention};
 
 fn black_vol_opts() -> VolGridOpts {
     VolGridOpts {
@@ -675,8 +676,28 @@ fn total_variance_preserves_exact_knots_and_scales_extreme_vols() {
     }
 
     let source = VolSource::Surface(Arc::new(knots.clone()));
-    assert!(source.get_vol_clamped(0.0, 0.0, 100.0).is_err());
-    assert!(source.get_vol_clamped(-0.1, 0.0, 100.0).is_err());
+    assert!(
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: 0.0,
+                    strike: 100.0
+                },
+                VolBoundary::Flat
+            )
+            .is_err()
+    );
+    assert!(
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: -0.1,
+                    strike: 100.0
+                },
+                VolBoundary::Flat
+            )
+            .is_err()
+    );
     assert!(get_surface_vol_clamped(&knots, 0.0, 100.0).is_err());
     assert!(get_surface_vol_clamped(&knots, -0.1, 100.0).is_err());
 }
@@ -710,9 +731,55 @@ fn flat_surface_answers_every_checked_lookup_with_its_level() {
         );
     }
     let source = VolSource::Surface(Arc::new(flat.clone()));
-    assert_eq!(source.get_vol(7.0, 3.0, 4_200.0).unwrap(), 0.25);
-    assert_eq!(source.get_vol_clamped(7.0, 3.0, 4_200.0).unwrap(), 0.25);
-    assert_eq!(source.get_fx_vol_clamped(0.1, 1.31, 1.29).unwrap(), 0.25);
+    // Unlike reading the stored level, a pricing quote must admit its strike.
+    for boundary in [VolBoundary::Strict, VolBoundary::Flat] {
+        let invalid = VolPoint::Strike {
+            expiry: 2.0,
+            strike: -5.0,
+        };
+        assert!(source.quote(invalid, boundary).is_err());
+    }
+    assert_eq!(
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: 7.0,
+                    strike: 4_200.0
+                },
+                VolBoundary::Strict
+            )
+            .unwrap()
+            .sigma,
+        0.25
+    );
+    assert_eq!(
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: 7.0,
+                    strike: 4_200.0
+                },
+                VolBoundary::Flat
+            )
+            .unwrap()
+            .sigma,
+        0.25
+    );
+    assert_eq!(
+        source
+            .quote(
+                VolPoint::Strike {
+                    expiry: 0.1,
+                    strike: 1.31
+                },
+                VolBoundary::Flat
+            )
+            .unwrap()
+            .require_convention(VolatilityConvention::Lognormal)
+            .unwrap()
+            .sigma,
+        0.25
+    );
 
     // The level is still refused where no surface has a volatility.
     for (expiry, strike) in [
@@ -744,8 +811,34 @@ fn flat_surface_answers_every_checked_lookup_with_its_level() {
     let normal = VolSource::Surface(Arc::new(
         VolSurface::flat("NORMAL", 0.008, VolSurfaceAxis::Tenor, VolQuoteType::Normal).unwrap(),
     ));
-    assert_eq!(normal.get_normal_vol(0.5, 12.0, 0.03).unwrap(), 0.008);
-    assert!(normal.get_vol(0.5, 12.0, 0.03).is_err());
+    assert_eq!(
+        normal
+            .quote(
+                VolPoint::Tenor {
+                    expiry: 0.5,
+                    tenor: 12.0
+                },
+                VolBoundary::Strict
+            )
+            .unwrap()
+            .require_convention(VolatilityConvention::Normal)
+            .unwrap()
+            .sigma,
+        0.008
+    );
+    assert!(
+        normal
+            .quote(
+                VolPoint::Tenor {
+                    expiry: 0.5,
+                    tenor: 12.0
+                },
+                VolBoundary::Strict
+            )
+            .unwrap()
+            .require_convention(VolatilityConvention::Lognormal)
+            .is_err()
+    );
 }
 
 #[test]
@@ -814,5 +907,33 @@ fn native_sigma_shock_precedes_total_variance_interpolation() {
     ] {
         let sigma = get_surface_vol(source, 1.5, 100.0).unwrap();
         assert!((sigma - expected).abs() < 1e-14);
+    }
+}
+
+#[test]
+fn extreme_strike_weights_preserve_complete_vol_and_variance_contributions() {
+    // The upper weight is 1e-400, too small on its own. Native sigma
+    // contributes 1e-200, while total variance contributes exactly one
+    // before the square root (decimal arithmetic, binary64 input tolerance).
+    for (mode, target, tolerance) in [
+        (VolInterpolationMode::Vol, 1e-200, 1e-214),
+        (VolInterpolationMode::TotalVariance, 1., 1e-14),
+    ] {
+        let surface = VolSurface::from_grid(
+            "WEIGHTS",
+            &[1.],
+            &[0., 1e200],
+            &[0., 1e200],
+            VolGridOpts {
+                secondary_axis: VolSurfaceAxis::Strike,
+                quote_type: VolQuoteType::Normal,
+                interpolation_mode: mode,
+            },
+            None,
+        )
+        .unwrap();
+        let sigma =
+            finstack_quant_models::volatility::get_surface_vol(&surface, 1., 1e-200).unwrap();
+        assert!((sigma - target).abs() < tolerance);
     }
 }

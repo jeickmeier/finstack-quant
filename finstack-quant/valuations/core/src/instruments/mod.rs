@@ -108,8 +108,8 @@ pub use legs::FinancingLegSpec;
 pub use legs::PayReceive;
 pub use parameters::conventions::NotionalExchange;
 pub use parameters::conventions::ResettingSide;
-pub use parameters::market::SettlementType;
-pub use parameters::monitoring::Monitoring;
+pub use parameters::market::{PaymentDisposition, SettlementType};
+pub use parameters::monitoring::{AtHitPayment, Monitoring};
 pub use parameters::quanto::QuantoSpec;
 
 pub use parameters::trs_common::TrsScheduleSpec;

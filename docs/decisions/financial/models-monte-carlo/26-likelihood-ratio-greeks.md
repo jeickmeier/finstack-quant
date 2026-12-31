@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-26: GBM likelihood-ratio delta and vega density scores
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing Rust score helpers and Rust/Python/WASM Asian convenience observed. Streamed scores, checked inference and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent score, pairing and pricing examples reviewed. Runtime, host and financial qualification are pending.
+- Implementation status: The GBM path pricer streams scores over consumed innovations. Rust, Python and WASM expose explicit Asian inputs, currency and run metadata with native-unit vega.
+- Validation status: Eight Rust LRM checks passed, including the terminal, digital and irregular-grid comparisons. Host runtime qualification remains open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -187,6 +187,8 @@
 
 ## Observed behavior and limitations
 
+These observations describe earlier implementations. See [the reconciliation](#implementation-reconciliation) for current behavior.
+
 The [path-dependent pricer](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/lrm.rs)
 consumes the shocks used at each transition; it does not need to
 recover them from captured spots. The direct [score
@@ -214,10 +216,20 @@ uses its own pricing and risk routes.
 
 Selected tests compare with finite differences under shared GBM
 inputs and exercise payoff admission. Independent examples check
-the proposed ideal score and arithmetic. Runtime, host and broader
-sensitivity qualification remain pending.
+the proposed ideal score and arithmetic.
 
-## Follow-up tracking
+## Implementation reconciliation
 
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+The [score implementation and tests](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/lrm.rs)
+use the first innovation for delta and all intervals for a parallel
+volatility shift. Complete each discounted leg before averaging a reflected
+pair. The fixed replay uses independently generated Philox innovations,
+a terminal call, a digital and an irregular-grid linear payoff. Separate
+ideal-law comparisons use the corresponding analytic values. Vega and its
+uncertainty are per 1.0 decimal volatility. The result carries the actual
+knots, seed, grouping and execution mode. The Asian route rejects origin
+observations and a missing live schedule. A score interval measures sampling
+error conditional on the declared grid and law.
+
+The Python and WASM host cases exercise the same explicit schedule and
+currency. The option Greeks notebook uses the same convention.

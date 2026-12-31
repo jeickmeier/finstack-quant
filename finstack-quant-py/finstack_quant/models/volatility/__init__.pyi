@@ -9,7 +9,7 @@ construction from ATM / risk-reversal / butterfly rows is a Rust-only
 Examples
 --------
 >>> from finstack_quant.models.volatility import SabrParameters
->>> SabrParameters.rates_default().beta
+>>> SabrParameters(0.02, 0.5, 0.3, 0.0).beta
 0.5
 """
 
@@ -20,6 +20,11 @@ from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.calibration import SviFitControls as _SviFitControls
+from finstack_quant._wire.models import (
+    SabrCalibrationRequest as _SabrCalibrationRequest,
+    SabrFitControls as _SabrFitControls,
+)
 from finstack_quant.core.market_data import FxDeltaVolSurface, VolCube, VolCubeExpirySlice, VolSurface
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.volatility._volatility_arbitrage import (
@@ -56,7 +61,8 @@ __all__ = [
 
 # SABR volatility smile
 
-_SabrQuoteType = Literal["normal", "black_lognormal", "shifted_black_lognormal"]
+_VolQuoteType = Literal["normal", "black_lognormal", "shifted_black_lognormal"]
+_VolatilityConvention = Literal["normal", "lognormal"] | dict[str, dict[str, float]]
 
 class SabrParameters:
     """
@@ -113,228 +119,6 @@ class SabrParameters:
             outside ``(-1, 1)``; or a supplied ``shift`` is non-finite.
         """
         ...
-    @staticmethod
-    def equity_default() -> SabrParameters:
-        """
-        Equity-standard defaults ``(alpha=0.20, beta=1.0, nu=0.30, rho=-0.20)``.
-
-        Returns
-        -------
-        SabrParameters
-            Default equity SABR parameters.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.equity_default()
-        >>> (params.alpha, params.beta, params.nu, params.rho)
-        (0.2, 1.0, 0.3, -0.2)
-        """
-        ...
-
-    @staticmethod
-    def rates_default() -> SabrParameters:
-        """
-        Rates-standard defaults ``(alpha=0.02, beta=0.5, nu=0.30, rho=0.0)``.
-
-        Returns
-        -------
-        SabrParameters
-            Default rates SABR parameters.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.rates_default()
-        >>> (params.alpha, params.beta, params.nu, params.rho)
-        (0.02, 0.5, 0.3, 0.0)
-        """
-        ...
-
-    @staticmethod
-    def rates_standard(alpha: float, nu: float, rho: float) -> SabrParameters:
-        """
-        Rates market standard SABR parameters with ``beta = 0.5``.
-
-        Parameters
-        ----------
-        alpha : float
-            Positive initial volatility on the ``beta = 0.5`` CEV backbone (decimal).
-        nu : float
-            Non-negative volatility of volatility per square-root year.
-        rho : float
-            Forward/volatility correlation in ``(-1, 1)``.
-
-        Returns
-        -------
-        SabrParameters
-            Validated parameters with ``beta = 0.5``.
-
-        Raises
-        ------
-        ValueError
-            If any parameter is non-finite; ``alpha`` is non-positive; ``nu``
-            is negative; ``rho`` is outside ``(-1, 1)``.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.rates_standard(0.25, 0.3, -0.2)
-        >>> (params.alpha, params.beta)
-        (0.25, 0.5)
-        """
-        ...
-
-    @staticmethod
-    def normal(alpha: float, nu: float, rho: float) -> SabrParameters:
-        """
-        Normal SABR parameters with ``beta = 0`` (negative forwards allowed).
-
-        Parameters
-        ----------
-        alpha : float
-            Positive initial normal volatility in absolute rate units (``0.25`` here only for illustration).
-        nu : float
-            Non-negative volatility of volatility per square-root year.
-        rho : float
-            Forward/volatility correlation in ``(-1, 1)``.
-
-        Returns
-        -------
-        SabrParameters
-            Validated parameters with ``beta = 0.0``.
-
-        Raises
-        ------
-        ValueError
-            If any parameter is non-finite; ``alpha`` is non-positive; ``nu``
-            is negative; ``rho`` is outside ``(-1, 1)``.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.normal(0.25, 0.3, -0.2)
-        >>> (params.alpha, params.beta)
-        (0.25, 0.0)
-        """
-        ...
-
-    @staticmethod
-    def lognormal(alpha: float, nu: float, rho: float) -> SabrParameters:
-        """
-        Lognormal SABR parameters with ``beta = 1``.
-
-        Parameters
-        ----------
-        alpha : float
-            Positive initial Black volatility as a decimal.
-        nu : float
-            Non-negative volatility of volatility per square-root year.
-        rho : float
-            Forward/volatility correlation in ``(-1, 1)``.
-
-        Returns
-        -------
-        SabrParameters
-            Validated parameters with ``beta = 1.0``.
-
-        Raises
-        ------
-        ValueError
-            If any parameter is non-finite; ``alpha`` is non-positive; ``nu``
-            is negative; ``rho`` is outside ``(-1, 1)``.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.lognormal(0.25, 0.3, -0.2)
-        >>> (params.alpha, params.beta)
-        (0.25, 1.0)
-        """
-        ...
-
-    @staticmethod
-    def shifted_normal(alpha: float, nu: float, rho: float, shift: float) -> SabrParameters:
-        """
-        Shifted normal SABR parameters with ``beta = 0`` and a displacement.
-
-        Parameters
-        ----------
-        alpha : float
-            Positive initial normal volatility in absolute rate units.
-        nu : float
-            Non-negative volatility of volatility per square-root year.
-        rho : float
-            Forward/volatility correlation in ``(-1, 1)``.
-        shift : float
-            Finite signed displacement added to forward and strike, in the
-            forward's rate units (``0.02`` = 2%).
-
-        Returns
-        -------
-        SabrParameters
-            Validated parameters with ``beta = 0.0`` and the given ``shift``.
-
-        Raises
-        ------
-        ValueError
-            If any parameter is non-finite; ``alpha`` is non-positive; ``nu``
-            is negative; ``rho`` is outside ``(-1, 1)``; or ``shift`` is non-finite.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.shifted_normal(0.25, 0.3, -0.2, 0.02)
-        >>> (params.alpha, params.beta)
-        (0.25, 0.0)
-        """
-        ...
-
-    @staticmethod
-    def shifted_lognormal(alpha: float, nu: float, rho: float, shift: float) -> SabrParameters:
-        """
-        Shifted lognormal SABR parameters with ``beta = 1`` and a displacement.
-
-        Parameters
-        ----------
-        alpha : float
-            Positive initial Black volatility of the shifted forward ``F + shift`` (decimal).
-        nu : float
-            Non-negative volatility of volatility per square-root year.
-        rho : float
-            Forward/volatility correlation in ``(-1, 1)``.
-        shift : float
-            Finite signed displacement added to forward and strike, in the
-            forward's rate units (``0.02`` = 2%).
-
-        Returns
-        -------
-        SabrParameters
-            Validated parameters with ``beta = 1.0`` and the given ``shift``.
-
-        Raises
-        ------
-        ValueError
-            If any parameter is non-finite; ``alpha`` is non-positive; ``nu``
-            is negative; ``rho`` is outside ``(-1, 1)``; or ``shift`` is non-finite.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrParameters
-        >>> params = SabrParameters.shifted_lognormal(0.25, 0.3, -0.2, 0.02)
-        >>> (params.alpha, params.beta)
-        (0.25, 1.0)
-        """
-        ...
-
     @property
     def alpha(self) -> float:
         """
@@ -430,7 +214,7 @@ class SabrParameters:
         """
         ...
 
-    def implied_vol(self, forward: float, strike: float, t: float, quote_type: _SabrQuoteType) -> float:
+    def implied_vol(self, forward: float, strike: float, t: float, convention: _VolatilityConvention) -> float:
         """
         Normal or Black asymptotic quote with exact CEV distance and a Hagan midpoint correction.
 
@@ -442,8 +226,8 @@ class SabrParameters:
             Strike price.
         t : float
             Time to expiry in years.
-        quote_type : str
-            Explicit Normal, Black, or shifted Black annualized quote type.
+        convention : str or dict
+            Annualized ``"normal"``, ``"lognormal"``, or ``{"shifted_lognormal": {"shift": s}}`` with exact model shift.
 
         Returns
         -------
@@ -465,26 +249,9 @@ class SabrParameters:
         --------
         >>> from finstack_quant.models.volatility import SabrParameters
         >>> assert (
-        ...     abs(
-        ...         SabrParameters.rates_default().implied_vol(0.02, 0.02, 1.0, "black_lognormal") - 0.14251147919163878
-        ...     )
+        ...     abs(SabrParameters(0.02, 0.5, 0.3, 0.0).implied_vol(0.02, 0.02, 1.0, "lognormal") - 0.14251147919163878)
         ...     < 1e-12
         ... )
-        """
-        ...
-
-    def supports_negative_rates(self) -> bool:
-        """
-        Indicate whether the backbone or a stored displacement can support negative rates.
-
-        Returns
-        -------
-        bool
-            ``True`` if beta equals zero or a positive displacement is specified.
-
-        Notes
-        -----
-        This method does not raise; it returns ``True`` or ``False``.
         """
         ...
 
@@ -559,7 +326,7 @@ class SabrSmile:
     Examples
     --------
     >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-    >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+    >>> smile = SabrSmile(SabrParameters(0.20, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
     >>> assert abs(smile.atm_vol() - 0.20081000000000004) < 1e-12
     >>> assert len(smile.generate_smile([90.0, 100.0, 110.0])) == 3
 
@@ -570,7 +337,7 @@ class SabrSmile:
         params: SabrParameters,
         forward: float,
         t: float,
-        quote_type: _SabrQuoteType,
+        convention: _VolatilityConvention,
     ) -> None:
         """
         Create a smile helper for one forward and expiry.
@@ -583,8 +350,8 @@ class SabrSmile:
             Forward price at expiry.
         t : float
             Time to expiry in years.
-        quote_type : str
-            Explicit Normal, Black, or shifted Black annualized quote type.
+        convention : str or dict
+            Annualized ``"normal"``, ``"lognormal"``, or ``{"shifted_lognormal": {"shift": s}}`` with exact model shift.
 
         Raises
         ------
@@ -683,7 +450,7 @@ class SabrSmile:
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-        >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+        >>> smile = SabrSmile(SabrParameters(0.20, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
         >>> smile.validate_no_arbitrage([80.0, 90.0, 100.0, 110.0, 120.0], 1e-8).status == "passed"
         True
         """
@@ -721,13 +488,15 @@ class SabrSmile:
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-        >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+        >>> smile = SabrSmile(SabrParameters(0.20, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
         >>> # Inverse Black forward delta at 20.081% ATM, allowing for the delta solver.
         >>> assert abs(smile.strike_from_atm_delta(0.25, True, 1e-10) - 116.83664945720558) < 2e-9
         """
         ...
 
-    def repair_arbitrage(self, strikes: list[float], price_abs_tol: float, max_abs_reduction: float) -> list[float]:
+    def repair_arbitrage(
+        self, strikes: list[float], price_abs_tol: float, max_abs_reduction: float, controls: dict[str, float]
+    ) -> dict[str, Any]:
         """Return vols for a convex sampled call grid with vertical spreads bounded by strike width.
 
         Parameters
@@ -738,11 +507,13 @@ class SabrSmile:
             Nonnegative tolerance when checking repriced unit-forward premiums.
         max_abs_reduction : float
             Largest permitted decrease in unit-forward premium at any strike.
+        controls : dict
+            Explicit annual inverse bound, Brent tolerance and iteration limit, and native premium tolerances.
 
         Returns
         -------
-        list[float]
-            Repaired vols aligned with ``strikes``.
+        dict
+            Annual vols, target and repriced calls, reductions, changes and post-repricing diagnostics.
 
         Raises
         ------
@@ -753,9 +524,10 @@ class SabrSmile:
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-        >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+        >>> smile = SabrSmile(SabrParameters(0.20, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
         >>> strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
-        >>> smile.repair_arbitrage(strikes, 0.0, 10) == smile.generate_smile(strikes)
+        >>> controls = dict(max_vol=50.0, vol_tol=1e-15, max_iterations=200, price_abs_tol=0.0, price_rel_tol=1e-8)
+        >>> smile.repair_arbitrage(strikes, 0.0, 10, controls)["vols"] == smile.generate_smile(strikes)
         True
         """
         ...
@@ -813,7 +585,7 @@ class SabrSmile:
         Examples
         --------
         >>> from finstack_quant.models.volatility import SabrParameters, SabrSmile
-        >>> smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+        >>> smile = SabrSmile(SabrParameters(0.20, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
         >>> list(smile.to_pandas([90.0, 100.0, 110.0]).columns)
         ['strike', 'vol', 'log_moneyness']
         """
@@ -931,12 +703,30 @@ class SabrCalibrationOutcome(_FactoryOnly):
     >>> strikes = [0.02, 0.03, 0.04]
     >>> # QuantLib 1.43 SABR quotes with alpha 0.02, beta 0.5, nu 0.4 and rho -0.3.
     >>> quotes = [0.17141227430837952, 0.1177656380947416, 0.11185805002773835]
-    >>> fit = SabrCalibrator().calibrate(0.03, strikes, quotes, 2.0, 0.5, "black_lognormal")
+    >>> fit = SabrCalibrator({
+    ...     "residual_tolerance": 1e-12,
+    ...     "step_tolerance": 1e-12,
+    ...     "max_iterations": 2000,
+    ...     "nu_bounds": [0.001, 2.0],
+    ...     "rho_bounds": [-0.99, 0.99],
+    ... }).calibrate(
+    ...     dict(
+    ...         forward=0.03,
+    ...         strikes=strikes,
+    ...         market_vols=quotes,
+    ...         time_to_expiry=2.0,
+    ...         beta=0.5,
+    ...         convention="lognormal",
+    ...         shift=None,
+    ...         mode="free",
+    ...         max_abs_quote_error=1e-4,
+    ...     )
+    ... )
     >>> assert isinstance(fit, SabrCalibrationOutcome)
-    >>> assert fit.max_relative_quote_error <= 1e-4
-    >>> # Check each fitted quote against the default relative error budget.
+    >>> assert fit.max_abs_quote_error <= 1e-4
+    >>> # Compare annual volatilities to the independent reference quotes.
     >>> import numpy as np
-    >>> fitted = [fit.parameters.implied_vol(0.03, k, 2.0, "black_lognormal") for k in strikes]
+    >>> fitted = [fit.parameters.implied_vol(0.03, k, 2.0, "lognormal") for k in strikes]
     >>> np.testing.assert_allclose(fitted, quotes, rtol=1e-4, atol=0)
     """
 
@@ -1014,13 +804,13 @@ class SabrCalibrationOutcome(_FactoryOnly):
         ...
 
     @property
-    def total_iterations(self) -> int:
+    def total_iterations(self) -> int | None:
         """Total solver iterations across all attempted starts.
 
         Returns
         -------
-        int
-            Total solver iterations across all attempted starts.
+        int | None
+            Total attempted steps, or None when a solver abort left statistics unavailable.
 
         Notes
         -----
@@ -1089,13 +879,13 @@ class SabrCalibrationOutcome(_FactoryOnly):
         ...
 
     @property
-    def max_relative_quote_error(self) -> float:
-        """Maximum absolute quote error divided by its positive market quote.
+    def max_abs_quote_error(self) -> float:
+        """Maximum absolute annual volatility error in source quote units.
 
         Returns
         -------
         float
-            Maximum absolute quote error divided by its positive market quote.
+            Maximum absolute annual volatility error in source quote units.
 
         Notes
         -----
@@ -1104,13 +894,13 @@ class SabrCalibrationOutcome(_FactoryOnly):
         ...
 
     @property
-    def parameters_at_bounds(self) -> list[str]:
-        """Names of calibrated parameters on their configured solver bounds.
+    def rejections(self) -> list[str]:
+        """Failed start indices and their rejection causes.
 
         Returns
         -------
         list[str]
-            Names of calibrated parameters on their configured solver bounds.
+            Failed start indices and their rejection causes.
 
         Notes
         -----
@@ -1118,261 +908,213 @@ class SabrCalibrationOutcome(_FactoryOnly):
         """
         ...
 
-class SabrCalibrator:
-    """
-    SABR calibrator (Levenberg-Marquardt with beta fixed).
-
-    Sources
-    -------
-    - Hagan SABR (2002): see docs/REFERENCES.md#hagan-2002-sabr
-
-    Examples
-    --------
-    >>> from finstack_quant.models.volatility import SabrCalibrator
-    >>> calibrator = SabrCalibrator()
-    >>> calibrator.with_tolerance(1e-6) is calibrator
-    False
-
-    """
-
-    def __init__(self) -> None:
-        """
-        Create a SABR calibrator with the library default tolerance and iteration cap.
-
-        Use :meth:`high_precision` for a tighter production fit, or
-        :meth:`with_tolerance` to override the residual tolerance.
-
-        Notes
-        -----
-        Construction does not raise; arguments are stored as supplied.
-        """
-        ...
-
-    @staticmethod
-    def high_precision() -> SabrCalibrator:
-        """
-        Return a calibrator with tighter tolerance for production fits.
-
-        Returns
-        -------
-        SabrCalibrator
-            Calibrator with high-precision tolerance.
-
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrCalibrator
-        >>> calibrator = SabrCalibrator.high_precision()
-        >>> calibrator.with_tolerance(1e-6) is calibrator
-        False
-        """
-        ...
-
-    def with_tolerance(self, tolerance: float) -> SabrCalibrator:
-        """
-        Return a copy with an overridden maximum relative quote error.
-
-        Parameters
-        ----------
-        tolerance : float
-            Positive finite maximum relative error of any final volatility quote;
-            1e-4 permits 0.01% of each quote. Calibration raises ``ValueError``
-            for invalid settings and ``RuntimeError`` when no fit meets this budget.
-
-        Returns
-        -------
-        SabrCalibrator
-            New calibrator instance sharing other settings.
-
-        Notes
-        -----
-        This builder returns a copy with the field set and does not raise.
-
-        """
-        ...
-
-    def with_max_iterations(self, max_iterations: int) -> SabrCalibrator:
-        """
-        Return a copy with an overridden solver iteration cap.
-
-        Parameters
-        ----------
-        max_iterations : int
-            Positive cap on Levenberg-Marquardt iterations before the fit is
-            reported as non-converged.
-
-        Returns
-        -------
-        SabrCalibrator
-            New calibrator instance sharing other settings. Does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrCalibrator
-        >>> "max_iterations=5000" in repr(SabrCalibrator().with_max_iterations(5000))
-        True
-        """
-        ...
-
-    def calibrate(
-        self,
-        forward: float,
-        strikes: list[float],
-        market_vols: list[float],
-        t: float,
-        beta: float,
-        quote_type: _SabrQuoteType,
-    ) -> SabrCalibrationOutcome:
-        """
-        Fit ``(alpha, nu, rho)`` to market vols with ``beta`` fixed.
-
-        Parameters
-        ----------
-        forward : float
-            Forward at expiry.
-        strikes : list[float]
-            Strike grid aligned with ``market_vols``.
-        market_vols : list[float]
-            Positive finite market volatilities in the selected quote type.
-        t : float
-            Expiry in years.
-        beta : float
-            Fixed SABR beta in ``[0, 1]``.
-        quote_type : str
-            Explicit Normal, Black, or shifted Black with a selected displacement.
-
-        Returns
-        -------
-        SabrCalibrationOutcome
-            Calibrated parameters, signed quote errors and deterministic solver diagnostics.
-
-        Raises
-        ------
-        ValueError
-            If inputs or settings are invalid, or no fitted candidate satisfies
-            the configured per-quote error budget.
-        """
-        ...
-
-    def with_shift(self, shift: float | None) -> SabrCalibrator:
-        """
-        Return a copy with the specified model displacement.
-
-        Parameters
-        ----------
-        shift : float | None
-            Finite signed displacement in the forward's units, or ``None`` to clear it.
-            Shifted Black requires a number, including explicit zero. Black requires
-            no displacement. Normal accepts either.
-
-        Returns
-        -------
-        SabrCalibrator
-            New calibrator retaining the other settings.
-
-        Raises
-        ------
-        TypeError
-            If ``shift`` is a boolean, a string, or another nonnumeric value.
-        ValueError
-            If the displacement is non-finite.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrCalibrator
-        >>> SabrCalibrator().with_shift(0.02).shift
-        0.02
-        """
-        ...
-
-    def with_atm_pinning(self, atm_pinning: bool) -> SabrCalibrator:
-        """
-        Return a copy with exact ATM pinning enabled or disabled.
-
-        Parameters
-        ----------
-        atm_pinning : bool
-            When ``True``, ``alpha`` is solved numerically so the model
-            reproduces the ATM volatility interpolated from the quotes exactly,
-            and only ``nu`` and ``rho`` are fitted to the smile.
-
-        Returns
-        -------
-        SabrCalibrator
-            New calibrator instance sharing other settings. Does not raise.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.volatility import SabrCalibrator
-        >>> "atm_pinning=True" in repr(SabrCalibrator().with_atm_pinning(True))
-        True
-        """
-        ...
-
     @property
-    def tolerance(self) -> float:
-        """
-        Maximum accepted relative error of every fitted volatility quote.
-
-        Returns
-        -------
-        float
-            Dimensionless relative error budget (``1e-4`` = 0.01% of each quote).
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def max_iterations(self) -> int:
-        """
-        Solver iteration cap before the fit is reported as non-converged.
+    def winning_index(self) -> int:
+        """Zero-based nu-major schedule index of the selected fit.
 
         Returns
         -------
         int
-            Positive Levenberg-Marquardt iteration cap.
+            Zero-based nu-major schedule index of the selected fit.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor returns stored fit evidence and does not raise.
         """
         ...
 
     @property
-    def shift(self) -> float | None:
-        """
-        Signed displacement applied to the model before fitting.
+    def accepted_steps(self) -> int:
+        """Number of steps that reduced the objective at the selected start.
 
         Returns
         -------
-        float | None
-            Displacement in the forward's units, including explicit zero, or ``None`` if absent.
+        int
+            Number of steps that reduced the objective at the selected start.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor returns stored fit evidence and does not raise.
         """
         ...
 
     @property
-    def atm_pinning(self) -> bool:
-        """
-        Whether ``alpha`` is pinned to the interpolated ATM volatility.
+    def termination(self) -> str:
+        """Local solver termination reason for the selected fit.
 
         Returns
         -------
-        bool
-            ``True`` when only ``nu`` and ``rho`` are fitted.
+        str
+            Local solver termination reason for the selected fit.
 
         Notes
         -----
-        This accessor does not raise; it returns the stored value.
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def jacobian_evaluations(self) -> int:
+        """Analytic Jacobian callbacks across all starts, including failed work.
+
+        Returns
+        -------
+        int
+            Analytic Jacobian callbacks across all starts, including failed work.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def pin_solves(self) -> int:
+        """Attempted observed ATM alpha solves excluding cache hits.
+
+        Returns
+        -------
+        int
+            Attempted observed ATM alpha solves excluding cache hits.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def atm_evaluations(self) -> int:
+        """ATM quote evaluations in the nested pin solves.
+
+        Returns
+        -------
+        int
+            ATM quote evaluations in the nested pin solves.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def candidate_reprices(self) -> int:
+        """Native quote evaluations across final candidate checks.
+
+        Returns
+        -------
+        int
+            Native quote evaluations across final candidate checks.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def weighted_norm(self) -> float:
+        """Norm of the final vega-weighted relative volatility residuals.
+
+        Returns
+        -------
+        float
+            Norm of the final vega-weighted relative volatility residuals.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def controls(self) -> dict[str, object]:
+        """Solver tolerances, attempted steps per start and open physical intervals.
+
+        Returns
+        -------
+        dict[str, object]
+            Solver tolerances, attempted steps per start and open physical intervals.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+    @property
+    def request(self) -> dict[str, object]:
+        """Original observations, shift, convention, fit mode and native quote cap.
+
+        Returns
+        -------
+        dict[str, object]
+            Original observations, shift, convention, fit mode and native quote cap.
+
+        Notes
+        -----
+        This accessor returns stored fit evidence and does not raise.
+        """
+        ...
+
+class SabrCalibrator:
+    """Fit one fixed-beta SABR smile over nine deterministic starts.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.volatility import SabrCalibrator
+    >>> calibrator = SabrCalibrator({
+    ...     "residual_tolerance": 1e-12,
+    ...     "step_tolerance": 1e-12,
+    ...     "max_iterations": 2000,
+    ...     "nu_bounds": [0.001, 2.0],
+    ...     "rho_bounds": [-0.99, 0.99],
+    ... })
+    """
+
+    def __init__(self, controls: _SabrFitControls) -> None:
+        """Validate solver controls and open physical search intervals.
+
+        Parameters
+        ----------
+        controls : dict[str, object]
+            Positive residual_tolerance, step_tolerance and max_iterations per start,
+            plus ordered two-element nu_bounds and rho_bounds. The step norm uses
+            the log-alpha ratio for free fits and the hyperbolic sine of each
+            bounded parameter logit for both modes.
+
+        Raises
+        ------
+        ValueError
+            For invalid budgets or nonrepresentable search intervals.
+        """
+        ...
+
+    def calibrate(self, request: _SabrCalibrationRequest) -> SabrCalibrationOutcome:
+        """Fit a smile and enforce the native error cap on every observation.
+
+        Parameters
+        ----------
+        request : dict[str, object]
+            Supply forward, distinct strikes, aligned positive annual market_vols,
+            time_to_expiry in years, fixed beta, convention, optional numeric shift,
+            mode and positive max_abs_quote_error. Use "free" or a pinned mapping
+            containing alpha_bracket, alpha_tolerance, max_updates and quote_tolerance.
+            A pin requires an observed strike exactly at the forward. Normal quotes
+            use absolute units and Black quotes use relative decimals.
+
+        Returns
+        -------
+        SabrCalibrationOutcome
+            The accepted physical model, signed quote errors and actual solver work.
+
+        Raises
+        ------
+        ValueError
+            For an invalid request.
+        RuntimeError
+            If none of the attempted fits passes the native quote gate.
         """
         ...
 
@@ -1471,9 +1213,7 @@ def get_surface_vol_clamped(surface: VolSurface, expiry: float, strike: float) -
     """
     ...
 
-_VolatilityConvention = Literal["normal", "lognormal"] | dict[str, dict[str, float]]
-
-def get_cube_vol(cube: VolCube, expiry: float, tenor: float, strike: float, convention: _VolatilityConvention) -> float:
+def get_cube_vol(cube: VolCube, expiry: float, tenor: float, strike: float, convention: _VolQuoteType) -> float:
     """Evaluate a stored SABR cube in the requested quote convention.
 
     Parameters
@@ -1486,25 +1226,25 @@ def get_cube_vol(cube: VolCube, expiry: float, tenor: float, strike: float, conv
         Positive underlying tenor in years inside the grid.
     strike : float
         Finite strike in the cube's forward rate units.
-    convention : str or dict
-        Output quote convention: ``"lognormal"`` returns decimal Black
-        volatility (shifted by the cube's own SABR shifts where it stores
-        them) and ``"normal"`` returns absolute Bachelier volatility in the
-        cube's rate units (``0.0075`` = 75 bp on decimal rates). A
-        ``{"shifted_lognormal": {"shift": s}}`` output is rejected because the
-        cube already carries its own shifts.
+    convention : {"normal", "black_lognormal", "shifted_black_lognormal"}
+        Normal returns annual absolute volatility in rate units. Black returns
+        annual relative volatility and requires unshifted active rows. Shifted
+        Black requires a stored displacement on each active row, equal across
+        any rows blended in total variance.
 
     Returns
     -------
     float
-        Annualized volatility: decimal Black for ``"lognormal"``, absolute
+        Annualized volatility in relative units for either Black family, absolute
         rate units for ``"normal"``.
 
     Raises
     ------
     ValueError
-        If coordinates are outside the grid, SABR evaluation fails, or
-        *convention* is shifted-lognormal or not a recognized convention.
+        If coordinates are outside the grid, effective rates are invalid, or
+        *convention* is unknown or incompatible with the stored shifts.
+    RuntimeError
+        If the SABR expansion cannot resolve a positive finite volatility.
 
     Examples
     --------
@@ -1512,14 +1252,12 @@ def get_cube_vol(cube: VolCube, expiry: float, tenor: float, strike: float, conv
     >>> from finstack_quant.models.volatility import get_cube_vol
     >>> c = VolCube("C", [1.0], [5.0], [{"alpha": 0.03, "beta": 0.5, "rho": -0.2, "nu": 0.4}], [0.03])
     >>> # QuantLib 1.43 SABR ATM expansions in Black and Bachelier units.
-    >>> assert abs(get_cube_vol(c, 1.0, 5.0, 0.03, "lognormal") - 0.17513004435677726) < 1e-12
+    >>> assert abs(get_cube_vol(c, 1.0, 5.0, 0.03, "black_lognormal") - 0.17513004435677726) < 1e-12
     >>> assert abs(get_cube_vol(c, 1.0, 5.0, 0.03, "normal") - 0.005247406140174934) < 1e-14
     """
     ...
 
-def get_cube_vol_clamped(
-    cube: VolCube, expiry: float, tenor: float, strike: float, convention: _VolatilityConvention
-) -> float:
+def get_cube_vol_clamped(cube: VolCube, expiry: float, tenor: float, strike: float, convention: _VolQuoteType) -> float:
     """Evaluate a SABR cube in the requested convention with coordinate clamping.
 
     Parameters
@@ -1527,18 +1265,16 @@ def get_cube_vol_clamped(
     cube : VolCube
         Data-only SABR parameter and forward grid.
     expiry : float
-        Finite expiry in years, clamped to the grid.
+        Positive finite expiry in years, clamped to the grid.
     tenor : float
-        Finite tenor in years, clamped to the grid.
+        Positive finite tenor in years, clamped to the grid.
     strike : float
         Finite strike in the cube's forward rate units.
-    convention : str or dict
-        Output quote convention: ``"lognormal"`` returns decimal Black
-        volatility (shifted by the cube's own SABR shifts where it stores
-        them) and ``"normal"`` returns absolute Bachelier volatility in the
-        cube's rate units (``0.0075`` = 75 bp on decimal rates). A
-        ``{"shifted_lognormal": {"shift": s}}`` output is rejected because the
-        cube already carries its own shifts.
+    convention : {"normal", "black_lognormal", "shifted_black_lognormal"}
+        Normal returns annual absolute volatility in rate units. Black returns
+        annual relative volatility and requires unshifted active rows. Shifted
+        Black requires a stored displacement on each active row, equal across
+        any rows blended in total variance.
 
     Returns
     -------
@@ -1548,7 +1284,9 @@ def get_cube_vol_clamped(
     Raises
     ------
     ValueError
-        If the coordinates or convention are invalid, or the SABR expansion is undefined.
+        If coordinates, effective rates or the requested convention are invalid.
+    RuntimeError
+        If the SABR expansion cannot resolve a positive finite volatility.
 
     Examples
     --------
@@ -1556,7 +1294,7 @@ def get_cube_vol_clamped(
     >>> from finstack_quant.models.volatility import get_cube_vol_clamped
     >>> c = VolCube("C", [1.0], [5.0], [{"alpha": 0.03, "beta": 0.5, "rho": -0.2, "nu": 0.4}], [0.03])
     >>> # The boundary quote is the QuantLib 1.43 one-year ATM Black expansion.
-    >>> assert abs(get_cube_vol_clamped(c, 2.0, 10.0, 0.03, "lognormal") - 0.17513004435677726) < 1e-12
+    >>> assert abs(get_cube_vol_clamped(c, 2.0, 10.0, 0.03, "black_lognormal") - 0.17513004435677726) < 1e-12
     """
     ...
 
@@ -1564,8 +1302,9 @@ def materialize_cube_tenor_slice(
     cube: VolCube,
     tenor: float,
     strikes: list[float],
-    convention: _VolatilityConvention,
+    convention: _VolQuoteType,
     interpolation_mode: Literal["vol", "total_variance"],
+    output_id: str,
 ) -> VolSurface:
     """Materialize a cube tenor slice as an expiry-by-strike surface.
 
@@ -1574,19 +1313,19 @@ def materialize_cube_tenor_slice(
     cube : VolCube
         Source SABR cube.
     tenor : float
-        Finite tenor in years within the cube grid.
+        Positive finite tenor in years within the cube grid.
     strikes : list[float]
-        Non-empty finite strike grid.
-    convention : str or dict
-        Output quote convention: ``"lognormal"`` returns decimal Black
-        volatility (shifted by the cube's own SABR shifts where it stores
-        them) and ``"normal"`` returns absolute Bachelier volatility in the
-        cube's rate units (``0.0075`` = 75 bp on decimal rates). A
-        ``{"shifted_lognormal": {"shift": s}}`` output is rejected because the
-        cube already carries its own shifts.
+        Non-empty strictly increasing strikes in the forward rate units.
+    convention : {"normal", "black_lognormal", "shifted_black_lognormal"}
+        Normal returns annual absolute volatility in rate units. Black returns
+        annual relative volatility and requires unshifted active rows. Shifted
+        Black requires a stored displacement on each active row, equal across
+        any rows blended in total variance.
 
     interpolation_mode : {"vol", "total_variance"}
         Output expiry interpolation, independent of the source cube mode.
+    output_id : str
+        Nonblank identifier for the sampled grid. The original source is retained separately.
 
     Returns
     -------
@@ -1597,23 +1336,29 @@ def materialize_cube_tenor_slice(
     Raises
     ------
     ValueError
-        If inputs or evaluation are invalid, or *convention* is
-        shifted-lognormal.
+        If inputs are invalid or *convention* disagrees with the stored shifts.
+    RuntimeError
+        If the SABR expansion cannot resolve a positive finite volatility.
 
     Examples
     --------
     >>> from finstack_quant.core.market_data import VolCube
     >>> from finstack_quant.models.volatility import materialize_cube_tenor_slice
     >>> c = VolCube("C", [1.0], [5.0], [{"alpha": 0.03, "beta": 0.5, "rho": -0.2, "nu": 0.4}], [0.03])
-    >>> materialize_cube_tenor_slice(c, 5.0, [0.02, 0.03], "lognormal", "vol").grid_shape
+    >>> materialize_cube_tenor_slice(c, 5.0, [0.02, 0.03], "black_lognormal", "vol", "SABR-TENOR").grid_shape
     (1, 2)
-    >>> materialize_cube_tenor_slice(c, 5.0, [0.02, 0.03], "normal", "vol").quote_type
+    >>> materialize_cube_tenor_slice(c, 5.0, [0.02, 0.03], "normal", "vol", "SABR-TENOR").quote_type
     'normal'
     """
     ...
 
 def materialize_cube_expiry_slice(
-    cube: VolCube, expiry: float, strikes: list[float], convention: _VolatilityConvention
+    cube: VolCube,
+    expiry: float,
+    strikes: list[float],
+    convention: _VolQuoteType,
+    interpolation_mode: Literal["vol", "total_variance"],
+    output_id: str,
 ) -> VolCubeExpirySlice:
     """Materialize a cube expiry slice as a tenor-by-strike grid.
 
@@ -1622,16 +1367,18 @@ def materialize_cube_expiry_slice(
     cube : VolCube
         Source SABR cube.
     expiry : float
-        Finite expiry in years within the cube grid.
+        Positive finite expiry in years within the cube grid.
     strikes : list[float]
-        Non-empty finite strike grid.
-    convention : str or dict
-        Output quote convention: ``"lognormal"`` returns decimal Black
-        volatility (shifted by the cube's own SABR shifts where it stores
-        them) and ``"normal"`` returns absolute Bachelier volatility in the
-        cube's rate units (``0.0075`` = 75 bp on decimal rates). A
-        ``{"shifted_lognormal": {"shift": s}}`` output is rejected because the
-        cube already carries its own shifts.
+        Non-empty strictly increasing strikes in the forward rate units.
+    convention : {"normal", "black_lognormal", "shifted_black_lognormal"}
+        Normal returns annual absolute volatility in rate units. Black returns
+        annual relative volatility and requires unshifted active rows. Shifted
+        Black requires a stored displacement on each active row, equal across
+        any rows blended in total variance.
+    interpolation_mode : {"vol", "total_variance"}
+        Interpolation in annual volatility or total variance at the fixed expiry.
+    output_id : str
+        Nonblank identifier for the sampled grid. The original source is retained separately.
 
     Returns
     -------
@@ -1642,17 +1389,18 @@ def materialize_cube_expiry_slice(
     Raises
     ------
     ValueError
-        If inputs or evaluation are invalid, or *convention* is
-        shifted-lognormal.
+        If inputs are invalid or *convention* disagrees with the stored shifts.
+    RuntimeError
+        If the SABR expansion cannot resolve a positive finite volatility.
 
     Examples
     --------
     >>> from finstack_quant.core.market_data import VolCube
     >>> from finstack_quant.models.volatility import materialize_cube_expiry_slice
     >>> c = VolCube("C", [1.0], [5.0], [{"alpha": 0.03, "beta": 0.5, "rho": -0.2, "nu": 0.4}], [0.03])
-    >>> materialize_cube_expiry_slice(c, 1.0, [0.02, 0.03], "lognormal").grid_shape
+    >>> materialize_cube_expiry_slice(c, 1.0, [0.02, 0.03], "black_lognormal", "vol", "SABR-EXPIRY").grid_shape
     (1, 2)
-    >>> materialize_cube_expiry_slice(c, 1.0, [0.02, 0.03], "normal").quote_type
+    >>> materialize_cube_expiry_slice(c, 1.0, [0.02, 0.03], "normal", "vol", "SABR-EXPIRY").quote_type
     'normal'
     """
     ...
@@ -1722,9 +1470,7 @@ def get_cube_expiry_slice_vol_clamped(slice: VolCubeExpirySlice, tenor: float, s
     """
     ...
 
-def get_fx_delta_pillar_vols(
-    surface: FxDeltaVolSurface, expiry_index: int
-) -> tuple[float, float, float] | tuple[float, float, float, float, float]:
+def get_fx_delta_pillar_vols(surface: FxDeltaVolSurface, expiry_index: int) -> dict[str, float]:
     """Recover ATM, 25-delta and optional 10-delta put and call volatilities.
 
     Parameters
@@ -1736,11 +1482,9 @@ def get_fx_delta_pillar_vols(
 
     Returns
     -------
-    tuple[float, float, float] | tuple[float, float, float, float, float]
-        Pillar annualized decimal volatilities at ``expiry_index`` ordered as
-        ``(atm, put_25d, call_25d)`` when only 25-delta quotes exist, or
-        ``(atm, put_25d, call_25d, put_10d, call_10d)`` when 10-delta quotes are
-        present.
+    dict[str, float]
+        Annual decimal Black sigmas under atm, put_25d and call_25d.
+        When quoted, the row also includes put_10d and call_10d.
 
     Raises
     ------
@@ -1754,11 +1498,21 @@ def get_fx_delta_pillar_vols(
     >>> import numpy as np
     >>> s = FxDeltaVolSurface("FX", "EUR/USD", [1.0], [0.12], [0.01], [0.002])
     >>> # ATM, put and call pillars for the quoted 1% risk reversal and 0.2% butterfly.
-    >>> np.testing.assert_allclose(get_fx_delta_pillar_vols(s, 0), [0.12, 0.117, 0.127], rtol=0, atol=1e-15)
+    >>> row = get_fx_delta_pillar_vols(s, 0)
+    >>> np.testing.assert_allclose(
+    ...     [row["atm"], row["put_25d"], row["call_25d"]], [0.12, 0.117, 0.127], rtol=0, atol=1e-15
+    ... )
     """
     ...
 
-def get_fx_delta_vol(surface: FxDeltaVolSurface, expiry: float, strike: float, forward: float) -> float:
+def get_fx_delta_vol(
+    surface: FxDeltaVolSurface,
+    expiry: float,
+    strike: float,
+    forward: float,
+    boundary: Literal["strict", "flat"],
+    delta_rel_tol: float,
+) -> dict[str, Any]:
     """Evaluate an FX delta-quoted surface.
 
     Parameters
@@ -1771,16 +1525,25 @@ def get_fx_delta_vol(surface: FxDeltaVolSurface, expiry: float, strike: float, f
         Positive strike in FX quote units.
     forward : float
         Positive FX forward in quote units.
+    boundary : {"strict", "flat"}
+        Reject strikes outside the smile or hold the nearest wing sigma flat.
+        Expiry must always lie inside the stored range.
+    delta_rel_tol : float
+        Finite relative error limit in (0,1) for each pillar's smaller delta tail.
 
     Returns
     -------
-    float
-        Interpolated annualized Black volatility.
+    dict[str, Any]
+        Annual Black sigma, source_id, currency pair, quote_type, expiry_clock
+        (None for a numeric source), expiry, forward, requested_strike,
+        effective_strike, boundary and delta_rel_tol.
 
     Raises
     ------
     ValueError
-        If inputs or reconstructed wing vols are invalid.
+        If coordinates, tolerances or wing vols are invalid or strict support is exceeded.
+    RuntimeError
+        If the represented strike misses the requested delta tolerance.
 
     Examples
     --------
@@ -1795,7 +1558,7 @@ def get_fx_delta_vol(surface: FxDeltaVolSurface, expiry: float, strike: float, f
     ...     [0.002],
     ... )
     >>> # Linear strike interpolation between the 25-delta put and the delta-neutral straddle.
-    >>> assert abs(get_fx_delta_vol(s, 1.0, 1.1, 1.1) - 0.1197175915318224) < 1e-12
+    >>> assert abs(get_fx_delta_vol(s, 1.0, 1.1, 1.1, "flat", 1e-3)["sigma"] - 0.1197175915318224) < 1e-12
     """
     ...
 
@@ -1803,6 +1566,8 @@ def materialize_fx_delta_surface(
     surface: FxDeltaVolSurface,
     delivery_forwards: Sequence[float],
     interpolation_mode: Literal["vol", "total_variance"],
+    output_id: str,
+    delta_rel_tol: float,
 ) -> VolSurface:
     """Materialize FX delta quotes as a strike-axis surface.
 
@@ -1816,6 +1581,10 @@ def materialize_fx_delta_surface(
 
     interpolation_mode : {"vol", "total_variance"}
         Interpolate the output grid in decimal implied volatility or total variance.
+    output_id : str
+        Nonblank identifier for the sampled grid. The original source is retained separately.
+    delta_rel_tol : float
+        Finite positive relative tolerance for the represented forward delta.
 
     Returns
     -------
@@ -1840,7 +1609,7 @@ def materialize_fx_delta_surface(
     ...     [0.01],
     ...     [0.002],
     ... )
-    >>> materialize_fx_delta_surface(s, [1.1], "total_variance").grid_shape
+    >>> materialize_fx_delta_surface(s, [1.1], "total_variance", "FX-STRIKES", 1e-3).grid_shape
     (1, 3)
     """
     ...
@@ -1851,6 +1620,7 @@ def delta_to_strike(
     forward: float,
     vol: float,
     expiry: float,
+    delta_rel_tol: float,
 ) -> float:
     """Convert premium-unadjusted forward delta magnitude to strike.
 
@@ -1866,6 +1636,8 @@ def delta_to_strike(
         Positive annualized Black decimal volatility.
     expiry : float
         Positive option expiry in years.
+    delta_rel_tol : float
+        Finite relative error limit in (0,1) for the smaller represented delta tail.
 
     Returns
     -------
@@ -1876,12 +1648,14 @@ def delta_to_strike(
     ------
     ValueError
         If ``delta_abs`` is outside ``(0, 1)`` or ``forward``, ``vol``, or
-        ``expiry`` is non-positive/non-finite.
+        ``expiry`` is non-positive/non-finite or the tolerance is invalid.
+    RuntimeError
+        If the represented strike misses the requested delta tolerance.
 
     Examples
     --------
     >>> from finstack_quant.models.volatility import delta_to_strike
-    >>> assert abs(delta_to_strike(True, 0.25, 1.1, 0.12, 1.0) - 1.2013536345363793) < 1e-10
+    >>> assert abs(delta_to_strike(True, 0.25, 1.1, 0.12, 1.0, 1e-3) - 1.2013536345363793) < 1e-10
     """
     ...
 
@@ -2018,10 +1792,10 @@ class LocalVolSurface:
     ...     quote_type="black_lognormal",
     ...     interpolation_mode="vol",
     ... )
-    >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 100.0], "flat")
+    >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 100.0], "flat", None, None)
     >>> local.grid_shape
     (2, 3)
-    >>> assert abs(local.value(0.75, 95.0) - 0.2) < 1e-10
+    >>> assert abs(local.value(0.75, 95.0, "flat") - 0.2) < 1e-10
 
     Sources
     -------
@@ -2124,14 +1898,18 @@ class LocalVolSurface:
         ...     quote_type="black_lognormal",
         ...     interpolation_mode="vol",
         ... )
-        >>> LocalVolSurface.calibrate(surface, 100.0, [100.0, 100.0], [0.98, 0.95], 0.01).value(0.0, 100.0)
+        >>> LocalVolSurface.calibrate(surface, 100.0, [100.0, 100.0], [0.98, 0.95], 0.01).value(0.0, 100.0, "flat")
         0.2
         """
         ...
 
     @staticmethod
     def from_implied_vol(
-        surface: VolSurface, forwards: list[float], wing_policy: Literal["strict", "flat"]
+        surface: VolSurface,
+        forwards: list[float],
+        wing_policy: Literal["strict", "flat"],
+        region: list[int] | None,
+        sigma_strikes: float | None,
     ) -> LocalVolSurface:
         """
         Extract pointwise Dupire diagnostics at the quoted tenors. Use calibrate for simulation.
@@ -2154,16 +1932,22 @@ class LocalVolSurface:
             positive. For a flat carry, ``F(T) = S * exp((r - q) * T)``.
         wing_policy : {"strict", "flat"}
             Require every matched strike on the observed grid or extend each implied smile flat.
+        region : list[int] or None
+            Half-open original indices [first row, end row, first column, end column].
+            Use None for all nodes. Stencils always use the full implied grid.
+        sigma_strikes : float or None
+            Positive Gaussian bandwidth in cash strike units or None for no smoothing.
 
         Returns
         -------
         LocalVolSurface
-            Local volatility on the grid of ``surface``.
+            Local volatility at the requested nodes, with the source and settings retained.
 
         Raises
         ------
         ValueError
-            If strict matching requires an unsupported strike or the policy is unknown.
+            If the index rectangle is empty or out of bounds, the bandwidth is
+            nonpositive or nonfinite, strict support is missing or the policy is unknown.
             If the surface has fewer than two expiries or three strikes, does
             not use a strike axis, holds normal or displaced quotes, has a
             non-positive strike, ``forwards`` has the wrong length or a
@@ -2185,67 +1969,9 @@ class LocalVolSurface:
         ...     quote_type="black_lognormal",
         ...     interpolation_mode="vol",
         ... )
-        >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 101.0], "flat")
+        >>> local = LocalVolSurface.from_implied_vol(implied, [100.0, 101.0], "flat", None, None)
         >>> import numpy as np
         >>> np.testing.assert_allclose(local.local_vols, [0.2, 0.2, 0.2, 0.2, 0.2, 0.2], rtol=0, atol=1e-12)
-        """
-        ...
-
-    @staticmethod
-    def from_implied_vol_smoothed(
-        surface: VolSurface,
-        forwards: list[float],
-        sigma_strikes: float,
-        wing_policy: Literal["strict", "flat"],
-    ) -> LocalVolSurface:
-        """
-        Extract local volatility after Gaussian smoothing along the strike axis.
-
-        Each implied volatility is replaced by the Gaussian-kernel weighted
-        average of its expiry row before :meth:`from_implied_vol` runs. This
-        regularises the second strike derivative, the usual source of a
-        non-positive Dupire density on market-calibrated grids.
-
-        Parameters
-        ----------
-        surface : VolSurface
-            Implied surface, as for :meth:`from_implied_vol`.
-        forwards : list[float]
-            One forward per surface expiry, as for :meth:`from_implied_vol`.
-        sigma_strikes : float
-            Standard deviation of the Gaussian kernel in strike (price) units,
-            non-negative. Zero disables smoothing.
-        wing_policy : {"strict", "flat"}
-            Require every matched strike on the observed grid or extend each implied smile flat.
-
-        Returns
-        -------
-        LocalVolSurface
-            Local volatility of the smoothed surface, on the grid of
-            ``surface``.
-
-        Raises
-        ------
-        ValueError
-            If strict matching requires an unsupported strike or the policy is unknown.
-            If ``sigma_strikes`` is negative or non-finite, or for any error
-            of :meth:`from_implied_vol` on the smoothed surface.
-
-        Examples
-        --------
-        >>> from finstack_quant.core.market_data import VolSurface
-        >>> from finstack_quant.models.volatility import LocalVolSurface
-        >>> implied = VolSurface(
-        ...     "FLAT",
-        ...     [0.5, 1.0],
-        ...     [90.0, 100.0, 110.0],
-        ...     [[0.2] * 3] * 2,
-        ...     secondary_axis="strike",
-        ...     quote_type="black_lognormal",
-        ...     interpolation_mode="vol",
-        ... )
-        >>> local = LocalVolSurface.from_implied_vol_smoothed(implied, [100.0, 101.0], 5.0, "flat")
-        >>> assert abs(local.value(1.0, 100.0) - 0.2) < 1e-10
         """
         ...
 
@@ -2297,37 +2023,39 @@ class LocalVolSurface:
         """
         ...
 
-    def value(self, expiry: float, strike: float) -> float:
+    def value(self, expiry: float, strike: float, boundary: Literal["strict", "flat"]) -> float:
         """
         Return annualized local volatility at a time and underlying level.
 
         Calibrated rows are constant within each tenor bucket and linear in strike.
-        Other grids interpolate bilinearly. All grids use flat extrapolation.
+        Other grids interpolate bilinearly.
 
         Parameters
         ----------
         expiry : float
-            Time in years from the valuation date.
+            Finite nonnegative time in model years from inception.
         strike : float
-            Level of the underlying in price units; in a simulation, the spot
-            at that time.
+            Positive finite spot level in the grid's price units.
+        boundary : {"strict", "flat"}
+            Reject out-of-grid coordinates or hold the nearest boundary flat.
+            Calibrated time buckets start at zero.
 
         Returns
         -------
         float
-            Local volatility as an annualized decimal; ``nan`` if either
-            coordinate is ``nan``.
+            Local volatility as an annualized decimal.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If coordinates are invalid or strict support is exceeded.
 
         Examples
         --------
         >>> from finstack_quant.models.volatility import LocalVolSurface
         >>> local = LocalVolSurface([1.0, 2.0], [100.0, 200.0], [0.1, 0.2, 0.3, 0.4])
-        >>> assert abs(local.value(1.5, 150.0) - 0.25) < 1e-12
-        >>> local.value(9.0, 50.0)
+        >>> assert abs(local.value(1.5, 150.0, "flat") - 0.25) < 1e-12
+        >>> local.value(9.0, 50.0, "flat")
         0.3
         """
         ...
@@ -2639,7 +2367,14 @@ class SviParams:
         Returns
         -------
         float
-            Dimensionless total variance. Does not raise.
+            Dimensionless total variance, including exact zero.
+
+        Raises
+        ------
+        ValueError
+            If log-moneyness is nonfinite.
+        RuntimeError
+            If positive variance cannot be represented.
         """
         ...
 
@@ -2678,9 +2413,14 @@ class SviParams:
         Returns
         -------
         float
-            Sampled ``g(k)``, or negative infinity when variance is nonpositive.
-            A negative value at positive variance indicates negative density.
-            Does not raise.
+            Dimensionless factor. A negative value indicates negative density at this point.
+
+        Raises
+        ------
+        ValueError
+            If log-moneyness is nonfinite or total variance is zero.
+        RuntimeError
+            If the result is outside the representable range.
         """
         ...
 
@@ -2781,7 +2521,8 @@ def calibrate_svi(
     forward: float,
     expiry: float,
     max_vol_error: float,
-) -> SviParams:
+    controls: _SviFitControls,
+) -> dict[str, Any]:
     """
     Calibrate SVI parameters to a market smile (Gatheral 2004).
 
@@ -2799,28 +2540,41 @@ def calibrate_svi(
         Finite, nonnegative maximum absolute error at each strike in annual
         Black volatility, in decimal units (0.001 is 0.1 volatility points).
 
+    controls : dict
+        Raw interior seed, positive LM tolerances and attempt limit, ordered
+        log-moneyness scan points spanning the quotes and nonnegative density tolerance.
+
     Returns
     -------
-    SviParams
-        Fitted, validated parameters.
+    dict
+        Fitted raw parameters, native replay, solver work and finite density scan.
 
     Raises
     ------
     ValueError
         If lengths differ, fewer than five quotes are supplied, an input is
-        outside its domain, the optimizer fails to converge, the fit
+        outside its domain, the fit
         violates the SVI shape constraints, a fitted volatility misses its
         quote by more than ``max_vol_error``, or the density scan is incomplete
-        or samples a Durrleman factor below -1e-10. The scan covers the quoted
-        log-moneyness range plus one log unit per wing; it does not certify
-        the entire smile.
+        or samples a Durrleman factor below the negative density tolerance.
+    RuntimeError
+        If an intermediate calculation or LM step fails.
 
     Examples
     --------
-    >>> from finstack_quant.models.volatility import calibrate_svi
+    >>> from finstack_quant.models.volatility import SviParams, calibrate_svi
     >>> strikes = [80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0]
     >>> vols = [0.30, 0.25, 0.22, 0.20, 0.21, 0.23, 0.28]
-    >>> p = calibrate_svi(strikes, vols, 100.0, 1.0, 0.02)
+    >>> controls = {
+    ...     "seed": {"a": 0.04, "b": 0.1, "rho": 0.0, "m": 0.0, "sigma": 0.1},
+    ...     "residual_tolerance": 1e-12,
+    ...     "step_tolerance": 1e-12,
+    ...     "max_iterations": 300,
+    ...     "density_points": [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+    ...     "density_tolerance": 1e-10,
+    ... }
+    >>> fit = calibrate_svi(strikes, vols, 100.0, 1.0, 0.02, controls)
+    >>> p = SviParams(**fit["parameters"])
     >>> # Independent least-squares fit of total variance by variable projection.
     >>> # Allow 1e-6 in annual volatility for differences in solver convergence.
     >>> import numpy as np

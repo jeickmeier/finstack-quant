@@ -5,18 +5,13 @@ use finstack_quant_core::math::fractional::HurstExponent;
 
 fn make_process() -> RoughHestonProcess {
     let hurst = HurstExponent::new(0.1).expect("valid hurst");
-    let params = RoughHestonParams {
-        r: 0.05,
-        q: 0.02,
+    let params = RoughHestonParams::new(
+        0.05,
+        0.02,
         hurst,
-        model: HestonParams {
-            v0: 0.04,
-            kappa: 2.0,
-            theta: 0.04,
-            vol_of_vol: 0.3,
-            rho: -0.7,
-        },
-    };
+        HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid Heston parameters"),
+    )
+    .expect("valid rough model");
     RoughHestonProcess::new(params)
 }
 
@@ -30,29 +25,38 @@ fn uniform_grid(n: usize, t_max: f64) -> Vec<f64> {
 #[test]
 fn test_construction_valid() {
     let times = uniform_grid(100, 1.0);
-    let disc = RoughHestonHybrid::new(&times, 0.1);
+    let disc = RoughHestonHybrid::new(&times, &make_process());
     assert!(disc.is_ok());
 }
 
 #[test]
-fn test_construction_too_few_points() {
-    let res = RoughHestonHybrid::new(&[0.0], 0.1);
-    assert!(res.is_err());
-}
-
-#[test]
-fn test_construction_hurst_out_of_range() {
-    let times = uniform_grid(10, 1.0);
-    assert!(RoughHestonHybrid::new(&times, 0.0).is_err());
-    assert!(RoughHestonHybrid::new(&times, 0.5).is_err());
-    assert!(RoughHestonHybrid::new(&times, 0.6).is_err());
+fn checked_rough_heston_origin_and_budget() {
+    let process = make_process();
+    assert!(RoughHestonHybrid::new(&[], &process).is_err());
+    assert!(RoughHestonHybrid::new(&[0.], &process).is_ok());
+    assert!(RoughHestonHybrid::new(&uniform_grid(8001, 1.), &process).is_err());
+    let changed = RoughHestonParams::new(
+        0.05,
+        0.05,
+        HurstExponent::new(0.1).unwrap(),
+        process.params().model,
+    )
+    .unwrap();
+    let plan = RoughHestonHybrid::new(&[0., 1.], &process).unwrap();
+    assert!(
+        plan.validate_grid(
+            &RoughHestonProcess::new(changed),
+            &finstack_quant_core::math::time_grid::TimeGrid::uniform(1., 1).unwrap()
+        )
+        .is_err()
+    );
 }
 
 #[test]
 fn test_single_step_zero_shocks() {
     let process = make_process();
     let times = uniform_grid(10, 1.0);
-    let disc = RoughHestonHybrid::new(&times, 0.1).expect("valid");
+    let disc = RoughHestonHybrid::new(&times, &process).expect("valid");
 
     let mut x = vec![100.0, 0.04];
     let z = vec![0.0, 0.0, 0.0];
@@ -73,10 +77,9 @@ fn test_single_step_zero_shocks() {
 #[test]
 fn test_single_step_deterministic() {
     let process = make_process();
-    let h = 0.1;
 
     let times = vec![0.0, 0.01];
-    let disc = RoughHestonHybrid::new(&times, h).expect("valid");
+    let disc = RoughHestonHybrid::new(&times, &process).expect("valid");
 
     let s0 = 100.0;
     let v0 = 0.04;
@@ -96,29 +99,27 @@ fn test_single_step_deterministic() {
     assert!((x[1] - 0.009617349332574087).abs() < 1e-14);
     assert!((x[0] - 101.06616242816335).abs() < 1e-11);
     assert!((work[0] - -0.14513833159878917).abs() < 1e-14);
-    assert_eq!(&work[1..], &[1.0]);
+    assert_eq!(work.len(), 1);
 }
 
 #[test]
 fn test_volterra_integral_accumulates_history() {
     let process = make_process();
     let n = 5;
-    let times = uniform_grid(n, 0.05);
-    let disc = RoughHestonHybrid::new(&times, 0.1).expect("valid");
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(0.05, n).unwrap();
+    let times = grid.get_times();
+    let disc = RoughHestonHybrid::new(times, &process).expect("valid");
 
     let mut x = vec![100.0, 0.04];
     let z = vec![0.1, 0.1, 0.1]; // Small constant shocks
     let mut work = vec![0.0; disc.work_size(&process)];
 
-    for i in 0..n {
-        let t = times[i];
-        let dt_step = times[i + 1] - times[i];
+    for (&t, &dt_step) in times.iter().zip(grid.get_dts()) {
         disc.step(&process, t, dt_step, &mut x, &z, &mut work)
             .expect("valid simulation step");
     }
 
-    let step_count = work[n] as usize;
-    assert_eq!(step_count, n, "Step counter should track executed steps");
+    assert_eq!(work.len(), n);
 
     assert!(x[1] >= 0.0, "Variance must be non-negative");
 }
@@ -129,10 +130,15 @@ fn test_volterra_integral_accumulates_history() {
 #[test]
 fn one_cell_draws_match_independent_quadratic_exponential_laws() {
     let step = |dt: f64, vol_of_vol: f64, z: [f64; 3]| {
-        let mut params = make_process().params().clone();
-        params.model.vol_of_vol = vol_of_vol;
+        let params = RoughHestonParams::new(
+            0.05,
+            0.02,
+            HurstExponent::new(0.1).unwrap(),
+            HestonParams::new(0.04, 2.0, 0.04, vol_of_vol, -0.7).unwrap(),
+        )
+        .unwrap();
         let process = RoughHestonProcess::new(params);
-        let disc = RoughHestonHybrid::new(&[0.0, dt], 0.1).unwrap();
+        let disc = RoughHestonHybrid::new(&[0.0, dt], &process).unwrap();
         let mut x = [100.0, 0.04];
         let mut work = vec![0.0; disc.work_size(&process)];
         disc.step(&process, 0.0, dt, &mut x, &z, &mut work).unwrap();
@@ -191,18 +197,17 @@ fn one_cell_draws_match_independent_quadratic_exponential_laws() {
 /// cells recover.
 #[test]
 fn a_negative_conditional_mean_gives_zero_variance_and_does_not_absorb() {
-    let mut params = make_process().params().clone();
-    (params.r, params.q) = (0.0, 0.0);
-    params.model = HestonParams {
-        v0: 0.09,
-        kappa: 5.0,
-        theta: 0.04,
-        vol_of_vol: 0.6,
-        rho: -0.7,
-    };
+    let params = RoughHestonParams::new(
+        0.,
+        0.,
+        HurstExponent::new(0.1).unwrap(),
+        HestonParams::new(0.09, 5.0, 0.04, 0.6, -0.7).expect("valid Heston parameters"),
+    )
+    .unwrap();
     let process = RoughHestonProcess::new(params);
     let times = [0.0, 0.04, 0.08, 0.12, 0.16, 0.2];
-    let disc = RoughHestonHybrid::new(&times, 0.1).unwrap();
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(times.to_vec()).unwrap();
+    let disc = RoughHestonHybrid::new(&times, &process).unwrap();
     let mut x = [100.0, 0.09];
     let mut work = vec![0.0; disc.work_size(&process)];
     // Independent Python recursion on the same normals.
@@ -216,7 +221,7 @@ fn a_negative_conditional_mean_gives_zero_variance_and_does_not_absorb() {
     .into_iter()
     .enumerate()
     {
-        disc.step(&process, times[k], 0.04, &mut x, &z, &mut work)
+        disc.step(&process, times[k], grid.get_dts()[k], &mut x, &z, &mut work)
             .unwrap();
         assert!((x[0] - spot).abs() < 1e-11, "spot {k}: {}", x[0]);
         assert!((x[1] - variance).abs() < 1e-14, "variance {k}: {}", x[1]);
@@ -226,7 +231,7 @@ fn a_negative_conditional_mean_gives_zero_variance_and_does_not_absorb() {
 #[test]
 fn invalid_opening_variance_is_rejected() {
     let process = make_process();
-    let disc = RoughHestonHybrid::new(&[0.0, 0.01], 0.1).unwrap();
+    let disc = RoughHestonHybrid::new(&[0.0, 0.01], &process).unwrap();
     for variance in [-1e-12, f64::NAN, f64::INFINITY] {
         let mut work = vec![0.0; disc.work_size(&process)];
         assert!(
@@ -248,14 +253,17 @@ fn invalid_opening_variance_is_rejected() {
 /// cell (12.6 / 3.24 by hand) and holds for 100 cells.
 #[test]
 fn a_grid_without_a_finite_spot_mean_is_rejected_before_simulation() {
-    let mut params = make_process().params().clone();
-    params.model.vol_of_vol = 2.5;
     for (rho, steps, valid) in [(0.9, 1, false), (0.9, 100, true), (-0.9, 1, true)] {
-        params.model.rho = rho;
-        let process = RoughHestonProcess::new(params.clone());
+        let params = RoughHestonParams::new(
+            0.05,
+            0.02,
+            HurstExponent::new(0.1).unwrap(),
+            HestonParams::new(0.04, 2.0, 0.04, 2.5, rho).unwrap(),
+        )
+        .unwrap();
+        let process = RoughHestonProcess::new(params);
         let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, steps).unwrap();
-        let disc = RoughHestonHybrid::new(grid.get_times(), 0.1).unwrap();
-        let checked = disc.validate_grid(&process, &grid);
+        let checked = RoughHestonHybrid::new(grid.get_times(), &process);
         assert_eq!(
             checked.is_ok(),
             valid,
@@ -273,12 +281,16 @@ fn rough_variance_keeps_its_stationary_mean() {
         PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
     };
 
-    let mut params = make_process().params().clone();
-    (params.r, params.q) = (0.0, 0.0);
-    params.model.kappa = 0.3;
+    let params = RoughHestonParams::new(
+        0.,
+        0.,
+        HurstExponent::new(0.1).unwrap(),
+        HestonParams::new(0.04, 0.3, 0.04, 0.3, -0.7).unwrap(),
+    )
+    .unwrap();
     let summary = simulate_paths(&PathSimulationSpec {
         process: ProcessSpec::RoughHeston(params),
-        scheme: SchemeSpec::Default,
+        scheme: SchemeSpec::RoughHestonHybrid,
         initial_state: vec![100.0],
         time_grid: TimeGridSpec::Uniform {
             expiry: 1.0,
@@ -287,7 +299,7 @@ fn rough_variance_keeps_its_stationary_mean() {
         num_paths: 40_000,
         seed: 98765,
         antithetic: false,
-        fbm: None,
+        use_parallel: false,
     })
     .unwrap();
     let values = summary.terminal_values(1).unwrap().unwrap();
@@ -314,21 +326,16 @@ fn variance_mean_matches_fractional_riccati_mean() {
     let (r, q, kappa, theta, vol_of_vol, rho, v0) =
         (0.0, 0.0, 2.0_f64, 0.06_f64, 0.15_f64, -0.5, 0.03_f64);
     let hurst = HurstExponent::new(h).expect("valid hurst");
-    let params = RoughHestonParams {
+    let params = RoughHestonParams::new(
         r,
         q,
         hurst,
-        model: HestonParams {
-            v0,
-            kappa,
-            theta,
-            vol_of_vol,
-            rho,
-        },
-    };
+        HestonParams::new(v0, kappa, theta, vol_of_vol, rho).expect("valid Heston parameters"),
+    )
+    .expect("valid rough model");
     let summary = simulate_paths(&PathSimulationSpec {
         process: ProcessSpec::RoughHeston(params),
-        scheme: SchemeSpec::Default,
+        scheme: SchemeSpec::RoughHestonHybrid,
         initial_state: vec![100.0],
         time_grid: TimeGridSpec::Uniform {
             expiry: 1.0,
@@ -337,7 +344,7 @@ fn variance_mean_matches_fractional_riccati_mean() {
         num_paths: 20_000,
         seed: 98765,
         antithetic: false,
-        fbm: None,
+        use_parallel: false,
     })
     .unwrap();
     let values = summary.terminal_values(1).unwrap().unwrap();
@@ -380,29 +387,26 @@ fn assert_mc_atm_price_matches_riccati(case: RiccatiReferenceCase) {
     };
     use finstack_quant_core::currency::Currency;
 
-    let process = RoughHestonProcess::new(RoughHestonParams {
-        r: 0.0,
-        q: 0.0,
-        hurst: HurstExponent::new(case.hurst).unwrap(),
-        model: HestonParams {
-            v0: case.v0,
-            kappa: case.kappa,
-            theta: case.theta,
-            vol_of_vol: case.vol_of_vol,
-            rho: case.rho,
-        },
-    });
-    let config = McEngineConfig::uniform(200_000, case.expiry, 100)
-        .unwrap()
-        .antithetic(true);
-    let disc = RoughHestonHybrid::new(config.time_grid.get_times(), case.hurst).unwrap();
+    let process = RoughHestonProcess::new(
+        RoughHestonParams::new(
+            0.0,
+            0.0,
+            HurstExponent::new(case.hurst).unwrap(),
+            HestonParams::new(case.v0, case.kappa, case.theta, case.vol_of_vol, case.rho)
+                .expect("valid Heston parameters"),
+        )
+        .expect("valid rough model"),
+    );
+    let config = McEngineConfig::uniform(200_000, case.expiry, 100, true, true).unwrap();
+    let disc = RoughHestonHybrid::new(config.time_grid.get_times(), &process).unwrap();
     let price = McEngine::new(config)
         .price(McPricingInputs {
-            rng: &PhiloxRng::new(192837),
+            rng: &PhiloxRng::with_stream(192837, 0),
             process: &process,
             disc: &disc,
             initial_state: &[100.0, case.v0],
-            payoff: &European::new(crate::types::OptionType::Call, 100.0, 1.0, 100),
+            payoff: &European::new(crate::types::OptionType::Call, 100.0, 1.0, 100)
+                .expect("valid payoff"),
             currency: Currency::USD,
             discount_factor: 1.0,
         })
@@ -519,25 +523,36 @@ fn mc_atm_price_matches_riccati_h010_6m() {
 #[test]
 fn test_spot_stays_positive_under_large_shocks() {
     let process = make_process();
-    let times = uniform_grid(10, 0.1);
-    let disc = RoughHestonHybrid::new(&times, 0.1).expect("valid");
+    let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(0.1, 10).unwrap();
+    let disc = RoughHestonHybrid::new(grid.get_times(), &process).expect("valid");
 
-    for &z_val in &[-3.0, -2.0, 2.0, 3.0] {
+    for z in [
+        [-3., -1.5, 0.75],
+        [-2., -1., 0.5],
+        [2., 1., -0.5],
+        [3., 1.5, -0.75],
+    ] {
         let mut x = vec![100.0, 0.04];
-        let z = vec![z_val, z_val * 0.5, -z_val * 0.25];
         let mut work = vec![0.0; disc.work_size(&process)];
 
-        disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        disc.step(
+            &process,
+            0.0,
+            grid.get_dt(0).unwrap(),
+            &mut x,
+            &z,
+            &mut work,
+        )
+        .expect("valid simulation step");
 
         assert!(
             x[0] > 0.0,
-            "Spot must remain positive with z={z_val}: got {}",
+            "Spot must remain positive with z={z:?}: got {}",
             x[0]
         );
         assert!(
             x[1] >= 0.0,
-            "Variance must be non-negative with z={z_val}: got {}",
+            "Variance must be non-negative with z={z:?}: got {}",
             x[1]
         );
     }
@@ -559,7 +574,7 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
             &[0.0, 1.0],
             &[[0.16918234906699603, 0.9427546655283462, 0.08489768280241602]],
             &[[92.23861745980952, 0.05347379535896203]],
-            &[0.021889253998281885, 1.0],
+            &[0.021889253998281885],
             true,
         ),
         (
@@ -620,7 +635,6 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
                 -0.03226431289858857,
                 -0.03021381629481789,
                 -0.017776034670117437,
-                16.0,
             ],
             true,
         ),
@@ -653,16 +667,15 @@ fn uniform_and_non_uniform_kernels_match_independent_integrals() {
                 0.09960263304895424,
                 0.05525436507925999,
                 0.023592800654324647,
-                6.0,
             ],
             false,
         ),
     ];
     let process = make_process();
     for &(times, shocks, states, history, uniform) in CASES {
-        let disc = RoughHestonHybrid::new(times, 0.1).unwrap();
+        let disc = RoughHestonHybrid::new(times, &process).unwrap();
         assert_eq!(
-            matches!(disc.kernel, VolterraKernel::Uniform { .. }),
+            matches!(disc.kernel.as_ref(), VolterraKernel::Uniform { .. }),
             uniform
         );
         let mut state = [100.0, 0.04];
@@ -707,10 +720,29 @@ fn adjacent_event_requires_its_own_rough_heston_kernel() -> finstack_quant_core:
     let knots = [0.0, 0.5000000000000001, 1.0];
     let shifted = TimeGrid::from_times(knots.to_vec())?;
     let canonical = TimeGrid::uniform(1.0, 2)?;
-    let scheme = RoughHestonHybrid::new(shifted.get_times(), 0.1)?;
     let process = make_process();
+    let scheme = RoughHestonHybrid::new(shifted.get_times(), &process)?;
     scheme.validate_grid(&process, &shifted)?;
     assert!(scheme.validate_grid(&process, &canonical).is_err());
-    assert!(matches!(scheme.kernel, VolterraKernel::General { .. }));
+    assert!(matches!(
+        scheme.kernel.as_ref(),
+        VolterraKernel::General { .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn old_cell_weights_preserve_the_width_on_both_layouts() -> finstack_quant_core::Result<()> {
+    // 70-digit decimal power differences divided by Python math.gamma(1.6).
+    // The absolute bounds allow binary64 log-Gamma and exponent rounding.
+    let process = make_process();
+    let uniform = RoughHestonHybrid::new(&uniform_grid(4096, 4096.), &process)?;
+    let (row, _) = uniform.kernel.cells(4095);
+    assert!((row[0] - 0.02410607266898688).abs() < 2e-16);
+
+    // The final receiving time 2^60 and the lag back to t=1 round identically.
+    let graded = RoughHestonHybrid::new(&[0., 1., 1.152_921_504_606_847e18], &process)?;
+    let (row, _) = graded.kernel.cells(1);
+    assert!((row[0] - 4.002481534731825e-8).abs() < 4e-22);
     Ok(())
 }

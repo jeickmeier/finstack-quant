@@ -4,7 +4,7 @@ use crate::cashflow_accrual_support as support;
 
 use super::{CreditFactor, PreparedTree, TermLoanTreePricer, dates_on_time_grid};
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_core::dates::DayCountContext;
+use finstack_quant_models::rates::clock::model_time;
 use serde_json::{Value, json};
 use time::macros::date;
 
@@ -20,13 +20,10 @@ fn actual_callable_loan_record() -> Value {
     let PreparedTree::ShortRate { valuator, .. } = &prepared else {
         panic!("risk-free fixed loan must retain its short-rate route");
     };
-    let discount = market
-        .get_discount(&loan.discount_curve_id)
-        .expect("discount");
     let dates = dates_on_time_grid(
         valuator.origin,
         loan.maturity,
-        discount.day_count(),
+        finstack_quant_core::dates::DayCount::Act365F,
         &valuator.time_steps,
     )
     .expect("production date mapping of the stored actual grid");
@@ -62,7 +59,7 @@ fn actual_callable_loan_record() -> Value {
         support::close(accrued, expected_ai, support::AI_BOUND_USD);
         support::close(outstanding, 10_000_000.0, support::AI_BOUND_USD);
         assert_eq!(outstanding.to_bits(), valuator.call_outstanding_vec[step].expect("stored call outstanding").to_bits());
-        let event_time = discount.day_count().year_fraction(valuator.origin, date, DayCountContext::default()).expect("event time");
+        let event_time = model_time(valuator.origin, date);
         let dirty = reference.dirty_usd.expect("loan dirty call");
         let expected_stored = reference.timed_usd.expect("loan call at step time");
         support::close(stored, expected_stored, support::AI_BOUND_USD);

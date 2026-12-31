@@ -43,7 +43,7 @@ impl BondValuator {
         use finstack_quant_core::cashflow::CFKind;
 
         if time_steps.len() < 2
-            || time_steps[0].abs() > 1e-12
+            || time_steps[0] != 0.0
             || !time_steps.windows(2).all(|w| w[1] > w[0])
         {
             return Err(finstack_quant_core::Error::Validation(
@@ -60,25 +60,19 @@ impl BondValuator {
             event_dates,
             exercise_dates,
         } = prepared;
-        // A business-day adjustment can move the final contractual payment
-        // beyond the unadjusted bond maturity. Use the actual final payment
-        // as the date-axis bound; a risk-free tree that still ends at
-        // contractual maturity receives the exact DF(payment)/DF(slice)
-        // correction, while the daily rates-credit grid can extend through
-        // the adjusted payment itself.
-        let grid_horizon_date = flows
-            .iter()
-            .map(|(date, _)| *date)
-            .max()
-            .unwrap_or(bond.maturity)
-            .max(bond.maturity);
-        let step_discount_factors = Self::conditional_discount_factors_on_grid(
-            as_of,
-            grid_horizon_date,
-            grid_day_count,
-            &time_steps,
+        if grid_day_count != DayCount::Act365F {
+            return Err(finstack_quant_core::Error::Validation(
+                "bond lattice requires the ACT/365F model clock".into(),
+            ));
+        }
+        let model_curve = finstack_quant_models::rates::clock::ModelDiscountCurve::new(
             discount_curve.as_ref(),
+            as_of,
         )?;
+        let step_discount_factors = time_steps
+            .iter()
+            .map(|&t| model_curve.get_df(t))
+            .collect::<Result<Vec<_>>>()?;
 
         let is_plain_bullet = matches!(bond.cashflow_spec, crate::bond::CashflowSpec::Fixed(_))
             && bond.issue_date <= as_of
@@ -112,9 +106,7 @@ impl BondValuator {
             let mut event_idx = 0;
             let mut outstanding = bond.notional.amount();
             for (step, step_time) in time_steps.iter().copied().enumerate() {
-                while event_idx < balance_events.len()
-                    && balance_events[event_idx].0 <= step_time + f64::EPSILON
-                {
+                while event_idx < balance_events.len() && balance_events[event_idx].0 <= step_time {
                     outstanding = balance_events[event_idx].1;
                     event_idx += 1;
                 }
@@ -125,35 +117,13 @@ impl BondValuator {
         // Pre-allocate vectors for O(1) access during backward induction
         let mut cashflow_vec = vec![0.0; num_steps];
         let mut cashflow_components = vec![Vec::new(); num_steps];
-        let fast_event_df = discount_curve.day_count() == grid_day_count
-            && discount_curve.base_date() == as_of
-            && discount_curve.source_base_date() == as_of
-            && discount_curve.day_count_context().calendar.is_none();
-        let fast_df_0 = if fast_event_df {
-            discount_curve.df(0.0)?
-        } else {
-            1.0
-        };
-        let eval_event_df = |date: Date, time_frac: f64| -> Result<f64> {
-            let df = if fast_event_df {
-                discount_curve.df(time_frac)? / fast_df_0
-            } else {
-                discount_curve.df_between_dates(as_of, date)?
-            };
-            if !df.is_finite() || df <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "BondValuator conditional discount factor for event date {date} must be positive and finite, got {df}"
-                )));
-            }
-            Ok(df)
-        };
         let scale_to_step = |step: usize, event_df: f64| -> Result<f64> {
             let step_df = step_discount_factors.get(step).copied().ok_or_else(|| {
                 finstack_quant_core::Error::Validation(format!(
                     "BondValuator step {step} is outside its discount-factor grid"
                 ))
             })?;
-            if step_df <= f64::EPSILON {
+            if step_df <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "BondValuator conditional discount factor at step {step} must be positive, got {step_df}"
                 )));
@@ -161,30 +131,42 @@ impl BondValuator {
             Ok(event_df / step_df)
         };
         let book_flow_on_grid = |vec: &mut [f64],
-                                 components: &mut [Vec<(f64, f64)>],
+                                 components: &mut [Vec<crate::tree_cash::DatedPiece>],
                                  date: Date,
                                  amount: f64,
                                  time_frac: f64|
          -> Result<()> {
             let raw_clamped = Self::fractional_step(&time_steps, time_frac);
-            let event_df = eval_event_df(date, time_frac)?;
+            let event_df = discount_curve.df_between_dates(as_of, date)?;
             if exercise_dates.binary_search(&date).is_ok() {
                 let step = Self::nearest_step(&time_steps, time_frac);
                 let adjusted = amount * scale_to_step(step, event_df)?;
                 vec[step] += adjusted;
-                components[step].push((adjusted, time_frac - time_steps[step]));
+                components[step].push((
+                    adjusted,
+                    time_frac - time_steps[step],
+                    scale_to_step(step, event_df)?,
+                ));
             } else {
                 let step_idx = raw_clamped.floor() as usize;
                 let weight = raw_clamped - step_idx as f64;
                 if step_idx < num_steps {
                     let adjusted = amount * (1.0 - weight) * scale_to_step(step_idx, event_df)?;
                     vec[step_idx] += adjusted;
-                    components[step_idx].push((adjusted, time_frac - time_steps[step_idx]));
+                    components[step_idx].push((
+                        adjusted,
+                        time_frac - time_steps[step_idx],
+                        scale_to_step(step_idx, event_df)?,
+                    ));
                 }
                 if step_idx + 1 < num_steps {
                     let adjusted = amount * weight * scale_to_step(step_idx + 1, event_df)?;
                     vec[step_idx + 1] += adjusted;
-                    components[step_idx + 1].push((adjusted, time_frac - time_steps[step_idx + 1]));
+                    components[step_idx + 1].push((
+                        adjusted,
+                        time_frac - time_steps[step_idx + 1],
+                        scale_to_step(step_idx + 1, event_df)?,
+                    ));
                 }
             }
             Ok(())

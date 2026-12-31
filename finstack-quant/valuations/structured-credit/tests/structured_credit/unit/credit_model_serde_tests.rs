@@ -43,11 +43,12 @@ fn full_credit_model() -> CreditModelConfig {
         stochastic_prepay_spec: Some(StochasticPrepaySpec::Deterministic(prepayment_spec.clone())),
         stochastic_default_spec: Some(StochasticDefaultSpec::factor_correlated(
             default_spec.clone(),
-            1.0,
+            0.5,
             0.5,
         )),
         stochastic_recovery_spec: Some(
-            RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("correlated recovery"),
+            RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4)
+                .expect("correlated recovery"),
         ),
         correlation_structure: Some(CorrelationStructure::flat(0.3).expect("correlation")),
         delinquency: Some(DelinquencyModel::new(

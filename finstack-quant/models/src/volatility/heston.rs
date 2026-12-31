@@ -36,9 +36,8 @@
 //!
 //! # Feller Condition
 //!
-//! The condition 2κθ > σ² ensures the variance process remains strictly
-//! positive. When violated, the process can hit zero, potentially causing
-//! numerical instability. The constructor warns but does not reject.
+//! The inclusive condition 2κθ ≥ σ² prevents a positive variance from
+//! reaching zero. It is a diagnostic only, separate from admission.
 //!
 //! # References
 //!
@@ -57,7 +56,7 @@
 use num_complex::Complex64;
 
 use crate::fourier::numerical;
-use finstack_quant_core::Result;
+use finstack_quant_core::{Result, math::scaled::ScaledFloat as Scale};
 
 /// Heston stochastic volatility model parameters.
 ///
@@ -85,27 +84,43 @@ use finstack_quant_core::Result;
 #[serde(try_from = "RawHestonParams")]
 pub struct HestonParams {
     /// Initial variance (v₀ ≥ 0).
-    pub v0: f64,
+    v0: f64,
     /// Mean reversion speed (κ > 0).
-    pub kappa: f64,
+    kappa: f64,
     /// Long-run variance (θ > 0).
-    pub theta: f64,
+    theta: f64,
     /// Vol-of-vol (σ ≥ 0).
-    pub vol_of_vol: f64,
+    vol_of_vol: f64,
     /// Correlation between spot and variance (-1 < ρ < 1).
-    pub rho: f64,
+    rho: f64,
 }
 
-impl Default for HestonParams {
-    fn default() -> Self {
-        Self {
-            v0: 0.04,
-            kappa: 2.0,
-            theta: 0.04,
-            vol_of_vol: 0.3,
-            rho: -0.5,
-        }
+/// Check the inclusive Feller condition for a square-root variance process.
+///
+/// # Arguments
+///
+/// * `kappa` - Finite positive mean reversion per model year.
+/// * `theta` - Finite nonnegative long-run instantaneous variance.
+/// * `vol_of_vol` - Finite nonnegative volatility of variance per square root year.
+///
+/// # Errors
+///
+/// Invalid primitive inputs return a validation error.
+pub fn satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> Result<bool> {
+    if !kappa.is_finite()
+        || kappa <= 0.0
+        || !theta.is_finite()
+        || theta < 0.0
+        || !vol_of_vol.is_finite()
+        || vol_of_vol < 0.0
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "Feller requires finite kappa > 0, theta >= 0 and vol_of_vol >= 0".into(),
+        ));
     }
+    Ok(crate::monte_carlo::process::heston::satisfies_feller(
+        kappa, theta, vol_of_vol,
+    ))
 }
 
 /// Raw deserialization state of [`HestonParams`].
@@ -116,14 +131,19 @@ impl Default for HestonParams {
 #[serde(deny_unknown_fields)]
 struct RawHestonParams {
     /// Initial variance.
+    #[schemars(range(min = 0.0))]
     v0: f64,
     /// Mean reversion speed.
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     kappa: f64,
     /// Long-run variance.
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     theta: f64,
     /// Vol-of-vol.
+    #[schemars(range(min = 0.0))]
     vol_of_vol: f64,
     /// Spot-variance correlation.
+    #[schemars(extend("exclusiveMinimum"=-1.0, "exclusiveMaximum"=1.0))]
     rho: f64,
 }
 
@@ -155,10 +175,6 @@ impl HestonParams {
     /// - `theta <= 0` or non-finite
     /// - `vol_of_vol < 0` or non-finite
     /// - `rho` not in `(-1, 1)` or non-finite
-    ///
-    /// # Feller Condition
-    ///
-    /// If 2κθ ≤ σ², a warning is emitted (but the parameters are still accepted).
     pub fn new(
         v0: f64,
         kappa: f64,
@@ -175,29 +191,40 @@ impl HestonParams {
         };
         params.validate()?;
 
-        if !params.satisfies_feller() {
-            tracing::warn!(
-                v0 = v0,
-                kappa = kappa,
-                theta = theta,
-                vol_of_vol = vol_of_vol,
-                rho = rho,
-                feller_lhs = 2.0 * kappa * theta,
-                feller_rhs = vol_of_vol * vol_of_vol,
-                "Heston Feller condition violated (2*kappa*theta <= vol_of_vol^2). \
-                 Variance process can reach zero. This is acceptable for Fourier pricing \
-                 but may cause issues in Monte Carlo simulation.",
-            );
-        }
-
         Ok(params)
     }
 
+    /// Opening instantaneous variance in squared annual volatility units.
+    #[must_use]
+    pub fn get_v0(&self) -> f64 {
+        self.v0
+    }
+
+    /// Mean reversion speed per model year.
+    #[must_use]
+    pub fn get_kappa(&self) -> f64 {
+        self.kappa
+    }
+
+    /// Long-run instantaneous variance in squared annual volatility units.
+    #[must_use]
+    pub fn get_theta(&self) -> f64 {
+        self.theta
+    }
+
+    /// Volatility of variance per square root of a model year.
+    #[must_use]
+    pub fn get_vol_of_vol(&self) -> f64 {
+        self.vol_of_vol
+    }
+
+    /// Instantaneous correlation of the asset and variance innovations.
+    #[must_use]
+    pub fn get_rho(&self) -> f64 {
+        self.rho
+    }
+
     /// Check the parameter domains that [`Self::new`] enforces.
-    ///
-    /// The fields are public, so a value built as a struct literal skips
-    /// [`Self::new`]; callers that accept such values run this before use.
-    /// Unlike [`Self::new`] it logs no Feller warning.
     ///
     /// # Errors
     ///
@@ -254,29 +281,29 @@ impl HestonParams {
         )
     }
 
-    /// Return deterministic average variance over `[0, t]`.
-    ///
-    /// This integrates the mean variance path
-    /// `E[v_s] = theta + (v0 - theta) exp(-kappa s)`. A Taylor branch handles
-    /// `kappa * t` near zero; non-positive `t` returns the initial variance.
-    ///
-    /// # Arguments
-    ///
-    /// * `t` - Time horizon in years.
-    #[must_use]
-    pub fn deterministic_avg_variance(&self, t: f64) -> f64 {
-        if t <= 0.0 {
-            return self.v0;
+    /// Mean integrated variance, exact when vol-of-vol is zero.
+    /// Store each positive term in scale through its time product so a
+    /// small immigration weight survives multiplication by a large theta.
+    pub(crate) fn mean_integral(&self, t: f64) -> Result<Scale> {
+        if !t.is_finite() || t < 0.0 {
+            return Err(numerical("invalid Heston horizon"));
         }
-        let kt = self.kappa * t;
-        let mean_weight = if kt < 1e-4 {
-            kt * (0.5 + kt * (-1.0 / 6.0 + kt / 24.0))
+        let x = self.kappa * t;
+        let h = Scale::new(t);
+        let (initial, immigration) = if x < 1e-3 {
+            let b = 0.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 - x * (1.0 / 120.0 - x / 720.0)));
+            let gap = Scale::new(self.kappa)
+                .mul_scaled(h)
+                .mul_scaled(h)
+                .mul_scaled(Scale::new(b));
+            (h.add_scaled(gap.neg_scaled()), gap)
         } else {
-            1.0 + (-kt).exp_m1() / kt
+            let l = Scale::new(-(-x).exp_m1()).div_scaled(Scale::new(self.kappa));
+            (l, h.add_scaled(l.neg_scaled()))
         };
-        // Evaluate both weights directly; either component can dominate.
-        let initial_weight = if kt == 0.0 { 1.0 } else { -(-kt).exp_m1() / kt };
-        self.theta * mean_weight + self.v0 * initial_weight
+        Ok(initial
+            .mul_scaled(Scale::new(self.v0))
+            .add_scaled(immigration.mul_scaled(Scale::new(self.theta))))
     }
 }
 
@@ -331,7 +358,14 @@ pub(crate) fn heston_log_cf(
     };
     let q = Complex64::new(-u * u, sign * u);
     if sigma == 0.0 {
-        let log = q * (0.5 * t * p.deterministic_avg_variance(t));
+        let linear = p
+            .mean_integral(t)?
+            .mul_scaled(Scale::new(u))
+            .mul_scaled(Scale::new(0.5));
+        let log = Complex64::new(
+            linear.mul_scaled(Scale::new(-u)).checked_value()?,
+            sign * linear.checked_value()?,
+        );
         return if log.is_finite() {
             Ok(log)
         } else {
@@ -411,6 +445,27 @@ mod tests {
         assert!(HestonParams::new(0.04, 2.0, 0.04, 0.0, -0.5).is_ok()); // vol_of_vol = 0
         assert!(HestonParams::new(0.04, 2.0, 0.04, 0.3, -1.0).is_err()); // rho = -1
         assert!(HestonParams::new(0.04, 2.0, 0.04, 0.3, 1.0).is_err()); // rho = 1
+    }
+
+    #[test]
+    fn feller_compares_the_exact_binary_inputs() {
+        // The left side is half the right in both cases. Binary64 products
+        // would compare two infinities or two zeros.
+        for (kappa, theta, sigma) in [(1e200, 2.5e199, 1e200), (1e-200, 2.5e-201, 1e-200)] {
+            assert!(!satisfies_feller(kappa, theta, sigma).unwrap());
+            assert!(
+                !HestonParams::new(0.0, kappa, theta, sigma, 0.0)
+                    .unwrap()
+                    .satisfies_feller()
+            );
+        }
+        assert!(satisfies_feller(0.5, 0.25, 0.5).unwrap());
+        assert!(!satisfies_feller(0.5, 0.25_f64.next_down(), 0.5).unwrap());
+        assert!(satisfies_feller(1.0, 0.0, 0.0).unwrap());
+        assert!(!satisfies_feller(1.0, 0.0, f64::from_bits(1)).unwrap());
+        assert!(satisfies_feller(0.0, 0.0, 0.0).is_err());
+        assert!(satisfies_feller(1.0, -0.1, 0.0).is_err());
+        assert!(satisfies_feller(1.0, 0.0, f64::NAN).is_err());
     }
 
     #[test]

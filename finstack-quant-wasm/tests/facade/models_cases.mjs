@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { core, models } from '../../index.js';
 
 const repoFile = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+const factorFixture = repoFile('finstack-quant/models/tests/data/rating_factors.json');
 const INPUTS = JSON.parse(repoFile('finstack-quant-py/tests/data/models_parity_inputs.json'));
 const CANONICAL_MODEL = repoFile(
   'finstack-quant/factor/tests/data/canonical/credit_factor_model.json'
@@ -42,12 +43,16 @@ const ROUGH_BERGOMI = {
 export const PATH_SPECS = {
   gbm: {
     process: { type: 'gbm', r: 0.05, q: 0.0, sigma: 0.2 },
+    scheme: 'exact',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [100.0],
     ...PATH_GRID,
   },
   local_vol: {
     process: {
       type: 'local_vol',
+      boundary: 'flat',
       r: 0.04,
       q: 0.01,
       surface: {
@@ -57,6 +62,9 @@ export const PATH_SPECS = {
         local_vols: [0.3, 0.22, 0.18, 0.26, 0.2, 0.17],
       },
     },
+    scheme: 'log_euler',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [100.0],
     ...PATH_GRID,
   },
@@ -71,6 +79,8 @@ export const PATH_SPECS = {
       rho: -0.7,
       v0: 0.03,
     },
+    scheme: 'qe_m',
+    use_parallel: false,
     initial_state: [100.0],
     antithetic: true,
     ...PATH_GRID,
@@ -83,6 +93,9 @@ export const PATH_SPECS = {
       theta_curve: [0.05],
       theta_times: [0.0],
     },
+    scheme: 'exact',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [0.02],
     ...PATH_GRID,
   },
@@ -93,9 +106,12 @@ export const PATH_SPECS = {
         { r: 0.04, q: 0.01, sigma: 0.25 },
         { r: 0.04, q: 0.03, sigma: 0.15 },
       ],
+      pivot_tolerance: 0.0,
       correlation: [1.0, 0.6, 0.6, 1.0],
     },
-    scheme: 'milstein',
+    scheme: 'exact',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [100.0, 50.0],
     ...PATH_GRID,
   },
@@ -106,6 +122,9 @@ export const PATH_SPECS = {
       shift_curve: [0.01, 0.02],
       shift_times: [0.0, 0.5],
     },
+    scheme: 'qe',
+    use_parallel: false,
+    antithetic: false,
     initial_state: [0.04],
     time_grid: { type: 'times', times: [0.0, 0.25, 0.5, 1.0] },
     num_paths: 3,
@@ -113,14 +132,10 @@ export const PATH_SPECS = {
   },
   rough_bergomi: {
     process: ROUGH_BERGOMI,
+    scheme: 'rough_bergomi_euler',
+    use_parallel: false,
     initial_state: [100.0],
     antithetic: true,
-    ...PATH_GRID,
-  },
-  rough_bergomi_cholesky: {
-    process: ROUGH_BERGOMI,
-    initial_state: [100.0],
-    fbm: { type: 'cholesky' },
     ...PATH_GRID,
   },
 };
@@ -225,7 +240,7 @@ const LME_STEPS = [
   },
 ];
 const WORKOUT = {
-  collateral: [{ collateral_type: 'real_estate', book_value: 800_000.0, haircut: 0.3 }],
+  collateral: [{ id: 1, collateral_type: 'real_estate', book_value: 800_000.0, haircut: 0.3 }],
   costs: { direct_cost_rate: 0.05, indirect_cost_rate: 0.03 },
   workout_years: 2.0,
   discount_rate: 0.05,
@@ -263,7 +278,7 @@ export const OHLSON = {
 };
 export const ZMIJEWSKI = {
   net_income_to_total_assets: 0.05,
-  total_liabilities_to_total_assets: 0.6,
+  total_debt_to_total_assets: 0.6,
   current_assets_to_current_liabilities: 1.5,
 };
 export const EXPOSURES = [
@@ -336,10 +351,21 @@ const CAP_PERIODS = [
 ];
 
 const list = (values) => Array.from(values);
-const merton = () => new credit.MertonModel(...MERTON);
-const scale = () => credit.migration.RatingScale.custom(['A', 'B', 'D']);
+const merton = () => new credit.MertonModel(...MERTON, 0, 'terminal', 'geometric_brownian');
+const scale = () => credit.migration.RatingScale.custom(['A', 'B', 'D'], 'D');
 const generator = () => new credit.migration.GeneratorMatrix(scale(), GENERATOR);
-const masterScale = () => new credit.pd.MasterScale(GRADES);
+const masterScale = () =>
+  new credit.pd.MasterScale(
+    {
+      id: 'demo',
+      version: '1',
+      source: 'Illustrative',
+      effective_date: '2026-11-11',
+      applicability: 'Corporate',
+    },
+    'corporate_1y_default_ttc',
+    GRADES
+  );
 const panel = () => new dtsm.YieldPanel(TENORS, YIELDS);
 const money = (estimate) => [Number(estimate.mean.amount), estimate.stderr];
 const json = (handle) => JSON.parse(handle.toJson());
@@ -376,21 +402,45 @@ export const CASES = {
   'merton.spreads': () => [
     merton().impliedSpread(5.0, 0.4),
     merton().debtSpread(5.0),
-    merton().cdsParSpread(5.0, 0.4),
+    merton().cdsProxySpread(5.0, 0.4, 20, 'terminal_proxy'),
   ],
   'merton.implied_equity': () => list(merton().impliedEquity(1.0)),
   'merton.kmv_default_point': () => credit.MertonModel.kmvDefaultPoint(40.0, 60.0),
   'merton.hazard_curve_sp': () =>
-    merton().toHazardCurve('ACME', '2025-01-15', [1.0, 3.0, 5.0], 0.4, 'act_365f').sp(5.0),
-  'merton.simulate_paths': () => list(merton().simulatePaths(2, 4, 1.0, 7, true).assetValues),
+    merton()
+      .toHazardCurve('ACME', '2025-01-15', [1.0, 3.0, 5.0], 0.4, 'act_365f', {
+        survival_basis: 'terminal_proxy',
+      })[0]
+      .sp(5.0),
+  'merton.simulate_paths': () => list(merton().simulatePaths(2, 4, 1.0, 7, 0, true).assetValues),
   'merton.from_equity': () => {
-    const m = credit.MertonModel.fromEquity(30.0, 0.6, 80.0, 0.05, 0.0, 1.0);
+    const m = credit.MertonModel.fromEquity(30.0, 0.6, 80.0, 0.05, 0.0, 1.0, {
+      max_iterations: 100,
+      value_rel_tol: 1e-11,
+      vol_rel_tol: 1e-11,
+    })[0];
     return [m.assetValue, m.assetVol];
   },
-  'merton.from_cds_spread': () =>
-    credit.MertonModel.fromCdsSpread(250.0, 0.4, 80.0, 0.05, 5.0, 100.0, 0.0).assetVol,
+  'merton.from_cds_proxy_spread': () =>
+    credit.MertonModel.fromCdsProxySpread({
+      quote_bp: 250.0,
+      quote_tolerance_bp: 1e-8,
+      debt_barrier: 80.0,
+      asset_value: 100.0,
+      recovery: 0.4,
+      risk_free_rate: 0.05,
+      payout_rate: 0.0,
+      maturity: 5.0,
+      intervals: 20,
+      bracket: [0.15, 0.4],
+      vol_tolerance: 1e-13,
+      max_iterations: 100,
+    })[0].assetVol,
   'merton.from_target_pd': () =>
-    credit.MertonModel.fromTargetPd(100.0, 0.25, 0.05, 0.03, 0.05, 1.0).debtBarrier,
+    credit.MertonModel.fromTargetPd(100.0, 0.25, 0.05, 0.03, 0.05, 1.0, {
+      measure: 'risk_neutral',
+      log_tail_tolerance: 1e-11,
+    })[0].debtBarrier,
   'merton.credit_grades': () =>
     credit.MertonModel.creditGrades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5).defaultProbability(5.0),
   'merton.new_with_dynamics': () =>
@@ -411,7 +461,7 @@ export const CASES = {
       0.05,
       0.0,
       JSON.parse(credit.MertonBarrierType.terminal().toJson()),
-      JSON.parse(credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1).toJson())
+      JSON.parse(credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1, 1e-16, 1_000_000).toJson())
     ).defaultProbability(1.0),
   'dynamic_recovery.recovery_at_notional': () => [
     credit.DynamicRecoverySpec.constant(0.4).recoveryAtNotional(250.0),
@@ -448,9 +498,9 @@ export const CASES = {
     }),
   ],
   rating_factors: () => [
-    credit.RatingFactorTable.fromRegistryId('moodys_standard').getFactor('B2'),
-    credit.RatingFactorTable.defaultCalibration().getFactor('Baa3'),
-    credit.RatingFactorTable.defaultCalibration().defaultFactor,
+    credit.RatingFactorTable.fromJson(factorFixture).getFactor('B2'),
+    credit.RatingFactorTable.fromJson(factorFixture).getFactor('Baa3'),
+    credit.RatingFactorTable.fromJson(factorFixture).ratingFromWarf(485),
   ],
   'liability_management.exchange_offer': () => {
     const usd = (amount) => ({ amount, currency: 'USD' });
@@ -479,19 +529,19 @@ export const CASES = {
     ];
   },
   'lgd.beta_recovery_samples': () => [
-    list(new credit.lgd.BetaRecovery(0.4, 0.2).sampleSeeded(4, 42)),
-    list(new credit.lgd.BetaRecovery(0.4, 0.2).sampleSeeded(4, 42)),
+    list(new credit.lgd.BetaRecovery(0.4, 0.2).sampleSeeded(4, 42, 0)),
+    list(new credit.lgd.BetaRecovery(0.4, 0.2).sampleSeeded(4, 42, 0)),
   ],
   'lgd.seniority_calibration_ids': () => credit.lgd.seniorityCalibrationIds(),
   'lgd.seniority_recovery_stats': () => [
-    credit.lgd.seniorityRecoveryStats('senior_unsecured', 'moodys_recovery_1982_2023').mean,
-    credit.lgd.seniorityRecoveryStats('senior_unsecured', 'moodys_recovery_1982_2023').stdDev,
-    credit.lgd.seniorityRecoveryStats('senior_secured', 'sp_recovery_historical').mean,
+    credit.lgd.seniorityRecoveryStats('senior_unsecured', 'illustrative_recovery_a_v1').mean,
+    credit.lgd.seniorityRecoveryStats('senior_unsecured', 'illustrative_recovery_a_v1').stdDev,
+    credit.lgd.seniorityRecoveryStats('senior_secured', 'illustrative_recovery_b_v1').mean,
   ],
   'lgd.workout': () => {
     const workout = credit.lgd.WorkoutLgd.builder()
-      .collateral({ collateral_type: 'real_estate', book_value: 800_000.0, haircut: 0.3 })
-      .collateralPieces([{ collateral_type: 'cash', book_value: 50_000.0, haircut: 0.0 }])
+      .collateral({ id: 1, collateral_type: 'real_estate', book_value: 800_000.0, haircut: 0.3 })
+      .collateralPieces([{ id: 2, collateral_type: 'cash', book_value: 50_000.0, haircut: 0.0 }])
       .workoutYears(2.0)
       .discountRate(0.05)
       .costs(new credit.lgd.WorkoutCosts(0.05, 0.03))
@@ -500,16 +550,16 @@ export const CASES = {
       workout.evaluate(1_000_000.0),
       workout.evaluate(1_000_000.0).net_recovery,
       credit.lgd.WorkoutLgd.fromJson(WORKOUT).evaluate(1_000_000.0),
-      credit.lgd.WorkoutCosts.standard().totalRate,
+      new credit.lgd.WorkoutCosts(0.05, 0.03).totalRate,
     ];
   },
   'lgd.downturn': () => [
     credit.lgd.DownturnLgd.stressed(0.15, 0.3, 0.999).adjust(0.35),
-    credit.lgd.DownturnLgd.regulatoryFloor(0.08, 0.1).adjust(0.35),
+    credit.lgd.DownturnLgd.addOnAndFloor(0.08, 0.1).adjust(0.35),
     credit.lgd.DownturnLgd.stressed(0.15, 0.3, 0.999).adjust(0.35),
-    credit.lgd.DownturnLgd.regulatoryFloor(0.08, 0.1).adjust(0.35),
-    credit.lgd.DownturnLgd.defaultCalibration().adjust(0.2),
-    credit.lgd.DownturnLgd.fromRegistryId('basel_unsecured').adjust(0.2),
+    credit.lgd.DownturnLgd.addOnAndFloor(0.08, 0.1).adjust(0.35),
+    credit.lgd.DownturnLgd.addOnAndFloor(0.08, 0.1).adjust(0.2),
+    credit.lgd.DownturnLgd.addOnAndFloor(0.05, 0.25).adjust(0.2),
   ],
   'lgd.ead': () => {
     const ead = new credit.lgd.EadCalculator(600.0, 400.0, 0.75);
@@ -530,13 +580,14 @@ export const CASES = {
     credit.pd.centralTendency([0.01, 0.02, 0.015]),
   ],
   'pd.master_scale': () => [
-    masterScale().mapPd(0.02),
+    masterScale().mapPd(0.02, 'corporate_1y_default_ttc'),
     masterScale()
-      .mapPds([0.5, 0.001, 0.05])
+      .mapPds([0.5, 0.001, 0.05], 'corporate_1y_default_ttc')
       .map((row) => row.grade),
-    masterScale().mapScore(credit.scoring.zmijewskiScore(ZMIJEWSKI)).grade,
-    credit.pd.MasterScale.defaultCalibration().nGrades,
-    credit.pd.MasterScale.fromRegistryId('moodys_assumptions').nGrades,
+    credit.pd.MasterScale.fromJson(repoFile('finstack-quant/models/tests/data/pd_scale.json'))
+      .nGrades,
+    credit.pd.MasterScale.fromJson(repoFile('finstack-quant/models/tests/data/pd_scale_b.json'))
+      .nGrades,
   ],
   scoring: () => [
     credit.scoring.altmanZScore(ALTMAN_Z),
@@ -545,8 +596,8 @@ export const CASES = {
     credit.scoring.altmanEmScore(ALTMAN_Z_DOUBLE_PRIME),
     credit.scoring.ohlsonOScore(OHLSON),
     credit.scoring.zmijewskiScore(ZMIJEWSKI),
-    credit.scoring.creditScoreReport({ model: 'zmijewski_score', input: ZMIJEWSKI }),
-    credit.scoring.creditScoreReport({ model: 'altman_z_score', input: ALTMAN_Z }),
+    credit.scoring.creditScore({ model: 'zmijewski_score', input: ZMIJEWSKI }),
+    credit.scoring.creditScore({ model: 'altman_z_score', input: ALTMAN_Z }),
   ],
   entity_recovery: () => credit.entityRecovery.entityRecovery(RECOVERY_STRUCTURE),
   lme_recovery: () => credit.lmeRecovery.lmeRecovery(RECOVERY_STRUCTURE, LME_STEPS),
@@ -555,8 +606,8 @@ export const CASES = {
     credit.migration.RatingScale.notched().nStates,
     credit.migration.RatingScale.standardWithNr().labels(),
     credit.migration.RatingScale.standard().indexOf('BBB'),
-    credit.migration.RatingScale.standard().warf('B'),
-    credit.migration.RatingScale.standard().ratingFromWarf(610.0),
+    credit.RatingFactorTable.fromJson(factorFixture).getFactor('B'),
+    credit.RatingFactorTable.fromJson(factorFixture).ratingFromWarf(610.0),
     scale().defaultState(),
   ],
   'migration.transition_matrix': () => {
@@ -574,27 +625,30 @@ export const CASES = {
     generator().intensity('A', 'B'),
     credit.migration.project(generator(), 2.0).toRows(),
     credit.migration.GeneratorMatrix.fromTransitionMatrix(
-      new credit.migration.TransitionMatrix(scale(), TRANSITIONS, 1.0)
+      new credit.migration.TransitionMatrix(scale(), TRANSITIONS, 1.0),
+      'diagonal_adjustment',
+      1e-2,
+      1e-2
     ).toRows(),
   ],
   'migration.simulate': () => {
     const simulator = new credit.migration.MigrationSimulator(generator(), 5.0);
-    const batch = simulator.simulate(0, 50, 7);
+    const batch = simulator.simulate(0, 50, 7, 0, 10000);
     return [
-      batch.defaultRate,
+      batch.defaultFrequency,
       batch.length,
       batch.paths[0].transitions(),
       batch.paths[3].labelAt(5.0),
-      simulator.empiricalMatrix(200, 7).toRows(),
+      simulator.simulatedTransitionMatrix(200, 7, 0, 10000).toRows(),
     ];
   },
 
   'correlation.recovery': () => {
-    const spec = correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0.4);
+    const spec = correlation.RecoverySpec.logisticNormal(0.4, 1.0416666666666667, 0.4);
     const model = spec.build();
-    const independentSpec = correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0);
+    const independentSpec = correlation.RecoverySpec.logisticNormal(0.4, 1.0416666666666667, 0);
     const independent = independentSpec.build();
-    const perfectSpec = correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 1);
+    const perfectSpec = correlation.RecoverySpec.logisticNormal(0.4, 1.0416666666666667, 1);
     const perfect = perfectSpec.build();
     try {
       return [
@@ -628,20 +682,24 @@ export const CASES = {
     return [
       list(kind().correlationMatrix),
       list(kind().volatilities),
-      kind().diagonalFactorContribution(1, 0.5),
-      correlation.LatentFactorSpec.singleFactor(0.25, 0.1).build().modelName,
-      correlation.LatentTwoFactor.rmbsStandard().choleskyL11,
-      correlation.LatentTwoFactor.cloStandard().correlation,
+      list(kind().generateCorrelatedFactors([0.0, 0.5])),
+      correlation.LatentFactorSpec.singleFactor(0.25).build().modelName,
+      new correlation.LatentTwoFactor(0.2, 0.25, -0.3).choleskyL11,
+      new correlation.LatentTwoFactor(0.15, 0.3, -0.2).correlation,
       new correlation.LatentTwoFactor(0.2, 0.25, -0.3).choleskyL10,
-      new correlation.LatentSingleFactor(0.25, 0.1).volatility,
+      new correlation.LatentSingleFactor(0.25).volatility,
       list(
         new correlation.LatentMultiFactor(
-          2,
+          ['A', 'B'],
+          1e-10,
           [0.2, 0.3],
           [1.0, 0.5, 0.5, 1.0]
         ).generateCorrelatedFactors([1.0, -1.0])
       ),
-      list(correlation.LatentMultiFactor.uncorrelated(2, [0.2, 0.3]).correlationMatrix),
+      list(
+        correlation.LatentMultiFactor.uncorrelated(['A', 'B'], 1e-10, [0.2, 0.3]).correlationMatrix
+      ),
+      list(kind().generateCorrelatedFactors([1.0, -1.0])),
     ];
   },
   'correlation.cholesky_psd': () => correlation.choleskyPsd([1.0, 0.5, 0.5, 1.0], 2, 0.0),
@@ -657,9 +715,14 @@ export const CASES = {
       loss(correlation.simulatePortfolioLoss(EXPOSURES, config)),
       loss(
         correlation.simulatePortfolioLoss(
-          EXPOSURES,
+          EXPOSURES.map(({ id, notional, default_probability, factor_loadings }) => ({
+            id,
+            notional,
+            default_probability,
+            factor_loadings,
+          })),
           { ...config, recovery_factor_index: 0 },
-          correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0.4).toJson()
+          correlation.RecoverySpec.logisticNormal(0.4, 1.0416666666666667, 0.4).toJson()
         )
       ),
       correlation.maxPortfolioLossPaths(),
@@ -667,7 +730,7 @@ export const CASES = {
   },
   'correlation.spec_json': () => [
     json(correlation.CopulaSpec.studentT(5.0)),
-    json(correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0.4)),
+    json(correlation.RecoverySpec.logisticNormal(0.4, 1.0416666666666667, 0.4)),
   ],
 
   'factor.forecast_years': () => {
@@ -759,14 +822,14 @@ export const CASES = {
   },
 
   'monte_carlo.european': () => {
-    const european = new monteCarlo.EuropeanPricer(2000, 42, false);
+    const european = new monteCarlo.EuropeanPricer(2000, 42, false, false);
     return [
-      money(european.priceGbm(gbmMarket('call'), gbmGrid).estimate),
+      money(european.priceGbm(gbmMarket('call'), gbmGrid, 'USD').estimate),
       money(european.priceGbm(gbmMarket('put'), { ...gbmGrid, num_steps: 16 }, 'EUR').estimate),
     ];
   },
   'monte_carlo.gbm_capture': () => {
-    const european = new monteCarlo.EuropeanPricer(10, 42, false);
+    const european = new monteCarlo.EuropeanPricer(10, 42, false, false);
     const result = european.priceGbm(gbmMarket('call'), { ...gbmGrid, num_steps: 3 }, 'USD', {
       mode: 'sample',
       count: 3,
@@ -777,16 +840,16 @@ export const CASES = {
     return result.capture;
   },
   'monte_carlo.asian': () => {
-    const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
+    const asian = new monteCarlo.PathDependentPricer(2000, 42, false, false);
     return [
-      money(asian.priceAsian(gbmMarket('call'), asianSettings).estimate),
-      money(asian.priceAsian(gbmMarket('put'), asianSettings).estimate),
+      money(asian.priceAsian(gbmMarket('call'), asianSettings, 'USD').estimate),
+      money(asian.priceAsian(gbmMarket('put'), asianSettings, 'USD').estimate),
     ];
   },
   'monte_carlo.lrm_greeks': () => {
-    const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
+    const asian = new monteCarlo.PathDependentPricer(2000, 42, false, false);
     return [
-      asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings),
+      asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings, 'USD'),
       asian.priceWithLrmGreeks(gbmMarket('put'), asianSettings, 'EUR'),
     ];
   },
@@ -839,9 +902,10 @@ export const CASES = {
     ),
   ],
   'monte_carlo.relative_stderr': () => {
-    const { estimate } = new monteCarlo.EuropeanPricer(2000, 42, false).priceGbm(
+    const { estimate } = new monteCarlo.EuropeanPricer(2000, 42, false, false).priceGbm(
       gbmMarket('call'),
-      gbmGrid
+      gbmGrid,
+      'USD'
     );
     return monteCarlo.relativeStderr(estimate);
   },
@@ -857,10 +921,23 @@ export const CASES = {
     ];
   },
   'hull_white.functions': () => [
-    hullWhite.hw1fConvexityAdjustment(0.05, 0.01, 1.0, 1.25),
+    hullWhite.hw1fConvexityAdjustment(
+      new hullWhite.HullWhiteParams(0.05, 0.01),
+      0,
+      1,
+      1.25,
+      0.25,
+      0.06
+    ),
     new hullWhite.HullWhiteParams(0.05, 0.01).bondVol(0.0, 1.0, 5.0),
     hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, 0.02, true),
-    hullWhite.hw1fCapletForwardRateNormalVol(0.05, 0.01, 1.0, 0.25),
+    hullWhite.hw1fCapletForwardRateNormalVol(
+      new hullWhite.HullWhiteParams(0.05, 0.01),
+      [1, 1, 1.25, 1.25, 0.25],
+      [1.01, 1, 0.96],
+      1e-14,
+      1e-12
+    ),
     hullWhite.hw1fCapFloorPrice(
       new hullWhite.HullWhiteParams(0.05, 0.01),
       CAP_PERIODS,
@@ -880,28 +957,28 @@ export const CASES = {
   ],
   'dtsm.yield_panel': () => [panel().numDates, panel().numTenors, panel().yieldChanges()],
   'dtsm.diebold_li': () => {
-    const model = new dtsm.DieboldLi().fit(panel());
+    const model = new dtsm.DieboldLi(0.7308).fit(panel(), 'indexed');
     return [
       model.forecast(1).yields,
       model.loadingMatrix(),
       model.phi,
       list(model.longRunMean),
       model.factors.r_squared_avg,
-      new dtsm.DieboldLi().extractFactors(panel()).factors.r_squared_avg,
+      new dtsm.DieboldLi(0.7308).extractFactors(panel()).factors.r_squared_avg,
       model.forecast(2).yields,
     ];
   },
   'dtsm.yield_pca': () => {
-    const pca = dtsm.YieldPca.fit(panel());
+    const pca = dtsm.YieldPca.fit(panel(), 'indexed');
     return [
       list(pca.varianceExplained),
       list(pca.eigenvalues),
       pca.componentsForThreshold(0.9),
       list(pca.scenario([1.0])),
-      list(pca.applyScenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-      dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).truncated(2).eigenvalues,
-      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).scenario([1.0, 0.0])),
-      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).cumulativeVariance),
+      list(pca.applyScenario(TENORS, [0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
+      dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS, 'indexed').truncated(2).eigenvalues,
+      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS, 'indexed').scenario([1.0, 0.0])),
+      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS, 'indexed').cumulativeVariance),
     ];
   },
 
@@ -909,17 +986,20 @@ export const CASES = {
     const localVol = volatility.localVolFromImpliedVol(
       core.VolSurface.fromJson(LV_IMPLIED),
       LV_FORWARDS,
-      'flat'
+      'flat',
+      null,
+      null
     );
     return [
       localVol,
-      volatility.localVolValue(localVol, 0.75, 95.0),
-      volatility.localVolValue(localVol, 5.0, 60.0),
-      volatility.localVolFromImpliedVolSmoothed(
+      volatility.localVolValue(localVol, 0.75, 95.0, 'flat'),
+      volatility.localVolValue(localVol, 5.0, 60.0, 'flat'),
+      volatility.localVolFromImpliedVol(
         core.VolSurface.fromJson(LV_IMPLIED),
         LV_FORWARDS,
-        10.0,
-        'flat'
+        'flat',
+        null,
+        10.0
       ),
     ];
   },
@@ -948,14 +1028,28 @@ export const CASES = {
       cube(),
       5.0,
       strikes,
-      'lognormal',
-      'vol'
+      'black_lognormal',
+      'vol',
+      'SABR-TENOR'
     );
     return [
       surfaceVols(tenorSlice),
-      surfaceVols(volatility.materializeCubeTenorSlice(cube(), 5.0, strikes, 'normal', 'vol')),
-      surfaceVols(volatility.materializeCubeExpirySlice(cube(), 1.0, strikes, 'lognormal')),
-      surfaceVols(volatility.materializeCubeExpirySlice(cube(), 1.0, strikes, 'normal')),
+      surfaceVols(
+        volatility.materializeCubeTenorSlice(cube(), 5.0, strikes, 'normal', 'vol', 'SABR-TENOR')
+      ),
+      surfaceVols(
+        volatility.materializeCubeExpirySlice(
+          cube(),
+          1.0,
+          strikes,
+          'black_lognormal',
+          'vol',
+          'SABR-EXPIRY'
+        )
+      ),
+      surfaceVols(
+        volatility.materializeCubeExpirySlice(cube(), 1.0, strikes, 'normal', 'vol', 'SABR-EXPIRY')
+      ),
       volatility.getSurfaceVol(tenorSlice, 1.5, 0.025),
       volatility.getSurfaceVolClamped(tenorSlice, 9.0, 0.5),
     ];
@@ -965,7 +1059,9 @@ export const CASES = {
       cube(),
       1.0,
       [0.02, 0.03, 0.04],
-      'lognormal'
+      'black_lognormal',
+      'vol',
+      'SABR-EXPIRY'
     );
     const gridSlice = new core.VolCubeExpirySlice(
       'GRID',
@@ -997,7 +1093,9 @@ export const CASES = {
           {}
         ),
         INPUTS.fx_forwards,
-        'vol'
+        'vol',
+        'FX-STRIKES',
+        1e-3
       )
     ),
   'volatility.sabr_smile': () => {
@@ -1005,7 +1103,7 @@ export const CASES = {
       new volatility.SabrParameters(0.2, 1.0, 0.3, -0.2),
       100.0,
       1.5,
-      'black_lognormal'
+      'lognormal'
     );
     return [smile.forward, smile.timeToExpiry];
   },
@@ -1058,34 +1156,28 @@ export const CASES = {
     models.asianOptionPrice(asianRequest('call', 'arithmetic', 'terminal')),
   ],
   'closed_form.quanto': () => [
-    models.quantoOptionPrice(
-      {
-        spot: 100.0,
-        strike: 105.0,
-        rate: 0.04,
-        dividend_yield: 0.02,
-        volatility: 0.25,
-        time_to_expiry: 1.5,
-        option_type: 'call',
-      },
-      0.01,
-      0.1,
-      -0.3
-    ),
-    models.quantoOptionPrice(
-      {
-        spot: 100.0,
-        strike: 105.0,
-        rate: 0.04,
-        dividend_yield: 0.02,
-        volatility: 0.25,
-        time_to_expiry: 1.5,
-        option_type: 'put',
-      },
-      0.01,
-      0.1,
-      -0.3
-    ),
+    models.quantoOptionPrice({
+      spot: 100.0,
+      strike: 105.0,
+      payment_df: 0.9417645335842487,
+      foreign_log_carry: -0.015,
+      fx_volatility: 0.1,
+      correlation: -0.3,
+      volatility: 0.25,
+      time: 1.5,
+      option_type: 'call',
+    }),
+    models.quantoOptionPrice({
+      spot: 100.0,
+      strike: 105.0,
+      payment_df: 0.9417645335842487,
+      foreign_log_carry: -0.015,
+      fx_volatility: 0.1,
+      correlation: -0.3,
+      volatility: 0.25,
+      time: 1.5,
+      option_type: 'put',
+    }),
   ],
   'fourier.heston': () => [
     models.hestonPrice(
@@ -1185,7 +1277,14 @@ export const CASES = {
     ),
   ],
   'volatility.calibrate_svi': () =>
-    volatility.calibrateSvi(STRIKES, INPUTS.svi_quotes, 100.0, 1.0, 0.001),
+    volatility.calibrateSvi(STRIKES, INPUTS.svi_quotes, 100.0, 1.0, 0.001, {
+      seed: { a: 0.04, b: 0.1, rho: 0.0, m: 0.0, sigma: 0.1 },
+      residual_tolerance: 1e-12,
+      step_tolerance: 1e-12,
+      max_iterations: 300,
+      density_points: [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+      density_tolerance: 1e-10,
+    }).parameters,
 };
 
 /** Reduce a result to JSON data (typed arrays become arrays). */

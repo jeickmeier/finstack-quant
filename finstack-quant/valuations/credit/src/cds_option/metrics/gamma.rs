@@ -1,9 +1,9 @@
-//! Change in hedge ratio across a ±5 bp move on the model's spread basis.
+//! Quote-space spread curvature and the separate CDX market delta change.
 
 use super::delta::{ForwardHedge, cash_delta};
-use crate::cds_option::CdsOption;
 use crate::cds_option::pricer::synthetic_underlying_cds;
 use crate::cds_option::spread_quadrature::forward::prepare;
+use crate::cds_option::{CdsOption, estimate::Estimate};
 use finstack_quant_core::dates::{Date, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -18,41 +18,61 @@ use finstack_quant_valuations_core::recalibration::RecalibrationProvider;
 const GAMMA_SPREAD_BUMP_BP: f64 = 5.0;
 
 pub(crate) struct GammaCalculator;
+pub(crate) struct SpreadGammaCalculator;
 
 impl MetricCalculator for GammaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        gamma_with_provider(
+        let option = context.instrument_as::<CdsOption>()?;
+        if !option.is_cdx_market() {
+            return Err(Error::Validation("CDS option gamma is a CDX market delta change. Use spread_gamma for par-quote curvature".into()));
+        }
+        let estimate = cdx_gamma(option, &context.curves, context.as_of)?;
+        Ok(estimate.publish(
+            context,
+            &finstack_quant_valuations_core::metrics::MetricId::Gamma,
+        ))
+    }
+}
+
+impl MetricCalculator for SpreadGammaCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let estimate = spread_gamma_with_provider(
             context.instrument_as()?,
             &context.curves,
             context.as_of,
             context.get_recalibration_provider().as_deref(),
             bump_config::resolve(context)?.credit_spread_bump_bp,
-        )
+        )?;
+        Ok(estimate.publish(
+            context,
+            &finstack_quant_valuations_core::metrics::MetricId::SpreadGamma,
+        ))
     }
 }
 
-pub(crate) fn gamma_with_provider(
+pub(in crate::cds_option) fn spread_gamma_with_provider(
     option: &CdsOption,
     curves: &MarketContext,
     as_of: Date,
     provider: Option<&dyn RecalibrationProvider>,
     bump_bp: f64,
-) -> Result<f64> {
-    if option.is_cdx_market() {
-        return cdx_gamma(option, curves, as_of);
-    }
+) -> Result<Estimate> {
+    finstack_quant_core::validation::validate_f64_positive(
+        bump_bp,
+        "CDS option spread bump in bp",
+    )?;
     let Some(hedge) = ForwardHedge::prepare(option, curves, as_of, provider, bump_bp)? else {
-        return Ok(0.0);
+        return Ok(Estimate::default());
     };
-    Ok(hedge.delta_at(GAMMA_SPREAD_BUMP_BP)? - hedge.delta_at(-GAMMA_SPREAD_BUMP_BP)?)
+    hedge.spread_gamma()
 }
 
 /// Reconstruct today's conventional spread from the clean spot CDS. A
 /// conventional quote moves the flat-intensity conversion at the index
 /// maturity, while the original term structure supplies the option forward.
-fn cdx_gamma(option: &CdsOption, curves: &MarketContext, as_of: Date) -> Result<f64> {
+fn cdx_gamma(option: &CdsOption, curves: &MarketContext, as_of: Date) -> Result<Estimate> {
     let Some(ctx) = crate::cds_option::pricer::live_context(option, curves, as_of)? else {
-        return Ok(0.0);
+        return Ok(Estimate::default());
     };
     let discount = curves.get_discount(&option.discount_curve_id)?;
     let hazard = curves.get_hazard(&option.credit_curve_id)?;
@@ -92,7 +112,7 @@ fn cdx_gamma(option: &CdsOption, curves: &MarketContext, as_of: Date) -> Result<
     let scale = ctx.scale * discount.df_between_dates(as_of, settlement)?;
     let high = cash_delta(&ctx, scale * cash_move(quote + step)?)?;
     let low = cash_delta(&ctx, scale * cash_move(quote - step)?)?;
-    Ok(high - low)
+    high.difference(low, 1.0)
 }
 
 #[cfg(test)]
@@ -132,8 +152,8 @@ mod tests {
         let curves = market(0.016)?;
         let hedges = |option: &CdsOption| -> Result<(f64, f64)> {
             Ok((
-                delta_with_provider(option, &curves, AS_OF, None, 1.0)?,
-                gamma_with_provider(option, &curves, AS_OF, None, 1.0)?,
+                delta_with_provider(option, &curves, AS_OF, None, 1.0)?.value,
+                cdx_gamma(option, &curves, AS_OF)?.value,
             ))
         };
         let (delta, gamma) = hedges(&index_option(1.0)?)?;
@@ -153,7 +173,7 @@ mod tests {
             cdx_gamma(&option, &market(0.0002)?, AS_OF).expect_err("negative conventional quote");
         assert!(error.to_string().contains("lower spot quote"));
         assert_eq!(
-            cdx_gamma(&option, &MarketContext::new(), option.expiry)?,
+            cdx_gamma(&option, &MarketContext::new(), option.expiry)?.value,
             0.0
         );
         Ok(())

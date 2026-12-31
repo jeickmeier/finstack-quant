@@ -26,9 +26,7 @@ use finstack_quant_core::market_data::surfaces::{
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_cap_floor_hw1f;
 use finstack_quant_valuations_core::instruments::pricing_overrides::{
     InstrumentPricingOverrides, ModelConfig,
 };
@@ -196,16 +194,10 @@ fn capture_hw1f<T: Instrument + serde::Serialize>(
         let config = Hw1fMcConfig::default().with_instrument_overrides(
             &finstack_quant_core::types::InstrumentId::new(inst.id()),
             model_config.mc_paths,
-            model_config.mc_seed_scenario.as_deref(),
+            Some(model_config.mc_seed_scenario.as_deref().unwrap_or("base")),
         );
-        let parameters = resolve_hw1f_params(
-            Hw1fParamFamily::CapFloor(key),
-            model_config,
-            None,
-            case,
-            market,
-        )
-        .expect("capture HW1F parameters");
+        let parameters = resolve_cap_floor_hw1f(&key, model_config, None, case, market, as_of)
+            .expect("capture HW1F parameters");
         assert_eq!(
             result.get_measures()["mc_num_paths"],
             config.num_paths as f64

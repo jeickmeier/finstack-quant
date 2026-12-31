@@ -180,9 +180,9 @@ impl PyCdsTrancheQuote {
     #[new]
     #[pyo3(text_signature = "(params)")]
     fn new(params: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let inner: CdsTrancheQuote = py_to_serde(params.py(), params, "CdsTrancheQuote params")?;
-        inner.validate().map_err(core_to_py)?;
-        Ok(Self { inner })
+        Ok(Self {
+            inner: py_to_serde(params.py(), params, "CdsTrancheQuote params")?,
+        })
     }
 }
 
@@ -212,6 +212,8 @@ serde_getters!(
         | {
             convention = &s.inner.convention;
             credit_events = &s.inner.credit_events;
+            schedule = &s.inner.schedule;
+            terms = &s.inner.terms;
         }
 );
 

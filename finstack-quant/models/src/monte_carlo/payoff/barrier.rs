@@ -120,6 +120,12 @@ pub struct BarrierOptionParams<'a> {
     pub monitoring: BarrierMonitoring,
 }
 
+#[derive(Debug, Clone)]
+enum HitDiscount {
+    Flat(f64),
+    Grid(std::sync::Arc<[f64]>),
+}
+
 /// Barrier option payoff with bridge correction.
 ///
 /// A generic barrier option (Call or Put) with a barrier that can knock in or out,
@@ -147,12 +153,8 @@ pub struct BarrierOptionPayoff {
     times: Vec<f64>,
     /// Contractual monitoring convention mapped onto the simulation grid.
     monitoring: BarrierMonitoring,
-    /// When `Some(r)`, knock-out rebates are paid **at the hit time** τ and
-    /// compounded forward to maturity at the continuously compounded rate
-    /// `r`, so the engine's maturity discount factor `DF(T)` nets to the
-    /// correct `DF(τ)`. `None` keeps the at-expiry convention. See
-    /// [`Self::with_rebate_at_hit`].
-    rebate_at_hit_rate: Option<f64>,
+    /// An early rebate requires the discount law on the monitoring clock.
+    hit_discount: Option<HitDiscount>,
 
     last_step: Option<usize>,
     observations: usize,
@@ -209,7 +211,7 @@ impl BarrierOptionPayoff {
             bridge,
             times,
             monitoring,
-            rebate_at_hit_rate: None,
+            hit_discount: None,
             last_step: None,
             observations: 0,
             terminal_spot: 0.0,
@@ -252,8 +254,41 @@ impl BarrierOptionPayoff {
     ///   the engine's maturity discount nets to `DF(τ)`. A knock-in can only pay at expiry.
     #[must_use]
     pub fn with_rebate_at_hit(mut self, rate: f64) -> Self {
-        self.rebate_at_hit_rate = Some(rate);
+        self.hit_discount = Some(HitDiscount::Flat(rate));
         self
+    }
+
+    /// Pay a knock-out rebate at first passage using log-linear discount factors.
+    ///
+    /// # Arguments
+    ///
+    /// * `factors` - Positive finite discount factors from valuation to every
+    ///   stored model knot, starting at one. The last factor must be the one
+    ///   used for engine settlement. Discrete hits use the exact stored value.
+    pub fn with_rebate_discounts(mut self, factors: Vec<f64>) -> Result<Self> {
+        if factors.len() != self.times.len()
+            || factors.first() != Some(&1.0)
+            || factors.iter().any(|x| !x.is_finite() || *x <= 0.0)
+            || self.rebate.is_none()
+            || !self.barrier_type.is_knock_out()
+            || self.initial_barrier_hit
+        {
+            return Err(Error::Validation(
+                "invalid knock-out rebate discounts".into(),
+            ));
+        }
+        self.hit_discount = Some(HitDiscount::Grid(factors.into()));
+        Ok(self)
+    }
+
+    fn hit_factor(&self, factors: &[f64]) -> f64 {
+        let i = self.times.partition_point(|&t| t < self.hit_time);
+        if self.times[i].to_bits() == self.hit_time.to_bits() {
+            return factors[i];
+        }
+        let left = self.times[i - 1];
+        let w = (self.hit_time - left) / (self.times[i] - left);
+        ((1.0 - w) * factors[i - 1].ln() + w * factors[i].ln()).exp()
     }
 
     /// Signed distance, positive on the safe side. Preserve adjacent spots.
@@ -336,7 +371,7 @@ impl BarrierOptionPayoff {
             self.previous_ln_ratio = Some(b);
             return Ok(None);
         }
-        if self.rebate_at_hit_rate.is_none()
+        if self.hit_discount.is_none()
             || self.rebate.is_none_or(|m| m.amount_decimal().is_zero())
             || !self.barrier_type.is_knock_out()
         {
@@ -378,10 +413,17 @@ impl BarrierOptionPayoff {
         let Some(rebate) = self.rebate else {
             return Ok(Some(Money::zero(currency)));
         };
-        if let Some(rate) = self.rebate_at_hit_rate
+        if let Some(law) = &self.hit_discount
             && !rebate.amount_decimal().is_zero()
         {
-            let growth = (rate * (self.times[self.maturity_step] - self.hit_time)).exp();
+            let growth = match law {
+                HitDiscount::Flat(rate) => {
+                    (rate * (self.times[self.maturity_step] - self.hit_time)).exp()
+                }
+                HitDiscount::Grid(factors) => {
+                    self.hit_factor(factors) / factors[self.maturity_step]
+                }
+            };
             if !growth.is_finite() || growth == 0.0 {
                 return Err(Error::Validation(
                     "unrepresentable rebate carry factor".into(),
@@ -392,8 +434,13 @@ impl BarrierOptionPayoff {
         Ok(Some(rebate))
     }
 
-    fn intrinsic_amount(&self) -> f64 {
-        self.option_type.intrinsic(self.terminal_spot, self.strike) * self.notional
+    fn intrinsic_amount(&self) -> Result<f64> {
+        super::vanilla::option_amount(
+            self.option_type,
+            self.terminal_spot,
+            self.strike,
+            self.notional,
+        )
     }
 }
 
@@ -489,6 +536,29 @@ fn first_passage(left: f64, right: f64, a: f64, c: f64, log_target: f64) -> Resu
 impl Payoff for BarrierOptionPayoff {
     observation_methods!();
 
+    fn validate_settlement(&self, currency: Currency, discount_factor: f64) -> Result<()> {
+        if let Some(rebate) = self.rebate {
+            super::check_currency(rebate, currency)?;
+        }
+        if let Some(law) = &self.hit_discount {
+            let invalid = || Error::Validation("at-hit discount missing maturity node".into());
+            let expected = match law {
+                HitDiscount::Flat(rate) => {
+                    (-rate * self.times.get(self.maturity_step).ok_or_else(invalid)?).exp()
+                }
+                HitDiscount::Grid(factors) => {
+                    *factors.get(self.maturity_step).ok_or_else(invalid)?
+                }
+            };
+            if expected.to_bits() != discount_factor.to_bits() {
+                return Err(Error::Validation(
+                    "at-hit and maturity discounts must share one discount law".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn capture_settlement(
         &self,
         step: usize,
@@ -498,7 +568,7 @@ impl Payoff for BarrierOptionPayoff {
     ) -> finstack_quant_core::Result<()> {
         let component = if self.is_active() {
             "option"
-        } else if self.rebate_at_hit_rate.is_none() && self.rebate.is_some() {
+        } else if self.hit_discount.is_none() && self.rebate.is_some() {
             "rebate"
         } else {
             // A timed rebate has already been emitted at its original cash amount.
@@ -545,14 +615,17 @@ impl Payoff for BarrierOptionPayoff {
                 },
             )?;
             if path.request().cashflows
-                && let Some(rate) = self.rebate_at_hit_rate
+                && let Some(law) = &self.hit_discount
                 && let Some(rebate) = self.rebate
             {
                 // At-hit cash is carried forward to maturity inside the
                 // payoff before the engine applies its pricing multiplier.
-                let discount_factor = path
-                    .discount_factor()
-                    .map(|df| df * (rate * (self.times[self.maturity_step] - self.hit_time)).exp());
+                let discount_factor = match law {
+                    HitDiscount::Flat(rate) => path.discount_factor().map(|df| {
+                        df * (rate * (self.times[self.maturity_step] - self.hit_time)).exp()
+                    }),
+                    HitDiscount::Grid(factors) => Some(self.hit_factor(factors)),
+                };
                 let payment_date = if self.hit_time.to_bits() == state.time.to_bits() {
                     self.observation_dates().get(state.step).copied().flatten()
                 } else {
@@ -609,8 +682,8 @@ impl Payoff for BarrierOptionPayoff {
             || self
                 .rebate
                 .is_some_and(|v| v.amount_decimal().is_sign_negative())
-            || self.rebate_at_hit_rate.is_some_and(|r| {
-                !r.is_finite()
+            || self.hit_discount.as_ref().is_some_and(|law| {
+                matches!(law, HitDiscount::Flat(rate) if !rate.is_finite())
                     || self.initial_barrier_hit
                     || self.rebate.is_none()
                     || !self.barrier_type.is_knock_out()
@@ -687,7 +760,7 @@ impl Payoff for BarrierOptionPayoff {
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
         match self.settlement_rebate(currency)? {
             Some(rebate) => Ok(rebate),
-            None => Money::from_model_value(self.intrinsic_amount(), currency),
+            None => Money::from_model_value(self.intrinsic_amount()?, currency),
         }
     }
 
@@ -695,7 +768,7 @@ impl Payoff for BarrierOptionPayoff {
     fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
         match self.settlement_rebate(currency)? {
             Some(rebate) => Ok(rebate.amount()),
-            None => super::model_value_amount(self.intrinsic_amount(), currency),
+            None => super::model_value_amount(self.intrinsic_amount()?, currency),
         }
     }
 

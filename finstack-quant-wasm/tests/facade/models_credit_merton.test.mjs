@@ -32,7 +32,7 @@ await init({ module_or_path: readFileSync(WASM_BG) });
 
 const credit = models.credit;
 const { core } = facade;
-const model = new credit.MertonModel(100.0, 0.25, 80.0, 0.05);
+const model = new credit.MertonModel(100.0, 0.25, 80.0, 0.05, 0, 'terminal', 'geometric_brownian');
 
 test('models owns all reusable model namespaces exclusively', () => {
   assert.ok(models.monteCarlo);
@@ -94,7 +94,7 @@ test('kmv default point is short-term debt plus half of long-term debt', () => {
 test('the three spread conventions are ordered as their assumptions imply', () => {
   const zeroCoupon = model.impliedSpread(5.0, 0.4);
   const endogenous = model.debtSpread(5.0);
-  const parSpread = model.cdsParSpread(5.0, 0.4);
+  const parSpread = model.cdsProxySpread(5.0, 0.4, 20, 'terminal_proxy');
   // Terminal loss with 40% recovery, QuantLib equity complement and
   // O'Kane quarterly ACT/360 premiums with midpoint default and half accrual.
   assert.ok(Math.abs(zeroCoupon - 0.03756480008763062) < 1e-12);
@@ -105,7 +105,15 @@ test('the three spread conventions are ordered as their assumptions imply', () =
 });
 
 test('zero-coupon spread conventions retain near-par losses', () => {
-  const nearPar = new credit.MertonModel(7.538324933661922, 0.2, 1.0, 0.0);
+  const nearPar = new credit.MertonModel(
+    7.538324933661922,
+    0.2,
+    1.0,
+    0.0,
+    0,
+    'terminal',
+    'geometric_brownian'
+  );
   // Credit record 04; independent 95-digit Decimal put and PD references.
   assert.ok(Math.abs(nearPar.debtSpread(1.0) - 1.466402797233999e-25) < 1e-37);
   assert.ok(Math.abs(nearPar.impliedSpread(1.0, 0.4) - 4.571911814496338e-24) < 2e-36);
@@ -113,7 +121,21 @@ test('zero-coupon spread conventions retain near-par losses', () => {
 
 test('CDS calibration recovers asset volatility from an independent par quote', () => {
   const quoteBp = 460.02564288653116;
-  const calibrated = credit.MertonModel.fromCdsSpread(quoteBp, 0.4, 80.0, 0.05, 5.0, 100.0, 0.0);
+  const [calibrated, residual] = credit.MertonModel.fromCdsProxySpread({
+    quote_bp: quoteBp,
+    quote_tolerance_bp: 1e-8,
+    debt_barrier: 80.0,
+    asset_value: 100.0,
+    recovery: 0.4,
+    risk_free_rate: 0.05,
+    payout_rate: 0.0,
+    maturity: 5.0,
+    intervals: 20,
+    bracket: [0.15, 0.4],
+    vol_tolerance: 1e-13,
+    max_iterations: 100,
+  });
+  assert.ok(Math.abs(residual) <= 1e-8);
   assert.ok(Math.abs(calibrated.assetVol - 0.25) < 1e-6);
 });
 
@@ -126,13 +148,31 @@ test('CreditGrades retains its origin atom and uses independent maturity recover
   }
   assert.ok(Math.abs(grades.impliedSpread(1, 0.6) - 0.04083060683242615) < 1e-15);
   const originError = (e) => e.kind === 'validation' && /origin default mass/.test(e.message);
-  assert.throws(() => grades.cdsParSpread(1, 0.6), originError);
-  assert.throws(() => grades.toHazardCurve('CG', '2026-03-01', [1], 0.6, 'act_365f'), originError);
+  assert.throws(() => grades.cdsProxySpread(1, 0.6, 4, 'unconditional'), originError);
+  assert.throws(
+    () =>
+      grades.toHazardCurve('CG', '2026-03-01', [1], 0.6, 'act_365f', {
+        survival_basis: 'unconditional',
+      }),
+    originError
+  );
+  const [curve, origin] = grades.toHazardCurve('CG', '2026-03-01', [1], 0.6, 'act_365f', {
+    survival_basis: 'alive_conditional',
+  });
+  // CREDIT-04 independent Finger worksheet, ten places.
+  assert.ok(Math.abs(origin - 0.0361517749) < 5.1e-11);
+  assert.ok(Math.abs(curve.sp(1) - 0.9337355272) < 5.1e-11);
 });
 
 test('target-pd calibration honours the payout rate', () => {
-  const withoutPayout = credit.MertonModel.fromTargetPd(100.0, 0.25, 0.05, 0.0, 0.05, 1.0);
-  const withPayout = credit.MertonModel.fromTargetPd(100.0, 0.25, 0.05, 0.03, 0.05, 1.0);
+  const withoutPayout = credit.MertonModel.fromTargetPd(100.0, 0.25, 0.05, 0.0, 0.05, 1.0, {
+    measure: 'risk_neutral',
+    log_tail_tolerance: 1e-11,
+  })[0];
+  const withPayout = credit.MertonModel.fromTargetPd(100.0, 0.25, 0.05, 0.03, 0.05, 1.0, {
+    measure: 'risk_neutral',
+    log_tail_tolerance: 1e-11,
+  })[0];
   assert.ok(withPayout.debtBarrier < withoutPayout.debtBarrier);
   assert.ok(Math.abs(withPayout.defaultProbability(1.0) - 0.05) < 1e-4);
 });
@@ -144,7 +184,11 @@ test('equity calibration and the CreditGrades and explicit-dynamics factories bu
   const [price, vol] = model.impliedEquity(1.0);
   assert.ok(Math.abs(price - equity) < 1e-12);
   assert.ok(Math.abs(vol - equityVol) < 1e-12);
-  const calibrated = credit.MertonModel.fromEquity(equity, equityVol, 80.0, 0.05, 0.0, 1.0);
+  const calibrated = credit.MertonModel.fromEquity(equity, equityVol, 80.0, 0.05, 0.0, 1.0, {
+    max_iterations: 100,
+    value_rel_tol: 1e-11,
+    vol_rel_tol: 1e-11,
+  })[0];
   assert.ok(Math.abs(calibrated.assetValue - 100.0) < 1e-6);
   assert.ok(Math.abs(calibrated.assetVol - 0.25) < 1e-6);
   const grades = credit.MertonModel.creditGrades(40.0, 0.4, 60.0, 0.03, 0.3, 0.5);
@@ -168,7 +212,7 @@ test('equity calibration and the CreditGrades and explicit-dynamics factories bu
         0.05,
         0.0,
         JSON.parse(credit.MertonBarrierType.firstPassage(0.0).toJson()),
-        JSON.parse(credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1).toJson())
+        JSON.parse(credit.AssetDynamics.jumpDiffusion(0.5, -0.05, 0.1, 1e-16, 1_000_000).toJson())
       ),
     (e) => e.kind === 'validation'
   );
@@ -183,14 +227,19 @@ test('equity calibration and the CreditGrades and explicit-dynamics factories bu
 });
 
 test('hazard-curve export returns a core.HazardCurve with the requested day count', () => {
-  const curve = model.toHazardCurve('ACME-HZD', '2024-01-15', [1.0, 3.0, 5.0], 0.4, 'act_360');
+  const [curve] = model.toHazardCurve('ACME-HZD', '2024-01-15', [1.0, 3.0, 5.0], 0.4, 'act_360', {
+    survival_basis: 'terminal_proxy',
+  });
   assert.ok(curve instanceof core.HazardCurve);
   assert.equal(curve.id, 'ACME-HZD');
   assert.equal(JSON.parse(curve.toJson()).day_count, 'act_360');
   assert.ok(Math.abs(curve.sp(5.0) - 0.7146009264872785) < 1e-9);
   assert.ok(Math.abs(model.defaultProbability(5.0) - 0.28539907351272154) < 1e-12);
   assert.throws(
-    () => model.toHazardCurve('ACME-HZD', '2024-01-15', [1.0], 0.4, 'nope'),
+    () =>
+      model.toHazardCurve('ACME-HZD', '2024-01-15', [1.0], 0.4, 'nope', {
+        survival_basis: 'terminal_proxy',
+      }),
     (e) => e.kind === 'validation'
   );
 });
@@ -201,7 +250,7 @@ const SEEDED_FIRST_PATH = [
 ];
 
 test('Merton path simulation is seeded in Rust (PCG64), like Python', () => {
-  const paths = model.simulatePaths(2, 4, 1.0, 7, true);
+  const paths = model.simulatePaths(2, 4, 1.0, 7, 0, true);
   assert.equal(paths.numPaths, 2);
   assert.equal(paths.numSteps, 4);
   assert.equal(paths.valuesPerPath, 5);
@@ -215,6 +264,15 @@ test('Merton path simulation is seeded in Rust (PCG64), like Python', () => {
   assert.equal(paths.path(5), undefined);
   assert.deepEqual(paths.toNested()[0], Array.from(firstPath));
   assert.equal(paths.assetValues.length, 10);
+  const replay = model.simulatePaths(2, 1, 1, '18446744073709551615', '9007199254740993', true);
+  assert.equal(replay.seed, '18446744073709551615');
+  assert.equal(replay.stream, '9007199254740993');
+  assert.equal(replay.antithetic, true);
+  replay.free();
+  assert.throws(
+    () => model.simulatePaths(3, 1, 1, 7, 0, true),
+    (e) => e.kind === 'validation'
+  );
   const copy = credit.SimulatedPaths.fromJson(paths.toJson());
   assert.deepEqual(Array.from(copy.assetValues), Array.from(paths.assetValues));
 });
@@ -258,7 +316,7 @@ const controls = {
 };
 
 test('Merton grids reject indistinguishable knots and nested workspace overflow', () => {
-  assert.throws(() => model.simulatePaths(1, 4, 1.5e-323, 1, false), /time grid/);
+  assert.throws(() => model.simulatePaths(1, 4, 1.5e-323, 1, 0, false), /time grid/);
   assert.throws(
     () =>
       credit.ToggleExerciseModel.equityComparison({
@@ -357,6 +415,9 @@ test('every dynamic-recovery factory is bound and validates (F149)', () => {
   assert.ok(Math.abs(inverse.recoveryAtNotional(200) - 0.2) < 1e-15);
   assert.equal(inverse.baseRecovery, 0.4);
   assert.equal(inverse.baseNotional, 100);
+  assert.equal(R.constant(0.4).baseNotional, undefined);
+  assert.throws(() => inverse.recoveryAtNotional(-1));
+  assert.throws(() => inverse.recoveryAtNotional(Number.NaN));
   assert.equal(inverse.model, 'inverse_linear');
   const power = R.inversePower(0.4, 100, 0.5);
   assert.deepEqual(power.model, { inverse_power: { exponent: 0.5 } });
@@ -392,6 +453,8 @@ test('every endogenous-hazard factory is bound and validates (F149)', () => {
   assert.ok(Math.abs(exponential.hazardAtLeverage(2.0) - 0.27182818284590454) < 1e-15);
   const tabular = H.tabular([1.0, 2.0], [0.05, 0.15]);
   assert.equal(tabular.kind, 'tabular');
+  assert.equal(tabular.baseHazardRate, undefined);
+  assert.equal(tabular.baseLeverage, undefined);
   assert.ok(Math.abs(tabular.hazardAtLeverage(1.5) - 0.1) < 1e-15);
   assert.deepEqual(tabular.leverageHazardMap, {
     tabular: { leverage_points: [1.0, 2.0], hazard_points: [0.05, 0.15] },
@@ -428,20 +491,19 @@ test('hazard evaluation preserves high knots and checks the post-PIK ratio', () 
 });
 
 test('rating-factor tables come from the Rust registry', () => {
-  const table = credit.RatingFactorTable.defaultCalibration();
-  assert.equal(typeof table.agency, 'string');
+  const table = credit.RatingFactorTable.fromJson(
+    readFileSync(
+      new URL('../../../finstack-quant/models/tests/data/rating_factors.json', import.meta.url),
+      'utf8'
+    )
+  );
+  assert.equal(table.snapshotId, 'example_factors');
   assert.equal(typeof table.methodology, 'string');
-  assert.equal(
-    table.getFactor('B2'),
-    credit.RatingFactorTable.fromRegistryId('moodys_standard').getFactor('B2')
-  );
-  assert.ok(table.defaultFactor > 0);
-  assert.equal(
-    credit.RatingFactorTable.fromJson(table.toJson()).getFactor('B2'),
-    table.getFactor('B2')
-  );
+  assert.equal(table.getFactor('B2'), 2720);
+  assert.equal(table.ratingFromWarf(485), 'BBB-');
+  assert.equal(credit.RatingFactorTable.fromJson(table.toJson()).getFactor('B2'), 2720);
   assert.throws(
-    () => credit.RatingFactorTable.fromRegistryId('nope'),
+    () => table.getFactor('NR'),
     (e) => e.kind === 'not_found'
   );
   assert.throws(
@@ -486,7 +548,7 @@ test('relative recovery sensitivity and single-point hazard match Rust', () => {
   assert.ok(Math.abs(spec.recoveryAtNotional(120) - 0.36) < 1e-15);
   const hazard = credit.EndogenousHazardSpec.tabular([2], [0.01]);
   for (const leverage of [0, 2, 8]) assert.equal(hazard.hazardAtLeverage(leverage), 0.01);
-  const paths = model.simulatePaths(2, 4, 1, 7, true);
+  const paths = model.simulatePaths(2, 4, 1, 7, 0, true);
   const malformed = JSON.parse(paths.toJson());
   malformed.times.pop();
   assert.throws(
@@ -496,7 +558,15 @@ test('relative recovery sensitivity and single-point hazard match Rust', () => {
 });
 test('Black–Cox default precludes terminal-equity inversion', () => {
   const barrier = credit.MertonBarrierType.firstPassage(0);
-  const model = new credit.MertonModel(100, 0.2, 100, 0, 0, JSON.parse(barrier.toJson()));
+  const model = new credit.MertonModel(
+    100,
+    0.2,
+    100,
+    0,
+    0,
+    JSON.parse(barrier.toJson()),
+    'geometric_brownian'
+  );
   try {
     assert.equal(model.defaultProbability(1), 1);
     assert.throws(() => model.impliedEquity(1), { kind: 'validation' });
@@ -504,4 +574,28 @@ test('Black–Cox default precludes terminal-equity inversion', () => {
     model.free();
     barrier.free();
   }
+});
+
+test('physical PD inversion retains the pricing rate and exposes repricing diagnostics', () => {
+  // CREDIT-04 independent terminal GBM inversion and risk-neutral reprice.
+  const [firm, diagnostics] = credit.MertonModel.fromTargetPd(100, 0.25, 0.04, 0.01, 0.05, 1, {
+    measure: { physical: { asset_drift: 0.08 } },
+    log_tail_tolerance: 1e-11,
+  });
+  assert.deepEqual(diagnostics.measure, { physical: { asset_drift: 0.08 } });
+  assert.ok(diagnostics.log_tail_error <= 1e-11);
+  assert.equal(firm.riskFreeRate, 0.04);
+  assert.ok(Math.abs(firm.debtBarrier - 68.90348651299924) < 1e-10);
+  assert.ok(Math.abs(firm.defaultProbability(1) - 0.06879130125194344) < 1e-12);
+  assert.ok(Math.abs(firm.defaultProbabilityWithDrift(0.08, 1) - 0.05) < 1e-12);
+  assert.throws(
+    () =>
+      credit.MertonModel.fromEquity(50, 0.4, 50, 0.03, 0, 1, {
+        max_iterations: 3,
+        value_rel_tol: 1e-10,
+        vol_rel_tol: 1e-10,
+      }),
+    (e) => e.kind === 'computation' && /exhausted 3 iterations/.test(e.message)
+  );
+  firm.free();
 });

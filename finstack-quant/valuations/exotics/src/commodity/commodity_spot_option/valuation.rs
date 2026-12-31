@@ -24,26 +24,17 @@ pub(super) struct CommoditySpotOptionInputs {
     pub(super) df: f64,
 }
 
-pub(super) fn implied_carry(spot: f64, forward: f64, r: f64, t: f64) -> f64 {
-    // Guard against near-zero time: ln(F/S)/t amplifies noise when t is tiny.
-    // For t < 1e-5 (~5 seconds), the carry estimate is unreliable.
-    //
-    // Also guard against non-finite `forward` / `spot` (W-13): a NaN or
-    // infinite input passes the `<= 0.0` checks (NaN comparisons are false)
-    // and would otherwise feed `(forward/spot).ln()/t` — and hence `q` — a
-    // non-finite value straight into the binomial tree. Fall back to the
-    // risk-free rate (zero cost-of-carry) when any input is unusable.
-    if t < 1e-5
-        || !t.is_finite()
-        || !spot.is_finite()
-        || !forward.is_finite()
-        || spot <= 0.0
-        || forward <= 0.0
-    {
-        return r;
+pub(super) fn implied_carry(spot: f64, forward: f64, r: f64, t: f64) -> Result<f64> {
+    use finstack_quant_core::math::{scaled::ScaledFloat, stable_positive_log_ratio};
+    if !r.is_finite() || !t.is_finite() || t <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "commodity carry requires a finite rate and positive expiry".into(),
+        ));
     }
-    let carry = (forward / spot).ln() / t;
-    if carry.is_finite() { r - carry } else { r }
+    let log_ratio = stable_positive_log_ratio(spot, forward)?;
+    ScaledFloat::new(r)
+        .add_scaled(ScaledFloat::new(log_ratio).div_scaled(ScaledFloat::new(t)))
+        .checked_value()
 }
 
 impl Instrument for CommoditySpotOption {
@@ -159,8 +150,11 @@ impl Instrument for CommoditySpotOption {
                 } else {
                     LatticeExercise::Bermudan(&rights)
                 };
-                let premium =
-                    BinomialTree::new(lattice.steps).price_at_nodes(&params, exercise, &[])?;
+                let premium = BinomialTree::new(lattice.steps, lattice.budget)?.price_at_nodes(
+                    &params,
+                    exercise,
+                    &[],
+                )?;
                 finstack_quant_models::capture::update_tree(|tree| {
                     tree.quantity = Some(self.quantity * self.multiplier);
                     tree.currency = Some(self.underlying.currency.to_string());

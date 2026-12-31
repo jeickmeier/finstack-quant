@@ -6,24 +6,34 @@
 //! ATM-delta strikes use the independent NormalDist inverse CDF.
 #![allow(clippy::expect_used, clippy::panic)]
 
-use super::calibration::calibrator::solve_alpha_for_atm;
 use super::*;
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
+use crate::volatility::VolatilityConvention;
 
 #[test]
 fn sabr_exact_cev_wings_and_limits() {
-    use VolQuoteType::{BlackLognormal as Black, Normal, ShiftedBlackLognormal as Shifted};
-    let model = SabrParameters::new(0.03, 0.5, 0.65, -0.25).unwrap();
-    let displaced = SabrParameters::new_with_shift(0.03, 0.5, 0.65, -0.25, 0.02).unwrap();
-    let small_beta = SabrParameters::new(0.03, 0.00005, 0.65, -0.25).unwrap();
-    let collision =
-        SabrParameters::shifted_lognormal(0.25, 4503599627370496.0, 0.0, 18014398509481984.0)
-            .unwrap();
-    let tiny_alpha = SabrParameters::new(4e-17, 0.5, 0.0, 0.0).unwrap();
-    let extreme_rho = SabrParameters::normal(1.0, 0.5, 0.9999999999999999).unwrap();
-    let huge_z = SabrParameters::normal(8.900295434028806e-308, 128.0, 0.0).unwrap();
-    let large_time_factor =
-        SabrParameters::lognormal(8.900295434028806e-308, 6.668014432879854e240, 0.0).unwrap();
+    use VolatilityConvention::{Lognormal as Black, Normal, ShiftedLognormal};
+    let model = SabrParameters::new(0.03, 0.5, 0.65, -0.25, None).unwrap();
+    let displaced = SabrParameters::new(0.03, 0.5, 0.65, -0.25, Some(0.02)).unwrap();
+    let small_beta = SabrParameters::new(0.03, 0.00005, 0.65, -0.25, None).unwrap();
+    let collision = SabrParameters::new(
+        0.25,
+        1.0,
+        4503599627370496.0,
+        0.0,
+        Some(18014398509481984.0),
+    )
+    .unwrap();
+    let tiny_alpha = SabrParameters::new(4e-17, 0.5, 0.0, 0.0, None).unwrap();
+    let extreme_rho = SabrParameters::new(1.0, 0.0, 0.5, 0.9999999999999999, None).unwrap();
+    let huge_z = SabrParameters::new(8.900295434028806e-308, 0.0, 128.0, 0.0, None).unwrap();
+    let large_time_factor = SabrParameters::new(
+        8.900295434028806e-308,
+        1.0,
+        6.668014432879854e240,
+        0.0,
+        None,
+    )
+    .unwrap();
 
     // The relative budget allows binary64 restoration and transcendental rounding
     // without favoring the more compact approximations used by the previous law.
@@ -40,15 +50,31 @@ fn sabr_exact_cev_wings_and_limits() {
             Black,
             0.9191453535929405,
         ),
-        (&displaced, -0.005, -0.019, 4.0, Shifted, 1.009355362640543),
-        (&displaced, -0.005, 0.095, 4.0, Shifted, 0.46254409095254057),
+        (
+            &displaced,
+            -0.005,
+            -0.019,
+            4.0,
+            ShiftedLognormal { shift: 0.02 },
+            1.009355362640543,
+        ),
+        (
+            &displaced,
+            -0.005,
+            0.095,
+            4.0,
+            ShiftedLognormal { shift: 0.02 },
+            0.46254409095254057,
+        ),
         (&small_beta, 0.015, 0.001, 4.0, Normal, 0.03548904266914726),
         (
             &collision,
             1.0,
             2.0,
             4.930380657631324e-32,
-            Shifted,
+            ShiftedLognormal {
+                shift: 18014398509481984.0,
+            },
             0.30728551129968007,
         ),
         (&tiny_alpha, 1e-30, 1e-30, 1.0, Black, 0.04000066666666667),
@@ -81,33 +107,48 @@ fn sabr_exact_cev_wings_and_limits() {
 #[test]
 fn sabr_exact_cev_refuses_unresolved_correction_and_range() {
     use finstack_quant_core::Error;
-    let zero_bracket = SabrParameters::lognormal(2.0, 0.0, 0.0).unwrap();
+    let zero_bracket = SabrParameters::new(2.0, 1.0, 0.0, 0.0, None).unwrap();
     assert!(matches!(
-        zero_bracket.implied_vol_normal(0.02, 0.02, 6.0),
+        zero_bracket.implied_vol(0.02, 0.02, 6.0, VolatilityConvention::Normal),
         Err(Error::Internal(_))
     ));
-    let underflow = SabrParameters::new(f64::from_bits(1), 0.5, 0.0, 0.0).unwrap();
+    let underflow = SabrParameters::new(f64::from_bits(1), 0.5, 0.0, 0.0, None).unwrap();
     assert!(matches!(
-        underflow.implied_vol_lognormal(1e308, 1e308, 1.0),
+        underflow.implied_vol(1e308, 1e308, 1.0, VolatilityConvention::Lognormal),
         Err(Error::Internal(_))
     ));
-    let shifted = SabrParameters::shifted_lognormal(0.25, 0.0, 0.0, f64::MAX).unwrap();
+    let shifted = SabrParameters::new(0.25, 1.0, 0.0, 0.0, Some(f64::MAX)).unwrap();
     assert!(matches!(
-        shifted.implied_vol_lognormal(1.0, 0.0, 1.0),
+        shifted.implied_vol(
+            1.0,
+            0.0,
+            1.0,
+            VolatilityConvention::ShiftedLognormal { shift: f64::MAX }
+        ),
         Err(Error::Validation(_))
     ));
-    assert_eq!(shifted.implied_vol_lognormal(0.0, 0.0, 1.0).unwrap(), 0.25);
+    assert_eq!(
+        shifted
+            .implied_vol(
+                0.0,
+                0.0,
+                1.0,
+                VolatilityConvention::ShiftedLognormal { shift: f64::MAX }
+            )
+            .unwrap(),
+        0.25
+    );
 }
 
 #[test]
 fn sabr_exact_cev_prepared_gradients_on_wings_and_at_zero_nu() {
     let cases = [
         (
-            SabrParameters::new(0.03, 0.5, 0.65, -0.25).unwrap(),
+            SabrParameters::new(0.03, 0.5, 0.65, -0.25, None).unwrap(),
             0.015,
             0.001,
             4.0,
-            VolQuoteType::Normal,
+            VolatilityConvention::Normal,
             [
                 0.06486638247026011,
                 0.005619644814586579,
@@ -115,27 +156,27 @@ fn sabr_exact_cev_prepared_gradients_on_wings_and_at_zero_nu() {
             ],
         ),
         (
-            SabrParameters::new(0.03, 0.5, 0.65, -0.25).unwrap(),
+            SabrParameters::new(0.03, 0.5, 0.65, -0.25, None).unwrap(),
             0.015,
             0.001,
             4.0,
-            VolQuoteType::BlackLognormal,
+            VolatilityConvention::Lognormal,
             [15.48810553280252, 1.1155880226948816, -0.061528645140481696],
         ),
         (
-            SabrParameters::new_with_shift(0.05, 0.5, 0.4, -0.1, 0.02).unwrap(),
+            SabrParameters::new(0.05, 0.5, 0.4, -0.1, Some(0.02)).unwrap(),
             -0.005,
             -0.015,
             1.0,
-            VolQuoteType::ShiftedBlackLognormal,
+            VolatilityConvention::ShiftedLognormal { shift: 0.02 },
             [10.136134926909586, 0.2927240303690854, -0.1525921666097889],
         ),
         (
-            SabrParameters::new(0.02, 0.5, 0.0, -0.4).unwrap(),
+            SabrParameters::new(0.02, 0.5, 0.0, -0.4, None).unwrap(),
             0.03,
             0.001,
             2.0,
-            VolQuoteType::Normal,
+            VolatilityConvention::Normal,
             [0.1010115682057765, 0.005718174056539578, 0.0],
         ),
     ];
@@ -152,35 +193,45 @@ fn sabr_exact_cev_prepared_gradients_on_wings_and_at_zero_nu() {
 
 #[test]
 fn requested_quote_type_is_independent_of_sabr_beta() {
-    let parameters = SabrParameters::new(0.01, 0.0, 0.2, -0.1).unwrap();
+    let parameters = SabrParameters::new(0.01, 0.0, 0.2, -0.1, None).unwrap();
     let normal = parameters
-        .implied_vol(0.03, 0.03, 1.0, VolQuoteType::Normal)
+        .implied_vol(0.03, 0.03, 1.0, VolatilityConvention::Normal)
         .unwrap();
     let black = parameters
-        .implied_vol(0.03, 0.03, 1.0, VolQuoteType::BlackLognormal)
+        .implied_vol(0.03, 0.03, 1.0, VolatilityConvention::Lognormal)
         .unwrap();
     assert!((black - 0.335970987654321).abs() < 1e-14);
     assert!((normal - 0.010032833333333333).abs() < 1e-14);
     assert!(
         parameters
-            .implied_vol(0.03, 0.03, 1.0, VolQuoteType::ShiftedBlackLognormal)
+            .implied_vol(
+                0.03,
+                0.03,
+                1.0,
+                VolatilityConvention::ShiftedLognormal { shift: 0.0 }
+            )
             .is_err()
     );
 
-    let parameters = SabrParameters::new_with_shift(0.01, 0.5, 0.2, -0.1, -0.01).unwrap();
+    let parameters = SabrParameters::new(0.01, 0.5, 0.2, -0.1, Some(-0.01)).unwrap();
     assert!(
         parameters
-            .implied_vol(0.03, 0.03, 1.0, VolQuoteType::Normal)
+            .implied_vol(0.03, 0.03, 1.0, VolatilityConvention::Normal)
             .is_ok()
     );
     assert!(
         parameters
-            .implied_vol(0.03, 0.03, 1.0, VolQuoteType::BlackLognormal)
+            .implied_vol(0.03, 0.03, 1.0, VolatilityConvention::Lognormal)
             .is_err()
     );
     assert!(
         parameters
-            .implied_vol(0.03, 0.03, 1.0, VolQuoteType::ShiftedBlackLognormal)
+            .implied_vol(
+                0.03,
+                0.03,
+                1.0,
+                VolatilityConvention::ShiftedLognormal { shift: -0.01 }
+            )
             .is_ok()
     );
 }
@@ -188,10 +239,10 @@ fn requested_quote_type_is_independent_of_sabr_beta() {
 #[test]
 fn exact_atm_black_preserves_small_positive_alpha() {
     let alpha = 1e-15;
-    let parameters = SabrParameters::new(alpha, 1.0, 0.0, 0.0).unwrap();
+    let parameters = SabrParameters::new(alpha, 1.0, 0.0, 0.0, None).unwrap();
     assert_eq!(
         parameters
-            .implied_vol(0.03, 0.03, 1.0, VolQuoteType::BlackLognormal)
+            .implied_vol(0.03, 0.03, 1.0, VolatilityConvention::Lognormal)
             .unwrap(),
         alpha
     );
@@ -203,7 +254,7 @@ fn sabr_calibration_fits_an_explicit_normal_smile_at_fractional_beta() {
     let forward = 0.035;
     let expiry = 1.5;
     let strikes = [0.020, 0.028, 0.035, 0.042, 0.052];
-    let quote_type = VolQuoteType::Normal;
+    let quote_type = VolatilityConvention::Normal;
     // Independent 100-digit Decimal, alpha=.02, nu=.52, rho=-.24.
     let quotes = [
         0.005443975984334511,
@@ -212,11 +263,29 @@ fn sabr_calibration_fits_an_explicit_normal_smile_at_fractional_beta() {
         0.004134714916532077,
         0.005461585146354541,
     ];
-    let fit = SabrCalibrator::new()
-        .calibrate(forward, &strikes, &quotes, expiry, beta, quote_type)
-        .unwrap();
-    assert_eq!(fit.parameters.beta, beta);
-    assert!(fit.max_relative_quote_error <= 1e-4);
+    let fit = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward,
+        strikes: strikes.to_vec(),
+        market_vols: quotes.to_vec(),
+        time_to_expiry: expiry,
+        beta,
+        convention: quote_type,
+        shift: None,
+        mode: SabrFitMode::Free,
+        max_abs_quote_error: 1e-4,
+        companion_quotes: vec![],
+    })
+    .unwrap();
+    assert_eq!(fit.parameters.beta(), beta);
+    assert!(fit.max_abs_quote_error <= 1e-4);
     for (strike, expected) in strikes.into_iter().zip(quotes) {
         let quote = fit
             .parameters
@@ -228,17 +297,17 @@ fn sabr_calibration_fits_an_explicit_normal_smile_at_fractional_beta() {
 
 #[test]
 fn test_sabr_parameters_validation() {
-    assert!(SabrParameters::new(0.2, 0.5, 0.3, 0.1).is_ok());
-    assert!(SabrParameters::new(-0.1, 0.5, 0.3, 0.1).is_err());
-    assert!(SabrParameters::new(0.2, 1.5, 0.3, 0.1).is_err());
-    assert!(SabrParameters::new(0.2, 0.5, 0.3, 1.5).is_err());
+    assert!(SabrParameters::new(0.2, 0.5, 0.3, 0.1, None).is_ok());
+    assert!(SabrParameters::new(-0.1, 0.5, 0.3, 0.1, None).is_err());
+    assert!(SabrParameters::new(0.2, 1.5, 0.3, 0.1, None).is_err());
+    assert!(SabrParameters::new(0.2, 0.5, 0.3, 1.5, None).is_err());
 }
 
 #[test]
 fn test_sabr_atm_implied_volatility_matches_hagan_eq_2_18() {
     let (alpha, beta, nu, rho) = (0.2, 0.5, 0.3, -0.1);
-    let model =
-        SabrParameters::new(alpha, beta, nu, rho).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(alpha, beta, nu, rho, None)
+        .expect("SABR parameters should be valid in test");
 
     let forward: f64 = 100.0;
     let time_to_expiry = 1.0;
@@ -249,7 +318,7 @@ fn test_sabr_atm_implied_volatility_matches_hagan_eq_2_18() {
             forward,
             forward,
             time_to_expiry,
-            VolQuoteType::BlackLognormal,
+            VolatilityConvention::Lognormal,
         )
         .expect("ATM volatility calculation should succeed in test");
     assert!(
@@ -260,11 +329,11 @@ fn test_sabr_atm_implied_volatility_matches_hagan_eq_2_18() {
 
 #[test]
 fn test_sabr_validate_inputs_names_the_non_finite_input() {
-    let model =
-        SabrParameters::new(0.2, 0.5, 0.3, -0.1).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.1, None)
+        .expect("SABR parameters should be valid in test");
 
     let err = model
-        .implied_vol(f64::NAN, 100.0, 1.0, VolQuoteType::BlackLognormal)
+        .implied_vol(f64::NAN, 100.0, 1.0, VolatilityConvention::Lognormal)
         .expect_err("NaN forward must be rejected")
         .to_string();
     assert!(
@@ -273,7 +342,7 @@ fn test_sabr_validate_inputs_names_the_non_finite_input() {
     );
 
     let err = model
-        .implied_vol(100.0, 100.0, -1.0, VolQuoteType::BlackLognormal)
+        .implied_vol(100.0, 100.0, -1.0, VolatilityConvention::Lognormal)
         .expect_err("negative expiry must be rejected")
         .to_string();
     assert!(
@@ -284,8 +353,8 @@ fn test_sabr_validate_inputs_names_the_non_finite_input() {
 
 #[test]
 fn test_sabr_smile_shape() {
-    let model =
-        SabrParameters::new(0.2, 0.7, 0.4, -0.3).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(0.2, 0.7, 0.4, -0.3, None)
+        .expect("SABR parameters should be valid in test");
 
     let forward = 100.0;
     let time_to_expiry = 1.0;
@@ -304,7 +373,7 @@ fn test_sabr_smile_shape() {
                 forward,
                 strike,
                 time_to_expiry,
-                VolQuoteType::BlackLognormal,
+                VolatilityConvention::Lognormal,
             )
             .unwrap();
         assert!((actual - quote).abs() < 1e-12, "K={strike} vol={actual}");
@@ -314,15 +383,20 @@ fn test_sabr_smile_shape() {
 #[test]
 fn test_sabr_normal_model() {
     // Beta = 0 gives normal SABR
-    let model =
-        SabrParameters::normal(20.0, 0.3, 0.0).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(20.0, 0.0, 0.3, 0.0, None)
+        .expect("SABR parameters should be valid in test");
 
     let forward = 0.05; // 5% rate
     let strike = 0.06; // 6% strike
     let time_to_expiry = 2.0;
 
     let vol = model
-        .implied_vol(forward, strike, time_to_expiry, VolQuoteType::Normal)
+        .implied_vol(
+            forward,
+            strike,
+            time_to_expiry,
+            VolatilityConvention::Normal,
+        )
         .expect("Volatility calculation should succeed in test");
 
     assert!(vol > 0.0);
@@ -331,8 +405,8 @@ fn test_sabr_normal_model() {
 #[test]
 fn test_sabr_lognormal_model() {
     // Beta = 1 gives lognormal SABR (like Black-Scholes)
-    let model =
-        SabrParameters::lognormal(0.3, 0.4, 0.2).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(0.3, 1.0, 0.4, 0.2, None)
+        .expect("SABR parameters should be valid in test");
 
     let forward = 100.0;
     let strike = 105.0;
@@ -343,7 +417,7 @@ fn test_sabr_lognormal_model() {
             forward,
             strike,
             time_to_expiry,
-            VolQuoteType::BlackLognormal,
+            VolatilityConvention::Lognormal,
         )
         .expect("Volatility calculation should succeed in test");
 
@@ -354,43 +428,63 @@ fn test_sabr_lognormal_model() {
 #[test]
 fn test_sabr_calibration() {
     let forward = 100.0;
-    let strikes = vec![90.0, 95.0, 100.0, 105.0, 110.0];
-    let market_vols = vec![0.22, 0.20, 0.19, 0.195, 0.21];
+    let strikes = [90.0, 95.0, 100.0, 105.0, 110.0];
+    let market_vols = [0.22, 0.20, 0.19, 0.195, 0.21];
     let time_to_expiry = 1.0;
     let beta = 0.5; // Fixed beta
 
     // These arbitrary quotes are not a SABR smile: tight quote acceptance must
     // fail, while an explicitly budgeted approximate fit remains available.
     assert!(
-        SabrCalibrator::new()
-            .calibrate(
-                forward,
-                &strikes,
-                &market_vols,
-                time_to_expiry,
-                beta,
-                VolQuoteType::BlackLognormal
-            )
-            .is_err()
-    );
-    let calibrator = SabrCalibrator::new()
-        .with_tolerance(0.05)
-        .with_max_iterations(2000);
-    let params = calibrator
-        .calibrate(
+        SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99]
+        })
+        .expect("fit controls")
+        .calibrate(&SabrCalibrationRequest {
             forward,
-            &strikes,
-            &market_vols,
+            strikes: strikes.to_vec(),
+            market_vols: market_vols.to_vec(),
             time_to_expiry,
             beta,
-            VolQuoteType::BlackLognormal,
-        )
+            convention: VolatilityConvention::Lognormal,
+            shift: None,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1e-4,
+            companion_quotes: vec![]
+        })
+        .is_err()
+    );
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls");
+    let params = calibrator
+        .calibrate(&SabrCalibrationRequest {
+            forward,
+            strikes: strikes.to_vec(),
+            market_vols: market_vols.to_vec(),
+            time_to_expiry,
+            beta,
+            convention: VolatilityConvention::Lognormal,
+            shift: None,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 0.05,
+            companion_quotes: vec![],
+        })
         .expect("Volatility calculation should succeed in test")
         .parameters;
 
-    assert!(params.alpha > 0.0);
-    assert!(params.nu >= 0.0);
-    assert!(params.rho >= -1.0 && params.rho <= 1.0);
+    assert!(params.alpha() > 0.0);
+    assert!(params.nu() >= 0.0);
+    assert!(params.rho() >= -1.0 && params.rho() <= 1.0);
 
     for (i, &strike) in strikes.iter().enumerate() {
         let model_vol = params
@@ -398,7 +492,7 @@ fn test_sabr_calibration() {
                 forward,
                 strike,
                 time_to_expiry,
-                VolQuoteType::BlackLognormal,
+                VolatilityConvention::Lognormal,
             )
             .expect("Volatility calculation should succeed in test");
         let error = (model_vol - market_vols[i]).abs();
@@ -408,9 +502,10 @@ fn test_sabr_calibration() {
 
 #[test]
 fn test_sabr_smile_generator() {
-    let params = SabrParameters::new(0.25, 0.6, 0.35, -0.25)
+    let params = SabrParameters::new(0.25, 0.6, 0.35, -0.25, None)
         .expect("SABR parameters should be valid in test");
-    let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    let smile =
+        SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
 
     let strikes = vec![85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0];
     let vols = smile
@@ -437,7 +532,7 @@ fn test_sabr_negative_rates_shifted() {
     let strikes = vec![-0.01, -0.005, 0.0, 0.005, 0.01];
     let shift = 0.02; // 200bps shift
 
-    let model = SabrParameters::new_with_shift(0.2, 0.5, 0.3, -0.2, shift)
+    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2, Some(shift))
         .expect("SABR parameters should be valid in test"); // Higher alpha for more reasonable vols
 
     for (strike, quote) in strikes.into_iter().zip([
@@ -448,7 +543,12 @@ fn test_sabr_negative_rates_shifted() {
         1.3727978532048284,
     ]) {
         let actual = model
-            .implied_vol(forward, strike, 1.0, VolQuoteType::ShiftedBlackLognormal)
+            .implied_vol(
+                forward,
+                strike,
+                1.0,
+                VolatilityConvention::ShiftedLognormal { shift },
+            )
             .unwrap();
         assert!((actual - quote).abs() < 1e-12);
     }
@@ -456,8 +556,8 @@ fn test_sabr_negative_rates_shifted() {
 
 #[test]
 fn test_sabr_atm_stability() {
-    let model =
-        SabrParameters::new(0.2, 0.5, 0.3, -0.1).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.1, None)
+        .expect("SABR parameters should be valid in test");
 
     let forward = 0.025;
     // Decimal exact-CEV pins inside the old 1e-8 relative ATM collar.
@@ -469,7 +569,7 @@ fn test_sabr_atm_stability() {
         (0.0250000001, 1.2893374442342789),
     ] {
         let actual = model
-            .implied_vol(forward, strike, 1.0, VolQuoteType::BlackLognormal)
+            .implied_vol(forward, strike, 1.0, VolatilityConvention::Lognormal)
             .unwrap();
         assert!((actual - expected).abs() < 1e-13);
     }
@@ -489,18 +589,27 @@ fn explicit_normal_shift_allows_cross_zero_additive_dynamics() {
     let time_to_expiry = 0.5;
     let beta = 0.0; // Normal model for rates
 
-    let calibrator = SabrCalibrator::new().with_tolerance(1e-6);
+    let calibrator = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls");
     let params = calibrator
-        .with_shift(Some(-0.001))
-        .unwrap()
-        .calibrate(
+        .calibrate(&SabrCalibrationRequest {
             forward,
-            &strikes,
-            &market_vols,
+            strikes: strikes.to_vec(),
+            market_vols: market_vols.to_vec(),
             time_to_expiry,
             beta,
-            VolQuoteType::Normal,
-        )
+            convention: VolatilityConvention::Normal,
+            shift: Some(-0.001),
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1e-6,
+            companion_quotes: vec![],
+        })
         .expect("Volatility calculation should succeed in test")
         .parameters;
 
@@ -509,7 +618,12 @@ fn explicit_normal_shift_allows_cross_zero_additive_dynamics() {
 
     for (strike, quote) in strikes.into_iter().zip(market_vols) {
         let actual = params
-            .implied_vol(forward, strike, time_to_expiry, VolQuoteType::Normal)
+            .implied_vol(
+                forward,
+                strike,
+                time_to_expiry,
+                VolatilityConvention::Normal,
+            )
             .unwrap();
         assert!((actual - quote).abs() <= 1e-6 * quote);
     }
@@ -517,14 +631,14 @@ fn explicit_normal_shift_allows_cross_zero_additive_dynamics() {
 
 #[test]
 fn test_sabr_numerical_stability_extreme_parameters() {
-    let model =
-        SabrParameters::new(0.01, 0.1, 0.1, 0.9).expect("SABR parameters should be valid in test");
+    let model = SabrParameters::new(0.01, 0.1, 0.1, 0.9, None)
+        .expect("SABR parameters should be valid in test");
 
     let forward = 0.001; // Very low rate
     let strikes = vec![0.0005, 0.001, 0.002];
 
     for &strike in &strikes {
-        let vol = model.implied_vol(forward, strike, 5.0, VolQuoteType::BlackLognormal); // Long maturity
+        let vol = model.implied_vol(forward, strike, 5.0, VolatilityConvention::Lognormal); // Long maturity
         assert!(vol.is_ok());
         let vol_val = vol.expect("Volatility should be Some in test");
         assert!(vol_val > 0.0);
@@ -534,27 +648,27 @@ fn test_sabr_numerical_stability_extreme_parameters() {
 
 #[test]
 fn test_sabr_chi_function_stability() {
-    let model =
-        SabrParameters::new(0.2, 0.5, 0.3, 0.95).expect("SABR parameters should be valid in test"); // High rho
+    let model = SabrParameters::new(0.2, 0.5, 0.3, 0.95, None)
+        .expect("SABR parameters should be valid in test"); // High rho
 
     // Test small z values
     let small_z_values = vec![1e-8, 1e-6, 1e-4];
     for z in small_z_values {
-        let chi = super::expansion::skew_values(z, model.rho).map(|values| values.0);
+        let chi = super::expansion::skew_values(z, model.rho()).map(|values| values.0);
         assert!(chi.is_ok());
         assert!(chi.expect("Chi should be Some").is_finite());
     }
 
     // Test rho ≈ 1 case
-    let model_rho_one =
-        SabrParameters::new(0.2, 0.5, 0.3, 0.999).expect("SABR parameters should be valid in test");
-    let chi_rho_one = super::expansion::skew_values(0.1, model_rho_one.rho);
+    let model_rho_one = SabrParameters::new(0.2, 0.5, 0.3, 0.999, None)
+        .expect("SABR parameters should be valid in test");
+    let chi_rho_one = super::expansion::skew_values(0.1, model_rho_one.rho());
     assert!(chi_rho_one.is_ok());
 
     // Test rho ≈ -1 case
-    let model_rho_minus_one = SabrParameters::new(0.2, 0.5, 0.3, -0.999)
+    let model_rho_minus_one = SabrParameters::new(0.2, 0.5, 0.3, -0.999, None)
         .expect("SABR parameters should be valid in test");
-    let chi_rho_minus_one = super::expansion::skew_values(0.1, model_rho_minus_one.rho);
+    let chi_rho_minus_one = super::expansion::skew_values(0.1, model_rho_minus_one.rho());
     assert!(chi_rho_minus_one.is_ok());
 }
 
@@ -575,9 +689,9 @@ fn test_sabr_chi_rho_one_uses_exact_log_limit() {
         assert!((actual - exact).abs() < 1e-12);
     }
     // Continuity with the near-limit generic formula.
-    let near = SabrParameters::new(0.2, 0.5, 0.3, 1.0 - 1e-9).expect("valid params");
+    let near = SabrParameters::new(0.2, 0.5, 0.3, 1.0 - 1e-9, None).expect("valid params");
     let z = 0.4_f64;
-    let chi_near = super::expansion::skew_values(z, near.rho)
+    let chi_near = super::expansion::skew_values(z, near.rho())
         .expect("chi near rho=1")
         .0;
     let chi_limit = 0.5108256237659907;
@@ -601,13 +715,13 @@ fn test_sabr_chi_rho_one_uses_exact_log_limit() {
 #[test]
 fn test_sabr_z_over_chi_uses_series_not_fabricated_one() {
     let rho = -0.35_f64;
-    let model = SabrParameters::new(0.2, 0.5, 0.3, rho).expect("valid params");
+    let model = SabrParameters::new(0.2, 0.5, 0.3, rho, None).expect("valid params");
 
     // For a small but non-zero z, the ratio must follow the Taylor series,
     // i.e. it must be measurably different from a fabricated 1.0.
     let z = 1e-6_f64;
     // χ(z) for this z (exact formula) — well above the 1e-14 underflow guard.
-    let ratio = super::expansion::skew_values(z, model.rho)
+    let ratio = super::expansion::skew_values(z, model.rho())
         .expect("small z")
         .1;
 
@@ -624,7 +738,7 @@ fn test_sabr_z_over_chi_uses_series_not_fabricated_one() {
 
     // Exact-division branch for a normal (non-small) z still works.
     let z_big = 0.3_f64;
-    let ratio_big = super::expansion::skew_values(z_big, model.rho)
+    let ratio_big = super::expansion::skew_values(z_big, model.rho())
         .expect("moderate z")
         .1;
     assert!(
@@ -635,7 +749,7 @@ fn test_sabr_z_over_chi_uses_series_not_fabricated_one() {
 
 #[test]
 fn test_sabr_rejects_negative_alpha() {
-    let result = SabrParameters::new(-0.1, 0.5, 0.3, 0.1);
+    let result = SabrParameters::new(-0.1, 0.5, 0.3, 0.1, None);
     assert!(result.is_err(), "Negative alpha should be rejected");
 
     let err = result.expect_err("should fail");
@@ -650,7 +764,7 @@ fn test_sabr_rejects_negative_alpha() {
 
 #[test]
 fn test_sabr_rejects_zero_alpha() {
-    let result = SabrParameters::new(0.0, 0.5, 0.3, 0.1);
+    let result = SabrParameters::new(0.0, 0.5, 0.3, 0.1, None);
     assert!(result.is_err(), "Zero alpha should be rejected");
 
     let err = result.expect_err("should fail");
@@ -660,7 +774,7 @@ fn test_sabr_rejects_zero_alpha() {
 #[test]
 fn test_sabr_rejects_invalid_rho() {
     // Rho > 1
-    let result1 = SabrParameters::new(0.2, 0.5, 0.3, 1.5);
+    let result1 = SabrParameters::new(0.2, 0.5, 0.3, 1.5, None);
     assert!(result1.is_err(), "Rho > 1 should be rejected");
     assert!(matches!(
         result1.expect_err("should fail"),
@@ -668,7 +782,7 @@ fn test_sabr_rejects_invalid_rho() {
     ));
 
     // Rho < -1
-    let result2 = SabrParameters::new(0.2, 0.5, 0.3, -1.5);
+    let result2 = SabrParameters::new(0.2, 0.5, 0.3, -1.5, None);
     assert!(result2.is_err(), "Rho < -1 should be rejected");
     assert!(matches!(
         result2.expect_err("should fail"),
@@ -676,17 +790,17 @@ fn test_sabr_rejects_invalid_rho() {
     ));
 
     // Rho = exactly 1.0 is outside the admitted parameter domain.
-    let result3 = SabrParameters::new(0.2, 0.5, 0.3, 1.0);
+    let result3 = SabrParameters::new(0.2, 0.5, 0.3, 1.0, None);
     assert!(result3.is_err(), "Rho = 1.0 must be rejected");
 
     // Rho = exactly -1.0 is also outside that domain.
-    let result4 = SabrParameters::new(0.2, 0.5, 0.3, -1.0);
+    let result4 = SabrParameters::new(0.2, 0.5, 0.3, -1.0, None);
     assert!(result4.is_err(), "Rho = -1.0 must be rejected");
 }
 
 #[test]
 fn test_sabr_rejects_negative_nu() {
-    let result = SabrParameters::new(0.2, 0.5, -0.1, 0.1);
+    let result = SabrParameters::new(0.2, 0.5, -0.1, 0.1, None);
     assert!(result.is_err(), "Negative nu should be rejected");
 
     let err = result.expect_err("should fail");
@@ -699,7 +813,7 @@ fn test_sabr_rejects_negative_nu() {
 #[test]
 fn test_sabr_rejects_invalid_beta() {
     // Beta > 1
-    let result1 = SabrParameters::new(0.2, 1.5, 0.3, 0.1);
+    let result1 = SabrParameters::new(0.2, 1.5, 0.3, 0.1, None);
     assert!(result1.is_err(), "Beta > 1 should be rejected");
     assert!(matches!(
         result1.expect_err("should fail"),
@@ -707,7 +821,7 @@ fn test_sabr_rejects_invalid_beta() {
     ));
 
     // Beta < 0
-    let result2 = SabrParameters::new(0.2, -0.1, 0.3, 0.1);
+    let result2 = SabrParameters::new(0.2, -0.1, 0.3, 0.1, None);
     assert!(result2.is_err(), "Beta < 0 should be rejected");
     assert!(matches!(
         result2.expect_err("should fail"),
@@ -715,19 +829,19 @@ fn test_sabr_rejects_invalid_beta() {
     ));
 
     // Beta = 0 should be OK (normal SABR)
-    let result3 = SabrParameters::new(0.2, 0.0, 0.3, 0.1);
+    let result3 = SabrParameters::new(0.2, 0.0, 0.3, 0.1, None);
     assert!(result3.is_ok(), "Beta = 0 is valid (normal SABR)");
 
     // Beta = 1 should be OK (lognormal SABR)
-    let result4 = SabrParameters::new(0.2, 1.0, 0.3, 0.1);
+    let result4 = SabrParameters::new(0.2, 1.0, 0.3, 0.1, None);
     assert!(result4.is_ok(), "Beta = 1 is valid (lognormal SABR)");
 }
 
 #[test]
 fn test_sabr_accepts_boundary_values() {
-    assert!(SabrParameters::new(1e-10, 0.0, 0.0, -0.99).is_ok());
-    assert!(SabrParameters::new(1e-10, 1.0, 0.0, 0.99).is_ok());
-    assert!(SabrParameters::new(0.001, 0.5, 0.0, 0.0).is_ok());
+    assert!(SabrParameters::new(1e-10, 0.0, 0.0, -0.99, None).is_ok());
+    assert!(SabrParameters::new(1e-10, 1.0, 0.0, 0.99, None).is_ok());
+    assert!(SabrParameters::new(0.001, 0.5, 0.0, 0.0, None).is_ok());
 }
 
 #[test]
@@ -826,8 +940,9 @@ fn test_normal_inverse_cdf_boundary_behavior() {
 #[test]
 fn test_sabr_arbitrage_validation_clean_smile() {
     // Well-behaved SABR parameters should produce arbitrage-free smile
-    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
-    let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).expect("Valid SABR parameters");
+    let smile =
+        SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
 
     let strikes: Vec<f64> = (70..=130).step_by(5).map(|k| k as f64).collect();
     let price_abs_tol = 1e-10;
@@ -846,8 +961,9 @@ fn test_sabr_arbitrage_validation_clean_smile() {
 #[test]
 fn test_two_black_strikes_cover_the_spread_and_anchor_triple() {
     // The Black support anchor provides the third point for a convexity check.
-    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
-    let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).expect("Valid SABR parameters");
+    let smile =
+        SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
 
     let strikes = vec![95.0, 100.0]; // Only 2 strikes
 
@@ -866,8 +982,9 @@ fn extreme_short_smile_passes_arbitrage_checks() {
     // Independent QuantLib Black calls on the Decimal Hagan quotes
     // decrease with strike, with positive second differences. The smallest
     // interior difference is about 2.845e-9 at K=55.
-    let params = SabrParameters::new(0.5, 0.9, 1.5, 0.8).unwrap();
-    let smile = SabrSmile::new(params, 100.0, 0.1, VolQuoteType::BlackLognormal);
+    let params = SabrParameters::new(0.5, 0.9, 1.5, 0.8, None).unwrap();
+    let smile =
+        SabrSmile::new(params, 100.0, 0.1, VolatilityConvention::Lognormal).expect("valid smile");
     let strikes: Vec<_> = (50..=150).step_by(5).map(f64::from).collect();
     let result = smile.validate_no_arbitrage(&strikes, 1e-10).unwrap();
     assert_eq!(
@@ -880,10 +997,32 @@ fn extreme_short_smile_passes_arbitrage_checks() {
 #[test]
 fn signed_displacement_is_validated_on_effective_rates() {
     for shift in [0.0, -0.01] {
-        let params = SabrParameters::new_with_shift(0.2, 0.5, 0.3, -0.2, shift).unwrap();
-        assert!(params.implied_vol_lognormal(0.04, 0.04, 1.0).is_ok());
-        assert!(params.implied_vol_normal(0.0, 0.0, 1.0).is_err());
-        assert!(params.implied_vol_lognormal(0.0, 0.0, 1.0).is_err());
+        let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2, Some(shift)).unwrap();
+        assert!(
+            params
+                .implied_vol(
+                    0.04,
+                    0.04,
+                    1.0,
+                    VolatilityConvention::ShiftedLognormal { shift }
+                )
+                .is_ok()
+        );
+        assert!(
+            params
+                .implied_vol(0.0, 0.0, 1.0, VolatilityConvention::Normal)
+                .is_err()
+        );
+        assert!(
+            params
+                .implied_vol(
+                    0.0,
+                    0.0,
+                    1.0,
+                    VolatilityConvention::ShiftedLognormal { shift }
+                )
+                .is_err()
+        );
         let wire = serde_json::to_string(&params).unwrap();
         assert_eq!(
             serde_json::from_str::<SabrParameters>(&wire).unwrap(),
@@ -894,7 +1033,7 @@ fn signed_displacement_is_validated_on_effective_rates() {
 
 #[test]
 fn test_sabr_validate_inputs_covers_standard_and_shifted_branches() {
-    let standard = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("valid standard params");
+    let standard = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).expect("valid standard params");
     assert!(standard.validate_inputs(100.0, 110.0, 1.0).is_ok());
 
     let time_err = standard
@@ -912,13 +1051,21 @@ fn test_sabr_validate_inputs_covers_standard_and_shifted_branches() {
     );
 
     let shifted =
-        SabrParameters::new_with_shift(0.2, 0.5, 0.3, -0.2, 0.02).expect("valid shifted params");
+        SabrParameters::new(0.2, 0.5, 0.3, -0.2, Some(0.02)).expect("valid shifted params");
     assert!(shifted.validate_inputs(-0.005, 0.0, 1.0).is_ok());
 
-    let additive =
-        SabrParameters::new_with_shift(0.01, 0.0, 0.0, 0.0, f64::MAX).expect("finite shift");
+    let additive = SabrParameters::new(0.01, 0.0, 0.0, 0.0, Some(f64::MAX)).expect("finite shift");
     assert!(additive.validate_inputs(0.01, f64::MAX, 1.0).is_ok());
-    assert!(additive.implied_vol_lognormal(0.01, f64::MAX, 1.0).is_err());
+    assert!(
+        additive
+            .implied_vol(
+                0.01,
+                f64::MAX,
+                1.0,
+                VolatilityConvention::ShiftedLognormal { shift: f64::MAX }
+            )
+            .is_err()
+    );
     let shifted_rate_err = shifted
         .validate_inputs(-0.03, -0.02, 1.0)
         .expect_err("effective non-positive shifted rates should fail");
@@ -934,14 +1081,14 @@ fn test_sabr_implied_volatility_rejects_nonpositive_time_to_expiry() {
     // `implied_vol` must wire in `validate_inputs`: a non-positive
     // `time_to_expiry` is rejected up front with a clear error rather than
     // flowing silently into the time-correction factor.
-    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("valid standard params");
+    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).expect("valid standard params");
 
     let forward = 100.0;
     let strike = 110.0;
 
     for bad_expiry in [0.0, -1.0] {
         let err = model
-            .implied_vol(forward, strike, bad_expiry, VolQuoteType::BlackLognormal)
+            .implied_vol(forward, strike, bad_expiry, VolatilityConvention::Lognormal)
             .expect_err("non-positive time_to_expiry must error");
         assert!(
             err.to_string().contains("time_to_expiry"),
@@ -952,7 +1099,7 @@ fn test_sabr_implied_volatility_rejects_nonpositive_time_to_expiry() {
     // A positive expiry on the same model still succeeds.
     assert!(
         model
-            .implied_vol(forward, strike, 1.0, VolQuoteType::BlackLognormal)
+            .implied_vol(forward, strike, 1.0, VolatilityConvention::Lognormal)
             .is_ok()
     );
 }
@@ -969,19 +1116,19 @@ fn test_sabr_implied_volatility_rejects_nonpositive_time_to_expiry() {
 #[test]
 fn test_sabr_nu_zero_smile_is_non_flat_for_beta_half() {
     // β = 0.5 (rates-standard CEV), ν exactly 0 → pure CEV smile.
-    let model = SabrParameters::new(0.24, 0.5, 0.0, -0.35).expect("valid params");
+    let model = SabrParameters::new(0.24, 0.5, 0.0, -0.35, None).expect("valid params");
 
     let forward = 100.0;
     let expiry = 1.5;
 
     let vol_itm = model
-        .implied_vol(forward, 80.0, expiry, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, 80.0, expiry, VolatilityConvention::Lognormal)
         .expect("ITM vol should compute");
     let vol_atm = model
-        .implied_vol(forward, forward, expiry, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, forward, expiry, VolatilityConvention::Lognormal)
         .expect("ATM vol should compute");
     let vol_otm = model
-        .implied_vol(forward, 120.0, expiry, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, 120.0, expiry, VolatilityConvention::Lognormal)
         .expect("OTM vol should compute");
 
     for (actual, expected) in [vol_itm, vol_atm, vol_otm].into_iter().zip([
@@ -1020,14 +1167,14 @@ fn test_sabr_nu_zero_smile_is_non_flat_for_beta_half() {
 ///     vol_atm = α·(1+T·tc)             = 0.012117500000000
 #[test]
 fn test_sabr_beta_zero_time_correction_is_vol_of_vol_only() {
-    let model = SabrParameters::new(0.012, 0.0, 0.25, -0.20).expect("valid β=0 params");
+    let model = SabrParameters::new(0.012, 0.0, 0.25, -0.20, None).expect("valid β=0 params");
 
     let forward = 0.03_f64;
     let expiry = 2.0_f64;
 
     // Off-ATM: locks the β=0 branch of `implied_vol`.
     let off_atm = model
-        .implied_vol(forward, 0.045, expiry, VolQuoteType::Normal)
+        .implied_vol(forward, 0.045, expiry, VolatilityConvention::Normal)
         .expect("β=0 off-ATM vol should compute");
     assert!(
         (off_atm - 0.011_934_131_358_503).abs() < 1e-12,
@@ -1037,7 +1184,7 @@ fn test_sabr_beta_zero_time_correction_is_vol_of_vol_only() {
 
     // ATM: locks the β=0 branch at K = F.
     let atm = model
-        .implied_vol(forward, forward, expiry, VolQuoteType::Normal)
+        .implied_vol(forward, forward, expiry, VolatilityConvention::Normal)
         .expect("β=0 ATM vol should compute");
     assert!(
         (atm - 0.012_117_500_000_000).abs() < 1e-12,
@@ -1058,12 +1205,12 @@ fn test_sabr_beta_zero_time_correction_is_vol_of_vol_only() {
 #[test]
 fn test_sabr_beta_zero_nu_zero_is_flat_bachelier_alpha() {
     let alpha = 0.012_f64;
-    let model = SabrParameters::new(alpha, 0.0, 0.0, 0.0).expect("β=0, ν=0 params are valid");
+    let model = SabrParameters::new(alpha, 0.0, 0.0, 0.0, None).expect("β=0, ν=0 params are valid");
 
     for &forward in &[0.02_f64, 0.03, 0.05] {
         for &expiry in &[0.5_f64, 2.0, 10.0] {
             let atm = model
-                .implied_vol(forward, forward, expiry, VolQuoteType::Normal)
+                .implied_vol(forward, forward, expiry, VolatilityConvention::Normal)
                 .expect("β=0,ν=0 ATM vol should compute");
             assert!(
                 (atm - alpha).abs() < 1e-12,
@@ -1073,7 +1220,7 @@ fn test_sabr_beta_zero_nu_zero_is_flat_bachelier_alpha() {
             // Off-ATM strikes: the normal smile is flat at α.
             for &strike in &[forward * 0.7, forward * 1.4] {
                 let vol = model
-                    .implied_vol(forward, strike, expiry, VolQuoteType::Normal)
+                    .implied_vol(forward, strike, expiry, VolatilityConvention::Normal)
                     .expect("β=0,ν=0 off-ATM vol should compute");
                 assert!(
                     (vol - alpha).abs() < 1e-12,
@@ -1083,43 +1230,6 @@ fn test_sabr_beta_zero_nu_zero_is_flat_bachelier_alpha() {
             }
         }
     }
-}
-
-#[test]
-fn test_solve_alpha_for_atm_round_trips_target_vol() {
-    let forward = 100.0;
-    let time_to_expiry = 2.0;
-    let beta = 0.55;
-    let nu = 0.42;
-    let rho = -0.18;
-    let original_alpha = 0.28;
-
-    let target_atm = 0.03621079882590126;
-    let template = SabrParameters::new(1.0, beta, nu, rho).unwrap();
-    let atm = super::expansion::PreparedSabrStrike::new(
-        &template,
-        forward,
-        forward,
-        time_to_expiry,
-        VolQuoteType::BlackLognormal,
-    )
-    .unwrap();
-    let solved_alpha = solve_alpha_for_atm(&atm, &template, target_atm, nu, rho, 1e-12)
-        .expect("alpha solve should succeed");
-
-    let solved =
-        SabrParameters::new(solved_alpha, beta, nu, rho).expect("solved params should be valid");
-    let solved_atm = solved
-        .implied_vol(
-            forward,
-            forward,
-            time_to_expiry,
-            VolQuoteType::BlackLognormal,
-        )
-        .expect("ATM vol should compute");
-
-    assert!((solved_alpha - original_alpha).abs() < 1e-8);
-    assert!((solved_atm - target_atm).abs() < 1e-10);
 }
 
 /// Independent pinned quotes with alpha 0.22, nu 0.35 and rho -0.25.
@@ -1136,30 +1246,43 @@ fn test_sabr_calibrate_with_atm_pinning_matches_independent_smile() {
         0.035585683922660524,
         0.04142154141160883,
     ];
-    let prepared_model = SabrCalibrator::new()
-        .with_tolerance(1e-10)
-        .with_max_iterations(200)
-        .with_atm_pinning(true)
-        .calibrate(
-            forward,
-            &strikes,
-            &market_vols,
-            expiry,
-            beta,
-            VolQuoteType::BlackLognormal,
-        )
-        .expect("ATM-pinned calibration should succeed")
-        .parameters;
+    let prepared_model = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 200,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward,
+        strikes: strikes.to_vec(),
+        market_vols: market_vols.to_vec(),
+        time_to_expiry: expiry,
+        beta,
+        convention: VolatilityConvention::Lognormal,
+        shift: None,
+        mode: SabrFitMode::Pinned {
+            alpha_bracket: [1e-10, 1.0],
+            alpha_tolerance: 1e-15,
+            max_updates: 150,
+            quote_tolerance: 1e-12,
+        },
+        max_abs_quote_error: 1e-10,
+        companion_quotes: vec![],
+    })
+    .expect("ATM-pinned calibration should succeed")
+    .parameters;
 
     let atm_market = market_vols[2];
     let calibrated_atm = prepared_model
-        .implied_vol(forward, forward, expiry, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, forward, expiry, VolatilityConvention::Lognormal)
         .expect("ATM vol should compute");
     assert!((calibrated_atm - atm_market).abs() < 1e-8);
 
     for (strike, market_vol) in strikes.iter().zip(market_vols.iter()) {
         let fitted = prepared_model
-            .implied_vol(forward, *strike, expiry, VolQuoteType::BlackLognormal)
+            .implied_vol(forward, *strike, expiry, VolatilityConvention::Lognormal)
             .expect("fitted vol should compute");
         assert!(
             (fitted - market_vol).abs() < 1e-3,
@@ -1181,24 +1304,37 @@ fn test_sabr_beta_zero_calibrates_negative_cross_zero_forward() {
         0.005518229326397972,
         0.00549366762651872,
     ];
-    let prepared_model = SabrCalibrator::new()
-        .with_tolerance(1e-10)
-        .with_max_iterations(500)
-        .with_atm_pinning(true)
-        .calibrate(
-            forward,
-            &strikes,
-            &market_vols,
-            expiry,
-            0.0,
-            VolQuoteType::Normal,
-        )
-        .expect("β=0 negative-forward calibration should succeed")
-        .parameters;
+    let prepared_model = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 500,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward,
+        strikes: strikes.to_vec(),
+        market_vols: market_vols.to_vec(),
+        time_to_expiry: expiry,
+        beta: 0.0,
+        convention: VolatilityConvention::Normal,
+        shift: None,
+        mode: SabrFitMode::Pinned {
+            alpha_bracket: [1e-10, 1.0],
+            alpha_tolerance: 1e-15,
+            max_updates: 150,
+            quote_tolerance: 1e-12,
+        },
+        max_abs_quote_error: 1e-10,
+        companion_quotes: vec![],
+    })
+    .expect("β=0 negative-forward calibration should succeed")
+    .parameters;
 
     let atm_market = market_vols[2];
     let calibrated_atm = prepared_model
-        .implied_vol(forward, forward, expiry, VolQuoteType::Normal)
+        .implied_vol(forward, forward, expiry, VolatilityConvention::Normal)
         .expect("ATM normal vol should compute");
     assert!(
         (calibrated_atm - atm_market).abs() < 1e-8,
@@ -1207,7 +1343,7 @@ fn test_sabr_beta_zero_calibrates_negative_cross_zero_forward() {
 
     for (strike, market_vol) in strikes.iter().zip(market_vols.iter()) {
         let fitted = prepared_model
-            .implied_vol(forward, *strike, expiry, VolQuoteType::Normal)
+            .implied_vol(forward, *strike, expiry, VolatilityConvention::Normal)
             .expect("fitted vol should compute");
         assert!(
             (fitted - market_vol).abs() < 5e-5,
@@ -1228,19 +1364,28 @@ const RECOVERY_QUOTES: [f64; 5] = [
 
 #[test]
 fn strict_sabr_recovery_budget() {
-    let fit = SabrCalibrator::new()
-        .with_tolerance(1e-9)
-        .with_max_iterations(200)
-        .calibrate(
-            100.0,
-            &RECOVERY_STRIKES,
-            &RECOVERY_QUOTES,
-            0.75,
-            0.5,
-            VolQuoteType::BlackLognormal,
-        )
-        .expect("exact synthetic smile under strict quote controls");
-    assert!(fit.max_relative_quote_error <= 1e-9);
+    let fit = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 200,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward: 100.0,
+        strikes: RECOVERY_STRIKES.to_vec(),
+        market_vols: RECOVERY_QUOTES.to_vec(),
+        time_to_expiry: 0.75,
+        beta: 0.5,
+        convention: VolatilityConvention::Lognormal,
+        shift: None,
+        mode: SabrFitMode::Free,
+        max_abs_quote_error: 1e-9,
+        companion_quotes: vec![],
+    })
+    .expect("exact synthetic smile under strict quote controls");
+    assert!(fit.max_abs_quote_error <= 1e-9);
     assert!(fit.winning_iterations <= 200);
 }
 
@@ -1248,23 +1393,34 @@ fn strict_sabr_recovery_budget() {
 fn test_sabr_calibrate_recovers_known_smile() {
     // Use the production calibrator's default nine-start iteration budget.
     // Require the recovered strike quotes to match at one part in 100,000.
-    let outcome = SabrCalibrator::new()
-        .calibrate(
-            100.0,
-            &RECOVERY_STRIKES,
-            &RECOVERY_QUOTES,
-            0.75,
-            0.5,
-            VolQuoteType::BlackLognormal,
-        )
-        .expect("calibration with standard controls");
+    let outcome = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 2000,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward: 100.0,
+        strikes: RECOVERY_STRIKES.to_vec(),
+        market_vols: RECOVERY_QUOTES.to_vec(),
+        time_to_expiry: 0.75,
+        beta: 0.5,
+        convention: VolatilityConvention::Lognormal,
+        shift: None,
+        mode: SabrFitMode::Free,
+        max_abs_quote_error: 1e-4,
+        companion_quotes: vec![],
+    })
+    .expect("calibration with standard controls");
     let model = outcome.parameters;
-    assert!((model.alpha - 0.25).abs() < 1e-5);
-    assert!((model.nu - 0.45).abs() < 1e-5);
-    assert!((model.rho + 0.3).abs() < 1e-5);
+    assert!((model.alpha() - 0.25).abs() < 1e-5);
+    assert!((model.nu() - 0.45).abs() < 1e-5);
+    assert!((model.rho() + 0.3).abs() < 1e-5);
     for (strike, quote) in RECOVERY_STRIKES.into_iter().zip(RECOVERY_QUOTES) {
         let fitted = model
-            .implied_vol(100.0, strike, 0.75, VolQuoteType::BlackLognormal)
+            .implied_vol(100.0, strike, 0.75, VolatilityConvention::Lognormal)
             .unwrap();
         assert!(
             (fitted - quote).abs() <= 1e-5 * quote,
@@ -1275,8 +1431,9 @@ fn test_sabr_calibrate_recovers_known_smile() {
 
 #[test]
 fn atm_delta_strikes_match_independent_black_inversion() {
-    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2).unwrap();
-    let smile = SabrSmile::new(model, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    let model = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).unwrap();
+    let smile =
+        SabrSmile::new(model, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
     assert!((smile.atm_vol().unwrap() - 0.020138083333333334).abs() < 1e-14);
     for (delta, call, put) in [
         (0.5, 100.02027917596395, 100.02027917596395),
@@ -1307,12 +1464,12 @@ fn sabr_beta_one_atm_recovers_alpha() {
     let nu = 0.0_f64; // no vol-of-vol: forces ATM path, pure GBM
     let rho = 0.0_f64;
 
-    let model = SabrParameters::new(alpha, beta, nu, rho)
+    let model = SabrParameters::new(alpha, beta, nu, rho, None)
         .expect("β=1 lognormal SABR params should be valid");
 
     for &fwd in &[0.01_f64, 1.0, 100.0, 4000.0] {
         let vol = model
-            .implied_vol(fwd, fwd, 1.0, VolQuoteType::BlackLognormal)
+            .implied_vol(fwd, fwd, 1.0, VolatilityConvention::Lognormal)
             .expect("ATM vol should compute for β=1, ν=0");
         assert!(
             (vol - alpha).abs() < 1e-10,
@@ -1373,11 +1530,11 @@ fn sabr_beta_one_smile_matches_hagan_reference() {
     // Reference: 0.1945342213 (see derivation in doc-comment above)
     let reference_vol = 0.194_534_221_258_664_37_f64;
 
-    let model = SabrParameters::new(alpha, beta, nu, rho)
+    let model = SabrParameters::new(alpha, beta, nu, rho, None)
         .expect("β=1 lognormal SABR params should be valid");
 
     let vol = model
-        .implied_vol(forward, strike, expiry, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, strike, expiry, VolatilityConvention::Lognormal)
         .expect("OTM vol should compute for β=1");
 
     assert!(
@@ -1406,27 +1563,40 @@ fn test_sabr_normal_convention_calibration_reprices_wings_unweighted() {
         0.008123137823687976,
         0.008706449249848636,
     ];
-    let calibrated = SabrCalibrator::new()
-        .with_tolerance(1e-10)
-        .with_max_iterations(300)
-        .with_atm_pinning(true)
-        .calibrate(
-            forward,
-            &strikes,
-            &market_vols,
-            expiry,
-            0.0,
-            VolQuoteType::Normal,
-        )
-        .expect("normal-convention calibration should succeed")
-        .parameters;
+    let calibrated = SabrCalibrator::new(SabrFitControls {
+        residual_tolerance: 1e-12,
+        step_tolerance: 1e-12,
+        max_iterations: 300,
+        nu_bounds: [0.001, 2.0],
+        rho_bounds: [-0.99, 0.99],
+    })
+    .expect("fit controls")
+    .calibrate(&SabrCalibrationRequest {
+        forward,
+        strikes: strikes.to_vec(),
+        market_vols: market_vols.to_vec(),
+        time_to_expiry: expiry,
+        beta: 0.0,
+        convention: VolatilityConvention::Normal,
+        shift: None,
+        mode: SabrFitMode::Pinned {
+            alpha_bracket: [1e-10, 1.0],
+            alpha_tolerance: 1e-15,
+            max_updates: 150,
+            quote_tolerance: 1e-12,
+        },
+        max_abs_quote_error: 1e-10,
+        companion_quotes: vec![],
+    })
+    .expect("normal-convention calibration should succeed")
+    .parameters;
 
-    assert!((calibrated.nu - 0.55).abs() < 1e-6);
-    assert!((calibrated.rho + 0.4).abs() < 1e-6);
+    assert!((calibrated.nu() - 0.55).abs() < 1e-6);
+    assert!((calibrated.rho() + 0.4).abs() < 1e-6);
     // Unweighted wing repricing: every strike within 0.5 normal bp.
     for (strike, market_vol) in strikes.iter().zip(market_vols.iter()) {
         let fitted = calibrated
-            .implied_vol(forward, *strike, expiry, VolQuoteType::Normal)
+            .implied_vol(forward, *strike, expiry, VolatilityConvention::Normal)
             .expect("fitted normal vol should compute");
         assert!(
             (fitted - market_vol).abs() < 5e-5,
@@ -1479,7 +1649,7 @@ fn chi_rho_minus_one_rejects_z_at_or_below_minus_one() {
 #[test]
 fn fractional_beta_smile_matches_independent_exact_cev_reference() {
     let model =
-        SabrParameters::new(0.02, 0.5, 0.4, -0.25).expect("SABR parameters should be valid");
+        SabrParameters::new(0.02, 0.5, 0.4, -0.25, None).expect("SABR parameters should be valid");
     let forward = 0.03;
     let expiry = 2.0;
 
@@ -1490,7 +1660,7 @@ fn fractional_beta_smile_matches_independent_exact_cev_reference() {
         (0.04, 0.1146268469186855),
     ] {
         let vol = model
-            .implied_vol(forward, strike, expiry, VolQuoteType::BlackLognormal)
+            .implied_vol(forward, strike, expiry, VolatilityConvention::Lognormal)
             .expect("smile vol should compute");
         assert!(
             (vol - expected).abs() < 1e-9,
@@ -1503,16 +1673,16 @@ fn fractional_beta_smile_matches_independent_exact_cev_reference() {
 fn beta_near_one_is_not_rounded_and_retains_atm_continuity() {
     let forward = 100.0;
     let t = 2.0;
-    let snapped =
-        SabrParameters::new(0.2, 1.0 - 5e-5, 0.4, -0.3).expect("SABR parameters should be valid");
+    let snapped = SabrParameters::new(0.2, 1.0 - 5e-5, 0.4, -0.3, None)
+        .expect("SABR parameters should be valid");
     let exact_one =
-        SabrParameters::new(0.2, 1.0, 0.4, -0.3).expect("SABR parameters should be valid");
+        SabrParameters::new(0.2, 1.0, 0.4, -0.3, None).expect("SABR parameters should be valid");
 
     let atm_snapped = snapped
-        .implied_vol(forward, forward, t, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, forward, t, VolatilityConvention::Lognormal)
         .expect("ATM vol should compute");
     let atm_exact = exact_one
-        .implied_vol(forward, forward, t, VolQuoteType::BlackLognormal)
+        .implied_vol(forward, forward, t, VolatilityConvention::Lognormal)
         .expect("ATM vol should compute");
     assert!((atm_snapped - atm_exact).abs() > 1e-7);
 
@@ -1521,7 +1691,7 @@ fn beta_near_one_is_not_rounded_and_retains_atm_continuity() {
             forward,
             forward * (1.0 + 1e-6),
             t,
-            VolQuoteType::BlackLognormal,
+            VolatilityConvention::Lognormal,
         )
         .expect("near-ATM vol should compute");
     assert!(
@@ -1532,25 +1702,27 @@ fn beta_near_one_is_not_rounded_and_retains_atm_continuity() {
 
 #[test]
 fn normal_and_shifted_delta_strikes_follow_active_vol_convention() {
-    let normal = SabrParameters::normal(0.008, 0.0, 0.0).expect("normal");
-    assert!(normal.supports_negative_rates());
-    let smile = SabrSmile::new(normal, -0.002, 1.0, VolQuoteType::Normal);
+    let normal = SabrParameters::new(0.008, 0.0, 0.0, 0.0, None).expect("normal");
+    let smile =
+        SabrSmile::new(normal, -0.002, 1.0, VolatilityConvention::Normal).expect("valid smile");
     let strike = smile
         .strike_from_atm_delta(0.25, true, 1e-10)
         .expect("normal strike");
     assert!((strike - 0.003395918001568654).abs() < 1e-12);
     let shifted = SabrSmile::new(
-        SabrParameters::new_with_shift(0.2, 1.0, 0.0, 0.0, 0.03).expect("shifted"),
+        SabrParameters::new(0.2, 1.0, 0.0, 0.0, Some(0.03)).expect("shifted"),
         -0.002,
         1.0,
-        VolQuoteType::ShiftedBlackLognormal,
-    );
+        VolatilityConvention::ShiftedLognormal { shift: 0.03 },
+    )
+    .expect("valid smile");
     let unshifted = SabrSmile::new(
-        SabrParameters::new(0.2, 1.0, 0.0, 0.0).expect("unshifted"),
+        SabrParameters::new(0.2, 1.0, 0.0, 0.0, None).expect("unshifted"),
         0.028,
         1.0,
-        VolQuoteType::BlackLognormal,
-    );
+        VolatilityConvention::Lognormal,
+    )
+    .expect("valid smile");
     assert!(
         (shifted.strike_from_atm_delta(0.25, true, 1e-10).unwrap() - 0.002691086616604846).abs()
             < 1e-12
@@ -1571,21 +1743,58 @@ fn shifted_black_requires_an_explicit_finite_shift_even_at_zero() {
         0.11501051993957842,
     ];
     let fit = |shift, quote_type| {
-        SabrCalibrator::new()
-            .with_shift(shift)?
-            .calibrate(forward, &strikes, &quotes, 1.0, 0.5, quote_type)
+        SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        })
+        .expect("fit controls")
+        .calibrate(&SabrCalibrationRequest {
+            forward,
+            strikes: strikes.to_vec(),
+            market_vols: quotes.to_vec(),
+            time_to_expiry: 1.0,
+            beta: 0.5,
+            convention: quote_type,
+            shift,
+            mode: SabrFitMode::Free,
+            max_abs_quote_error: 1e-4,
+            companion_quotes: vec![],
+        })
     };
-    assert!(fit(None, VolQuoteType::ShiftedBlackLognormal).is_err());
-    assert!(fit(Some(f64::NAN), VolQuoteType::ShiftedBlackLognormal).is_err());
-    assert!(fit(Some(0.0), VolQuoteType::BlackLognormal).is_err());
-    let fit = fit(Some(0.0), VolQuoteType::ShiftedBlackLognormal).unwrap();
+    assert!(fit(None, VolatilityConvention::ShiftedLognormal { shift: 0.0 }).is_err());
+    assert!(
+        fit(
+            Some(f64::NAN),
+            VolatilityConvention::ShiftedLognormal { shift: 0.0 }
+        )
+        .is_err()
+    );
+    assert!(fit(Some(0.0), VolatilityConvention::Lognormal).is_err());
+    assert!(
+        fit(
+            Some(0.01),
+            VolatilityConvention::ShiftedLognormal { shift: 0.02 }
+        )
+        .is_err()
+    );
+    let p = SabrParameters::new(0.1, 0.5, 0.3, -0.2, Some(0.)).unwrap();
+    assert!(SabrSmile::new(p, forward, 1., VolatilityConvention::Lognormal).is_err());
+    let fit = fit(
+        Some(0.0),
+        VolatilityConvention::ShiftedLognormal { shift: 0.0 },
+    )
+    .unwrap();
     assert_eq!(fit.parameters.shift(), Some(0.0));
 }
 
 #[test]
 fn sabr_smile_implied_vol_matches_generate_smile() {
-    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
-    let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).expect("Valid SABR parameters");
+    let smile =
+        SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
     let strikes = [80.0, 100.0, 120.0];
     let grid = smile.generate_smile(&strikes).expect("smile");
     for ((strike, vol), expected) in strikes.iter().zip(grid).zip([
@@ -1601,8 +1810,9 @@ fn sabr_smile_implied_vol_matches_generate_smile() {
 
 #[test]
 fn sabr_arbitrage_report_serializes_its_verdict() {
-    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2).expect("Valid SABR parameters");
-    let smile = SabrSmile::new(params, 100.0, 1.0, VolQuoteType::BlackLognormal);
+    let params = SabrParameters::new(0.2, 0.5, 0.3, -0.2, None).expect("Valid SABR parameters");
+    let smile =
+        SabrSmile::new(params, 100.0, 1.0, VolatilityConvention::Lognormal).expect("valid smile");
     for strikes in [vec![95.0, 100.0], vec![80.0, 90.0, 100.0, 110.0, 120.0]] {
         let result = smile
             .validate_no_arbitrage(&strikes, 0.0)
@@ -1625,17 +1835,17 @@ fn sabr_model_implied_volatility_is_bit_stable() {
     for (beta, shift, forward, strike, t, expected) in cases {
         let (model, black) = match shift {
             Some(d) => (
-                SabrParameters::new_with_shift(0.03, beta, 0.45, -0.25, d),
-                VolQuoteType::ShiftedBlackLognormal,
+                SabrParameters::new(0.03, beta, 0.45, -0.25, Some(d)),
+                VolatilityConvention::ShiftedLognormal { shift: d },
             ),
             None => (
-                SabrParameters::new(0.03, beta, 0.45, -0.25),
-                VolQuoteType::BlackLognormal,
+                SabrParameters::new(0.03, beta, 0.45, -0.25, None),
+                VolatilityConvention::Lognormal,
             ),
         };
         let model = model.unwrap();
         let quote_type = if beta == 0.0 {
-            VolQuoteType::Normal
+            VolatilityConvention::Normal
         } else {
             black
         };
@@ -1658,4 +1868,32 @@ fn sabr_model_implied_volatility_is_bit_stable() {
             None => assert!(actual.unwrap_err().to_string().contains("must be positive")),
         }
     }
+}
+
+#[test]
+fn atm_delta_rejects_lost_coordinates_and_backbone_violations() {
+    // Independent represented-strike counterexamples in MODELS-ANALYTIC-15.
+    let flat = SabrParameters::new(0.25, 0., 0., 0., None).unwrap();
+    let normal = SabrSmile::new(
+        flat,
+        18_014_398_509_481_984.,
+        1.,
+        VolatilityConvention::Normal,
+    )
+    .unwrap();
+    assert!(normal.strike_from_atm_delta(0.25, true, 1e-10).is_err());
+
+    let displaced = SabrParameters::new(12., 1., 0., 0., Some(1.)).unwrap();
+    let shifted = SabrSmile::new(
+        displaced,
+        0.,
+        1.,
+        VolatilityConvention::ShiftedLognormal { shift: 1. },
+    )
+    .unwrap();
+    assert!(shifted.strike_from_atm_delta(1e-20, false, 1e-10).is_err());
+
+    let backbone = SabrParameters::new(0.1, 0.5, 0., 0., None).unwrap();
+    let positive = SabrSmile::new(backbone, 0.001, 1., VolatilityConvention::Normal).unwrap();
+    assert!(positive.strike_from_atm_delta(0.25, false, 1e-10).is_err());
 }

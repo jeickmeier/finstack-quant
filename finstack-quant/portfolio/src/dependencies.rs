@@ -762,6 +762,15 @@ pub(crate) mod tests {
             .build()
             .expect("base correlation");
         let index = CreditIndexData::builder()
+            .numeric_tranche(
+                42,
+                1,
+                time::macros::date!(2029 - 12 - 20),
+                as_of,
+                finstack_quant_models::correlation::CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("Gaussian copula fingerprint"),
+            )
             .homogeneous(125, 0.4)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
@@ -804,8 +813,10 @@ pub(crate) mod tests {
         let TrancheCopula::Explicit { spec } = &long.copula else {
             unreachable!()
         };
-        let fingerprint = finstack_quant_core::canonical::content_hash(spec).expect("copula");
+        let fingerprint = spec.fingerprint().expect("copula");
         let binding = |maturity, curve_id: &str| TrancheCorrelationBinding {
+            market_origin: as_of,
+            quote_ids: Vec::new(),
             series: long.series,
             index_version: long.index_version,
             maturity,

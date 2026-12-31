@@ -8,6 +8,7 @@
           "description": "`lambda(t) = lambda_0 * (L(t) / L_0)^beta`",
           "properties": {
             "power_law": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power-law exponent (`beta`).",
@@ -31,6 +32,7 @@
           "description": "`lambda(t) = lambda_0 * exp(beta * (L(t) - L_0))`",
           "properties": {
             "exponential": {
+              "additionalProperties": false,
               "properties": {
                 "sensitivity": {
                   "description": "Exponential sensitivity (`beta`).",
@@ -54,6 +56,7 @@
           "description": "Tabular: linear interpolation from empirical calibration.",
           "properties": {
             "tabular": {
+              "additionalProperties": false,
               "properties": {
                 "hazard_points": {
                   "description": "Corresponding hazard rates at each breakpoint.",
@@ -104,14 +107,22 @@
   ],
   "properties": {
     "base_hazard_rate": {
+      "default": null,
       "description": "Base (reference) hazard rate `lambda_0`.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "base_leverage": {
+      "default": null,
       "description": "Base (reference) leverage level `L_0`.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "leverage_hazard_map": {
       "$ref": "#/$defs/LeverageHazardMap",
@@ -119,8 +130,6 @@
     }
   },
   "required": [
-    "base_hazard_rate",
-    "base_leverage",
     "leverage_hazard_map"
   ],
   "title": "EndogenousHazardSpec",

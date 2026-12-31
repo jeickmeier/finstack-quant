@@ -92,12 +92,12 @@ fn test_gamma_positive_all_strikes() {
             .price_with_metrics(
                 &market,
                 as_of,
-                &[MetricId::Gamma],
+                &[MetricId::SpreadGamma],
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .unwrap()
             .get_measures()
-            .get("gamma")
+            .get("spread_gamma")
             .unwrap();
 
         assert_non_negative(gamma, &format!("Gamma for strike {}", strike));

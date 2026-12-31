@@ -196,36 +196,30 @@ impl TreeValuator for ConstantValuator {
     }
 }
 
-struct RateCallValuator {
-    strike: f64,
-    oas_bp: f64,
-    maturity_step: usize,
-}
+struct StateProbe;
 
-impl RateCallValuator {
-    fn check_state(&self, state: &NodeState) -> Result<f64> {
-        assert_eq!(state.oas_bp, self.oas_bp);
-        assert_eq!((state.df, state.hazard_rate), (None, None));
-        let rate = state
-            .interest_rate
-            .ok_or_else(|| Error::Internal("missing node rate".into()))?;
-        assert!(rate.is_finite());
-        Ok(rate)
-    }
-}
-
-impl TreeValuator for RateCallValuator {
+impl TreeValuator for StateProbe {
     fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
-        assert_eq!(state.step, self.maturity_step);
-        let rate = self.check_state(state)?;
-        Ok(NodeClaim::settled(
-            crate::types::OptionType::Call.intrinsic(rate, self.strike),
-        ))
+        assert!(state.centered.is_some_and(f64::is_finite));
+        assert_eq!(state.centered_hazard, None);
+        assert_eq!(state.interest_rate, None);
+        assert_eq!(state.df, None);
+        assert_eq!(state.base_df, None);
+        assert_eq!(state.shift, None);
+        assert_eq!(state.oas_bp, 125.0);
+        assert_eq!(state.time, 2.0);
+        Ok(NodeClaim::settled(1.0))
     }
     fn claim_at_node(&self, state: &NodeState, continuation: f64, dt: f64) -> Result<NodeClaim> {
-        self.check_state(state)?;
-        assert!(state.step < self.maturity_step);
-        assert!(dt.is_finite() && dt > 0.0);
+        assert!(state.centered.is_some_and(f64::is_finite));
+        assert!(state.interest_rate.is_some_and(f64::is_finite));
+        assert_eq!(state.oas_bp, 125.0);
+        assert_eq!(state.shift, Some(0.0125));
+        assert_eq!(state.oas_basis, Some(Compounding::Continuous));
+        assert_eq!(state.base_basis, Some(Compounding::Continuous));
+        assert!(state.df.is_some_and(|df| df > 0.0));
+        assert!(state.base_df.is_some_and(|df| df > 0.0));
+        assert!(dt > 0.0);
         Ok(NodeClaim::settled(continuation))
     }
 }
@@ -246,9 +240,9 @@ fn test_tree_calibration() {
     let result = tree.calibrate(&curve, 2.0);
     assert!(result.is_ok());
 
-    assert_eq!(tree.rates.len(), 11); // 0 to 10 steps
+    assert_eq!(tree.rates.len(), 10); // N outgoing rows
     assert_eq!(tree.rates[0].len(), 1); // First step has one node
-    assert_eq!(tree.rates[10].len(), 11); // Last step has 11 nodes
+    assert_eq!(tree.width(10), 11); // Last step has 11 nodes
 }
 
 #[test]
@@ -370,30 +364,15 @@ fn tree_compounding_rate_from_df_inverts_df() {
 }
 
 #[test]
-fn ho_lee_calibration_flags_pathologically_extreme_node_discount_factors() {
-    // P0/item-8: Ho-Lee correctly admits negative rates, but with an
-    // extreme normal volatility the lattice produces wildly negative node
-    // rates whose per-step discount factor `exp(-r*dt)` explodes far above
-    // 1. That is a numerical-breakdown signal: the calibration must emit a
-    // diagnostic error rather than silently returning an unusable tree.
-    //
-    // sigma = 8.0 (800%/yr normal vol), 60 steps, T = 30 => dt = 0.5,
-    // sigma*sqrt(dt) ~ 5.66 per step; the lowest node after 60 steps sits
-    // near -300, so its node DF is exp(150) — astronomically extreme.
-    let curve = create_flat_curve(0.03);
-    let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(60, 8.0));
-
-    let result = tree.calibrate(&curve, 30.0);
-    assert!(
-        result.is_err(),
-        "Ho-Lee calibration that yields pathologically extreme node \
-         discount factors must report a diagnostic error"
+fn ho_lee_terminal_state_has_no_fictional_extreme_discount() -> Result<()> {
+    let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(1, 20.0));
+    tree.calibrate(&create_flat_curve(0.0), 1.0)?;
+    assert!(tree.rate_at_node(1, 0).is_err());
+    assert_eq!(
+        tree.price(LatticeSpread::continuous(0.0), &ConstantValuator)?,
+        1.0
     );
-    let msg = result.expect_err("must error").to_string().to_lowercase();
-    assert!(
-        msg.contains("discount") || msg.contains("rate") || msg.contains("extreme"),
-        "error should explain the extreme-node diagnostic, got: {msg}"
-    );
+    Ok(())
 }
 
 #[test]
@@ -417,8 +396,7 @@ fn test_rate_access() {
     let r0 = tree.rate_at_node(0, 0).expect("should succeed");
     assert!(r0 > 0.0);
 
-    let r_final = tree.rate_at_node(5, 2).expect("should succeed");
-    assert!(r_final.is_finite());
+    assert!(tree.rate_at_node(5, 2).is_err());
 
     assert!(tree.rate_at_node(10, 0).is_err());
     assert!(tree.rate_at_node(0, 5).is_err());
@@ -464,7 +442,7 @@ fn test_bdt_config_uses_binomial_branching_matching_calibration_geometry() {
     let curve = create_test_curve();
     tree.calibrate(&curve, 2.0).expect("BDT calibration");
 
-    assert_eq!(tree.rates.len(), 7);
+    assert_eq!(tree.rates.len(), 6);
     let quality = tree.calibration_result().expect("calibration result");
     assert!(quality.max_error_bp.is_finite());
 
@@ -477,87 +455,13 @@ fn test_bdt_config_uses_binomial_branching_matching_calibration_geometry() {
     }
 }
 
-// Mathematical BDT/BK terminal distributions and trinomial transition weights.
-// For bdt200.json, nodes 0..23 test bdt.rs's private [1e-8, 5.0] rate clamp
-// guardrail in `bdt_rate_clamp_guardrail_caps_extreme_upper_nodes`, while
-// nodes 23..=200 match the unconstrained mathematical BDT lattice.
-fn assert_terminal_grid(tree: &ShortRateTree, fixture: &str) {
-    assert_terminal_grid_from(tree, fixture, 0);
-}
-
-fn assert_terminal_grid_from(tree: &ShortRateTree, fixture: &str, start_node: usize) {
-    #[derive(serde::Deserialize)]
-    struct Reference {
-        terminal: Vec<f64>,
-        transition: Vec<[f64; 3]>,
-    }
-    let reference: Reference = serde_json::from_str(fixture).unwrap();
-    assert_eq!(
-        tree.rates[tree.config.steps].len(),
-        reference.terminal.len()
-    );
-    for (node, expected) in reference.terminal.into_iter().enumerate().skip(start_node) {
-        let actual = tree.rate_at_node(tree.config.steps, node).unwrap();
-        assert!(
-            (actual - expected).abs() < 2e-8 * expected,
-            "node {node} rate {actual} expected {expected}"
-        );
-    }
-    match &tree.bk_trinomial {
-        Some(lattice) => {
-            assert_eq!(lattice.probs_by_j.len(), reference.transition.len());
-            for (&(up, mid, down), expected) in lattice.probs_by_j.iter().zip(reference.transition)
-            {
-                for (actual, target) in [up, mid, down].into_iter().zip(expected) {
-                    assert!((actual - target).abs() < 1e-14);
-                }
-            }
-        }
-        None => assert!(reference.transition.is_empty()),
-    }
-}
-
 #[test]
-fn test_bdt_mean_reversion_calibrates_and_tightens_rate_dispersion() {
-    let steps = 50;
-    let mut tree_no_mr = ShortRateTree::new(ShortRateTreeConfig::bdt(steps, 0.20));
-    let mut tree_mr = ShortRateTree::new(ShortRateTreeConfig::black_karasinski(steps, 0.20, 0.05));
-    let curve = create_test_curve();
-
-    tree_no_mr.calibrate(&curve, 2.0).expect("BDT(κ=0)");
-    tree_mr.calibrate(&curve, 2.0).expect("BK(κ=0.05)");
-
-    let quality = tree_mr.calibration_result().expect("quality");
-    assert!(
-        quality.is_acceptable(),
-        "BK(κ=0.05) calibration: max_error={:.2}bp",
-        quality.max_error_bp
-    );
-
-    // The independent terminal log-rate standard deviations are
-    // 0.2828427125 for BDT and 0.2695290783 for the mean-reverting BK grid.
-    assert_terminal_grid(&tree_no_mr, include_str!("bdt50.json"));
-    assert_terminal_grid(&tree_mr, include_str!("bk50.json"));
-    let option = RateCallValuator {
-        strike: 0.04,
-        oas_bp: 0.0,
-        maturity_step: 50,
-    };
-    let bdt = tree_no_mr
-        .price(LatticeSpread::continuous(0.0), &option)
-        .unwrap();
-    let bk = tree_mr
-        .price(LatticeSpread::continuous(0.0), &option)
-        .unwrap();
-    assert!((bdt - 0.0010331326696834849).abs() < 1e-9);
-    assert!((bk - 0.0008948251951258273).abs() < 1e-9);
-    // Mean reversion tightens the terminal rate distribution, so the same
-    // convex rate claim is worth strictly less on the mean-reverting lattice.
-    assert!(
-        bk < bdt,
-        "mean reversion must cheapen the rate call: bdt={bdt}, bk={bk}"
-    );
-
+fn bk_replays_all_maturities() {
+    let mut tree_mr = ShortRateTree::new(ShortRateTreeConfig::black_karasinski(50, 0.20, 0.05));
+    tree_mr.calibrate(&create_test_curve(), 2.0).unwrap();
+    let quality = tree_mr.calibration_result().unwrap();
+    assert!(quality.max_error_bp <= DEFAULT_CURVE_FIT_TOLERANCE_BP);
+    assert!((1..=50).contains(&quality.max_error_step));
     let oas_bp = 0.0;
     let zcb = tree_mr
         .price(LatticeSpread::continuous(oas_bp), &ConstantValuator)
@@ -592,101 +496,64 @@ fn bk_trinomial_reprices_curve_to_a_tenth_bp() {
     assert!((zcb - 0.85).abs() < 8.5e-6, "5y ZCB {zcb}");
 }
 
-/// as Δt → 0 the terminal log-rate dispersion of the
-/// BK lattice approaches the OU limit `σ√((1−e^{−2κT})/(2κ))` — about
-/// 13% below σ√T at κ = 0.03, T = 10y — instead of growing like σ√T.
+// Decision records 004 and 005, independent two-step discount equations.
+// The simple Ho–Lee trial centered at the previous rate is outside its domain.
+// The upper BDT rate exceeds the retired ceiling of five.
 #[test]
-fn bk_terminal_log_rate_dispersion_matches_ou_limit() {
-    let steps = 400;
-    let maturity = 10.0;
-    let sigma = 0.20;
-    let kappa = 0.03;
-    let curve = create_flat_curve(0.04);
-
-    let mut tree = ShortRateTree::new(ShortRateTreeConfig::black_karasinski(steps, sigma, kappa));
-    tree.calibrate(&curve, maturity).expect("BK calibration");
-
-    // Independent lattice dispersion 0.5486232465 versus the continuous
-    // OU limit 0.548447. Check the complete terminal grid and a convex
-    // claim sensitive to the resulting distribution.
-    assert_terminal_grid(&tree, include_str!("bk400.json"));
-    let option = RateCallValuator {
-        strike: 0.04,
-        oas_bp: 0.0,
-        maturity_step: 400,
-    };
-    let price = tree.price(LatticeSpread::continuous(0.0), &option).unwrap();
-    assert!((price - 0.005685586979482783).abs() < 1e-9);
-}
-
-/// as κ → 0 the trinomial BK lattice converges to the
-/// binomial BDT lattice (same continuous model).
-#[test]
-fn bk_kappa_to_zero_converges_to_bdt() {
-    let steps = 200;
-    let maturity = 5.0;
-    let sigma = 0.20;
-    let curve = create_flat_curve(0.04);
-    let valuator = RateCallValuator {
-        strike: 0.04,
-        oas_bp: 0.0,
-        maturity_step: 200,
-    };
-    let oas_bp = 0.0;
-
-    let mut bdt = ShortRateTree::new(ShortRateTreeConfig::bdt(steps, sigma));
-    bdt.calibrate(&curve, maturity).expect("BDT(κ=0)");
-    let price_bdt = bdt
-        .price(LatticeSpread::continuous(oas_bp), &valuator)
-        .expect("BDT price");
-
-    let mut bk = ShortRateTree::new(ShortRateTreeConfig::black_karasinski(steps, sigma, 1e-4));
-    bk.calibrate(&curve, maturity).expect("BK(κ→0)");
-    assert!(bk.bk_trinomial.is_some(), "Black-Karasinski is trinomial");
-    let price_bk = bk
-        .price(LatticeSpread::continuous(oas_bp), &valuator)
-        .expect("BK price");
-
-    // Unconstrained mathematical BDT nodes (23..=200) and BK nodes (0..=400);
-    // terminal log-rate deviations of 0.4472135955 and 0.4471023741.
-    assert_terminal_grid_from(&bdt, include_str!("bdt200.json"), 23);
-    assert_terminal_grid(&bk, include_str!("bk200.json"));
-    assert!((price_bdt - 0.005765670747397457).abs() < 1e-9);
-    assert!((price_bk - 0.00576466888145063).abs() < 1e-9);
-    // As κ → 0 the two lattices must agree on the convex claim.
-    assert!(
-        price_bdt > 0.0 && price_bk > 0.0,
-        "rate-call prices must be positive: bdt={price_bdt}, bk={price_bk}"
-    );
-    let rel = ((price_bk - price_bdt) / price_bdt).abs();
-    assert!(
-        rel < 0.05,
-        "κ→0 BK lattice should converge to BDT: bdt={price_bdt:.8}, \
-         bk={price_bk:.8} (rel diff {rel:.4})"
-    );
-}
-
-#[test]
-fn bdt_rate_clamp_guardrail_caps_extreme_upper_nodes() {
-    let curve = create_flat_curve(0.04);
-    let mut bdt = ShortRateTree::new(ShortRateTreeConfig::bdt(200, 0.20));
-    bdt.calibrate(&curve, 5.0).expect("BDT(200, 0.20)");
-    for node in 0..23 {
-        assert_eq!(bdt.rate_at_node(200, node).unwrap(), 5.0);
+fn published_two_step_quotes() -> Result<()> {
+    for (config, p2, rates) in [
+        (
+            ShortRateTreeConfig::ho_lee(2, 2.0),
+            1.0101010101010102,
+            [-0.5, 3.5],
+        ),
+        (
+            ShortRateTreeConfig::bdt(2, std::f64::consts::LN_2),
+            0.24675324675324675,
+            [6.0, 1.5],
+        ),
+    ] {
+        let curve = DiscountCurve::builder(TEST_CURVE_ID)
+            .base_date(
+                finstack_quant_core::dates::Date::from_calendar_date(2025, Month::January, 1)
+                    .unwrap(),
+            )
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 0.9090909090909091), (2.0, p2)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
+            .build()?;
+        let mut tree = ShortRateTree::new(config.with_compounding(Compounding::Simple));
+        tree.calibrate(&curve, 2.0)?;
+        assert!((tree.rate_at_node(0, 0)? - 0.1).abs() < 1e-13);
+        for (j, r) in rates.into_iter().enumerate() {
+            assert!((tree.rate_at_node(1, j)? - r).abs() < 1e-10);
+        }
+        assert!(
+            (tree.price(LatticeSpread::continuous(0.0), &ConstantValuator)? - p2).abs() < 1e-10
+        );
     }
-    assert!(bdt.rate_at_node(200, 23).unwrap() < 5.0);
+    Ok(())
+}
 
-    let mut wide = ShortRateTree::new(ShortRateTreeConfig::bdt(200, 8.0));
-    let err = wide
-        .calibrate(&curve, 5.0)
-        .expect_err("extreme BDT volatility should fail calibration");
-    let msg = err.to_string();
-    assert!(
-        msg.contains("node-rate clamp")
-            || msg.contains("did not converge")
-            || msg.contains("solver failed"),
-        "unexpected BDT error: {msg}"
-    );
+#[test]
+fn same_grid_zero_noise_has_one_state_and_retains_target_domain() -> Result<()> {
+    for cfg in [
+        ShortRateTreeConfig::bdt(12, 0.0),
+        ShortRateTreeConfig::black_karasinski(12, 0.0, 0.5),
+    ] {
+        let mut tree = ShortRateTree::new(cfg);
+        assert!(tree.calibrate(&create_flat_curve(0.0), 2.0).is_err());
+        assert!(tree.calibrate(&create_flat_curve(-0.01), 2.0).is_err());
+        tree.calibrate(&create_test_curve(), 2.0)?;
+        assert_eq!(tree.width(12), 1);
+        assert!(tree.rate_at_node(12, 0).is_err());
+        assert!(
+            (tree.price(LatticeSpread::continuous(125.0), &StateProbe)? - 0.9167913173066327).abs()
+                < 1e-10
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -724,24 +591,16 @@ fn test_lognormal_to_normal_vol_conversion() {
 }
 
 #[test]
-fn test_calibration_result_quality_helpers_cover_thresholds() {
-    let good = TreeCalibrationResult {
-        max_error_bp: 0.05,
-        max_error_step: 2,
-    };
-    assert!(good.is_acceptable());
-
-    let acceptable_only = TreeCalibrationResult {
-        max_error_bp: 0.5,
-        max_error_step: 3,
-    };
-    assert!(acceptable_only.is_acceptable());
-
-    let poor = TreeCalibrationResult {
-        max_error_bp: 2.0,
-        max_error_step: 1,
-    };
-    assert!(!poor.is_acceptable());
+fn lattice_limits_apply_before_publication() {
+    for (max_pricing_nodes, max_calibration_work) in [(5, 100), (6, 1)] {
+        let mut tree = ShortRateTree::new(ShortRateTreeConfig {
+            max_pricing_nodes,
+            max_calibration_work,
+            ..ShortRateTreeConfig::bdt(2, 0.2)
+        });
+        assert!(tree.calibrate(&create_test_curve(), 2.0).is_err());
+        assert!(tree.calibration_result().is_none());
+    }
 }
 
 #[test]
@@ -782,8 +641,11 @@ fn bdt_calibrates_near_zero_flat_curve() {
         .expect("near-zero BDT calibration");
 
     let quality = tree.calibration_result().expect("quality");
-    assert!(quality.is_acceptable(), "quality={quality:?}");
-    for step in 0..=12 {
+    assert!(
+        quality.max_error_bp <= DEFAULT_CURVE_FIT_TOLERANCE_BP,
+        "quality={quality:?}"
+    );
+    for step in 0..12 {
         for node in 0..=step {
             let rate = tree.rate_at_node(step, node).expect("rate");
             assert!(rate.is_finite() && rate > 0.0, "rate={rate}");
@@ -800,8 +662,11 @@ fn bdt_calibrates_high_rate_flat_curve_with_finite_rates() {
         .expect("high-rate BDT calibration");
 
     let quality = tree.calibration_result().expect("quality");
-    assert!(quality.is_acceptable(), "quality={quality:?}");
-    for step in 0..=12 {
+    assert!(
+        quality.max_error_bp <= DEFAULT_CURVE_FIT_TOLERANCE_BP,
+        "quality={quality:?}"
+    );
+    for step in 0..12 {
         for node in 0..=step {
             let rate = tree.rate_at_node(step, node).expect("rate");
             assert!(rate.is_finite() && rate > 0.0, "rate={rate}");
@@ -810,32 +675,10 @@ fn bdt_calibrates_high_rate_flat_curve_with_finite_rates() {
 }
 
 #[test]
-fn bdt_calibration_fails_when_node_rate_clamp_engages_materially() {
-    // P0-6: BDT clamps every node rate to `[1e-8, 5.0]` inside the Brent
-    // objective. For a tree that is too wide (high vol, many steps, long
-    // horizon) the clamp saturates nodes with material Arrow-Debreu
-    // weight, the objective stops responding to `alpha`, and the
-    // calibrated tree silently *fails* to reprice the curve (here by many
-    // thousands of basis points). Calibration must NOT report success in
-    // that case — it must return an explicit error rather than a
-    // quietly-mispriced tree.
-    //
-    // sigma = 1.50, 120 steps, T = 60 => step_vol ~ 1.50*sqrt(0.5) ~ 1.06,
-    // u ~ 2.89; the lattice is so wide the clamp wrecks repricing.
-    let curve = create_flat_curve(0.05);
+fn bdt_rejects_unrepresentable_departing_discounts() {
     let mut tree = ShortRateTree::new(ShortRateTreeConfig::bdt(120, 1.50));
-
-    let result = tree.calibrate(&curve, 60.0);
-    assert!(
-        result.is_err(),
-        "a BDT calibration whose node-rate clamp engages materially must \
-         fail explicitly, not return a silently-mispriced tree"
-    );
-    let msg = result.expect_err("must error").to_string().to_lowercase();
-    assert!(
-        msg.contains("clamp") || msg.contains("reprice") || msg.contains("calibrat"),
-        "error should explain the calibration / clamp failure, got: {msg}"
-    );
+    assert!(tree.calibrate(&create_flat_curve(0.05), 60.0).is_err());
+    assert!(tree.calibration_result().is_none());
 }
 
 #[test]
@@ -848,7 +691,10 @@ fn bdt_calibration_succeeds_for_a_normal_well_posed_tree() {
     tree.calibrate(&curve, 5.0)
         .expect("a well-posed BDT tree must calibrate");
     let quality = tree.calibration_result().expect("quality");
-    assert!(quality.is_acceptable(), "quality={quality:?}");
+    assert!(
+        quality.max_error_bp <= DEFAULT_CURVE_FIT_TOLERANCE_BP,
+        "quality={quality:?}"
+    );
 }
 
 #[test]
@@ -919,7 +765,7 @@ fn lattice_follows_the_model_variant() {
     let mut bk = ShortRateTree::new(ShortRateTreeConfig::black_karasinski(12, 0.20, 0.05));
     bk.calibrate(&curve, 2.0).expect("BK");
     assert!(bk.bk_trinomial.is_some(), "BK is trinomial");
-    assert_eq!(bk.rates[12].len(), 25);
+    assert_eq!(bk.width(12), 25);
 }
 
 #[test]
@@ -959,6 +805,7 @@ fn test_ho_lee_rejects_nonzero_mean_reversion() {
         mean_reversion: 0.05,
         compounding: Compounding::Continuous,
         curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
+        ..ShortRateTreeConfig::ho_lee(10, 0.01)
     };
     let mut tree = ShortRateTree::new(config);
     let curve = create_test_curve();
@@ -980,6 +827,7 @@ fn test_ho_lee_allows_zero_mean_reversion() {
         mean_reversion: 0.0,
         compounding: Compounding::Continuous,
         curve_fit_tolerance_bp: DEFAULT_CURVE_FIT_TOLERANCE_BP,
+        ..ShortRateTreeConfig::ho_lee(10, 0.01)
     };
     let mut tree = ShortRateTree::new(config);
     let curve = create_test_curve();
@@ -999,138 +847,48 @@ fn probabilities_fail_fast_when_invalid() {
 }
 
 #[test]
-fn interior_probabilities_match_mean_reversion_moments() {
-    let (up, mid, down) = compute_probabilities(0.03, 0.05, 0.003872983346207417, 12, 50).unwrap();
-    assert!((up - 0.15782866666666662).abs() < 1e-13);
-    assert!((mid - 0.6663426666666667).abs() < 1e-13);
-    assert!((down - 0.17582866666666666).abs() < 1e-13);
-}
-
-#[test]
-fn transition_probabilities_match_interior_and_shifted_boundary_moments() {
-    type Panel = (f64, f64, f64, usize, Vec<(i32, f64, f64, f64)>);
-    let panels: Vec<Panel> =
-        serde_json::from_str(include_str!("branch_probabilities.json")).unwrap();
-    assert_eq!(panels.len(), 3);
-    for ((kappa, dt, dx, cap, rows), count) in panels.into_iter().zip([247, 51, 39]) {
-        assert_eq!(rows.len(), count);
-        for (j, u, m, d) in rows {
-            let (up, mid, down) = compute_probabilities(kappa, dt, dx, j, cap).unwrap();
-            assert!(
-                (up - u).abs() < 1e-13 && (mid - m).abs() < 1e-13 && (down - d).abs() < 1e-13,
-                "kappa={kappa} j={j}"
-            );
-        }
-    }
-}
-
-/// Valuator reading every node datum a short-rate tree hands to valuators.
-///
-/// An input probe, not a financial payoff: it folds the node rate, the OAS,
-/// the step and the step length into the value so that any change to the
-/// node state or to the backward-induction arithmetic moves the price bits.
-struct NodeProbeValuator;
-
-impl NodeProbeValuator {
-    fn check_state(state: &NodeState) {
-        assert!(state.interest_rate.is_some_and(f64::is_finite));
-        assert!((state.oas_bp - 125.0).abs() < 1e-10);
-        assert_eq!((state.hazard_rate, state.df), (None, None));
-    }
-}
-
-impl TreeValuator for NodeProbeValuator {
-    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
-        Self::check_state(state);
-        let rate = state
-            .interest_rate
-            .ok_or_else(|| Error::Internal("probe node missing interest rate".into()))?;
-        let oas_bp = state.oas_bp;
-        Ok(NodeClaim::settled(
-            (rate - 0.03).max(0.0) + oas_bp / 10_000.0,
-        ))
-    }
-
-    fn claim_at_node(
-        &self,
-        state: &NodeState,
-        continuation_value: f64,
-        dt: f64,
-    ) -> Result<NodeClaim> {
-        Self::check_state(state);
-        let rate = state.interest_rate.unwrap_or(0.0);
-        let oas_bp = state.oas_bp;
-        Ok(NodeClaim::settled(
-            continuation_value + 1e-3 * rate * dt + 1e-6 * oas_bp + 1e-9 * state.step as f64,
-        ))
-    }
-}
-
-/// Bit-exact prices for every lattice with a non-zero OAS: the node state and
-/// the OAS argument must not perturb the backward induction arithmetic.
-/// The pins are the values recorded with this probe before the test rewrite.
-#[test]
-fn short_rate_tree_prices_are_bit_pinned() {
-    let curve = create_test_curve();
-    let bits: Vec<u64> = [
-        ShortRateTreeConfig::ho_lee(24, 0.012),
-        ShortRateTreeConfig::bdt(24, 0.20),
-        ShortRateTreeConfig::black_karasinski(24, 0.20, 0.05),
-    ]
-    .into_iter()
-    .map(|config| {
-        let mut tree = ShortRateTree::new(config);
-        tree.calibrate(&curve, 2.0).expect("calibration");
-        let oas_bp = 125.0;
-        tree.price(LatticeSpread::continuous(oas_bp), &NodeProbeValuator)
-            .expect("price")
-            .to_bits()
-    })
-    .collect();
-    assert_eq!(
-        bits[..2],
-        [4_581_796_644_146_762_626, 4_580_922_846_417_299_881]
-    );
-    // Black-Karasinski drift calibration gives a different result on
-    // Ubuntu 24.04.5, runner image 20261111.127.1, with Rust 1.97.1.
-    assert!(
-        [4_580_880_735_554_359_575, 4_580_880_735_554_358_924].contains(&bits[2]),
-        "Black-Karasinski price moved off the macOS and Linux pins: {bits:?}"
-    );
-}
-
-/// Nonzero OAS with a unit redemption and a genuine rate-call payoff.
-/// Repeatability is checked separately from the independent economics.
-#[test]
-fn short_rate_tree_prices_with_spread_match_independent_lattices() {
-    let curve = create_test_curve();
-    let call = RateCallValuator {
-        strike: 0.04,
-        oas_bp: 125.0,
-        maturity_step: 24,
-    };
-    for (config, expected) in [
+fn exact_ou_boundary_probabilities() -> Result<()> {
+    // Record 006, h=1, kappa=ln(2), J=1. Interior and mirrored edges.
+    for (j, weights) in [
         (
-            ShortRateTreeConfig::ho_lee(24, 0.012),
-            0.0030554034374398803,
+            -1,
+            [0.041666666666666664, 0.4166666666666667, 0.5416666666666666],
         ),
-        (ShortRateTreeConfig::bdt(24, 0.2), 0.001018404032719723),
         (
-            ShortRateTreeConfig::black_karasinski(24, 0.2, 0.05),
-            0.000895404596164155,
+            0,
+            [0.16666666666666666, 0.6666666666666666, 0.16666666666666666],
+        ),
+        (
+            1,
+            [0.5416666666666666, 0.4166666666666667, 0.041666666666666664],
         ),
     ] {
-        let mut tree = ShortRateTree::new(config);
-        tree.calibrate(&curve, 2.0).unwrap();
-        let unit = tree
-            .price(LatticeSpread::continuous(125.0), &ConstantValuator)
-            .unwrap();
-        assert!((unit - 0.9167913173066327).abs() < 1e-10);
-        let premium = tree.price(LatticeSpread::continuous(125.0), &call).unwrap();
-        assert!((premium - expected).abs() < 1e-10, "premium {premium}");
-        let repeat = tree.price(LatticeSpread::continuous(125.0), &call).unwrap();
-        assert_eq!(repeat.to_bits(), premium.to_bits());
+        let (up, mid, down) =
+            compute_probabilities(std::f64::consts::LN_2, 1.0, std::f64::consts::LN_2, j, 1)?;
+        for (got, target) in [up, mid, down].into_iter().zip(weights) {
+            assert!((got - target).abs() < 1e-13);
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn unit_redemption_with_spread_and_no_terminal_shift() -> Result<()> {
+    for cfg in [
+        ShortRateTreeConfig::ho_lee(24, 0.012),
+        ShortRateTreeConfig::bdt(24, 0.2),
+        ShortRateTreeConfig::black_karasinski(24, 0.2, 0.05),
+    ] {
+        let mut tree = ShortRateTree::new(cfg);
+        tree.calibrate(&create_test_curve(), 2.0)?;
+        let unit = tree.price(LatticeSpread::continuous(125.0), &StateProbe)?;
+        assert!((unit - 0.9167913173066327).abs() < 1e-10);
+        assert_eq!(
+            unit,
+            tree.price(LatticeSpread::continuous(125.0), &StateProbe)?
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -1138,12 +896,7 @@ fn periodic_oas_is_added_to_each_node_rate_on_its_own_compounding() {
     let curve = create_flat_curve(0.04);
     // Zero volatility: every node carries the flat rate, so the semiannual
     // OAS has the closed form (1 + (z + s) / 2)^(-2T).
-    let mut tree = ShortRateTree::new(ShortRateTreeConfig {
-        steps: 24,
-        model: ShortRateModel::HoLee,
-        volatility: 0.0,
-        ..ShortRateTreeConfig::default()
-    });
+    let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(24, 0.0));
     tree.calibrate(&curve, 2.0).expect("calibrate");
 
     let oas_bp = 150.0;
@@ -1176,18 +929,8 @@ fn bdt_solver_failure_is_immediate_and_preserves_previous_calibration() {
     let mut tree = ShortRateTree::new(ShortRateTreeConfig::bdt(4, 0.1));
     tree.calibrate(&curve, 1.0).expect("initial calibration");
     let before = tree.clone();
-    // A finite positive discount curve whose 1000% rate lies outside the
-    // supported node-rate bound makes the first drift objective unbracketable.
-    let unsupported = create_flat_curve(10.0);
-    let error = tree
-        .calibrate(&unsupported, 1.0)
-        .expect_err("unbracketable drift");
-    assert!(
-        error
-            .to_string()
-            .contains("BDT calibration solver failed at step 0"),
-        "{error}"
-    );
+    tree.config.max_calibration_work = 1;
+    assert!(tree.calibrate(&curve, 1.0).is_err());
     assert_eq!(tree.rates, before.rates);
     assert_eq!(tree.time_steps, before.time_steps);
     assert_eq!(
@@ -1210,12 +953,16 @@ fn bdt_solver_failure_is_immediate_and_preserves_previous_calibration() {
 fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
     use crate::capture::{CaptureRequest, TreeWindow, with_capture};
     let curve = create_flat_curve(0.05);
+    type CapturedNode = (Option<f64>, f64, Option<f64>);
     #[derive(serde::Deserialize)]
     struct Reference {
-        nodes: Vec<Vec<(f64, f64, Option<f64>)>>,
+        nodes: Vec<Vec<CapturedNode>>,
         edges: Vec<(usize, usize, usize, f64)>,
     }
-    let panels: [Reference; 3] = serde_json::from_str(include_str!("captured_nodes.json")).unwrap();
+    let [ho_lee, bdt]: [Reference; 2] =
+        serde_json::from_str(include_str!("captured_nodes.json")).unwrap();
+    let bk: Reference = serde_json::from_str(include_str!("bk_ou_capture.json")).unwrap();
+    let panels = [ho_lee, bdt, bk];
     for (config, reference) in [
         ShortRateTreeConfig::ho_lee(8, 0.01),
         ShortRateTreeConfig::bdt(8, 0.2),
@@ -1246,11 +993,20 @@ fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
         assert_eq!(data.nodes.len(), reference.nodes.iter().flatten().count());
         for state in &data.nodes {
             let (rate, value, discount) = reference.nodes[state.step][state.index];
-            assert_eq!(
-                state.short_rate,
-                Some(tree.rate_at_node(state.step, state.index)?)
-            );
-            assert!((state.short_rate.unwrap() - rate).abs() < 2e-10);
+            if state.step == 8 {
+                assert_eq!(state.short_rate, None);
+                assert_eq!(state.discount_factor, None);
+            } else {
+                assert_eq!(
+                    state.short_rate,
+                    Some(tree.rate_at_node(state.step, state.index)?)
+                );
+            }
+            if let Some(rate) = rate {
+                assert!((state.short_rate.unwrap() - rate).abs() < 2e-10);
+            } else {
+                assert_eq!(state.short_rate, None);
+            }
             assert!((state.value.unwrap() - value).abs() < 1e-10);
             match discount {
                 Some(df) => assert!((state.discount_factor.unwrap() - df).abs() < 1e-10),
@@ -1262,6 +1018,126 @@ fn capture_rates_matches_pricer_including_branch_switching() -> Result<()> {
             assert_eq!((edge.step, edge.parent, edge.child), (step, parent, child));
             assert!((edge.probability - probability).abs() < 1e-14);
         }
+    }
+    Ok(())
+}
+
+/// The old grids extended the last shift into a fictional outgoing row.
+/// Keep all five market cases, verify every last departure, and check
+/// genuine terminal factors separately. Offline NumPy bisection used
+/// positive state-price propagation and dense centered moment solves.
+#[test]
+fn independent_last_departures_and_terminal_states() -> Result<()> {
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        departure: Vec<f64>,
+        terminal_center: Vec<f64>,
+        transition: Vec<[f64; 3]>,
+    }
+    let sloped = create_test_curve();
+    let flat = create_flat_curve(0.04);
+    for (config, curve, horizon, fixture) in [
+        (
+            ShortRateTreeConfig::bdt(50, 0.20),
+            &sloped,
+            2.0,
+            include_str!("bdt50.json"),
+        ),
+        (
+            ShortRateTreeConfig::black_karasinski(50, 0.20, 0.05),
+            &sloped,
+            2.0,
+            include_str!("bk50.json"),
+        ),
+        (
+            ShortRateTreeConfig::bdt(200, 0.20),
+            &flat,
+            5.0,
+            include_str!("bdt200.json"),
+        ),
+        (
+            ShortRateTreeConfig::black_karasinski(200, 0.20, 1e-4),
+            &flat,
+            5.0,
+            include_str!("bk200.json"),
+        ),
+        (
+            ShortRateTreeConfig::black_karasinski(400, 0.20, 0.03),
+            &flat,
+            10.0,
+            include_str!("bk400.json"),
+        ),
+    ] {
+        let last = config.steps;
+        let mut tree = ShortRateTree::new(config);
+        tree.calibrate(curve, horizon)?;
+        let panel: Reference = serde_json::from_str(fixture).unwrap();
+        assert_eq!(tree.width(last - 1), panel.departure.len());
+        assert_eq!(tree.width(last), panel.terminal_center.len());
+        for (node, expected) in panel.departure.into_iter().enumerate() {
+            let actual = tree.rate_at_node(last - 1, node)?;
+            assert!(
+                (actual - expected).abs() < 2e-8 * expected,
+                "step {last} node {node}: {actual} vs {expected}"
+            );
+        }
+        for (node, expected) in panel.terminal_center.into_iter().enumerate() {
+            assert!((tree.centered_state(last, node)? - expected).abs() < 1e-13);
+            assert!(tree.rate_at_node(last, node).is_err());
+        }
+        if let Some(lattice) = &tree.bk_trinomial {
+            assert_eq!(lattice.probs_by_j.len(), panel.transition.len());
+            for (&(up, mid, down), expected) in lattice.probs_by_j.iter().zip(panel.transition) {
+                for (actual, target) in [up, mid, down].into_iter().zip(expected) {
+                    assert!((actual - target).abs() < 1e-14);
+                }
+            }
+        } else {
+            assert!(panel.transition.is_empty());
+        }
+    }
+    Ok(())
+}
+#[test]
+fn transition_probabilities_match_interior_and_shifted_boundary_moments() {
+    type Panel = (f64, f64, f64, usize, Vec<(i32, f64, f64, f64)>);
+    let panels: Vec<Panel> =
+        serde_json::from_str(include_str!("branch_probabilities.json")).unwrap();
+    assert_eq!(panels.len(), 3);
+    for ((kappa, dt, dx, cap, rows), count) in panels.into_iter().zip([247, 51, 39]) {
+        assert_eq!(rows.len(), count);
+        for (j, u, m, d) in rows {
+            let (up, mid, down) = compute_probabilities(kappa, dt, dx, j, cap).unwrap();
+            assert!(
+                (up - u).abs() < 1e-13 && (mid - m).abs() < 1e-13 && (down - d).abs() < 1e-13,
+                "kappa={kappa} j={j}"
+            );
+        }
+    }
+}
+
+#[test]
+fn captured_zero_noise_tree_has_one_forward_edge_per_level() -> Result<()> {
+    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow::default()),
+    };
+    for cfg in [
+        ShortRateTreeConfig::ho_lee(2, 0.0),
+        ShortRateTreeConfig::bdt(2, 0.0),
+        ShortRateTreeConfig::black_karasinski(2, 0.0, 0.1),
+    ] {
+        let mut tree = ShortRateTree::new(cfg);
+        tree.calibrate(&create_test_curve(), 2.0)?;
+        let (pv, capture) = with_capture(Some(&request), || {
+            tree.price(LatticeSpread::continuous(125.0), &StateProbe)
+        })?;
+        let data = capture.expect("capture").tree.expect("lattice");
+        data.validate()?;
+        assert_eq!(data.nodes.len(), 3);
+        assert_eq!(data.edges.len(), 2);
+        assert!((pv - 0.9167913173066327).abs() < 1e-10);
     }
     Ok(())
 }

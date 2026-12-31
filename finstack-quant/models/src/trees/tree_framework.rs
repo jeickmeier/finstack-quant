@@ -31,7 +31,7 @@ pub trait TreeValuator: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `state` - Terminal step, node rates and option-adjusted spread used
+    /// * `state` - Terminal step, time, index and original spread quote used
     ///   to place contractual cashflows on the final grid date.
     ///
     /// # Errors
@@ -237,6 +237,27 @@ impl NodeClaim {
         self.decision().1 + self.cashflow
     }
 
+    fn check(&self) -> Result<()> {
+        checked_node(self.hold)?;
+        checked_node(self.cashflow)?;
+        if let Some(recovery) = self.recovery {
+            checked_node(recovery)?;
+        }
+        if let Some(floor) = self.floor {
+            checked_node(floor)?;
+        }
+        if let Some(cap) = self.cap {
+            cap.check()?;
+        }
+        Ok(())
+    }
+
+    /// Validate every callback component before applying pointwise exercise.
+    pub(crate) fn checked_value(&self) -> Result<f64> {
+        self.check()?;
+        checked_node(self.value())
+    }
+
     /// Claim value after any holder put and before the issuer's decision.
     #[inline]
     pub(crate) fn held(&self) -> f64 {
@@ -285,14 +306,7 @@ pub(crate) fn resolve_level_with_scratch(
     let mut any_cap = false;
     let mut all_threshold = !claims.is_empty();
     for claim in claims {
-        checked_node(claim.hold)?;
-        checked_node(claim.cashflow)?;
-        if let Some(floor) = claim.floor {
-            checked_node(floor)?;
-        }
-        if let Some(cap) = claim.cap {
-            cap.check()?;
-        }
+        claim.check()?;
         let has_floor = claim.floor.is_some();
         let threshold = matches!(
             claim.cap,
@@ -385,23 +399,69 @@ pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) -> Result<()> {
 
 /// State handed to a [`TreeValuator`] at one lattice node.
 ///
-/// The short-rate tree supplies the rate at every node. The rates-credit
-/// tree supplies the rate, hazard and discount factor at interior nodes
-/// and only the step and spread at maturity.
+/// A terminal state retains its genuine centered coordinates and original
+/// spread quote. Only a departing state has interval rates and factors.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NodeState {
     /// Time step index (0 to N)
     pub step: usize,
-    /// Continuously compounded shift of this node's short rate for the
-    /// option-adjusted spread, in basis points. It is the same at every node for
-    /// a continuous quote, and zero for trees priced without a spread.
+    /// Stored node index within this level.
+    pub index: usize,
+    /// Model years from the prepared origin.
+    pub time: f64,
+    /// Centered rate factor, in decimal rate or log-rate units according to the model.
+    pub centered: Option<f64>,
+    /// Centered hazard factor on a joint lattice, absent on a rates-only lattice.
+    pub centered_hazard: Option<f64>,
+    /// Original signed spread quote in fractional basis points.
     pub oas_bp: f64,
+    /// Compounding convention of the spread quote.
+    pub oas_basis: Option<Compounding>,
+    /// Applied continuous annual decimal shift, absent at maturity.
+    pub shift: Option<f64>,
+    /// Compounding convention of the departing base rate.
+    pub base_basis: Option<Compounding>,
+    /// Unshifted base discount for the departing interval.
+    pub base_df: Option<f64>,
     /// Short rate at this node as a decimal annual rate
     pub interest_rate: Option<f64>,
     /// Hazard rate (default intensity) at this node as a decimal annual rate
     pub hazard_rate: Option<f64>,
     /// Discount factor over the interval starting at this node
     pub df: Option<f64>,
+}
+
+impl NodeState {
+    /// Condition a discounted continuation on survival over the departing interval.
+    ///
+    /// # Arguments
+    ///
+    /// * `continuation` - Signed child expectation discounted to this node, before
+    ///   default recovery and current payments.
+    /// * `dt` - Positive interval length in model years on the intensity clock.
+    pub fn survival_weighted(&self, continuation: f64, dt: f64) -> Result<f64> {
+        let hazard = self
+            .hazard_rate
+            .filter(|h| h.is_finite() && *h >= 0.0)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("missing or invalid departing hazard".into())
+            })?;
+        if !dt.is_finite() || dt <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid survival interval".into(),
+            ));
+        }
+        checked_node(continuation)?;
+        let integrated = checked_node(hazard * dt)?;
+        if continuation == 0.0 || integrated < 700.0 {
+            return Ok(continuation * (-integrated).exp());
+        }
+        // A survival factor below the normal range can still give a material PV.
+        Ok(
+            finstack_quant_core::math::scale_mul_exp(continuation.abs(), -integrated)?
+                .copysign(continuation),
+        )
+    }
 }
 
 /// Validate a tree OAS quote and convert basis points to an annual decimal spread.
@@ -426,10 +486,6 @@ pub fn tree_oas_rate(oas_bp: f64, basis: Compounding) -> Result<f64> {
 
 /// Continuous decimal rate that a spread quoted on `basis` adds to one node.
 ///
-/// A periodic spread moves an extremely high rate by less than the rate's own
-/// rounding, so the shift is zero there. Lognormal lattices reach such rates in
-/// their top nodes, where the discount factor is already negligible.
-///
 /// # Arguments
 ///
 /// * `continuous_rate` - The node's continuously compounded decimal annual rate.
@@ -441,14 +497,10 @@ pub fn tree_oas_rate(oas_bp: f64, basis: Compounding) -> Result<f64> {
 /// Rejects nonfinite inputs and a spread that takes the periodic rate to minus
 /// 100% a period or below.
 pub fn tree_oas_shift(continuous_rate: f64, spread: f64, basis: Compounding) -> Result<f64> {
-    /// exp(-50) is 2e-22 of the spread, against a rate above 5,000%.
-    const NEGLIGIBLE_RATE_PER_PERIOD: f64 = 50.0;
-    if let Compounding::Periodic(n) = basis
-        && continuous_rate.is_finite()
-        && spread.is_finite()
-        && continuous_rate > NEGLIGIBLE_RATE_PER_PERIOD * f64::from(n.get())
-    {
-        return Ok(0.0);
+    if basis == Compounding::Simple {
+        return Err(finstack_quant_core::Error::Validation(
+            "tree OAS requires a continuous or periodic quote basis".into(),
+        ));
     }
     basis.continuous_spread_shift(continuous_rate, spread)
 }
@@ -506,6 +558,66 @@ impl LatticeSpread {
     }
 }
 
+/// Evaluate the entire signed discounted expectation before narrowing its scale.
+pub(super) fn discounted_expectation<const N: usize>(
+    df: f64,
+    terms: [(f64, f64); N],
+) -> Result<f64> {
+    use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_sum};
+    if !df.is_finite()
+        || df <= 0.0
+        || terms
+            .iter()
+            .any(|&(p, v)| !(0.0..=1.0).contains(&p) || !v.is_finite())
+        || (terms.iter().map(|t| t.0).sum::<f64>() - 1.0).abs() > 8.0 * f64::EPSILON
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "invalid tree discount, probability or child value".into(),
+        ));
+    }
+    let mut sum = 0.0;
+    let mut correction = 0.0;
+    let mut exact = false;
+    for (p, value) in terms {
+        let product = p * value;
+        let next = sum + product;
+        exact |= (!product.is_normal() && p != 0.0 && value != 0.0) || !next.is_finite();
+        correction += p.mul_add(value, -product)
+            + if sum.abs() >= product.abs() {
+                (sum - next) + product
+            } else {
+                (product - next) + sum
+            };
+        sum = next;
+    }
+    let result = df.mul_add(sum, df * correction);
+    if !exact && result.is_normal() {
+        return Ok(result);
+    }
+    scaled_float_sum(
+        terms
+            .into_iter()
+            .flat_map(|(p, v)| ScaledFloat::new(p).mul_exact(ScaledFloat::new(v))),
+    )?
+    .mul_scaled(ScaledFloat::new(df))
+    // Only the complete expectation is rounded to binary64. An extreme
+    // lognormal-rate tail can discount even a positive coupon below half
+    // a subnormal unit. Such a continuation rounds to zero at the callback
+    // boundary, while the separately checked interval DF stays positive.
+    .to_f64()
+}
+
+/// Arriving trinomial spacing for a constant-noise OU interval.
+pub(super) fn ou_spacing(sigma: f64, kappa: f64, dt: f64) -> Result<f64> {
+    let dx = crate::rates::hull_white::ou_transition_std_dev(kappa, sigma, dt)? * 3.0_f64.sqrt();
+    if !dx.is_finite() || dx <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "invalid OU lattice spacing".into(),
+        ));
+    }
+    Ok(dx)
+}
+
 #[inline]
 pub(super) fn checked_node(value: f64) -> Result<f64> {
     if value.is_finite() {
@@ -517,45 +629,58 @@ pub(super) fn checked_node(value: f64) -> Result<f64> {
     }
 }
 
-/// Discount factors `exp(-level * dt)` of evenly spaced, rising node levels.
-///
-/// Each factor is the previous one times the spacing's own factor, with an
-/// exact restart every 16 nodes to bound the rounding drift. A spacing too
-/// wide for that product takes the exponential at every node.
-#[derive(Clone, Copy)]
-pub(super) struct LevelDiscounts {
-    dt: f64,
-    step_df: f64,
-    stride: usize,
-    until_restart: usize,
-    df: f64,
-}
-
-impl LevelDiscounts {
-    pub(super) fn new(spacing: f64, dt: f64) -> Self {
-        let step_df = (-spacing * dt).exp();
-        let multiply = spacing * dt <= 1.0 && step_df.is_finite() && step_df > 0.0;
-        Self {
-            dt,
-            step_df,
-            stride: if multiply { 16 } else { 1 },
-            until_restart: 0,
-            df: 0.0,
-        }
+/// Resolve the two strict support distances. Near a shared boundary use
+/// (a²-b²)/(a+|b|), with the original inputs before step rounding.
+pub(super) fn crr_weights(
+    volatility: f64,
+    horizon: f64,
+    steps: usize,
+    carry: Option<(f64, f64)>,
+    growth: f64,
+) -> Result<(f64, f64, f64)> {
+    let dt = horizon / steps as f64;
+    let a = volatility * dt.sqrt();
+    let b = carry.map_or(growth, |(r, q)| (r - q) * dt);
+    let invalid = || {
+        finstack_quant_core::Error::Validation(
+            "degenerate CRR spacing or net growth outside strict stochastic support".into(),
+        )
+    };
+    if !a.is_finite() || !b.is_finite() || a <= 0.0 {
+        return Err(invalid());
     }
-
-    /// Discount factor of the next node, one spacing above the previous one.
-    #[inline]
-    pub(super) fn at(&mut self, level: f64) -> f64 {
-        if self.until_restart == 0 {
-            self.df = (-level * self.dt).exp();
-            self.until_restart = self.stride;
-        } else {
-            self.df *= self.step_df;
-        }
-        self.until_restart -= 1;
-        self.df
+    let mut gap = a - b.abs();
+    if gap.abs() <= 16.0 * f64::EPSILON * a {
+        use finstack_quant_core::math::stats::exact::{rational, rational_to_f64};
+        let h = rational(horizon)? / rational(steps as f64)?;
+        let sigma = rational(volatility)?;
+        let drift = match carry {
+            Some((r, q)) => (rational(r)? - rational(q)?) * &h,
+            None => rational(growth)?,
+        };
+        let slack = &sigma * &sigma * h - &drift * &drift;
+        gap = rational_to_f64(&(slack / (rational(a)? + rational(b.abs())?)))?;
     }
+    if gap <= 0.0 {
+        return Err(invalid());
+    }
+    let (minus, plus) = if b < 0.0 { (a - b, gap) } else { (gap, a + b) };
+    let log_diff = |x: f64| (-(-x).exp_m1()).ln();
+    let normalizer = log_diff(2.0 * a);
+    let up = -minus + log_diff(plus) - normalizer;
+    let down = log_diff(minus) - normalizer;
+    let small = up.min(down);
+    if !small.is_finite() || small >= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "unresolved CRR probability".into(),
+        ));
+    }
+    let p = small.exp();
+    Ok(if up < down {
+        (p, 1.0 - p, small)
+    } else {
+        (1.0 - p, p, small)
+    })
 }
 
 /// Multiplicative factors and transition probabilities for a CRR equity step.
@@ -608,74 +733,60 @@ impl EvolutionParams {
                  (got vol={volatility}, r={risk_free_rate}, q={dividend_yield}, dt={dt})"
             )));
         }
-        let u = (volatility * dt.sqrt()).exp();
-        let d = 1.0 / u;
-        let spread = u - d;
-        // Guard: if vol*sqrt(dt) is so small that u ≈ d (spread underflows to 0),
-        // the probability formula produces 0/0 = NaN.  Catch it explicitly
-        // before the division so the error message is descriptive.
-        if spread < 1e-14 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CRR evolution is degenerate: u ≈ d (spread = {spread:.3e}). \
-                 vol·√dt = {:.3e} is too small — increase volatility or time step.",
-                volatility * dt.sqrt()
-            )));
-        }
-        let drift = risk_free_rate - dividend_yield;
-        let p = ((drift * dt).exp() - d) / spread;
-
-        if !(0.0..=1.0).contains(&p) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CRR probability p={p:.6} out of bounds [0,1] for vol={volatility}, \
-                 r={risk_free_rate}, q={dividend_yield}, dt={dt:.3e}"
-            )));
-        }
-        if !(u > 0.0 && d > 0.0) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CRR up/down factors must be positive: u={u}, d={d}"
-            )));
-        }
-
-        Ok(Self {
-            volatility,
-            up_factor: u,
-            down_factor: d,
-            prob_up: p,
-            prob_down: 1.0 - p,
-        })
+        Self::from_growth(volatility, dt, Some((risk_free_rate, dividend_yield)), 0.0)
     }
 
-    /// Recompute the risk-neutral branch probabilities for a different (per-step)
-    /// drift, keeping the up/down factors fixed.
-    ///
-    /// The up/down factors of the CRR lattice depend only on
-    /// `volatility` and `dt`, so re-deriving the parameters with a new drift
-    /// leaves the node grid unchanged and the lattice recombining; only the
-    /// branch probabilities vary. This lets a pricer drive each step's drift
-    /// from the same per-step forward rate it uses for discounting, keeping the
-    /// tree's stock forward consistent with a non-flat discount curve
-    /// (martingale property holds step by step).
+    /// Build CRR factors using the actual net log growth of this interval.
     ///
     /// # Arguments
     ///
-    /// * `drift` - Net continuously compounded risk-neutral annual drift as a decimal, such as the step's forward rate minus dividend yield.
-    /// * `dt` - Finite positive step width in years; the same width used to construct the spatial factors.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when the implied
-    /// probabilities for the new drift fall outside `[0, 1]` (same checks as
-    /// [`EvolutionParams::equity_crr`]).
-    pub fn with_drift(&self, drift: f64, dt: f64) -> finstack_quant_core::Result<Self> {
-        // Passing the drift as the rate with q = 0 reproduces the same net
-        // drift; up/down factors depend only on (volatility, dt) and are identical.
-        Self::equity_crr(self.volatility, drift, 0.0, dt)
+    /// * `volatility` - Positive annualized decimal lognormal volatility.
+    /// * `dt` - Positive width in model years fixing the stock spacing.
+    /// * `growth` - Dimensionless net log growth including financing, yield and any survival adjustment.
+    pub fn crr_step(volatility: f64, dt: f64, growth: f64) -> Result<Self> {
+        Self::from_growth(volatility, dt, None, growth)
+    }
+
+    fn from_growth(
+        volatility: f64,
+        dt: f64,
+        carry: Option<(f64, f64)>,
+        growth: f64,
+    ) -> Result<Self> {
+        let a = volatility * dt.sqrt();
+        let (prob_up, prob_down, _) = crr_weights(volatility, dt, 1, carry, growth)?;
+        let up_factor = a.exp();
+        let down_factor = (-a).exp();
+        if !up_factor.is_finite() || up_factor <= down_factor || prob_up <= 0.0 || prob_down <= 0.0
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "degenerate CRR stock factors or unresolved probability".into(),
+            ));
+        }
+        Ok(Self {
+            volatility,
+            up_factor,
+            down_factor,
+            prob_up,
+            prob_down,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discounted_expectation_rounds_only_after_discounting() -> Result<()> {
+        // The weighted child is half the least positive binary64 unit.
+        // Ties-to-even rounds this to zero. Doubling restores one unit
+        // exactly if the weighted value has not already been rounded.
+        let children = [(0.5, f64::from_bits(1)), (0.5, 0.0)];
+        assert_eq!(discounted_expectation(1.0, children)?.to_bits(), 0);
+        assert_eq!(discounted_expectation(2.0, children)?.to_bits(), 1);
+        Ok(())
+    }
 
     fn claim(hold: f64, floor: Option<f64>, cap: Option<CallCap>, cashflow: f64) -> NodeClaim {
         NodeClaim {
@@ -690,11 +801,11 @@ mod tests {
     /// `2 * ln(1 + 0.01 * exp(-r / 2))` at 4%, and at a top node of a lognormal
     /// lattice, where it is smaller than any number can hold.
     #[test]
-    fn a_periodic_spread_vanishes_at_an_extreme_rate() {
+    fn unresolved_periodic_spread_errors_at_an_extreme_rate() {
         let shift = |rate, spread| tree_oas_shift(rate, spread, Compounding::SEMI_ANNUAL);
         assert!((shift(0.04, 0.02).unwrap() - 0.019_508_517_785_560_85).abs() < 1e-15);
-        assert_eq!(shift(1_500.0, 0.02).unwrap(), 0.0);
-        assert_eq!(shift(1_500.0, -0.1).unwrap(), 0.0);
+        assert!(shift(1_500.0, 0.02).is_err());
+        assert!(shift(1_500.0, -0.1).is_err());
         assert!(shift(1_500.0, f64::NAN).is_err());
         assert!(shift(f64::INFINITY, 0.02).is_err());
         assert!(shift(0.0, -2.0).is_err());

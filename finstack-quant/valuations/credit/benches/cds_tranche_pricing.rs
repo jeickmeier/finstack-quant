@@ -5,9 +5,8 @@
 //! `finstack-quant-calibration`'s `credit_cs01_pricing` target.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
@@ -22,9 +21,9 @@ use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricId, STANDARD_BUCKET_LABELS,
 };
-use finstack_quant_valuations_credit::CdsDateRegime;
 use finstack_quant_valuations_credit::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer, TrancheCopula, TrancheCreditEvent,
+    TrancheSchedule, TrancheSettlement, TrancheTerms,
 };
 #[path = "../../benches/support/record.rs"]
 mod record;
@@ -78,24 +77,17 @@ fn tranche_case(
     .and_then(|params| params.with_credit_events(events))
     .expect("valid tranche parameters");
 
-    let schedule_params =
-        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("weekends_only".into()),
-            stub: StubKind::ShortFront,
-            grid: finstack_quant_core::dates::GridMode::Natural,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-        })
-        .expect("valid schedule conventions");
-
     CdsTranche::new(
         format!("CDX_IG42_{}_{}_{}", attach_pct, detach_pct, tenor_years),
         &tranche_params,
-        &schedule_params,
-        CdsDateRegime::Standard,
+        TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+            calendar_id: "weekends_only".into(),
+        },
+        TrancheTerms {
+            first_covered_day: time::macros::date!(2024 - 12 - 20),
+            settlement: TrancheSettlement::same_day(),
+        },
         "USD-OIS",
         "CDX.NA.IG.42",
         PayReceive::Receive,
@@ -157,6 +149,35 @@ fn create_market() -> MarketContext {
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(index_curve.clone()))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2029 - 12 - 31),
+            base,
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2029 - 12 - 31),
+            base,
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 48.0,
+            }
+            .fingerprint()
+            .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2034 - 12 - 30),
+            base,
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .unwrap();
 
@@ -240,6 +261,35 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
     let index_data = CreditIndexData::builder()
         .index_credit_curve(Arc::new(index_curve.clone()))
         .base_correlation_curve(Arc::new(base_corr_curve))
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2029 - 12 - 31),
+            base,
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2029 - 12 - 31),
+            base,
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 48.0,
+            }
+            .fingerprint()
+            .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2034 - 12 - 30),
+            base,
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .equal_weighted(issuer_curves, 0.40)
         .build()
         .unwrap();
@@ -611,20 +661,21 @@ fn bench_npv_case(
     );
 }
 
-// Offline Gaussian conditioning of a 125-name binomial pool via 384-node
-// Gauss–Legendre integration on [-12, 12], with ACT/360 accrual, mean default
-// dates and 42-digit Decimal log-linear discounting. USD per symmetric 1 bp
-// zero-rate shock on the standard triangular grid. Allow one cent for the
-// production quadrature and its five-year exposure in the sensitivity.
-const PV_USD: f64 = -4_270_498.522_064_714;
-const DV01_USD: f64 = 855.969_150_415_462;
+// Independent 125-name conditional binomial incomplete-beta moments at each
+// of 1,825 civil closes, integrated offline with 384 Gauss–Legendre nodes
+// on [-10, 10]. ACT/360 opening premium, daily protection and log-linear
+// discounting. Symmetric 1 bp zero-rate shocks apply at each payment date.
+// A direct sum over 0..=6 defaults with 512 Gauss–Hermite nodes agreed to
+// USD 0.000001 in PV and USD 0.000000001 in each sensitivity.
+const PV_USD: f64 = -4_268_994.097_965_119;
+const DV01_USD: f64 = 855.970_719_425_383;
 const KEY_RATES_USD: [f64; 11] = [
-    10.655_811_903_224,
-    24.904_542_922_117,
-    97.575_002_347_196,
-    177.027_005_834_017,
-    332.009_904_929_093,
-    213.796_874_863_471,
+    9.804_949_824_294,
+    24.825_522_068_173,
+    97.658_379_438_749,
+    177.334_967_084_005,
+    332.140_949_483_798,
+    214.205_944_009_057,
     0.0,
     0.0,
     0.0,
@@ -737,7 +788,7 @@ fn bench_cds_tranche_correlation_delta(c: &mut Criterion) {
     group.bench_function("correlation_delta", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         support::bench(
             b,
             || {
@@ -773,7 +824,7 @@ fn bench_cds_tranche_jump_to_default(c: &mut Criterion) {
     group.bench_function("jump_to_default", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         support::bench(
             b,
             || {
@@ -809,7 +860,7 @@ fn bench_cds_tranche_par_spread(c: &mut Criterion) {
     group.bench_function("par_spread", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         support::bench(
             b,
             || {
@@ -928,7 +979,7 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
             |b, &pool_size| {
                 let market = create_market_with_issuers(pool_size);
                 let tranche = create_tranche(3.0, 7.0, 5);
-                let pricer = CdsTranchePricer::new();
+                let pricer = CdsTranchePricer::gaussian();
                 support::bench(
                     b,
                     || pricer.calculate_correlation_delta(
@@ -1102,7 +1153,7 @@ fn bench_cds_tranche_prepared(c: &mut Criterion) {
     let market = create_market();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let tranche = create_tranche(3.0, 7.0, 5);
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let prepared = pricer.prepare(&tranche, &market, as_of).unwrap();
     let index = market.get_credit_index("CDX.NA.IG.42").unwrap();
     let correlation = index.base_correlation_curve();
@@ -1125,7 +1176,7 @@ fn bench_cds_tranche_prepared(c: &mut Criterion) {
     let trials: Vec<_> = [0.26, 0.27]
         .into_iter()
         .map(|rho| {
-            BaseCorrelationCurve::builder("interpolated_trial")
+            BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
                 .knots([(3.0, 0.25), (7.0, rho), (100.0, rho)])
                 .build()
                 .unwrap()

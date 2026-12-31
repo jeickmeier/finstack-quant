@@ -805,6 +805,29 @@ impl MarketContext {
             .flat_map(|m| m.iter())
         {
             if other_id.as_str() == index_id {
+                for previous in other
+                    .correlation_bindings()
+                    .iter()
+                    .filter(|b| !b.quote_ids.is_empty())
+                {
+                    if let Some(next) = data
+                        .correlation_bindings()
+                        .iter()
+                        .find(|b| b.curve_id == previous.curve_id)
+                        && (next.quote_ids.is_empty()
+                            || next.series != previous.series
+                            || next.index_version != previous.index_version
+                            || next.maturity != previous.maturity
+                            || next.copula_fingerprint != previous.copula_fingerprint
+                            || next.market_origin != previous.market_origin
+                            || !other.same_exposures(data))
+                    {
+                        return Err(crate::Error::Validation(format!(
+                            "Cannot reassign fitted correlation {} to a different pool or contract",
+                            previous.curve_id
+                        )));
+                    }
+                }
                 continue;
             }
             if other

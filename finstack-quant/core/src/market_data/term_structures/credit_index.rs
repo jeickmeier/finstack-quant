@@ -5,7 +5,8 @@ use crate::Result;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Arc;
 
-/// Exact contractual scope of one fitted base-correlation curve within an index.
+/// Explicit scope of a numeric or fitted correlation curve within one pool.
+/// The enclosing index supplies its original exposures, recoveries and hazard roles.
 #[derive(
     Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -19,9 +20,15 @@ pub struct TrancheCorrelationBinding {
     #[schemars(with = "crate::wire::DateWire")]
     #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
     pub maturity: crate::dates::Date,
+    /// Market close at which this numeric source was selected or calibrated.
+    #[schemars(with = "crate::wire::DateWire")]
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+    pub market_origin: crate::dates::Date,
+    /// Ordered quote identities for a fitted curve. Empty only for authored numeric inputs.
+    pub quote_ids: Vec<String>,
     /// Canonical digest of the pricing copula, including its fitted-model parameters.
     pub copula_fingerprint: String,
-    /// Exact market ID of the fitted detachment curve.
+    /// Exact market ID of the selected detachment curve.
     pub curve_id: crate::types::CurveId,
 }
 
@@ -68,9 +75,37 @@ impl CreditIndexData {
     pub fn to_builder(&self) -> CreditIndexDataBuilder {
         CreditIndexDataBuilder {
             composition: Some(Ok(self.composition.clone())),
+            numeric: Vec::new(),
             index_credit_curve: Some(Arc::clone(&self.index_credit_curve)),
             correlation_bindings: self.correlation_bindings.clone(),
             base_correlation_curve: Some(Arc::clone(&self.base_correlation_curve)),
+        }
+    }
+
+    // Risk shocks can change hazard levels and recovery assumptions in
+    // place. They must retain the original obligors, weights and hazard roles.
+    pub(crate) fn same_exposures(&self, other: &Self) -> bool {
+        match (&self.composition, &other.composition) {
+            (
+                Composition::Homogeneous {
+                    num_constituents: left,
+                    ..
+                },
+                Composition::Homogeneous {
+                    num_constituents: right,
+                    ..
+                },
+            ) => left == right && self.index_credit_curve.id() == other.index_credit_curve.id(),
+            (Composition::Named(left), Composition::Named(right)) => {
+                left.len() == right.len()
+                    && left.iter().all(|(id, member)| {
+                        right.get(id).is_some_and(|other| {
+                            member.weight.to_bits() == other.weight.to_bits()
+                                && member.curve.id() == other.curve.id()
+                        })
+                    })
+            }
+            _ => false,
         }
     }
 
@@ -105,7 +140,7 @@ impl CreditIndexData {
         &self.base_correlation_curve
     }
 
-    /// Maturity-qualified fitted curve references in this credit index. An independently supplied flat-tenor source has an empty list.
+    /// Authorized numeric and fitted sources. An index without bindings cannot supply a tranche correlation.
     pub fn correlation_bindings(&self) -> &[TrancheCorrelationBinding] {
         &self.correlation_bindings
     }
@@ -214,9 +249,18 @@ impl CreditIndexData {
 #[derive(Default)]
 pub struct CreditIndexDataBuilder {
     composition: Option<Result<Composition>>,
+    numeric: Vec<NumericScope>,
     index_credit_curve: Option<Arc<HazardCurve>>,
     base_correlation_curve: Option<Arc<BaseCorrelationCurve>>,
     correlation_bindings: Vec<TrancheCorrelationBinding>,
+}
+
+struct NumericScope {
+    series: u16,
+    index_version: u16,
+    maturity: crate::dates::Date,
+    market_origin: crate::dates::Date,
+    copula_fingerprint: String,
 }
 
 impl CreditIndexDataBuilder {
@@ -297,12 +341,41 @@ impl CreditIndexDataBuilder {
         self
     }
 
-    /// Select the fitted sources for exact tranche contracts.
+    /// Associate the builder's base curve with an explicitly chosen numeric model.
+    /// Repeat for each authorized contract or dependence law.
+    ///
+    /// # Arguments
+    ///
+    /// * `series` - Published series of the enclosing index.
+    /// * `index_version` - Positive published version within that series.
+    /// * `maturity` - Unadjusted contractual maturity date.
+    /// * `market_origin` - Selection close before maturity, no later than valuation.
+    /// * `copula_fingerprint` - Canonical SHA-256 digest of the complete copula specification.
+    pub fn numeric_tranche(
+        mut self,
+        series: u16,
+        index_version: u16,
+        maturity: crate::dates::Date,
+        market_origin: crate::dates::Date,
+        copula_fingerprint: String,
+    ) -> Self {
+        self.numeric.push(NumericScope {
+            series,
+            index_version,
+            maturity,
+            market_origin,
+            copula_fingerprint,
+        });
+        self
+    }
+
+    /// Replace all fitted and numeric source elections for this pool.
     ///
     /// # Arguments
     ///
     /// * `bindings` - One market curve per series, version and contractual maturity.
     pub fn correlation_bindings(mut self, bindings: Vec<TrancheCorrelationBinding>) -> Self {
+        self.numeric.clear();
         self.correlation_bindings = bindings;
         self
     }
@@ -354,9 +427,32 @@ impl CreditIndexDataBuilder {
         })?;
 
         let mut bindings = self.correlation_bindings;
-        bindings.sort_by_key(|b| (b.series, b.index_version, b.maturity));
-        let mut ids = std::collections::BTreeSet::new();
+        bindings.extend(
+            self.numeric
+                .into_iter()
+                .map(|scope| TrancheCorrelationBinding {
+                    series: scope.series,
+                    index_version: scope.index_version,
+                    maturity: scope.maturity,
+                    market_origin: scope.market_origin,
+                    quote_ids: Vec::new(),
+                    copula_fingerprint: scope.copula_fingerprint,
+                    curve_id: base_correlation_curve.id().clone(),
+                }),
+        );
+        bindings.sort_by(|a, b| {
+            (a.series, a.index_version, a.maturity, &a.copula_fingerprint).cmp(&(
+                b.series,
+                b.index_version,
+                b.maturity,
+                &b.copula_fingerprint,
+            ))
+        });
+        let mut sources = BTreeMap::new();
         for binding in &bindings {
+            let numeric = binding.quote_ids.is_empty();
+            let mut quotes = std::collections::BTreeSet::new();
+            let previous = sources.insert(&binding.curve_id, (numeric, binding.market_origin));
             if !binding
                 .copula_fingerprint
                 .strip_prefix("sha256:")
@@ -365,7 +461,14 @@ impl CreditIndexDataBuilder {
                 })
                 || binding.index_version == 0
                 || binding.curve_id.as_str().trim().is_empty()
-                || !ids.insert(&binding.curve_id)
+                || binding.market_origin >= binding.maturity
+                || binding
+                    .quote_ids
+                    .iter()
+                    .any(|q| q.trim().is_empty() || !quotes.insert(q))
+                || previous.is_some_and(|(prior_numeric, origin)| {
+                    !numeric || !prior_numeric || origin != binding.market_origin
+                })
             {
                 return Err(crate::Error::Validation(
                     "Invalid or repeated tranche correlation source".into(),
@@ -375,9 +478,11 @@ impl CreditIndexDataBuilder {
         if bindings.windows(2).any(|w| {
             (w[0].series, w[0].index_version, w[0].maturity)
                 == (w[1].series, w[1].index_version, w[1].maturity)
+                && (w[0].curve_id != w[1].curve_id
+                    || w[0].copula_fingerprint == w[1].copula_fingerprint)
         }) {
             return Err(crate::Error::Validation(
-                "Duplicate tranche correlation maturity for the same series and version".into(),
+                "Ambiguous or repeated tranche correlation binding for one series, version and maturity".into(),
             ));
         }
         let data = CreditIndexData {

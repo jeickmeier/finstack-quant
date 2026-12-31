@@ -107,6 +107,8 @@ fn option(suite: &Suite, case: &Case) -> BarrierOption {
         barrier_type: case.barrier_type,
         expiry: EXPIRY,
         observed_barrier_breached: seasoned.then_some(true),
+        monitoring_start_date: (!seasoned).then_some(AS_OF),
+        at_hit_payment: None,
         quantity: 1.0,
         currency: Currency::USD,
         day_count: DayCount::Act365F,

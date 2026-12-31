@@ -378,23 +378,37 @@ fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_qu
     // Discounted USD intrinsic amounts and limiting forward deltas,
     // prepared offline for a 2,000-unit claim, ACT/365F, one year at 3%.
     // The delta has no smooth limit at the strike.
-    for (kind, f, expected_pv, expected_delta) in [
-        (OptionType::Call, 80.0, 0.0, Some(0.0)),
+    // Analytic-02 §§12–13. For 1e-10 volatility the two OTM tails
+    // exceed 1e9 standard deviations. The positive unit premium is
+    // below the smallest binary64 subnormal, unlike zero-vol intrinsic.
+    let unrepresentable = "Black-76 premium is outside the representable range";
+    for (kind, f, expected_pv, wing) in [
+        (
+            OptionType::Call,
+            80.0,
+            0.0,
+            Some((0.0, Some(unrepresentable))),
+        ),
         (OptionType::Call, 100.0, 0.0, None),
         (
             OptionType::Call,
             120.0,
             38_817.821_341_940_326,
-            Some(1_940.891_067_097_016_3),
+            Some((1_940.891_067_097_016_3, None)),
         ),
         (
             OptionType::Put,
             80.0,
             38_817.821_341_940_326,
-            Some(-1_940.891_067_097_016_3),
+            Some((-1_940.891_067_097_016_3, None)),
         ),
         (OptionType::Put, 100.0, 0.0, None),
-        (OptionType::Put, 120.0, 0.0, Some(0.0)),
+        (
+            OptionType::Put,
+            120.0,
+            0.0,
+            Some((0.0, Some(unrepresentable))),
+        ),
     ] {
         for explicit_quote in [false, true] {
             let (mut option, base_market, as_of) = atm_commodity_spot_option(kind);
@@ -421,15 +435,20 @@ fn commodity_spot_option_zero_vol_payoff_and_smooth_delta_limit() -> finstack_qu
             let greeks = option.option_greeks(&market, as_of, &request)?;
             assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
             assert!((option.value(&market, as_of)?.amount() - expected_pv).abs() < 1e-8);
-            if let Some(expected_delta) = expected_delta {
+            if let Some((expected_delta, tiny_vol_error)) = wing {
                 option
                     .instrument_pricing_overrides
                     .market_quotes
                     .implied_volatility = Some(1e-10);
-                // The price is well defined even when the regular Greek
-                // bundle underflows in the far wings.
                 assert!(option.option_greeks(&market, as_of, &request).is_err());
-                assert!((option.value(&market, as_of)?.amount() - expected_pv).abs() < 1e-8);
+                let price = option.value(&market, as_of);
+                if let Some(expected) = tiny_vol_error {
+                    assert!(
+                        matches!(price, Err(finstack_quant_core::Error::Internal(message)) if message == expected)
+                    );
+                } else {
+                    assert!((price?.amount() - expected_pv).abs() < 1e-8);
+                }
 
                 // Both wings are over nine standard deviations from ATM at
                 // 2% volatility and the regular Greek bundle is representable.

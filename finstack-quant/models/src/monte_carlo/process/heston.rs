@@ -103,9 +103,7 @@
 //! let heston = HestonProcess::new(params.clone());
 //!
 //! // Check Feller condition
-//! let feller = 2.0 * params.model.kappa * params.model.theta;
-//! let sigma_v_sq = params.model.vol_of_vol * params.model.vol_of_vol;
-//! println!("Feller satisfied: {}", feller >= sigma_v_sq);
+//! assert!(params.model.satisfies_feller());
 //! ```
 
 use super::super::paths::ProcessParams;
@@ -148,14 +146,19 @@ struct RawHestonProcessParams {
     /// Continuously compounded dividend or foreign yield as an annual decimal.
     q: f64,
     /// Initial variance.
+    #[schemars(range(min = 0.0))]
     v0: f64,
     /// Mean reversion speed.
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     kappa: f64,
     /// Long-run variance.
+    #[schemars(extend("exclusiveMinimum"=0.0))]
     theta: f64,
     /// Vol-of-vol.
+    #[schemars(range(min = 0.0))]
     vol_of_vol: f64,
     /// Spot-variance correlation.
+    #[schemars(extend("exclusiveMinimum"=-1.0, "exclusiveMaximum"=1.0))]
     rho: f64,
 }
 
@@ -217,7 +220,23 @@ impl HestonProcessParams {
 /// Whether the square-root variance process satisfies the inclusive Feller condition.
 #[must_use]
 pub(crate) fn satisfies_feller(kappa: f64, theta: f64, vol_of_vol: f64) -> bool {
-    2.0 * kappa * theta >= vol_of_vol * vol_of_vol
+    // Binary64 significands have at most 53 bits each. Normalize the
+    // exact 106-bit products and compare exponents before significands.
+    fn product(x: f64, y: f64, extra: i32) -> (i32, u128) {
+        use num_traits::Float;
+        let (a, e, _) = x.integer_decode();
+        let (b, f, _) = y.integer_decode();
+        let bits = u128::from(a) * u128::from(b);
+        if bits == 0 {
+            return (i32::MIN, 0);
+        }
+        let shift = bits.leading_zeros();
+        (
+            i32::from(e) + i32::from(f) + extra - shift as i32,
+            bits << shift,
+        )
+    }
+    product(kappa, theta, 1) >= product(vol_of_vol, vol_of_vol, 0)
 }
 
 static NEXT_HESTON_PROCESS_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -227,11 +246,9 @@ static NEXT_HESTON_PROCESS_ID: std::sync::atomic::AtomicU64 = std::sync::atomic:
 /// State: [S, v] (spot and variance)
 /// Factors: 2 correlated Brownian motions
 ///
-/// Pairing this process with [`crate::monte_carlo::discretization::euler::EulerMaruyama`] is a
-/// **biased research scheme**: drift and diffusion apply partial truncation
-/// (`v = max(v, 0)`) and the engine applies Cholesky to
-/// [`StochasticProcess::factor_correlation`]. Production Heston Europeans
-/// use [`crate::monte_carlo::discretization::qe_heston::QeHeston`] via
+/// Requires the dedicated QE-M transition. Its orthogonal spot and
+/// variance innovations are independent at the engine boundary.
+/// See [`crate::monte_carlo::discretization::qe_heston::QeHeston`] via
 /// [`crate::monte_carlo::pricer::heston::price_heston`].
 #[derive(Debug, Clone)]
 pub struct HestonProcess {
@@ -246,9 +263,7 @@ impl HestonProcess {
     /// # Feller Condition
     ///
     /// This constructor accepts already validated parameters and does not
-    /// enforce the Feller condition (2κθ ≥ σᵥ²). [`HestonProcessParams::new`]
-    /// (used before process construction) logs the one warning when it is
-    /// violated. The QE-M transition admits attainable zero variance.
+    /// enforce the Feller condition (2κθ ≥ σᵥ²). The QE-M transition admits attainable zero variance.
     ///
     /// # Arguments
     ///
@@ -280,11 +295,19 @@ impl HestonProcess {
         self.id
     }
 
-    pub(crate) fn log_drift_increment(&self, start: f64, end: f64) -> f64 {
-        self.drift_schedule.as_ref().map_or(
-            (self.params.r - self.params.q) * (end - start),
-            |schedule| schedule.log_drift_increment(start, end),
-        )
+    pub(crate) fn log_drift_increment(
+        &self,
+        start: f64,
+        end: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        if let Some(schedule) = &self.drift_schedule {
+            return schedule.log_drift_increment(start, end);
+        }
+        use finstack_quant_core::math::scaled::ScaledFloat;
+        ScaledFloat::new(self.params.r)
+            .add_scaled(ScaledFloat::new(-self.params.q))
+            .mul_scaled(ScaledFloat::new(end - start))
+            .to_f64()
     }
 
     /// Get parameters.
@@ -294,12 +317,37 @@ impl HestonProcess {
 }
 
 impl StochasticProcess for HestonProcess {
+    fn validate_time_grid(
+        &self,
+        grid: &finstack_quant_core::math::time_grid::TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(s) = &self.drift_schedule {
+            s.check_horizon(grid.get_t_max())?;
+        }
+        Ok(())
+    }
+
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut crate::monte_carlo::traits::PathState,
+    ) -> finstack_quant_core::Result<()> {
+        use crate::monte_carlo::traits::StateKey;
+        state.set(StateKey::Spot, x[0]);
+        state.set(StateKey::Variance, x[1]);
+        Ok(())
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
-        super::validate_heston_state(initial_state, self.params.model.v0)
+        if !self.params.r.is_finite() || !self.params.q.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "non-finite Heston carry".into(),
+            ));
+        }
+        super::validate_heston_state(initial_state, self.params.model.get_v0())
     }
 
     fn dedicated_scheme(&self) -> Option<&'static str> {
-        self.drift_schedule.as_ref().map(|_| "qe_heston")
+        Some("qe_heston")
     }
 
     fn dim(&self) -> usize {
@@ -310,32 +358,38 @@ impl StochasticProcess for HestonProcess {
         2 // Two Brownian motions
     }
 
-    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         let s = x[0];
-        let v = x[1].max(0.0);
+        let v = x[1];
 
         // dS/dt = (r - q) S
         out[0] = (self.params.r - self.params.q) * s;
 
         // dv/dt = κ(θ - v)
-        out[1] = self.params.model.kappa * (self.params.model.theta - v);
+        out[1] = self.params.model.get_kappa() * (self.params.model.get_theta() - v);
+        Ok(())
     }
 
     fn diffusion(&self, _t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
         let s = x[0];
-        let v = x[1].max(0.0); // Ensure non-negative for sqrt
+        let v = x[1];
+        if !s.is_finite() || s <= 0.0 || !v.is_finite() || v < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid Heston state".into(),
+            ));
+        }
         let sqrt_v = v.sqrt();
 
         // Diffusion for S: √v S
         out[0] = sqrt_v * s;
 
         // Diffusion for v: σ_v √v
-        out[1] = self.params.model.vol_of_vol * sqrt_v;
+        out[1] = self.params.model.get_vol_of_vol() * sqrt_v;
         Ok(())
     }
 
     fn factor_correlation(&self) -> Option<Vec<f64>> {
-        let rho = self.params.model.rho;
+        let rho = self.params.model.get_rho();
         Some(vec![1.0, rho, rho, 1.0])
     }
 }
@@ -345,17 +399,22 @@ impl ProcessMetadata for HestonProcess {
         let mut params = ProcessParams::new("Heston");
         params.add_param("r", self.params.r);
         params.add_param("q", self.params.q);
-        params.add_param("kappa", self.params.model.kappa);
-        params.add_param("theta", self.params.model.theta);
-        params.add_param("vol_of_vol", self.params.model.vol_of_vol);
-        params.add_param("rho", self.params.model.rho);
-        params.add_param("v0", self.params.model.v0);
+        params.add_param("kappa", self.params.model.get_kappa());
+        params.add_param("theta", self.params.model.get_theta());
+        params.add_param("vol_of_vol", self.params.model.get_vol_of_vol());
+        params.add_param("rho", self.params.model.get_rho());
+        params.add_param("v0", self.params.model.get_v0());
         if let Some(schedule) = &self.drift_schedule {
             schedule.append_metadata(&mut params);
         }
 
         // Create 2x2 correlation matrix for [S, v]
-        let correlation = vec![1.0, self.params.model.rho, self.params.model.rho, 1.0];
+        let correlation = vec![
+            1.0,
+            self.params.model.get_rho(),
+            self.params.model.get_rho(),
+            1.0,
+        ];
 
         params
             .with_correlation(correlation)
@@ -380,7 +439,7 @@ mod tests {
         )
         .expect("valid");
 
-        assert_eq!(params.model.kappa, 2.0);
+        assert_eq!(params.model.get_kappa(), 2.0);
         assert!(params.model.satisfies_feller());
     }
 
@@ -418,7 +477,7 @@ mod tests {
         let mut drift = vec![0.0_f64; 2];
         let mut diffusion = vec![0.0_f64; 2];
 
-        heston.drift(0.0, &x, &mut drift);
+        heston.drift(0.0, &x, &mut drift).expect("valid drift");
         heston
             .diffusion(0.0, &x, &mut diffusion)
             .expect("valid diffusion");

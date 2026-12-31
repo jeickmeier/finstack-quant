@@ -8,7 +8,9 @@ mod checked;
 #[path = "../../valuations/benches/support/record.rs"]
 mod record;
 use checked::{checked_calibrate, checked_market};
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrFitControls, SabrFitMode,
+};
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::api::{
@@ -364,13 +366,29 @@ fn check_cdx_market(market: &MarketContext) {
 
 // Independent finite pool fit to the five quoted actual cash amounts.
 // Integrate a 125-name conditional binomial over one Gaussian factor
-// (224-point Gauss-Legendre on +/-10 sigma, matching reference_envelopes.rs), applying
-// 60% loss severity, then discount quarterly premium and mid-period
-// principal cash. Note: 05_cdx_base_correlation.json quotes are synthetic
-// round-trip inputs seeded near [0.20..0.24]. Allow 1e-6 correlation error.
+// (224-point Gauss-Legendre on [-10, 10] checked at 160 nodes), applying
+// 60% loss severity, daily opening ACT/360 premiums with NYSE Following
+// payments and civil-close protection. The synthetic 05 envelope retains
+// actual cash from the original 20% to 24% skew. Allow 1e-6 correlation error.
 fn check_smile(market: &MarketContext) {
     check_cdx_market(market);
-    let index = market.get_credit_index("CDX-NA-IG-46").expect("index");
+    let index = market
+        .get_tranche_index("CDX-NA-IG-46", 46, 1, date!(2031 - 06 - 20))
+        .expect("series 46 version 1, five-year fit");
+    assert_eq!(index.correlation_bindings().len(), 1);
+    let binding = &index.correlation_bindings()[0];
+    assert_eq!(binding.market_origin, date!(2026 - 05 - 08));
+    assert_eq!(binding.curve_id.as_str(), "CDX-NA-IG-46_CORR");
+    assert_eq!(
+        binding.quote_ids,
+        [
+            "CDX-IG-46-0-3",
+            "CDX-IG-46-3-7",
+            "CDX-IG-46-7-10",
+            "CDX-IG-46-10-15",
+            "CDX-IG-46-15-30",
+        ]
+    );
     let curve = market
         .get_base_correlation("CDX-NA-IG-46_CORR")
         .expect("correlation curve");
@@ -381,11 +399,11 @@ fn check_smile(market: &MarketContext) {
     assert!(curve.get_shape_report().is_monotonic);
     assert_eq!(curve.detachment_points(), &[3.0, 7.0, 10.0, 15.0, 30.0]);
     for (&actual, reference) in curve.correlations().iter().zip([
-        0.20052377909159846,
-        0.2108983824024776,
-        0.2192996820705005,
-        0.2310297692832179,
-        0.24102156597075608,
+        0.2005122167650906,
+        0.2108272017138305,
+        0.21917530648763883,
+        0.23074321433875955,
+        0.2360726024924586,
     ]) {
         assert!(
             (actual - reference).abs() < 1e-6,
@@ -691,17 +709,37 @@ fn bench_credit_vol(c: &mut Criterion) {
     let vols = data.lognormal;
     assert_eq!(data.held_out.len(), 41);
     for pinned in [false, true] {
-        let calibrator = SabrCalibrator::new().with_atm_pinning(pinned);
+        let calibrator = SabrCalibrator::new(SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        })
+        .expect("fit controls");
         let fit = || {
             calibrator
-                .calibrate(
-                    black_box(0.01),
-                    black_box(&strikes),
-                    black_box(&vols),
-                    black_box(2.0),
-                    black_box(1.0),
-                    VolQuoteType::BlackLognormal,
-                )
+                .calibrate(&SabrCalibrationRequest {
+                    forward: black_box(0.01),
+                    strikes: black_box(&strikes).to_vec(),
+                    market_vols: black_box(&vols).to_vec(),
+                    time_to_expiry: black_box(2.0),
+                    beta: black_box(1.0),
+                    convention: finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                    shift: None,
+                    mode: if pinned {
+                        SabrFitMode::Pinned {
+                            alpha_bracket: [1e-10, 1.0],
+                            alpha_tolerance: 1e-15,
+                            max_updates: 150,
+                            quote_tolerance: 1e-12,
+                        }
+                    } else {
+                        SabrFitMode::Free
+                    },
+                    max_abs_quote_error: 1e-4,
+                    companion_quotes: vec![],
+                })
                 .expect("fit")
         };
         let outcome = fit();
@@ -710,7 +748,12 @@ fn bench_credit_vol(c: &mut Criterion) {
         let check = |strike, expected: f64| {
             let actual = outcome
                 .parameters
-                .implied_vol(0.01, strike, 2.0, VolQuoteType::BlackLognormal)
+                .implied_vol(
+                    0.01,
+                    strike,
+                    2.0,
+                    finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                )
                 .expect("Black vol");
             assert!(
                 (actual - expected).abs() < 1e-6,
@@ -752,11 +795,16 @@ fn bench_sabr_formula(c: &mut Criterion) {
         ("cev", 0.05, 0.5, data.cev),
         ("lognormal", 0.3, 1.0, data.lognormal),
     ] {
-        let parameters = SabrParameters::new(alpha, beta, 0.5, -0.25).expect("parameters");
+        let parameters = SabrParameters::new(alpha, beta, 0.5, -0.25, None).expect("parameters");
         // Same Hagan expansion, allowing rounding in the two log evaluations.
         for (strike, reference) in strikes.into_iter().zip(expected) {
             let vol = parameters
-                .implied_vol(0.01, strike, 2.0, VolQuoteType::BlackLognormal)
+                .implied_vol(
+                    0.01,
+                    strike,
+                    2.0,
+                    finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                )
                 .expect("Black vol");
             assert!(
                 (vol - reference).abs() < 1e-11,
@@ -772,7 +820,7 @@ fn bench_sabr_formula(c: &mut Criterion) {
                                 black_box(0.01),
                                 black_box(strike),
                                 black_box(2.0),
-                                VolQuoteType::BlackLognormal,
+                                finstack_quant_models::volatility::VolatilityConvention::Lognormal,
                             )
                             .expect("valid vol"),
                     );

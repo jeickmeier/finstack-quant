@@ -36,15 +36,15 @@ pub fn analyze_exchange_offer(
 
 checked_inputs! {
     /// Validate and return the transaction-specific terms of an issuer exercise.
-    /// @param terms - A tagged exercise or JSON text. Repurchases and tenders require a positive `purchase_price_fraction`, extensions a nonnegative `fee_fraction`. Debt exercises require positive `notional` and `participation_fraction` in [0, 1], with optional positive `ebitda` in the same currency. Dropdowns require only `asset_basis` and `transfer_fraction` in [0, 1] alongside the tag.
-    /// @returns The validated terms with the selected transaction's fields. All fractions are decimals, so 0.05 represents 5%.
+    /// @param terms - A tagged exercise or JSON text. Repurchases and tenders require a positive `purchase_price_fraction`, extensions a nonnegative `fee_fraction`. Debt exercises require positive Money `notional` and `participation_fraction` in [0, 1], with optional issuer `gross_debt` including target par and positive `ebitda` required together as same-currency Money. Dropdowns require `currency`, `asset_basis` and `transfer_fraction` in [0, 1] alongside the tag.
+    /// @returns The validated terms with the selected transaction's fields. All fractions are decimal strings, so "0.05" represents 5%.
     /// @throws FinstackError when fields are unknown, missing, inappropriate to the transaction or outside the accepted domain.
     fn lme_terms(terms: lm::LmeTerms => "generated.models.LmeTerms | string") -> "generated.models.LmeTerms" as lmeTerms;
 }
 
-/// Compute discount capture and target leverage for an issuer exercise.
-/// @param terms - Tagged `LmeTerms` object or JSON text as accepted by `lmeTerms`. Supply price, fee, transfer and participation in decimal fractions and monetary amounts in one currency.
-/// @returns Cash cost and par retired in that currency, signed `discount_capture_fraction` (null without retirement), `remaining_holder_impact_fraction` (asset share transferred for dropdowns), and optional leverage multiples.
+/// Compute discount capture and issuer gross leverage for an issuer exercise.
+/// @param terms - Tagged `LmeTerms` object or JSON text as accepted by `lmeTerms`. Supply price, fee, transfer and participation as decimal strings and monetary amounts in one currency.
+/// @returns Source terms, Money amounts for cash, participation, retirement and remaining debt, signed `discount_capture_fraction` (null without retirement), `transfer_fraction` (asset share transferred for dropdowns only), and optional leverage multiples.
 /// @throws FinstackError for malformed or invalid terms or unrepresentable results.
 #[wasm_bindgen(js_name = analyzeLme, unchecked_return_type = "LmeAnalysis")]
 pub fn analyze_lme(

@@ -110,8 +110,8 @@ fn test_constituents_unequal_weights() {
 }
 
 #[test]
-fn test_constituents_index_factor_application() {
-    // Test: Index factor scales effective notional
+fn test_constituents_reject_unexplained_factor_reduction() {
+    // All five names are alive. No event explains a 5% reduction (CREDIT-14).
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
@@ -140,8 +140,10 @@ fn test_constituents_index_factor_application() {
     assert_eq!(idx.index_factor, factor);
 
     let ctx = multi_constituent_market_context(as_of, 5);
-    let result = idx.value(&ctx, as_of);
-    assert!(result.is_ok());
+    let error = idx
+        .value(&ctx, as_of)
+        .expect_err("factor conflicts with the roster");
+    assert!(error.to_string().contains("index_factor"));
 }
 
 #[test]

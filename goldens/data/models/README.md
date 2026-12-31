@@ -99,7 +99,7 @@ on `model`, and each names its source in `reference`:
 | `jump_quantlib_table` | 27 | 1e-2 abs | QuantLib `test-suite/jumpdiffusion.cpp` table, transcribed |
 | `jump_series` | 8 | 1e-6 abs | Merton (1976) Poisson series, independent implementation |
 | `cds_par_spread` | 6 | per case, ~5e-10 to 5e-9 abs | QuantLib `MidPointCdsEngine` on the model's survival function |
-| `cds_calibration` | 2 | per case, ~5e-9 abs on volatility | `from_cds_spread` on a QuantLib par spread; expected volatility is the generating one |
+| `cds_calibration` | 2 | per case, ~5e-9 abs on volatility | `from_cds_proxy_spread` on a QuantLib par spread; expected volatility is the generating one |
 | `hazard_curve` | 3 | 5e-9 abs at pillars, ≤ 1.4e-8 abs between | Closed-form survival at pillars; QuantLib `HazardRateCurve` between them |
 | `mc_bond` | 4 | 3 standard errors (0.15 to 0.27 % of par) | Closed-form exogenous-recovery risky bond; 200,000 paths, seed 20261124 |
 | `report` | 3 | per check | `merton_report` fields against the references above |
@@ -155,7 +155,7 @@ Convention mapping:
   QuantLib Black-Cox hitting probability for a first-passage one. The generator
   asserts both legs against a hand-written O'Kane sum at 1e-12 relative.
 - `cds_calibration` covers terminal-barrier geometric Brownian models only,
-  which is all `from_cds_spread` builds.
+  which is all `from_cds_proxy_spread` builds.
 - `hazard_curve` checks survival only. The hazard of each pillar holds on the
   interval ending at it, which is QuantLib's backward-flat `HazardRateCurve`.
 - `mc_bond` prices are dirty, in percent of par, with exogenous recovery:

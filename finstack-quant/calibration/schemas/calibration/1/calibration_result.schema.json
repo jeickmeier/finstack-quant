@@ -413,7 +413,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Right-continuous absolute volatility by ACT/365F time from the model's base date.",
+          "description": "Numeric knots on the declared ACT/365F origin. These cannot be rolled.",
           "properties": {
             "piecewise": {
               "$ref": "#/$defs/PiecewiseConstantCurve"
@@ -421,6 +421,41 @@
           },
           "required": [
             "piecewise"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Right-continuous volatility fitted on contractual fixing dates.",
+          "properties": {
+            "dated": {
+              "additionalProperties": false,
+              "properties": {
+                "dates": {
+                  "description": "Ordered effective dates beginning at the fit origin.",
+                  "items": {
+                    "$ref": "#/$defs/DateWire"
+                  },
+                  "type": "array"
+                },
+                "values": {
+                  "description": "Absolute annual short-rate volatilities, one per date. The last extends flat.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "dates",
+                "values"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "dated"
           ],
           "type": "object"
         }
@@ -494,7 +529,7 @@
           "description": "Explicit anonymous or named exposure inputs."
         },
         "correlation_bindings": {
-          "description": "Exact dated correlation sources for calibrated tranches of this index.",
+          "description": "Exact dated numeric or fitted correlation sources for tranches of this index.",
           "items": {
             "$ref": "#/$defs/TrancheCorrelationBinding"
           },
@@ -2352,18 +2387,15 @@
           "type": "number"
         },
         "iterations": {
-          "description": "Solver iterations spent on this slice (all attempted starts for SABR).\nThe slice iterations sum to [`CalibrationReport::iterations`].",
+          "description": "Solver iterations of the selected fit for this slice.\nThe slice iterations sum to [`CalibrationReport::iterations`].",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
-        "max_relative_quote_error": {
-          "description": "Largest `|model − market| / market` volatility error of the fitted\nsmile over this slice's quotes, as a decimal fraction of the quoted\nvolatility (`1e-4` is 0.01%). It measures the smile fit itself; the\nreport's residuals measure the gridded surface instead.\n\nPresent for SABR slices. Absent for SVI slices, whose fit reports no\nper-slice error.",
+        "max_abs_quote_error": {
+          "description": "Maximum absolute annual quote error of the fitted slice in source volatility units.",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "parameters": {
           "$ref": "#/$defs/FittedSliceParameters",
@@ -2373,7 +2405,8 @@
       "required": [
         "expiry",
         "parameters",
-        "iterations"
+        "iterations",
+        "max_abs_quote_error"
       ],
       "type": "object"
     },
@@ -2398,7 +2431,7 @@
           "description": "Raw SVI total-variance parameters (`a`, `b`, `rho`, `m`, `sigma`) in\nlog-moneyness `ln(K / F)`.",
           "properties": {
             "svi": {
-              "$ref": "#/$defs/SviParams"
+              "$ref": "#/$defs/SviFit"
             }
           },
           "required": [
@@ -4424,51 +4457,8 @@
       "type": "object"
     },
     "SabrParameters": {
-      "additionalProperties": false,
-      "description": "Parameters of a SABR backbone, with an optional signed rate displacement.",
-      "properties": {
-        "alpha": {
-          "description": "Initial volatility level, strictly positive.",
-          "exclusiveMinimum": 0.0,
-          "format": "double",
-          "type": "number"
-        },
-        "beta": {
-          "description": "CEV exponent in the closed interval `[0, 1]`.",
-          "format": "double",
-          "maximum": 1.0,
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "nu": {
-          "description": "Volatility of volatility, nonnegative; zero is the deterministic-volatility limit.",
-          "format": "double",
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "rho": {
-          "description": "Forward-volatility correlation in the open interval `(-1, 1)`.",
-          "exclusiveMaximum": 1.0,
-          "exclusiveMinimum": -1.0,
-          "format": "double",
-          "type": "number"
-        },
-        "shift": {
-          "description": "Optional finite displacement applied to forward and strike.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "alpha",
-        "beta",
-        "rho",
-        "nu"
-      ],
-      "type": "object"
+      "$ref": "#/$defs/SabrParameterData",
+      "description": "A checked SABR backbone with optional signed displacement."
     },
     "ScalarTimeSeries": {
       "additionalProperties": false,
@@ -4826,9 +4816,213 @@
       ],
       "type": "object"
     },
+    "SviDensity": {
+      "additionalProperties": false,
+      "description": "Result of a finite density scan, without a continuous no-arbitrage claim.",
+      "properties": {
+        "k": {
+          "description": "First sampled log-forward moneyness attaining the minimum.",
+          "format": "double",
+          "type": "number"
+        },
+        "minimum": {
+          "description": "Smallest checked Durrleman factor, dimensionless.",
+          "format": "double",
+          "type": "number"
+        },
+        "samples": {
+          "description": "Number of distinct evaluated points.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tolerance": {
+          "description": "Permitted dimensionless downside at each point.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "minimum",
+        "k",
+        "samples",
+        "tolerance"
+      ],
+      "type": "object"
+    },
+    "SviFit": {
+      "additionalProperties": false,
+      "description": "Accepted local fit, including replay of the actual represented raw parameters.",
+      "properties": {
+        "controls": {
+          "$ref": "#/$defs/SviFitControls",
+          "description": "Full settings including original seed."
+        },
+        "density": {
+          "$ref": "#/$defs/SviDensity",
+          "description": "Finite sampled minimum and location."
+        },
+        "expiry": {
+          "description": "Time to expiry in years.",
+          "format": "double",
+          "type": "number"
+        },
+        "forward": {
+          "description": "Positive forward in original strike units.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Number of damped steps attempted by LM.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jacobian_evaluations": {
+          "description": "Number of assembled central Jacobians.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_abs_error": {
+          "description": "Largest absolute replayed annual volatility error.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_vol_error": {
+          "description": "Supplied absolute tolerance in annual volatility units.",
+          "format": "double",
+          "type": "number"
+        },
+        "objective_norm": {
+          "description": "Replayed residual norm in total variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "parameters": {
+          "$ref": "#/$defs/SviParams",
+          "description": "Validated raw parameters."
+        },
+        "quote_errors": {
+          "description": "Signed model-minus-market annual sigma errors in input order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residual_evaluations": {
+          "description": "Actual residual callbacks including finite-difference probes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rmse": {
+          "description": "Root mean square error in annual Black volatility.",
+          "format": "double",
+          "type": "number"
+        },
+        "samples": {
+          "description": "Exact union of supplied and observed log-forward coordinates.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "strikes": {
+          "description": "Original strikes in caller order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "termination": {
+          "description": "AnalyticFlat or literal LM termination reason.",
+          "type": "string"
+        },
+        "vols": {
+          "description": "Original annual Black volatilities in caller order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "parameters",
+        "forward",
+        "expiry",
+        "controls",
+        "max_vol_error",
+        "strikes",
+        "vols",
+        "termination",
+        "iterations",
+        "residual_evaluations",
+        "jacobian_evaluations",
+        "objective_norm",
+        "quote_errors",
+        "max_abs_error",
+        "rmse",
+        "samples",
+        "density"
+      ],
+      "type": "object"
+    },
+    "SviFitControls": {
+      "additionalProperties": false,
+      "description": "Explicit settings for a single raw SVI solve and mandatory sampled density test.",
+      "properties": {
+        "density_points": {
+          "description": "Strictly ascending log-forward moneyness points spanning the observed strikes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "density_tolerance": {
+          "description": "Nonnegative dimensionless sampled downside tolerance.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_iterations": {
+          "description": "Number of attempted damped LM steps allowed.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_tolerance": {
+          "description": "Positive residual norm tolerance in total variance units.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "$ref": "#/$defs/SviParams",
+          "description": "Raw starting tuple with strictly positive minimum and both slopes in (0,2)."
+        },
+        "step_tolerance": {
+          "description": "Positive Euclidean step tolerance in transformed coordinates.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "seed",
+        "residual_tolerance",
+        "step_tolerance",
+        "max_iterations",
+        "density_points",
+        "density_tolerance"
+      ],
+      "type": "object"
+    },
     "SviParams": {
       "additionalProperties": false,
-      "description": "SVI (Stochastic Volatility Inspired) raw parameterization.\n\nRepresents one slice of the volatility surface at a fixed expiry\nusing five parameters that control the shape of the smile.\n\n# Examples\n\n```rust\nuse finstack_quant_models::volatility::svi::SviParams;\n\nlet params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect(\"valid SVI params\");\n\nlet w = params.total_variance(0.0); // ATM total variance\nassert!(w > 0.0);\n\nlet vol = params.implied_vol(0.0, 1.0).expect(\"valid checked inputs\"); // ATM implied vol at T=1\nassert!(vol > 0.0);\n```",
+      "description": "SVI (Stochastic Volatility Inspired) raw parameterization.\n\nRepresents one slice of the volatility surface at a fixed expiry\nusing five parameters that control the shape of the smile.\n\n# Examples\n\n```rust\nuse finstack_quant_models::volatility::svi::SviParams;\n\nlet params = SviParams::new(0.04, 0.4, -0.4, 0.0, 0.1).expect(\"valid SVI params\");\n\nlet w = params.total_variance(0.0).unwrap(); // ATM total variance\nassert!(w > 0.0);\n\nlet vol = params.implied_vol(0.0, 1.0).expect(\"valid checked inputs\"); // ATM implied vol at T=1\nassert!(vol > 0.0);\n```",
       "properties": {
         "a": {
           "description": "Overall variance level.",
@@ -5053,7 +5247,7 @@
     },
     "TrancheCorrelationBinding": {
       "additionalProperties": false,
-      "description": "Exact contractual scope of one fitted base-correlation curve within an index.",
+      "description": "Explicit scope of a numeric or fitted correlation curve within one pool.\nThe enclosing index supplies its original exposures, recoveries and hazard roles.",
       "properties": {
         "copula_fingerprint": {
           "description": "Canonical digest of the pricing copula, including its fitted-model parameters.",
@@ -5061,7 +5255,7 @@
         },
         "curve_id": {
           "$ref": "#/$defs/Id",
-          "description": "Exact market ID of the fitted detachment curve."
+          "description": "Exact market ID of the selected detachment curve."
         },
         "index_version": {
           "description": "Published series version, starting at one.",
@@ -5070,9 +5264,20 @@
           "minimum": 0,
           "type": "integer"
         },
+        "market_origin": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Market close at which this numeric source was selected or calibrated."
+        },
         "maturity": {
           "$ref": "#/$defs/DateWire",
           "description": "Literal contractual maturity before payment-date adjustment."
+        },
+        "quote_ids": {
+          "description": "Ordered quote identities for a fitted curve. Empty only for authored numeric inputs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "series": {
           "description": "Published index series number.",
@@ -5086,10 +5291,76 @@
         "series",
         "index_version",
         "maturity",
+        "market_origin",
+        "quote_ids",
         "copula_fingerprint",
         "curve_id"
       ],
       "type": "object"
+    },
+    "VolConstruction": {
+      "description": "Source snapshot and sampling choices of a derived strike grid.\nA shock changes current quotes while preserving their construction basis.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "SABR cube evaluated at one fixed underlying tenor.",
+          "properties": {
+            "cube": {
+              "$ref": "#/$defs/VolCube",
+              "description": "Parameters, construction forwards, interpolation and source clock."
+            },
+            "kind": {
+              "const": "cube",
+              "type": "string"
+            },
+            "tenor": {
+              "description": "Fixed underlying tenor in years on the source axis.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "cube",
+            "tenor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exact union of FX pillars sampled with linear sigma and flat strike wings.",
+          "properties": {
+            "delivery_forwards": {
+              "description": "Outright delivery forwards in quote per base unit, in exact row order.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "delta_rel_tol": {
+              "description": "Relative acceptance tolerance for represented forward delta.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "fx_delta",
+              "type": "string"
+            },
+            "surface": {
+              "$ref": "#/$defs/FxDeltaVolSurface",
+              "description": "Original ordered pair, quote rows, expiries and source clock."
+            }
+          },
+          "required": [
+            "kind",
+            "surface",
+            "delivery_forwards",
+            "delta_rel_tol"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "VolCube": {
       "additionalProperties": false,
@@ -5194,6 +5465,16 @@
       "additionalProperties": false,
       "description": "Volatility surface defined on an expiry × secondary-coordinate grid.\n\nInternally stores annual volatilities in row-major order as a boxed slice.",
       "properties": {
+        "construction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VolConstruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "displacements": {
           "description": "Additive displacements in forward/strike units, one per expiry for shifted Black quotes.",
           "items": {

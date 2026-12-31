@@ -1,8 +1,6 @@
 //! Dated ledger of a financed, delta-hedged vanilla option position.
 
-use super::vanilla::{
-    BsGreeks, DEFAULT_THETA_DAYS_PER_YEAR, bs_greeks, bs_price, checked_closed_form_value,
-};
+use super::vanilla::{BsGreeks, bs_greeks, bs_price, checked_closed_form_value};
 use crate::types::OptionMarketParams;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::validation::{validate_f64_finite, validate_f64_positive};
@@ -170,6 +168,7 @@ pub fn delta_hedge(
     closes: &[(Date, f64)],
 ) -> Result<DeltaHedgeLedger> {
     market.validate()?;
+    validate_f64_positive(market.volatility, "OptionMarketParams.volatility")?;
     validate_f64_positive(market.time_to_expiry, "OptionMarketParams.time_to_expiry")?;
     validate_f64_finite(quantity, "quantity")?;
     if quantity == 0.0 {
@@ -236,8 +235,7 @@ pub fn delta_hedge(
         let gamma_theta_pnl = carry
             + quantity
                 * greeks.map_or(0.0, |g| {
-                    g.get_theta() * elapsed * DEFAULT_THETA_DAYS_PER_YEAR
-                        + 0.5 * g.get_gamma() * spot_move * spot_move
+                    g.get_theta() * elapsed + 0.5 * g.get_gamma() * spot_move * spot_move
                 });
         let delta = next_greeks.map_or(0.0, |g| g.get_delta());
         let shares = 0.0 - quantity * delta;
@@ -270,10 +268,7 @@ pub fn delta_hedge(
 /// Unit value and Greeks. An option at expiry is worth its payoff and has no
 /// Greeks; a live one always has them, because its volatility is positive.
 fn mark(market: &OptionMarketParams) -> Result<(f64, Option<BsGreeks>)> {
-    Ok((
-        bs_price(market)?,
-        bs_greeks(market, DEFAULT_THETA_DAYS_PER_YEAR)?,
-    ))
+    Ok((bs_price(market)?, bs_greeks(market)?))
 }
 
 #[cfg(test)]

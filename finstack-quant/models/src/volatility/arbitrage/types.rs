@@ -46,8 +46,10 @@ pub enum ArbitrageType {
     /// Total variance decreases with maturity at fixed log-forward moneyness.
     /// w(k, T2) < w(k, T1) for T2 > T1.
     CalendarSpread,
-    /// Sampled Dupire density is nonpositive or the time derivative is negative.
+    /// Nonpositive dimensionless Dupire density factor.
     LocalVolDensity,
+    /// Negative total variance derivative per model year at fixed moneyness.
+    LocalVolTimeSlope,
 }
 
 /// Verdict for a selected check or for a whole surface.
@@ -185,7 +187,52 @@ impl TryFrom<RawArbitrageReport> for ArbitrageReport {
             }
             breaches = breaches.checked_add(entry.breaches).ok_or_else(invalid)?;
         }
-        if raw.coverage.is_empty() || raw.violations.len() != breaches {
+        if raw.vol_surface_id.trim().is_empty()
+            || raw.coverage.is_empty()
+            || raw.violations.len() != breaches
+        {
+            return Err(invalid());
+        }
+        for finding in &raw.violations {
+            let location = &finding.location;
+            if !location.expiry.is_finite()
+                || location.expiry <= 0.0
+                || !location.strike.is_finite()
+                || location
+                    .adjacent_expiry
+                    .is_some_and(|t| !t.is_finite() || t <= 0.0 || t >= location.expiry)
+                || (finding.violation_type == ArbitrageType::CalendarSpread)
+                    != location.adjacent_expiry.is_some()
+                || !finding.magnitude.is_finite()
+                || finding.magnitude < 0.0
+                || finding.description.trim().is_empty()
+            {
+                return Err(invalid());
+            }
+        }
+        for (family, kind) in [
+            ("dupire_density", ArbitrageType::LocalVolDensity),
+            ("dupire_time_slope", ArbitrageType::LocalVolTimeSlope),
+        ] {
+            let actual = raw
+                .violations
+                .iter()
+                .filter(|v| v.violation_type == kind)
+                .count();
+            let claimed = raw
+                .coverage
+                .iter()
+                .find(|c| c.check == family)
+                .map_or(0, |c| c.breaches);
+            if actual != claimed {
+                return Err(invalid());
+            }
+        }
+        if raw
+            .coverage
+            .iter()
+            .any(|c| c.gaps.iter().any(|g| g.trim().is_empty()))
+        {
             return Err(invalid());
         }
         let report = Self::from_violations(raw.vol_surface_id, raw.violations, raw.coverage);

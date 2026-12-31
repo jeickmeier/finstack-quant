@@ -10,11 +10,11 @@ import * as wasm from '../../../pkg/finstack_quant_wasm.js';
  * await init();
  * const input = {
  *   net_income_to_total_assets: 0.05,
- *   total_liabilities_to_total_assets: 0.6,
+ *   total_debt_to_total_assets: 0.6,
  *   current_assets_to_current_liabilities: 1.5,
  * };
- * console.log(models.credit.scoring.zmijewskiScore(input).implied_pd);
- * console.log(models.credit.scoring.creditScoreReport({ model: "zmijewski_score", input }).grade?.grade);
+ * console.log(models.credit.scoring.zmijewskiScore(input).model_probability);
+ * console.log(models.credit.scoring.creditScore({ model: "zmijewski_score", input }).model);
  * ```
  */
 export const scoring = {
@@ -27,7 +27,7 @@ export const scoring = {
   altmanZPrime: wasm.altmanZPrime,
   altmanZDoublePrime: wasm.altmanZDoublePrime,
   altmanEmScore: wasm.altmanEmScore,
-  creditScoreReport: wasm.creditScoreReport,
+  creditScore: wasm.creditScore,
   ohlsonOScore: wasm.ohlsonOScore,
   zmijewskiScore: wasm.zmijewskiScore,
 };

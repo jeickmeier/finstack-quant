@@ -35,11 +35,14 @@ fn market(as_of: Date) -> MarketContext {
         .build()
         .expect("curve");
     let surface = VolSurface::builder("SPX-VOL")
+        .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        // The first live observation can be one ACT/365F day away.
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
         .secondary_values(&[60.0, 80.0, 100.0, 120.0, 140.0])
+        .row(&[0.20; 5])
         .row(&[0.20; 5])
         .row(&[0.20; 5])
         .row(&[0.20; 5])
@@ -91,7 +94,10 @@ fn check_one_day_roll(
         .theta_observed_state(&opening, as_of, rolled, instrument.default_model())
         .expect("resolve observations")
         .expect("fixing crossed");
-    let rolled_market = opening.condition(rolled).expect("roll market");
+    let mut rolled_market = opening.condition(rolled).expect("roll market");
+    rolled_market
+        .roll_volatility_clocks(as_of, rolled)
+        .expect("hold quoted tenors");
     assert!(
         instrument.value(&rolled_market, rolled).is_err(),
         "missing fixing must fail ordinary pricing"
@@ -146,6 +152,7 @@ fn autocallable_theta_records_strike_level_and_fixing_inside_the_roll() {
     let as_of = date!(2024 - 03 - 28);
     let mut note = Autocallable::example().expect("example autocallable");
     note.initial_level = None;
+    note.strike_setting_date = Some(as_of);
     let (observed, theta, pv) = check_one_day_roll(&note, as_of, date!(2024 - 03 - 29), 102_000.0);
     // The held spot meets the first call barrier exactly. USD 100,000 par and
     // the 2% coupon settle on March 29, leaving no note value after the roll.
@@ -163,13 +170,52 @@ fn autocallable_theta_records_strike_level_and_fixing_inside_the_roll() {
     assert_eq!(rolled.past_fixings, [(date!(2024 - 03 - 29), SPOT)]);
 }
 
+fn cliquet_roll_after_observation(option: &CliquetOption) -> (f64, f64) {
+    let as_of = date!(2024 - 03 - 29);
+    let opening = market(as_of);
+    let result = option
+        .price_with_metrics(
+            &opening,
+            as_of,
+            &[
+                MetricId::Theta,
+                MetricId::ThetaCarry,
+                MetricId::ThetaRollDown,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("theta after the recorded reset");
+    assert_eq!(result.get_measures()[&MetricId::ThetaPeriodDays], 1.0);
+    assert_eq!(result.get_measures()[&MetricId::ThetaCarry], 0.0);
+    assert_eq!(
+        result.get_measures()[&MetricId::Theta],
+        result.get_measures()[&MetricId::ThetaRollDown]
+    );
+    let rolled = date!(2024 - 03 - 30);
+    let mut rolled_market = opening.condition(rolled).expect("roll market");
+    rolled_market
+        .roll_volatility_clocks(as_of, rolled)
+        .expect("hold quoted tenors");
+    let pv = option
+        .value(&rolled_market, rolled)
+        .expect("known fixing covers the roll");
+    (result.get_measures()[&MetricId::Theta], pv.amount())
+}
+
 #[test]
-fn cliquet_theta_records_the_held_spot_for_a_reset_on_the_valuation_date() {
+fn cliquet_theta_records_crossed_resets_and_requires_opening_history() {
     let as_of = date!(2024 - 03 - 29);
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.past_fixings.clear();
-    let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 03 - 30), 0.0);
+    assert!(option.value(&market(as_of), as_of).is_err());
+    let before = date!(2024 - 03 - 28);
+    let observed = option
+        .theta_observed_state(&market(before), before, as_of, option.default_model())
+        .expect("roll into reset date")
+        .expect("new observation");
+    option.past_fixings = vec![(as_of, SPOT)];
+    let (theta, pv) = cliquet_roll_after_observation(&option);
     // Closed-form Black-Scholes call-spread target
     // (100k-path production MC SE ~ 5.73 USD).
     let expected_pv = 10_816.498_849_073_478_f64;
@@ -189,8 +235,8 @@ fn cliquet_theta_after_the_first_reset_locks_the_global_cap() {
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.global_cap = 0.025;
-    let (_, theta, pv) =
-        check_one_day_roll(&option, date!(2024 - 03 - 29), date!(2024 - 03 - 30), 0.0);
+    option.past_fixings = vec![(date!(2024 - 03 - 29), SPOT)];
+    let (theta, pv) = cliquet_roll_after_observation(&option);
     // The first 5% locked gain exceeds the 2.5% global cap. The 0% local
     // floor guarantees USD 2,500 on Dec 31 on every remaining path.
     // Offline Hagan–West discounting at 277 and 276 ACT/365F days.

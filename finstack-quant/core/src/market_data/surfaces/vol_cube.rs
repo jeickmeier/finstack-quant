@@ -47,7 +47,7 @@ use super::vol_surface::VolInterpolationMode;
 /// Each grid node stores a [`SabrParameterData`] and a forward rate. The
 /// interpolation mode records how a models-layer evaluator should combine
 /// nodes; core performs structural validation only.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "VolCubeWire", into = "VolCubeWire")]
 #[schemars(try_from = "VolCubeWire")]
 pub struct VolCube {

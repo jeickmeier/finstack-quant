@@ -4,6 +4,11 @@
 //! short-rate model. Quote preparation and fitting live in the calibration
 //! crate; fitted-input resolution and instrument pricing live in valuations.
 
+pub use super::hull_white_payments::{
+    CouponAccumulation, hw1f_caplet_forward_rate_normal_vol, hw1f_convexity_adjustment,
+    hw1f_delayed_coupon_adjustment,
+};
+
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
 use finstack_quant_core::math::scaled::{ScaledFloat, ScaledSum, scaled_float_sum};
 use finstack_quant_core::{Error, Result};
@@ -106,7 +111,7 @@ impl HullWhiteCalibrationParams {
 #[serde(try_from = "RawHullWhiteParams")]
 pub struct HullWhiteParams {
     /// Mean-reversion speed κ in inverse years; non-negative and finite.
-    pub kappa: f64,
+    pub(crate) kappa: f64,
     /// Piecewise-constant short-rate volatility σ(t), in absolute rate units per
     /// square-root year.
     volatility: PiecewiseConstantCurve,
@@ -129,7 +134,7 @@ impl TryFrom<RawHullWhiteParams> for HullWhiteParams {
 
 /// Restore an output known to be positive, retaining its scale until the
 /// requested units are available. Exact zero is handled by the caller.
-fn checked_positive(value: f64, quantity: &str) -> Result<f64> {
+pub(super) fn checked_positive(value: f64, quantity: &str) -> Result<f64> {
     if value.is_finite() && value > 0.0 {
         Ok(value)
     } else {
@@ -146,7 +151,7 @@ fn loaded_deviation(log2_variance: f64, log2_loading: f64) -> Result<f64> {
 
 // Split the exponent before evaluating a variance or state transition.
 // A binary64 coefficient can offset underflow of the transition itself.
-fn scaled_exp2(log: f64) -> Result<ScaledFloat> {
+pub(super) fn scaled_exp2(log: f64) -> Result<ScaledFloat> {
     if !log.is_finite() || log <= f64::from(i32::MIN) || log >= f64::from(i32::MAX) {
         return Err(Error::Internal(
             "Hull-White scaled exponent out of range".into(),
@@ -159,6 +164,12 @@ fn scaled_exp2(log: f64) -> Result<ScaledFloat> {
 }
 
 impl HullWhiteParams {
+    /// Nonnegative mean reversion in inverse model years.
+    #[must_use]
+    pub fn kappa(&self) -> f64 {
+        self.kappa
+    }
+
     /// Construct a model from mean reversion and a validated volatility schedule.
     ///
     /// # Arguments
@@ -274,7 +285,7 @@ impl HullWhiteParams {
         if maturity - expiry == 0.0 {
             return Ok(0.0);
         }
-        loaded_deviation(log2_variance, hw_b(self.kappa, expiry, maturity).log2())
+        loaded_deviation(log2_variance, hw_b(self.kappa, expiry, maturity)?.log2())
     }
 
     /// Compute centered short-rate state variance `Var[x(t)]`.
@@ -299,7 +310,15 @@ impl HullWhiteParams {
         }
     }
 
-    fn log2_state_variance_between(&self, start: f64, end: f64) -> Result<Option<f64>> {
+    /// Gaussian endpoint loading, without materializing the variance.
+    pub(crate) fn endpoint_loading(&self, start: f64, end: f64) -> Result<f64> {
+        match self.log2_state_variance_between(start, end)? {
+            Some(log) => loaded_deviation(log, 0.),
+            None => Ok(0.),
+        }
+    }
+
+    pub(super) fn log2_state_variance_between(&self, start: f64, end: f64) -> Result<Option<f64>> {
         // The general curve kernel also accepts growth. The rate model does not.
         if self.kappa < 0.0 {
             return Err(Error::Validation(
@@ -423,8 +442,19 @@ impl TryFrom<HullWhiteCalibrationParams> for HullWhiteParams {
 /// * `kappa` - Mean-reversion speed κ in inverse years.
 /// * `t1` - Earlier model time in years.
 /// * `t2` - Later model time in years.
-#[must_use]
-pub fn hw_b(kappa: f64, t1: f64, t2: f64) -> f64 {
+pub fn hw_b(kappa: f64, t1: f64, t2: f64) -> Result<f64> {
+    if ![kappa, t1, t2].iter().all(|x| x.is_finite() && *x >= 0.0) || t2 < t1 {
+        return Err(Error::Validation(
+            "Hull-White loading needs nonnegative finite reversion and ordered nonnegative times"
+                .into(),
+        ));
+    }
+    Ok(affine_loading(kappa, t1, t2))
+}
+
+// The payment kernels validate the complete time ordering before evaluating
+// multiple loadings of the same checked model.
+pub(super) fn affine_loading(kappa: f64, t1: f64, t2: f64) -> f64 {
     let tau = t2 - t1;
     let decay = kappa * tau;
     if decay.abs() < f64::MIN_POSITIVE {
@@ -446,76 +476,27 @@ pub fn hw_b(kappa: f64, t1: f64, t2: f64) -> f64 {
 /// * `kappa` - Non-negative mean-reversion speed `κ` in inverse years.
 /// * `sigma` - Annualized short-rate or factor volatility `σ`.
 /// * `dt` - Time step `Δt` in years.
-#[must_use]
-pub fn ou_transition_std_dev(kappa: f64, sigma: f64, dt: f64) -> f64 {
-    if !kappa.is_finite() || !sigma.is_finite() || !dt.is_finite() {
-        return f64::NAN;
+pub fn ou_transition_std_dev(kappa: f64, sigma: f64, dt: f64) -> Result<f64> {
+    if ![kappa, sigma, dt]
+        .iter()
+        .all(|x| x.is_finite() && *x >= 0.0)
+    {
+        return Err(Error::Validation(
+            "OU transition needs nonnegative finite reversion, volatility and interval".into(),
+        ));
     }
-    if dt <= 0.0 || sigma <= 0.0 {
-        return 0.0;
+    if dt == 0.0 || sigma == 0.0 {
+        return Ok(0.0);
     }
     let two_kappa = 2.0 * kappa;
-    if !two_kappa.is_finite() {
-        sigma * (0.5 / kappa).sqrt()
+    let root = if two_kappa.is_finite() {
+        affine_loading(two_kappa, 0.0, dt).sqrt()
     } else {
-        sigma * hw_b(two_kappa, 0.0, dt).max(0.0).sqrt()
-    }
-}
-
-/// Approximate the Hull-White simple-rate futures-to-forward convexity adjustment.
-///
-/// The returned decimal-rate adjustment is subtracted from a futures-implied
-/// simple deposit rate: `forward_rate ≈ futures_rate - adjustment`. This is
-/// the low-rate, small-variance expansion of the Kirikos-Novak formula used by
-/// [QuantLib's HullWhite::convexityBias](https://github.com/lballabio/QuantLib/blob/master/ql/models/shortrate/onefactormodels/hullwhite.cpp).
-/// It assumes constant κ and σ and that the fixing and accrual start coincide
-/// at `t_settle`, with payment at `t_end`.
-///
-/// With `τ = t_end - t_settle`, `B(u) = (1-exp(-κu))/κ`, and
-/// `z = σ²/2 · [B(2t_settle) B(τ) + B(t_settle)²]`, the full simple-rate bias
-/// is `(1-exp(-z B(τ))) · (futures_rate + 1/τ)`. This helper returns
-/// `z B(τ)/τ`: it drops the rate-dependent factor and linearizes the
-/// exponential, requiring both `|futures_rate · τ| ≪ 1` and `|z B(τ)| ≪ 1`.
-/// A futures quote is not an input, so this helper does not evaluate the full
-/// simple-rate bias. It is not a compounded-in-arrears overnight-rate adjustment.
-///
-/// The continuous Ho-Lee limit is `σ²/2 · t_settle · (2t_end - t_settle)`.
-///
-/// # Arguments
-///
-/// * `kappa` - Finite non-negative mean-reversion speed κ in inverse years;
-///   zero selects the continuous Ho-Lee limit.
-/// * `sigma` - Finite non-negative short-rate volatility σ in absolute decimal
-///   rate units per square-root year, not Black percentage volatility.
-/// * `t_settle` - Finite fixing and accrual-start time measured from valuation
-///   with the underlying deposit's day-count convention.
-/// * `t_end` - Finite accrual-end/payment time on the same year-fraction scale
-///   as `t_settle`; their difference is the underlying simple-rate accrual fraction.
-///
-/// # Returns
-///
-/// An additive decimal-rate approximation. Returns zero for non-positive
-/// fixing time or accrual length, and `NaN` for non-finite inputs or negative
-/// κ or σ. No date-to-year-fraction or futures-price-to-rate conversion is performed.
-#[must_use]
-pub fn hw1f_convexity_adjustment(kappa: f64, sigma: f64, t_settle: f64, t_end: f64) -> f64 {
-    if !kappa.is_finite()
-        || kappa < 0.0
-        || !sigma.is_finite()
-        || sigma < 0.0
-        || !t_settle.is_finite()
-        || !t_end.is_finite()
-    {
-        return f64::NAN;
-    }
-    let tau = t_end - t_settle;
-    if t_settle <= 0.0 || tau <= 0.0 {
-        return 0.0;
-    }
-    let b_0s = hw_b(kappa, 0.0, t_settle);
-    let b_se = hw_b(kappa, t_settle, t_end);
-    let b_02s = hw_b(kappa, 0.0, 2.0 * t_settle);
-    0.5 * sigma * sigma * (b_se / tau) * (b_02s * b_se + b_0s * b_0s)
+        // The doubled reversion may overflow even for a very short step.
+        let decay = 2.0 * (kappa * dt);
+        (-(-decay).exp_m1() * 0.5).sqrt() / kappa.sqrt()
+    };
+    checked_positive(sigma * root, "OU transition deviation")
 }
 
 /// Compute `ln A(t,T)` for the affine Hull-White zero-coupon bond price.
@@ -561,7 +542,7 @@ pub fn hw_ln_a(
             "Hull-White discount factors must be positive and finite: P(0,{t})={p0t}, P(0,{maturity})={p0_maturity}"
         )));
     }
-    let b = hw_b(kappa, t, maturity);
+    let b = hw_b(kappa, t, maturity)?;
     let f0t = fd_instantaneous_forward(df, t).ok_or_else(|| {
         Error::Validation(format!(
             "Hull-White instantaneous forward is undefined or non-finite at t={t}"
@@ -578,53 +559,6 @@ pub fn hw_ln_a(
     Ok(ln_a)
 }
 
-/// Payment-measure adjustment to a simple or compounded floating coupon's bond ratio.
-///
-/// Multiplying `P(t,start) / P(t,end)` by this factor gives the expected
-/// accumulation factor under the payment-date measure. The coupon value is
-/// `(adjusted_ratio - 1) * P(t,payment)` per unit notional. A payment at accrual
-/// end has adjustment one. Compounded coupons cover an unshifted overnight
-/// accrual window; observation shifts, lookbacks and rate cutoffs require their
-/// own observation schedule and must not use this kernel.
-///
-/// # Arguments
-///
-/// * `params` - Constant Hull-White mean reversion and absolute short-rate volatility.
-/// * `valuation_time` - Conditional valuation time in ACT/365F model years,
-///   at or before fixing and accrual start.
-/// * `start` - Coupon accrual-start time on the same model clock.
-/// * `end` - Coupon accrual-end time, strictly after `start`.
-/// * `payment` - Coupon payment time, at or after `start` for a simple term
-///   coupon and at or after `end` for a compounded overnight coupon.
-///   Business-day adjustments may move simple payments before accrual end.
-/// * `fixing` - Simple-rate fixing time, at or before `start`; ignored for
-///   compounded overnight coupons, whose rate remains stochastic through `end`.
-/// * `is_compounded` - `true` for an unshifted compounded overnight coupon;
-///   `false` for a simple term rate fixed at `fixing`.
-#[must_use]
-pub fn hw1f_delayed_coupon_adjustment(
-    params: HullWhiteCalibrationParams,
-    valuation_time: f64,
-    start: f64,
-    end: f64,
-    payment: f64,
-    fixing: f64,
-    is_compounded: bool,
-) -> f64 {
-    let HullWhiteCalibrationParams { kappa, sigma } = params;
-    if is_compounded {
-        let b = hw_b(kappa, start, end);
-        let state_variance = sigma * sigma * hw_b(2.0 * kappa, valuation_time, start);
-        let covariance =
-            b * (-kappa * (end - start)).exp() * state_variance + 0.5 * sigma * sigma * b * b;
-        (-hw_b(kappa, end, payment) * covariance).exp()
-    } else {
-        let variance = sigma * sigma * hw_b(2.0 * kappa, valuation_time, fixing);
-        let loading = hw_b(kappa, fixing, end) - hw_b(kappa, fixing, start);
-        (variance * loading * (hw_b(kappa, fixing, end) - hw_b(kappa, fixing, payment))).exp()
-    }
-}
-
 /// Price a zero-coupon bond option from discount factors and bond volatility.
 ///
 /// # Arguments
@@ -637,7 +571,7 @@ pub fn hw1f_delayed_coupon_adjustment(
 ///
 /// # Errors
 ///
-/// Rejects invalid inputs and unrepresentable discounted strikes or premiums.
+/// Rejects invalid inputs and unrepresentable requested premiums.
 pub fn hw1f_zcb_option_price(
     p0_expiry: f64,
     p0_maturity: f64,
@@ -645,7 +579,6 @@ pub fn hw1f_zcb_option_price(
     bond_vol: f64,
     is_call: bool,
 ) -> Result<f64> {
-    use crate::types::OptionType;
     if !p0_expiry.is_finite()
         || !p0_maturity.is_finite()
         || !strike.is_finite()
@@ -667,20 +600,29 @@ pub fn hw1f_zcb_option_price(
         let payoff = if is_call { difference } else { -difference };
         return rational_to_f64(&payoff.max(rational(0.0)?));
     }
-    let strike_pv = strike * p0_expiry;
-    if !strike_pv.is_finite() || strike_pv <= 0.0 {
-        return Err(Error::Internal(
-            "Hull-White discounted bond strike is out of range".into(),
-        ));
-    }
-    // Homogeneity puts both bond and strike in present-value units. The
-    // supplied volatility already spans the full option life.
-    let side = if is_call {
-        OptionType::Call
+    // One rounding on the original legs preserves a spread that a separately
+    // rounded strike product can erase. Far from the money only logarithms
+    // of the factors are needed, even when K * D_e exceeds binary64.
+    let spread = (-strike).mul_add(p0_expiry, p0_maturity);
+    let relative = spread / p0_maturity;
+    let distance = if relative.abs() < 0.5 {
+        (-relative).ln_1p().abs()
     } else {
-        OptionType::Put
+        (finstack_quant_core::math::stable_positive_log_ratio(p0_maturity, strike)?
+            - p0_expiry.ln())
+        .abs()
     };
-    crate::closed_form::black76_price(p0_maturity, strike_pv, bond_vol, 1.0, side)
+    let log_tv = crate::closed_form::black_log_time_value(distance, bond_vol)?;
+    let intrinsic = if is_call { spread } else { -spread }.max(0.0);
+    let scale = p0_maturity.max(strike * p0_expiry);
+    let fraction = log_tv.exp();
+    let time_value = if scale.is_finite() && fraction.is_normal() {
+        scale * fraction
+    } else {
+        let log_scale = p0_maturity.ln().max(strike.ln() + p0_expiry.ln());
+        (log_scale + log_tv).exp()
+    };
+    checked_positive(intrinsic + time_value, "bond option premium")
 }
 
 /// Discount factors and model times of one term-index caplet period, priced
@@ -775,13 +717,7 @@ pub fn hw1f_term_caplet_price_from_dfs_with_model(
     };
     // Keep both loadings in scale: a delayed accrual can have negligible
     // loading by itself and still have a representable standard deviation.
-    let log2_loading = |start: f64, end: f64| {
-        (-params.kappa * (start - t_fix)).mul_add(
-            std::f64::consts::LOG2_E,
-            hw_b(params.kappa, start, end).log2(),
-        )
-    };
-    let ratio_loading = log2_loading(t_start, t_end);
+    let ratio_loading = params.log2_loading(t_fix, t_start, t_end);
     let relative = (pf_start - pf_end) / pf_end;
     let ratio = pf_start / pf_end;
     let log_ratio = if relative.abs() < 0.5 {
@@ -792,13 +728,7 @@ pub fn hw1f_term_caplet_price_from_dfs_with_model(
         pf_start.ln() - pf_end.ln()
     };
     let vol = loaded_deviation(log2_variance, ratio_loading)?;
-    let log_forward = if t_pay - t_end == 0.0 {
-        log_ratio
-    } else {
-        let payment_loading = log2_loading(t_pay.min(t_end), t_pay.max(t_end));
-        let correction = (log2_variance + ratio_loading + payment_loading).exp2();
-        log_ratio - correction.copysign(t_pay - t_end)
-    };
+    let log_forward = log_ratio + params.term_shift(log2_variance, t_fix, t_start, t_end, t_pay);
     let gross_strike = accrual.mul_add(strike, 1.0);
     if !log_forward.is_finite() || !gross_strike.is_finite() {
         return Err(Error::Internal(
@@ -868,7 +798,7 @@ pub fn hw1f_cap_floor_price(
     if !strike.is_finite() {
         return Err(Error::Validation("cap/floor strike must be finite".into()));
     }
-    let mut total = 0.0;
+    let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     let mut last_end = 0.0;
     for &(t_fix, t_start, t_end, t_pay, accrual) in periods {
         if t_start < last_end {
@@ -886,47 +816,12 @@ pub fn hw1f_cap_floor_price(
             t_pay,
             accrual,
         };
-        total += hw1f_term_caplet_price_from_dfs_with_model(params, &period, strike, is_cap)?;
-        if !total.is_finite() {
-            return Err(Error::Validation(
-                "nonfinite Hull–White cap/floor price".into(),
-            ));
-        }
+        total.add(hw1f_term_caplet_price_from_dfs_with_model(
+            params, &period, strike, is_cap,
+        )?)?;
         last_end = t_end;
     }
-    Ok(total)
-}
-
-/// Convert constant Hull-White σ to the approximate caplet normal volatility.
-///
-/// # Arguments
-///
-/// * `kappa` - Finite nonnegative mean-reversion speed κ in inverse years.
-/// * `sigma` - Finite nonnegative short-rate volatility σ in absolute rate units per
-///   square-root year.
-/// * `t_fix` - Finite nonnegative fixing time in years. Zero gives zero volatility.
-/// * `accrual` - Finite positive coupon accrual fraction in years.
-///
-/// # Errors
-///
-/// Rejects values outside those domains or an unrepresentable positive result.
-pub fn hw1f_caplet_forward_rate_normal_vol(
-    kappa: f64,
-    sigma: f64,
-    t_fix: f64,
-    accrual: f64,
-) -> Result<f64> {
-    let params = HullWhiteParams::constant(kappa, sigma)?;
-    if !accrual.is_finite() || accrual <= 0.0 {
-        return Err(Error::Validation(
-            "Hull-White caplet accrual must be finite and positive".into(),
-        ));
-    }
-    let Some(log2_variance) = params.log2_state_variance_between(0.0, t_fix)? else {
-        return Ok(0.0);
-    };
-    let loading = hw_b(kappa, 0.0, accrual).log2() - accrual.log2();
-    loaded_deviation(log2_variance - t_fix.log2(), loading)
+    total.get_total()
 }
 
 /// Instantaneous forward `f(0,t) = -d/dt ln P(0,t)` by finite difference.
@@ -1166,15 +1061,61 @@ mod tests {
     }
 
     #[test]
-    fn caplet_proxy_checks_the_domain_before_zero_limits() {
-        for bad in [-0.01, f64::NAN, f64::INFINITY] {
-            assert!(hw1f_caplet_forward_rate_normal_vol(bad, 0.0, 0.0, 1.0).is_err());
-            assert!(hw1f_caplet_forward_rate_normal_vol(0.0, bad, 0.0, 1.0).is_err());
-            assert!(hw1f_caplet_forward_rate_normal_vol(0.0, 0.0, bad, 1.0).is_err());
-            assert!(hw1f_caplet_forward_rate_normal_vol(0.0, 0.0, 1.0, bad).is_err());
+    fn caplet_atm_normal_replays_payment_measure_premium() {
+        let period = TermCapletPeriod {
+            pf_start: 1.04,
+            pf_end: 1.0,
+            pd_pay: 0.97,
+            t_fix: 4.0,
+            t_start: 4.0,
+            t_end: 5.0,
+            t_pay: 5.0,
+            accrual: 1.0,
+        };
+        let params = HullWhiteParams::constant(0.05, 0.012).unwrap();
+        // Offline 90-digit centered Gaussian Taylor integral, record 23.
+        let sigma = hw1f_caplet_forward_rate_normal_vol(&params, &period, 1e-14, 1e-12).unwrap();
+        assert!((sigma - 0.011051228604663598).abs() < 1e-15);
+        assert!(hw1f_caplet_forward_rate_normal_vol(&params, &period, 0.0, 1e-12).is_err());
+        let zero = HullWhiteParams::constant(0.0, 0.0).unwrap();
+        for bad in [0.0, -0.01, f64::NAN, f64::INFINITY] {
+            assert!(
+                hw1f_caplet_forward_rate_normal_vol(
+                    &zero,
+                    &TermCapletPeriod {
+                        t_fix: bad,
+                        ..period
+                    },
+                    1e-14,
+                    1e-12
+                )
+                .is_err()
+            );
+            assert!(
+                hw1f_caplet_forward_rate_normal_vol(
+                    &zero,
+                    &TermCapletPeriod {
+                        accrual: bad,
+                        ..period
+                    },
+                    1e-14,
+                    1e-12
+                )
+                .is_err()
+            );
+            assert!(hw1f_caplet_forward_rate_normal_vol(&zero, &period, 1e-14, bad).is_err());
         }
-        assert!(hw1f_caplet_forward_rate_normal_vol(0.0, 0.0, 0.0, 0.0).is_err());
-        let vol = hw1f_caplet_forward_rate_normal_vol(0.0, 1e-200, 1.0, 0.25).unwrap();
+        let tiny = HullWhiteParams::constant(0.0, 1e-200).unwrap();
+        let vol = hw1f_caplet_forward_rate_normal_vol(
+            &tiny,
+            &TermCapletPeriod {
+                pf_start: 1.0,
+                ..period
+            },
+            1e-14,
+            1e-12,
+        )
+        .unwrap();
         assert!((vol / 1e-200 - 1.0).abs() < 1e-13);
     }
 
@@ -1299,17 +1240,17 @@ mod tests {
         let sigma = 0.01;
         let t1 = 1.0;
         let t2 = 1.25;
-        // The exact Ho–Lee limit is 0.000075. Keep independent references
-        // on either side of the small mean-reversion region as well.
+        // Offline 90-digit Kirikos-Novak values at a 6% simple quote.
         for (kappa, expected) in [
-            (0.0, 7.5e-05),
-            (1e-14, 7.499999999999913e-05),
-            (1e-12, 7.49999999999125e-05),
-            (9.99e-09, 7.4999999125875e-05),
-            (1.001e-08, 7.4999999124125e-05),
-            (1e-07, 7.49999912500006e-05),
+            (0.0, 7.612428633258543e-05),
+            (1e-14, 7.612428633258455e-05),
+            (1e-12, 7.612428633249662e-05),
+            (9.99e-09, 7.61242854453652e-05),
+            (1.001e-08, 7.612428544358898e-05),
+            (1e-07, 7.612427745150256e-05),
         ] {
-            let actual = hw1f_convexity_adjustment(kappa, sigma, t1, t2);
+            let params = HullWhiteParams::constant(kappa, sigma).unwrap();
+            let actual = hw1f_convexity_adjustment(&params, 0.0, t1, t2, 0.25, 0.06).unwrap();
             assert!(
                 (actual - expected).abs() < 1e-15,
                 "κ={kappa}, adjustment={actual}"
@@ -1318,32 +1259,34 @@ mod tests {
     }
 
     #[test]
-    fn convexity_matches_quantlib_low_rate_small_variance_expansion() {
-        // Kirikos-Novak benchmark parameters from QuantLib's short-rate-model
-        // test suite. This four-input helper evaluates the leading expansion,
-        // not the full quote-dependent simple-rate bias.
-        // The full quote at 94.00 implies 0.057303655198996 in
-        // QuantLib. Only the leading adjustment is returned by this API.
+    fn convexity_matches_quantlib_simple_rate_bias() {
+        // QuantLib's 94.00 price fixture and 90-digit Kirikos-Novak values.
         for (sigma, expected) in [
-            (0.015, 0.002_657_379_853_909_778),
-            (0.001, 1.1810577128487902e-05),
-            (0.0001, 1.1810577128487903e-07),
-            (1e-05, 1.1810577128487904e-09),
+            (0.015, 0.0026963448010039874),
+            (0.001, 1.1987718087672878e-05),
+            (0.0001, 1.1987735608437626e-07),
+            (1e-05, 1.1987735783645448e-09),
         ] {
-            let approximation = hw1f_convexity_adjustment(0.03, sigma, 5.0, 5.25);
-            assert!((approximation / expected - 1.0).abs() < 1e-13);
+            let params = HullWhiteParams::constant(0.03, sigma).unwrap();
+            let bias = hw1f_convexity_adjustment(&params, 0.0, 5.0, 5.25, 0.25, 0.06).unwrap();
+            assert!((bias / expected - 1.0).abs() < 1e-13);
         }
     }
 
     #[test]
     fn convexity_rejects_invalid_model_inputs_before_zero_time_shortcut() {
+        let zero = HullWhiteParams::constant(0.03, 0.0).unwrap();
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
-            assert!(hw1f_convexity_adjustment(invalid, 0.01, 0.0, 0.25).is_nan());
-            assert!(hw1f_convexity_adjustment(0.03, invalid, 0.0, 0.25).is_nan());
+            assert!(HullWhiteParams::constant(invalid, 0.01).is_err());
+            assert!(HullWhiteParams::constant(0.03, invalid).is_err());
+            assert!(hw1f_convexity_adjustment(&zero, 0.0, invalid, 0.25, 0.25, 0.06).is_err());
+            assert!(hw1f_convexity_adjustment(&zero, 0.0, 0.0, 0.25, invalid, 0.06).is_err());
         }
-        assert!(hw1f_convexity_adjustment(0.03, 0.01, f64::NAN, 1.0).is_nan());
-        assert!(hw1f_convexity_adjustment(0.03, 0.01, 0.0, f64::INFINITY).is_nan());
-        assert_eq!(hw1f_convexity_adjustment(0.03, 0.0, 5.0, 5.25), 0.0);
+        assert!(hw1f_convexity_adjustment(&zero, 0.0, 0.0, 0.25, 0.25, -4.0).is_err());
+        assert_eq!(
+            hw1f_convexity_adjustment(&zero, 0.0, 5.0, 5.25, 0.25, 0.06).unwrap(),
+            0.0
+        );
     }
 
     #[test]
@@ -1357,6 +1300,15 @@ mod tests {
         assert!(hw1f_zcb_option_price(1.0, 1.0, 1.0, -1.0, false).is_err());
         assert!(hw1f_zcb_option_price(-1.0, 1.0, -1.0, 0.1, false).is_err());
         assert!(hw1f_zcb_option_price(f64::MAX, 1.0, 2.0, 0.1, true).is_err());
+    }
+
+    #[test]
+    fn zcb_option_preserves_representable_premium_above_strike_range() {
+        // Scale the legs by 1e308 to 1 and 2. Independent erfc evaluation
+        // with d1 = 1/2 - ln(2) and d2 = d1 - 1, then restore the scale.
+        // Logarithms around 710 lose about 1e-13 absolute precision.
+        let price = hw1f_zcb_option_price(2.0, 1e308, 1e308, 1.0, true).unwrap();
+        assert!((price / 1.906101152367585e307 - 1.0).abs() < 3e-13);
     }
 
     #[test]
@@ -1479,23 +1431,37 @@ mod tests {
     }
 
     #[test]
+    fn invalid_ou_and_affine_coordinates_are_rejected() {
+        assert!(hw_b(-0.1, 0.0, 1.0).is_err());
+        assert!(hw_b(0.1, 1.0, 0.0).is_err());
+        assert!(hw_b(0.1, f64::NAN, 0.0).is_err());
+        assert!(ou_transition_std_dev(0.1, -0.01, 1.0).is_err());
+        assert!(ou_transition_std_dev(0.1, 0.0, -1.0).is_err());
+        assert!(ou_transition_std_dev(f64::NAN, 0.0, 0.0).is_err());
+    }
+
+    #[test]
     fn ou_transition_std_dev_preserves_tiny_kappa_and_extreme_regimes() {
-        let dt: f64 = 1.0 / 12.0;
-        let expected_brownian = 0.01 * dt.sqrt();
-        let tiny_kappa_sd = ou_transition_std_dev(1e-17, 0.01, dt);
+        // Python math.sqrt of the binary64 month, then scaled by 1% offline.
+        let dt = 0.08333333333333333;
+        let expected_brownian = 0.0028867513459481286;
+        let tiny_kappa_sd = ou_transition_std_dev(1e-17, 0.01, dt).unwrap();
         assert!(
             (tiny_kappa_sd - expected_brownian).abs() < 1e-14,
             "tiny kappa sd={tiny_kappa_sd}"
         );
-        assert_eq!(ou_transition_std_dev(0.0, 0.01, dt), expected_brownian);
-        assert_eq!(ou_transition_std_dev(0.5, 0.01, 0.0), 0.0);
-        assert_eq!(ou_transition_std_dev(0.5, 0.0, dt), 0.0);
+        assert_eq!(
+            ou_transition_std_dev(0.0, 0.01, dt).unwrap(),
+            expected_brownian
+        );
+        assert_eq!(ou_transition_std_dev(0.5, 0.01, 0.0).unwrap(), 0.0);
+        assert_eq!(ou_transition_std_dev(0.5, 0.0, dt).unwrap(), 0.0);
 
-        let long_sd = ou_transition_std_dev(0.5, 0.02, 1000.0);
+        let long_sd = ou_transition_std_dev(0.5, 0.02, 1000.0).unwrap();
         assert!((long_sd - 0.02).abs() < 1e-15);
 
         let huge_kappa = f64::MAX * 0.75;
-        let huge_sd = ou_transition_std_dev(huge_kappa, 1e160, 1.0);
+        let huge_sd = ou_transition_std_dev(huge_kappa, 1e160, 1.0).unwrap();
         assert!(huge_sd.is_finite() && huge_sd > 0.0);
     }
 }

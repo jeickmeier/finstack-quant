@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MarketConditions {
-    /// Finite annual decimal refinancing rate for Richard-Roll incentives; may be negative.
+    /// Finite annual decimal refinancing rate for RefinancingBurnout incentives; may be negative.
     pub refi_rate: f64,
 }
 
@@ -69,7 +69,7 @@ pub struct CreditModelConfig {
     pub stochastic_default_spec: Option<StochasticDefaultSpec>,
 
     /// Optional stochastic recovery model for `price_stochastic`:
-    /// `MarketCorrelated` recoveries move with the systematic factor (and
+    /// `LogisticNormal` recoveries move with the systematic factor (and
     /// disperse per name), so a path with heavy defaults also recovers
     /// less. `None` keeps recoveries constant at the supplied flat recovery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -282,7 +282,7 @@ pub struct StructuredCredit {
     pub credit_model: CreditModelConfig,
 
     /// Optional market conditions; required for routes consuming `refi_rate`
-    /// (Richard-Roll stochastic prepayment).
+    /// (RefinancingBurnout stochastic prepayment).
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market_conditions: Option<MarketConditions>,
@@ -554,8 +554,8 @@ impl StructuredCreditBuilder {
     ///
     /// # Arguments
     ///
-    /// * `value` - Asset and prepayment-default correlation structure of the
-    ///   collateral pool.
+    /// * `value` - Pool asset dependence. Stochastic revolver spreads require an
+    ///   explicit flat coefficient. Copula defaults use the copula's own input.
     pub fn correlation_structure(mut self, value: CorrelationStructure) -> Self {
         self.staged_credit_model().correlation_structure = Some(value);
         self

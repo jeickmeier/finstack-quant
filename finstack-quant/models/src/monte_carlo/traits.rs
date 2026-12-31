@@ -29,10 +29,10 @@
 //!
 //! let process = GbmProcess::new(GbmParams::new(0.03, 0.01, 0.2)?);
 //! let mut node = PathState::new(1, 1.0);
-//! process.populate_path_state(&[110.0], &mut node);
+//! process.populate_path_state(&[110.0], &mut node)?;
 //! assert_eq!(node.spot(), Some(110.0));
 //!
-//! let mut call = European::new(OptionType::Call, 100.0, 1.0, 1);
+//! let mut call = European::new(OptionType::Call, 100.0, 1.0, 1).expect("valid payoff");
 //! call.on_event(&mut node)?;
 //! assert_eq!(call.value(Currency::USD)?.amount(), 10.0);
 //! call.reset();
@@ -51,6 +51,11 @@ use finstack_quant_core::money::Money;
 /// execution additionally requires deterministic stream splitting; each stream
 /// is independent and can be split into substreams identified by a unique ID.
 pub trait RandomStream: Clone + Send + Sync {
+    /// Root key for stream splitting, or `None` if unavailable for a custom generator.
+    fn root_seed(&self) -> Option<u64> {
+        None
+    }
+
     /// Split this stream into a new independent substream.
     ///
     /// The `stream_id` should be unique across all substreams to ensure independence.
@@ -77,7 +82,7 @@ pub trait RandomStream: Clone + Send + Sync {
     ///
     /// * `out` - Caller-owned buffer filled with uniforms whose values and
     ///   antithetic complements are strictly between zero and one.
-    fn fill_u01(&mut self, out: &mut [f64]);
+    fn fill_u01(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()>;
 
     /// Fill a buffer with standard normal random numbers N(0,1).
     ///
@@ -89,10 +94,10 @@ pub trait RandomStream: Clone + Send + Sync {
     fn fill_std_normals(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()>;
 
     /// Generate a single uniform random number in the open interval (0, 1).
-    fn next_u01(&mut self) -> f64 {
+    fn next_u01(&mut self) -> finstack_quant_core::Result<f64> {
         let mut buf = [0.0];
-        self.fill_u01(&mut buf);
-        buf[0]
+        self.fill_u01(&mut buf)?;
+        Ok(buf[0])
     }
 
     /// Generate a single standard normal random number.
@@ -130,9 +135,20 @@ pub enum StateKey {
     /// Full log-return variance integrated across the arriving Heston QE-M
     /// interval. Absent at time zero and for other discretizations.
     HestonIntegratedVariance = 5,
+    /// Drawn fraction of a revolving facility, in [0, 1].
+    Utilization = 6,
+    /// Contractual fixed rate in signed decimal units.
+    FixedRate = 7,
+    /// Forward index observation in signed decimal units.
+    ForwardRate = 8,
+    /// Natural logarithm of the path bank in integrated annual decimal rates.
+    LogBankAccount = 9,
+    /// Centered Gaussian short-rate factor, in annual decimal units.
+    CenteredRate = 10,
 }
 
-const STATE_ARRAY_LEN: usize = StateKey::HestonIntegratedVariance as usize + 1;
+const STATE_ARRAY_LEN: usize = StateKey::CenteredRate as usize + 1;
+const _: () = assert!(STATE_ARRAY_LEN <= u16::BITS as usize);
 
 /// State information for a point along a Monte Carlo path.
 ///
@@ -176,6 +192,22 @@ impl PathState {
         self.indexed_spots.clear();
     }
 
+    pub(crate) fn validate_observables(&self) -> finstack_quant_core::Result<()> {
+        if self
+            .fixed
+            .iter()
+            .enumerate()
+            .any(|(i, v)| self.fixed_set & (1 << i) != 0 && !v.is_finite())
+            || self.indexed_spots.iter().any(|v| !v.is_finite())
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "non-finite projected observable at step {}",
+                self.step
+            )));
+        }
+        Ok(())
+    }
+
     /// Set a state variable.
     #[inline]
     pub fn set(&mut self, key: StateKey, value: f64) {
@@ -184,12 +216,18 @@ impl PathState {
         self.fixed_set |= 1 << idx;
     }
 
-    /// Get a state variable, if this node has it.
+    /// Get a state variable, if this node has it. For a log-bank path the
+    /// ordinary bank is evaluated on request and absent outside positive
+    /// finite range. Discount cash directly with the log bank in that case.
     #[inline]
     pub fn get(&self, key: StateKey) -> Option<f64> {
         let idx = key as usize;
         if self.fixed_set & (1 << idx) != 0 {
             Some(self.fixed[idx])
+        } else if key == StateKey::BankAccount {
+            self.get(StateKey::LogBankAccount)
+                .map(f64::exp)
+                .filter(|b| b.is_finite() && *b > 0.0)
         } else {
             None
         }
@@ -292,7 +330,12 @@ pub trait StochasticProcess: Send + Sync {
     /// * `t` - Time in years
     /// * `x` - Current state vector (length = dim)
     /// * `out` - Output drift vector (length = dim)
-    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]);
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if this process has no Markov drift or the
+    /// requested coefficients cannot be evaluated.
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()>;
 
     /// Compute diffusion matrix or diagonal: Σ(t, x).
     ///
@@ -332,23 +375,22 @@ pub trait StochasticProcess: Send + Sync {
         None
     }
 
-    /// Whether this process requires externally injected noise in some factor
-    /// slots (e.g. Riemann-Liouville Volterra increments and driving normals
-    /// for rough-volatility models).
-    ///
-    /// The generic [`crate::monte_carlo::engine::McEngine`] fills every factor slot with
-    /// i.i.d. N(0,1) draws, which is silently wrong for such processes — the
-    /// variance path would receive uncorrelated, unscaled noise with no
-    /// error. `McEngine` rejects processes that return `true`; drive them
-    /// through [`crate::monte_carlo::engine::simulate_path_fractional`] (or a
-    /// dedicated pricer) instead.
-    fn requires_injected_noise(&self) -> bool {
-        false
+    /// Conditional-variance pivot tolerance in [0, 1) for engine correlation.
+    /// Supply it exactly when the engine owns a driver matrix. Schemes that
+    /// transform their own innovations validate their tolerance internally.
+    fn correlation_tolerance(&self) -> Option<f64> {
+        None
     }
 
     /// Hurst exponent for fractional / rough-volatility processes, if applicable.
     fn hurst_exponent(&self) -> Option<f64> {
         None
+    }
+
+    /// Whether each drift and diffusion coordinate has its own corresponding
+    /// Gaussian innovation and the process admits generic Euler stepping.
+    fn coordinatewise_euler(&self) -> bool {
+        false
     }
 
     /// Identifier of the dedicated discretization this process requires, if
@@ -415,23 +457,21 @@ pub trait StochasticProcess: Send + Sync {
 
     /// Populate a [`PathState`] from the raw state vector.
     ///
-    /// This is the bridge between process-specific storage and payoff logic.
-    /// Implementations should map raw state-vector indices to stable semantic
-    /// keys such as [`StateKey::Spot`] or [`StateKey::ShortRate`] so payoffs
-    /// can read the values without knowing the process's raw layout. Override
-    /// this method whenever the default equity-style mapping is not sufficient.
+    /// Processes explicitly publish named observables at each knot. Raw
+    /// coordinates do not imply a spot or variance.
     ///
-    /// Default mapping (suitable for GBM and Heston-like models):
-    /// - `x[0]` => `SPOT`
-    /// - `x[1]` => `VARIANCE` (if dim >= 2)
+    /// # Arguments
+    ///
+    /// * `x` - Validated coordinates in the process's state order.
+    /// * `state` - Current grid node receiving the model's observables.
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        if !x.is_empty() {
-            state.set(StateKey::Spot, x[0]);
-        }
-        if x.len() >= 2 {
-            state.set(StateKey::Variance, x[1]);
-        }
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (x, state);
+        Ok(())
     }
 }
 
@@ -451,46 +491,6 @@ pub trait StochasticProcess: Send + Sync {
 pub trait ProcessMetadata: Send + Sync {
     /// Return metadata describing the process configuration and state layout.
     fn metadata(&self) -> ProcessParams;
-}
-
-/// Marker for processes with **GBM-style proportional diffusion**: `σ(X) = σ_const · X`.
-///
-/// # Numerical contract (read carefully)
-///
-/// A correct implementation guarantees that the diffusion coefficient is
-/// strictly proportional to the state variable in each dimension, so
-/// `∂σ/∂X = σ/X` holds exactly. Under that contract the
-/// [`crate::monte_carlo::discretization::milstein::Milstein`] correction term
-/// `½ σ σ' (Z² − 1) Δt` reduces to its exact GBM form using `σ' ≈ σ/X`.
-///
-/// **Implementing this trait on a process where the diffusion is *not*
-/// proportional silently corrupts every Milstein-discretised price you
-/// produce** — Milstein degrades to Euler accuracy *and* applies an
-/// incorrect Itô correction. The crate's `#![forbid(unsafe_code)]` posture
-/// prevents this from being modelled as an `unsafe` trait, so the contract
-/// is enforced by convention and code review:
-///
-/// - Only implement on processes whose `diffusion(t, x)` returns `σ_const ·
-///   x[i]` for every state component `i` simulated by Milstein.
-/// - Do **not** implement on CIR, OU, Heston variance, jump-diffusion, or
-///   any stochastic-volatility variance state. None of these satisfy the
-///   contract.
-/// - When in doubt, omit the impl. `Milstein` is bounded on
-///   `ProportionalDiffusion`, so omitting the impl yields a compile error
-///   rather than a silently-biased run.
-///
-/// This trait is intentionally safe to **call** but dangerous to **implement**.
-/// New impls must be reviewed against the proportional-diffusion contract.
-pub trait ProportionalDiffusion: StochasticProcess {
-    /// Optional monotonic instance identifier used by prepared discretizations
-    /// to validate process identity in `O(1)` before reusing cached step tables.
-    ///
-    /// Returns `None` by default so custom external implementations never risk
-    /// stale cross-process cache reuse.
-    #[inline]
-    fn cache_instance_id(&self) -> Option<u64> {
-        None
-    }
 }
 
 /// Indexed simulation interval passed to [`Discretization::step_at`].
@@ -517,7 +517,6 @@ pub struct StepInterval {
 ///
 /// - **Exact**: Analytical solution (GBM, OU)
 /// - **Euler-Maruyama**: First-order explicit
-/// - **Milstein**: Improved for diagonal diffusion
 /// - **QE**: Quadratic-exponential for CIR/Heston variance
 ///
 /// # Arguments to `step`
@@ -628,6 +627,18 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
     ) {
     }
 
+    /// Capacity of any fixed-size tables built in `prepare`, in bytes.
+    /// Schemes with variable-size tables check their own storage in `validate_grid`.
+    ///
+    /// # Arguments
+    ///
+    /// * `process` - Driver supplying the asset count or state layout.
+    /// * `steps` - Number of integration intervals, including required events.
+    fn preparation_bytes(&self, process: &P, steps: usize) -> usize {
+        let _ = (process, steps);
+        0
+    }
+
     /// Workspace size required for intermediate calculations.
     fn work_size(&self, process: &P) -> usize {
         process.dim()
@@ -673,12 +684,6 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
         let _ = (process, grid);
         Ok(())
     }
-
-    /// Required external increment and coupled Brownian slots, if this
-    /// scheme uses both. Single-driver custom schemes need no extra slot.
-    fn coupled_noise_slots(&self) -> Option<(usize, usize)> {
-        None
-    }
 }
 
 /// Payoff computation with currency safety.
@@ -708,7 +713,7 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
 /// use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 /// use finstack_quant_models::types::OptionType;
 ///
-/// let mut payoff = European::new(OptionType::Call, 100.0, 1.0, 1);
+/// let mut payoff = European::new(OptionType::Call, 100.0, 1.0, 1).expect("valid payoff");
 /// let mut state = PathState::new(1, 1.0);
 /// state.set(StateKey::Spot, 112.0);
 /// payoff.on_event(&mut state).expect("valid payoff state");
@@ -720,6 +725,21 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
 /// assert!(payoff.value(Currency::USD).is_err());
 /// ```
 pub trait Payoff: Send + Sync + Clone {
+    /// Bind any contractual cash and early-payment factors before simulation.
+    ///
+    /// # Arguments
+    ///
+    /// * `currency` - Currency required for each path settlement, including zero cash.
+    /// * `discount_factor` - Positive factor to the common payment reference.
+    fn validate_settlement(
+        &self,
+        currency: Currency,
+        discount_factor: f64,
+    ) -> finstack_quant_core::Result<()> {
+        let _ = (currency, discount_factor);
+        Ok(())
+    }
+
     /// Whether GBM likelihood-ratio delta and vega need no explicit payoff derivative.
     ///
     /// Return `true` only when the payoff, conditional on post-zero simulated
@@ -730,6 +750,14 @@ pub trait Payoff: Send + Sync + Clone {
     /// Unknown custom payoffs remain unsupported unless they opt in.
     fn supports_lrm_greeks(&self) -> bool {
         false
+    }
+
+    /// Whether the next Hull–White event needs the instantaneous short rate.
+    /// A payment-only event can consume the log bank and centered state
+    /// without requiring a curve derivative. Exercise events requesting
+    /// a short-rate regression must declare the rate observation.
+    fn observes_short_rate(&self) -> bool {
+        true
     }
 
     /// Process one path event such as a fixing, barrier check, or cashflow date.

@@ -253,9 +253,9 @@ impl FutureOptionTerms {
                     self.expiry,
                     self.day_count,
                     &[],
-                    false,
+                    volatility == 0.0,
                 )?;
-                BinomialTree::new(lattice.steps).price_american(&params, &[])
+                BinomialTree::new(lattice.steps, lattice.budget)?.price_american(&params, &[])
             }
             FutureOptionModel::Normal => {
                 let steps = model_config.tree_steps.unwrap_or(default_steps);

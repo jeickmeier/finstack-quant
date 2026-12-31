@@ -37,14 +37,22 @@ const REPRICE_TOLERANCE: f64 = 5e-4;
 ///   the OAS rises.
 /// * `target` - Settlement dirty value of the quote, in the same currency.
 pub(crate) fn solve_oas_bp(price: impl Fn(f64) -> Result<f64>, target: f64) -> Result<f64> {
-    BrentSolver::new(TOLERANCE_BP, MAX_ITERATIONS)?.solve(
+    let root = BrentSolver::new(TOLERANCE_BP, MAX_ITERATIONS)?.solve(
         |oas_bp| Ok(price(oas_bp)? - target),
         0.0,
         MIN_OAS_BP,
         MAX_OAS_BP,
         INITIAL_BRACKET_BP,
         20,
-    )
+    )?;
+    // Convergence in spread space alone can land on a discontinuity.
+    let residual = price(root)? - target;
+    if !residual.is_finite() || residual.abs() > REPRICE_TOLERANCE * target.abs() {
+        return Err(Error::Validation(format!(
+            "OAS {root} bp misses settlement target {target} by {residual}"
+        )));
+    }
+    Ok(root)
 }
 
 /// Search for the OAS, in basis points, at which a price with call friction

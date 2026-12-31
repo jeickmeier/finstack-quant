@@ -131,6 +131,16 @@ pub fn lvar_bangia(
     if !var.is_finite() || var > 0.0 {
         return Err(invalid_input("var must be finite and non-positive"));
     }
+    stress(rational(var)?, position_value, stressed_spread)
+}
+
+// Preserve the exact base through both the subtraction and ratio. A return-based
+// loss can be subnormal in currency even when its ratio is ordinary.
+fn stress(
+    base: num_rational::BigRational,
+    position_value: f64,
+    stressed_spread: f64,
+) -> Result<LvarBangiaScalar> {
     if !position_value.is_finite() {
         return Err(invalid_input("position_value must be finite"));
     }
@@ -140,7 +150,7 @@ pub fn lvar_bangia(
         ));
     }
     let cost = rational(stressed_spread)? * rational(position_value.abs())? / rational(2.0)?;
-    let base = rational(var)?;
+    let var = rational_to_f64(&base)?;
     let adjusted = &base - &cost;
 
     Ok(LvarBangiaScalar {
@@ -183,7 +193,7 @@ pub fn lvar_bangia_from_return_var(
         return Err(invalid_input("position_value must be finite"));
     }
     let var = rational(var_return)? * rational(position_value.abs())?;
-    lvar_bangia(rational_to_f64(&var)?, position_value, stressed_spread)
+    stress(var, position_value, stressed_spread)
 }
 
 /// Tabulate [`lvar_bangia_from_return_var`] for several positions.
@@ -302,6 +312,18 @@ mod tests {
             let json = serde_json::to_value(&result).expect("serialize");
             assert_eq!(json.get("lvar_ratio"), Some(&serde_json::Value::Null));
         }
+    }
+
+    #[test]
+    fn return_var_preserves_the_ratio_before_rounding_either_amount() {
+        // The base and cost each equal 1.5 least subnormal units. Both
+        // round to two while the sum is exactly three and the ratio is two.
+        let result = lvar_bangia_from_return_var(-0.5, f64::from_bits(3), 1.0).unwrap();
+        assert_eq!(result.var(), -f64::from_bits(2));
+        assert_eq!(result.spread_cost(), f64::from_bits(2));
+        assert_eq!(result.lvar(), -f64::from_bits(3));
+        assert_eq!(result.lvar_ratio(), Some(2.0));
+        assert!(lvar_bangia_from_return_var(-0.5, f64::from_bits(1), 1.0).is_err());
     }
 
     #[test]

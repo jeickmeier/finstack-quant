@@ -1,7 +1,7 @@
 //! Tests for [`simulate_paths`](super::super::simulate_paths): the GBM bit pin, the
 //! process x scheme matrix, analytic moments per process, and input errors.
 
-use super::super::runner::{dispatch, scheme_tag};
+use super::super::runner::scheme_tag;
 use super::super::*;
 use crate::monte_carlo::discretization::exact::{ExactGbm, ExactMultiGbm};
 use crate::monte_carlo::discretization::qe_heston::QeHeston;
@@ -23,13 +23,13 @@ use crate::types::OptionType;
 use crate::volatility::local_vol::LocalVolSurface;
 use finstack_quant_core::currency::Currency;
 
-const SCHEMES: [SchemeSpec; 4] = [
-    SchemeSpec::Default,
-    SchemeSpec::Euler,
+const SCHEMES: [SchemeSpec; 5] = [
+    SchemeSpec::Exact,
+    SchemeSpec::ExactSchwartzSmith,
     SchemeSpec::LogEuler,
-    SchemeSpec::Milstein,
+    SchemeSpec::Qe,
+    SchemeSpec::QeM,
 ];
-
 /// Paths per moment check. Tolerances are stated in standard errors of the
 /// sample mean at this size.
 const N: usize = 20_000;
@@ -40,8 +40,8 @@ pub(super) fn spec(
     num_steps: usize,
 ) -> PathSimulationSpec {
     PathSimulationSpec {
+        scheme: process.scheme(),
         process,
-        scheme: SchemeSpec::Default,
         initial_state: initial_state.to_vec(),
         time_grid: TimeGridSpec::Uniform {
             expiry: 1.0,
@@ -50,7 +50,7 @@ pub(super) fn spec(
         num_paths: N,
         seed: 20_261_004,
         antithetic: false,
-        fbm: None,
+        use_parallel: false,
     }
 }
 
@@ -62,8 +62,8 @@ fn gbm_with_dividends() -> ProcessSpec {
     ProcessSpec::GbmWithDividends {
         params: GbmParams::new(0.04, 0.0, 0.25).unwrap(),
         dividends: vec![
-            (0.6, Dividend::Cash(1.5)),
             (0.25, Dividend::Proportional(0.02)),
+            (0.6, Dividend::Cash(1.5)),
         ],
     }
 }
@@ -74,6 +74,7 @@ fn multi_gbm() -> ProcessSpec {
             GbmParams::new(0.04, 0.01, 0.25).unwrap(),
             GbmParams::new(0.04, 0.03, 0.15).unwrap(),
         ],
+        pivot_tolerance: Some(0.0),
         correlation: Some(vec![1.0, 0.6, 0.6, 1.0]),
     }
 }
@@ -86,6 +87,7 @@ fn multi_brownian() -> ProcessSpec {
     ProcessSpec::MultiBrownian {
         mus: vec![0.3, -0.1],
         sigmas: vec![0.5, 0.2],
+        pivot_tolerance: Some(0.0),
         correlation: Some(vec![1.0, -0.4, -0.4, 1.0]),
     }
 }
@@ -97,6 +99,7 @@ fn multi_ou() -> ProcessSpec {
             vec![1.0, -1.0],
             vec![0.3, 0.4],
             Some(vec![1.0, 0.5, 0.5, 1.0]),
+            Some(0.0),
         )
         .unwrap(),
     )
@@ -123,12 +126,7 @@ fn heston() -> ProcessSpec {
 }
 
 fn schwartz_smith() -> ProcessSpec {
-    ProcessSpec::SchwartzSmith(
-        SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, 0.3)
-            .unwrap()
-            .with_lambda_x(0.05)
-            .unwrap(),
-    )
+    ProcessSpec::SchwartzSmith(SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, 0.3, 0.05).unwrap())
 }
 
 /// Every process with a valid initial state, in `ProcessSpec` order.
@@ -139,7 +137,9 @@ fn local_vol() -> ProcessSpec {
         vec![0.30, 0.22, 0.18, 0.26, 0.20, 0.17],
     )
     .unwrap();
-    ProcessSpec::LocalVol(LocalVolParams::new(0.04, 0.01, surface).unwrap())
+    ProcessSpec::LocalVol(
+        LocalVolParams::new(0.04, 0.01, surface, crate::volatility::VolBoundary::Flat).unwrap(),
+    )
 }
 
 fn processes() -> Vec<(ProcessSpec, Vec<f64>)> {
@@ -152,7 +152,7 @@ fn processes() -> Vec<(ProcessSpec, Vec<f64>)> {
         (multi_ou(), vec![2.0, 0.0]),
         (hull_white(), vec![0.02]),
         (cir(), vec![0.03]),
-        (cir_plus_plus(), vec![0.04]),
+        (cir_plus_plus(), vec![0.03]),
         (heston(), vec![100.0]),
         (schwartz_smith(), vec![0.2, 4.0]),
         (local_vol(), vec![100.0]),
@@ -161,17 +161,14 @@ fn processes() -> Vec<(ProcessSpec, Vec<f64>)> {
 
 /// Whether `scheme` is documented as available for `process`.
 fn supported(process: &ProcessSpec, scheme: SchemeSpec) -> bool {
-    match scheme {
-        SchemeSpec::Default => true,
-        SchemeSpec::Euler => !matches!(process, ProcessSpec::GbmWithDividends { .. }),
-        SchemeSpec::LogEuler => matches!(
-            process,
-            ProcessSpec::Gbm(_) | ProcessSpec::MultiGbm { .. } | ProcessSpec::LocalVol(_)
-        ),
-        SchemeSpec::Milstein => {
-            matches!(process, ProcessSpec::Gbm(_) | ProcessSpec::MultiGbm { .. })
+    scheme
+        == match process {
+            ProcessSpec::Cir(_) | ProcessSpec::CirPlusPlus { .. } => SchemeSpec::Qe,
+            ProcessSpec::Heston(_) => SchemeSpec::QeM,
+            ProcessSpec::LocalVol(_) => SchemeSpec::LogEuler,
+            ProcessSpec::SchwartzSmith(_) => SchemeSpec::ExactSchwartzSmith,
+            _ => SchemeSpec::Exact,
         }
-    }
 }
 
 /// Small spec for every supported process x scheme pair.
@@ -290,7 +287,7 @@ pub(super) fn error_message(spec: &PathSimulationSpec) -> String {
 /// Exact lognormal law applied to the accumulated Brownian path, including
 /// a negative carry scenario and a grid with an odd number of innovations.
 #[test]
-fn gbm_default_paths_match_independent_reflected_box_muller_draws() {
+fn gbm_exact_paths_match_independent_reflected_box_muller_draws() {
     let grid = [
         0.0,
         0.07647058823529412,
@@ -339,7 +336,7 @@ fn gbm_default_paths_match_independent_reflected_box_muller_draws() {
     ] {
         let summary = simulate_paths(&PathSimulationSpec {
             process: ProcessSpec::Gbm(GbmParams::new(r, q, sigma).unwrap()),
-            scheme: SchemeSpec::Default,
+            scheme: SchemeSpec::Exact,
             initial_state: vec![initial],
             time_grid: TimeGridSpec::Uniform {
                 expiry,
@@ -348,7 +345,7 @@ fn gbm_default_paths_match_independent_reflected_box_muller_draws() {
             num_paths: paths,
             seed,
             antithetic: false,
-            fbm: None,
+            use_parallel: false,
         })
         .unwrap();
         assert_eq!(summary.times, times);
@@ -387,18 +384,26 @@ fn every_supported_pair_has_the_documented_shape() {
         let out = simulate_paths(&s).unwrap();
         let mut opening = s.initial_state.clone();
         if let ProcessSpec::Heston(params) = &s.process {
-            opening.push(params.model.v0);
+            opening.push(params.model.get_v0());
+        }
+        if matches!(s.process, ProcessSpec::CirPlusPlus { .. }) {
+            opening = vec![0.04];
         }
         let dim = opening.len();
         assert_eq!(out.num_paths, 9);
         assert_eq!(out.num_simulated_paths, 9);
         assert_eq!(out.dim, dim);
         assert_eq!(out.factor_names.len(), dim);
-        assert_eq!(out.times.len(), 7);
+        let knots = if matches!(s.process, ProcessSpec::GbmWithDividends { .. }) {
+            9
+        } else {
+            7
+        };
+        assert_eq!(out.times.len(), knots);
         assert_eq!(out.times[0], 0.0);
-        assert_eq!(out.times[6], 1.0);
-        assert_eq!(out.values.len(), 9 * 7 * dim);
-        for path in out.values.chunks(7 * dim) {
+        assert_eq!(out.times[knots - 1], 1.0);
+        assert_eq!(out.values.len(), 9 * knots * dim);
+        for path in out.values.chunks(knots * dim) {
             assert_eq!(&path[..dim], opening.as_slice());
         }
         assert!(out.values.iter().all(|value| value.is_finite()));
@@ -420,7 +425,7 @@ fn factor_names_follow_the_state_layout() {
     assert_eq!(names(multi_ou(), &[2.0, 0.0]), ["x_0", "x_1"]);
     assert_eq!(names(hull_white(), &[0.02]), ["short_rate"]);
     assert_eq!(names(cir(), &[0.03]), ["short_rate"]);
-    assert_eq!(names(cir_plus_plus(), &[0.04]), ["short_rate"]);
+    assert_eq!(names(cir_plus_plus(), &[0.03]), ["short_rate"]);
     assert_eq!(names(heston(), &[100.0]), ["spot", "variance"]);
     assert_eq!(names(schwartz_smith(), &[0.2, 4.0]), ["x", "y"]);
 }
@@ -429,7 +434,7 @@ fn factor_names_follow_the_state_layout() {
 fn same_spec_reproduces_and_a_new_seed_differs() {
     for s in supported_specs() {
         let first = simulate_paths(&s).unwrap();
-        assert_eq!(first, simulate_paths(&s).unwrap());
+        assert_eq!(first.values, simulate_paths(&s).unwrap().values);
 
         let mut reseeded = s.clone();
         reseeded.seed += 1;
@@ -445,8 +450,13 @@ fn serial_and_parallel_runs_are_identical() {
         for antithetic in [false, true] {
             s.antithetic = antithetic;
             assert_eq!(
-                dispatch(&s, false).unwrap(),
-                dispatch(&s, true).unwrap(),
+                simulate_paths(&s).unwrap().values,
+                simulate_paths(&PathSimulationSpec {
+                    use_parallel: true,
+                    ..s.clone()
+                })
+                .unwrap()
+                .values,
                 "{} + {:?}",
                 s.process.tag(),
                 s.scheme
@@ -493,20 +503,18 @@ where
     D: Discretization<P> + Clone,
 {
     let engine = McEngine::new(
-        McEngineConfig::uniform(num_paths, 1.0, 6)
+        McEngineConfig::uniform(num_paths, 1.0, 6, false, false)
             .unwrap()
-            .antithetic(false)
-            .parallel(false)
             .capture(crate::capture::PathRequest::all())
             .process_params(process.metadata()),
     );
     let dataset = engine
         .price(crate::monte_carlo::engine::McPricingInputs {
-            rng: &PhiloxRng::new(20_261_004),
+            rng: &PhiloxRng::with_stream(20_261_004, 0),
             process,
             disc: scheme,
             initial_state: x0,
-            payoff: &European::new(OptionType::Call, 0.0, 1.0, 6),
+            payoff: &European::new(OptionType::Call, 0.0, 1.0, 6).expect("valid payoff"),
             currency: Currency::USD,
             discount_factor: 1.0,
         })
@@ -544,7 +552,10 @@ fn single_factor_correlated_and_internally_correlated_arms_match_the_engine() {
             GbmParams::new(0.04, 0.03, 0.15).unwrap(),
         ],
         Some(vec![1.0, 0.6, 0.6, 1.0]),
+        Some(0.0),
     )
+    .unwrap()
+    .with_spot_alias(0)
     .unwrap();
     assert_eq!(
         simulate_paths(&s).unwrap().values,
@@ -610,23 +621,6 @@ fn gbm_exact_lognormal_moments() {
 }
 
 #[test]
-fn gbm_approximate_schemes_recover_the_forward() {
-    // Euler and Milstein compound the drift as (1 + (r-q)Δt)^N; log-Euler is
-    // exact for constant coefficients.
-    let compounded = 103.04472908589189;
-    for (scheme, forward) in [
-        (SchemeSpec::Euler, compounded),
-        (SchemeSpec::Milstein, compounded),
-        (SchemeSpec::LogEuler, 103.0454533953517),
-    ] {
-        let mut s = spec(gbm(), &[100.0], 64);
-        s.scheme = scheme;
-        let out = simulate_paths(&s).unwrap();
-        assert_mean(&terminal(&out, 0), forward, &format!("gbm {scheme:?}"));
-    }
-}
-
-#[test]
 fn gbm_with_dividends_forward_drops_by_each_dividend() {
     // 2% of spot at t = 0.25 (a grid knot), then 1.5 in cash at t = 0.6
     // (inside a step), both carried forward at r = 4%.
@@ -640,43 +634,13 @@ fn gbm_with_dividends_forward_drops_by_each_dividend() {
 
 #[test]
 fn multi_gbm_terminal_means_and_correlation() {
-    // Exact lognormal and discretized product moments, including
-    // the Euler and Milstein cross terms at 32 steps.
-    for (scheme, first, second, rho) in [
-        (
-            SchemeSpec::Default,
-            103.0454533953517,
-            50.502508354208395,
-            0.5939878261687662,
-        ),
-        (
-            SchemeSpec::LogEuler,
-            103.0454533953517,
-            50.502508354208395,
-            0.5939878261687662,
-        ),
-        (
-            SchemeSpec::Euler,
-            103.04400523387609,
-            50.50242946053639,
-            0.5941921458416478,
-        ),
-        (
-            SchemeSpec::Milstein,
-            103.04400523387609,
-            50.50242946053639,
-            0.5939989116403659,
-        ),
-    ] {
-        let mut s = spec(multi_gbm(), &[100.0, 50.0], 32);
-        s.scheme = scheme;
-        let out = simulate_paths(&s).unwrap();
-        let a = terminal(&out, 0);
-        let b = terminal(&out, 1);
-        assert_correlation(&a, &b, rho, 0.01810, &format!("multi GBM {scheme:?}"));
-        assert_mean(&a, first, "asset 0 mean");
-        assert_mean(&b, second, "asset 1 mean");
-    }
+    let out = simulate_paths(&spec(multi_gbm(), &[100.0, 50.0], 32)).unwrap();
+    let a = terminal(&out, 0);
+    let b = terminal(&out, 1);
+    // Independent bivariate lognormal moments.
+    assert_correlation(&a, &b, 0.5939878261687662, 0.01810, "multi GBM exact");
+    assert_mean(&a, 103.0454533953517, "asset 0 mean");
+    assert_mean(&b, 50.502508354208395, "asset 1 mean");
 }
 
 #[test]
@@ -700,10 +664,11 @@ fn multi_brownian_moments_and_correlation() {
 
 #[test]
 fn multi_brownian_retains_the_rank_of_process_correlations() {
-    let simulate = |rho: f64| {
+    let simulate = |rho: f64, pivot_tolerance: f64| {
         let process = ProcessSpec::MultiBrownian {
             mus: vec![0.0; 3],
             sigmas: vec![1.0; 3],
+            pivot_tolerance: Some(pivot_tolerance),
             correlation: Some(vec![1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0]),
         };
         let mut request = spec(process, &[0.0; 3], 1);
@@ -719,12 +684,12 @@ fn multi_brownian_retains_the_rank_of_process_correlations() {
     let mut reference = include_str!("references/multi_brownian_rank.txt")
         .split_whitespace()
         .map(|x| x.parse::<f64>().unwrap());
-    for (rho, third_tolerance) in [
-        (-0.5, 1e-14),
-        (-0.4999999999999, 1.4e-9),
-        (-0.500000000001, 1e-14),
+    for (rho, pivot_tolerance, third_tolerance) in [
+        (-0.5, 1e-10, 1e-14),
+        (-0.4999999999999, 0.0, 1.4e-9),
+        (-0.500000000001, 1e-10, 1e-14),
     ] {
-        let paths = simulate(rho).unwrap();
+        let paths = simulate(rho, pivot_tolerance).unwrap();
         assert_eq!(paths.values.len(), 192);
         for (index, state) in paths.values.as_chunks::<3>().0.iter().enumerate() {
             for (actual, tolerance) in state.iter().zip([1e-14, 1e-14, third_tolerance]) {
@@ -737,15 +702,17 @@ fn multi_brownian_retains_the_rank_of_process_correlations() {
         }
     }
     assert!(reference.next().is_none());
-    assert!(simulate(-0.5001).is_err());
+    assert!(simulate(-0.5001, 1e-10).is_err());
+    assert!(simulate(-0.500000000001, 0.).is_err());
+    assert!(simulate(0.4, 1.).is_err());
 }
 
 #[test]
-fn multi_ou_euler_mean() {
-    // The Euler mean recursion is exact: m_N = θ + (x0 - θ)(1 - κΔt)^N.
+fn multi_ou_exact_mean() {
+    // Continuous OU mean at one year, θ + (x0 - θ) exp(-κ).
     let out = simulate_paths(&spec(multi_ou(), &[2.0, 0.0], 252)).unwrap();
-    assert_mean(&terminal(&out, 0), 1.1342597729502821, "ou component 0");
-    assert_mean(&terminal(&out, 1), -0.39377052250048317, "ou component 1");
+    assert_mean(&terminal(&out, 0), 1.1353352832366127, "ou component 0");
+    assert_mean(&terminal(&out, 1), -0.3934693402873666, "ou component 1");
 }
 
 #[test]
@@ -754,15 +721,6 @@ fn hull_white_moments() {
     let rates = terminal(&exact, 0);
     assert_mean(&rates, 0.03652013107648336, "hull-white exact mean");
     assert_var(&rates, 4.988146762533404e-5, "hull-white exact variance");
-
-    let mut s = spec(hull_white(), &[0.02], 64);
-    s.scheme = SchemeSpec::Euler;
-    let euler = simulate_paths(&s).unwrap();
-    assert_mean(
-        &terminal(&euler, 0),
-        0.036587926343519594,
-        "hull-white euler mean",
-    );
 }
 
 #[test]
@@ -770,13 +728,131 @@ fn cir_means() {
     let qe = simulate_paths(&spec(cir(), &[0.03], 12)).unwrap();
     assert!(qe.values.iter().all(|rate| *rate >= 0.0));
     assert_mean(&terminal(&qe, 0), 0.03393469340287367, "cir qe mean");
+}
 
-    // Feller holds comfortably (2κθ = 0.04 > σ² = 0.01), so truncation is
-    // inactive and the Euler mean recursion is exact.
-    let mut s = spec(cir(), &[0.03], 64);
-    s.scheme = SchemeSpec::Euler;
-    let euler = simulate_paths(&s).unwrap();
-    assert_mean(&terminal(&euler, 0), 0.033946590085563035, "cir euler mean");
+#[test]
+fn cir_refinement_distinguishes_the_qe_atom_from_absorption() {
+    use finstack_quant_core::math::stats::quantile_copy;
+    // Exact CIR endpoints in MC-08, T=ln(2). From zero with theta=1/4
+    // the endpoint is 1/8 times a central chi-square with one degree
+    // of freedom. Its mean and variance are 1/8 and 1/32; it has no
+    // atom. Five asymptotic standard errors on the variance from the
+    // chi-square fourth moment at 20,000 samples are below 0.0042.
+    // From one with theta=0 the exact atom exp(-2) lies between
+    // 10% and 17%. The one-step quadratic law has no atom.
+    for (theta, x0, expected_mean) in [(0.25, 0., 0.125), (0., 1., 0.5)] {
+        for steps in [1, 16] {
+            let mut request = spec(
+                ProcessSpec::Cir(CirParams::new(1., theta, 1.).unwrap()),
+                &[x0],
+                steps,
+            );
+            request.time_grid = TimeGridSpec::Uniform {
+                expiry: std::f64::consts::LN_2,
+                num_steps: steps,
+            };
+            let outcomes = terminal(&simulate_paths(&request).unwrap(), 0);
+            assert_mean(&outcomes, expected_mean, "CIR endpoint under refinement");
+            if theta > 0.0 {
+                let (_, variance) = mean_var(&outcomes);
+                assert!((variance - 0.03125).abs() < 0.0042);
+                let lower = quantile_copy(&outcomes, 0.2).unwrap().unwrap();
+                if steps == 1 {
+                    // One-step QE assigns exactly 1/3 to the atom.
+                    assert_eq!(lower, 0.0);
+                } else {
+                    assert!(lower > 0.0);
+                }
+            } else {
+                let lower = quantile_copy(&outcomes, 0.1).unwrap().unwrap();
+                if steps == 1 {
+                    assert!(lower > 0.0);
+                } else {
+                    assert_eq!(lower, 0.0);
+                    assert!(quantile_copy(&outcomes, 0.17).unwrap().unwrap() > 0.0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cir_noncentral_quantiles_across_feller_ratios() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::math::stats::quantile_copy;
+    // Exact noncentral chi-square CDF, inverted offline by bisection over
+    // a 41-term Poisson mixture (lambda/2 < 1). The central gamma CDF starts
+    // from erf or a finite exponential sum. Five quantile standard errors
+    // rounded up at N=20,000 from the exact density at p = .5 and .9.
+    // kappa = 1, sigma = .25 gives Feller ratios .5, 1, 2 and 4.
+    for (theta, median, median_tol, upper, upper_tol) in [
+        (
+            0.015625,
+            0.018603982022054613,
+            0.00118,
+            0.06917179273144208,
+            0.00316,
+        ),
+        (
+            0.03125,
+            0.02926829610944804,
+            0.00133,
+            0.08320826407426304,
+            0.00329,
+        ),
+        (
+            0.0625,
+            0.049743339100348755,
+            0.00160,
+            0.11020356646774099,
+            0.00355,
+        ),
+        (
+            0.125,
+            0.08983191742973676,
+            0.00203,
+            0.16160022379326144,
+            0.00403,
+        ),
+    ] {
+        for steps in [8, 32] {
+            let request = spec(
+                ProcessSpec::Cir(CirParams::new(1., theta, 0.25)?),
+                &[0.05],
+                steps,
+            );
+            let values = terminal(&simulate_paths(&request)?, 0);
+            for (p, target, tol) in [(0.5, median, median_tol), (0.9, upper, upper_tol)] {
+                let q = quantile_copy(&values, p)?.expect("nonempty paths");
+                assert!(
+                    (q - target).abs() < tol,
+                    "theta={theta}, steps={steps}, p={p}, quantile={q}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn cir_plus_plus_projects_signed_rates_at_the_actual_knots() {
+    // MC-08 deterministic fixed point with a signed right-continuous shift.
+    let mut request = spec(
+        ProcessSpec::CirPlusPlus {
+            params: CirParams::new(1., 0.03125, 0.).unwrap(),
+            shift_curve: vec![-0.0625, 0.125],
+            shift_times: vec![0., 1.],
+        },
+        &[0.03125],
+        2,
+    );
+    request.num_paths = 1;
+    let mut path = simulate_paths(&request).unwrap();
+    assert_eq!(path.values, [-0.03125, -0.03125, 0.15625]);
+    assert!(path.validate().is_ok());
+    path.values[2] = 0.1;
+    assert!(path.validate().is_err());
+    request.initial_state = vec![-0.03125];
+    assert!(simulate_paths(&request).is_err());
 }
 
 #[test]
@@ -788,14 +864,12 @@ fn cir_plus_plus_is_the_cir_factor_plus_the_shift() {
         vec![0., 0.5],
     )
     .unwrap();
-    assert_eq!(model.actual_rate(0.03, 0.25), 0.04);
-    assert_eq!(model.actual_rate(0.03, 0.5), 0.05);
-    for scheme in [SchemeSpec::Default, SchemeSpec::Euler] {
-        let mut shifted = spec(cir_plus_plus(), &[0.04], 12);
-        shifted.scheme = scheme;
+    assert_eq!(model.actual_rate(0.03, 0.25).unwrap(), 0.04);
+    assert_eq!(model.actual_rate(0.03, 0.5).unwrap(), 0.05);
+    {
+        let mut shifted = spec(cir_plus_plus(), &[0.03], 12);
         shifted.num_paths = 50;
         let mut factor = spec(cir(), &[0.03], 12);
-        factor.scheme = scheme;
         factor.num_paths = 50;
         let (shifted, factor) = (
             simulate_paths(&shifted).unwrap(),
@@ -804,12 +878,15 @@ fn cir_plus_plus_is_the_cir_factor_plus_the_shift() {
         for (r, x) in shifted.values.chunks(13).zip(factor.values.chunks(13)) {
             assert_eq!(r[0], 0.04);
             for step in 1..13 {
-                assert_eq!(r[step], model.actual_rate(x[step], shifted.times[step]));
+                assert_eq!(
+                    r[step],
+                    model.actual_rate(x[step], shifted.times[step]).unwrap()
+                );
             }
         }
     }
 
-    let out = simulate_paths(&spec(cir_plus_plus(), &[0.04], 12)).unwrap();
+    let out = simulate_paths(&spec(cir_plus_plus(), &[0.03], 12)).unwrap();
     assert_mean(&terminal(&out, 0), 0.053934693402873664, "cir++ mean");
 }
 
@@ -826,20 +903,6 @@ fn heston_qe_forward_and_variance_mean() {
 }
 
 #[test]
-fn heston_euler_recovers_the_forward() {
-    // The Euler spot recursion multiplies by (1 + (r-q)Δt + √v √Δt z), whose
-    // conditional mean is (1 + (r-q)Δt) whatever the variance path does.
-    let mut s = spec(heston(), &[100.0], 100);
-    s.scheme = SchemeSpec::Euler;
-    let out = simulate_paths(&s).unwrap();
-    assert_mean(
-        &terminal(&out, 0),
-        103.04498978457404,
-        "heston euler forward",
-    );
-}
-
-#[test]
 fn schwartz_smith_factor_means_and_futures() {
     let (x0, y0) = (0.2, 4.0);
 
@@ -853,28 +916,17 @@ fn schwartz_smith_factor_means_and_futures() {
     let ProcessSpec::SchwartzSmith(params) = schwartz_smith() else {
         unreachable!()
     };
-    let model = SchwartzSmithProcess::new(params, x0, y0);
+    let model = SchwartzSmithProcess::new(params, x0, y0).unwrap();
     let spots: Vec<_> = exact
         .values
         .as_chunks::<10>()
         .0
         .iter()
-        .map(|path| model.spot_from_state(&path[8..]))
+        .map(|path| model.spot_from_state(&path[8..]).unwrap())
         .collect();
     // Analytic joint Gaussian expectation, Python math at 1Y.
-    assert!((model.futures_price(1.0) - 58.62876187987863).abs() < 1e-12);
+    assert!((model.expected_spot(1.0).unwrap() - 58.62876187987863).abs() < 1e-12);
     assert_mean(&spots, 58.62876187987863, "schwartz-smith futures");
-
-    // Euler: x_N = a^N x0 - (λ/κ)(1 - a^N) with a = 1 - κΔt; y is exact.
-    let mut s = spec(schwartz_smith(), &[x0, y0], 100);
-    s.scheme = SchemeSpec::Euler;
-    let euler = simulate_paths(&s).unwrap();
-    assert_mean(
-        &terminal(&euler, 0),
-        0.0181420791095237,
-        "schwartz-smith euler x",
-    );
-    assert_mean(&terminal(&euler, 1), 4.02, "schwartz-smith euler y");
 
     // First-step increments of the exact scheme (Δt = 0.25, four values per
     // time): corr(ΔX, ΔY) = ρ (1 - e^{-κΔt})/κ / sqrt((1 - e^{-2κΔt})/(2κ) Δt).
@@ -924,8 +976,7 @@ fn initial_state_must_lie_in_the_process_domain() {
     let rejects = |process: ProcessSpec, x0: &[f64]| {
         let mut s = spec(process, x0, 2);
         s.num_paths = 2;
-        for scheme in [SchemeSpec::Default, SchemeSpec::Euler] {
-            s.scheme = scheme;
+        {
             assert!(simulate_paths(&s).is_err(), "{:?}", s.initial_state);
         }
     };
@@ -936,8 +987,8 @@ fn initial_state_must_lie_in_the_process_domain() {
     rejects(heston(), &[0.0]);
     // Authored state contains only spot, even when a supplied variance would match v0.
     rejects(heston(), &[100.0, 0.03]);
-    // Short rate below the initial shift leaves a negative CIR factor.
-    rejects(cir_plus_plus(), &[0.005]);
+    // The opening unshifted factor is nonnegative.
+    rejects(cir_plus_plus(), &[-0.005]);
 
     let mut s = spec(gbm_with_dividends(), &[-1.0], 2);
     s.num_paths = 2;
@@ -986,7 +1037,8 @@ fn invalid_time_grids_are_errors() {
     assert!(with_grid(uniform(0.0, 4)).is_err());
     assert!(with_grid(uniform(f64::NAN, 4)).is_err());
     assert!(with_grid(times(&[])).is_err());
-    assert!(with_grid(times(&[0.0])).is_err());
+    assert_eq!(with_grid(times(&[0.0])).unwrap().values, [100., 100.]);
+    assert_eq!(with_grid(uniform(0., 0)).unwrap().values, [100., 100.]);
     assert!(with_grid(times(&[0.5, 1.0])).is_err());
     assert!(with_grid(times(&[0.0, 1.0, 0.5])).is_err());
     assert!(with_grid(times(&[0.0, 0.5, 1.0])).is_ok());
@@ -1007,11 +1059,9 @@ fn out_of_range_parameters_are_errors() {
         q: 0.0,
         sigma: -0.2,
     };
-    let bad_cir = CirParams {
-        kappa: -1.0,
-        theta: 0.04,
-        sigma: 0.1,
-    };
+    assert!(
+        serde_json::from_str::<CirParams>(r#"{"kappa":-1.0,"theta":0.04,"sigma":0.1}"#).is_err()
+    );
     rejects(ProcessSpec::Gbm(bad_gbm.clone()), &[100.0]);
     rejects(
         ProcessSpec::GbmWithDividends {
@@ -1043,6 +1093,7 @@ fn out_of_range_parameters_are_errors() {
     rejects(
         ProcessSpec::MultiGbm {
             assets: vec![bad_gbm.clone(), bad_gbm],
+            pivot_tolerance: None,
             correlation: None,
         },
         &[100.0, 50.0],
@@ -1053,6 +1104,7 @@ fn out_of_range_parameters_are_errors() {
                 GbmParams::new(0.0, 0.0, 0.2).unwrap(),
                 GbmParams::new(0.0, 0.0, 0.2).unwrap(),
             ],
+            pivot_tolerance: Some(0.0),
             correlation: Some(vec![1.0, 1.5, 1.5, 1.0]),
         },
         &[100.0, 50.0],
@@ -1068,6 +1120,7 @@ fn out_of_range_parameters_are_errors() {
         ProcessSpec::MultiBrownian {
             mus: vec![0.0, 0.0],
             sigmas: vec![0.1],
+            pivot_tolerance: None,
             correlation: None,
         },
         &[0.0, 0.0],
@@ -1077,18 +1130,10 @@ fn out_of_range_parameters_are_errors() {
             kappas: vec![1.0, 1.0],
             thetas: vec![0.0],
             sigmas: vec![0.1, 0.1],
+            pivot_tolerance: None,
             correlation: None,
         }),
         &[0.0, 0.0],
-    );
-    rejects(ProcessSpec::Cir(bad_cir.clone()), &[0.03]);
-    rejects(
-        ProcessSpec::CirPlusPlus {
-            params: bad_cir,
-            shift_curve: vec![0.01],
-            shift_times: vec![0.0],
-        },
-        &[0.04],
     );
     rejects(
         ProcessSpec::CirPlusPlus {
@@ -1098,17 +1143,7 @@ fn out_of_range_parameters_are_errors() {
         },
         &[0.04],
     );
-    rejects(
-        ProcessSpec::SchwartzSmith(SchwartzSmithParams {
-            kappa: 1.5,
-            sigma_x: 0.3,
-            mu_y: 0.02,
-            sigma_y: 0.15,
-            rho_xy: 1.5,
-            lambda_x: 0.0,
-        }),
-        &[0.2, 4.0],
-    );
+    assert!(SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, 1.5, 0.0).is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -1122,12 +1157,18 @@ fn specs_round_trip_through_json_without_changing_the_paths() {
         let json = serde_json::to_string(&s).unwrap();
         let restored: PathSimulationSpec = serde_json::from_str(&json).unwrap();
         let out = simulate_paths(&s).unwrap();
-        assert_eq!(out, simulate_paths(&restored).unwrap(), "{json}");
+        assert_eq!(
+            out.values,
+            simulate_paths(&restored).unwrap().values,
+            "{json}"
+        );
 
         let summary_json = serde_json::to_string(&out).unwrap();
         assert_eq!(
-            out,
-            serde_json::from_str::<PathSummary>(&summary_json).unwrap()
+            out.values,
+            serde_json::from_str::<PathSummary>(&summary_json)
+                .unwrap()
+                .values
         );
     }
 }
@@ -1165,17 +1206,22 @@ fn process_and_scheme_tags_are_stable() {
 }
 
 #[test]
-fn json_spec_uses_defaults_and_rejects_unknown_fields() {
+fn json_spec_requires_execution_and_rejects_unknown_fields() {
     let json = |process: &str, extra: &str| {
         format!(
             r#"{{"process": {process}, "initial_state": [100.0],
                 "time_grid": {{"type": "uniform", "expiry": 1.0, "num_steps": 4}},
-                "num_paths": 3, "seed": "5"{extra}}}"#
+                "num_paths": 3, "seed": "5", "scheme":"exact", "antithetic":false, "use_parallel":false{extra}}}"#
         )
     };
     let gbm = r#"{"type": "gbm", "r": 0.03, "q": 0.0, "sigma": 0.2}"#;
     let parsed: PathSimulationSpec = serde_json::from_str(&json(gbm, "")).unwrap();
-    assert_eq!(parsed.scheme, SchemeSpec::Default);
+    for key in ["scheme", "use_parallel", "antithetic"] {
+        let mut value = serde_json::to_value(&parsed).unwrap();
+        value.as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<PathSimulationSpec>(value).is_err());
+    }
+    assert_eq!(parsed.scheme, SchemeSpec::Exact);
     assert!(!parsed.antithetic);
     assert_eq!(simulate_paths(&parsed).unwrap().values.len(), 15);
 
@@ -1220,11 +1266,15 @@ fn json_spec_uses_defaults_and_rejects_unknown_fields() {
 fn statistics_report_cross_sections_and_running_extremes() {
     use finstack_quant_core::table::TableColumnData;
     let summary = PathSummary {
+        replay: PathSimulationSpec {
+            num_paths: 2,
+            ..spec(brownian(), &[1.0], 2)
+        },
         num_paths: 2,
         num_simulated_paths: 2,
         dim: 1,
         times: vec![0.0, 0.5, 1.0],
-        factor_names: vec!["spot".into()],
+        factor_names: vec!["x".into()],
         values: vec![1.0, -1.0, 2.0, 1.0, 3.0, 4.0],
     };
     let table = summary.statistics(&[0.5]).expect("statistics");
@@ -1277,48 +1327,69 @@ fn statistics_report_cross_sections_and_running_extremes() {
 }
 
 #[test]
-fn strong_error_table_matches_each_pair_of_runs() {
-    use finstack_quant_core::table::TableColumnData;
-    let base = PathSimulationSpec {
-        num_paths: 256,
-        scheme: SchemeSpec::Euler,
-        ..spec(gbm(), &[100.0], 4)
-    };
-    let schemes = [SchemeSpec::Euler, SchemeSpec::Milstein, SchemeSpec::Default];
-    let table = strong_error_table(&base, &schemes, &[4, 16], 0).unwrap();
-    assert_eq!(
-        table.column("num_steps").unwrap().data,
-        TableColumnData::Int64(vec![4, 16])
-    );
-    for (index, &num_steps) in [4_usize, 16].iter().enumerate() {
-        let exact = simulate_paths(&PathSimulationSpec {
-            num_paths: 256,
-            ..spec(gbm(), &[100.0], num_steps)
-        })
-        .unwrap();
-        for scheme in schemes {
-            let paths = simulate_paths(&PathSimulationSpec {
-                num_paths: 256,
-                scheme,
-                ..spec(gbm(), &[100.0], num_steps)
-            })
-            .unwrap();
-            let TableColumnData::Float64(column) = &table.column(scheme_tag(scheme)).unwrap().data
-            else {
-                panic!("{}", scheme_tag(scheme));
-            };
-            assert_eq!(column[index], paths.strong_error(&exact, 0).unwrap());
-        }
-    }
-    let TableColumnData::Float64(exact_column) = &table.column("default").unwrap().data else {
-        panic!("default");
-    };
-    assert_eq!(exact_column, &vec![0.0, 0.0]);
-    let explicit = PathSimulationSpec {
-        time_grid: TimeGridSpec::Times {
-            times: vec![0.0, 1.0],
+fn uniform_dividend_grid_preserves_adjacent_events_and_explicit_grid_requires_them() {
+    let mut s = spec(
+        ProcessSpec::GbmWithDividends {
+            params: GbmParams::new(0., 0., 0.).unwrap(),
+            dividends: vec![
+                (1., Dividend::Cash(10.)),
+                (1.0000000000000002, Dividend::Cash(5.)),
+            ],
         },
-        ..base
+        &[100.],
+        2,
+    );
+    s.num_paths = 1;
+    s.time_grid = TimeGridSpec::Uniform {
+        expiry: 2.,
+        num_steps: 2,
     };
-    assert!(strong_error_table(&explicit, &schemes, &[4], 0).is_err());
+    let paths = simulate_paths(&s).unwrap();
+    // Decision 06, zero drift and volatility. Both post-ex phases are observable.
+    assert_eq!(paths.times, [0., 1., 1.0000000000000002, 2.]);
+    assert_eq!(paths.values, [100., 90., 85., 85.]);
+    s.time_grid = TimeGridSpec::Times {
+        times: vec![0., 1., 2.],
+    };
+    assert!(simulate_paths(&s).is_err());
+}
+
+#[test]
+fn restored_paths_require_admitted_replay_layout_and_coordinates() {
+    let input = PathSimulationSpec {
+        num_paths: 2,
+        seed: u64::MAX,
+        ..spec(gbm(), &[100.], 1)
+    };
+    let run = simulate_paths(&input).unwrap();
+    let different_seed = simulate_paths(&PathSimulationSpec {
+        seed: 0,
+        ..input.clone()
+    })
+    .unwrap();
+    assert!(run.strong_error(&different_seed, 0).is_err());
+    let paired = simulate_paths(&PathSimulationSpec {
+        num_paths: 1,
+        antithetic: true,
+        ..input
+    })
+    .unwrap();
+    assert!(run.strong_error(&paired, 0).is_err());
+    let wire = serde_json::to_value(run).unwrap();
+    assert_eq!(wire["replay"]["seed"], "18446744073709551615");
+    for (key, value) in [
+        ("/factor_names/0", serde_json::json!("variance")),
+        ("/values/0", serde_json::json!(99.)),
+        ("/values/1", serde_json::json!(-1.)),
+        ("/replay/antithetic", serde_json::json!(true)),
+        ("/replay/scheme", serde_json::json!("qe")),
+        ("/times/1", serde_json::json!(0.5)),
+    ] {
+        let mut invalid = wire.clone();
+        *invalid.pointer_mut(key).unwrap() = value;
+        assert!(
+            serde_json::from_value::<PathSummary>(invalid).is_err(),
+            "{key}"
+        );
+    }
 }

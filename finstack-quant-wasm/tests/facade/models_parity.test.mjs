@@ -155,7 +155,15 @@ test('direct SVI fit rejects a negative annual volatility error budget', () => {
         [0.24, 0.22, 0.2, 0.19, 0.185],
         100,
         1,
-        -0.01
+        -0.01,
+        {
+          seed: { a: 0.04, b: 0.1, rho: 0.0, m: 0.0, sigma: 0.1 },
+          residual_tolerance: 1e-12,
+          step_tolerance: 1e-12,
+          max_iterations: 300,
+          density_points: [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+          density_tolerance: 1e-10,
+        }
       ),
     /maximum annual volatility error/
   );

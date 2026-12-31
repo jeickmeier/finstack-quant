@@ -77,7 +77,7 @@ def _workout(years: float, rate: float) -> lgd.WorkoutLgd:
     return (
         lgd.WorkoutLgd
         .builder()
-        .collateral(lgd.CollateralPiece("real_estate", 80.0, 0.30))
+        .collateral(lgd.CollateralPiece(1, "real_estate", 80.0, 0.30))
         .workout_years(years)
         .discount_rate(rate)
         .costs(lgd.WorkoutCosts(0.05, 0.03))
@@ -104,7 +104,7 @@ def test_workout_discount(years: float, rate: float, net: float, loss: float, re
 def test_workout_discount_range_and_validation() -> None:
     # A 100% annual rate over 1,074 years gives the minimum subnormal DF.
     assert _workout(1074.0, 1.0).evaluate(100.0).net_recovery == 2.37e-322
-    with pytest.raises(RuntimeError, match=r"df_from_rate.*underflowed"):
+    with pytest.raises(RuntimeError, match=r"discounted workout proceeds underflowed"):
         _workout(1200.0, 1.0).evaluate(100.0)
     with pytest.raises(ValueError, match="must be positive"):
         _workout(2.0, 0.05).evaluate(0.0)
@@ -153,16 +153,13 @@ def _pool(hazard: float, loading: float) -> tuple[StructuredCredit, MarketContex
         stochastic_prepay_spec={
             "model": "factor_correlated",
             "base_spec": {"curve": "constant", "cpr": 0.2},
-            "factor_loading": loading,
-            "cpr_volatility": 1.0,
+            "log_loading": loading,
         },
         stochastic_default_spec={
-            "model": "intensity_process",
+            "model": "lognormal_intensity",
             "base_hazard": hazard,
-            "factor_loading": loading,
-            "volatility": 1.0,
+            "log_loading": loading,
             "mean_reversion": 0,
-            "correlation": 0,
         },
     )
     spec["pool"]["assets"][0].update(maturity=maturity, rate=0)

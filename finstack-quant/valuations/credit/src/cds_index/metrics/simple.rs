@@ -29,6 +29,16 @@ impl MetricCalculator for RiskyPv01Calculator {
     }
 }
 
+/// Scheduled coupons only, in currency per running basis point.
+pub(crate) struct ScheduledPv01Calculator;
+
+impl MetricCalculator for ScheduledPv01Calculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let idx: &CdsIndex = context.instrument_as()?;
+        idx.scheduled_pv01(&context.curves, context.as_of)
+    }
+}
+
 /// Premium leg PV calculator for CDS Index.
 pub(crate) struct PremiumLegPvCalculator;
 

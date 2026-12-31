@@ -32,18 +32,34 @@ pub(crate) struct JumpToDefaultCalculator;
 impl MetricCalculator for JumpToDefaultCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &CdsOption = context.instrument_as()?;
-        let base = context.base_value.amount();
+        if let Some(outcome) = option.outcome.clone() {
+            return outcome.delivered_metric(
+                context,
+                finstack_quant_valuations_core::metrics::MetricId::JumpToDefault,
+            );
+        }
+        if option.depleted() {
+            return Ok(0.0);
+        }
+        use crate::cds_option::estimate::Estimate;
+        use finstack_quant_valuations_core::metrics::MetricId;
         let as_of = context.as_of;
+        let cds = synthetic_underlying_cds(option, as_of)?;
+        let exercise = Exercise::for_risk(option, &cds, &context.curves, as_of)?;
+        let base = exercise.reprice(option, &cds, &context.curves, as_of)?;
         if !option.underlying_is_index {
             if option.knockout || option.option_type != OptionType::Call {
-                return Ok(-base);
+                return Ok(base.scale(-1.0)?.publish(context, &MetricId::JumpToDefault));
             }
             let settlement = option.exercise_settlement_date.unwrap_or(option.expiry);
             let df = context
                 .curves
                 .get_discount(&option.discount_curve_id)?
                 .df_between_dates(as_of, settlement)?;
-            return Ok((1.0 - option.recovery_rate) * option.notional.amount() * df - base);
+            let value = (1.0 - option.recovery_rate) * option.notional.amount() * df;
+            return Ok(Estimate::new(value, 8.0 * f64::EPSILON * value.abs())?
+                .difference(base, 1.0)?
+                .publish(context, &MetricId::JumpToDefault));
         }
         let names = option.num_constituents.ok_or_else(|| {
             Error::Validation(format!(
@@ -56,7 +72,7 @@ impl MetricCalculator for JumpToDefaultCalculator {
         let mut defaulted = option.clone();
         defaulted.index_factor = option.index_factor - weight;
         defaulted.realized_loss = option.realized_loss + (1.0 - option.recovery_rate) * weight;
-        if defaulted.index_factor <= 0.0 {
+        if defaulted.index_factor < 0.0 || (defaulted.index_factor == 0.0 && option.knockout) {
             return Err(Error::Validation(format!(
                 "jump_to_default for CDS index option '{}': index_factor {} leaves no surviving \
                  name of 1/{names} to default",
@@ -64,18 +80,14 @@ impl MetricCalculator for JumpToDefaultCalculator {
                 option.index_factor
             )));
         }
-        let exercise = Exercise::for_risk(
-            option,
-            &synthetic_underlying_cds(option, as_of)?,
-            &context.curves,
-            as_of,
-        )?;
         let after = exercise.reprice(
             &defaulted,
             &synthetic_underlying_cds(&defaulted, as_of)?,
             &context.curves,
             as_of,
         )?;
-        Ok(after - base)
+        Ok(after
+            .difference(base, 1.0)?
+            .publish(context, &MetricId::JumpToDefault))
     }
 }

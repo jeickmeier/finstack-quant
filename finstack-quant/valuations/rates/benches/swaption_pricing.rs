@@ -101,13 +101,8 @@ fn create_swaption(expiry_months: i32, swap_tenor_years: i32) -> Swaption {
 
 fn create_swaption_with_sabr(expiry_months: i32, swap_tenor_years: i32) -> Swaption {
     let mut swaption = create_swaption(expiry_months, swap_tenor_years);
-    swaption.sabr_params = Some(SabrParameters {
-        alpha: 0.15,
-        beta: 0.5,
-        nu: 0.40,
-        rho: -0.25,
-        shift: None,
-    });
+    swaption.sabr_params =
+        Some(SabrParameters::new(0.15, 0.5, 0.40, -0.25, None).expect("valid SABR parameters"));
     swaption
 }
 

@@ -33,6 +33,8 @@ mod smile;
 #[cfg(test)]
 mod tests;
 
-pub use calibration::calibrator::{SabrCalibrationOutcome, SabrCalibrator};
+pub use calibration::calibrator::{
+    SabrCalibrationOutcome, SabrCalibrationRequest, SabrCalibrator, SabrFitControls, SabrFitMode,
+};
 pub use parameters::SabrParameters;
-pub use smile::SabrSmile;
+pub use smile::{SabrRepair, SabrSmile};

@@ -71,12 +71,16 @@ def test_direct_hazard_shock_and_retired_mode_rejection() -> None:
     with pytest.raises(ValueError, match=rf"hazard curve '{hazard['id']}' has no lossless calibration recipe"):
         apply_scenario(ScenarioSpec.from_json(json.dumps(par_cds)), market, fixture["as_of"])
 
-    # Quote risk and both clean-forward hedge measures need the original par quotes.
-    for metric in ("cs01", "delta", "gamma"):
+    # Dated spread curvature and the forward hedge require the original par quotes.
+    for metric in ("cs01", "delta", "spread_gamma"):
         with pytest.raises(
             RuntimeError, match=rf"Metric '{metric}'.*calibration recipe for hazard curve '{hazard['id']}'"
         ):
             price_instrument(fixture["instrument"], market, fixture["as_of"], metrics=[metric])
+
+    # The CDX market delta change is unavailable on a single-name option.
+    with pytest.raises(ValueError, match=r"gamma is a CDX market delta change.*spread_gamma"):
+        price_instrument(fixture["instrument"], market, fixture["as_of"], metrics=["gamma"])
 
 
 def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:

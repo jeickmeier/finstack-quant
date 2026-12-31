@@ -206,9 +206,20 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
     expected = 7.36275944022195
     assert heston_price(contract, dynamics) == pytest.approx(expected, abs=1e-12)
     with pytest.raises(ValueError, match="time_grid"):
-        price_heston(contract, dynamics, {"num_paths": 4096})
+        price_heston(
+            contract,
+            dynamics,
+            {"num_paths": 4096, "seed": "7", "currency": "USD", "antithetic": False, "use_parallel": False},
+        )
     grid = {"type": "times", "times": [0.0, 1.0]}
-    settings = {"num_paths": 4096, "time_grid": grid, "seed": "7"}
+    settings = {
+        "num_paths": 4096,
+        "time_grid": grid,
+        "seed": "7",
+        "currency": "USD",
+        "antithetic": False,
+        "use_parallel": False,
+    }
     estimate = price_heston(contract, dynamics, settings).estimate
     # Five standard errors from the truncated lognormal moments at 4096 paths.
     assert estimate.mean.amount == pytest.approx(expected, abs=0.8104668695792685)
@@ -228,7 +239,16 @@ def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) 
     grid = {"type": "uniform", "expiry": market["time_to_expiry"], "num_steps": 1}
     call, put = (
         price_heston(
-            {**market, "option_type": side}, dynamics, {"num_paths": 8192, "time_grid": grid, "seed": "7"}
+            {**market, "option_type": side},
+            dynamics,
+            {
+                "num_paths": 8192,
+                "time_grid": grid,
+                "seed": "7",
+                "currency": "USD",
+                "antithetic": False,
+                "use_parallel": False,
+            },
         ).estimate
         for side in ("call", "put")
     )
@@ -239,7 +259,7 @@ def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) 
 
 
 def test_sabr_smile_single_strike_and_arbitrage_verdict_come_from_rust() -> None:
-    smile = SabrSmile(SabrParameters(0.2, 0.5, 0.3, -0.2), 100.0, 1.0, "black_lognormal")
+    smile = SabrSmile(SabrParameters(0.2, 0.5, 0.3, -0.2), 100.0, 1.0, "lognormal")
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
     # Independent Decimal exact-CEV and Hagan midpoint quotes, Black convention.
     expected = [
@@ -261,8 +281,24 @@ def test_sabr_smile_single_strike_and_arbitrage_verdict_come_from_rust() -> None
 
 @pytest.mark.parametrize("shift", ["auto", "AUTO", True])
 def test_sabr_with_shift_rejects_strings_and_booleans(shift: object) -> None:
-    with pytest.raises(TypeError, match="shift"):
-        SabrCalibrator().with_shift(shift)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="request"):
+        SabrCalibrator({
+            "residual_tolerance": 1e-12,
+            "step_tolerance": 1e-12,
+            "max_iterations": 2000,
+            "nu_bounds": [0.001, 2.0],
+            "rho_bounds": [-0.99, 0.99],
+        }).calibrate({
+            "forward": 0.03,
+            "strikes": [0.01, 0.02, 0.03],
+            "market_vols": [0.2, 0.19, 0.18],
+            "time_to_expiry": 1.0,
+            "beta": 0.5,
+            "convention": "lognormal",
+            "shift": shift,
+            "mode": "free",
+            "max_abs_quote_error": 1e-4,
+        })
 
 
 BLACK_SCHOLES = {
@@ -287,7 +323,7 @@ def test_option_calculation_price_solve_matches_the_kernels() -> None:
         "time_to_expiry": 0.75,
         "option_type": "put",
     }
-    # QuantLib 1.43 BlackCalculator, daily theta and percentage-point vega/rhos.
+    # QuantLib 1.43 BlackCalculator, annual theta and per-unit vega and rhos.
     assert result.price == pytest.approx(10.51401990593468, abs=1e-12)
     assert bs_price(market) == pytest.approx(10.51401990593468, abs=1e-12)
     assert result.vol == 0.25
@@ -295,10 +331,10 @@ def test_option_calculation_price_solve_matches_the_kernels() -> None:
     for g in (result.greeks, bs_greeks(market)):
         assert g.delta == pytest.approx(-0.5151904646486103, abs=1e-12)
         assert g.gamma == pytest.approx(0.018267777743512306, abs=1e-12)
-        assert g.vega == pytest.approx(0.34252083269085576, abs=1e-12)
-        assert g.theta == pytest.approx(-0.011953093201020101, abs=1e-12)
-        assert g.rho_r == pytest.approx(-0.46524799778096776, abs=1e-12)
-        assert g.rho_q == pytest.approx(0.3863928484864577, abs=1e-12)
+        assert g.vega == pytest.approx(34.25208326908557600, abs=1e-12)
+        assert g.theta == pytest.approx(-4.362879018372336865, abs=1e-12)
+        assert g.rho_r == pytest.approx(-46.52479977809677600, abs=1e-12)
+        assert g.rho_q == pytest.approx(38.6392848486457700, abs=1e-12)
 
 
 # QuantLib BlackCalculator for spot, undiscounted blackFormula and

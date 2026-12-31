@@ -1,40 +1,32 @@
 //! Hazard-time conversion, settlement dates, ISDA integration boundaries and
 //! recovery-consistency checks shared by the CDS pricer.
 
-use crate::constants::credit;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
 use time::Duration;
 
-/// Tolerance for recovery-rate consistency between the CDS instrument and the
-/// hazard curve. Quoted recoveries are typically ≤4 decimals (40 bp resolution),
-/// so anything beyond 1e-6 is an actual configuration mismatch.
-const RECOVERY_CONSISTENCY_TOL: f64 = 1e-6;
-
-/// Ensure the CDS protection-leg recovery rate matches the recovery used to
-/// bootstrap the hazard curve.
-///
-/// The ISDA Standard Model requires the same R in both legs: λ was bootstrapped
-/// under `R_bootstrap`, and the protection-leg multiplier (1 − R_pricing) must
-/// agree. If they diverge by more than [`RECOVERY_CONSISTENCY_TOL`], the
-/// protection-leg PV is silently mis-scaled. This is a configuration bug, not
-/// a legitimate use case, so we surface it as a hard error at the pricer entry.
+/// Require the exact recovery used to construct the hazard source.
+/// Approximate agreement can hide a stale or partially shocked trade.
 #[inline]
-pub(in crate::cds) fn validate_recovery_consistency(
+pub(crate) fn validate_hazard_terms(
+    currency: finstack_quant_core::currency::Currency,
     cds_recovery: f64,
     surv: &HazardCurve,
 ) -> Result<()> {
-    let curve_recovery = surv.recovery_rate();
-    if (cds_recovery - curve_recovery).abs() > RECOVERY_CONSISTENCY_TOL {
+    if let Some(source_currency) = surv.currency()
+        && source_currency != currency
+    {
         return Err(Error::Validation(format!(
-            "CDS recovery rate ({}) differs from the hazard curve's bootstrap \
-             recovery ({}) by more than {:.0e}. The ISDA Standard Model requires \
-             the same R in both legs; pricing with mismatched recoveries silently \
-             mis-scales the protection leg. Re-bootstrap the curve with the \
-             trade's recovery, or use the curve's recovery on the trade.",
-            cds_recovery, curve_recovery, RECOVERY_CONSISTENCY_TOL
+            "CDS currency {currency} differs from hazard curve currency {source_currency}"
+        )));
+    }
+    let curve_recovery = surv.recovery_rate();
+    crate::legs::validate_positive_lgd_recovery(cds_recovery)?;
+    if (cds_recovery - curve_recovery).abs() > 0.0 {
+        return Err(Error::Validation(format!(
+            "CDS recovery rate ({cds_recovery}) differs from the hazard curve's bootstrap recovery ({curve_recovery}). Re-bootstrap the curve with the trade's recovery."
         )));
     }
     Ok(())
@@ -52,25 +44,10 @@ pub(crate) fn haz_t(surv: &HazardCurve, date: Date) -> Result<f64> {
         .year_fraction(surv.base_date(), date, surv.day_count_context())
 }
 
-/// Inverse mapping from hazard-curve time (years) to a calendar date.
-///
-/// Walks calendar days from `surv.base_date()` until the hazard-curve
-/// day-count year-fraction matches `t` to within one calendar day. This is
-/// exact for `Act/360`/`Act/365F` (the existing fast path) and *correct* for
-/// `30/360`, `30E/360`, `Bus/252`, `ActAct*` — where the previous fixed
-/// `days_per_year` inverse drifted by tens of days at multi-year horizons.
-///
-/// Why it matters: the returned date is then used with
-/// [`Discounting::df_between_dates`] on the *discount* curve. When
-/// `surv.day_count() != disc.day_count()`, an off-by-N-days inverse
-/// mis-attributes the discount lookup, shifting CDS protection-leg PV by tens
-/// of dollars per million on cross-currency or mixed-convention setups. See C2
-/// in the calibration code review.
-///
-/// Convergence: starts from a `365.25`-days-per-year estimate and refines
-/// using forward differences on the supplied day-count. Almost always
-/// terminates in 1-2 iterations; capped at 30 to bound worst-case cost on
-/// non-monotone day-counts (none of the supported conventions exhibit this).
+/// Map a named-convention grid boundary to its nearest calendar date.
+/// Actual-day clocks round directly. Other clocks bracket the target with
+/// dated year fractions, retaining the curve calendar and propagating
+/// failures. Ties select the upper date, consistent with actual-day clocks.
 #[inline]
 pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Result<Date> {
     if !t.is_finite() {
@@ -78,37 +55,62 @@ pub(crate) fn date_from_hazard_time(surv: &HazardCurve, t: f64) -> Result<Date> 
             "hazard-curve time must be finite, got {t}"
         )));
     }
-    let t = t.max(0.0);
-    if t == 0.0 {
-        return Ok(surv.base_date());
-    }
-    let day_count = surv.day_count();
     let base = surv.base_date();
-
-    // Fast paths: Act/360 and Act/365F have exact closed-form inverses.
-    match day_count {
-        DayCount::Act360 => return Ok(base + Duration::days((t * 360.0).round() as i64)),
-        DayCount::Act365F => return Ok(base + Duration::days((t * 365.0).round() as i64)),
+    if t <= 0.0 {
+        return Ok(base);
+    }
+    let max_days = (Date::MAX - base).whole_days();
+    let outside = || Error::Validation(format!("CDS hazard time {t} exceeds the date range"));
+    let date_at = |days: i64| {
+        if days > max_days {
+            return Err(outside());
+        }
+        base.checked_add(Duration::days(days)).ok_or_else(outside)
+    };
+    match surv.day_count() {
+        DayCount::Act360 => return date_at((t * 360.0).round() as i64),
+        DayCount::Act365F => return date_at((t * 365.0).round() as i64),
         _ => {}
     }
 
-    // Universal path: start from a generous 365.25 d/y estimate, then
-    // refine using forward differences. For 30/360 this typically
-    // converges in 1 step; for Bus/252 (which depends on the hazard
-    // curve's holiday calendar) it uses the curve's own day-count context.
-    let mut date = base + Duration::days((t * 365.25).round() as i64);
-    let ctx = surv.day_count_context();
-    for _ in 0..30 {
-        let Ok(yf) = day_count.year_fraction(base, date, ctx) else {
-            return Ok(date);
-        };
-        let err_days = ((t - yf) * 365.25).round() as i64;
-        if err_days == 0 {
-            break;
+    let mut lower = 0;
+    let mut upper = ((t * 365.25).ceil() as i64).max(1).min(max_days);
+    let mut low_time = 0.0;
+    let mut high_time = haz_t(surv, date_at(upper)?)?;
+    while high_time < t {
+        if upper == max_days {
+            return Err(outside());
         }
-        date += Duration::days(err_days);
+        lower = upper;
+        low_time = high_time;
+        upper = (upper * 2).min(max_days);
+        high_time = haz_t(surv, date_at(upper)?)?;
     }
-    Ok(date)
+    while upper - lower > 1 {
+        let mid = lower + (upper - lower) / 2;
+        let mid_time = haz_t(surv, date_at(mid)?)?;
+        if mid_time < t {
+            lower = mid;
+            low_time = mid_time;
+        } else {
+            upper = mid;
+            high_time = mid_time;
+        }
+    }
+    if t - low_time < high_time - t {
+        return date_at(lower);
+    }
+    // Bisection finds the first date on the upper plateau. Select its last
+    // date to respect the upper-date tie break (e.g. Mar 31 and Apr 1
+    // have the same 30/360 time measured from Jan 1).
+    while upper < max_days
+        && haz_t(surv, date_at(upper + 1)?)?
+            .total_cmp(&high_time)
+            .is_eq()
+    {
+        upper += 1;
+    }
+    date_at(upper)
 }
 
 /// Resolve settlement date for a default occurring on `default_date`.
@@ -264,37 +266,12 @@ pub(super) fn isda_standard_model_boundaries(
     isda_standard_model_boundaries_from_disc_haz_times(t_start, t_end, surv, &disc_haz_times)
 }
 
-/// Compute conditional survival probability: S(date | survived to as_of).
-/// Returns S(t_date) / S(t_asof) where times are computed using hazard curve's day-count.
-///
-/// Uses `credit::SURVIVAL_PROBABILITY_FLOOR` to prevent division by near-zero
-/// values that could produce inf/NaN results.
-#[inline]
-pub(super) fn sp_cond_to_with_asof(
-    surv: &HazardCurve,
-    as_of: Date,
-    date: Date,
-    sp_asof: f64,
-) -> Result<f64> {
-    if date <= as_of {
-        return Ok(1.0);
-    }
-    if sp_asof > credit::SURVIVAL_PROBABILITY_FLOOR {
-        Ok(1.0 - surv.conditional_default_prob_on_dates(as_of, date)?)
-    } else {
-        Ok(0.0) // Already defaulted (or effectively defaulted) by as_of
-    }
-}
-
-/// Compute conditional survival probability: S(date | survived to as_of).
-/// Returns S(t_date) / S(t_asof) where times are computed using hazard curve's day-count.
-///
-/// Uses `credit::SURVIVAL_PROBABILITY_FLOOR` to prevent division by near-zero
-/// values that could produce inf/NaN results.
+/// Conditional survival from valuation close, independent of the
+/// probability of surviving the history before that valuation.
 #[inline]
 pub(super) fn sp_cond_to(surv: &HazardCurve, as_of: Date, date: Date) -> Result<f64> {
     if date <= as_of {
         return Ok(1.0);
     }
-    sp_cond_to_with_asof(surv, as_of, date, surv.sp_on_date(as_of)?)
+    Ok((-surv.integrated_hazard_between_dates(as_of, date)?).exp())
 }

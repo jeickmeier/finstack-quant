@@ -1,21 +1,56 @@
 {
   "$defs": {
+    "ScoringModel": {
+      "description": "Historical scoring specification, using the same tags as the request.",
+      "oneOf": [
+        {
+          "const": "altman_z_score",
+          "description": "Original public manufacturer discriminant.",
+          "type": "string"
+        },
+        {
+          "const": "altman_z_prime",
+          "description": "Private manufacturer discriminant.",
+          "type": "string"
+        },
+        {
+          "const": "altman_z_double_prime",
+          "description": "Non-manufacturer discriminant.",
+          "type": "string"
+        },
+        {
+          "const": "altman_em_score",
+          "description": "Emerging market discriminant with the shifted intercept.",
+          "type": "string"
+        },
+        {
+          "const": "ohlson_o_score",
+          "description": "Ohlson's one-year Model 1.",
+          "type": "string"
+        },
+        {
+          "const": "zmijewski_score",
+          "description": "Three-variable Zmijewski probit.",
+          "type": "string"
+        }
+      ]
+    },
     "ScoringZone": {
-      "description": "Zone classification across all scoring models.\n\nRepresents the risk category derived from a model's score:\n- `Safe`: low bankruptcy probability.\n- `Grey`: ambiguous / requires further analysis.\n- `Distress`: high bankruptcy probability.",
+      "description": "Descriptive Altman screen, with both boundaries in the grey interval.",
       "oneOf": [
         {
           "const": "safe",
-          "description": "Safe zone (low bankruptcy probability).",
+          "description": "Above the upper cutoff.",
           "type": "string"
         },
         {
           "const": "grey",
-          "description": "Grey zone (ambiguous).",
+          "description": "Between the cutoffs, inclusive.",
           "type": "string"
         },
         {
           "const": "distress",
-          "description": "Distress zone (high bankruptcy probability).",
+          "description": "Below the lower cutoff.",
           "type": "string"
         }
       ]
@@ -23,42 +58,45 @@
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/scoring_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Result from any academic scoring model.",
   "examples": [
     {
-      "implied_pd": 0.006075989497021209,
-      "model": "Zmijewski Probit (1984)",
+      "model": "zmijewski_score",
+      "model_probability": 0.006075989497021209,
       "score": -2.5077,
-      "zone": "safe"
+      "zone": null
     }
   ],
   "properties": {
-    "implied_pd": {
-      "description": "Optional implied probability of default.\n\nAltman score results leave this as `None` unless an explicit,\nversioned heuristic calibration is requested. Ohlson and Zmijewski\nretain their native logistic and probit probabilities.",
+    "model": {
+      "$ref": "#/$defs/ScoringModel"
+    },
+    "model_probability": {
       "format": "double",
       "type": [
         "number",
         "null"
       ]
     },
-    "model": {
-      "description": "Name of the model that produced this result.",
-      "type": "string"
-    },
     "score": {
-      "description": "The raw score value (Z, Z', Z'', O, or Zmijewski Y).",
       "format": "double",
       "type": "number"
     },
     "zone": {
-      "$ref": "#/$defs/ScoringZone",
-      "description": "Risk zone classification (Safe/Grey/Distress)."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScoringZone"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
-    "score",
-    "zone",
-    "model"
+    "model",
+    "score"
   ],
   "title": "ScoringResult",
   "type": "object"

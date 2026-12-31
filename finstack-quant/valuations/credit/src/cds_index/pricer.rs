@@ -10,16 +10,16 @@
 //! risky PV01, and leg PVs.
 
 use crate::cds::CreditDefaultSwap;
+use crate::cds::isda_schedule::projected_flows;
 use crate::cds::pricing::{
-    calendar_for, coupon_periods, date_from_hazard_time, haz_t, npv_full, par_legs, pv_premium_leg,
-    pv_protection_leg, risky_pv01, settlement_date,
+    npv_full, par_legs, pv_premium_leg_raw, pv_protection_leg_raw, risky_pv01, scheduled_pv01,
 };
+#[cfg(test)]
+use crate::cds::pricing::{pv_premium_leg, pv_protection_leg, settlement_date};
 use crate::cds_index::{CdsIndex, IndexPricing};
-use crate::constants::credit;
 use crate::per_name::PerName;
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
@@ -37,14 +37,8 @@ use finstack_quant_valuations_core::recalibration::RecalibrationProvider;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// Tolerance applied to the constituent weight sum when validating that ∑w ≈ 1.
-///
-/// Loose enough to accommodate fp64 accumulated rounding for 125-name baskets
-/// with hand-entered fractional weights (e.g. `1.0/125.0` repeated 125 times).
-const WEIGHT_SUM_TOL: f64 = 1e-6;
-
-/// Tolerance for validating index_factor consistency with defaulted weights.
-const INDEX_FACTOR_CONSISTENCY_TOL: f64 = 1e-6;
+/// Bound for rounding in the original pool weights and the surviving sum.
+const INDEX_FACTOR_CONSISTENCY_TOL: f64 = f64::EPSILON;
 
 #[derive(Debug, Clone, Copy)]
 struct ResolvedConstituent<'a> {
@@ -52,7 +46,7 @@ struct ResolvedConstituent<'a> {
     reference_entity: &'a str,
     credit_curve_id: &'a CurveId,
     recovery_rate: f64,
-    weight_effective: f64,
+    original_weight: f64,
 }
 
 impl ResolvedConstituent<'_> {
@@ -63,7 +57,7 @@ impl ResolvedConstituent<'_> {
     ) -> finstack_quant_core::Result<()> {
         cds.id = format!("{}-{:03}", index.id, self.ordinal).into();
         cds.notional = Money::new(
-            index.notional.amount() * index.index_factor * self.weight_effective,
+            index.notional.amount() * self.original_weight,
             index.notional.currency(),
         )?;
         cds.protection_leg.credit_curve_id = self.credit_curve_id.clone();
@@ -79,23 +73,134 @@ impl CdsIndex {
     /// applying the discounted contractual index upfront (`CdsIndex.upfront`).
     /// Upfronts paid before `as_of` are dropped.
     pub(crate) fn npv(&self, curves: &MarketContext, as_of: Date) -> Result<Money> {
-        let currency = self.notional.currency();
-        let mut total = sum_f64(self, curves, as_of, |cds, disc, surv| {
+        Money::from_model_value(self.npv_raw(curves, as_of)?, self.notional.currency())
+    }
+
+    /// Return actual holder coupon rows and the amount already included by
+    /// the surviving CDS slices on the same dates. A completed coupon is
+    /// independent of future survival and the current outstanding factor.
+    fn earned_coupons(
+        &self,
+        as_of: Date,
+    ) -> Result<Vec<(finstack_quant_core::cashflow::CashFlow, f64)>> {
+        use crate::cds::pricing::{coupon_accrual, coupon_periods, spread_decimal};
+        if as_of < self.premium_leg.start {
+            if self
+                .settlement
+                .as_ref()
+                .is_some_and(|state| !state.earned.is_empty())
+            {
+                return Err(Error::Validation(
+                    "CDS index cannot earn a coupon before accrual starts".into(),
+                ));
+            }
+            return Ok(Vec::new());
+        }
+        let cds = self.coupon_contract();
+        let spot = crate::cds::IsdaCdsSchedule::applies_to(&cds, as_of);
+        let rate = spread_decimal(&cds)?;
+        let mut earned = self
+            .settlement
+            .as_ref()
+            .map(|s| s.earned.iter().copied().collect::<BTreeMap<_, _>>())
+            .unwrap_or_default();
+        let mut rows = Vec::new();
+        for period in coupon_periods(&cds)? {
+            let completed = if spot && !period.is_final {
+                period.accrual_end <= as_of.next_day().unwrap_or(as_of)
+            } else {
+                period.accrual_end <= as_of
+            };
+            let due = period.payment_date;
+            if !completed
+                || !crate::cds::cash_is_eligible(due, as_of, self.include_valuation_date_cashflows)
+            {
+                continue;
+            }
+            let principal = self.side.sign() * self.notional.amount();
+            let accrual = coupon_accrual(&cds, &period)?;
+            let full_coupon = principal * rate * accrual;
+            let cash = match earned.remove(&due) {
+                Some(amount) => self.buyer_cash(due, amount, CFKind::Fixed)?,
+                None if self.index_factor < 1.0 => {
+                    return Err(Error::Validation(
+                        "Missing CDS index earned coupon after exposure change".into(),
+                    ));
+                }
+                None => CashFlowParams::new(
+                    due,
+                    None,
+                    Money::from_model_value(full_coupon, self.notional.currency())?,
+                    CFKind::Fixed,
+                    accrual,
+                    Some(rate),
+                )
+                .build()?,
+            };
+            let included = if as_of < self.premium_leg.end {
+                full_coupon * self.index_factor
+            } else {
+                0.0
+            };
+            rows.push((cash, included));
+        }
+        if !earned.is_empty() {
+            return Err(Error::Validation(
+                "CDS index coupon does not match an earned payment date".into(),
+            ));
+        }
+        Ok(rows)
+    }
+
+    fn cash_pv(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+        due: Date,
+        amount: Money,
+    ) -> Result<f64> {
+        if due == as_of || amount.amount() == 0.0 {
+            return Ok(amount.amount());
+        }
+        let df = curves
+            .get_discount(&self.premium_leg.discount_curve_id)?
+            .df_between_dates(as_of, due)?;
+        Ok(amount.amount() * df)
+    }
+
+    fn earned_pv(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
+        let mut total = NeumaierAccumulator::new();
+        for (row, included) in self.earned_coupons(as_of)? {
+            let adjustment = Money::from_model_value(
+                row.get_amount().amount() - included,
+                self.notional.currency(),
+            )?;
+            total.add(self.cash_pv(curves, as_of, row.get_date(), adjustment)?)?;
+        }
+        total.get_total()
+    }
+
+    pub(super) fn npv_raw(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
+        let mut total = NeumaierAccumulator::new();
+        total.add(sum_f64(self, curves, as_of, |cds, disc, surv| {
             npv_full(cds, disc, surv, as_of)
-        })?;
+        })?)?;
+        if let Some(state) = &self.settlement {
+            for row in state.event_rows(self)? {
+                total.add(self.cash_pv(curves, as_of, row.get_date(), row.get_amount())?)?;
+            }
+        }
         if let Some((date, amount)) = self.upfront.filter(|(date, _)| {
             crate::cds::cash_is_eligible(*date, as_of, self.include_valuation_date_cashflows)
         }) {
-            let df = curves
-                .get_discount(self.premium_leg.discount_curve_id.as_str())?
-                .df_between_dates(as_of, date)?;
-            let upfront = amount.amount() * df;
-            total += match self.side {
+            let upfront = self.cash_pv(curves, as_of, date, amount)?;
+            total.add(match self.side {
                 PayReceive::Pay => -upfront,
                 PayReceive::Receive => upfront,
-            };
+            })?;
         }
-        Money::from_model_value(total, currency)
+        total.add(self.earned_pv(curves, as_of)?)?;
+        total.get_total()
     }
 
     /// Present value of the protection leg, aggregated by pricing mode.
@@ -117,7 +222,7 @@ impl CdsIndex {
     /// Returns an error when the index fails validation or a curve is missing.
     pub fn pv_protection_leg(&self, curves: &MarketContext, as_of: Date) -> Result<Money> {
         sum_money(self, curves, as_of, |cds, disc, surv| {
-            pv_protection_leg(cds, disc, surv, as_of)
+            pv_protection_leg_raw(cds, disc, surv, as_of)
         })
     }
 
@@ -128,20 +233,24 @@ impl CdsIndex {
     /// - `curves`: Market context holding the premium-leg discount curve and the
     ///   index hazard curve (`SingleCurve`) or every live constituent's hazard
     ///   curve (`Constituents`).
-    /// - `as_of`: Valuation date; the PV is zero on or after the premium-leg end.
+    /// - `as_of`: Valuation close. An earned but unpaid coupon can remain
+    ///   after protection ends.
     ///
     /// # Returns
     ///
-    /// The unsigned premium-leg PV (always non-negative) in the index notional
-    /// currency.
+    /// The premium-leg PV in the index notional currency, before side sign.
     ///
     /// # Errors
     ///
     /// Returns an error when the index fails validation or a curve is missing.
     pub fn pv_premium_leg(&self, curves: &MarketContext, as_of: Date) -> Result<Money> {
-        sum_money(self, curves, as_of, |cds, disc, surv| {
-            pv_premium_leg(cds, disc, surv, as_of)
-        })
+        let live = sum_f64(self, curves, as_of, |cds, disc, surv| {
+            pv_premium_leg_raw(cds, disc, surv, as_of)
+        })?;
+        Money::from_model_value(
+            live + self.side.sign() * self.earned_pv(curves, as_of)?,
+            self.notional.currency(),
+        )
     }
 
     /// Par spread in basis points that sets the remaining running trade to zero.
@@ -163,8 +272,14 @@ impl CdsIndex {
     /// # Errors
     ///
     /// Returns an error when the index fails validation, a curve is missing, or
-    /// the risky-annuity denominator is near zero.
+    /// the selected running annuity is nonpositive or unavailable.
     pub fn par_spread(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
+        self.validate_at(as_of)?;
+        if as_of >= self.premium_leg.end || self.index_factor == 0.0 {
+            return Err(Error::Validation(
+                "CDS Index par spread requires live coverage and positive notional".into(),
+            ));
+        }
         let mut numerator_protection_pv = NeumaierAccumulator::new();
         let mut denominator = NeumaierAccumulator::new();
         visit_positions(self, curves, as_of, |_, cds, disc, surv| {
@@ -174,14 +289,18 @@ impl CdsIndex {
             Ok(())
         })?;
         let denominator = denominator.get_total()?;
-        if denominator <= credit::PAR_SPREAD_DENOM_TOLERANCE {
+        if denominator <= 0.0 {
             return Err(Error::Validation(
-                "CDS Index par spread denominator near zero (risky annuity sum ≈ 0). \
+                "CDS Index par spread denominator is nonpositive. \
                  This may indicate zero survival probability or expired protection."
                     .to_string(),
             ));
         }
-        Ok(numerator_protection_pv.get_total()? / denominator * BASIS_POINTS_PER_UNIT)
+        let bp = numerator_protection_pv.get_total()? / denominator * BASIS_POINTS_PER_UNIT;
+        if !bp.is_finite() {
+            return Err(Error::Validation("Non-finite CDS Index par spread".into()));
+        }
+        Ok(bp)
     }
 
     /// Risky PV01 aggregated by pricing mode.
@@ -205,35 +324,23 @@ impl CdsIndex {
         })
     }
 
-    /// Build an informational projected premium/default schedule for the index.
-    ///
-    /// The schedule exposes expected cashflow timing for `CashflowProvider`
-    /// consumers (treasury reports, schedule listings). It is a coarser
-    /// approximation than the priced PV (which uses ISDA Standard Model
-    /// integration); discounting this schedule and summing
-    /// will agree with `npv()` only to within a few percent for benign curves.
-    pub(crate) fn build_projected_schedule(
-        &self,
-        curves: &MarketContext,
-        as_of: Date,
-    ) -> Result<CashFlowSchedule> {
+    pub(crate) fn scheduled_pv01(&self, curves: &MarketContext, as_of: Date) -> Result<f64> {
+        sum_f64(self, curves, as_of, |cds, disc, surv| {
+            scheduled_pv01(cds, disc, surv, as_of)
+        })
+    }
+
+    /// Opening obligations shared by the prospective ladder and period cash.
+    fn booked_flows(&self, as_of: Date) -> Result<Vec<finstack_quant_core::cashflow::CashFlow>> {
+        self.validate_at(as_of)?;
         let index = self;
-        let mut flows = Vec::new();
-        match index.pricing {
-            IndexPricing::SingleCurve => {
-                let cds = index.to_synthetic_cds()?;
-                let surv = curves.get_hazard(&cds.protection_leg.credit_curve_id)?;
-                flows.extend(project_cds_flows(&cds, surv.as_ref(), as_of)?);
-            }
-            IndexPricing::Constituents => {
-                let mut cds = index.to_synthetic_cds()?;
-                for_each_constituent(index, |position| {
-                    position.apply_to_cds(index, &mut cds)?;
-                    let surv = curves.get_hazard(position.credit_curve_id)?;
-                    flows.extend(project_cds_flows(&cds, surv.as_ref(), as_of)?);
-                    Ok(())
-                })?;
-            }
+        let mut flows = index
+            .earned_coupons(as_of)?
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect::<Vec<_>>();
+        if let Some(state) = &index.settlement {
+            flows.extend(state.event_rows(index)?);
         }
         // The synthetic CDS carries no upfront, so the index upfront is added
         // and signed only here, with the same side convention as `npv`.
@@ -251,6 +358,101 @@ impl CdsIndex {
                 )
                 .build()?,
             );
+        }
+        Ok(flows)
+    }
+
+    /// Hold the opening roster over the roll. Only contractual payments and
+    /// confirmed events enter receipts. Daily expected losses and accrued
+    /// premium on hypothetical defaults belong to the projected ladder.
+    pub(super) fn booked_period_cash(
+        &self,
+        curves: &MarketContext,
+        start: Date,
+        end: Date,
+        currency: finstack_quant_core::currency::Currency,
+    ) -> Result<finstack_quant_valuations_core::metrics::PeriodCash> {
+        use crate::cds::pricing::{coupon_accrual, coupon_periods, spread_decimal};
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        let booked = self.booked_flows(start)?;
+        let in_period = |due| {
+            crate::cds::cash_is_eligible(due, start, self.include_valuation_date_cashflows)
+                && !crate::cds::cash_is_eligible(due, end, self.include_valuation_date_cashflows)
+        };
+        let mut cash = PeriodCash::zero(currency);
+        for row in &booked {
+            let due = row.get_date();
+            if in_period(due) {
+                let income = matches!(
+                    row.get_kind(),
+                    CFKind::Fixed | CFKind::AccruedOnDefault | CFKind::Fee
+                );
+                cash = cash.checked_add(PeriodCash::paid_on(
+                    row.get_amount(),
+                    income,
+                    curves,
+                    due,
+                    currency,
+                )?)?;
+            }
+        }
+        if self.index_factor > 0.0 && start < self.premium_leg.end {
+            let cds = self.to_synthetic_cds()?;
+            let premium = self.side.sign() * cds.notional.amount() * spread_decimal(&cds)?;
+            for period in coupon_periods(&cds)? {
+                let due = period.payment_date;
+                if !in_period(due)
+                    || booked
+                        .iter()
+                        .any(|row| row.get_kind() == CFKind::Fixed && row.get_date() == due)
+                {
+                    continue;
+                }
+                if period.accrual_end > due {
+                    return Err(Error::Validation(
+                        "CDS index coupon pays before it is earned".into(),
+                    ));
+                }
+                let amount = Money::from_model_value(
+                    premium * coupon_accrual(&cds, &period)?,
+                    cds.notional.currency(),
+                )?;
+                cash =
+                    cash.checked_add(PeriodCash::paid_on(amount, true, curves, due, currency)?)?;
+            }
+        }
+        Ok(cash)
+    }
+
+    /// Build an informational projected premium/default schedule for the index.
+    ///
+    /// Scheduled coupons, daily protection and accrued-on-default rows are
+    /// undiscounted. Same-day settlement represents intraday default times,
+    /// so date-only rediscounting can differ from the analytic leg PV.
+    pub(crate) fn build_projected_schedule(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<CashFlowSchedule> {
+        let index = self;
+        let mut flows = self.booked_flows(as_of)?;
+        if index.index_factor > 0.0 && as_of < index.premium_leg.end {
+            match index.pricing {
+                IndexPricing::SingleCurve => {
+                    let cds = index.to_synthetic_cds()?;
+                    let surv = curves.get_hazard(&cds.protection_leg.credit_curve_id)?;
+                    flows.extend(projected_flows(&cds, surv.as_ref(), as_of)?);
+                }
+                IndexPricing::Constituents => {
+                    let mut cds = index.to_synthetic_cds()?;
+                    for_each_constituent(index, |position| {
+                        position.apply_to_cds(index, &mut cds)?;
+                        let surv = curves.get_hazard(position.credit_curve_id)?;
+                        flows.extend(projected_flows(&cds, surv.as_ref(), as_of)?);
+                        Ok(())
+                    })?;
+                }
+            }
         }
         finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
@@ -300,18 +502,40 @@ impl CdsIndex {
         provider: &dyn RecalibrationProvider,
         bump_bp: f64,
     ) -> Result<f64> {
-        let market = Arc::new(curves.clone());
-        sum_f64(self, curves, as_of, |cds, disc, surv| {
+        // Rebuild a shared source once per side and apply the identical
+        // shocked hazard to each live member bound to it.
+        let mut groups = BTreeMap::<CurveId, Vec<CreditDefaultSwap>>::new();
+        visit_positions(self, curves, as_of, |_, cds, _, surv| {
             require_hazard_replay(surv, "CDS index CS01")?;
-            compute_parallel_cs01_with_provider_raw(
+            groups
+                .entry(cds.protection_leg.credit_curve_id.clone())
+                .or_default()
+                .push(cds.clone());
+            Ok(())
+        })?;
+        if groups.is_empty() {
+            return Ok(0.0);
+        }
+        let market = Arc::new(curves.clone());
+        let discount = curves.get_discount(&self.premium_leg.discount_curve_id)?;
+        let mut total = NeumaierAccumulator::new();
+        for (id, positions) in groups {
+            total.add(compute_parallel_cs01_with_provider_raw(
                 provider,
-                Arc::clone(surv),
+                curves.get_hazard(&id)?,
                 Arc::clone(&market),
                 Arc::clone(&market),
-                &Cs01Request::generic(bump_bp, cds.premium_leg.discount_curve_id.clone()),
-                |bumped| npv_full(cds, disc, bumped.as_ref(), as_of),
-            )
-        })
+                &Cs01Request::generic(bump_bp, self.premium_leg.discount_curve_id.clone()),
+                |bumped| {
+                    let mut pv = NeumaierAccumulator::new();
+                    for cds in &positions {
+                        pv.add(npv_full(cds, discount.as_ref(), &bumped, as_of)?)?;
+                    }
+                    pv.get_total()
+                },
+            )?)?;
+        }
+        total.get_total()
     }
 }
 
@@ -328,22 +552,14 @@ fn visit_positions(
         &Arc<HazardCurve>,
     ) -> Result<()>,
 ) -> Result<()> {
-    index.validate()?;
+    index.validate_at(as_of)?;
+    if index.index_factor == 0.0 || as_of >= index.premium_leg.end {
+        return Ok(());
+    }
     // `to_synthetic_cds()` already applies `index_factor` to notional and
     // leaves the synthetic CDS without an upfront: the index applies its
     // own upfront once at the aggregate level in `npv`.
     let mut cds = index.to_synthetic_cds()?;
-    if as_of >= index.premium_leg.end
-        && !coupon_periods(&cds)?.iter().any(|period| {
-            crate::cds::cash_is_eligible(
-                period.payment_date,
-                as_of,
-                index.include_valuation_date_cashflows,
-            )
-        })
-    {
-        return Ok(());
-    }
     let disc = curves.get_discount(&cds.premium_leg.discount_curve_id)?;
     match index.pricing {
         IndexPricing::SingleCurve => {
@@ -363,7 +579,7 @@ fn visit_positions(
 
 /// Sum a per-CDS scalar metric over the resolved positions (one synthetic
 /// CDS in `SingleCurve` mode, one per live constituent otherwise).
-fn sum_f64(
+pub(super) fn sum_f64(
     index: &CdsIndex,
     curves: &MarketContext,
     as_of: Date,
@@ -447,225 +663,100 @@ fn sum_money(
     index: &CdsIndex,
     curves: &MarketContext,
     as_of: Date,
-    f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<Money>,
+    f: impl Fn(&CreditDefaultSwap, &DiscountCurve, &Arc<HazardCurve>) -> Result<f64>,
 ) -> Result<Money> {
-    let mut total = Money::from((0_i64, index.notional.currency()));
-    visit_positions(index, curves, as_of, |_, cds, disc, surv| {
-        total = total.checked_add(f(cds, disc, surv)?)?;
-        Ok(())
-    })?;
-    Ok(total)
+    Money::from_model_value(sum_f64(index, curves, as_of, f)?, index.notional.currency())
+}
+
+/// Validate the complete original roster before removing any settled or
+/// zero-weight names. Shared curves are allowed, shared identities are not.
+pub(super) fn checked_roster(
+    index: &CdsIndex,
+) -> Result<BTreeMap<&str, &super::CdsIndexConstituent>> {
+    if index.constituents.is_empty() || index.constituents.len() > u16::MAX as usize {
+        return Err(Error::Validation(
+            "CDS Index requires 1..=65535 constituents".into(),
+        ));
+    }
+    let mut roster = BTreeMap::new();
+    for constituent in &index.constituents {
+        constituent.validate()?;
+        let id = constituent.credit.reference_entity.as_str();
+        if id.trim().is_empty()
+            || constituent
+                .credit
+                .credit_curve_id
+                .as_str()
+                .trim()
+                .is_empty()
+        {
+            return Err(Error::Validation(
+                "CDS Index needs a nonempty member and curve id".into(),
+            ));
+        }
+        if roster.insert(id, constituent).is_some() {
+            return Err(Error::Validation(format!(
+                "CDS Index '{}' lists reference entity '{id}' more than once",
+                index.id
+            )));
+        }
+        if !(0.0..=1.0).contains(&constituent.weight) {
+            return Err(Error::Validation(format!(
+                "CDS Index member '{id}' has invalid weight {}",
+                constituent.weight
+            )));
+        }
+    }
+    let total = neumaier_sum(roster.values().map(|c| c.weight))?;
+    if (total - 1.0).abs() > f64::EPSILON {
+        return Err(Error::Validation(format!(
+            "CDS Index constituent weights sum to {total}, expected 1.0"
+        )));
+    }
+    let live = neumaier_sum(roster.values().filter(|c| !c.defaulted).map(|c| c.weight))?;
+    // The wire factor is a consistency assertion in constituent mode.
+    // Never multiply a member's original weight by it.
+    if !index.index_factor.is_finite()
+        || (index.index_factor - live).abs() > INDEX_FACTOR_CONSISTENCY_TOL
+        || (index.index_factor == 0.0) != (live == 0.0)
+    {
+        let mismatch = if index.index_factor > live {
+            "exceeds"
+        } else {
+            "is below"
+        };
+        return Err(Error::Validation(format!(
+            "CDS Index '{}' index_factor {} {mismatch} 1 - sum_defaulted_weights (live weight {live})",
+            index.id, index.index_factor
+        )));
+    }
+    Ok(roster)
 }
 
 fn for_each_constituent<'a>(
     index: &'a CdsIndex,
     mut visit: impl FnMut(ResolvedConstituent<'a>) -> Result<()>,
 ) -> Result<usize> {
-    if index.constituents.is_empty() {
-        return Err(Error::Validation(format!(
-            "CDS Index '{}' has pricing=Constituents but no constituents supplied",
-            index.id
-        )));
-    }
-    if !index.index_factor.is_finite() || index.index_factor < 0.0 {
-        return Err(Error::Validation(format!(
-            "CDS Index '{}' has invalid index_factor {} (must be finite and >= 0)",
-            index.id, index.index_factor
-        )));
-    }
-    for (i, constituent) in index.constituents.iter().enumerate() {
-        if !constituent.weight.is_finite() || constituent.weight < 0.0 {
-            return Err(Error::Validation(format!(
-                "CDS Index '{}' constituent #{} ('{}') has invalid weight {} \
-                     (must be finite and >= 0)",
-                index.id,
-                i + 1,
-                constituent.credit.credit_curve_id,
-                constituent.weight
-            )));
+    let mut count = 0;
+    for (reference_entity, constituent) in checked_roster(index)? {
+        if constituent.defaulted || constituent.weight == 0.0 {
+            continue;
         }
-        if !(0.0..1.0).contains(&constituent.credit.recovery_rate) {
-            return Err(Error::Validation(format!(
-                "CDS Index '{}' constituent #{} ('{}') has recovery_rate {} \
-                     outside [0, 1)",
-                index.id,
-                i + 1,
-                constituent.credit.credit_curve_id,
-                constituent.credit.recovery_rate
-            )));
-        }
-    }
-    let sum_w = neumaier_sum(
-        index
-            .constituents
-            .iter()
-            .map(|constituent| constituent.weight),
-    )?;
-    if (sum_w - 1.0).abs() > WEIGHT_SUM_TOL {
-        return Err(Error::Validation(format!(
-            "CDS Index '{}' constituent weights sum to {} (expected 1.0 \
-                 within tolerance {})",
-            index.id, sum_w, WEIGHT_SUM_TOL
-        )));
-    }
-    let defaulted_sum_w = neumaier_sum(
-        index
-            .constituents
-            .iter()
-            .filter(|constituent| constituent.defaulted)
-            .map(|constituent| constituent.weight),
-    )?;
-    let expected_factor_max = 1.0 - defaulted_sum_w;
-    if index.index_factor > expected_factor_max + INDEX_FACTOR_CONSISTENCY_TOL {
-        return Err(Error::Validation(format!(
-            "CDS Index '{}' index_factor {} exceeds 1 - sum_defaulted_weights = {} \
-                 (defaulted weights total {})",
-            index.id, index.index_factor, expected_factor_max, defaulted_sum_w
-        )));
-    }
-    if defaulted_sum_w > INDEX_FACTOR_CONSISTENCY_TOL
-        && index.index_factor < expected_factor_max - INDEX_FACTOR_CONSISTENCY_TOL
-    {
-        return Err(Error::Validation(format!(
-            "CDS Index '{}' index_factor {} is below 1 - sum_defaulted_weights = {} \
-                 with defaults declared (defaulted weights total {}, tolerance {}). \
-                 If you intend to model additional externally-tracked defaults, mark \
-                 the corresponding constituents as defaulted instead of shrinking the \
-                 factor below the declared total.",
-            index.id,
-            index.index_factor,
-            expected_factor_max,
-            defaulted_sum_w,
-            INDEX_FACTOR_CONSISTENCY_TOL
-        )));
-    }
-
-    let active_count = index
-        .constituents
-        .iter()
-        .filter(|constituent| !constituent.defaulted)
-        .count();
-    if active_count == 0 {
-        return Ok(0);
-    }
-    let active_sum_w = neumaier_sum(
-        index
-            .constituents
-            .iter()
-            .filter(|constituent| !constituent.defaulted)
-            .map(|constituent| constituent.weight),
-    )?;
-    let norm = if active_count != index.constituents.len() && active_sum_w > 0.0 {
-        active_sum_w
-    } else {
-        1.0
-    };
-    for (ordinal, constituent) in index
-        .constituents
-        .iter()
-        .filter(|constituent| !constituent.defaulted)
-        .enumerate()
-    {
+        count += 1;
         visit(ResolvedConstituent {
-            ordinal: ordinal + 1,
-            reference_entity: &constituent.credit.reference_entity,
+            ordinal: count,
+            reference_entity,
             credit_curve_id: &constituent.credit.credit_curve_id,
             recovery_rate: constituent.credit.recovery_rate,
-            weight_effective: constituent.weight / norm,
+            original_weight: constituent.weight,
         })?;
     }
-    Ok(active_count)
-}
-
-fn project_cds_flows(
-    cds: &CreditDefaultSwap,
-    survival: &HazardCurve,
-    as_of: Date,
-) -> Result<Vec<CashFlow>> {
-    let mut premiums =
-        CashflowProvider::cashflow_schedule(cds, &MarketContext::new(), as_of)?.into_flows();
-    let premium_sign = cds.side.sign();
-    let protection_sign = -premium_sign;
-    let loss_given_default = 1.0 - cds.protection_leg.recovery_rate;
-    let settlement_calendar = calendar_for(cds)?;
-
-    premiums.retain(|flow| {
-        crate::cds::cash_is_eligible(flow.get_date(), as_of, cds.include_valuation_date_cashflows)
-    });
-    let mut prev_survival = if as_of <= survival.base_date() {
-        1.0
-    } else {
-        let t = haz_t(survival, as_of)?;
-        survival.sp(t)?
-    };
-    let conditioning_survival = prev_survival.max(f64::EPSILON);
-    let mut projected_flows = Vec::with_capacity(premiums.len() * 2);
-    let mut previous_premium_date = as_of;
-
-    for flow in premiums {
-        if matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub) {
-            let t = haz_t(survival, flow.get_date())?;
-            let current_survival = survival.sp(t)?;
-            let delta_default = (prev_survival - current_survival).max(0.0);
-            let conditional_default = delta_default / conditioning_survival;
-            let conditional_survival = current_survival / conditioning_survival;
-            // Mid-period default credits half the coupon (accrual on default).
-            let projected_survival = conditional_survival + 0.5 * conditional_default;
-            let projected_premium = flow.get_amount().amount().abs() * projected_survival;
-            if projected_premium.abs() > f64::EPSILON {
-                projected_flows.push(
-                    finstack_quant_core::cashflow::CashFlowParams {
-                        amount: Money::from_model_value(
-                            projected_premium * premium_sign,
-                            flow.get_amount().currency(),
-                        )?,
-                        ..finstack_quant_core::cashflow::CashFlowParams::from(&flow)
-                    }
-                    .build()?,
-                );
-            }
-            if delta_default > 0.0 {
-                let default_date =
-                    midpoint_default_date(survival, previous_premium_date, flow.get_date())?;
-                let settlement_date = settlement_date(
-                    default_date,
-                    cds.protection_leg.settlement_delay,
-                    settlement_calendar,
-                )?;
-                projected_flows.push(
-                    CashFlowParams::new(
-                        settlement_date,
-                        None,
-                        Money::from_model_value(
-                            cds.notional.amount()
-                                * loss_given_default
-                                * conditional_default
-                                * protection_sign,
-                            cds.notional.currency(),
-                        )?,
-                        CFKind::ProtectionPayment,
-                        0.0,
-                        None,
-                    )
-                    .build()?,
-                );
-            }
-            previous_premium_date = flow.get_date();
-            prev_survival = current_survival;
-        }
-    }
-
-    Ok(projected_flows)
-}
-
-fn midpoint_default_date(survival: &HazardCurve, start_date: Date, end_date: Date) -> Result<Date> {
-    let t_start = haz_t(survival, start_date)?;
-    let t_end = haz_t(survival, end_date)?;
-    date_from_hazard_time(survival, 0.5 * (t_start + t_end))
+    Ok(count)
 }
 
 #[cfg(test)]
 mod tests {
+    use finstack_quant_cashflows::CashflowProvider;
     use finstack_quant_valuations_test_support::date as date_support;
     use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 
@@ -701,6 +792,11 @@ mod tests {
         let settlement = date(2026, 12, 21);
         let market = sample_market(as_of);
         let mut index = CdsIndex::example()?.with_index_factor(0.8);
+        index.settlement = Some(crate::cds_index::CdsIndexSettlement {
+            as_of,
+            events: vec![],
+            earned: vec![],
+        });
         index.premium_leg.start = date(2026, 9, 21);
         assert_eq!(index.protection_leg.settlement_delay, 0);
         let disc = market.get_discount("USD-OIS")?;
@@ -779,6 +875,104 @@ mod tests {
     }
 
     #[test]
+    fn confirmed_cash_survives_wipeout_and_requires_current_nonduplicate_entitlements() -> Result<()>
+    {
+        use crate::cds_index::{CdsIndexSettlement, IndexEvent, IndexEventCash};
+        let as_of = date(2026, 6, 22);
+        let mut index = CdsIndex::example()?.with_index_factor(0.0);
+        index.include_valuation_date_cashflows = true;
+        index.premium_leg.start = date(2026, 3, 20);
+        index.premium_leg.end = date(2026, 6, 20);
+        let market = MarketContext::new();
+        assert!(index.npv_raw(&market, as_of).is_err());
+        let event = IndexEvent {
+            id: "closing-auction".into(),
+            reference_entity: None,
+            effective: date(2026, 6, 20),
+            cash: IndexEventCash::Components {
+                due: as_of,
+                protection: Money::from((63_000_i64, Currency::USD)),
+                accrued: Money::from((-250_i64, Currency::USD)),
+            },
+        };
+        let mut state = CdsIndexSettlement {
+            as_of,
+            events: vec![event.clone()],
+            earned: vec![],
+        };
+        index.settlement = Some(state.clone());
+        assert!(index.npv_raw(&market, as_of).is_err());
+        state
+            .earned
+            .push((as_of, Money::from((-5_000_i64, Currency::USD))));
+        index.settlement = Some(state.clone());
+        // Confirmed buyer ledger on Monday is +63000 protection, -250
+        // premium on the exited slice and -5000 earned on other slices.
+        assert_eq!(index.npv_raw(&market, as_of)?, 57_750.0);
+        assert!(index.to_synthetic_cds().is_err());
+        let cash = finstack_quant_valuations_core::metrics::collect_period_cash(
+            &index,
+            &market,
+            as_of,
+            date(2026, 6, 23),
+            Currency::USD,
+        )?;
+        assert_eq!(cash.total.amount(), 57_750.0);
+        assert_eq!(cash.income.amount(), -5_250.0);
+        assert_eq!(
+            index
+                .build_projected_schedule(&market, as_of)?
+                .get_flows()
+                .len(),
+            3
+        );
+        index.side = PayReceive::Receive;
+        assert_eq!(index.npv_raw(&market, as_of)?, -57_750.0);
+        assert!(index.npv_raw(&market, date(2026, 6, 23)).is_err());
+        state.events.push(event);
+        index.settlement = Some(state);
+        assert!(index.npv_raw(&market, as_of).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn final_earned_cash_needs_no_hazard_and_same_day_needs_no_market() -> Result<()> {
+        let close = date(2026, 6, 20);
+        let due = date(2026, 6, 22);
+        let mut index = CdsIndex::example()?;
+        index.premium_leg.start = date(2026, 3, 20);
+        index.premium_leg.end = close;
+        let discount =
+            MarketContext::new().insert(flat_discount_with_tenor("USD-OIS", close, 0.0, 5.0))?;
+        // 93 inclusive ACT/360 days at 60 bp on USD 10m. Saturday
+        // maturity rolls to Monday, so protection and coupon end separately.
+        assert!((index.npv_raw(&discount, close)? + 15_500.0).abs() < 1e-8);
+        assert_eq!(
+            index
+                .build_projected_schedule(&discount, close)?
+                .get_flows()
+                .len(),
+            1
+        );
+        let empty = MarketContext::new();
+        assert_eq!(index.npv_raw(&empty, due)?, 0.0);
+        use finstack_quant_valuations_core::metrics::collect_period_cash;
+        let cash = collect_period_cash(&index, &empty, close, due, Currency::USD)?;
+        assert!((cash.total.amount() + 15_500.0).abs() < 1e-8);
+        assert!((cash.income.amount() + 15_500.0).abs() < 1e-8);
+        let cash = collect_period_cash(&index, &empty, date(2026, 6, 19), due, Currency::USD)?;
+        assert!((cash.total.amount() + 15_500.0).abs() < 1e-8);
+        let cash = collect_period_cash(&index, &empty, date(2026, 6, 19), close, Currency::USD)?;
+        assert_eq!(cash.total.amount(), 0.0);
+        index.include_valuation_date_cashflows = true;
+        assert!((index.npv_raw(&empty, due)? + 15_500.0).abs() < 1e-8);
+        let cash = collect_period_cash(&index, &empty, close, due, Currency::USD)?;
+        assert_eq!(cash.total.amount(), 0.0);
+        assert!(index.par_spread(&empty, due).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn spot_index_keeps_earned_coupon_until_payment() -> Result<()> {
         let close = date(2026, 12, 20);
         let payment = date(2026, 12, 21);
@@ -834,6 +1028,25 @@ mod tests {
     }
 
     #[test]
+    fn explicit_hazard_currency_must_match_the_index() -> Result<()> {
+        let as_of = date(2025, 5, 8);
+        let index = CdsIndex::example()?;
+        let wrong = HazardCurve::builder("CDX.NA.IG.HAZARD")
+            .base_date(as_of)
+            .currency(Currency::EUR)
+            .recovery_rate(0.40)
+            .knots([(5.0, 0.02)])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .build()?;
+        let market = MarketContext::new()
+            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 5.0))?
+            .insert(wrong)?;
+        assert!(index.npv_raw(&market, as_of).is_err());
+        assert!(index.build_projected_schedule(&market, as_of).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn clean_conventions_use_the_same_index_schedule_and_check_recovery() -> Result<()> {
         use finstack_quant_valuations_core::market::conventions::CdsValuationConvention;
 
@@ -846,8 +1059,10 @@ mod tests {
         index.valuation_convention = CdsValuationConvention::BloombergCdswCleanFullPremium;
         assert!((index.npv(&market, trade)?.amount() - clean).abs() < 1e-6);
 
+        // CREDIT-12 requires equality of represented recoveries, including
+        // mismatches that were previously below the tolerance.
         index.protection_leg.recovery_rate = 0.400_000_000_000_000_24;
-        assert!((index.npv(&market, trade)?.amount() - clean).abs() < 1e-6);
+        assert!(index.npv(&market, trade).is_err());
         index.protection_leg.recovery_rate = 0.35;
         assert!(index.npv(&market, trade).is_err());
         Ok(())
@@ -878,7 +1093,7 @@ mod tests {
     }
 
     #[test]
-    fn constituent_positions_skip_defaulted_names_and_renormalize_live_weights() {
+    fn constituent_positions_keep_original_notional_after_defaults() {
         let mut index = CdsIndex::example().expect("example");
         index.pricing = IndexPricing::Constituents;
         index.index_factor = 0.6;
@@ -899,19 +1114,14 @@ mod tests {
         let mut cds = index.to_synthetic_cds().expect("index contract");
         let count = for_each_constituent(&index, |position| {
             position.apply_to_cds(&index, &mut cds)?;
-            resolved.push((
-                cds.protection_leg.credit_curve_id.clone(),
-                position.weight_effective,
-                cds.notional,
-            ));
+            resolved.push((cds.protection_leg.credit_curve_id.clone(), cds.notional));
             Ok(())
         })
         .expect("constituents should resolve");
 
         assert_eq!(count, 1);
         assert_eq!(resolved[0].0.as_str(), "LIVE-HAZARD");
-        assert!((resolved[0].1 - 1.0).abs() < 1e-12);
-        assert_eq!(resolved[0].2, Money::from((6_000_000_i64, Currency::USD)));
+        assert_eq!(resolved[0].1, Money::from((6_000_000_i64, Currency::USD)));
     }
 
     #[test]
@@ -975,17 +1185,23 @@ mod tests {
                 .iter()
                 .any(|cf| cf.get_kind() == CFKind::ProtectionPayment)
         );
-        // Protection is settlement cash, so the cash ladder counts it.
-        // Offline expected cash by payment year. The projection starts
-        // January 1, samples 2% exponential survival on adjusted quarterly
-        // dates and credits half a coupon on a mid-period default.
+        assert!(
+            schedule
+                .get_flows()
+                .iter()
+                .any(|cf| cf.get_kind() == CFKind::AccruedOnDefault)
+        );
+        // CREDIT-14 daily cash, independently integrated with 60-digit
+        // Decimal exponentials. Flat 2% ACT/365F from Jan 1, covered
+        // after Mar 20 close, quarterly 60 bp ACT/360 on USD 10m.
+        // Annual totals include scheduled, protection and default accrual.
         let expected = [
-            (2024, 69_935.600_085_267_4),
-            (2025, 57_765.137_864_749_99),
-            (2026, 56_156.914_897_419_13),
-            (2027, 55_047.949_905_277_31),
-            (2028, 54_254.408_219_723_7),
-            (2029, 52_885.070_160_260_05),
+            (2024, 47_597.696_636_204_85),
+            (2025, 57_063.137_631_194_375),
+            (2026, 56_410.435_702_798_99),
+            (2027, 55_290.326_205_339_99),
+            (2028, 54_188.231_314_578_66),
+            (2029, 49_612.957_689_587_12),
         ];
         let ladder = schedule.calendar_year_ladder().expect("ladder");
         assert_eq!(ladder.len(), expected.len());
@@ -1018,14 +1234,15 @@ mod tests {
                 .expect("discounted projected rows should sum");
         let npv = index.npv(&market, as_of).expect("index npv");
 
-        // The Jan 1 projection discounts midpoint flows at 3%, whereas
-        // the forward contract integrates defaults from March 20.
+        // The same independent daily expected cash as the ladder above,
+        // discounted to Jan 1 at 3% ACT/365F on its settlement day label.
+        // Analytic NPV uses intraday discounting and the CDS knot grid.
         assert!(
             (npv.amount() - 293_763.978_758_010_8).abs() < 1e-6,
             "{npv:?}"
         );
         assert!(
-            (discounted_total.amount() - 319_552.865_135_939_9).abs() < 1e-6,
+            (discounted_total.amount() - 293_739.765_968_762).abs() < 1e-6,
             "{discounted_total:?}"
         );
     }
@@ -1200,11 +1417,7 @@ mod tests {
     }
 
     #[test]
-    fn allows_index_factor_below_one_with_no_declared_defaults() {
-        // Complementary invariant: `index_factor < 1.0` is permitted when
-        // no constituents are flagged as defaulted (e.g. SingleCurve mode
-        // or external default tracking). This must NOT be rejected by the
-        // Q4 lower-bound check.
+    fn rejects_unexplained_factor_reduction_in_named_mode() {
         let mut index = CdsIndex::example().expect("example");
         index.pricing = IndexPricing::Constituents;
         index.index_factor = 0.8;
@@ -1214,7 +1427,7 @@ mod tests {
             defaulted: false,
         }];
         for_each_constituent(&index, |_| Ok(()))
-            .expect("factor < 1 with no declared defaults must be accepted");
+            .expect_err("live original weights already account for the complete pool");
     }
 
     #[test]
@@ -1292,7 +1505,7 @@ mod tests {
             .calendar_id("nyse")
             .build()?;
         let synthetic = CdsIndex::example()?.to_synthetic_cds()?;
-        let flows = project_cds_flows(&synthetic, &hazard, as_of)?;
+        let flows = projected_flows(&synthetic, &hazard, as_of)?;
         assert!(
             !flows.is_empty(),
             "projected flows should succeed using the hazard curve's Bus/252 calendar context"

@@ -890,10 +890,12 @@ def test_models_polars_and_arrow_inputs() -> None:
     assert TransitionMatrix.from_dataframe(tm_pl, 1.0, scale=RatingScale.custom(["A", "D"], "D")).probability(
         "A", "D"
     ) == pytest.approx(0.1)
-    assert TransitionMatrix.from_dataframe(tm_pl.to_arrow(), 1.0).probability("A", "D") == pytest.approx(0.1)
-    assert TransitionMatrix.from_dataframe(tm_pl.to_arrow().to_reader(), 1.0).probability("A", "D") == pytest.approx(
-        0.1
-    )
+    assert TransitionMatrix.from_dataframe(tm_pl.to_arrow(), 1.0, RatingScale.custom(["A", "D"], "D")).probability(
+        "A", "D"
+    ) == pytest.approx(0.1)
+    assert TransitionMatrix.from_dataframe(
+        tm_pl.to_arrow().to_reader(), 1.0, RatingScale.custom(["A", "D"], "D")
+    ).probability("A", "D") == pytest.approx(0.1)
 
     # simulate_portfolio_loss
     exp_pa = pa.Table.from_pylist([
@@ -918,7 +920,9 @@ def test_labeled_square_matrices_follow_row_labels() -> None:
 
     transition = pl.DataFrame({"rating": ["A", "D"], "A": [0.9, 0.0], "D": [0.1, 1.0]})
     for frame in (transition, transition.to_arrow().to_reader()):
-        assert TransitionMatrix.from_dataframe(frame, 1.0).probability("A", "D") == pytest.approx(0.1)
+        assert TransitionMatrix.from_dataframe(frame, 1.0, RatingScale.custom(["A", "D"], "D")).probability(
+            "A", "D"
+        ) == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("table", [pd.DataFrame, pl.DataFrame, pa.table, lambda columns: pa.table(columns).to_reader()])
@@ -1122,4 +1126,6 @@ def test_numeric_policy_preserves_nullable_columns_and_rejects_mapping_keys() ->
 
 def test_square_transition_table_reports_invalid_values_without_reinterpreting_labels() -> None:
     with pytest.raises(TypeError, match="AAA"):
-        TransitionMatrix.from_dataframe(pa.table({"AAA": ["0.9", "0"], "D": [0.1, 1.0]}), 1.0)
+        TransitionMatrix.from_dataframe(
+            pa.table({"AAA": ["0.9", "0"], "D": [0.1, 1.0]}), 1.0, RatingScale.custom(["AAA", "D"], "D")
+        )

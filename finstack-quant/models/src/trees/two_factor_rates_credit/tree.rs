@@ -4,57 +4,6 @@ use super::band_table::BandTable;
 use finstack_quant_cashflows::builder::RateControls;
 use finstack_quant_core::{Error, Result};
 
-/// Maximum allowed mean-reversion speed (κ) for either factor.
-///
-/// The probability shift `p = ½ + μ√Δt/(2σ)` pushes `p` away from ½, and the
-/// conditional variance `σ²Δt·4p(1−p)` is understated by exactly that shift.
-/// Writing `d = |x − x_ref|` for a node's displacement from the reversion
-/// reference, the **variance retention** `4p(1−p)` at that node is
-///
-/// ```text
-/// retention(d) = 1 − (κ·d·√Δt / σ)²
-/// ```
-///
-/// so retention degrades with displacement, not uniformly across the lattice.
-/// Substituting the outermost node's pure-geometry displacement
-/// `d_max = steps·σ√Δt`, every σ and `steps` term cancels and the worst node
-/// on the lattice retains
-///
-/// ```text
-/// retention_min ≤ 1 − (κ·T)²        (zero once κ·T ≥ 1)
-/// ```
-///
-/// This is a **ceiling**, not an equality: the calibrated θ displaces each row
-/// off the symmetric `±k·σ√Δt` geometry, so on a sloped curve the edge node
-/// sits *further* from the reference and realized retention lands at or below
-/// the bound — measurably so, e.g. 0.36 against a 0.44 ceiling at
-/// `κ = 0.15, T = 5, σ_r = 0.012, steps = 40`. The gap narrows as σ or `steps`
-/// grows and the θ term shrinks relative to the lattice width.
-///
-/// **The binding quantity is `κ·T`, not `κ` alone.** At `κ = 0.15` the lattice
-/// edge retains at most 44 % of its intended variance over a 5-year horizon,
-/// and none at all beyond `T = 1/κ ≈ 6.7` years, where
-/// `RatesCreditTree::up_prob_from_scale` clamps `p` to `0` or `1`: those
-/// nodes become locally deterministic and — being degenerate Bernoulli
-/// marginals carrying no correlation — drop the configured
-/// `rate_credit_correlation` entirely. At `κ = 0.15, T = 10` roughly an eighth
-/// of the lattice's nodes clamp. Callable bonds and term loans routinely run
-/// past that horizon, so `KAPPA_MAX` alone does not bound the error.
-///
-/// This constant is therefore a coarse guard, not a proof of accuracy. Read
-/// [`RatesCreditTree::rate_variance_retention`] and
-/// [`RatesCreditTree::hazard_variance_retention`] after calibration for what
-/// the configured `(κ, σ, T, steps)` actually produced; clamped nodes sit in
-/// the wings and carry little state-price mass, but the diagnostic is what
-/// turns "little" into a number.
-///
-/// Callers needing accurate mean-reverting optionality above this threshold,
-/// or over a horizon where `κ·T` approaches 1, should use [`HullWhiteTree`],
-/// whose trinomial branching preserves the conditional variance exactly.
-///
-/// [`HullWhiteTree`]: crate::trees::hull_white_tree::HullWhiteTree
-pub const KAPPA_MAX: f64 = 0.15;
-
 /// Conditional discount and local hazard targets for rates-credit calibration.
 ///
 /// Every target is measured from the pricing origin represented by
@@ -82,13 +31,7 @@ pub struct RatesCreditCalibrationTargets {
     pub recovery_rate: f64,
 }
 
-/// One state on a sampled rates-credit lattice path.
-///
-/// The interval weights apply from this state to the next grid point.
-/// Terminal states use the identity weights `discount_to_next = 1`,
-/// `survival_to_next = 1`, and `default_to_next = 0` because no interval
-/// follows them. Recovery is deliberately absent: it is a product payoff and
-/// timing convention, not part of factor-path generation.
+/// Factor coordinates and any outgoing interval on a rates-credit path.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RatesCreditPathState {
     /// Zero-based lattice step.
@@ -99,75 +42,57 @@ pub struct RatesCreditPathState {
     pub rate_node: usize,
     /// Hazard-node index within this step.
     pub hazard_node: usize,
-    /// Raw calibrated short rate used for risk-free discounting.
+    /// Centered raw rate innovation in decimal units.
+    pub rate_factor: f64,
+    /// Centered raw intensity innovation before the floor.
+    pub hazard_factor: f64,
+    /// Outgoing terms, absent at the terminal node.
+    pub interval: Option<RatesCreditInterval>,
+    pub(super) checkpoint: Option<RatesCreditPathCheckpoint>,
+}
+
+/// Fitted quantities on one departing interval.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RatesCreditInterval {
+    /// Signed short rate in decimal units.
     pub short_rate: f64,
-    /// Non-negative effective hazard rate used for survival weighting.
+    /// Effective intensity per model year.
     pub hazard_rate: f64,
-    /// Risk-free discount factor from this step to the next.
+    /// Base discount to the following node.
     pub discount_to_next: f64,
-    /// Conditional survival probability from this step to the next.
+    /// Conditional survival to the following node.
     pub survival_to_next: f64,
-    /// Conditional default probability from this step to the next.
+    /// Conditional default probability preserving small positive intensities.
     pub default_to_next: f64,
 }
 
 impl RatesCreditPathState {
-    /// State at `[rate_node, hazard_node]` of row `step`, from each node's terms.
-    #[inline]
-    pub(super) fn new(
-        step: usize,
-        time: f64,
-        [rate_node, hazard_node]: [usize; 2],
-        rate: NodeTerms,
-        hazard: NodeTerms,
-    ) -> Self {
-        Self {
-            step,
-            time,
-            rate_node,
-            hazard_node,
-            short_rate: rate.level,
-            hazard_rate: hazard.level,
-            discount_to_next: rate.decay_to_next,
-            survival_to_next: hazard.decay_to_next,
-            default_to_next: hazard.complement_to_next,
-        }
+    /// Return departing terms or fail if this is a terminal state.
+    pub fn departing(&self) -> Result<RatesCreditInterval> {
+        self.interval
+            .ok_or_else(|| Error::Validation("terminal factor state has no interval".into()))
+    }
+
+    /// Resume token for this sampled state. Direct node queries have no path.
+    pub fn checkpoint(&self) -> Result<RatesCreditPathCheckpoint> {
+        self.checkpoint
+            .ok_or_else(|| Error::Validation("unsampled node has no path checkpoint".into()))
     }
 }
 
-/// Compact restart point for a sampled rates-credit factor path.
-///
-/// The Philox draw offset is the lattice `step`, so the factor node indices
-/// are the only stochastic state required to resume the same `(seed,
-/// path_index, antithetic)` path without replaying its prefix.
+/// Opaque position on a particular calibrated path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RatesCreditPathCheckpoint {
-    /// First lattice step returned by a resumed segment.
-    pub step: usize,
-    /// Rate-factor node index at `step`.
-    pub rate_node: usize,
-    /// Hazard-factor node index at `step`.
-    pub hazard_node: usize,
+    pub(super) step: usize,
+    pub(super) rate_node: usize,
+    pub(super) hazard_node: usize,
+    pub(super) model: u64,
+    pub(super) seed: u64,
+    pub(super) path: u64,
+    pub(super) antithetic: bool,
 }
 
-impl From<&RatesCreditPathState> for RatesCreditPathCheckpoint {
-    fn from(state: &RatesCreditPathState) -> Self {
-        Self {
-            step: state.step,
-            rate_node: state.rate_node,
-            hazard_node: state.hazard_node,
-        }
-    }
-}
-
-/// Configuration for rates + credit two-factor tree.
-///
-/// Mean-reversion speeds (`rate_mean_reversion` and `hazard_mean_reversion`)
-/// are validated by [`RatesCreditTree::calibrate`] against [`KAPPA_MAX`].
-/// Values above that threshold return a [`Error::Validation`] — use
-/// [`HullWhiteTree`] instead for strong mean reversion.
-///
-/// [`HullWhiteTree`]: crate::trees::hull_white_tree::HullWhiteTree
+/// Configuration for the centered rates-credit tree.
 #[derive(Debug, Clone)]
 pub struct RatesCreditConfig {
     /// Number of time steps
@@ -176,16 +101,20 @@ pub struct RatesCreditConfig {
     pub rate_vol: f64,
     /// Credit hazard volatility (annualized, normal convention)
     pub hazard_vol: f64,
-    /// Instantaneous correlation between rate and hazard shocks
-    pub correlation: f64,
-    /// Mean reversion speed for the short rate (`κ_r`, annualized, `0.0` = no
-    /// reversion). Must be ≤ [`KAPPA_MAX`]; the rate factor reverts toward the
-    /// discount-curve-implied `t = 0` instantaneous rate.
+    /// Conditional innovation correlation, required exactly when both volatilities are positive.
+    pub correlation: Option<f64>,
+    /// Annual speed of mean reversion of the centered rate factor.
     pub rate_mean_reversion: f64,
-    /// Mean reversion speed for the hazard rate (`κ_h`, annualized, `0.0` = no
-    /// reversion). Must be ≤ [`KAPPA_MAX`]; the hazard factor reverts toward
-    /// the hazard-curve-implied `t = 0` instantaneous hazard.
+    /// Annual speed of mean reversion of the centered hazard factor.
     pub hazard_mean_reversion: f64,
+    /// Minimum represented conditional variance fraction on either stochastic axis.
+    pub min_retention: f64,
+    /// Maximum zero intensity mass on stochastic positive-loss rows.
+    pub max_floor_mass: f64,
+    /// Maximum relative discount error in basis points.
+    pub discount_tolerance_bp: f64,
+    /// Maximum relative local intensity and survival errors in basis points.
+    pub survival_tolerance_bp: f64,
 }
 
 impl Default for RatesCreditConfig {
@@ -203,7 +132,11 @@ impl Default for RatesCreditConfig {
             steps: 100,
             rate_vol: 0.0,
             hazard_vol: 0.0,
-            correlation: 0.0,
+            correlation: None,
+            min_retention: f64::EPSILON,
+            max_floor_mass: 1.0,
+            discount_tolerance_bp: 1e-6,
+            survival_tolerance_bp: 1e-6,
             rate_mean_reversion: 0.0,
             hazard_mean_reversion: 0.0,
         }
@@ -225,18 +158,14 @@ pub struct RatesCreditTree {
     pub(super) calibrated_hazards: Vec<FactorRow>,
     /// Recovery target supplied to `calibrate()`.
     pub(super) recovery_rate: f64,
-    /// Mean-reversion reference level for the rate factor (the calibrated
-    /// `t = 0` instantaneous rate `r₀`). Populated by `calibrate()`. Pricing
-    /// reverts the rate factor toward this level, matching the level used
-    /// during calibration so the tree reprices the discount curve.
-    pub(super) rate_ref: f64,
-    /// Mean-reversion reference level for the hazard factor (the calibrated
-    /// `t = 0` instantaneous hazard `h₀`). Populated by `calibrate()`.
-    pub(super) hazard_ref: f64,
-    /// Precomputed `-kappa_r * sqrt(dt) / (2 * sigma_r)` scale for rate up-prob.
-    pub(super) rate_prob_scale: f64,
-    /// Precomputed `-kappa_h * sqrt(dt) / (2 * sigma_h)` scale for hazard up-prob.
-    pub(super) hazard_prob_scale: f64,
+    pub(super) model_id: u64,
+    pub(super) cache_radius: usize,
+    pub(super) laws: std::sync::Arc<
+        [std::sync::OnceLock<finstack_quant_core::math::probability::CorrelatedBernoulli>],
+    >,
+    pub(super) rate_axis: Axis,
+    pub(super) hazard_axis: Axis,
+    pub(super) correlation_range: Option<(f64, f64)>,
     /// Hazard floor-saturation diagnostic from the most recent `calibrate()`.
     pub(super) hazard_floor_saturation: HazardFloorSaturation,
     /// Largest checked marginal replay errors from the most recent fit.
@@ -299,183 +228,97 @@ pub struct RatesCreditFit {
     pub survival_step: usize,
 }
 
-/// How much of a factor's intended conditional variance survives the
-/// mean-reversion probability shift, across the calibrated lattice.
-///
-/// The additive binomial lattice has one free parameter per node, and
-/// `RatesCreditTree::up_prob_from_scale` spends it on matching the
-/// conditional **mean**. The conditional variance `σ²Δt·4p(1−p)` is therefore
-/// understated wherever `p ≠ ½`, by the exact factor documented on
-/// [`KAPPA_MAX`]: `retention(d) = 1 − (κ·d·√Δt/σ)²` at displacement `d` from
-/// the reversion reference, bottoming out at `1 − (κ·T)²` on the lattice edge.
-///
-/// Curve repricing stays exact regardless — calibration and pricing apply the
-/// identical clamped probability, so the forward and backward recursions remain
-/// exact duals. What degrades is the dispersion that drives **option value**,
-/// which is the whole point of using a lattice for a callable.
-///
-/// Where `p` clamps fully to `0` or `1` the node is locally deterministic and
-/// its Bernoulli marginal is degenerate, so it can express no correlation at
-/// all: `rate_credit_correlation` is silently inoperative there
-/// (`RatesCreditTree::node_correlation_range` returns `None` and the
-/// feasibility scan skips it). [`Self::clamped_nodes`] is what makes that
-/// visible.
-///
-/// # Interpreting the numbers
-///
-/// Counts are over lattice **nodes**, not state-price mass. Clamped nodes sit
-/// in the wings and carry exponentially little probability, so a small
-/// `clamped_nodes` share is not itself alarming — it is a signal to check
-/// `min_retention` and, if option value matters at this `(κ, T)`, to move to
-/// [`HullWhiteTree`](crate::trees::hull_white_tree::HullWhiteTree).
+/// Worst represented conditional variance retention of a stochastic axis.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VarianceRetention {
-    /// Smallest `4p(1−p)` over every node the pricing induction visits, in
-    /// `[0, 1]`. `1.0` means no mean-reversion distortion anywhere.
+    /// Smallest fraction of the OU innovation variance.
     pub min_retention: f64,
-    /// Step index at which `min_retention` occurs.
+    /// Earliest departing step with this retention.
     pub worst_step: usize,
-    /// Nodes whose marginal clamped to `0` or `1` — zero local variance, and
-    /// no expressible correlation.
-    pub clamped_nodes: usize,
-    /// Nodes scanned (every `(step, node)` the backward induction visits).
-    pub total_nodes: usize,
+    /// First attaining node in storage order.
+    pub worst_node: usize,
 }
 
-impl Default for VarianceRetention {
-    /// The undistorted limit: full variance everywhere, nothing scanned.
-    fn default() -> Self {
-        Self {
-            min_retention: 1.0,
-            worst_step: 0,
-            clamped_nodes: 0,
-            total_nodes: 0,
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Axis {
+    pub(super) decrement: f64,
+    pub(super) shift: f64,
+    pub(super) retention: Option<VarianceRetention>,
+}
+
+impl Axis {
+    pub(super) fn width(self, step: usize) -> usize {
+        if self.shift == 0.0 { 1 } else { step + 1 }
+    }
+    pub(super) fn centered(self, step: usize, node: usize) -> f64 {
+        (node as f64 - 0.5 * step as f64) * self.shift
+    }
+    pub(super) fn up(self, step: usize, node: usize) -> f64 {
+        if self.shift == 0.0 {
+            0.0
+        } else {
+            0.5 * (-self.decrement).mul_add(2.0 * node as f64 - step as f64, 1.0)
         }
     }
 }
 
-/// A future floating-coupon reset valued at tree nodes.
-///
-/// Describes one coupon whose index rate fixes at `reset_step` (in the
-/// future) and pays at `payment_step`. The instrument's **deterministic**
-/// projection of this coupon stays booked exactly as before in the
-/// valuator's step-indexed cashflow vector; the lattice adds only the
-/// **node-dependent increment**
-///
-/// ```text
-/// ΔC(i) = notional · accrual · timing_scale
-///         · [ compose(base_index_rate + ΔF(i)) − compose(base_index_rate) ]
-/// ΔF(i) = node_discount_forward(i) − base_discount_forward
-/// ```
-///
-/// where `compose` is the existing floating-rate composition
-/// ([`calculate_floating_rate`](finstack_quant_cashflows::builder::calculate_floating_rate): index floor/cap, gearing, spread, all-in
-/// floor/cap) and `node_discount_forward(i)` is the simply-compounded
-/// forward implied by the tree-conditional risk-free discount factor at
-/// rate node `i` (see [`RatesCreditTree::conditional_discount_factors`]).
-///
-/// Anchoring the node index rate to the **emission's own**
-/// `base_index_rate` implements the deterministic multi-curve basis
-///
-/// ```text
-/// node_projection_forward
-///   = node_discount_forward + (market_projection_forward − market_discount_forward)
-/// ```
-///
-/// (additive deterministic basis in the sense of Mercurio (2009),
-/// "Interest Rates and The Credit Crunch: New Formulas and Market
-/// Models", §2), and makes the increment vanish identically as
-/// `rate_vol → 0`, so the stochastic path collapses onto today's
-/// deterministic projection by construction.
-///
-/// # Invariants
-///
-/// - `reset_step < payment_step ≤ steps`: reset and payment snap to
-///   distinct tree slices; a coarser grid must be refined, not silently
-///   collapsed.
-/// - `accrual > 0`, all fields finite; `timing_scale > 0` carries the
-///   `DF(payment_date)/DF(payment_slice)` timing correction the
-///   deterministic booking applies via `value_at_step_time`.
+/// Full signed cash of one term coupon, replaced once by its fixing-node value.
 #[derive(Debug, Clone)]
 pub struct NodeCoupon {
-    /// Tree slice at which the coupon's index rate fixes (accrual start).
+    /// Unique ordinal in the owner's original coupon ledger.
+    pub parent: usize,
+    /// Exact observation node.
     pub reset_step: usize,
-    /// Tree slice at which the coupon pays (accrual end / payment date).
+    /// Index deposit effective node.
+    pub index_start: usize,
+    /// Index deposit maturity node.
+    pub index_end: usize,
+    /// Exact cash settlement node.
     pub payment_step: usize,
-    /// Accrual fraction τ of the underlying period in the instrument's
-    /// day count (the emitted flow's `accrual_factor`).
+    /// Positive contractual year fraction of the deposit.
+    pub index_accrual: f64,
+    /// Positive parent coupon year fraction.
     pub accrual: f64,
-    /// Outstanding principal the coupon accrues on.
-    pub notional: f64,
-    /// Index rate (pre-composition) the deterministic emission projected
-    /// for this period (`CashFlowAccrual::projected_index_rate`).
+    /// Constant principal in settlement currency.
+    pub notional: finstack_quant_core::money::Money,
+    /// Whether the holder pays this coupon.
+    pub payer: bool,
+    /// Uncomposed market index quote, annual decimal.
     pub base_index_rate: f64,
-    /// Market simply-compounded discount forward over the **snapped slice
-    /// interval** `[t(reset_step), t(payment_step)]` with the same
-    /// `accrual` denominator: `(DF(t_n)/DF(t_m) − 1) / accrual`.
-    pub base_discount_forward: f64,
-    /// Payment-timing correction `DF(payment_date)/DF(t(payment_step))`
-    /// mirroring the deterministic booking's `value_at_step_time`.
-    pub timing_scale: f64,
-    /// Floating-rate composition parameters (index floor/cap, gearing,
-    /// spread, all-in floor/cap) taken from the instrument's
-    /// `FloatingRateSpec` — no second coupon specification.
+    /// Parent rate controls.
     pub params: RateControls,
 }
 
 impl NodeCoupon {
-    /// Validate the descriptor against the calibrated lattice geometry.
     pub(super) fn validate(&self, steps: usize) -> Result<()> {
-        if self.reset_step >= self.payment_step {
-            return Err(Error::Validation(format!(
-                "node coupon reset_step ({}) and payment_step ({}) must snap to \
-                 distinct, ordered tree slices; the tree grid is too coarse for \
-                 this coupon period. Increase tree_steps.",
-                self.reset_step, self.payment_step
-            )));
+        if self.reset_step > self.index_start
+            || self.index_start >= self.index_end
+            || self.index_end > steps
+            || self.reset_step >= self.payment_step
+            || self.payment_step > steps
+        {
+            return Err(Error::Validation(
+                "node coupon requires ordered fixing, index endpoints and payment within the tree"
+                    .into(),
+            ));
         }
-        if self.payment_step > steps {
-            return Err(Error::Validation(format!(
-                "node coupon payment_step ({}) exceeds the lattice step count ({steps})",
-                self.payment_step
-            )));
+        if !self.accrual.is_finite() || self.accrual <= 0.0 || self.notional.amount() < 0.0 {
+            return Err(Error::Validation(
+                "invalid node coupon accrual or principal".into(),
+            ));
         }
-        for (label, value) in [
-            ("accrual", self.accrual),
-            ("notional", self.notional),
-            ("base_index_rate", self.base_index_rate),
-            ("base_discount_forward", self.base_discount_forward),
-            ("timing_scale", self.timing_scale),
-        ] {
-            if !value.is_finite() {
-                return Err(Error::Validation(format!(
-                    "node coupon {label} must be finite, got {value}"
-                )));
-            }
-        }
-        if self.accrual <= 0.0 {
-            return Err(Error::Validation(format!(
-                "node coupon accrual must be positive, got {}",
-                self.accrual
-            )));
-        }
-        if self.timing_scale <= 0.0 {
-            return Err(Error::Validation(format!(
-                "node coupon timing_scale must be positive, got {}",
-                self.timing_scale
-            )));
-        }
+        self.cash(self.base_index_rate)?;
         Ok(())
+    }
+    pub(super) fn cash(&self, index: f64) -> Result<f64> {
+        let cash = self
+            .params
+            .term_interest(self.notional, index, self.index_accrual, self.accrual)?
+            .amount();
+        Ok(if self.payer { -cash } else { cash })
     }
 }
 
-/// One recombining additive-normal factor row.
-///
-/// Every calibrated row is affine in its node index. Hazard rows are anchored
-/// at their top node so a tiny positive intensity survives the zero-floor
-/// subtraction; rate rows are anchored at their bottom node.
-/// Retaining that exact representation keeps factor storage linear in the
-/// number of time steps while reconstructing the same node levels on demand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct FactorRow {
     pub(super) anchor: f64,
@@ -509,10 +352,9 @@ pub(super) struct NodeTerms {
     pub(super) level: f64,
     /// Marginal up-probability of the factor from this node.
     pub(super) up_prob: f64,
-    /// `exp(-level * dt)` to the next slice; `1` on the terminal slice.
+    /// `exp(-level * dt)` to the next slice.
     pub(super) decay_to_next: f64,
-    /// `1 - decay_to_next`, accurate for small exponents; `0` on the terminal
-    /// slice.
+    /// `1 - decay_to_next`, accurate for small exponents.
     pub(super) complement_to_next: f64,
 }
 
@@ -536,44 +378,38 @@ pub(super) fn usual_band(row: FactorRow, step: usize) -> std::ops::Range<usize> 
 /// path step turned into a lookup.
 pub(super) fn node_terms_table(
     rows: &[FactorRow],
-    terms_at: impl Fn(usize, f64) -> NodeTerms,
+    terms_at: impl Fn(usize, usize, f64) -> NodeTerms,
 ) -> BandTable<NodeTerms> {
     let bands = rows
         .iter()
+        .take(rows.len().saturating_sub(1)) // Last row supplies geometry only.
         .enumerate()
         .map(|(step, &row)| usual_band(row, step));
     let Ok(table) = BandTable::build::<std::convert::Infallible>(bands, |step, node| {
-        Ok(terms_at(step, rows[step].value_unchecked(node)))
+        Ok(terms_at(step, node, rows[step].value_unchecked(node)))
     });
     table
-}
-
-/// Terms of `node` on a row of `table`; a zero-volatility row holds its one
-/// level at node zero.
-#[inline]
-pub(super) fn held_node_terms(
-    table: &BandTable<NodeTerms>,
-    row: FactorRow,
-    step: usize,
-    node: usize,
-) -> Option<NodeTerms> {
-    table.get(step, if row.shift == 0.0 { 0 } else { node })
 }
 
 impl RatesCreditTree {
     /// Create a new rates-credit tree with the given configuration.
     ///
     /// `calibrate()` must be called before `price()`.
+    ///
+    /// # Arguments
+    /// * `config` - Grid size, annual factor dynamics and numerical admission controls.
     pub fn new(config: RatesCreditConfig) -> Self {
         Self {
             config,
             calibrated_rates: Vec::new(),
             calibrated_hazards: Vec::new(),
             recovery_rate: 0.0,
-            rate_ref: 0.0,
-            hazard_ref: 0.0,
-            rate_prob_scale: 0.0,
-            hazard_prob_scale: 0.0,
+            model_id: 0,
+            cache_radius: 0,
+            laws: std::sync::Arc::new([]),
+            rate_axis: Axis::default(),
+            hazard_axis: Axis::default(),
+            correlation_range: None,
             hazard_floor_saturation: HazardFloorSaturation::default(),
             fit: None,
             calibration_times: Vec::new(),
@@ -616,28 +452,14 @@ impl RatesCreditTree {
         self.fit.as_deref().copied()
     }
 
-    /// Rate-factor conditional-variance retention from the most recent
-    /// `calibrate()`.
-    ///
-    /// See [`VarianceRetention`] for how to read it, and [`KAPPA_MAX`] for why
-    /// `κ·T` rather than `κ` is the binding quantity. Returns the undistorted
-    /// default (`min_retention = 1.0`) for an uncalibrated tree or one without
-    /// rate mean reversion.
-    pub fn rate_variance_retention(&self) -> VarianceRetention {
-        self.variance_retention(&self.calibrated_rates, self.rate_ref, self.rate_prob_scale)
+    /// Worst retention on a prepared stochastic rate axis.
+    pub fn rate_variance_retention(&self) -> Option<VarianceRetention> {
+        self.rate_axis.retention
     }
 
-    /// Hazard-factor conditional-variance retention from the most recent
-    /// `calibrate()`.
-    ///
-    /// See [`VarianceRetention`]. Returns the undistorted default for an
-    /// uncalibrated tree or one without hazard mean reversion.
-    pub fn hazard_variance_retention(&self) -> VarianceRetention {
-        self.variance_retention(
-            &self.calibrated_hazards,
-            self.hazard_ref,
-            self.hazard_prob_scale,
-        )
+    /// Worst retention on a prepared stochastic hazard axis.
+    pub fn hazard_variance_retention(&self) -> Option<VarianceRetention> {
+        self.hazard_axis.retention
     }
 
     /// Return the recovery rate from the most recent `calibrate()` call.
@@ -645,14 +467,20 @@ impl RatesCreditTree {
         self.recovery_rate
     }
 
-    /// Calibrated short rate at node `(step, node_i)`.
+    /// Departing short rate in annual decimal units.
     ///
-    /// Returns an error if the tree has not been calibrated or the indices are
-    /// out of bounds. Node `0` is the lowest rate, node `step` the highest
-    /// (additive Ho-Lee lattice).
+    /// # Arguments
+    ///
+    /// * `step` - Zero-based interval index. Maturity has no departing level.
+    /// * `node` - Ascending factor index, zero for a deterministic axis.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an uncalibrated tree or an index outside the prepared row.
     pub fn rate_at_node(&self, step: usize, node: usize) -> Result<f64> {
         self.calibrated_rates
             .get(step)
+            .filter(|_| step < self.config.steps)
             .and_then(|row| row.value(node))
             .ok_or_else(|| {
                 Error::Internal(format!(
@@ -661,13 +489,20 @@ impl RatesCreditTree {
             })
     }
 
-    /// Calibrated hazard rate at node `(step, node_j)`.
+    /// Departing raw intensity before the zero floor in annual decimal units.
     ///
-    /// Returns an error if the tree has not been calibrated or the indices are
-    /// out of bounds.
+    /// # Arguments
+    ///
+    /// * `step` - Zero-based interval index. Maturity has no departing level.
+    /// * `node` - Ascending factor index, zero for a deterministic axis.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an uncalibrated tree or an index outside the prepared row.
     pub fn hazard_at_node(&self, step: usize, node: usize) -> Result<f64> {
         self.calibrated_hazards
             .get(step)
+            .filter(|_| step < self.config.steps)
             .and_then(|row| row.value(node))
             .ok_or_else(|| {
                 Error::Internal(format!(
@@ -696,24 +531,8 @@ impl RatesCreditTree {
         Ok(times[self.config.steps] / self.config.steps as f64)
     }
 
-    /// Largest `|ρ|` this calibrated lattice can express.
-    ///
-    /// The Fréchet bounds of two Bernoulli marginals limit how much
-    /// correlation a node can carry, and mean reversion skews the corner
-    /// nodes' marginals away from ½. This reports the binding constraint
-    /// across the whole lattice, so a caller can pick a workable correlation
-    /// instead of discovering the limit through a calibration failure.
-    ///
-    /// Returns `1.0` for an uncalibrated tree or one without mean reversion,
-    /// where every correlation in `[-1, 1]` is attainable.
-    pub fn max_feasible_correlation(&self) -> f64 {
-        if self.calibrated_rates.is_empty()
-            || self.config.steps == 0
-            || (self.config.rate_mean_reversion == 0.0 && self.config.hazard_mean_reversion == 0.0)
-        {
-            return 1.0;
-        }
-        let (lo, hi, _) = self.scan_correlation_feasibility(None);
-        lo.abs().min(hi.abs()).max(0.0)
+    /// Intersection of signed feasible intervals if both axes are stochastic.
+    pub fn feasible_correlation(&self) -> Option<(f64, f64)> {
+        self.correlation_range
     }
 }

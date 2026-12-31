@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-010: Joint credit rollback and reset-to-payment coupon folding
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Independent scalar and finite-lattice checks of the proposed formulas and boundaries were executed. Production pricing, risk, error and host paths remain unqualified.
+- Implementation status: Joint rollback, index projection and full coupon folding with checked term-loan eligibility. Updated 2026-12-30.
+- Validation status: Independent 54-digit finite-lattice panels cover correlated coupons and joint claims. Instrument risk and host qualification remain separate.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked joint credit rollback and coupon folding
@@ -223,54 +223,37 @@
     and contract. Market model quality and production convergence
     require separate evidence.
 
-## Observed choice and input domain
+## Implementation and numerical evidence
 
-[pricing.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs)
-rolls claims on the full square joint lattice. It discounts at the raw
-calibrated short rate plus the OAS, converted at each node from its quote
-compounding to a continuous shift (amended 2026-12-22).
-The `TreeValuator` callback applies ordinary survival and recovery.
-Callback rates are floored to 1e−8. Discounting and sampling use raw
-rates. The callback uses max(raw hazard, 0).
+[Term-loan preparation](../../../../finstack-quant/valuations/fixed-income/src/floating_reset_descriptors.rs)
+binds the original settlement row to one fixed-balance cash parent. The
+[loan owner](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/tree_engine.rs)
+rejects intervening exercise and excludes the identified payment from ordinary
+cash. [Joint rollback](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs)
+uses the achieved origin ratio of conditional unit bonds and the market
+index gross. Rate-only unit claims share target maturities, and joint claims
+share payment dates. The fixing-interval survival belongs to the product.
 
-## Algorithm and conventions
+The [independent panel](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/joint_nodes.json)
+and [full coupon tests](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs)
+use offline 54-digit decimal forward propagation. The intensity calculation
+partitions each row at each possible floor boundary, solves the surviving
+mass equation on that active set and checks the selected partition. The
+coupon's fixing-node cash weights the forward state prices through payment.
+This gives 2.4071955111530144 for the 20-step correlated coupon and
+3.121846231040699 including the unit claim. The
+[correlation cases](../../../../finstack-quant/models/tests/models/rates_credit_tree.rs)
+cover −0.99, zero and 0.99 on a common market. These controls concern the
+finite joint law and the stated product treatment of pre-fixing survival.
 
-For each `NodeCoupon`, require reset<payment≤N, finite inputs, positive accrual and timing scale. Compute conditional risk-free discount factors from reset to payment by rate-marginal rollback of a unit claim, excluding OAS and hazard. Node forward is (1/P−1)/accrual. Add node-forward minus supplied base discount-forward to the supplied base index rate, then pass it through canonical cashflow `calculate_floating_rate` (including its coupon composition). Increment amount is notional·accrual·timing_scale·(composed bumped rate−composed base rate).
+The term-loan and [sampled bond](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc)
+paths use the same conditional projection. The sampled bond checks include
+individual branch discounts, recoveries and total cash against an independent
+54-digit decimal lattice with indexed Philox draws. The
+[call-rate tests](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/call_rate.rs)
+distinguish an index maturing beyond the loan horizon from a live call
+between fixing and payment. Both prevent folding.
 
-Rollback a joint unit claim from payment to just after reset using joint probabilities, OAS discounting and hazard survival, with no recovery or product exercise. At reset take the discounted joint expectation without reset-interval survival and multiply by that node's increment. Add the result to main continuation before the callback; the callback then applies reset survival and exercise. The supplied base cashflow must remain in the product's ordinary flow stream. Multiple reset increments add. OAS inversion must recompute these folded claims because their discounting depends on OAS.
-
-## Limitations and alternatives
-
-This fold is not a general path-dependent coupon engine: valuing termination/exercise between reset and payment can require the coupon fixing as state or another method. Rate floors passed to callbacks differ from projection rates and can change rate-dependent payoffs. The models engine carries recovery as calibrated metadata but does not choose recovery-of-par versus recovery-of-market-value. Broader decisions belong to instrument valuators; they must not be inferred from this continuation engine. Carrying fixings in augmented state or using sampled regression is an alternative, not an automatic option here.
-
-## Evidence
-
-- Exact finite-path enumeration with coupon cash 10, fixing discount
-  0.9 and survival 0.8, and two equally likely subsequent states with
-  discount/survival pairs (1, 0.5) and (0.5, 1) gives 3.6. Omitting
-  the fixing survival gives 4.5 and duplicating it gives 2.88. An
-  interior termination forfeiting payment on one branch gives 1.8.
-  The [term-loan tree engine](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/tree_engine.rs#L596)
-  currently removes interior exercise dates before rolling back.
-- With index fraction 1/4, market gross 1.01, achieved origin ratio
-  0.98 and conditional ratio 0.95, the proposed index rate is
-  \(-41/490\). For principal 100, parent fraction 1/2, gearing 2,
-  spread 100 bp, index floor −810 bp and all-in floor −1510 bp,
-  the cash is −7.55. The observed additive rate-bump formula in
-  the same setup produces cash of −7.50. An exact two-state
-  forward-measure check recovers the input gross 1.01. The
-  linear end-date identity cannot be generalized to delayed payment
-  or nonlinear composition even at zero rates-credit correlation.
-- For \(H=2^{-60}\) and \(A=-H\), the recovery weight equals
-  \(2^{-60}\) despite rounded survival of one. For \(A=H=500\),
-  the weight is effectively one-half despite underflow of the
-  combined factor. The observed recovery helper reconstructs
-  exponents from rounded factors.
-  [Shared recovery helper](../../../../finstack-quant/valuations/core/src/instruments/pricing/rates_credit.rs)
-
-[sampling.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs) owns `conditional_discount_factors`; [mod.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/mod.rs) owns descriptor validation. [tests.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs) includes `conditional_discount_factors_match_curve_at_zero_rate_vol`, `pure_forward_increment_folds_to_zero_without_correlation`, and `interior_node_coupon_payment_matches_cashflow_under_positive_hazard`. These establish consistency with the same lattice/cashflow assumptions, not independent option accuracy. [multi-curve background](../../../REFERENCES.md#andersen-piterbarg-interest-rate-modeling) does not validate this folding approximation.
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+A separate 60-digit decimal check gives `1.9016849634750064e-302` for
+`10^24 exp(−750)`. The unit survival alone rounds to zero in binary64.
+The rollback retains the exponent through multiplication by the coupon.

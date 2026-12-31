@@ -2,16 +2,15 @@
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** 2026-12-30. Strict direct expiry support, explicit delta tolerances and strike wings, named pillar and quote records, and exact-union materialization.
 
-**Validation status:** Source and caller paths inspected. Independent scalar arithmetic checks support the proposed distinctions. Production implementation, independent pricing and host checks remain pending.
+**Validation status:** The shared Rust run passed all eleven `fx_delta_vol_tests` integration cases and both `volatility::fx` unit cases. Host runtime verification remains separate.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
 ## Accepted decision for checked FX delta smiles and strike materialization
 
-All 25 decisions were accepted on **2026-11-10**. Implementation reconciliation
-and independent complete-path qualification remain open.
+All 25 decisions were accepted on **2026-11-10**.
 
 1. **Use the accepted FX quote profile.** Consume the canonical
    CORE-MARKET-15 source with explicit ordered pair and
@@ -272,13 +271,12 @@ Premium-adjusted/spot delta and market-strangle BF conventions require other sol
 
 [fx.rs](../../../../finstack-quant/models/src/volatility/fx.rs) and [fx_delta_vol_tests.rs](../../../../finstack-quant/models/tests/models/fx_delta_vol_tests.rs). The latter hand-builds RR/BF pillars but reuses public delta_to_strike, so it is partly shared-kernel evidence; short-expiry merged-grid and paired-quote tests cover regressions. Reference: [Garman–Kohlhagen](../../../REFERENCES.md#garman-kohlhagen-1983) supports the underlying FX law, not all broker-quote conventions.
 
-The shared FX valuation adapter currently uses expiry-date rates and generic
-sigma lookup. Vanilla vanna and volga independently fetch a strike surface.
-The existing FX chart uses the scalar query forward and spot-and-rates
-materializer through WASM. See the [shared FX adapter](../../../../finstack-quant/valuations/fx/src/shared.rs),
-[vanilla risk methods](../../../../finstack-quant/valuations/fx/src/fx_option/types.rs),
-[Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs) and
-[WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility.rs).
+The [shared FX adapter](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs)
+resolves the source clock and the requested delivery forward.
+See the [vanilla pricer](../../../../finstack-quant/valuations/fx/src/fx_option/pricer.rs),
+[Python binding](../../../../finstack-quant-py/src/bindings/models/volatility.rs),
+[WASM queries](../../../../finstack-quant-wasm/src/api/models/volatility/implied_svi.rs)
+and [WASM materializer](../../../../finstack-quant-wasm/src/api/models/volatility/surface.rs).
 
 ## Relationship to the accepted FX quote-source boundary
 
@@ -299,7 +297,28 @@ owns the accepted generic resolution and derived strike-grid evaluation
 contracts. This record owns the accepted FX quote-space construction and
 sampling rules.
 
-## Follow-up tracking
+## Implementation evidence, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+[FX evaluation](../../../../finstack-quant/models/src/volatility/fx.rs)
+constructs the smile using the supplied delivery forward. The direct
+caller selects strict or flat strike support while expiry stays strict.
+The caller supplies one relative delta tolerance for inversion, direct
+smile construction or materialization. The direct result retains source
+identity, ordered pair, clock, forward, expiry, requested and effective
+strike, wing policy and sigma. Stored rows identify the ATM and each
+put and call by delta. Optional ten-delta wings appear together.
+Rectangular materialization sorts the original represented pillars,
+deduplicates only equal strikes, checks output dimensions and samples
+each source smile with flat wings. Rust, Python and WASM use the same
+checked interpolation. The vanilla FX caller explicitly selects its
+strike policy.
+
+[FX smile tests](../../../../finstack-quant/models/tests/models/fx_delta_vol_tests.rs)
+cover asymmetric EUR/USD wings, close distinct strikes, crossed smiles,
+out-of-range maturities and direct versus sampled off-grid prices.
+[Python cases](../../../../finstack-quant-py/tests/test_fx_delta_vol_surface.py)
+exercise direct evaluation and conversion to a strike surface. The sampled
+grid retains the original FX source, clock, ordered quote rows, delivery
+forwards and acceptance tolerance alongside a caller-selected output ID.
+Its checked restore rejects inconsistent axes and forward association.
+The sampling checks do not qualify dated product risk.

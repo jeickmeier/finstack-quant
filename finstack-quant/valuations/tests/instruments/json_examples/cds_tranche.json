@@ -3,8 +3,6 @@
     "spec": {
       "attach_pct": 0.0,
       "attributes": {},
-      "business_day_convention": "following",
-      "calendar_id": null,
       "copula": {
         "spec": {
           "type": "gaussian"
@@ -14,14 +12,9 @@
       "coupon_bp": 100.0,
       "credit_events": [],
       "credit_index_id": "CDX.NA.IG.HAZARD",
-      "date_regime": "standard",
-      "day_count": "act_360",
       "detach_pct": 3.0,
       "discount_curve_id": "USD-OIS",
-      "frequency": {
-        "count": 3,
-        "unit": "months"
-      },
+      "first_covered_day": "2024-03-20",
       "id": "CDXIG-42-0X3",
       "index_name": "CDX.NA.IG",
       "index_version": 1,
@@ -30,10 +23,32 @@
         "amount": "10000000",
         "currency": "USD"
       },
+      "schedule": {
+        "calendar_id": "weekends_only",
+        "first_accrual_day": "2024-03-20",
+        "type": "quarterly"
+      },
       "series": 42,
+      "settlement": {
+        "claims": {
+          "type": "scheduled"
+        },
+        "include_today": true,
+        "limits": {
+          "grid_step": 0.001,
+          "max_depth": 20,
+          "max_factor_evaluations": 100000000,
+          "max_state_visits": 20000000000,
+          "normalized_tolerance": 1e-8
+        },
+        "protection": {
+          "type": "civil_day"
+        },
+        "quote": {
+          "type": "dirty"
+        }
+      },
       "side": "pay",
-      "start_date": null,
-      "stub": "short_front",
       "upfront": null
     },
     "type": "cds_tranche"

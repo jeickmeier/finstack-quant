@@ -1,6 +1,8 @@
 {
   "description": "Shared inputs for models.credit merton_report in both hosts; the Python test and tests/facade/merton_report_parity.test.mjs assert identical reports against the pinned expected JSON.",
+  "basis":{"model":"terminal_proxy","equity":"terminal_proxy","first_passage":"unconditional"},
   "terms": {
+    "cds_intervals": 20,
     "horizons": [
       0.5,
       1.0,
@@ -41,10 +43,14 @@
     },
     "equity": {
       "kind": "equity",
+      "controls": {
+        "max_iterations": 100,
+        "value_rel_tol": 1e-11,
+        "vol_rel_tol": 1e-11
+      },
       "equity_value": 50.0,
       "equity_vol": 0.4,
-      "short_term_debt": 30.0,
-      "long_term_debt": 40.0,
+      "debt_barrier": 50.0,
       "risk_free_rate": 0.03,
       "payout_rate": 0.0,
       "maturity": 1.0

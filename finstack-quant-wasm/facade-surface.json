@@ -3817,6 +3817,7 @@
       "optionMarketParamsContract",
       "quantoOptionPrice",
       "rates",
+      "satisfiesFeller",
       "vanillaExpiryPayoff",
       "vanillaExpiryPayoffCurve",
       "vgCosPrice",
@@ -3934,7 +3935,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["fromJson", "gaussian", "randomFactorLoading", "studentT", "twoFactorGaussian"],
-    "methods": ["build", "free", "toJson"],
+    "methods": ["build", "fingerprint", "free", "toJson"],
     "getters": ["isGaussian", "isRfl", "isStudentT", "isTwoFactorGaussian"]
   },
   "models.correlation.Copula": {
@@ -3947,7 +3948,7 @@
   "models.correlation.RecoverySpec": {
     "kind": "class",
     "constructor": false,
-    "statics": ["constant", "fromJson", "marketCorrelated", "marketStandardStochastic"],
+    "statics": ["constant", "fromJson", "logisticNormal"],
     "methods": ["build", "free", "toJson"],
     "getters": []
   },
@@ -3967,8 +3968,8 @@
       "hasIdiosyncraticDispersion",
       "isStochastic",
       "lgd",
-      "modelName",
-      "recoveryVolatility"
+      "logitScale",
+      "modelName"
     ]
   },
   "models.correlation.PortfolioLossResult": {
@@ -4009,7 +4010,7 @@
     "kind": "class",
     "constructor": false,
     "statics": [],
-    "methods": ["diagonalFactorContribution", "free"],
+    "methods": ["free", "generateCorrelatedFactors", "systematicVariance"],
     "getters": ["correlationMatrix", "factorNames", "modelName", "numFactors", "volatilities"]
   },
   "models.correlation.LatentSingleFactor": {
@@ -4017,12 +4018,12 @@
     "constructor": true,
     "statics": [],
     "methods": ["free"],
-    "getters": ["meanReversion", "numFactors", "volatility"]
+    "getters": ["numFactors", "volatility"]
   },
   "models.correlation.LatentTwoFactor": {
     "kind": "class",
     "constructor": true,
-    "statics": ["cloStandard", "rmbsStandard"],
+    "statics": [],
     "methods": ["creditLoadings", "free"],
     "getters": ["choleskyL10", "choleskyL11", "correlation", "creditVol", "numFactors", "prepayVol"]
   },
@@ -4031,7 +4032,7 @@
     "constructor": true,
     "statics": ["uncorrelated"],
     "methods": ["free", "generateCorrelatedFactors"],
-    "getters": ["correlationMatrix", "numFactors", "volatilities"]
+    "getters": ["correlationMatrix", "factorNames", "numFactors", "volatilities"]
   },
   "models.correlation.correlationBounds": {
     "kind": "function"
@@ -4078,14 +4079,14 @@
     "constructor": true,
     "statics": [
       "creditGrades",
-      "fromCdsSpread",
+      "fromCdsProxySpread",
       "fromEquity",
       "fromJson",
       "fromTargetPd",
       "kmvDefaultPoint"
     ],
     "methods": [
-      "cdsParSpread",
+      "cdsProxySpread",
       "debtSpread",
       "defaultProbabilities",
       "defaultProbability",
@@ -4095,6 +4096,7 @@
       "free",
       "impliedEquity",
       "impliedSpread",
+      "jumpTruncation",
       "simulatePaths",
       "toHazardCurve",
       "toJson"
@@ -4128,7 +4130,16 @@
     "constructor": false,
     "statics": ["fromJson"],
     "methods": ["free", "get", "path", "statistics", "toJson", "toNested"],
-    "getters": ["assetValues", "numPaths", "numSteps", "times", "valuesPerPath"]
+    "getters": [
+      "antithetic",
+      "assetValues",
+      "numPaths",
+      "numSteps",
+      "seed",
+      "stream",
+      "times",
+      "valuesPerPath"
+    ]
   },
   "models.credit.DynamicRecoverySpec": {
     "kind": "class",
@@ -4164,9 +4175,9 @@
   "models.credit.RatingFactorTable": {
     "kind": "class",
     "constructor": false,
-    "statics": ["defaultCalibration", "fromJson", "fromRegistryId"],
-    "methods": ["free", "getFactor", "toJson"],
-    "getters": ["agency", "defaultFactor", "methodology"]
+    "statics": ["fromJson"],
+    "methods": ["free", "getFactor", "ratingFromWarf", "toJson"],
+    "getters": ["methodology", "snapshotId"]
   },
   "models.credit.mertonReport": {
     "kind": "function"
@@ -4196,7 +4207,7 @@
   "models.credit.lgd.WorkoutCosts": {
     "kind": "class",
     "constructor": true,
-    "statics": ["fromJson", "standard", "zero"],
+    "statics": ["fromJson", "zero"],
     "methods": ["free", "toJson"],
     "getters": ["directCostRate", "indirectCostRate", "totalRate"]
   },
@@ -4225,7 +4236,7 @@
   "models.credit.lgd.DownturnLgd": {
     "kind": "class",
     "constructor": false,
-    "statics": ["defaultCalibration", "fromJson", "fromRegistryId", "regulatoryFloor", "stressed"],
+    "statics": ["addOnAndFloor", "fromJson", "stressed"],
     "methods": ["adjust", "free", "toJson"],
     "getters": ["method", "params"]
   },
@@ -4287,9 +4298,7 @@
       "indexOfRequired",
       "labelOf",
       "labels",
-      "ratingFromWarf",
-      "toJson",
-      "warf"
+      "toJson"
     ],
     "getters": ["nStates"]
   },
@@ -4307,14 +4316,35 @@
       "toJson",
       "toRows"
     ],
-    "getters": ["horizon", "nStates", "scale"]
+    "getters": [
+      "horizon",
+      "nStates",
+      "pathsPerState",
+      "rowCorrection",
+      "scale",
+      "seed",
+      "stream",
+      "terminalCounts",
+      "workBudget"
+    ]
   },
   "models.credit.migration.GeneratorMatrix": {
     "kind": "class",
     "constructor": true,
     "statics": ["fromJson", "fromTransitionMatrix"],
     "methods": ["exitRate", "free", "intensity", "toJson", "toRows"],
-    "getters": ["nStates", "regularizationL1", "roundTripError", "scale"]
+    "getters": [
+      "correction",
+      "maxCorrection",
+      "maxResidual",
+      "mode",
+      "nStates",
+      "projectionCorrection",
+      "removedMass",
+      "residual",
+      "scale",
+      "sourceHorizon"
+    ]
   },
   "models.credit.migration.RatingPath": {
     "kind": "class",
@@ -4337,13 +4367,13 @@
     "constructor": false,
     "statics": ["fromJson"],
     "methods": ["free", "toJson"],
-    "getters": ["defaultRate", "length", "paths"]
+    "getters": ["defaultFrequency", "length", "paths"]
   },
   "models.credit.migration.MigrationSimulator": {
     "kind": "class",
     "constructor": true,
     "statics": ["fromJson"],
-    "methods": ["empiricalMatrix", "free", "simulate", "toJson"],
+    "methods": ["free", "simulate", "simulatedTransitionMatrix", "toJson"],
     "getters": ["generator", "horizon"]
   },
   "models.credit.migration.project": {
@@ -4359,9 +4389,9 @@
   "models.credit.pd.MasterScale": {
     "kind": "class",
     "constructor": true,
-    "statics": ["defaultCalibration", "fromJson", "fromRegistryId"],
-    "methods": ["free", "mapPd", "mapPds", "mapScore", "toJson"],
-    "getters": ["grades", "nGrades"]
+    "statics": ["fromJson"],
+    "methods": ["free", "mapPd", "mapPds", "toJson"],
+    "getters": ["grades", "nGrades", "probabilityBasis", "snapshotId"]
   },
   "models.credit.pd.pitToTtc": {
     "kind": "function"
@@ -4396,7 +4426,7 @@
       "altmanZPrimeInput",
       "altmanZScore",
       "altmanZScoreInput",
-      "creditScoreReport",
+      "creditScore",
       "ohlsonOScore",
       "ohlsonOScoreInput",
       "zmijewskiInput",
@@ -4430,7 +4460,7 @@
   "models.credit.scoring.altmanEmScore": {
     "kind": "function"
   },
-  "models.credit.scoring.creditScoreReport": {
+  "models.credit.scoring.creditScore": {
     "kind": "function"
   },
   "models.credit.scoring.ohlsonOScore": {
@@ -4719,8 +4749,7 @@
       "priceHeston",
       "relativeStderr",
       "simulatePaths",
-      "strongError",
-      "strongErrorTable"
+      "strongError"
     ]
   },
   "models.monteCarlo.EuropeanPricer": {
@@ -4728,7 +4757,7 @@
     "constructor": true,
     "statics": [],
     "methods": ["free", "priceGbm"],
-    "getters": ["numPaths", "seed", "useParallel"]
+    "getters": ["antithetic", "numPaths", "seed", "useParallel"]
   },
   "models.monteCarlo.PathDependentPricer": {
     "kind": "class",
@@ -4754,9 +4783,6 @@
     "kind": "function"
   },
   "models.monteCarlo.strongError": {
-    "kind": "function"
-  },
-  "models.monteCarlo.strongErrorTable": {
     "kind": "function"
   },
   "models.monteCarlo.pathStatistics": {
@@ -4884,7 +4910,6 @@
       "getSurfaceVol",
       "getSurfaceVolClamped",
       "localVolFromImpliedVol",
-      "localVolFromImpliedVolSmoothed",
       "localVolSurfaceNew",
       "localVolValue",
       "materializeCubeExpirySlice",
@@ -4901,31 +4926,15 @@
   "models.volatility.SabrCalibrator": {
     "kind": "class",
     "constructor": true,
-    "statics": ["highPrecision"],
-    "methods": [
-      "calibrate",
-      "free",
-      "withAtmPinning",
-      "withMaxIterations",
-      "withShift",
-      "withTolerance"
-    ],
-    "getters": ["atmPinning", "maxIterations", "shift", "tolerance"]
+    "statics": [],
+    "methods": ["calibrate", "free"],
+    "getters": []
   },
   "models.volatility.SabrParameters": {
     "kind": "class",
     "constructor": true,
-    "statics": [
-      "equityDefault",
-      "fromJson",
-      "lognormal",
-      "normal",
-      "ratesDefault",
-      "ratesStandard",
-      "shiftedLognormal",
-      "shiftedNormal"
-    ],
-    "methods": ["free", "impliedVol", "isShifted", "supportsNegativeRates", "toJson"],
+    "statics": ["fromJson"],
+    "methods": ["free", "impliedVol", "isShifted", "toJson"],
     "getters": ["alpha", "beta", "nu", "rho", "shift"]
   },
   "models.volatility.SabrSmile": {
@@ -4974,9 +4983,6 @@
     "kind": "function"
   },
   "models.volatility.localVolFromImpliedVol": {
-    "kind": "function"
-  },
-  "models.volatility.localVolFromImpliedVolSmoothed": {
     "kind": "function"
   },
   "models.volatility.localVolSurfaceNew": {
@@ -5103,6 +5109,9 @@
     "kind": "function"
   },
   "models.hestonPrice": {
+    "kind": "function"
+  },
+  "models.satisfiesFeller": {
     "kind": "function"
   },
   "models.bsCosPrice": {
@@ -7839,6 +7848,7 @@
       "protectionLeg",
       "scenarioPricingOverrides",
       "series",
+      "settlement",
       "side",
       "upfront",
       "valuationConvention",
@@ -7848,24 +7858,20 @@
   "valuations.instruments.CdsTranche": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson", "standard"],
+    "statics": ["builder", "example", "fromJson", "new"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attachPct",
       "attributes",
-      "businessDayConvention",
-      "calendarId",
       "copula",
       "couponBp",
       "creditEvents",
       "creditIndexId",
-      "dateRegime",
-      "dayCount",
       "defaultModel",
       "detachPct",
       "discountCurveId",
       "expiry",
-      "frequency",
+      "firstCoveredDay",
       "id",
       "indexName",
       "indexVersion",
@@ -7874,10 +7880,10 @@
       "metricPricingOverrides",
       "notional",
       "scenarioPricingOverrides",
+      "schedule",
       "series",
+      "settlement",
       "side",
-      "startDate",
-      "stub",
       "upfront"
     ]
   },
@@ -7885,7 +7891,15 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": [
+      "free",
+      "impliedVol",
+      "marketDependencies",
+      "price",
+      "toBuilder",
+      "toDict",
+      "toJson"
+    ],
     "getters": [
       "attributes",
       "couponBp",
@@ -7902,6 +7916,7 @@
       "notional",
       "numConstituents",
       "optionType",
+      "outcome",
       "protectionStartConvention",
       "realizedLoss",
       "recoveryRate",
@@ -8052,16 +8067,11 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
-      "autocallBarriers",
-      "capLevel",
-      "couponBarriers",
-      "coupons",
       "dayCount",
       "defaultModel",
       "discountCurveId",
       "divYieldId",
       "expiry",
-      "finalBarrier",
       "finalPayoffType",
       "id",
       "initialLevel",
@@ -8069,11 +8079,12 @@
       "memoryCoupons",
       "metricPricingOverrides",
       "notional",
-      "observationDates",
+      "observations",
       "pastFixings",
-      "paymentDates",
+      "principalStatus",
       "scenarioPricingOverrides",
       "spotId",
+      "strikeSettingDate",
       "underlyingTicker",
       "volSurfaceId"
     ]
@@ -8084,16 +8095,11 @@
     "statics": [],
     "methods": [
       "attributes",
-      "autocallBarriers",
       "build",
-      "capLevel",
-      "couponBarriers",
-      "coupons",
       "dayCount",
       "discountCurveId",
       "divYieldId",
       "expiry",
-      "finalBarrier",
       "finalPayoffType",
       "free",
       "id",
@@ -8102,11 +8108,12 @@
       "memoryCoupons",
       "metricPricingOverrides",
       "notional",
-      "observationDates",
+      "observations",
       "pastFixings",
-      "paymentDates",
+      "principalStatus",
       "scenarioPricingOverrides",
       "spotId",
+      "strikeSettingDate",
       "underlyingTicker",
       "volSurfaceId"
     ],
@@ -8134,10 +8141,12 @@
       "metricPricingOverrides",
       "notional",
       "pastFixings",
+      "paymentStatus",
       "payoffType",
       "resetDates",
       "scenarioPricingOverrides",
       "spotId",
+      "strikeSettingDate",
       "underlyingTicker",
       "volSurfaceId"
     ]
@@ -8164,10 +8173,12 @@
       "metricPricingOverrides",
       "notional",
       "pastFixings",
+      "paymentStatus",
       "payoffType",
       "resetDates",
       "scenarioPricingOverrides",
       "spotId",
+      "strikeSettingDate",
       "underlyingTicker",
       "volSurfaceId"
     ],
@@ -8276,6 +8287,7 @@
     "statics": ["builder", "example", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
+      "atHitPayment",
       "attributes",
       "barrier",
       "barrierType",
@@ -8290,6 +8302,7 @@
       "instrumentPricingOverrides",
       "metricPricingOverrides",
       "monitoring",
+      "monitoringStartDate",
       "observedBarrierBreached",
       "optionType",
       "quantity",
@@ -8307,6 +8320,7 @@
     "constructor": false,
     "statics": [],
     "methods": [
+      "atHitPayment",
       "attributes",
       "barrier",
       "barrierType",
@@ -8322,6 +8336,7 @@
       "instrumentPricingOverrides",
       "metricPricingOverrides",
       "monitoring",
+      "monitoringStartDate",
       "observedBarrierBreached",
       "optionType",
       "quantity",
@@ -8354,6 +8369,7 @@
       "lookbackType",
       "metricPricingOverrides",
       "monitoring",
+      "monitoringStart",
       "observedMax",
       "observedMin",
       "optionType",
@@ -8384,6 +8400,7 @@
       "lookbackType",
       "metricPricingOverrides",
       "monitoring",
+      "monitoringStart",
       "observedMax",
       "observedMin",
       "optionType",
@@ -8408,6 +8425,7 @@
       "id",
       "instrumentPricingOverrides",
       "metricPricingOverrides",
+      "paymentStatus",
       "scenarioPricingOverrides",
       "terms"
     ]
@@ -8423,6 +8441,7 @@
       "id",
       "instrumentPricingOverrides",
       "metricPricingOverrides",
+      "paymentStatus",
       "scenarioPricingOverrides",
       "terms"
     ],
@@ -10333,6 +10352,7 @@
     "constructor": false,
     "statics": [],
     "methods": [
+      "atHitPayment",
       "attributes",
       "barrier",
       "barrierDirection",
@@ -10362,6 +10382,7 @@
     "constructor": false,
     "statics": [],
     "methods": [
+      "atHitPayment",
       "attributes",
       "barrier",
       "barrierType",
@@ -10650,6 +10671,7 @@
     "statics": ["builder", "example", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
+      "atHitPayment",
       "attributes",
       "barrier",
       "barrierDirection",
@@ -10678,6 +10700,7 @@
     "statics": ["builder", "example", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
+      "atHitPayment",
       "attributes",
       "barrier",
       "barrierType",
@@ -11059,6 +11082,7 @@
       "protectionLeg",
       "scenarioPricingOverrides",
       "series",
+      "settlement",
       "side",
       "upfront",
       "valuationConvention",
@@ -11074,18 +11098,14 @@
       "attachPct",
       "attributes",
       "build",
-      "businessDayConvention",
-      "calendarId",
       "copula",
       "couponBp",
       "creditEvents",
       "creditIndexId",
-      "dateRegime",
-      "dayCount",
       "detachPct",
       "discountCurveId",
+      "firstCoveredDay",
       "free",
-      "frequency",
       "id",
       "indexName",
       "indexVersion",
@@ -11094,10 +11114,10 @@
       "metricPricingOverrides",
       "notional",
       "scenarioPricingOverrides",
+      "schedule",
       "series",
+      "settlement",
       "side",
-      "startDate",
-      "stub",
       "upfront"
     ],
     "getters": []
@@ -11123,6 +11143,7 @@
       "notional",
       "numConstituents",
       "optionType",
+      "outcome",
       "protectionStartConvention",
       "realizedLoss",
       "recoveryRate",

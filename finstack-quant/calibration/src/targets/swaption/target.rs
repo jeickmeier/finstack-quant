@@ -3,6 +3,7 @@
 use crate::CalibrationReport;
 use crate::api::schema::{SurfaceExtrapolationPolicy, SwaptionVolConvention, SwaptionVolParams};
 use crate::config::CalibrationConfig;
+use crate::constants::OrderedF64;
 use crate::quotes::MarketQuote;
 use crate::quotes::VolQuote;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
@@ -14,7 +15,10 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
 use finstack_quant_core::market_data::surfaces::VolCube;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters};
+use finstack_quant_models::volatility::get_cube_vol;
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrCalibrator, SabrParameters,
+};
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_rates::swaption::{contractual_swap_tenor_years, is_usd_overnight};
 use std::collections::BTreeMap;
@@ -78,8 +82,8 @@ pub(crate) fn solve(
     context: &MarketContext,
     config: &CalibrationConfig,
 ) -> Result<(VolCube, CalibrationReport)> {
-    // Group quotes by (expiry_years, tenor_years) using stable basis-point keys.
-    let mut grouped_quotes: BTreeMap<(u64, u64), Vec<&VolQuote>> = BTreeMap::new();
+    // Group quotes by (expiry_years, tenor_years) using exact contractual year fractions.
+    let mut grouped_quotes: BTreeMap<(OrderedF64, OrderedF64), Vec<&VolQuote>> = BTreeMap::new();
     // Option time matches the swaption pricers and is independent of the
     // fixed leg's accrual convention.
     let day_count = DayCount::Act365F;
@@ -104,7 +108,7 @@ pub(crate) fn solve(
             let t_exp =
                 day_count.year_fraction(params.base_date, *expiry, DayCountContext::default())?;
             let t_ten = contractual_swap_tenor_years(swap_start, swap_end)?;
-            let key = (to_basis_points(t_exp), to_basis_points(t_ten));
+            let key = (OrderedF64(t_exp), OrderedF64(t_ten));
             if let Some(VolQuote::SwaptionVol {
                 convention: existing,
                 ..
@@ -127,6 +131,28 @@ pub(crate) fn solve(
         ));
     }
 
+    // Every source quote must be replayable on the delivered grid. Check
+    // coverage before fitting, independently of any policy for constructing
+    // additional target points outside the fitted support.
+    for (&(expiry, tenor), bucket) in &grouped_quotes {
+        for (axis, t, grid) in [
+            ("expiry", expiry.into_inner(), &params.target_expiries),
+            ("tenor", tenor.into_inner(), &params.target_tenors),
+        ] {
+            let (Some(&first), Some(&last)) = (grid.first(), grid.last()) else {
+                return Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::TooFewPoints,
+                ));
+            };
+            if t < first || t > last {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Published swaption cube cannot reprice quote '{}': {axis} {t} is out of bounds [{first}, {last}]. sabr_extrapolation applies only to construction, not quote replay.",
+                    bucket[0].id()
+                )));
+            }
+        }
+    }
+
     let vol_fit_tolerance = params.vol_tolerance.unwrap_or(0.0015);
     if !vol_fit_tolerance.is_finite() || vol_fit_tolerance <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
@@ -134,16 +160,16 @@ pub(crate) fn solve(
         ));
     }
 
-    let mut sabr_params: BTreeMap<(u64, u64), SabrParameters> = BTreeMap::new();
+    let mut sabr_params: BTreeMap<(OrderedF64, OrderedF64), SabrParameters> = BTreeMap::new();
     // Preserve each bucket's calibration forward for its ATM anchor.
-    let mut calibration_forwards: BTreeMap<(u64, u64), f64> = BTreeMap::new();
-    let mut bucket_errors: BTreeMap<(u64, u64), String> = BTreeMap::new();
+    let mut calibration_forwards: BTreeMap<(OrderedF64, OrderedF64), f64> = BTreeMap::new();
+    let mut bucket_errors: BTreeMap<(OrderedF64, OrderedF64), String> = BTreeMap::new();
     let mut count = 0;
     let mut total_iterations = 0;
     let mut sabr_winning_starts = Vec::new();
     let mut sabr_winning_iterations = Vec::new();
     let mut sabr_residual_evaluations = Vec::new();
-    let mut sabr_bound_hits = Vec::new();
+    let mut fit_diagnostics = Vec::new();
     let mut expiries_axis = Vec::new();
     let mut tenors_axis = Vec::new();
 
@@ -214,44 +240,35 @@ pub(crate) fn solve(
             continue;
         }
 
-        let relative_tolerance =
-            match crate::targets::setup::relative_vol_tolerance(vol_fit_tolerance, &vols) {
-                Ok(tolerance) => tolerance,
-                Err(error) => {
-                    bucket_errors.insert((*kb_exp, *kb_ten), error.to_string());
-                    continue;
-                }
-            };
-        let sabr_calibrator = SabrCalibrator::new()
-            .with_tolerance(relative_tolerance)
-            .with_max_iterations(config.solver.max_iterations());
-
-        let (calibrator, quote_type) = match params.vol_convention {
-            SwaptionVolConvention::Normal => (
-                Ok(sabr_calibrator.with_atm_pinning(true)),
-                VolQuoteType::Normal,
-            ),
-            SwaptionVolConvention::Lognormal => (Ok(sabr_calibrator), VolQuoteType::BlackLognormal),
+        use finstack_quant_models::volatility::VolatilityConvention;
+        let (shift, convention) = match params.vol_convention {
+            SwaptionVolConvention::Normal => (None, VolatilityConvention::Normal),
+            SwaptionVolConvention::Lognormal => (None, VolatilityConvention::Lognormal),
             SwaptionVolConvention::ShiftedLognormal { shift } => (
-                sabr_calibrator.with_shift(Some(shift)),
-                VolQuoteType::ShiftedBlackLognormal,
+                Some(shift),
+                VolatilityConvention::ShiftedLognormal { shift },
             ),
         };
-        let res = calibrator.and_then(|calibrator| {
-            calibrator.calibrate(
-                fwd_rate,
-                &strikes,
-                &vols,
-                t_exp,
-                params.sabr_beta,
-                quote_type,
-            )
+        let res = SabrCalibrator::new(params.sabr_controls)?.calibrate(&SabrCalibrationRequest {
+            forward: fwd_rate,
+            strikes,
+            market_vols: vols,
+            time_to_expiry: t_exp,
+            beta: params.sabr_beta,
+            convention,
+            shift,
+            mode: params.sabr_mode,
+            max_abs_quote_error: vol_fit_tolerance,
+            companion_quotes: points,
         });
-
         match res {
             Ok(outcome) => {
-                total_iterations += outcome.total_iterations;
-                let bucket = format!("T={t_exp:.6},tenor={:.6}", *kb_ten as f64 / 10_000.0);
+                total_iterations += outcome.winning_iterations;
+                fit_diagnostics.push(
+                    serde_json::to_string(&outcome)
+                        .map_err(|e| finstack_quant_core::Error::Internal(e.to_string()))?,
+                );
+                let bucket = format!("T={t_exp:.6},tenor={:.6}", kb_ten.into_inner());
                 sabr_winning_starts.push(format!(
                     "{bucket}:alpha={:.8},nu={:.8},rho={:.8}",
                     outcome.winning_start[0], outcome.winning_start[1], outcome.winning_start[2]
@@ -259,12 +276,7 @@ pub(crate) fn solve(
                 sabr_winning_iterations.push(format!("{bucket}:{}", outcome.winning_iterations));
                 sabr_residual_evaluations
                     .push(format!("{bucket}:{}", outcome.residual_evaluations));
-                if !outcome.parameters_at_bounds.is_empty() {
-                    sabr_bound_hits.push(format!(
-                        "{bucket}:{}",
-                        outcome.parameters_at_bounds.join("|")
-                    ));
-                }
+
                 let p = outcome.parameters;
                 sabr_params.insert((*kb_exp, *kb_ten), p);
                 calibration_forwards.insert((*kb_exp, *kb_ten), fwd_rate);
@@ -279,15 +291,40 @@ pub(crate) fn solve(
         }
     }
 
+    if !bucket_errors.is_empty() {
+        let total_buckets = count + bucket_errors.len();
+        // Summarise the failed buckets (expiry,tenor in years) with their errors.
+        let mut failures: Vec<String> = bucket_errors
+            .iter()
+            .map(|((kb_exp, kb_ten), err)| {
+                format!(
+                    "(expiry={:.4},tenor={:.4}): {}",
+                    kb_exp.into_inner(),
+                    kb_ten.into_inner(),
+                    err
+                )
+            })
+            .collect();
+        failures.sort();
+        let summary = format!(
+            "Swaption vol surface calibration failed: {} of {} SABR bucket(s) did not \
+             calibrate. Swaption SABR params missing for the failed buckets: [{}]",
+            bucket_errors.len(),
+            total_buckets,
+            failures.join("; "),
+        );
+        return Err(finstack_quant_core::Error::Calibration {
+            message: summary,
+            category: "swaption_vol".into(),
+        });
+    }
+
     // Build grid (ATM vols on the target expiry–tenor grid).
     let target_expiries = params.target_expiries.clone();
     let target_tenors = params.target_tenors.clone();
 
     let extrap_policy = params.sabr_extrapolation;
-    let allow_missing = params.allow_sabr_missing_bucket_fallback;
 
-    // Bucket keys are rounded only for grouping. All model, interpolation,
-    // and published coordinates retain the exact contractual year fractions.
     expiries_axis.sort_by(f64::total_cmp);
     expiries_axis.dedup();
     tenors_axis.sort_by(f64::total_cmp);
@@ -317,15 +354,9 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
         if let Some((min_ten, max_ten)) = tenor_bounds {
             for &t in &target_tenors {
                 if t < min_ten || t > max_ten {
-                    let failed = bucket_errors
-                        .iter()
-                        .filter(|((_, tenor), _)| ((*tenor as f64 / 10_000.0) - t).abs() < 1e-4)
-                        .map(|(_, error)| error.as_str())
-                        .collect::<Vec<_>>()
-                        .join("; ");
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "Swaption target tenor {t:.6} is out of bounds for calibrated tenors \
-                         [{min_ten:.6}, {max_ten:.6}]. Failed target bucket: {failed}. \
+                         [{min_ten:.6}, {max_ten:.6}]. \
                          Set params.sabr_extrapolation='clamp' to allow flat extrapolation."
                     )));
                 }
@@ -340,7 +371,7 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
     let mut cube_forwards: Vec<f64> = Vec::new();
     for &texp in &target_expiries {
         for &tten in &target_tenors {
-            let key = (to_basis_points(texp), to_basis_points(tten));
+            let key = (OrderedF64(texp), OrderedF64(tten));
 
             let is_clamped = if extrap_policy == SurfaceExtrapolationPolicy::Clamp {
                 let mut clamped = false;
@@ -366,7 +397,6 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
                     &sabr_params,
                     (&expiries_axis, &tenors_axis),
                     extrap_policy,
-                    allow_missing,
                 );
                 if p.is_some() {
                     interpolated_points += 1;
@@ -387,7 +417,8 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
                     calculate_forward_swap_rate_years(params, texp, tten, &leg_conv, context)?
                 };
 
-                let core_params = SabrParameterData::new(p.alpha, p.beta, p.nu, p.rho, p.shift)?;
+                let core_params =
+                    SabrParameterData::new(p.alpha(), p.beta(), p.nu(), p.rho(), p.shift())?;
 
                 cube_params.push(core_params);
                 cube_forwards.push(f);
@@ -396,18 +427,12 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
                 // placeholder cube.
                 let available: Vec<String> = sabr_params
                     .keys()
-                    .map(|(e, t)| {
-                        format!("({:.4},{:.4})", *e as f64 / 10000.0, *t as f64 / 10000.0)
-                    })
+                    .map(|(e, t)| format!("({:.4},{:.4})", e.into_inner(), t.into_inner()))
                     .collect();
-                let bucket_hint = bucket_errors
-                    .get(&key)
-                    .cloned()
-                    .unwrap_or_else(|| "no bucket-specific error recorded".to_string());
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Swaption SABR params missing for target (expiry={texp:.4}, tenor={tten:.4}); \
-                     available={:?}; bucket_error={}",
-                    available, bucket_hint
+                     available={:?}",
+                    available
                 )));
             };
         }
@@ -435,6 +460,7 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
                 expiry,
                 strike,
                 vol,
+                quote_type,
                 ..
             },
         ) = quote
@@ -444,13 +470,7 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
             let expiry =
                 day_count.year_fraction(params.base_date, *expiry, DayCountContext::default())?;
             let tenor = contractual_swap_tenor_years(start, end)?;
-            use finstack_quant_models::volatility::{VolatilityConvention, get_cube_vol};
-            let convention = match params.vol_convention {
-                SwaptionVolConvention::Normal => VolatilityConvention::Normal,
-                SwaptionVolConvention::Lognormal
-                | SwaptionVolConvention::ShiftedLognormal { .. } => VolatilityConvention::Lognormal,
-            };
-            let fitted = get_cube_vol(&cube, expiry, tenor, *strike, convention).map_err(|error| {
+            let fitted = get_cube_vol(&cube, expiry, tenor, *strike, *quote_type).map_err(|error| {
                 finstack_quant_core::Error::Validation(format!(
                     "Published swaption cube cannot reprice quote '{}' at expiry {expiry}, tenor {tenor}, strike {strike}: {error}",
                     vol_quote.id()
@@ -477,10 +497,7 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
             SurfaceExtrapolationPolicy::Clamp => "clamp",
         },
     );
-    report.update_metadata(
-        "allow_sabr_missing_bucket_fallback",
-        allow_missing.to_string(),
-    );
+
     report.update_metadata(
         "interpolated_target_points",
         interpolated_points.to_string(),
@@ -492,47 +509,22 @@ Set params.sabr_extrapolation='clamp' to allow flat extrapolation.",
         "sabr_residual_evaluations",
         sabr_residual_evaluations.join(";"),
     );
-    report.update_metadata("sabr_parameters_at_bounds", sabr_bound_hits.join(";"));
+    report.update_metadata("sabr_fits", format!("[{}]", fit_diagnostics.join(",")));
+    report.update_metadata("iteration_basis", "selected_starts");
 
-    // Item 3: a failed SABR expiry/tenor bucket must fail the surface calibration.
-    //
-    // Each bucket either calibrates (incrementing `count` and contributing per-strike
-    // residuals) or fails (recorded in `bucket_errors` and `continue`d). The success
-    // report was previously built from `residuals` alone — so a surface where most
-    // buckets failed to fit still reported success because the survivors' residuals
-    // were all in tolerance. A partially-fitted vol surface is NOT a calibrated
-    // surface: mark the report failed whenever any bucket failed.
     report.update_metadata("calibrated_buckets", count.to_string());
     report.update_metadata("failed_buckets", bucket_errors.len().to_string());
-    if !bucket_errors.is_empty() {
-        let total_buckets = count + bucket_errors.len();
-        // Summarise the failed buckets (expiry,tenor in years) with their errors.
-        let mut failures: Vec<String> = bucket_errors
-            .iter()
-            .map(|((kb_exp, kb_ten), err)| {
-                format!(
-                    "(expiry={:.4},tenor={:.4}): {}",
-                    *kb_exp as f64 / 10000.0,
-                    *kb_ten as f64 / 10000.0,
-                    err
-                )
-            })
-            .collect();
-        failures.sort();
-        let summary = format!(
-            "Swaption vol surface calibration failed: {} of {} SABR bucket(s) did not \
-             calibrate. Failed buckets: [{}]",
-            bucket_errors.len(),
-            total_buckets,
-            failures.join("; "),
-        );
-        report.success = false;
-        report.validation_passed = false;
-        report.validation_error = Some(summary.clone());
-        report.convergence_reason = summary;
-    }
-
-    report.update_solver_config(config.solver.clone());
+    report.update_solver_config(
+        config
+            .solver
+            .clone()
+            .with_tolerance(params.sabr_controls.residual_tolerance)
+            .with_max_iterations(params.sabr_controls.max_iterations),
+    );
+    report.update_metadata(
+        "solver_step_tolerance",
+        params.sabr_controls.step_tolerance.to_string(),
+    );
 
     Ok((cube, report))
 }
@@ -829,9 +821,12 @@ fn bracket_axis(
     if axis.is_empty() {
         return None;
     }
+    if let Some(index) = axis.iter().position(|&level| level == target) {
+        return Some((index, index));
+    }
     if axis.len() == 1 {
         let only = axis[0];
-        if (target - only).abs() < 1e-12 {
+        if target == only {
             return Some((0, 0));
         }
         return match extrapolation {
@@ -866,10 +861,9 @@ fn bracket_axis(
 pub(super) fn interpolate_sabr_params_bilinear(
     target_expiry: f64,
     target_tenor: f64,
-    sabr_params: &BTreeMap<(u64, u64), SabrParameters>,
+    sabr_params: &BTreeMap<(OrderedF64, OrderedF64), SabrParameters>,
     axes: (&[f64], &[f64]),
     extrapolation: SurfaceExtrapolationPolicy,
-    allow_missing_bucket_fallback: bool,
 ) -> Option<SabrParameters> {
     if sabr_params.is_empty() {
         return None;
@@ -889,7 +883,7 @@ pub(super) fn interpolate_sabr_params_bilinear(
     let t_hi = tenors[ti_hi];
 
     let fetch = |e: f64, t: f64| -> Option<&SabrParameters> {
-        let key = (to_basis_points(e), to_basis_points(t));
+        let key = (OrderedF64(e), OrderedF64(t));
         sabr_params.get(&key)
     };
 
@@ -900,52 +894,32 @@ pub(super) fn interpolate_sabr_params_bilinear(
     // 1D tenor interpolation at a single expiry.
     if ei_lo == ei_hi && ti_lo != ti_hi {
         let p_lo = fetch(e_lo, t_lo)?;
-        let p_hi = if allow_missing_bucket_fallback {
-            fetch(e_lo, t_hi).unwrap_or(p_lo)
-        } else {
-            fetch(e_lo, t_hi)?
-        };
+        let p_hi = fetch(e_lo, t_hi)?;
         let wy = if (t_hi - t_lo).abs() > 0.0 {
             (target_tenor - t_lo) / (t_hi - t_lo)
         } else {
             0.0
         };
-        return Some(interpolate_sabr_linear(p_lo, p_hi, wy));
+        return interpolate_sabr_linear(p_lo, p_hi, wy);
     }
 
     // 1D expiry interpolation at a single tenor.
     if ti_lo == ti_hi && ei_lo != ei_hi {
         let p_lo = fetch(e_lo, t_lo)?;
-        let p_hi = if allow_missing_bucket_fallback {
-            fetch(e_hi, t_lo).unwrap_or(p_lo)
-        } else {
-            fetch(e_hi, t_lo)?
-        };
+        let p_hi = fetch(e_hi, t_lo)?;
         let wx = if (e_hi - e_lo).abs() > 0.0 {
             (target_expiry - e_lo) / (e_hi - e_lo)
         } else {
             0.0
         };
-        return Some(interpolate_sabr_linear(p_lo, p_hi, wx));
+        return interpolate_sabr_linear(p_lo, p_hi, wx);
     }
 
-    // Full bilinear (with deterministic fallbacks for missing corners).
+    // Full bilinear interpolation requires all four source nodes.
     let p_00 = fetch(e_lo, t_lo)?;
-    let p_10 = if allow_missing_bucket_fallback {
-        fetch(e_hi, t_lo).unwrap_or(p_00)
-    } else {
-        fetch(e_hi, t_lo)?
-    };
-    let p_01 = if allow_missing_bucket_fallback {
-        fetch(e_lo, t_hi).unwrap_or(p_00)
-    } else {
-        fetch(e_lo, t_hi)?
-    };
-    let p_11 = if allow_missing_bucket_fallback {
-        fetch(e_hi, t_hi).unwrap_or(p_10)
-    } else {
-        fetch(e_hi, t_hi)?
-    };
+    let p_10 = fetch(e_hi, t_lo)?;
+    let p_01 = fetch(e_lo, t_hi)?;
+    let p_11 = fetch(e_hi, t_hi)?;
 
     let wx = if (e_hi - e_lo).abs() > 0.0 {
         (target_expiry - e_lo) / (e_hi - e_lo)
@@ -958,31 +932,37 @@ pub(super) fn interpolate_sabr_params_bilinear(
         0.0
     };
 
-    Some(interpolate_sabr_bilinear(p_00, p_10, p_01, p_11, wx, wy))
+    interpolate_sabr_bilinear(p_00, p_10, p_01, p_11, wx, wy)
 }
 
-fn interpolate_sabr_linear(p0: &SabrParameters, p1: &SabrParameters, w: f64) -> SabrParameters {
-    let w = w.clamp(0.0, 1.0);
-
-    // Preserve positivity with log-space interpolation.
-    let log_alpha0 = p0.alpha.max(1e-16).ln();
-    let log_alpha1 = p1.alpha.max(1e-16).ln();
-    let log_nu0 = p0.nu.max(1e-16).ln();
-    let log_nu1 = p1.nu.max(1e-16).ln();
-
-    let alpha = (log_alpha0 * (1.0 - w) + log_alpha1 * w).exp();
-    let nu = (log_nu0 * (1.0 - w) + log_nu1 * w).exp();
-
-    let rho_raw = p0.rho * (1.0 - w) + p1.rho * w;
-    let rho = rho_raw.clamp(-0.999, 0.999);
-
-    SabrParameters {
-        alpha,
-        beta: p0.beta,
-        nu,
-        rho,
-        shift: p0.shift,
+fn interpolate_sabr_linear(
+    p0: &SabrParameters,
+    p1: &SabrParameters,
+    w: f64,
+) -> Option<SabrParameters> {
+    if p0.shift() != p1.shift() || p0.beta() != p1.beta() || !(0.0..=1.0).contains(&w) {
+        return None;
     }
+    if w == 0.0 {
+        return Some(p0.clone());
+    }
+    if w == 1.0 {
+        return Some(p1.clone());
+    }
+    let geometric = |a: f64, b: f64| {
+        if a == b {
+            a
+        } else {
+            ((1.0 - w) * a.ln() + w * b.ln()).exp()
+        }
+    };
+    let alpha = geometric(p0.alpha(), p1.alpha());
+    let nu = geometric(p0.nu(), p1.nu());
+    if nu == 0.0 && p0.nu() > 0.0 && p1.nu() > 0.0 {
+        return None;
+    }
+    let rho = (1.0 - w) * p0.rho() + w * p1.rho();
+    SabrParameters::new(alpha, p0.beta(), nu, rho, p0.shift()).ok()
 }
 
 fn interpolate_sabr_bilinear(
@@ -992,12 +972,9 @@ fn interpolate_sabr_bilinear(
     p_11: &SabrParameters,
     wx: f64,
     wy: f64,
-) -> SabrParameters {
-    let wx = wx.clamp(0.0, 1.0);
-    let wy = wy.clamp(0.0, 1.0);
-
-    let p0 = interpolate_sabr_linear(p_00, p_10, wx);
-    let p1 = interpolate_sabr_linear(p_01, p_11, wx);
+) -> Option<SabrParameters> {
+    let p0 = interpolate_sabr_linear(p_00, p_10, wx)?;
+    let p1 = interpolate_sabr_linear(p_01, p_11, wx)?;
     interpolate_sabr_linear(&p0, &p1, wy)
 }
 
@@ -1017,8 +994,4 @@ pub(crate) struct SwaptionLegConventions<'a> {
     pub(crate) float_reset_lag_days: i32,
     fixing_calendar_id: &'a str,
     pub(crate) float_compounding: FloatingLegCompounding,
-}
-
-pub(super) fn to_basis_points(value: f64) -> u64 {
-    (value * 10000.0).round() as u64
 }

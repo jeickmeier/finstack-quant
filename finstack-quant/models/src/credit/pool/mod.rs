@@ -13,8 +13,8 @@ pub use correlation::CorrelationStructure;
 pub use default::per_name::{PerNameCopulaDefault, PoolGranularity};
 pub use default::spec::StochasticDefaultSpec;
 pub use default::traits::StochasticDefault;
-pub use prepayment::spec::StochasticPrepaySpec;
+pub use prepayment::spec::{RegimeInitialization, StochasticPrepaySpec};
 pub use prepayment::traits::{PrepaymentState, StochasticPrepayment};
+pub use smm::{MonthlyControls, MonthlyEstimate};
 
-pub(super) use smm::capped_annual_to_monthly;
 use smm::expected_shocked_smm;

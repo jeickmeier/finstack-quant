@@ -9,9 +9,9 @@ await init({
 
 test('high-intensity zero-size structural jumps preserve GBM default probability', () => {
   const credit = models.credit;
-  const diffusion = new credit.MertonModel(100, 0.2, 80, 0.05);
+  const diffusion = new credit.MertonModel(100, 0.2, 80, 0.05, 0, 'terminal', 'geometric_brownian');
   const barrier = credit.MertonBarrierType.terminal();
-  const dynamics = credit.AssetDynamics.jumpDiffusion(746, 0, 0);
+  const dynamics = credit.AssetDynamics.jumpDiffusion(746, 0, 0, 1e-16, 1_000_000);
   const jumps = new credit.MertonModel(
     100,
     0.2,
@@ -35,7 +35,7 @@ test('high-intensity zero-size structural jumps preserve GBM default probability
 });
 
 test('conditional LGD keeps a positive logistic tail', () => {
-  const spec = models.correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 1);
+  const spec = models.correlation.RecoverySpec.logisticNormal(0.5, 1.0, 1);
   const recovery = spec.build();
   try {
     assert.ok(Math.abs(recovery.conditionalLgd(40) / 4.248354255291589e-18 - 1) < 1e-14);
@@ -50,7 +50,7 @@ for (const [mean, lgd] of [
   [0.99, 0.01],
 ]) {
   test(`zero-volatility recovery preserves location ${mean}`, () => {
-    const spec = models.correlation.RecoverySpec.marketCorrelated(mean, 0, 0);
+    const spec = models.correlation.RecoverySpec.constant(mean);
     const recovery = spec.build();
 
     assert.equal(spec.expectedRecovery, undefined);
@@ -66,7 +66,7 @@ for (const [mean, lgd] of [
 }
 
 test('near-boundary recovery expectation resolves the steep Gaussian curve', () => {
-  const spec = models.correlation.RecoverySpec.marketCorrelated(0.01, 0.25, 0.4);
+  const spec = models.correlation.RecoverySpec.logisticNormal(0.01, 25.25252525252525, 0.4);
   const recovery = spec.build();
   try {
     assert.ok(Math.abs(recovery.expectedRecovery - 0.4279876161844263) < 1e-10);
@@ -84,12 +84,12 @@ test('labeled transition matrices preserve probabilities and validate every labe
     [0.1, 0.8, 0.1],
     [0, 0, 1],
   ];
-  const scale = migration.RatingScale.custom(labels);
-  const inferred = migration.TransitionMatrix.fromLabeled(labels, labels, rows, 1);
-  assert.deepEqual(inferred.toRows(), rows);
-  assert.deepEqual(inferred.scale.labels(), labels);
-  assert.equal(inferred.scale.defaultState(), 2);
-  assert.equal(inferred.probability('A', 'B'), 0.08);
+  const scale = migration.RatingScale.custom(labels, 'D');
+  const ordered = migration.TransitionMatrix.fromLabeled(labels, labels, rows, 1, scale.toJson());
+  assert.deepEqual(ordered.toRows(), rows);
+  assert.deepEqual(ordered.scale.labels(), labels);
+  assert.equal(ordered.scale.defaultState(), 2);
+  assert.equal(ordered.probability('A', 'B'), 0.08);
   for (const suppliedScale of [scale.toJson(), JSON.parse(scale.toJson())]) {
     const matrix = migration.TransitionMatrix.fromLabeled(
       labels,
@@ -113,7 +113,7 @@ test('labeled transition matrices preserve probabilities and validate every labe
     );
   }
   assert.throws(
-    () => migration.TransitionMatrix.fromLabeled(labels, ['B', 'A', 'D'], rows, 1),
+    () => migration.TransitionMatrix.fromLabeled(labels, ['B', 'A', 'D'], rows, 1, scale.toJson()),
     /scale mismatch/
   );
   assert.throws(
@@ -131,13 +131,20 @@ test('labeled transition matrices preserve probabilities and validate every labe
     /scale mismatch/
   );
   assert.throws(
-    () => migration.TransitionMatrix.fromLabeled(['A', 'A', 'D'], ['A', 'A', 'D'], rows, 1),
-    /duplicate/
+    () =>
+      migration.TransitionMatrix.fromLabeled(
+        ['A', 'A', 'D'],
+        ['A', 'A', 'D'],
+        rows,
+        1,
+        scale.toJson()
+      ),
+    /scale mismatch/
   );
 });
 
 test('canonical recovery samples use both factors and conditional means integrate obligor variation', () => {
-  const spec = models.correlation.RecoverySpec.marketCorrelated(0.4, 0.25, 0.4);
+  const spec = models.correlation.RecoverySpec.logisticNormal(0.4, 1.0416666666666667, 0.4);
   const model = spec.build();
   try {
     assert.equal(model.sampleRecovery(0, 0), 0.4);
@@ -165,13 +172,13 @@ test('canonical recovery samples use both factors and conditional means integrat
 
 test('inactive jumps preserve seeded GBM paths while active drift overflow fails', () => {
   const { credit } = models;
-  const gbm = new credit.MertonModel(100, 0.2, 80, 0.05);
+  const gbm = new credit.MertonModel(100, 0.2, 80, 0.05, 0, 'terminal', 'geometric_brownian');
   for (const [intensity, mark] of [
     [0, 1000],
     [1e100, 0],
     [1, 1000],
   ]) {
-    const dynamics = credit.AssetDynamics.jumpDiffusion(intensity, mark, 0);
+    const dynamics = credit.AssetDynamics.jumpDiffusion(intensity, mark, 0, 1e-16, 1_000_000);
     const jump = new credit.MertonModel(
       100,
       0.2,
@@ -185,12 +192,12 @@ test('inactive jumps preserve seeded GBM paths while active drift overflow fails
       const invalid = (e) => e.kind === 'validation';
       assert.throws(() => jump.defaultProbability(1), invalid);
       assert.throws(() => jump.distanceToDefault(1), invalid);
-      assert.throws(() => jump.simulatePaths(4, 8, 1, 42, true), invalid);
+      assert.throws(() => jump.simulatePaths(4, 8, 1, 42, 0, true), invalid);
     } else {
       assert.equal(jump.defaultProbability(1), gbm.defaultProbability(1));
       for (const paired of [false, true]) {
-        const actual = jump.simulatePaths(4, 8, 1, 42, paired);
-        const expected = gbm.simulatePaths(4, 8, 1, 42, paired);
+        const actual = jump.simulatePaths(4, 8, 1, 42, 0, paired);
+        const expected = gbm.simulatePaths(4, 8, 1, 42, 0, paired);
         assert.equal(actual.toJson(), expected.toJson());
         actual.free();
         expected.free();
@@ -200,4 +207,27 @@ test('inactive jumps preserve seeded GBM paths while active drift overflow fails
     dynamics.free();
   }
   gbm.free();
+});
+
+test('jump cutoff reports omitted probability', () => {
+  const dynamics = models.credit.AssetDynamics.jumpDiffusion(1, -0.2, 0.1, 0.1, 20);
+  const model = new models.credit.MertonModel(
+    100,
+    0.2,
+    80,
+    0.05,
+    0,
+    'terminal',
+    JSON.parse(dynamics.toJson())
+  );
+  try {
+    // Offline 80-digit Decimal log of the Poisson(1) mass above count two.
+    const [count, tail] = model.jumpTruncation(1);
+    assert.equal(count, 3);
+    assert.ok(Math.abs(tail + 2.5219682600314) < 1e-13);
+    assert.equal(model.jumpTruncation(0), null);
+  } finally {
+    model.free();
+    dynamics.free();
+  }
 });

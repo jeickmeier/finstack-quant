@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-02: PD cycle adjustment, master scales and rating calibration data
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing Gaussian PD transforms, embedded scales, rating-factor tables and product callers observed. Checked calculation, explicit snapshots and caller reconciliation are pending.
-- Validation status: Primary references, selected tests and independent conditional-PD, cohort, bin and factor examples reviewed. Runtime, host, empirical and regulatory qualification are pending.
+- Implementation status: Implemented explicit dated scales and factor tables, checked cycle transforms, cohort means and qualified grade mapping.
+- Validation status: The scoped Rust models run passed the tests for this record. Python API documentation checks passed.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -179,7 +179,32 @@
     Empirical PD calibration and regulatory or agency
     application require their own evidence.
 
-## Observed behavior and limitations
+## Implementation reconciliation
+
+[Cycle calculations](../../../../finstack-quant/models/src/credit/pd/calibration.rs)
+validate the full input before endpoint or zero-correlation identities,
+reject unresolved interior tails and preserve the equal-year mean.
+[Scale admission](../../../../finstack-quant/models/src/credit/pd/master_scale.rs)
+checks a complete ordered partition and each representative's own band.
+Scoring no longer asks a default scale to map a model output. The
+[PD tests](../../../../finstack-quant/models/src/credit/pd/tests.rs)
+include domain, identity and boundary controls.
+
+Scales require a dated source and an explicit probability basis, shared
+by each mapping request. The caller qualifies the horizon, default event,
+population and conditioning in that key. Single-row results retain the
+scale for checked replay. Batch tables identify the chosen ID, version and
+basis. The [factor table](../../../../finstack-quant/models/src/credit/rating_factors.rs)
+validates ordered coverage and compares exact represented distances,
+including midpoint and repeated-factor ambiguity tests.
+[Pool analytics](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/analytics.rs)
+use the table selected on the asset pool. Missing coverage leaves the
+optional aggregate unavailable. A requested WARF metric requires coverage.
+The [illustrative snapshots](../../../../finstack-quant/models/tests/data/)
+preserve the historical source revision for testing only. They carry no
+empirical or regulatory qualification.
+
+## Historical observations at the source revision
 
 [Cycle calibration](../../../../finstack-quant/models/src/credit/pd/calibration.rs)
 implements the Gaussian formulas, rejects zero correlation
@@ -205,7 +230,7 @@ and applies an epsilon tie rule.
 
 The [Merton report](../../../../finstack-quant/models/src/credit/merton/report.rs)
 applies one default scale to probabilities at different
-horizons. The [pool WARF caller](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool.rs)
+horizons. The [pool WARF caller](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/analytics.rs)
 substitutes NR for missing ratings.
 
 ## Independent review evidence
@@ -224,8 +249,3 @@ substitutes NR for missing ratings.
 cover cycle round trips and scale mapping. The independent
 examples check the proposed calculations and data invariants.
 Runtime, host, empirical and regulatory qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

@@ -1004,6 +1004,16 @@ mod unit_tests {
     }
 
     #[test]
+    fn exact_final_pivot_resolves_both_sides_of_equicorrelation_boundary() {
+        // Eigenvalues of the 3x3 equicorrelation matrix are 1-rho
+        // (twice) and 1+2rho. The latter changes sign at exactly -1/2.
+        let factor = |r| cholesky_pivoted(&[1., r, r, r, 1., r, r, r, 1.], 3, 0.);
+        assert_eq!(factor(-0.5).unwrap().rank, 2);
+        assert_eq!(factor((-0.5_f64).next_up()).unwrap().rank, 3);
+        assert!(factor((-0.5_f64).next_down()).is_err());
+    }
+
+    #[test]
     fn a_pivoted_factor_reports_a_singular_matrix_by_rank_and_an_indefinite_one_by_error() {
         let zero = cholesky_pivoted(&[0.0; 4], 2, 0.0).expect("semidefinite");
         assert_eq!(zero.rank, 0);
@@ -1118,24 +1128,34 @@ mod unit_tests {
     fn semidefinite_roundoff_and_positive_pivots_use_different_bounds() {
         let equicorrelation = |rho| [1.0, rho, rho, rho, 1.0, rho, rho, rho, 1.0];
         let singular = equicorrelation(-0.5);
-        // The mathematically zero last pivot is negative in binary64.
-        assert!(cholesky_psd(&singular, 3, 0.0).is_err());
-        let factor = cholesky_psd(&singular, 3, f64::EPSILON).expect("eigenvalues 0, 1.5, 1.5");
-        assert_close(
-            factor.get_factor(),
-            &[
-                1.,
-                0.,
-                0.,
-                -0.5,
-                0.8660254037844386,
-                0.,
-                -0.5,
-                -0.8660254037844386,
-                0.,
-            ],
-            f64::EPSILON,
-        );
+        // The strict 3D path resolves det(A) / det(A[0..2,0..2])
+        // exactly. The rows are unit vectors at 0, 120 and 240 degrees.
+        // The former negative last pivot came solely from rounding sqrt(3)/2.
+        for tolerance in [0.0, f64::EPSILON] {
+            let factor = cholesky_psd(&singular, 3, tolerance).expect("eigenvalues 0, 1.5, 1.5");
+            assert_close(
+                factor.get_factor(),
+                &[
+                    1.,
+                    0.,
+                    0.,
+                    -0.5,
+                    0.8660254037844386,
+                    0.,
+                    -0.5,
+                    -0.8660254037844386,
+                    0.,
+                ],
+                f64::EPSILON,
+            );
+        }
+        // Outside the exact three-coordinate path, putting an independent
+        // unit axis first leaves the same unresolved binary64 residual.
+        let augmented = [
+            1., 0., 0., 0., 0., 1., -0.5, -0.5, 0., -0.5, 1., -0.5, 0., -0.5, -0.5, 1.,
+        ];
+        assert!(cholesky_psd(&augmented, 4, 0.0).is_err());
+        assert!(cholesky_psd(&augmented, 4, f64::EPSILON).is_ok());
         let positive = equicorrelation(-0.4999999999999998);
         let factor = cholesky_psd(&positive, 3, 0.0).expect("positive third eigenvalue");
         assert!(factor.get_factor()[8] > 0.);

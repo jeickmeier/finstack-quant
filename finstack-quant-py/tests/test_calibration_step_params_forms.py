@@ -56,6 +56,15 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
         "vol_surface",
         "VolSurfaceParams",
         {
+            "sabr_controls": {
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 2000,
+                "nu_bounds": [0.001, 2.0],
+                "rho_bounds": [-0.99, 0.99],
+            },
+            "sabr_mode": "free",
+            "beta": 0.5,
             "vol_surface_id": "AAPL-VOL",
             "base_date": BASE_DATE,
             "underlying_ticker": "AAPL",
@@ -65,7 +74,22 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
     (
         "swaption_vol",
         "SwaptionVolParams",
-        {"vol_surface_id": "SWPT", "base_date": BASE_DATE, "currency": "USD", "discount_curve_id": "USD-OIS"},
+        {
+            "sabr_controls": {
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 2000,
+                "nu_bounds": [0.001, 2.0],
+                "rho_bounds": [-0.99, 0.99],
+            },
+            "sabr_mode": "free",
+            "sabr_beta": 0.5,
+            "vol_convention": "lognormal",
+            "vol_surface_id": "SWPT",
+            "base_date": BASE_DATE,
+            "currency": "USD",
+            "discount_curve_id": "USD-OIS",
+        },
     ),
     (
         "base_correlation",
@@ -80,7 +104,6 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
             "base_date": BASE_DATE,
             "currency": "USD",
             "discount_curve_id": "USD-OIS",
-            "date_regime": "bespoke",
         },
     ),
     (
@@ -88,7 +111,6 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
         "StudentTParams",
         {
             "notional": 1.0,
-            "date_regime": "bespoke",
             "base_date": BASE_DATE,
             "fit_id": "TRANCHE-1-DF",
             "tranche_instrument_id": "TRANCHE-1",
@@ -121,6 +143,14 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
             "base_date": BASE_DATE,
             "underlying_ticker": "AAPL",
             "expiry_extrapolation": "error",
+            "fit_controls": {
+                "seed": {"a": 0.04, "b": 0.1, "rho": 0.0, "m": 0.0, "sigma": 0.1},
+                "residual_tolerance": 1e-12,
+                "step_tolerance": 1e-12,
+                "max_iterations": 300,
+                "density_points": [-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+                "density_tolerance": 1e-10,
+            },
             "slice_vol_tolerance": 0.001,
         },
     ),

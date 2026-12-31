@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-06: Recovery dilution, LGD, EAD and priority allocation
 
 - Decision status: **Accepted — full package on 2026-11-12**, including the scoped CORE-NUMERICS-12 amendment.
-- Implementation status: Current behavior observed in the source below. The accepted contract requires Rust and caller reconciliation.
-- Validation status: Independent scalar and allocation examples evaluated. Production, host, empirical and regulatory qualification were not run.
+- Implementation status: Checked dilution, EAD, workout, stress, beta recovery, named illustrative scenarios and the entity solver are implemented. The shared gate tracks cross-language and product verification.
+- Validation status: Independent formula, range, allocation and replay cases are described below. The scenarios carry no empirical or regulatory qualification.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -171,27 +171,29 @@
     other or for the separate portfolio recovery dependence model.
     [Portfolio recovery dependence](10-portfolio-loss-and-correlated-recovery.md).
 
-## Observed behavior
+## Implementation
 
-- Dilution uses an unscaled notional ratio, returns zero for nonpositive
-  notional, and clamps outputs. EAD offers an implicit `.75` revolver
-  factor. Its amount and ratio getters are unchecked, and utilization
-  at zero commitment is reported as zero.
-- The workout builder loads a default duration, discount rate and cost
-  profile, even when all fields are supplied. It derives the recovery
-  rate by complementing LGD after net recovery was already divided by
-  EAD. Downturn accepts probabilities below the median and uses an
-  embedded regulatory-labelled add-on and floor. Seniority lookup lists
-  the default first. The embedded source labels describe approximate
-  moments, and the runtime conversion omits the study window. A small
-  deviation can underflow variance and admit infinite beta shapes.
-  Seeded recovery draws use only a seed, and quantiles delegate directly
-  to the statrs inverse.
-- The first waterfall shared one estate by rank, used the last row to absorb
-  the pro rata residue and always reported absolute priority as satisfied. The
-  entity solver replaced it on 2026-12-29. [Embedded assumptions](../../../../finstack-quant/models/data/credit/credit_assumptions.v1.json).
+- Dynamic recovery validates the current balance in both Merton bond default
+  branches. Constant state has no reference notional. EAD requires an explicit
+  projected CCF and keeps raw observed LEQ separate.
+- Workout collateral uses unique unsigned 32-bit IDs. Resolution duration,
+  annual effective rate and cost inputs are required. Signed proceeds are
+  distinct from bounded recovery and the rate is computed directly. Stress
+  scenarios admit zero and unit correlation and reject submedian quantiles.
+  `AddOnAndFloor` takes explicit fractions. ECL calls the same adjuster.
+- Beta recovery serializes only its moments. Restore derives positive
+  shapes and requires a represented positive variance. A seeded batch
+  takes both PCG seed and stream. The shared core inverse checks the
+  supplied tail on the returned value.
+- The [embedded scenarios](../../../../finstack-quant/models/data/credit/credit_assumptions.v1.json)
+  identify their population, basis and classes. Both are illustrative and
+  have no historical observation window. There is no default recovery choice.
+  Restoring a named snapshot verifies its frozen fields.
+- The entity solver replaced the former single-estate allocation on 2026-12-29.
 
 ## Evidence
+
+The 2026-12-30 models run passed 15 dynamic recovery, 59 LGD and 11 legal-entity allocation cases. These counts refer only to the selected cases.
 
 Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynamic_recovery.rs), [LGD implementations](../../../../finstack-quant/models/src/credit/lgd), [entity_recovery.rs](../../../../finstack-quant/models/src/credit/entity_recovery.rs), [registry.rs](../../../../finstack-quant/models/src/credit/registry.rs). [entity_recovery.rs tests](../../../../finstack-quant/models/tests/models/entity_recovery.rs) check cases worked by hand (structural subordination, guarantees and caps, deficiencies, a double dip and a circle of loans) and 60 random groups against a [separate Python solution](../../../../goldens/generators/academic/entity_recovery_reference.py); inline LGD tests check domains, beta moments and formulas; none establishes empirical default-loss calibration. References: [LGD](../../../REFERENCES.md#schuermann-2004-lgd), [Recovery dependence](../../../REFERENCES.md#altman-et-al-2005-recovery).
 
@@ -211,7 +213,7 @@ Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynam
   co-timed bounded model gives LGD `1`. A positive recovery fraction of
   `1e−22` survives direct division even when LGD rounds to one.
 - In the existing stress formula `L=.45,ρ=.15,s=.4,q=.01` gives
-  `0.2707051230`. The proposed downturn domain rejects that probability.
+  `0.2707051230`. The downturn domain rejects that probability.
   With `m=.5,s=3e−155`, both beta shapes are about `1.3889e308` even
   though their sum overflows. With `m=.5,s=1e−200`, represented
   variance vanishes. For `Beta(2,1)` at the largest binary64 `p<1`,
@@ -230,8 +232,3 @@ Owners: [dynamic_recovery.rs](../../../../finstack-quant/models/src/credit/dynam
   particular cases. Production qualification still requires range,
   inverse-tail, sampling, conservation, restore, host, product and
   source-applicability evidence.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

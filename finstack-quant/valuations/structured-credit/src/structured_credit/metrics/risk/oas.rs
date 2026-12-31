@@ -239,7 +239,7 @@ pub fn tranche_oas(
             config.hw1f_sigma,
             settle_month,
             num_months,
-        ))
+        )?)
     } else {
         None
     };
@@ -286,7 +286,7 @@ pub fn tranche_oas(
     if !stochastic {
         scenarios.push(build_entries(&base_cashflows.cashflows, None)?);
     } else {
-        let rng = PhiloxRng::new(config.seed);
+        let rng = PhiloxRng::with_stream(config.seed, 0);
 
         // Hull-White path: deterministic forwards plus mean-zero OU deviation x.
         // Compute `monthly_forwards` once and take its first one-month forward as
@@ -319,7 +319,7 @@ pub fn tranche_oas(
         } else {
             None
         };
-        let asset_correlation = resolved.effective_asset_correlation()?;
+        let asset_correlation = resolved.revolver_asset_correlation()?;
 
         for path in 0..num_paths {
             // Mean-zero OU deviation for this scenario's prepayment rate path.
@@ -340,7 +340,7 @@ pub fn tranche_oas(
                     dev,
                     config.hw1f_mean_reversion,
                     config.hw1f_sigma,
-                )),
+                )?),
                 _ => None,
             };
             // The path's departure from the deterministic forward curve,
@@ -480,7 +480,7 @@ fn simulate_ou_deviation(
 ) -> Result<Vec<f64>> {
     let dt = 1.0 / 12.0;
     let one_minus_exp_k = -(-kappa * dt).exp_m1();
-    let vol = ou_transition_std_dev(kappa, sigma, dt);
+    let vol = ou_transition_std_dev(kappa, sigma, dt)?;
     let mut deviation = Vec::with_capacity(num_months + 1);
     let mut x = 0.0;
     deviation.push(x);
@@ -499,13 +499,18 @@ fn simulate_ou_deviation(
 /// `kappa = 0.05`, `sigma = 0.01`, it is 31 bp at 10 years and 121 bp at
 /// 30 years. See Brigo & Mercurio (2006), *Interest Rate Models*, §3.3.
 /// Length matches `forwards`.
-fn absolute_rate_path(forwards: &[f64], deviation: &[f64], kappa: f64, sigma: f64) -> Vec<f64> {
+fn absolute_rate_path(
+    forwards: &[f64],
+    deviation: &[f64],
+    kappa: f64,
+    sigma: f64,
+) -> Result<Vec<f64>> {
     forwards
         .iter()
         .enumerate()
         .map(|(m, f)| {
             let t = m as f64 / 12.0;
-            f + hull_white_alpha(kappa, sigma, t) + deviation.get(m).copied().unwrap_or(0.0)
+            Ok(f + hull_white_alpha(kappa, sigma, t)? + deviation.get(m).copied().unwrap_or(0.0))
         })
         .collect()
 }
@@ -515,12 +520,9 @@ fn absolute_rate_path(forwards: &[f64], deviation: &[f64], kappa: f64, sigma: f6
 /// Reduces to the `kappa -> 0` limit `sigma^2 * t^2 / 2` (a driftless Ho-Lee
 /// short rate), so a zero mean-reversion configuration stays finite rather than
 /// dividing by zero.
-fn hull_white_alpha(kappa: f64, sigma: f64, t: f64) -> f64 {
-    if sigma == 0.0 || t <= 0.0 {
-        return 0.0;
-    }
-    let b = hw_b(kappa, 0.0, t);
-    0.5 * sigma * sigma * b * b
+fn hull_white_alpha(kappa: f64, sigma: f64, t: f64) -> Result<f64> {
+    let exposure = sigma * hw_b(kappa, 0.0, t)?;
+    Ok(0.5 * exposure * exposure)
 }
 
 /// Stochastic (OU) contribution to the discount factor at `month`:
@@ -559,10 +561,10 @@ fn ou_integral_convexity_adjustments(
     sigma: f64,
     settle_month: usize,
     num_months: usize,
-) -> Vec<f64> {
+) -> Result<Vec<f64>> {
     let dt = 1.0 / 12.0;
     let a = (-kappa * dt).exp();
-    let b = ou_transition_std_dev(kappa, sigma, dt);
+    let b = ou_transition_std_dev(kappa, sigma, dt)?;
 
     let mut var_x = 0.0_f64;
     for _ in 0..settle_month {
@@ -582,7 +584,7 @@ fn ou_integral_convexity_adjustments(
         cov_wx = new_cov_wx;
         var_x = new_var_x;
     }
-    adj
+    Ok(adj)
 }
 
 #[cfg(test)]
@@ -610,7 +612,7 @@ mod tests {
         let curve = steep_curve();
         let forwards = monthly_forwards(&curve, 12).expect("monthly forwards");
         // Zero vol: the path is the forward curve plus a zero drift.
-        let path = absolute_rate_path(&forwards, &[0.0; 12], 0.05, 0.0);
+        let path = absolute_rate_path(&forwards, &[0.0; 12], 0.05, 0.0).unwrap();
         // First segment is log-linear with a one-year discount factor of 0.97.
         let base_rate = 0.030_459_207_484_708_574;
 
@@ -634,21 +636,21 @@ mod tests {
 
         // Offline Hull–White closed form at 10y, decimal rates. The path
         // must add the drift to the 3% forward even for a zero OU draw.
-        let alpha = hull_white_alpha(KAPPA, SIGMA, 10.0);
+        let alpha = hull_white_alpha(KAPPA, SIGMA, 10.0).unwrap();
         assert!((alpha - 0.003_096_362_434_923_509_6).abs() < 1e-15);
         let forwards = vec![0.03_f64; 121];
-        let with_drift = absolute_rate_path(&forwards, &[0.0; 121], KAPPA, SIGMA);
-        let without_drift = absolute_rate_path(&forwards, &[0.0; 121], KAPPA, 0.0);
+        let with_drift = absolute_rate_path(&forwards, &[0.0; 121], KAPPA, SIGMA).unwrap();
+        let without_drift = absolute_rate_path(&forwards, &[0.0; 121], KAPPA, 0.0).unwrap();
         assert!((with_drift[120] - 0.033_096_362_434_923_51).abs() < 1e-15);
         assert!((without_drift[120] - 0.03).abs() < 1e-15);
 
         // Zero volatility means no drift, at any horizon.
         assert!(
-            hull_white_alpha(KAPPA, 0.0, 30.0).abs() < 1e-15,
+            hull_white_alpha(KAPPA, 0.0, 30.0).unwrap().abs() < 1e-15,
             "sigma = 0 must give zero drift"
         );
         // And kappa -> 0 must stay finite (the Ho-Lee limit sigma^2 t^2 / 2).
-        let ho_lee = hull_white_alpha(0.0, SIGMA, 10.0);
+        let ho_lee = hull_white_alpha(0.0, SIGMA, 10.0).unwrap();
         assert!(
             (ho_lee - 0.005).abs() < 1e-12,
             "the kappa -> 0 limit must be sigma^2 t^2 / 2, got {ho_lee}"
@@ -660,7 +662,7 @@ mod tests {
     /// evaluated offline from the geometric loadings on each innovation.
     #[test]
     fn convexity_adjustment_matches_gaussian_martingale_correction() {
-        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 0, 120);
+        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 0, 120).unwrap();
         for (month, expected) in [
             (12, 0.999_985_872_532_496_5),
             (60, 0.998_307_511_769_400_1),
@@ -681,7 +683,8 @@ mod tests {
         let sigma = 0.01;
         let settle_month = 6;
         let num_months = 126;
-        let adj = ou_integral_convexity_adjustments(kappa, sigma, settle_month, num_months);
+        let adj =
+            ou_integral_convexity_adjustments(kappa, sigma, settle_month, num_months).unwrap();
         for (rel_month, expected) in [
             (0, 1.0),
             (12, 0.999_962_575_458_762_1),
@@ -694,7 +697,7 @@ mod tests {
                 adj[rel_month]
             );
         }
-        let rng = PhiloxRng::new(54_321);
+        let rng = PhiloxRng::with_stream(54_321, 0);
         let n_paths = 20_000;
         for (rel_month, four_se) in [(12usize, 2.5e-4), (60, 1.9e-3), (120, 4.6e-3)] {
             let mut sum = 0.0;
@@ -728,8 +731,8 @@ mod tests {
         let kappa = 0.05;
         let sigma = 0.01;
         let num_months = 120;
-        let adj = ou_integral_convexity_adjustments(kappa, sigma, 0, num_months);
-        let rng = PhiloxRng::new(12_345);
+        let adj = ou_integral_convexity_adjustments(kappa, sigma, 0, num_months).unwrap();
+        let rng = PhiloxRng::with_stream(12_345, 0);
         let n_paths = 20_000;
         for (month, four_standard_errors) in [(12usize, 1.51e-4), (60, 1.65e-3), (120, 4.32e-3)] {
             let mut sum = 0.0;
@@ -750,7 +753,7 @@ mod tests {
     /// At zero volatility every adjustment is exactly the identity.
     #[test]
     fn zero_vol_convexity_adjustment_is_identity() {
-        let adj = ou_integral_convexity_adjustments(0.05, 0.0, 0, 24);
+        let adj = ou_integral_convexity_adjustments(0.05, 0.0, 0, 24).unwrap();
         assert!(adj.iter().all(|&a| (a - 1.0).abs() < 1e-15));
     }
 
@@ -758,7 +761,7 @@ mod tests {
     /// and strictly below 1 once volatility is positive and time has elapsed.
     #[test]
     fn convexity_adjustment_decreases_with_horizon() {
-        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 0, 60);
+        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 0, 60).unwrap();
         for w in adj.windows(2) {
             assert!(w[1] <= w[0] + 1e-15, "adjustment must be non-increasing");
         }

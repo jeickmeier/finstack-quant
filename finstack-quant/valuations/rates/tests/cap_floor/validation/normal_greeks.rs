@@ -399,21 +399,47 @@ fn normal_delta_increases_with_moneyness() {
     let end = date!(2027 - 01 - 01);
     let ctx = normal_market(as_of, 0.05);
 
-    let delta = |strike| {
-        let cap = create_normal_cap(as_of, end, strike);
-        let result = cap
+    let delta = |start, strike| {
+        create_normal_cap(start, end, strike)
             .price_with_metrics(
                 &ctx,
                 as_of,
                 &[MetricId::Delta],
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
-            .unwrap();
-        *result.get_measures().get("delta").unwrap()
+            .map(|result| result.get_measures()["delta"])
     };
-    let otm_delta = delta(0.08);
-    let atm_delta = delta(0.05);
-    let itm_delta = delta(0.02);
+    // The one-day Bachelier 8% call is over 110 standard deviations
+    // OTM. Its required unit premium is positive below binary64 range.
+    let error = delta(as_of, 0.08).expect_err("unrepresentable first premium");
+    assert!(
+        error
+            .to_string()
+            .contains("Bachelier premium is outside the representable range"),
+        "{error}"
+    );
+    let atm_full = delta(as_of, 0.05).expect("ATM full strip");
+    let itm_full = delta(as_of, 0.02).expect("ITM full strip");
+    assert!(itm_full > atm_full && atm_full > 0.0);
+
+    // Independent QuantLib 1.44 normal CDF with quarterly ACT/360
+    // accruals, Fed Modified Following resets and ACT/365F option time.
+    let start = date!(2024 - 04 - 01);
+    let otm_delta = delta(start, 0.08).expect("OTM strip");
+    let atm_delta = delta(start, 0.05).expect("ATM strip");
+    let itm_delta = delta(start, 0.02).expect("ITM strip");
+    assert!(
+        (otm_delta - 69.563_124_617_083_13).abs() < 1e-6,
+        "{otm_delta}"
+    );
+    assert!(
+        (atm_delta - 1_341_941.363_797_416_2).abs() < 1e-6,
+        "{atm_delta}"
+    );
+    assert!(
+        (itm_delta - 2_556_366.794_472_497).abs() < 1e-6,
+        "{itm_delta}"
+    );
 
     assert!(
         atm_delta.is_finite(),

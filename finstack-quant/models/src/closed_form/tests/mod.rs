@@ -2,7 +2,7 @@ use super::*;
 use crate::monte_carlo::payoff::asian::AveragingMethod;
 use crate::types::{OptionMarketParams, OptionType};
 use crate::volatility::heston::HestonParams;
-use finstack_quant_core::types::{BarrierType, PayoutTiming};
+use finstack_quant_core::types::{BarrierDirection, BarrierType};
 
 #[test]
 fn small_deviation_resolves_forward_cancellation_in_prices_greeks_and_bounds() {
@@ -18,14 +18,11 @@ fn small_deviation_resolves_forward_cancellation_in_prices_greeks_and_bounds() {
         option_type: OptionType::Call,
     };
     let price = bs_price(&market).unwrap();
-    let greeks = bs_greeks(&market, 365.0).unwrap().unwrap();
+    let greeks = bs_greeks(&market).unwrap().unwrap();
     assert!((price / 5.427_313_463_753_996e-16 - 1.0).abs() < 1e-13);
     assert!((greeks.get_delta() - 0.999_999_971_395_696_6).abs() < 1e-14);
     assert_eq!(bs_price_many(&market, None, None).unwrap(), [price]);
-    assert_eq!(
-        bs_greeks_many(&market, None, None, 365.0).unwrap(),
-        [Some(greeks)]
-    );
+    assert_eq!(bs_greeks_many(&market, None, None).unwrap(), [Some(greeks)]);
     let model = OptionModel::BlackScholes {
         spot: market.spot,
         strike: market.strike,
@@ -33,7 +30,6 @@ fn small_deviation_resolves_forward_cancellation_in_prices_greeks_and_bounds() {
         div_yield: 0.0,
         expiry: 1.0,
         is_call: true,
-        theta_days_per_year: None,
     };
     let controls = IvControls::new(5.0, 1e-12, 180, 1e-10, 1e-8).unwrap();
     assert!(implied_vol(&model, 0.0, &controls).is_err());
@@ -216,7 +212,18 @@ fn tiny_atm_premiums_match_the_first_order_vega_limit() {
                 batch[0],
                 batch[1],
                 black76_price(100.0, 100.0, volatility, 1.0, option_type).unwrap(),
-                quanto_option_price(&market, 0.0, 0.1, 0.0).unwrap(),
+                quanto_option_price(&QuantoPriceParams {
+                    spot: 100.,
+                    strike: 100.,
+                    time: 1.,
+                    foreign_log_carry: 0.,
+                    payment_df: 1.,
+                    volatility,
+                    fx_volatility: 0.1,
+                    correlation: 0.,
+                    option_type,
+                })
+                .unwrap(),
                 heston_price(&market.contract(), &heston).unwrap(),
                 asian(AveragingMethod::Arithmetic, &[1.0]),
                 asian(AveragingMethod::Geometric, &[1.0]),
@@ -250,8 +257,28 @@ fn deterministic_extrema_preserve_small_nonzero_drift() {
         // The first omitted relative term, |r| / 2, is below half an ulp.
         let expected = 1.387_778_780_781_445_7e-15;
         for actual in [
-            lookback_option_price(&market, 100.0, "fixed").unwrap(),
-            lookback_option_price(&market, 100.0, "floating").unwrap(),
+            lookback_option_price(&LookbackPriceParams {
+                spot: 100.,
+                strike: Some(100.),
+                time: 1.,
+                carry: rate,
+                discount: 1.,
+                volatility: 0.,
+                extremum: 100.,
+                option_type: side,
+            })
+            .unwrap(),
+            lookback_option_price(&LookbackPriceParams {
+                spot: 100.,
+                strike: None,
+                time: 1.,
+                carry: rate,
+                discount: 1.,
+                volatility: 0.,
+                extremum: 100.,
+                option_type: side,
+            })
+            .unwrap(),
             barrier_option_price(&market, 120.0, "up", "out").unwrap(),
         ] {
             assert!((actual / expected - 1.0).abs() < 1e-14);
@@ -267,20 +294,26 @@ fn deterministic_strike_comparison_agrees_with_the_barrier() {
     let params = BarrierParams::new(
         spot,
         2.417_851_639_229_258_3e24,
-        2.417_851_639_229_258_3e24,
         1.0,
         std::f64::consts::LN_2,
         0.0,
         0.0,
-    );
-    let actual = barrier_price(&params, BarrierType::UpAndOut, OptionType::Put);
+    )
+    .unwrap();
+    let actual = barrier_price(
+        &params,
+        2.417_851_639_229_258_3e24,
+        BarrierType::UpAndOut,
+        OptionType::Put,
+    )
+    .unwrap();
     // 90-digit evaluation of 2^80 (2 exp(-f64(ln 2)) - 1).
     let expected = 28_035_555.701_538_32;
     assert!((actual / expected - 1.0).abs() < 1e-14);
     let market = OptionMarketParams {
         spot,
-        strike: params.strike,
-        rate: params.rate,
+        strike: 2.417_851_639_229_258_3e24,
+        rate: std::f64::consts::LN_2,
         dividend_yield: 0.0,
         time_to_expiry: 1.0,
         volatility: 0.0,
@@ -294,27 +327,34 @@ fn deterministic_strike_comparison_agrees_with_the_barrier() {
 #[test]
 fn deterministic_extrema_discount_before_restore() {
     let spot = 1.071_508_607_186_267_3e301;
-    let market = OptionMarketParams {
-        spot,
-        strike: spot,
-        rate: 1.0,
-        dividend_yield: 0.0,
-        volatility: 0.0,
-        time_to_expiry: 32.0,
-        option_type: OptionType::Call,
-    };
     let expected = 1.0715086071862538e+301;
-    for style in ["fixed", "floating"] {
-        let actual = lookback_option_price(&market, spot, style).unwrap();
+    for strike in [Some(spot), None] {
+        let actual = lookback_option_price(&LookbackPriceParams {
+            spot,
+            strike,
+            time: 32.,
+            carry: 1.,
+            discount: 1.2664165549094176e-14,
+            volatility: 0.,
+            extremum: spot,
+            option_type: OptionType::Call,
+        })
+        .unwrap();
         assert!((actual / expected - 1.0).abs() < 1e-14);
     }
-    let params = BarrierParams::new(100.0, 100.0, 101.0, 1.0, -1000.0, -1001.0, 0.0);
+    let params = BarrierParams::new(100.0, 101.0, 1.0, -1000.0, -1001.0, 0.0).unwrap();
     assert_eq!(
-        barrier_price(&params, BarrierType::UpAndOut, OptionType::Call),
+        barrier_price(&params, 100., BarrierType::UpAndOut, OptionType::Call).unwrap(),
         0.0
     );
     assert_eq!(
-        barrier_rebate(&params, 1.0, BarrierType::UpAndIn, PayoutTiming::AtExpiry),
+        barrier_cash(
+            &params,
+            BarrierDirection::Up,
+            BarrierCash::NoHitAtExpiry,
+            1.
+        )
+        .unwrap(),
         0.0
     );
 }
@@ -329,15 +369,15 @@ fn deterministic_touch_and_rebates_respect_the_mathematical_path() {
         (105.127_109_637_602_42, 4.877_057_549_928_599, 0.0, 0.0),
         (105.127_109_637_602_4, 0.0, 1.0, 0.951_229_424_500_714),
     ] {
-        let params = BarrierParams::new(100.0, 100.0, barrier, 1.0, 0.05, 0.0, 0.0);
-        let price = barrier_price(&params, BarrierType::UpAndOut, OptionType::Call);
+        let params = BarrierParams::new(100.0, barrier, 1.0, 0.05, 0.0, 0.0).unwrap();
+        let price = barrier_price(&params, 100., BarrierType::UpAndOut, OptionType::Call).unwrap();
         assert!((price - premium).abs() < 1e-13);
         assert_eq!(
-            barrier_touch_probability(100.0, barrier, 1.0, 0.05, 0.0, 0.0, true),
+            barrier_touch_probability(&params, BarrierDirection::Up).unwrap(),
             probability
         );
-        for timing in [PayoutTiming::AtHit, PayoutTiming::AtExpiry] {
-            let rebate = barrier_rebate(&params, 1.0, BarrierType::UpAndOut, timing);
+        for timing in [BarrierCash::HitAtHit, BarrierCash::HitAtExpiry] {
+            let rebate = barrier_cash(&params, BarrierDirection::Up, timing, 1.).unwrap();
             assert!((rebate - rebate_ref).abs() < 1e-14);
         }
     }
@@ -347,12 +387,12 @@ fn deterministic_touch_and_rebates_respect_the_mathematical_path() {
         (std::f64::consts::LN_2, 0.0, 1.0),
         (std::f64::consts::LN_2.next_up(), 1.0, 0.0),
     ] {
-        let params = BarrierParams::new(2.0, 2.0, 1.0, 1.0, 0.0, drift, 0.0);
+        let params = BarrierParams::new(2.0, 1.0, 1.0, 0.0, drift, 0.0).unwrap();
         assert_eq!(
-            barrier_touch_probability(2.0, 1.0, 1.0, 0.0, drift, 0.0, false),
+            barrier_touch_probability(&params, BarrierDirection::Down).unwrap(),
             probability
         );
-        let put = barrier_price(&params, BarrierType::DownAndOut, OptionType::Put);
+        let put = barrier_price(&params, 2., BarrierType::DownAndOut, OptionType::Put).unwrap();
         assert_eq!(put, expected);
     }
 }
@@ -383,16 +423,16 @@ fn lookbacks_resolve_comparable_carry_and_total_volatility() {
     let sigma = 5.960_464_477_539_063e-8;
     // Independent quadrature of extrema tail probabilities over 12
     // standard deviations, with floating-strike claims evaluated offline.
-    for (dividend_yield, maximum, minimum, floating_put, floating_call) in [
+    for (carry, maximum, minimum, floating_put, floating_call) in [
         (
-            -5.960464477539063e-08,
+            5.960464477539063e-08,
             8.491636955830916e-06,
             2.5311721230210244e-06,
             2.5311723006561654e-06,
             8.491636778195776e-06,
         ),
         (
-            5.960464477539063e-08,
+            -5.960464477539063e-08,
             2.5311721497870923e-06,
             8.491636272054247e-06,
             8.491636449690475e-06,
@@ -408,19 +448,59 @@ fn lookbacks_resolve_comparable_carry_and_total_volatility() {
     ] {
         for (actual, expected) in [
             (
-                fixed_strike_lookback_call(100.0, 100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
+                lookback_option_price(&LookbackPriceParams {
+                    spot: 100.0,
+                    strike: Some(100.0),
+                    time: 1.0,
+                    carry,
+                    discount: 1.,
+                    volatility: sigma,
+                    extremum: 100.0,
+                    option_type: OptionType::Call,
+                })
+                .unwrap(),
                 maximum,
             ),
             (
-                fixed_strike_lookback_put(100.0, 100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
+                lookback_option_price(&LookbackPriceParams {
+                    spot: 100.0,
+                    strike: Some(100.0),
+                    time: 1.0,
+                    carry,
+                    discount: 1.,
+                    volatility: sigma,
+                    extremum: 100.0,
+                    option_type: OptionType::Put,
+                })
+                .unwrap(),
                 minimum,
             ),
             (
-                floating_strike_lookback_put(100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
+                lookback_option_price(&LookbackPriceParams {
+                    spot: 100.0,
+                    strike: None,
+                    time: 1.0,
+                    carry,
+                    discount: 1.,
+                    volatility: sigma,
+                    extremum: 100.0,
+                    option_type: OptionType::Put,
+                })
+                .unwrap(),
                 floating_put,
             ),
             (
-                floating_strike_lookback_call(100.0, 1.0, 0.0, dividend_yield, sigma, 100.0),
+                lookback_option_price(&LookbackPriceParams {
+                    spot: 100.0,
+                    strike: None,
+                    time: 1.0,
+                    carry,
+                    discount: 1.,
+                    volatility: sigma,
+                    extremum: 100.0,
+                    option_type: OptionType::Call,
+                })
+                .unwrap(),
                 floating_call,
             ),
         ] {
@@ -430,4 +510,45 @@ fn lookbacks_resolve_comparable_carry_and_total_volatility() {
             );
         }
     }
+}
+
+#[test]
+fn positive_premiums_cannot_be_returned_as_zero() {
+    // At more than 50 standard deviations the Gaussian right tail is
+    // below the binary64 subnormal range. Each regular premium is positive.
+    let market = OptionMarketParams {
+        spot: 1.0,
+        strike: 2.0,
+        rate: 0.0,
+        dividend_yield: 0.0,
+        volatility: 0.01,
+        time_to_expiry: 1.0,
+        option_type: OptionType::Call,
+    };
+    assert!(bs_price(&market).is_err());
+    assert!(black76_price(1.0, 2.0, 0.01, 1.0, OptionType::Call).is_err());
+    assert!(black_shifted_price(0.0, 1.0, 0.01, 1.0, 1.0, OptionType::Call).is_err());
+    assert!(bachelier_price(1.0, 2.0, 0.01, 1.0, OptionType::Call).is_err());
+    assert!(d1_d2_black76(1.0, 2.0, 0.2, 0.0).is_err());
+    assert!(d1_d2_black76(1.0, 2.0, f64::NAN, 1.0).is_err());
+}
+
+#[test]
+fn displaced_black_retains_the_original_payoff_and_small_deviation() {
+    // MODELS-ANALYTIC-02 independent series. F+s and K+s round to 2^54.
+    let shift = 18_014_398_509_481_984.0;
+    assert_eq!(
+        black_shifted_price(1.0, 0.0, 0.0, 1.0, shift, OptionType::Call).unwrap(),
+        1.0
+    );
+    let p = black_shifted_price(
+        1.0,
+        0.0,
+        5.551_115_123_125_783e-17,
+        1.0,
+        shift,
+        OptionType::Call,
+    )
+    .unwrap();
+    assert!((p - 1.083_315_47).abs() < 5e-9);
 }

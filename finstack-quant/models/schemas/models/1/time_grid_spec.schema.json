@@ -15,12 +15,12 @@
       "description": "Equally spaced steps on `[0, expiry]`.",
       "properties": {
         "expiry": {
-          "description": "Finite positive horizon in years.",
+          "description": "Finite non-negative horizon in years.",
           "format": "double",
           "type": "number"
         },
         "num_steps": {
-          "description": "Positive number of steps.",
+          "description": "Positive number of steps, or zero for an origin-only grid.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -42,7 +42,7 @@
       "description": "Explicit simulation times.",
       "properties": {
         "times": {
-          "description": "Strictly increasing finite times in years, starting at exactly\n`0.0`, with at least two entries.",
+          "description": "Strictly increasing finite times in years, starting at exactly\n`0.0`, including the origin-only grid.",
           "items": {
             "format": "double",
             "type": "number"

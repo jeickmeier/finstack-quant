@@ -8,7 +8,6 @@ import json
 import pytest
 
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     CdsTranche,
@@ -16,6 +15,7 @@ from finstack_quant.valuations.instruments import (
     EquityOption,
 )
 from tests.tests_typed_helpers import (
+    TRANCHE_SETTLEMENT,
     build_cds_tranche as _cds_tranche,
     build_convertible as _convertible,
     build_equity_option as _equity_option,
@@ -135,17 +135,15 @@ class TestCdsTrancheTyped:
             .notional(Money(5_000_000.0, Currency("USD")))
             .maturity(datetime.date(2029, 6, 20))
             .coupon_bp(500.0)
-            .frequency(Tenor.quarterly())
-            .day_count(DayCount.ACT_360)
-            .calendar_id("NYSE")
+            .schedule({"type": "quarterly", "first_accrual_day": "2024-06-20", "calendar_id": "NYSE"})
+            .first_covered_day(datetime.date(2024, 6, 20))
+            .settlement(TRANCHE_SETTLEMENT)
             .discount_curve_id("USD-OIS")
             .credit_index_id("CDX-IG-42-CURVE")
             .side("receive")
-            .start_date(datetime.date(2024, 6, 20))
             .credit_events([{"date": "2024-01-02", "loss": 0.01, "recovered": 0.0, "exited_issuers": []}])
             .copula({"type": "explicit", "spec": {"type": "gaussian"}})
             .index_version(1)
-            .date_regime("bespoke")
             .build()
         )
         payload = json.loads(tranche.to_json())

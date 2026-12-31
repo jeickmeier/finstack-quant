@@ -15,7 +15,7 @@ use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::xva::types::{ExposureBasis, ExposureDiagnostics, ExposureProfile};
 use finstack_quant_models::monte_carlo::simulate::{
-    FbmSpec, PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+    PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
 };
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TimeRollMode,
@@ -391,8 +391,7 @@ pub struct ExposureSimulationConfig {
 pub struct ExposurePathSpec {
     /// Process and parameters.
     pub process: ProcessSpec,
-    /// Discretization scheme; defaults to the process's canonical scheme.
-    #[serde(default)]
+    /// Explicit transition admitted by the process.
     pub scheme: SchemeSpec,
     /// State at the valuation date, in the layout documented on the
     /// [`ProcessSpec`] variant. Mapped spot components must equal the
@@ -408,13 +407,9 @@ pub struct ExposurePathSpec {
     pub seed: u64,
     /// Emit an antithetic partner after each path, driven by the negated
     /// normal draws of the same stream.
-    #[serde(default)]
     pub antithetic: bool,
-    /// Fractional-noise generator for `rough_bergomi` and `cheyette_rough`;
-    /// omitted selects `volterra`. Setting it for any other process is a
-    /// validation error.
-    #[serde(default)]
-    pub fbm: Option<FbmSpec>,
+    /// Run independent groups on native workers. Must be false on WASM.
+    pub use_parallel: bool,
 }
 
 impl ExposurePathSpec {
@@ -428,7 +423,7 @@ impl ExposurePathSpec {
             num_paths: self.num_paths,
             seed: self.seed,
             antithetic: self.antithetic,
-            fbm: self.fbm,
+            use_parallel: self.use_parallel,
         }
     }
 }
@@ -912,12 +907,12 @@ mod tests {
                 process: ProcessSpec::Gbm(
                     GbmParams::new(0.05, 0.0, 0.0).expect("deterministic drift"),
                 ),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![100.0],
                 num_paths: 4,
                 seed: 12,
                 antithetic: true,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let before = content_hash(&market).expect("opening market identity");
@@ -994,12 +989,12 @@ mod tests {
                 process: ProcessSpec::Gbm(
                     GbmParams::new(0.10, 0.0, 0.0).expect("deterministic drift"),
                 ),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![1.2],
                 num_paths: 2,
                 seed: 42,
                 antithetic: false,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let profile = instrument_exposure_profile(
@@ -1060,12 +1055,12 @@ mod tests {
                     GbmParams::new(0.22314355131420976, 0., 0.)
                         .expect("deterministic annual increase from 4% to 5%"),
                 ),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![0.04],
                 num_paths: 2,
                 seed: 42,
                 antithetic: false,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let profile = instrument_exposure_profile(
@@ -1146,12 +1141,12 @@ mod tests {
             simulation: ExposurePathSpec {
                 // Zero drift and volatility: every step moves the rate by 0 bp.
                 process: ProcessSpec::Gbm(GbmParams::new(0.0, 0.0, 0.0).expect("constant rate")),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![0.04],
                 num_paths: 2,
                 seed: 7,
                 antithetic: false,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let pricing = FinstackConfig::default();
@@ -1317,12 +1312,12 @@ mod tests {
                 process: ProcessSpec::Gbm(
                     GbmParams::new(drift, 0.0, 0.0).expect("deterministic drift"),
                 ),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![100.0],
                 num_paths: 2,
                 seed: 3,
                 antithetic: false,
-                fbm: None,
+                use_parallel: false,
             },
         };
         instrument_exposure_profile(
@@ -1502,12 +1497,12 @@ mod tests {
             }],
             simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(GbmParams::new(0.03, 0.0, 0.25).expect("gbm")),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![100.0],
                 num_paths: 150,
                 seed: 2025,
                 antithetic: true,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let run1 = portfolio_exposure_profile(&immutable_book, &market, &pricing, &immutable_spec)
@@ -1537,12 +1532,12 @@ mod tests {
             }],
             simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(GbmParams::new(0.03, 0.0, 0.25).expect("gbm")),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![100.0],
                 num_paths: 150,
                 seed: 2025,
                 antithetic: true,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let trs1 = instrument_exposure_profile(&trs, Currency::USD, &market, &pricing, &trs_spec)
@@ -1585,12 +1580,12 @@ mod tests {
             }],
             simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(GbmParams::new(0.0, 0.0, 18.0).expect("extreme vol")),
-                scheme: SchemeSpec::Default,
+                scheme: SchemeSpec::Exact,
                 initial_state: vec![1_000.0],
                 num_paths: 32,
                 seed: 99,
                 antithetic: true,
-                fbm: None,
+                use_parallel: false,
             },
         };
         let pricing = FinstackConfig::default();

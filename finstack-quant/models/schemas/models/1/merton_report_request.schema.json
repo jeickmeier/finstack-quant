@@ -29,12 +29,25 @@
                   "description": "Volatility of log-jump size.",
                   "format": "double",
                   "type": "number"
+                },
+                "max_terms": {
+                  "description": "Maximum conditional normal components, from 1 through 1,000,000.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omitted_mass_budget": {
+                  "description": "Maximum omitted Poisson probability, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
                 }
               },
               "required": [
                 "jump_intensity",
                 "jump_mean",
-                "jump_vol"
+                "jump_vol",
+                "omitted_mass_budget",
+                "max_terms"
               ],
               "type": "object"
             }
@@ -110,6 +123,34 @@
         }
       ]
     },
+    "MertonEquityControls": {
+      "additionalProperties": false,
+      "description": "Acceptance limits for the two observed equity quantities.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive count of allowed candidate repricings.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value_rel_tol": {
+          "description": "Inclusive absolute value error divided by observed market capitalization.",
+          "format": "double",
+          "type": "number"
+        },
+        "vol_rel_tol": {
+          "description": "Inclusive absolute volatility error divided by observed equity volatility.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_iterations",
+        "value_rel_tol",
+        "vol_rel_tol"
+      ],
+      "type": "object"
+    },
     "MertonModel": {
       "additionalProperties": false,
       "description": "Merton structural credit model.\n\nModels a firm's equity as a call option on its assets, where default\noccurs when asset value falls below the debt barrier.\n\n# Fields\n\n- `asset_value` (V_0): Current market value of the firm's assets.\n- `asset_vol` (sigma_V): Annualized volatility of asset returns.\n- `debt_barrier` (B): Face value of debt / default point.\n- `risk_free_rate` (r): Continuous risk-free rate.\n- `payout_rate` (q): Continuous dividend / payout yield on assets.\n- `barrier_type`: Terminal or first-passage barrier monitoring.\n- `dynamics`: Asset return dynamics specification.\n\n# Wire format\n\nDeserialization is routed through [`MertonModel::new`] via\n`RawMertonModel`, so a model loaded from JSON satisfies exactly the same\ninvariants as one built in Rust. Unknown fields are rejected.",
@@ -183,8 +224,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "A model calibrated from equity with [`MertonModel::from_equity`], using\nthe KMV default point as the debt barrier.",
+          "description": "A model calibrated from equity with [`MertonModel::from_equity`], using\nthe explicitly selected debt barrier.",
           "properties": {
+            "controls": {
+              "$ref": "#/$defs/MertonEquityControls",
+              "description": "Required iteration and repricing limits."
+            },
+            "debt_barrier": {
+              "description": "Explicit positive debt barrier in the equity value's monetary unit.",
+              "format": "double",
+              "type": "number"
+            },
             "equity_value": {
               "description": "Market value of equity, in the firm's monetary unit.",
               "format": "double",
@@ -198,11 +248,6 @@
             "kind": {
               "const": "equity",
               "type": "string"
-            },
-            "long_term_debt": {
-              "description": "Liabilities maturing beyond one year.",
-              "format": "double",
-              "type": "number"
             },
             "maturity": {
               "description": "Calibration horizon in years.",
@@ -218,24 +263,39 @@
               "description": "Continuously compounded risk-free rate, as a decimal.",
               "format": "double",
               "type": "number"
-            },
-            "short_term_debt": {
-              "description": "Liabilities due within one year; a total-debt barrier is this with\nno long-term debt.",
-              "format": "double",
-              "type": "number"
             }
           },
           "required": [
             "kind",
             "equity_value",
             "equity_vol",
-            "short_term_debt",
-            "long_term_debt",
+            "debt_barrier",
             "risk_free_rate",
             "payout_rate",
+            "controls",
             "maturity"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "SurvivalBasis": {
+      "description": "Origin convention and interpretation of the sampled survival law.",
+      "oneOf": [
+        {
+          "const": "terminal_proxy",
+          "description": "Sample terminal marginals at the requested knots only.",
+          "type": "string"
+        },
+        {
+          "const": "unconditional",
+          "description": "First passage or CreditGrades with unit survival at the origin.",
+          "type": "string"
+        },
+        {
+          "const": "alive_conditional",
+          "description": "CreditGrades conditional on being alive at the origin.",
+          "type": "string"
         }
       ]
     }
@@ -246,6 +306,7 @@
   "description": "Inputs of a Merton report: model source, horizons, CDS maturity and recovery.",
   "examples": [
     {
+      "cds_intervals": 20,
       "horizons": [
         1.0,
         5.0
@@ -263,10 +324,17 @@
           "payout_rate": 0.0,
           "risk_free_rate": 0.03
         }
-      }
+      },
+      "survival_basis": "terminal_proxy"
     }
   ],
   "properties": {
+    "cds_intervals": {
+      "description": "Number of ACT/365F proxy intervals with ACT/360 premium.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
     "horizons": {
       "description": "Horizons in years for the term structure, in display order; each must be\nfinite and strictly positive.",
       "items": {
@@ -288,13 +356,19 @@
     "source": {
       "$ref": "#/$defs/MertonReportSource",
       "description": "Where the model comes from."
+    },
+    "survival_basis": {
+      "$ref": "#/$defs/SurvivalBasis",
+      "description": "Selected survival interpretation for the CDS proxy."
     }
   },
   "required": [
     "source",
     "horizons",
     "maturity",
-    "recovery"
+    "recovery",
+    "cds_intervals",
+    "survival_basis"
   ],
   "title": "MertonReportRequest",
   "type": "object"

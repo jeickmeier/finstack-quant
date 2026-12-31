@@ -81,8 +81,7 @@ pub enum CapFloorVolType {
     /// converted between conventions. A source without convention metadata
     /// is rejected. A lognormal quote requires a positive (shifted) forward
     /// and strike and returns an error otherwise; it is not repriced with a
-    /// normal model. Explicit `Lognormal`, `ShiftedLognormal`, and `Normal`
-    /// override the source convention.
+    /// normal model. An explicit convention must match the active source.
     #[default]
     Auto,
 }
@@ -299,8 +298,9 @@ pub struct CapFloor {
     /// incorrect prices.
     ///
     /// - `Auto` (default): follow source convention and displacement metadata.
-    /// - `Lognormal`: Black model, with the source displacement if present;
-    ///   shifted forward and strike must both be positive.
+    /// - `Lognormal` requires unshifted Black quotes.
+    /// - `ShiftedLognormal` requires the exact configured displacement and
+    ///   positive shifted forward and strike.
     /// - `Normal`: Bachelier model using normal quotes in decimal rate units;
     ///   handles negative rates. Incompatible source conventions return errors.
     #[serde(default)]

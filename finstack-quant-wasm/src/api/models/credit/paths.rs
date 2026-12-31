@@ -15,8 +15,8 @@ use wasm_bindgen::prelude::*;
 /// ```typescript
 /// import init, { models } from "finstack-quant-wasm";
 /// await init();
-/// const model = new models.credit.MertonModel(100, 0.25, 60, 0.03);
-/// const paths = model.simulatePaths(4, 12, 1.0, 42, false);
+/// const model = new models.credit.MertonModel(100, 0.25, 60, 0.03, 0, 'terminal', 'geometric_brownian');
+/// const paths = model.simulatePaths(4, 12, 1.0, 42, 0, false);
 /// const copy = models.credit.SimulatedPaths.fromJson(paths.toJson());
 /// console.log(copy.numPaths, copy.valuesPerPath, copy.get(0, 0));
 /// ```
@@ -32,6 +32,12 @@ wasm_getters!(JsSimulatedPaths, SimulatedPaths |s| {
     times -> Box<[f64]> = s.inner.times.clone().into_boxed_slice();
     /// Asset values in row-major order (path by path).
     asset_values as assetValues -> Box<[f64]> = s.inner.asset_values.clone().into_boxed_slice();
+    /// Exact decimal PCG seed for this run.
+    seed -> String = s.inner.seed.to_string();
+    /// Exact decimal PCG stream selector.
+    stream -> String = s.inner.stream.to_string();
+    /// Whether successive rows form antithetic pairs.
+    antithetic -> bool = s.inner.antithetic;
     /// Number of simulated paths.
     num_paths as numPaths -> usize = s.inner.num_paths;
     /// Number of time steps between grid points.

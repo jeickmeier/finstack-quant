@@ -1,7 +1,7 @@
 //! Equity option PDE pricer using 1D Crank-Nicolson finite differences.
 //!
 //! Solves the Black-Scholes PDE in log-spot coordinates on a sinh-concentrated
-//! grid. Supports both European and American exercise via the penalty method.
+//! grid. Supports both European and American exercise via post-step projection.
 
 use crate::equity_option::pricing::{ModelInputs, has_future_discrete_dividends, model_inputs};
 use crate::equity_option::types::EquityOption;
@@ -45,6 +45,8 @@ impl PdeGreeks {
 /// A trade and the log-spot grid solved for it.
 pub(crate) struct SolvedGrid {
     solution: PdeSolution,
+    premium: f64,
+    parity_spot: f64,
     spot: f64,
     quantity: f64,
 }
@@ -52,18 +54,19 @@ pub(crate) struct SolvedGrid {
 impl SolvedGrid {
     /// Grid of the solution, for solving another state on the same nodes.
     pub(crate) fn grid(&self) -> &Grid1D {
-        &self.solution.grid
+        self.solution.get_grid()
     }
 
     fn unit_price(&self) -> f64 {
-        self.solution.interpolate(self.spot.ln())
+        self.premium
     }
 
     /// Price, delta and gamma at the trade's spot.
     pub(crate) fn greeks(&self) -> finstack_quant_core::Result<PdeGreeks> {
+        let (first, second) = self.solution.derivatives(self.spot.ln())?;
         Ok(PdeGreeks::from_log_spot(
             self.unit_price(),
-            self.solution.derivatives(self.spot.ln())?,
+            (first + self.parity_spot, second + self.parity_spot),
             self.spot,
             self.quantity,
         ))
@@ -80,7 +83,7 @@ enum PdeOutcome {
 /// Equity option pricer using 1D PDE (Crank-Nicolson) with Black-Scholes dynamics.
 ///
 /// Solves the BS PDE on a log-spot grid concentrated near the strike. Supports
-/// European and American exercise styles (American via penalty early-exercise).
+/// European and American exercise styles (American via extrapolated projections).
 pub(crate) struct EquityOptionPdePricer {
     /// Number of spatial grid points.
     space_points: usize,
@@ -174,6 +177,56 @@ impl EquityOptionPdePricer {
 
         let is_call = matches!(inst.option_type, OptionType::Call);
 
+        let american = matches!(inst.exercise_style, ExerciseStyle::American);
+        let wrap = |err| {
+            PricingError::from_core(err, PricingErrorContext::from_instrument(inst).model(model))
+        };
+        if !(t > 0. && t.is_finite() && spot > 0. && spot.is_finite()) {
+            return Err(wrap(finstack_quant_core::Error::Validation(
+                "live PDE needs positive finite spot and model horizon".into(),
+            )));
+        }
+        let prepaid = spot * (-q * t).exp();
+        let discounted_strike = inst.strike * (-r * t).exp();
+        if ![prepaid, discounted_strike]
+            .iter()
+            .all(|x| x.is_finite() && *x > 0.)
+        {
+            return Err(wrap(finstack_quant_core::Error::Validation(
+                "unresolved PDE premium bounds".into(),
+            )));
+        }
+        let immediate = inst.option_type.intrinsic(spot, inst.strike);
+        let lower = inst.option_type.intrinsic(prepaid, discounted_strike);
+        let upper = if is_call { prepaid } else { discounted_strike };
+        // Solve the European OTM leg. Evaluate the deterministic part
+        // exactly so discretizing carry cannot erode a tiny time value.
+        // Both log-spot derivatives of the parity term are the signed
+        // prepaid spot, hence it contributes no spot gamma.
+        let parity = !american && lower > 0.;
+        let pde = BlackScholesPde::new(sigma, r, q, inst.strike, is_call ^ parity).map_err(wrap)?;
+        let parity_spot = if parity {
+            if is_call { prepaid } else { -prepaid }
+        } else {
+            0.
+        };
+        let check = |price: f64| {
+            let (lower, upper) = if american {
+                (
+                    lower.max(immediate),
+                    upper.max(if is_call { spot } else { inst.strike }),
+                )
+            } else {
+                (lower, upper)
+            };
+            if !price.is_finite() || !(lower..=upper).contains(&price) {
+                return Err(wrap(finstack_quant_core::Error::Validation(format!(
+                    "PDE unit premium {price} outside [{lower}, {upper}]"
+                ))));
+            }
+            Ok(price)
+        };
+
         if sigma == 0.0 {
             let price = deterministic_price(
                 spot,
@@ -184,7 +237,7 @@ impl EquityOptionPdePricer {
                 is_call,
                 matches!(inst.exercise_style, ExerciseStyle::American),
             );
-            return Money::from_model_value(price * inst.quantity, inst.currency)
+            return Money::from_model_value(check(price)? * inst.quantity, inst.currency)
                 .map(PdeOutcome::Known)
                 .map_err(|error| {
                     PricingError::from_core(
@@ -194,14 +247,6 @@ impl EquityOptionPdePricer {
                     )
                 });
         }
-
-        let pde = BlackScholesPde {
-            sigma,
-            rate: r,
-            dividend: q,
-            strike: inst.strike,
-            is_call,
-        };
 
         // Grid: span both ln(spot) and ln(strike), including deterministic
         // drift as well as a 5σ√t + σ²t/2 margin even when volatility is very
@@ -225,32 +270,31 @@ impl EquityOptionPdePricer {
                 )
             })?;
 
+        if !(grid.x_min() < ln_spot.min(ln_strike) && grid.x_max() > ln_spot.max(ln_strike)) {
+            return Err(wrap(finstack_quant_core::Error::Validation(
+                "PDE axis must strictly contain spot and strike".into(),
+            )));
+        }
+
         // Build solver, optionally with American exercise
         let solver = match inst.exercise_style {
             ExerciseStyle::American => {
-                // Interior payoff values for early exercise penalty
+                // Interior payoff values for strict post-step comparison
                 let payoff_values: Vec<f64> = grid.points()[1..grid.n() - 1]
                     .iter()
-                    .map(|&x| {
-                        let s = x.exp();
-                        if is_call {
-                            (s - inst.strike).max(0.0)
-                        } else {
-                            (inst.strike - s).max(0.0)
-                        }
-                    })
+                    .map(|&x| finstack_quant_models::pde::PdeProblem1D::terminal_condition(&pde, x))
                     .collect();
 
-                // The American solve marches BDF2 with the exercise penalty
-                // inside each implicit solve on square-root-graded levels; it
-                // takes only the step count from the stepper.
+                // Project after each receiving step on N, 2N and 4N
+                // intervals, restarting four-step damping at maturity
+                // independently for each layer.
                 Solver1D::builder()
                     .grid(grid)
-                    .rannacher(4, self.time_steps)
+                    .damped_crank_nicolson(4, self.time_steps)
                     .american(payoff_values)
                     .build()
             }
-            // European: Rannacher start-up (4 fully-implicit steps, then CN)
+            // European: Damped Crank-Nicolson start-up (4 fully-implicit steps, then CN)
             // damps the high-frequency error component injected by the payoff
             // kink at the strike (Rannacher 1984; Giles & Carter 2006), which
             // plain CN propagates undamped. Measured at the production
@@ -259,7 +303,7 @@ impl EquityOptionPdePricer {
             // tight-tolerance reference tests already use, at negligible cost.
             _ => Solver1D::builder()
                 .grid(grid)
-                .rannacher(4, self.time_steps)
+                .damped_crank_nicolson(4, self.time_steps)
                 .build(),
         }
         .map_err(|e| {
@@ -275,7 +319,27 @@ impl EquityOptionPdePricer {
                 PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
             )
         })?;
+        let premium = solution.interpolate(ln_spot).map_err(|err| {
+            PricingError::from_core(err, PricingErrorContext::from_instrument(inst).model(model))
+        })?;
+        let premium = if parity {
+            if premium < 0. || premium > prepaid.min(discounted_strike) {
+                return Err(wrap(finstack_quant_core::Error::Validation(
+                    "PDE OTM parity leg violates price bounds".into(),
+                )));
+            }
+            lower + premium
+        } else {
+            premium
+        };
+        let premium = check(if american && immediate > premium {
+            immediate
+        } else {
+            premium
+        })?;
         Ok(PdeOutcome::Solved(SolvedGrid {
+            premium,
+            parity_spot,
             solution,
             spot,
             quantity: inst.quantity,
@@ -303,13 +367,15 @@ fn deterministic_price(
     if american {
         price = price.max(exercise_value(0.0));
         let rate_spread = rate - dividend;
-        if dividend != 0.0 && rate_spread.abs() > 0.0 {
-            let ratio = rate * strike / (dividend * spot);
-            if ratio > 0.0 {
-                let stationary_time = ratio.ln() / rate_spread;
-                if stationary_time > 0.0 && stationary_time < maturity {
-                    price = price.max(exercise_value(stationary_time));
-                }
+        if dividend != 0.
+            && rate_spread != 0.
+            && rate != 0.
+            && rate.is_sign_positive() == dividend.is_sign_positive()
+        {
+            let log_ratio = (rate.abs().ln() - dividend.abs().ln()) + (strike.ln() - spot.ln());
+            let stationary_time = log_ratio / rate_spread;
+            if stationary_time > 0.0 && stationary_time < maturity {
+                price = price.max(exercise_value(stationary_time));
             }
         }
     }

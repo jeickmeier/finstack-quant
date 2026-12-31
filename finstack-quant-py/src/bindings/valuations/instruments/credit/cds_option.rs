@@ -31,6 +31,31 @@ py_typed_instrument!(
     example,
 );
 
+#[pymethods]
+impl PyCdsOption {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._credit.cds_option", "CdsOption.implied_vol")]
+    #[pyo3(signature = (market, as_of, target_price, premium_tolerance, initial_guess=None))]
+    fn implied_vol(
+        &self,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        target_price: &PyMoney,
+        premium_tolerance: &PyMoney,
+        initial_guess: Option<f64>,
+    ) -> PyResult<f64> {
+        let py = market.py();
+        let market = &market.inner;
+        let as_of = py_to_date(as_of)?;
+        let target = target_price.inner;
+        let tolerance = premium_tolerance.inner;
+        py.detach(|| {
+            self.inner
+                .implied_vol(market, as_of, target, tolerance, initial_guess)
+        })
+        .map_err(crate::errors::core_to_py)
+    }
+}
+
 py_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instruments._credit.cds_option") |s| {
     option_type -> PyResult<String> = label(&s.inner.option_type);
 
@@ -84,6 +109,9 @@ py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_qu
     settlement(value: &str) {
         let parsed = parse_label(value, "settlement")?;
     } => |b| b.settlement(parsed);
+    outcome(value: &Bound<'_, PyAny>) {
+        let outcome = py_to_serde(value.py(), value, "outcome")?;
+    } => |b| b.outcome(outcome);
     exercise_settlement_date(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.exercise_settlement_date(date);
@@ -121,6 +149,7 @@ py_py_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.inst
     strike -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.strike);
     expiry -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.expiry);
     underlying_maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.underlying_maturity);
+    outcome -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.outcome.as_ref());
     exercise_settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.exercise_settlement_date);
     underlying_start_date -> PyResult<Option<Bound<'py, PyAny>>> = opt_date_to_py(py, s.inner.underlying_start_date);
     coupon_bp -> PyResult<Option<Bound<'py, PyAny>>> = {

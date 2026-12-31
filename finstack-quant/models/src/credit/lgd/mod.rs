@@ -9,8 +9,7 @@
 //!   by debt seniority class.
 //! - [`WorkoutLgd`]: Collateral-first recovery
 //!   waterfall with costs and time-to-resolution discounting.
-//! - [`DownturnLgd`]: Frye-Jacobs and
-//!   regulatory-floor downturn LGD adjustments.
+//! - [`DownturnLgd`]: Explicit scenario stress, add-on and floor adjustments.
 //! - [`EadCalculator`]: Exposure at default with Credit
 //!   Conversion Factors.
 

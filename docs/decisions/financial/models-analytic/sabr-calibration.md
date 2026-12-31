@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete explicit deterministic SABR fit, native quote acceptance and observed ATM pin package, 2026-11-10.
 
-**Implementation status:** Direct and prepared quotes share the signed exact-CEV law and its derivatives. Unrelated reporting and publication work remains open.
+**Implementation status:** The direct fit, equity target and swaption target use explicit numerical controls and native quote limits.
 
-**Validation status:** Fixed reference grids and focused fit tests cover the changed law, ATM pin and native replay gate. Independent market and publication qualification remain open.
+**Validation status:** Regression inputs and coverage are listed below. Complete market and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -352,7 +352,7 @@ qualify the fit gate. The [expansion gradient grid](../../../../finstack-quant/m
 compares physical partials with independent high-precision references.
 
 The actual fit callers are the [equity surface target](../../../../finstack-quant/calibration/src/targets/vol.rs)
-and [swaption cube target](../../../../finstack-quant/calibration/src/targets/swaption.rs).
+and [swaption cube target](../../../../finstack-quant/calibration/src/targets/swaption/target.rs).
 See the [Python](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility/sabr.rs)
 wrappers and the [SABR notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/sabr_volatility.ipynb).
@@ -371,7 +371,52 @@ Record 16 was accepted on **2026-11-08**, with reconciliation/qualification
 pending. Its acceptance does not adopt this record's objective, bounds,
 multistart, ATM pinning or fit acceptance policies.
 
-## Follow-up tracking
+## Implementation reconciliation, 2026-12-30
 
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+For each bounded coordinate the numerical solver uses the hyperbolic
+sine of the logit. Mapping back through `asinh` and the logistic law
+covers the same open interval. The chain rule contributes
+`1/hypot(1,u)` for solver coordinate `u`. The three starting values
+are `−4/3, 0, 4/3`, corresponding to the selected quarter, half and
+three-quarter fractions. Free alpha still uses its log ratio. This
+reduces saturation during large trial steps. A represented endpoint
+still fails that start.
+
+`models/src/volatility/sabr/calibration/` separates fit admission,
+fixed vega weights, transformed derivatives and deterministic selection.
+The original pair order is restored for signed errors. The ATM pin uses
+an observed strike, a supplied bracket, a derivative branch check and
+Brent. Each completed candidate is repriced before ranking, including
+any companion observations. Rejections and actual work are retained.
+A solver abort without statistics leaves the aggregate attempted-step
+count unavailable.
+
+`calibration/src/targets/vol.rs` and `targets/swaption/target.rs`
+pass the actual convention, fit mode, search intervals and native
+tolerance. Reports count the winning starts and retain per-fit work in
+`sabr_fits`. Swaption grouping uses exact year fractions, and a failed
+source bucket stops publication. The direct host calibrators accept
+the same controls and named request.
+
+The independent exact-CEV panels and derivative rows are in
+`volatility/tests/sabr_fits.json` and `sabr_jacobians.json`. Passing a
+bounded schedule does not imply identification or global optimality.
+
+The 2026-12-30 model run passed the original 12 fit tests including
+observed-pin rejection, independent logit Jacobian rows, companion
+rejection and restored fit shape. After adding the step transformation,
+the calibration suite passed 621 cases with one skipped. These included
+the swaption clock, coverage and shift checks, the CDX and equity
+reference envelopes and the stricter published-surface replay.
+
+For the [USD normal swaption pin](../../../../finstack-quant/valuations/tests/data/pins/swaption/usd_swaption_normal_vol_self_test.json)
+the observed strikes are 4.5%, 5% and 5.5%. None equals the 5.30355696%
+forward. Variance interpolation had imposed a synthetic ATM target of
+64.340689 bp. The free beta-zero fit reproduces the three 67, 60 and
+67 bp quotes and gives 85.253682 bp at the receiver strike, compared
+with 81.74343 bp under the former constraint. The
+[independent calculation](../../../../goldens/generators/academic/swaption_sabr_reference.py)
+rebuilds both rate curves, solves the three quote equations with the
+Decimal expansion, checks the Bachelier price against QuantLib and
+recomputes vega and rate risk. This evidence is specific to this
+extrapolated receiver wing.

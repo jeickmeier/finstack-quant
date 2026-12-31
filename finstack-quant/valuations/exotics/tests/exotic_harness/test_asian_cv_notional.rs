@@ -5,7 +5,8 @@
 //! same notional units before the adjustment; a per-unit control silently
 //! collapses the adjusted price by roughly `β·P_geo·(N−1)` for notional `N`.
 //!
-//! Regression pin over 20,000 Philox4x32-10 GBM paths, the exact
+//! Independent NumPy replay, seed 10272601762591823250, Philox4x32-10
+//! groups 0..1000 for OLS and 1000..21000 for pricing, the exact
 //! Kemna-Vorst geometric control mean, and OLS adjustment at 5% discount /
 //! 1% dividend yield.
 
@@ -78,6 +79,7 @@ mod cv_notional_tests {
     fn arithmetic_asian(option_type: OptionType, notional: f64, expiry: Date) -> AsianOption {
         let mut overrides = InstrumentPricingOverrides::default();
         overrides.model_config.mc_paths = Some(20_000);
+        overrides.model_config.asian_control_pilot_groups = Some(1_000);
         AsianOption {
             id: InstrumentId::new("ASIAN-CV-NOTIONAL"),
             underlying_ticker: "SPX".to_string(),
@@ -139,8 +141,8 @@ mod cv_notional_tests {
     fn arithmetic_asian_call_cv_price_scales_with_notional() {
         assert_notional_linear(
             OptionType::Call,
-            6.539_872_614_730_371,
-            653_987.261_473_037_2,
+            6.539_474_602_660_647,
+            653_947.460_266_064_7,
         );
     }
 
@@ -148,8 +150,8 @@ mod cv_notional_tests {
     fn arithmetic_asian_put_cv_price_scales_with_notional() {
         assert_notional_linear(
             OptionType::Put,
-            4.135_569_345_096_952,
-            413_556.934_509_695_2,
+            4.135_755_873_319_341,
+            413_575.587_331_934_1,
         );
     }
 }

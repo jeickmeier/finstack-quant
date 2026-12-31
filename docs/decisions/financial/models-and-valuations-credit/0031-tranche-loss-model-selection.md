@@ -2,10 +2,15 @@
 
 **Decision status:** Accepted 2026-11-17 as the synthetic tranche model-selection overview. The linked detailed decisions govern valuation, calibration, and risk.
 
-**Implementation status:** Instrument and standalone tranche dispatch were inspected. Reconciliation to explicit copula selection and the detailed contracts remains pending.
+**Implementation status:** The instrument requires an explicit copula or a
+fitted Student-t reference. The registered pricer and instrument resolve it from
+the same contract. Standalone construction names the Gaussian law or accepts a
+validated specification. The dated projection uses literal correlations.
 
-**Validation status:** Evidence located and inspected; tests and reference
-generators not rerun for this documentation audit.
+**Validation status:** The scoped native checks exercised literal correlation,
+daily settlement, work exhaustion and confirmed balances. Remaining
+performance, source and host qualification is tracked in CREDIT-17 and
+CREDIT-18.
 
 **Audit date:** 2026-11-05
 
@@ -19,49 +24,41 @@ generators not rerun for this documentation audit.
 
 ## Observed choice and rationale
 
-The [accepted CREDIT-17 package](17-tranche-loss-distribution.md#accepted-decision-for-checked-finite-pool-tranche-losses)
-owns pool and copula selection and the numerical loss contract.
-The dispatch descriptions below record observed behavior.
-
-`CdsTranche` uses base-correlation equity-tranche decomposition with a one-factor
-Gaussian copula by default. Recovered principal amortizes senior tranche
-notional, while only losses trigger protection payments. The
-[loss-distribution record](17-tranche-loss-distribution.md) owns the decomposition
-and finite-pool calculations, including exact small-pool state enumeration to
-avoid rounding across payoff kinks.
-
-Finite-pool conditional loss calculations preserve issuer granularity. Deterministic factor integration measures losses without Monte Carlo sampling noise.
+[TrancheCopula](../../../../finstack-quant/valuations/credit/src/cds_tranche/basis.rs)
+requires either an explicit law or a fitted Student-t identifier. The fitted
+route checks index, series, version, strikes, maturity and discount source
+before selecting degrees of freedom and correlation. The valuation
+date must reach the fitted market origin.
+The [market lookup](../../../../finstack-quant/core/src/market_data/context/getters.rs)
+requires a curve election for the exact series, version and maturity.
+The pricing engine then checks the selection date and fingerprint of
+the entire copula specification. Numeric inputs use explicit elections
+with empty quote lists. A fitted source retains its calibration close and
+quote identities. The original hazard roles and recoveries belong to
+the enclosing index. A new calibration binds its own target ID before
+trying any candidate knots.
 
 ## Observed scope and selection
 
-Inputs are tranche terms, a discount curve and `CreditIndexData`, including
-index hazard, constituent count, recovery and base correlation. Supplied issuer
-curves require complete coverage and notional-preserving weights. For live
-pricing, index and issuer credit curves must be based on `as_of`, as specified
-in the [loss input domain](17-tranche-loss-distribution.md#scope-and-input-domain).
-This does not impose the same base-date restriction on discounting.
+[The instrument](../../../../finstack-quant/valuations/credit/src/cds_tranche/types.rs)
+uses `CdsTranchePricer::for_tranche` for PV, raw PV and cashflow export.
+The [registered route](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/registry.rs)
+uses the same resolution. Standalone callers can explicitly create a
+Gaussian pricer with `gaussian()`, or select `with_copula` or
+`with_fixed_correlation`. A prepared snapshot retains the selected law.
+The instrument model key alone cannot determine this selection.
 
-`CdsTranche::base_value` and cashflow projection construct
-`CdsTranchePricer::new()`, selecting Gaussian. The registered instrument key
-`ModelKey::HazardRate` alone does not identify the copula. Explicit standalone
-`CdsTranchePricer::with_copula(CopulaSpec)` supports Gaussian, Student-t, random
-factor loading and multi-factor variants. These are not separate registered
-instrument model keys, and a standalone selection does not change default
-projection or all specialized [risk calculations](19-tranche-risk.md).
-
-Issuer inputs select homogeneous versus heterogeneous loss calculation; small
-pool enumeration and bounded-grid convolution are internal dispatch choices,
-not caller-selected alternative engines. Recovery is an index or per-issuer
-input, not simulated stochastic recovery. Cash securitization waterfalls,
-dynamic correlation calibration, counterparty risk and full portfolio credit
-migration are outside scope.
+Marginals run from valuation close on each active hazard source's clock.
+The pool selection determines whether to use a homogeneous count or named
+exposures. The detailed owner records below document the daily settlement
+election, conditional distributions, work budgets and residual quote.
 
 ## Methodology ownership
 
 | Choice or algorithm | Detailed owner |
 | --- | --- |
 | Conditional distributions, factor representations and generic quadrature | [Copula kernels](09-copula-kernels.md) |
-| Finite-pool dispatch, realized-state erosion, smoothing, resource/accuracy controls and loss repairs | [Tranche loss distribution](17-tranche-loss-distribution.md) |
+| Finite-pool dispatch, realized-state erosion, correlation endpoints, resource and accuracy controls | [Tranche loss distribution](17-tranche-loss-distribution.md) |
 | Premium and protection timing, realized settlement and the native valuation trace | [Accepted tranche projection](18-tranche-projection.md#accepted-decision-for-checked-tranche-cashflows-and-settlement) |
 | Quote and payoff risk, selected-model propagation and named default scenarios | [Accepted tranche risk](19-tranche-risk.md#accepted-decision-for-checked-tranche-risk-and-default-scenarios) |
 | Stored correlation interpolation, shocks and shape diagnostics | [Base-correlation representation](../core-market/base-correlation.md) |
@@ -84,17 +81,12 @@ convolution has discretization error avoided by sufficiently small exact pools.
 
 ## Limitations and evidence
 
-Maturity loss errors, interim floors, recovery-side floors and monotonicity/
-outstanding-notional repairs have different contracts in the
-[loss owner](17-tranche-loss-distribution.md#limitations-failure-and-fallback);
-none establishes general base-correlation arbitrage freedom or exact limiting
-correlation behavior.
+Loss and senior writedown must stay nonnegative, nondecreasing and jointly
+within tranche capacity on every requested close. Violations fail valuation.
+Agreement at sampled barriers or one set of strikes does not qualify every
+base-correlation surface. A standalone law is an explicit caller election.
+Coverage of fit lineage and all host routes requires separate verification.
 
 The [loss reference evidence](17-tranche-loss-distribution.md#evidence)
 retains its independent-generator descriptions and unqualified provenance/domain
 limits under [ADR 0014](../../project/0014-financial-reference-evidence.md).
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

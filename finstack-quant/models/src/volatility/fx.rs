@@ -9,15 +9,62 @@
 //! recovery, delta-to-strike inversion, and smile monotonicity checks to the
 //! checked kernels in [`finstack_quant_core::market_data::surfaces`], interpolates
 //! quote-space curves linearly in expiry, and interpolates linearly in strike across
-//! the recovered pillar smile with flat extrapolation beyond the extreme wings.
+//! the recovered pillar smile with an explicit strike boundary policy.
 
+use super::VolBoundary;
 use finstack_quant_core::market_data::surfaces::{
-    DEFAULT_FX_DELTA_REL_TOL, FxDeltaVolSurface, VolGridOpts, VolInterpolationMode, VolQuoteType,
+    FxDeltaVolSurface, VolConstruction, VolGridOpts, VolInterpolationMode, VolQuoteType,
     VolSurface, VolSurfaceAxis, checked_ln_ratio, fx_option_delta_to_strike,
     fx_smile_pillars_checked, interpolate_fx_wing_vols, recover_fx_wing_vols,
 };
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::{InputError, Result};
+
+use finstack_quant_core::{dates::VolatilityClock, money::fx::CurrencyPair, types::CurveId};
+
+/// Annual decimal Black sigmas for one stored FX row. Ten-delta labels occur together.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct FxDeltaPillarVols {
+    /// Delta-neutral-straddle volatility.
+    pub atm: f64,
+    /// Absolute 25-delta put volatility.
+    pub put_25d: f64,
+    /// Absolute 25-delta call volatility.
+    pub call_25d: f64,
+    /// Absolute 10-delta put volatility when quoted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub put_10d: Option<f64>,
+    /// Absolute 10-delta call volatility when quoted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_10d: Option<f64>,
+}
+
+/// Direct FX smile observation with the source's clock and delivery forward.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct FxDeltaQuote {
+    /// Annualized decimal Black volatility on the source expiry clock.
+    pub sigma: f64,
+    /// Identity of the delta-quoted surface.
+    pub source_id: CurveId,
+    /// Ordered base and quote currencies for the forward and strikes.
+    pub pair: CurrencyPair,
+    /// Unshifted Black quote convention.
+    pub quote_type: VolQuoteType,
+    /// Optional date basis of the input expiry grid.
+    pub expiry_clock: Option<VolatilityClock>,
+    /// Requested and effective positive expiry in source years.
+    pub expiry: f64,
+    /// Delivery forward in quote currency per base unit.
+    pub forward: f64,
+    /// Requested strike in forward units.
+    pub requested_strike: f64,
+    /// Strike used after applying the chosen wing policy.
+    pub effective_strike: f64,
+    /// Wing policy applied to the requested strike.
+    pub boundary: VolBoundary,
+    /// Relative tolerance applied to each represented pillar's smaller delta tail.
+    pub delta_rel_tol: f64,
+}
 
 type SmileQuoteRow = (f64, (f64, f64), Option<(f64, f64)>);
 
@@ -94,16 +141,17 @@ fn interpolate_row(
 /// * `forward` - Strictly positive finite FX forward rate (domestic per unit foreign).
 /// * `vol` - Strictly positive finite Black implied volatility as an annualized decimal (for example `0.10` for 10%).
 /// * `expiry` - Strictly positive finite time to expiry in years.
+/// * `delta_rel_tol` - Finite relative tolerance in (0,1) on the smaller represented forward delta tail.
 ///
 /// # Returns
 ///
-/// Returns the strictly positive strike `K` satisfying the forward delta convention within [`DEFAULT_FX_DELTA_REL_TOL`].
+/// Returns the strictly positive strike `K` satisfying the forward delta convention within `delta_rel_tol`.
 ///
 /// # Errors
 ///
 /// Returns an error if any numerical input is non-finite or outside its positive/`(0, 1)` domain,
 /// or if extreme `vol * sqrt(expiry)` / tail inputs cause the inverted strike to overflow,
-/// underflow to zero, or lose delta-roundtrip accuracy beyond [`DEFAULT_FX_DELTA_REL_TOL`].
+/// underflow to zero, or lose delta-roundtrip accuracy beyond `delta_rel_tol`.
 ///
 /// # Examples
 ///
@@ -111,7 +159,7 @@ fn interpolate_row(
 /// use finstack_quant_models::volatility::{delta_to_strike, strike_to_delta};
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let strike = delta_to_strike(true, 0.25, 1.10, 0.12, 1.0)?;
+/// let strike = delta_to_strike(true, 0.25, 1.10, 0.12, 1.0, 1e-3)?;
 /// let delta = strike_to_delta(true, strike, 1.10, 0.12, 1.0)?;
 /// assert!((delta - 0.25).abs() < 1e-6);
 /// # Ok(())
@@ -123,15 +171,9 @@ pub fn delta_to_strike(
     forward: f64,
     vol: f64,
     expiry: f64,
+    delta_rel_tol: f64,
 ) -> Result<f64> {
-    fx_option_delta_to_strike(
-        is_call,
-        delta_abs,
-        forward,
-        vol,
-        expiry,
-        DEFAULT_FX_DELTA_REL_TOL,
-    )
+    fx_option_delta_to_strike(is_call, delta_abs, forward, vol, expiry, delta_rel_tol)
 }
 
 /// Compute unsigned Garman-Kohlhagen forward delta magnitude from an FX strike.
@@ -197,7 +239,7 @@ pub fn strike_to_delta(
 /// knot, only that row's ATM/RR/BF quotes are recovered; between expiries, ATM, risk-reversal,
 /// and butterfly quotes are interpolated linearly in expiry before recovering wing volatilities and
 /// mapping delta pillars to strikes at `(expiry, forward)`. Strike interpolation is linear between
-/// pillar strikes with flat clamping outside the extreme wings.
+/// pillar strikes with the selected wing boundary.
 ///
 /// # Arguments
 ///
@@ -206,21 +248,26 @@ pub fn strike_to_delta(
 /// * `strike` - Strictly positive finite query strike in domestic-per-foreign units.
 /// * `forward` - Strictly positive finite FX forward rate at `expiry` in the same units as `strike`.
 ///
+/// * `boundary` - Refuse strikes outside the smile or hold the nearest wing sigma flat. Expiry remains strict.
+/// * `delta_rel_tol` - Finite relative tolerance in (0,1) on the smaller represented forward delta tail.
+///
 /// # Returns
 ///
-/// Returns the annualized decimal Black volatility implied at `(expiry, strike)`.
+/// Returns the source identity, annual Black sigma, forward and requested and effective coordinates.
 ///
 /// # Errors
 ///
 /// Returns an error if `expiry`, `strike`, or `forward` is non-positive or non-finite, if
 /// `expiry` lies outside `[T_min, T_max]`, if recovered wing volatilities are non-positive, or if
-/// inverted pillar strikes are non-monotone or violate [`DEFAULT_FX_DELTA_REL_TOL`].
+/// inverted pillar strikes are non-monotone or violate `delta_rel_tol`.
 pub fn get_fx_delta_vol(
     surface: &FxDeltaVolSurface,
     expiry: f64,
     strike: f64,
     forward: f64,
-) -> Result<f64> {
+    boundary: VolBoundary,
+    delta_rel_tol: f64,
+) -> Result<FxDeltaQuote> {
     if !expiry.is_finite()
         || expiry <= 0.0
         || !strike.is_finite()
@@ -230,17 +277,24 @@ pub fn get_fx_delta_vol(
     {
         return Err(InputError::NonPositiveValue.into());
     }
-    let (i0, i1, _) = super::source::segment(surface.expiries(), expiry)?;
+    let (i0, i1) = super::source::segment(surface.expiries(), expiry)?;
     let (atm, wings_25d, wings_10d) = interpolate_row(surface, i0, i1, expiry)?;
-    let (strikes, vols) = fx_smile_pillars_checked(
-        forward,
+    let (strikes, vols) =
+        fx_smile_pillars_checked(forward, expiry, atm, wings_25d, wings_10d, delta_rel_tol)?;
+    let sigma = super::source::linear(&strikes, &vols, strike, boundary)?;
+    Ok(FxDeltaQuote {
+        sigma,
+        source_id: surface.id().clone(),
+        pair: surface.pair(),
+        quote_type: surface.quote_type(),
+        expiry_clock: surface.expiry_clock().cloned(),
         expiry,
-        atm,
-        wings_25d,
-        wings_10d,
-        DEFAULT_FX_DELTA_REL_TOL,
-    )?;
-    Ok(super::source::linear_clamped(&strikes, &vols, strike))
+        forward,
+        requested_strike: strike,
+        effective_strike: strike.clamp(strikes[0], strikes[strikes.len() - 1]),
+        boundary,
+        delta_rel_tol,
+    })
 }
 
 /// Recover the pillar volatilities stored at `expiry_index` on `surface`.
@@ -252,8 +306,7 @@ pub fn get_fx_delta_vol(
 ///
 /// # Returns
 ///
-/// Returns `[atm, sigma_put_25d, sigma_call_25d]` for 3-point surfaces, or
-/// `[atm, sigma_put_25d, sigma_call_25d, sigma_put_10d, sigma_call_10d]` when 10-delta quotes are present.
+/// Returns named ATM, 25-delta and any paired 10-delta annual decimal volatilities.
 ///
 /// # Errors
 ///
@@ -262,7 +315,7 @@ pub fn get_fx_delta_vol(
 pub fn get_fx_delta_pillar_vols(
     surface: &FxDeltaVolSurface,
     expiry_index: usize,
-) -> Result<Vec<f64>> {
+) -> Result<FxDeltaPillarVols> {
     let expiries = surface.expiries();
     if expiry_index >= expiries.len() {
         return Err(crate::invalid_input(format!(
@@ -272,15 +325,13 @@ pub fn get_fx_delta_pillar_vols(
         )));
     }
     let (atm, (sp25, sc25), wings_10d) = recover_row(surface, expiry_index)?;
-    let mut out = Vec::with_capacity(if wings_10d.is_some() { 5 } else { 3 });
-    out.push(atm);
-    out.push(sp25);
-    out.push(sc25);
-    if let Some((sp10, sc10)) = wings_10d {
-        out.push(sp10);
-        out.push(sc10);
-    }
-    Ok(out)
+    Ok(FxDeltaPillarVols {
+        atm,
+        put_25d: sp25,
+        call_25d: sc25,
+        put_10d: wings_10d.map(|w| w.0),
+        call_10d: wings_10d.map(|w| w.1),
+    })
 }
 
 /// Materialize an [`FxDeltaVolSurface`] onto a strike-by-expiry [`VolSurface`] grid.
@@ -292,6 +343,8 @@ pub fn get_fx_delta_pillar_vols(
 ///
 /// # Arguments
 ///
+/// * `output_id` - Nonblank identifier for the sampled strike grid.
+/// * `delta_rel_tol` - Relative tolerance strictly inside (0,1) for each represented forward delta.
 /// * `surface` - Validated FX delta volatility surface to materialize.
 /// * `delivery_forwards` - Positive finite outright FX forward rates (`quote` per `base`), one per expiry in `surface.expiries()`.
 /// * `interpolation_mode` - Interpolate the output grid in implied volatility or total variance.
@@ -310,6 +363,8 @@ pub fn materialize_fx_delta_surface(
     surface: &FxDeltaVolSurface,
     delivery_forwards: &[f64],
     interpolation_mode: VolInterpolationMode,
+    output_id: &str,
+    delta_rel_tol: f64,
 ) -> Result<VolSurface> {
     let expiries = surface.expiries();
     if delivery_forwards.len() != expiries.len() {
@@ -322,18 +377,23 @@ pub fn materialize_fx_delta_surface(
         return Err(InputError::NonPositiveValue.into());
     }
 
-    let mut row_smiles = Vec::with_capacity(expiries.len());
+    let mut row_smiles = Vec::new();
     let mut all_strikes = Vec::new();
+    let allocation = || crate::invalid_input("FX strike union exceeds allocation limits");
+    row_smiles
+        .try_reserve_exact(expiries.len())
+        .map_err(|_| allocation())?;
+    let upper = expiries
+        .len()
+        .checked_mul(if surface.rr_10d().is_some() { 5 } else { 3 })
+        .ok_or_else(allocation)?;
+    all_strikes
+        .try_reserve_exact(upper)
+        .map_err(|_| allocation())?;
     for (idx, (&expiry, &forward)) in expiries.iter().zip(delivery_forwards.iter()).enumerate() {
         let (atm, wings_25d, wings_10d) = recover_row(surface, idx)?;
-        let (strikes, vols) = fx_smile_pillars_checked(
-            forward,
-            expiry,
-            atm,
-            wings_25d,
-            wings_10d,
-            DEFAULT_FX_DELTA_REL_TOL,
-        )?;
+        let (strikes, vols) =
+            fx_smile_pillars_checked(forward, expiry, atm, wings_25d, wings_10d, delta_rel_tol)?;
         all_strikes.extend_from_slice(&strikes);
         row_smiles.push((strikes, vols));
     }
@@ -341,15 +401,27 @@ pub fn materialize_fx_delta_surface(
     all_strikes.sort_by(f64::total_cmp);
     all_strikes.dedup_by(|a, b| a.total_cmp(b).is_eq());
 
-    let mut flat_vols = Vec::with_capacity(expiries.len() * all_strikes.len());
+    let count = expiries
+        .len()
+        .checked_mul(all_strikes.len())
+        .ok_or(InputError::DimensionMismatch)?;
+    let mut flat_vols = Vec::new();
+    flat_vols
+        .try_reserve_exact(count)
+        .map_err(|_| crate::invalid_input("FX strike grid exceeds allocation limits"))?;
     for (row_strikes, row_vols) in &row_smiles {
         for &strike in &all_strikes {
-            flat_vols.push(super::source::linear_clamped(row_strikes, row_vols, strike));
+            flat_vols.push(super::source::linear(
+                row_strikes,
+                row_vols,
+                strike,
+                VolBoundary::Flat,
+            )?);
         }
     }
 
     let out = VolSurface::from_grid(
-        surface.id().as_str(),
+        output_id,
         expiries,
         &all_strikes,
         &flat_vols,
@@ -360,9 +432,14 @@ pub fn materialize_fx_delta_surface(
         },
         None,
     )?;
-    Ok(match surface.expiry_clock() {
+    let out = match surface.expiry_clock() {
         Some(clock) => out.with_expiry_clock(clock.clone()),
         None => out,
+    };
+    out.with_construction(VolConstruction::FxDelta {
+        surface: surface.clone(),
+        delivery_forwards: delivery_forwards.to_vec(),
+        delta_rel_tol,
     })
 }
 
@@ -414,24 +491,55 @@ mod tests {
             },
         )
         .unwrap();
-        let materialized =
-            materialize_fx_delta_surface(&surface, &[1.10, 1.12], VolInterpolationMode::Vol)
-                .unwrap();
+        let materialized = materialize_fx_delta_surface(
+            &surface,
+            &[1.10, 1.12],
+            VolInterpolationMode::Vol,
+            "FX-STRIKES",
+            1e-3,
+        )
+        .unwrap();
         assert_eq!(materialized.expiries(), &[0.5, 1.0]);
         assert_eq!(materialized.interpolation_mode(), VolInterpolationMode::Vol);
         assert!(materialized.secondary_values().len() >= 3);
         assert_eq!(materialized.expiry_clock(), Some(&clock));
+        assert_eq!(materialized.id().as_str(), "FX-STRIKES");
+        let mut state = serde_json::to_value(&materialized).unwrap();
+        let restored = serde_json::from_value::<VolSurface>(state.clone()).unwrap();
+        assert_eq!(
+            restored.construction(),
+            Some(&VolConstruction::FxDelta {
+                surface,
+                delivery_forwards: vec![1.10, 1.12],
+                delta_rel_tol: 1e-3
+            })
+        );
+        state["construction"]["delivery_forwards"] = serde_json::json!([1.1]);
+        assert!(serde_json::from_value::<VolSurface>(state).is_err());
     }
 
     #[test]
     fn materialize_rejects_mismatched_or_non_positive_forwards() {
         let surface = sample_surface();
         assert!(
-            materialize_fx_delta_surface(&surface, &[1.10], VolInterpolationMode::Vol).is_err()
+            materialize_fx_delta_surface(
+                &surface,
+                &[1.10],
+                VolInterpolationMode::Vol,
+                "FX-STRIKES",
+                1e-3
+            )
+            .is_err()
         );
         assert!(
-            materialize_fx_delta_surface(&surface, &[1.10, 0.0], VolInterpolationMode::Vol)
-                .is_err()
+            materialize_fx_delta_surface(
+                &surface,
+                &[1.10, 0.0],
+                VolInterpolationMode::Vol,
+                "FX-STRIKES",
+                1e-3
+            )
+            .is_err()
         );
     }
 }

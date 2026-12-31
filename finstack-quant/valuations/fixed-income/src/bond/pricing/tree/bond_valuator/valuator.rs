@@ -38,14 +38,14 @@ pub struct BondValuator {
     /// Base-curve-timing-adjusted cashflow pieces and their event-minus-step
     /// time offsets. The offsets let OAS discounting preserve each original
     /// cashflow date even when a uniform tree grid is used.
-    pub(super) cashflow_components: Vec<Vec<(f64, f64)>>,
+    pub(super) cashflow_components: Vec<Vec<crate::tree_cash::DatedPiece>>,
     /// Positive notional repayments mapped with the same timing convention as
     /// `cashflow_vec`. At the terminal node these are the contractual
     /// redemption alternative to a maturity call or put, rather than an
     /// unconditional payment in addition to exercise proceeds.
     pub(super) redemption_vec: Vec<f64>,
     /// OAS timing components for `redemption_vec`.
-    pub(super) redemption_components: Vec<Vec<(f64, f64)>>,
+    pub(super) redemption_components: Vec<Vec<crate::tree_cash::DatedPiece>>,
     /// Call prices indexed by time step (sparse via Option for memory efficiency).
     /// `Some(price)` indicates a call option is exercisable at that step.
     /// Price is computed as `outstanding_principal × (price_pct / 100)`.
@@ -102,8 +102,8 @@ impl BondValuator {
     /// # Time Axis Consistency
     ///
     /// The `as_of` date defines the time origin (t=0) for the tree. All cashflow
-    /// times and option exercise times are measured from `as_of` using the discount
-    /// curve's day-count convention to ensure consistency with tree calibration.
+    /// times and option exercise times are measured from `as_of` on ACT/365F.
+    /// The curve bridge retains the source curve's native day count.
     pub fn new(
         bond: Bond,
         market: &MarketContext,
@@ -111,8 +111,14 @@ impl BondValuator {
         time_to_maturity: f64,
         tree_steps: usize,
     ) -> Result<Self> {
-        let dt = time_to_maturity / tree_steps as f64;
-        let time_steps: Vec<f64> = (0..=tree_steps).map(|i| i as f64 * dt).collect();
+        if tree_steps == 0 || tree_steps >= 10_000_000 {
+            return Err(finstack_quant_core::Error::Validation(
+                "invalid bond tree interval count".into(),
+            ));
+        }
+        let time_steps: Vec<f64> = (0..=tree_steps)
+            .map(|i| time_to_maturity * (i as f64 / tree_steps as f64))
+            .collect();
         Self::new_with_time_steps(bond, market, as_of, time_steps)
     }
 
@@ -135,7 +141,7 @@ impl BondValuator {
         as_of: Date,
         time_steps: Vec<f64>,
     ) -> Result<Self> {
-        let grid_day_count = market.get_discount(&bond.discount_curve_id)?.day_count();
+        let grid_day_count = finstack_quant_core::dates::DayCount::Act365F;
         let schedule = bond.full_cashflow_schedule(market, as_of)?;
         Self::new_with_time_steps_and_day_count(
             bond,
@@ -159,37 +165,15 @@ impl BondValuator {
     /// Cashflow at a tree step with continuous OAS timing preserved at each
     /// original event date.
     #[inline]
-    pub(super) fn cashflow_at_oas(&self, step: usize, oas_rate: f64) -> f64 {
-        if oas_rate.abs() <= f64::EPSILON {
-            return self.cashflow_at(step);
+    pub(super) fn cashflow_at_oas(&self, step: usize, oas_rate: f64) -> Result<f64> {
+        if oas_rate == 0.0 {
+            return Ok(self.cashflow_at(step));
         }
-        self.cashflow_components
-            .get(step)
-            .map(|components| {
-                components
-                    .iter()
-                    .map(|(amount, event_minus_step)| amount * (-oas_rate * event_minus_step).exp())
-                    .sum()
-            })
-            .unwrap_or(0.0)
-    }
-
-    /// Positive contractual notional repayment at a tree step, preserving the
-    /// original event date under OAS discounting.
-    #[inline]
-    pub(super) fn redemption_at_oas(&self, step: usize, oas_rate: f64) -> f64 {
-        if oas_rate.abs() <= f64::EPSILON {
-            return self.redemption_vec.get(step).copied().unwrap_or(0.0);
-        }
-        self.redemption_components
-            .get(step)
-            .map(|components| {
-                components
-                    .iter()
-                    .map(|(amount, event_minus_step)| amount * (-oas_rate * event_minus_step).exp())
-                    .sum()
-            })
-            .unwrap_or(0.0)
+        crate::tree_cash::dated_amount(
+            &self.cashflow_components[step],
+            oas_rate,
+            finstack_quant_core::math::Compounding::Continuous,
+        )
     }
 
     /// Check if there's a call option at this time step.

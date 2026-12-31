@@ -627,7 +627,10 @@ fn w04_close_fixings_map_to_distinct_steps() {
         &PathDependentPricerConfig {
             steps_per_year: 4.0,
             min_steps: 1,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     )
     .expect("fixing grid");
@@ -674,7 +677,10 @@ fn w04_well_separated_fixings_keep_base_grid() {
         &PathDependentPricerConfig {
             steps_per_year: 252.0,
             min_steps: 1,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     )
     .expect("fixing grid");
@@ -769,7 +775,10 @@ fn asian_grid_contains_exact_close_fixings_and_equal_time_weights() {
     let config = PathDependentPricerConfig {
         steps_per_year: 2.0,
         min_steps: 2,
-        ..Default::default()
+        ..PathDependentPricerConfig {
+            chunk_size: 1000,
+            ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+        }
     };
     let grid = map_fixings_to_steps(&dates, DayCount::Act365F, as_of, 1.0, &config).expect("grid");
     // Independent Act/365F offsets from January 1: 363 and 364 days.
@@ -979,7 +988,10 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
     let config = PathDependentPricerConfig {
         seed: 20260930,
         antithetic: false,
-        ..Default::default()
+        ..PathDependentPricerConfig {
+            chunk_size: 1000,
+            ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+        }
     };
     let result = PathDependentPricer::new(config)
         .price(
@@ -1210,6 +1222,36 @@ fn analytic_model_must_match_averaging_before_live_or_fixed_pricing() {
 }
 
 #[test]
+fn geometric_pilot_rejects_incompatible_models_and_missing_pricing_budget() {
+    use crate::exotics::asian_option::heston_mc_pricer::AsianOptionHestonMcPricer;
+    let as_of = date(2025, 1, 2);
+    let curves = market(as_of, 100., 0.2, 0.03, 0.);
+    let mut option = quarterly_asian(AveragingMethod::Arithmetic);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .asian_control_pilot_groups = Some(64);
+    option.instrument_pricing_overrides.model_config.mc_paths = None;
+    assert!(matches!(
+        AsianOptionMcPricer::new().price_dyn(&option, &curves, as_of),
+        Err(PricingError::InvalidInput { .. })
+    ));
+    option.instrument_pricing_overrides.model_config.mc_paths = Some(128);
+    for pricer in [
+        &AsianOptionSemiAnalyticalTwPricer as &dyn Pricer,
+        &AsianOptionHestonMcPricer::new(),
+    ] {
+        let error = pricer.price_dyn(&option, &curves, as_of).unwrap_err();
+        assert!(error.to_string().contains("arithmetic GBM Monte Carlo"));
+    }
+    option.averaging_method = AveragingMethod::Geometric;
+    assert!(matches!(
+        AsianOptionMcPricer::new().price_dyn(&option, &curves, as_of),
+        Err(PricingError::InvalidInput { .. })
+    ));
+}
+
+#[test]
 fn fully_observed_claim_uses_only_payment_discount_in_every_engine() {
     let as_of = date(2025, 1, 30);
     let expiry = date(2025, 1, 31);
@@ -1386,9 +1428,11 @@ fn single_fixing_mc_control_recovers_exact_discounted_premium_for_nonunit_quanti
             vec![fixing],
         );
         option.quantity = 37.0;
-        // Exercise both the standard parallel estimator and the serial
-        // arithmetic control variate selected for 128–1023 unpaired paths.
-        for paths in [None, Some(256)] {
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .asian_control_pilot_groups = Some(256);
+        for paths in [Some(100_000), Some(256)] {
             option.instrument_pricing_overrides.model_config.mc_paths = paths;
             let actual = AsianOptionMcPricer::new()
                 .price_dyn(&option, &curves, as_of)
@@ -1414,9 +1458,9 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
         paths: Some(PathRequest::sample(7, 97).with_payoffs()),
         tree: None,
     };
-    let price = |method| {
+    let price = |paired| {
         let mut option = asian_option(
-            method,
+            AveragingMethod::Arithmetic,
             OptionType::Call,
             expiry,
             90.0,
@@ -1425,43 +1469,51 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
         option
             .instrument_pricing_overrides
             .model_config
-            .mc_antithetic = Some(false);
+            .mc_antithetic = Some(paired);
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(1000);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .asian_control_pilot_groups = Some(100);
         let pricer = AsianOptionMcPricer::new();
         let calculate = || pricer.price_internal(&option, &curves, as_of);
         let base = calculate().unwrap();
         let (captured, capture) = with_capture(Some(&request), calculate).unwrap();
         assert_eq!(base, captured);
-        capture.unwrap().paths.unwrap().paths
+        let data = capture.unwrap().paths.unwrap();
+        assert_eq!(data.parameters["mc_pilot_groups"], 100.);
+        assert_eq!(data.num_paths_total, if paired { 2000 } else { 1000 });
+        data.paths
     };
 
-    let arithmetic = price(AveragingMethod::Arithmetic);
-    let geometric = price(AveragingMethod::Geometric);
-    assert_eq!(arithmetic.len(), 7);
-    assert_eq!(geometric.len(), 7);
-    for (target, control) in arithmetic.iter().zip(geometric) {
-        assert_eq!(target.path_id, control.path_id);
-        assert_eq!(target.states, control.states);
-        assert_eq!(
-            target.dates,
-            [
-                as_of,
-                date(2025, 4, 2),
-                date(2025, 7, 2),
-                date(2025, 10, 2),
-                expiry
-            ]
-            .map(Some)
-        );
-        assert_eq!(target.dates, control.dates);
-        assert_eq!(target.payoffs[3], target.settlement);
-        assert_eq!(target.payoffs[4], target.settlement);
-        assert_eq!(target.events.len(), 3);
-        assert_eq!(target.control, Some(control.pv));
-        assert_eq!(target.cashflows.len(), 1);
-        assert_eq!(target.cashflows[0].payment_date, Some(expiry));
+    for paired in [true, false] {
+        let arithmetic = price(paired);
+        assert_eq!(arithmetic.len(), 7);
+
+        for target in &arithmetic {
+            assert_eq!(
+                target.dates,
+                [
+                    as_of,
+                    date(2025, 4, 2),
+                    date(2025, 7, 2),
+                    date(2025, 10, 2),
+                    expiry
+                ]
+                .map(Some)
+            );
+
+            assert_eq!(target.payoffs[3], target.settlement.map(|v| v.amount()));
+            assert_eq!(target.payoffs[4], target.settlement.map(|v| v.amount()));
+            assert_eq!(target.events.len(), 3);
+            // The geometric average cannot exceed the arithmetic average
+            // on a positive path, and both calls settle on the same date.
+            assert!(target.control.is_some_and(|pv| pv >= 0. && pv <= target.pv));
+            assert_eq!(target.cashflows.len(), 1);
+            assert_eq!(target.cashflows[0].payment_date, Some(expiry));
+        }
     }
 }
-
 /// Path-dependent GBM Monte Carlo publishes its sampling error as the
 /// `mc_stderr` measure, and that error scales as 1/sqrt(paths): quadrupling
 /// the paths halves it. Both runs share the instrument's seed scenario. The

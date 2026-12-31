@@ -255,7 +255,7 @@ fn bench_cds_option_implied_vol(c: &mut Criterion) {
             .value(&market, as_of)
             .expect("CDS option target price");
         validate_price(&target);
-        let target_price = target.amount();
+        let premium_tolerance = Money::new(0.01, Currency::USD).expect("one USD cent");
         support::bench(
             b,
             || {
@@ -263,7 +263,8 @@ fn bench_cds_option_implied_vol(c: &mut Criterion) {
                     .implied_vol(
                         black_box(&market),
                         black_box(as_of),
-                        black_box(target_price),
+                        black_box(target),
+                        black_box(premium_tolerance),
                         black_box(Some(0.25)),
                     )
                     .expect("CDS option implied volatility")

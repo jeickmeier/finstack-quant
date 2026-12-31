@@ -254,12 +254,12 @@ fn ttc_lgd_replaces_exposure_lgd() {
 }
 
 #[test]
-fn downturn_regulatory_floor_value() {
+fn downturn_add_on_and_floor_value() {
     // base LGD 0.45, add_on 0.08, floor 0.25:
     //   LGD_eff = max(0.45 + 0.08, 0.25) = 0.53
     //   ECL = 0.02 × 0.53 × 100,000 = 1,060.
     let adjuster =
-        finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.25).unwrap();
+        finstack_quant_models::credit::lgd::DownturnLgd::add_on_and_floor(0.08, 0.25).unwrap();
     let config = EclConfig {
         lgd_type: LgdType::Downturn,
         downturn_lgd: Some(adjuster),
@@ -312,16 +312,16 @@ fn downturn_stress_applies_on_top_of_scenario_lgd_override() {
     // stress is layered on top of that base -- not on top of the
     // exposure's own lgd (0.45, per lgd_test_exposure()).
     //
-    // regulatory_floor(add_on=0.08, floor=0.10) with override base 0.30:
+    // add_on_and_floor(add_on=0.08, floor=0.10) with override base 0.30:
     //   LGD_eff = max(0.30 + 0.08, 0.10) = 0.38 (floor not binding)
     //   ECL = cumPD(1y) x LGD_eff x EAD = 0.02 x 0.38 x 100,000 = 760.0
     //
     // If the override were ignored and exposure.lgd (0.45) were used as
     // the base instead, LGD_eff would be max(0.45 + 0.08, 0.10) = 0.53
-    // and ECL = 1,060 (see downturn_regulatory_floor_value) -- a
+    // and ECL = 1,060 (see downturn_add_on_and_floor_value) -- a
     // different number, so this assertion also pins the precedence.
     let adjuster =
-        finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.10).unwrap();
+        finstack_quant_models::credit::lgd::DownturnLgd::add_on_and_floor(0.08, 0.10).unwrap();
     let config = EclConfig {
         lgd_type: LgdType::Downturn,
         downturn_lgd: Some(adjuster),
@@ -385,7 +385,7 @@ fn lgd_type_validation_matrix() {
         .is_err()
     );
     let adj =
-        finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.05, 0.25).unwrap();
+        finstack_quant_models::credit::lgd::DownturnLgd::add_on_and_floor(0.05, 0.25).unwrap();
     assert!(
         EclConfig {
             downturn_lgd: Some(adj),
@@ -397,21 +397,12 @@ fn lgd_type_validation_matrix() {
 }
 
 #[test]
-fn eclconfig_validate_rejects_bad_downturn_lgd_from_untrusted_json() {
-    // `DownturnLgd` derives Deserialize, so it can be embedded in an
-    // EclConfig JSON payload with parameters that bypass the
-    // `stressed` constructor's checks entirely (e.g. a negative
-    // asset_correlation). Deserialization itself must succeed -- the
-    // guard is EclConfig::validate, which now delegates to
-    // DownturnLgd::validate.
-    //
-    // Start from a config that serializes/deserializes cleanly (so this
-    // test doesn't hand-roll every nested field of StagingConfig), then
-    // swap in a malformed `downturn_lgd` payload before re-parsing.
+fn eclconfig_rejects_bad_downturn_lgd_during_deserialization() {
+    // DownturnLgd now checks its invariant before EclConfig can own it.
     let base = EclConfig {
         lgd_type: LgdType::Downturn,
         downturn_lgd: Some(
-            finstack_quant_models::credit::lgd::DownturnLgd::regulatory_floor(0.08, 0.25).unwrap(),
+            finstack_quant_models::credit::lgd::DownturnLgd::add_on_and_floor(0.08, 0.25).unwrap(),
         ),
         ..Default::default()
     };
@@ -426,15 +417,12 @@ fn eclconfig_validate_rejects_bad_downturn_lgd_from_untrusted_json() {
             }
         }
     });
-    let parsed: EclConfig =
-        serde_json::from_value(json).expect("malformed downturn_lgd parameters still deserialize");
-    let err = parsed
-        .validate()
-        .expect_err("negative asset_correlation must be rejected by EclConfig::validate");
+    let err = serde_json::from_value::<EclConfig>(json)
+        .expect_err("negative asset_correlation must fail at the wire boundary");
     let msg = err.to_string();
     assert!(
-        msg.contains("downturn_lgd"),
-        "expected validation error to name downturn_lgd, got: {msg}"
+        msg.contains("downturn_lgd") && msg.contains("asset_correlation"),
+        "{msg}"
     );
 }
 

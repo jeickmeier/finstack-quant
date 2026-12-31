@@ -381,10 +381,6 @@ pub(super) fn default_unit_notional() -> f64 {
     1.0
 }
 
-pub(super) fn default_sabr_beta() -> f64 {
-    0.5
-}
-
 // XCCY Basis Curve
 
 /// Parameters for cross-currency basis curve calibration step.

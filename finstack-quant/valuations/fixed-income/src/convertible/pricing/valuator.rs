@@ -32,6 +32,9 @@ pub(super) struct ConvertibleBondValuator {
     /// Discounted recovery of principal over each step, conditional on survival
     /// to the step start. Default extinguishes the stock and the bond.
     pub(super) recovery_by_step: Vec<f64>,
+    /// Defaultable straight debt before and after adding each node's payment.
+    /// The split-discount model has separate equity and cash discount laws.
+    pub(super) straight_debt: Vec<(f64, f64)>,
     /// Call prices mapped to tree steps (step -> price).
     /// For exercise periods, every step within the period maps to the call price.
     call_map: FxHashMap<usize, f64>,
@@ -245,13 +248,14 @@ impl ConvertibleBondValuator {
                 && cf.get_kind().is_principal_like()
                 && cf.get_date() > bond.maturity
             {
-                bond.recovery_rate.unwrap_or(0.0)
-                    * crate::rates_credit::frp_from_integrated_hazard(
-                        rf_curve
-                            .df_between_dates(bond.maturity, cf.get_date())?
-                            .ln(),
-                        interval_hazard(hazard.as_deref(), bond.maturity, cf.get_date())?,
-                    )
+                crate::rates_credit::recovery_pv(
+                    rf_curve
+                        .df_between_dates(bond.maturity, cf.get_date())?
+                        .ln(),
+                    interval_hazard(hazard.as_deref(), bond.maturity, cf.get_date())?,
+                    1.0,
+                    bond.recovery_rate.unwrap_or(0.0),
+                )?
             } else {
                 0.0
             };
@@ -442,11 +446,45 @@ impl ConvertibleBondValuator {
             credit_step_dfs.push(credit_df);
             // Balance changes are exact knots, so the departing balance
             // remains outstanding throughout this interval.
-            recovery_by_step.push(
-                recovery
-                    * principal_by_step[step]
-                    * crate::rates_credit::frp_from_integrated_hazard(log_df, integrated_hazard),
-            );
+            recovery_by_step.push(crate::rates_credit::recovery_pv(
+                log_df,
+                integrated_hazard,
+                principal_by_step[step],
+                recovery,
+            )?);
+        }
+
+        // The same deterministic cash is present on every surviving branch.
+        // Discount to the next cash event directly so a long chain of rounded
+        // one-day factors cannot create equity sensitivity on a cash claim.
+        let mut straight_debt = Vec::new();
+        // Without a credit source the TF cash and equity legs both use
+        // risk-free discounting. Keep the same single-discount arithmetic.
+        if model == ConvertibleModel::DefaultableEquity
+            || (model == ConvertibleModel::TsiveriotisFernandes && hazard.is_none())
+        {
+            straight_debt.resize(steps + 1, (0.0, 0.0));
+            let mut next = steps;
+            for i in (0..=steps).rev() {
+                let payment = coupon_map.get(&i).copied().unwrap_or(0.0)
+                    + principal_map.get(&i).copied().unwrap_or(0.0);
+                let recovery = recovery_by_step.get(i).copied().unwrap_or(0.0);
+                let hold = if i == steps {
+                    0.0
+                } else {
+                    let log_df = nodes[i].log_factor_to(nodes[next], |a, b| {
+                        Ok(rf_curve.df_between_dates(a, b)?.ln())
+                    })?;
+                    let hazard = nodes[i].log_factor_to(nodes[next], |a, b| {
+                        interval_hazard(hazard.as_deref(), a, b)
+                    })?;
+                    straight_debt[next].1 * (log_df - hazard).exp() + recovery
+                };
+                straight_debt[i] = (hold, hold + payment);
+                if payment != 0.0 || recovery != 0.0 {
+                    next = i;
+                }
+            }
         }
 
         if let ConversionPolicy::MandatoryVariable {
@@ -468,6 +506,7 @@ impl ConvertibleBondValuator {
             principal_map,
             principal_by_step,
             recovery_by_step,
+            straight_debt,
             call_map,
             put_map,
             conversion_window: Self::conversion_window(

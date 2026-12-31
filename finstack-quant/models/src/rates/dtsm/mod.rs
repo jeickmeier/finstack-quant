@@ -37,11 +37,11 @@
 //! let panel = YieldPanel::from_rows(tenors, rows, None).unwrap();
 //!
 //! // Diebold-Li: extract factors, fit VAR, forecast
-//! let model = DieboldLi::new(Some(0.7308))
+//! let model = DieboldLi::new(0.7308)
 //!     .unwrap()
 //!     .extract_factors(&panel)
 //!     .unwrap()
-//!     .fit_var()
+//!     .fit_var("indexed")
 //!     .unwrap();
 //!
 //! let forecast = model.forecast(12).unwrap();
@@ -49,7 +49,7 @@
 //! assert!((forecast.yields[0] - 0.034_881_147_833_018_565).abs() < 1e-10);
 //!
 //! // PCA: decompose yield changes
-//! let pca = YieldPca::fit(&panel).unwrap();
+//! let pca = YieldPca::fit(&panel, "indexed").unwrap();
 //! let scenario_shock = pca.scenario(&[2.0, -1.0]).unwrap();
 //! assert!((scenario_shock[0] - 0.004_060_816_890_560_404).abs() < 1e-10);
 //! ```

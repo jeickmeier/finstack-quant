@@ -36,7 +36,7 @@ function assertPlainObject(value, label) {
 
 test('SabrSmile.validateNoArbitrage returns a plain object', () => {
   const params = new wasm.SabrParameters(0.2, 1.0, 0.3, -0.2);
-  const smile = new wasm.SabrSmile(params, 100.0, 1.0, 'black_lognormal');
+  const smile = new wasm.SabrSmile(params, 100.0, 1.0, 'lognormal');
   const diag = smile.validateNoArbitrage([80, 90, 100, 110, 120], 0.0);
   assertPlainObject(diag, 'validateNoArbitrage result');
   assert.equal(diag.status, 'passed');
@@ -127,7 +127,7 @@ test('FxOption price and standard option Greeks return plain objects', () => {
   assert.equal(option.id, fixture.instrument.instrument.spec.id);
 });
 
-test('SabrCalibrator surface: withTolerance, withShift, calibrate, params', () => {
+test('SabrCalibrator surface: explicit controls, calibrate, params', () => {
   const forward = 0.03;
   const strikes = [0.01, 0.02, 0.03, 0.04, 0.05];
   const t = 1.0;
@@ -139,22 +139,38 @@ test('SabrCalibrator surface: withTolerance, withShift, calibrate, params', () =
   ];
 
   // Calibration uses normalized residuals and verifies the final quote fit.
-  const calibrator = new wasm.SabrCalibrator().withTolerance(1e-6);
-  const fit = calibrator.calibrate(forward, strikes, vols, t, beta, 'black_lognormal');
+  const calibrator = new wasm.SabrCalibrator({
+    residual_tolerance: 1e-12,
+    step_tolerance: 1e-12,
+    max_iterations: 2000,
+    nu_bounds: [0.001, 2.0],
+    rho_bounds: [-0.99, 0.99],
+  });
+  const fit = calibrator.calibrate({
+    forward,
+    strikes,
+    market_vols: vols,
+    time_to_expiry: t,
+    beta,
+    convention: 'lognormal',
+    shift: null,
+    mode: 'free',
+    max_abs_quote_error: 1e-6,
+  });
   assert.equal(Object.getPrototypeOf(fit), Object.prototype);
-  assert.ok(fit.total_iterations >= fit.winning_iterations);
+  assert.ok(fit.total_iterations == null || fit.total_iterations >= fit.winning_iterations);
   assert.ok(fit.residual_evaluations > 0);
   assert.equal(fit.quote_errors.length, strikes.length);
-  assert.ok(fit.max_relative_quote_error <= 1e-6);
+  assert.ok(fit.max_abs_quote_error <= 1e-6);
   const fitted = wasm.SabrParameters.fromJson(JSON.stringify(fit.parameters));
   assert.equal(fitted.beta, beta);
   assert.ok(fitted.alpha > 0);
 
   assert.equal(fitted.shift, undefined, 'unshifted Black quotes preserve no displacement');
-  assert.ok(fitted.impliedVol(forward, forward, t, 'black_lognormal') > 0);
+  assert.ok(fitted.impliedVol(forward, forward, t, 'lognormal') > 0);
 });
 
-test('withShift preserves the market displacement for negative rates', () => {
+test('calibration preserves the market displacement for negative rates', () => {
   const forward = -0.005;
   const strikes = [-0.015, -0.01, -0.005, 0.0, 0.005];
   const t = 1.0;
@@ -164,20 +180,31 @@ test('withShift preserves the market displacement for negative rates', () => {
     0.37155554205605185,
   ];
 
-  const fitted = new wasm.SabrCalibrator()
-    .withShift(0.02)
-    .calibrate(forward, strikes, vols, t, beta, 'shifted_black_lognormal');
+  const fitted = new wasm.SabrCalibrator({
+    residual_tolerance: 1e-12,
+    step_tolerance: 1e-12,
+    max_iterations: 2000,
+    nu_bounds: [0.001, 2.0],
+    rho_bounds: [-0.99, 0.99],
+  }).calibrate({
+    forward,
+    strikes,
+    market_vols: vols,
+    time_to_expiry: t,
+    beta,
+    convention: { shifted_lognormal: { shift: 0.02 } },
+    shift: 0.02,
+    mode: 'free',
+    max_abs_quote_error: 1e-4,
+  });
   const parameters = wasm.SabrParameters.fromJson(JSON.stringify(fitted.parameters));
   assert.equal(typeof parameters.shift, 'number', 'negative-rate fit must carry a shift');
   assert.ok(parameters.shift > 0);
   assert.ok(parameters.isShifted());
   assert.equal(parameters.shift, 0.02);
-  const repriced = new wasm.SabrSmile(
-    parameters,
-    forward,
-    t,
-    'shifted_black_lognormal'
-  ).generateSmile(strikes);
+  const repriced = new wasm.SabrSmile(parameters, forward, t, {
+    shifted_lognormal: { shift: 0.02 },
+  }).generateSmile(strikes);
   for (let i = 0; i < vols.length; ++i) {
     assert.ok(
       Math.abs(repriced[i] - vols[i]) < 1e-6,

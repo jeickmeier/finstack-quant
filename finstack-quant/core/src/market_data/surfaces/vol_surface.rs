@@ -189,13 +189,37 @@ pub struct CalendarViolation {
     pub later_total_variance: f64,
 }
 
+/// Source snapshot and sampling choices of a derived strike grid.
+/// A shock changes current quotes while preserving their construction basis.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum VolConstruction {
+    /// SABR cube evaluated at one fixed underlying tenor.
+    Cube {
+        /// Parameters, construction forwards, interpolation and source clock.
+        cube: super::VolCube,
+        /// Fixed underlying tenor in years on the source axis.
+        tenor: f64,
+    },
+    /// Exact union of FX pillars sampled with linear sigma and flat strike wings.
+    FxDelta {
+        /// Original ordered pair, quote rows, expiries and source clock.
+        surface: super::FxDeltaVolSurface,
+        /// Outright delivery forwards in quote per base unit, in exact row order.
+        delivery_forwards: Vec<f64>,
+        /// Relative acceptance tolerance for represented forward delta.
+        delta_rel_tol: f64,
+    },
+}
+
 /// Volatility surface defined on an expiry × secondary-coordinate grid.
 ///
 /// Internally stores annual volatilities in row-major order as a boxed slice.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "VolSurfaceWire", into = "VolSurfaceWire")]
 #[schemars(try_from = "VolSurfaceWire")]
 pub struct VolSurface {
+    construction: Option<Box<VolConstruction>>,
     id: CurveId,
     expiries: Box<[f64]>,
     secondary_values: Box<[f64]>,
@@ -214,6 +238,8 @@ pub struct VolSurface {
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct VolSurfaceWire {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    construction: Option<Box<VolConstruction>>,
     /// Surface identifier.
     pub id: String,
     /// Strictly positive option expiry times in years.
@@ -253,6 +279,7 @@ impl From<VolSurface> for VolSurfaceWire {
             displacements: surface.displacements.map(Vec::from),
             expiry_clock: surface.expiry_clock,
             flat: surface.flat,
+            construction: surface.construction,
             vols_row_major: surface.vols.into_vec(),
         }
     }
@@ -288,11 +315,58 @@ impl TryFrom<VolSurfaceWire> for VolSurface {
         if let Some(clock) = state.expiry_clock {
             surface = surface.with_expiry_clock(clock);
         }
+        if let Some(origin) = state.construction {
+            surface = surface.with_construction(*origin)?;
+        }
         Ok(surface)
     }
 }
 
 impl VolSurface {
+    /// Source snapshot and fixed inputs for a sampled grid, when present.
+    pub fn construction(&self) -> Option<&VolConstruction> {
+        self.construction.as_deref()
+    }
+
+    /// Bind a sampled strike grid to the source used for its construction.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - Original cube and fixed tenor or FX rows, delivery
+    ///   forwards and delta tolerance, aligned with this grid's expiry clock.
+    pub fn with_construction(mut self, source: VolConstruction) -> crate::Result<Self> {
+        let compatible = match &source {
+            VolConstruction::Cube { cube, tenor } => {
+                cube.expiries() == self.expiries()
+                    && cube.expiry_clock() == self.expiry_clock()
+                    && tenor.is_finite()
+                    && *tenor >= cube.tenors()[0]
+                    && *tenor <= cube.tenors()[cube.tenors().len() - 1]
+            }
+            VolConstruction::FxDelta {
+                surface,
+                delivery_forwards,
+                delta_rel_tol,
+            } => {
+                surface.expiries() == self.expiries()
+                    && surface.expiry_clock() == self.expiry_clock()
+                    && self.quote_type == VolQuoteType::BlackLognormal
+                    && delivery_forwards.len() == self.expiries.len()
+                    && delivery_forwards.iter().all(|f| f.is_finite() && *f > 0.)
+                    && delta_rel_tol.is_finite()
+                    && *delta_rel_tol > 0.
+                    && *delta_rel_tol < 1.
+            }
+        };
+        if self.flat || self.secondary_axis != VolSurfaceAxis::Strike || !compatible {
+            return Err(Error::Validation(
+                "sampled volatility grid and construction basis disagree".into(),
+            ));
+        }
+        self.construction = Some(Box::new(source));
+        Ok(self)
+    }
+
     /// Build a surface that quotes one volatility at every expiry and every
     /// strike or tenor.
     ///
@@ -529,6 +603,9 @@ impl VolSurface {
     ///   used to map option expiration dates onto the surface expiry axis.
     #[must_use]
     pub fn with_expiry_clock(mut self, clock: VolatilityClock) -> Self {
+        if self.expiry_clock.as_ref() != Some(&clock) {
+            self.construction = None;
+        }
         self.expiry_clock = Some(clock);
         self
     }
@@ -843,6 +920,7 @@ impl VolSurface {
             displacements: self.displacements.clone(),
             expiry_clock: self.expiry_clock.clone(),
             flat: self.flat,
+            construction: self.construction.clone(),
             vols: next_vols.into_boxed_slice(),
         })
     }
@@ -1058,6 +1136,7 @@ impl VolSurface {
             displacements: displacements.map(Into::into),
             expiry_clock: None,
             flat: false,
+            construction: None,
             vols: vols_row_major.to_vec().into_boxed_slice(),
         })
     }

@@ -689,3 +689,28 @@ test('credit enhancement uses current debt, collateral and funded reserves', () 
   );
   assert.ok(Math.abs(result.measures.abs_ce_level - 33.333333333333336) < 1e-12);
 });
+
+test('CDS option impliedVol checks cash controls without a volatility surface', () => {
+  const f = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../finstack-quant/valuations/tests/fixtures/production_cds_option.json',
+        import.meta.url
+      ),
+      'utf8'
+    )
+  );
+  delete f.instrument.instrument.spec.instrument_pricing_overrides;
+  const option = valuations.instruments.CdsOption.fromJson(JSON.stringify(f.instrument));
+  const market = JSON.stringify(f.market);
+  const usd = new core.Currency('USD');
+  const premium = new core.Money(100_000, usd);
+  const tolerance = new core.Money(0.01, usd);
+  const iv = option.impliedVol(market, f.as_of, premium, tolerance);
+  assert.ok(iv > 0 && iv < 5);
+  const foreign = new core.Money(0.01, new core.Currency('EUR'));
+  assert.throws(
+    () => option.impliedVol(market, f.as_of, premium, foreign, 0.3),
+    /notional currency/
+  );
+});

@@ -1,7 +1,6 @@
 //! Volatility convention enum for interest-rate options.
 
-/// Volatility convention (Black lognormal or Bachelier normal) used to price
-/// a swaption. Wire values: `black`, `normal`.
+/// Swaption quote convention. Both Black families use Black76 pricing.
 #[derive(
     Debug,
     Clone,
@@ -15,9 +14,12 @@
 )]
 #[serde(rename_all = "snake_case")]
 pub enum VolatilityModel {
-    /// Black (lognormal).
+    /// Unshifted Black. A displaced Black quote is incompatible.
     #[default]
     Black,
+    /// Shifted Black. Take the actual signed displacement from the selected
+    /// source or expressly supplied SABR parameters, including explicit zero.
+    ShiftedBlack,
     /// Bachelier / normal model.
     Normal,
 }
@@ -26,6 +28,7 @@ impl std::fmt::Display for VolatilityModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             VolatilityModel::Black => write!(f, "black"),
+            VolatilityModel::ShiftedBlack => write!(f, "shifted_black"),
             VolatilityModel::Normal => write!(f, "normal"),
         }
     }
@@ -37,9 +40,10 @@ impl std::str::FromStr for VolatilityModel {
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         match s {
             "black" => Ok(Self::Black),
+            "shifted_black" => Ok(Self::ShiftedBlack),
             "normal" => Ok(Self::Normal),
             _ => Err(format!(
-                "Unknown volatility model: '{}'. Valid: black, normal",
+                "Unknown volatility model: '{}'. Valid: black, shifted_black, normal",
                 s
             )),
         }

@@ -1,8 +1,6 @@
 //! Monte Carlo pricer for continuous and discrete FX barrier options.
 
-use super::{
-    BarrierState, barrier_pricing_context, barrier_state, notional_value, validate_monitoring_state,
-};
+use super::{BarrierState, barrier_pricing_context, barrier_state, validate_monitoring_state};
 use crate::fx_barrier_option::types::FxBarrierOption;
 use crate::market_inputs::FxOptionInputs;
 use finstack_quant_core::dates::Date;
@@ -15,8 +13,9 @@ use finstack_quant_models::monte_carlo::payoff::barrier::{
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
-use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
+use finstack_quant_models::monte_carlo::process::gbm::{DriftSchedule, GbmParams, GbmProcess};
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing::monte_carlo::barrier_discounts;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -45,7 +44,10 @@ impl FxBarrierOptionMcPricer {
     /// Create a new FX barrier option MC pricer with default config.
     pub fn new() -> Self {
         Self {
-            config: PathDependentPricerConfig::default(),
+            config: PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            },
         }
     }
 
@@ -56,13 +58,6 @@ impl FxBarrierOptionMcPricer {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<FxBarrierPricingOutcome> {
-        if as_of > inst.expiry {
-            return Ok(FxBarrierPricingOutcome::deterministic(Money::from((
-                0_i64,
-                inst.quote_currency,
-            ))));
-        }
-
         let FxOptionInputs {
             spot: fx_spot,
             r_domestic: r_dom,
@@ -72,10 +67,8 @@ impl FxBarrierOptionMcPricer {
             df_domestic: discount_factor,
             ..
         } = match barrier_state(inst, curves, as_of)? {
-            BarrierState::Fixed(per_unit) => {
-                return Ok(FxBarrierPricingOutcome::deterministic(notional_value(
-                    inst, per_unit,
-                )?));
+            BarrierState::Fixed(amount) => {
+                return Ok(FxBarrierPricingOutcome::deterministic(amount));
             }
             BarrierState::Live(inputs) => inputs,
         };
@@ -85,18 +78,15 @@ impl FxBarrierOptionMcPricer {
         // So q should be r_for.
         let q = r_for;
         let gbm_params = GbmParams::new(r_dom, q, sigma)?;
-        let process = GbmProcess::new(gbm_params);
 
         let config =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
                 &self.config,
                 &inst.instrument_pricing_overrides,
                 &inst.id,
+                Some("base"),
             )?;
 
-        // Standard FX barrier: the GBM drift `r_dom - r_for` (set above via
-        // `GbmParams`) fully describes the dynamics. Quanto barriers are not
-        // supported by this 1D MC payoff — see `BarrierOptionPayoff` docs.
         let seed = config.seed;
 
         let (time_grid, monitoring) = inst.monitoring.time_grid(
@@ -113,6 +103,32 @@ impl FxBarrierOptionMcPricer {
             inst.monitoring_start_date,
             &monitoring,
         );
+        let domestic = barrier_discounts(
+            curves
+                .get_discount(inst.domestic_discount_curve_id.as_str())?
+                .as_ref(),
+            &time_grid,
+            as_of,
+            inst.expiry,
+            inst.day_count,
+        )?;
+        let foreign = barrier_discounts(
+            curves
+                .get_discount(inst.foreign_discount_curve_id.as_str())?
+                .as_ref(),
+            &time_grid,
+            as_of,
+            inst.expiry,
+            inst.day_count,
+        )?;
+        let carry = domestic
+            .iter()
+            .zip(foreign)
+            .map(|(d, f)| f.ln() - d.ln())
+            .collect();
+        let schedule = DriftSchedule::new(time_grid.get_times().to_vec(), carry)?;
+        let process =
+            GbmProcess::new(gbm_params).with_drift_schedule(std::sync::Arc::new(schedule));
         let mut payoff = BarrierOptionPayoff::new(BarrierOptionParams {
             strike: inst.strike,
             barrier: inst.barrier,
@@ -126,10 +142,9 @@ impl FxBarrierOptionMcPricer {
             monitoring,
         })
         .with_observation_dates(dates);
-        // Exact at-hit rebate timing: compound the rebate forward from the
-        // hit time at the domestic rate so DF(T) nets to DF(τ).
+        // Apply the same domestic factors as the settlement and FX drift.
         if inst.rebate.is_some() && inst.rebate_timing == Some(PayoutTiming::AtHit) {
-            payoff = payoff.with_rebate_at_hit(r_dom);
+            payoff = payoff.with_rebate_discounts(domestic)?;
         }
 
         let time_grid_values = time_grid.get_times().to_vec();

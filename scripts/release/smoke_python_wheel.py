@@ -100,11 +100,7 @@ def main() -> None:
     })
     estimate = (
         packages["models"]
-        .monte_carlo.EuropeanPricer(
-            num_paths=10_000,
-            seed=42,
-            use_parallel=False,
-        )
+        .monte_carlo.EuropeanPricer(num_paths=10_000, seed=42, use_parallel=False, antithetic=False)
         .price_gbm(
             {
                 "spot": spot,
@@ -116,6 +112,7 @@ def main() -> None:
                 "option_type": "call",
             },
             time_grid={"type": "times", "times": [0.0, expiry]},
+            currency="USD",
         )
         .estimate
     )

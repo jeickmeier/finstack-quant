@@ -1,8 +1,205 @@
 {
   "$defs": {
-    "SabrParameters": {
+    "SabrCalibrationRequest": {
       "additionalProperties": false,
-      "description": "Parameters of a SABR backbone, with an optional signed rate displacement.",
+      "description": "One smile at fixed beta. All observations use the same annualization clock.",
+      "properties": {
+        "beta": {
+          "description": "Fixed CEV exponent in [0,1].",
+          "format": "double",
+          "type": "number"
+        },
+        "companion_quotes": {
+          "default": [],
+          "description": "Additional observations at optimizer strikes checked before ranking, excluded from the objective.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "convention": {
+          "$ref": "#/$defs/VolatilityConvention",
+          "description": "Source annual volatility convention including any quote displacement."
+        },
+        "forward": {
+          "description": "Original forward in decimal rates or price units.",
+          "format": "double",
+          "type": "number"
+        },
+        "market_vols": {
+          "description": "Positive annual volatilities, absolute decimals for Normal and relative decimals for Black.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max_abs_quote_error": {
+          "description": "Positive absolute error limit on each original volatility.",
+          "format": "double",
+          "type": "number"
+        },
+        "mode": {
+          "$ref": "#/$defs/SabrFitMode",
+          "description": "Free or observed ATM pinned alpha."
+        },
+        "shift": {
+          "description": "Optional signed displacement in original forward units.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strikes": {
+          "description": "Distinct unshifted strikes in forward units, aligned with market vols.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "time_to_expiry": {
+          "description": "Positive model expiry in years.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "forward",
+        "strikes",
+        "market_vols",
+        "time_to_expiry",
+        "beta",
+        "convention",
+        "mode",
+        "max_abs_quote_error"
+      ],
+      "type": "object"
+    },
+    "SabrFitControls": {
+      "additionalProperties": false,
+      "description": "Local solver budgets and open physical search intervals.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive attempted step budget per deterministic start.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nu_bounds": {
+          "description": "Strictly ordered nonnegative endpoints in inverse square root years.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "residual_tolerance": {
+          "description": "Positive stopping threshold for the weighted relative residual norm.",
+          "format": "double",
+          "type": "number"
+        },
+        "rho_bounds": {
+          "description": "Strictly ordered correlation endpoints in [-1,1].",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "step_tolerance": {
+          "description": "Positive Euclidean step threshold in log-alpha ratio (free fits only) and sinh of the nu and rho logits.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "residual_tolerance",
+        "step_tolerance",
+        "max_iterations",
+        "nu_bounds",
+        "rho_bounds"
+      ],
+      "type": "object"
+    },
+    "SabrFitMode": {
+      "description": "Free alpha or a root on the supplied increasing branch of the observed ATM quote.",
+      "oneOf": [
+        {
+          "const": "free",
+          "description": "Optimize log alpha relative to the nearest quote's leading-order seed.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Solve for alpha on every physical nu/rho trial.",
+          "properties": {
+            "pinned": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha_bracket": {
+                  "description": "Positive closed alpha bracket in model scale units.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "alpha_tolerance": {
+                  "description": "Positive absolute root tolerance in alpha units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "max_updates": {
+                  "description": "Positive maximum Brent updates per pin.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "quote_tolerance": {
+                  "description": "Positive ATM volatility error budget, no greater than the slice cap.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "alpha_bracket",
+                "alpha_tolerance",
+                "max_updates",
+                "quote_tolerance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pinned"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SabrParameterData": {
+      "additionalProperties": false,
+      "description": "Data-only SABR parameters for one volatility-cube node.\n\nThis type records calibrated market data. SABR evaluation, interpolation,\ncalibration, and convention conversion are owned by\n`finstack-quant-models`.",
       "properties": {
         "alpha": {
           "description": "Initial volatility level, strictly positive.",
@@ -46,6 +243,49 @@
         "nu"
       ],
       "type": "object"
+    },
+    "SabrParameters": {
+      "$ref": "#/$defs/SabrParameterData",
+      "description": "A checked SABR backbone with optional signed displacement."
+    },
+    "VolatilityConvention": {
+      "description": "Annual volatility quotation law. Relative laws require a positive displaced forward.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Normal absolute volatility in decimal rate units per square-root year",
+          "type": "string"
+        },
+        {
+          "const": "lognormal",
+          "description": "Lognormal (Black) relative volatility as a decimal per square-root year",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Shifted lognormal for negative rates",
+          "properties": {
+            "shifted_lognormal": {
+              "additionalProperties": false,
+              "properties": {
+                "shift": {
+                  "description": "Additive displacement in the same decimal rate or price units as forward and strike",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "shift"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "shifted_lognormal"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/sabr_calibration_outcome.schema.json",
@@ -54,76 +294,171 @@
   "description": "Calibrated SABR parameters and deterministic solver diagnostics.",
   "examples": [
     {
-      "max_relative_quote_error": 0.0,
-      "parameters": {
-        "alpha": 0.04,
-        "beta": 0.5,
-        "nu": 0.3,
-        "rho": -0.25
+      "accepted_steps": 5,
+      "atm_evaluations": 0,
+      "candidate_reprices": 27,
+      "controls": {
+        "max_iterations": 2000,
+        "nu_bounds": [
+          0.001,
+          2.0
+        ],
+        "residual_tolerance": 1e-12,
+        "rho_bounds": [
+          -0.99,
+          0.99
+        ],
+        "step_tolerance": 1e-12
       },
-      "parameters_at_bounds": [],
+      "jacobian_evaluations": 52,
+      "max_abs_quote_error": 0.0,
+      "parameters": {
+        "alpha": 0.020001046844194917,
+        "beta": 0.5,
+        "nu": 0.3994257688852135,
+        "rho": -0.29977493015956136
+      },
+      "pin_solves": 0,
       "quote_errors": [
-        0.0,
-        0.0,
         0.0,
         0.0,
         0.0
       ],
-      "residual_evaluations": 180,
-      "total_iterations": 45,
+      "rejections": [],
+      "request": {
+        "beta": 0.5,
+        "companion_quotes": [],
+        "convention": "lognormal",
+        "forward": 0.03,
+        "market_vols": [
+          0.17141227430837952,
+          0.1177656380947416,
+          0.11185805002773835
+        ],
+        "max_abs_quote_error": 0.0001,
+        "mode": "free",
+        "shift": null,
+        "strikes": [
+          0.02,
+          0.03,
+          0.04
+        ],
+        "time_to_expiry": 2.0
+      },
+      "residual_evaluations": 67,
+      "termination": "ConvergedResidualNorm",
+      "total_iterations": 58,
+      "weighted_norm": 0.0,
+      "winning_index": 7,
       "winning_iterations": 5,
       "winning_start": [
-        0.035,
-        0.25,
-        -0.2
+        0.02039760685658613,
+        1.5002499999999999,
+        0.0
       ]
     }
   ],
   "properties": {
-    "max_relative_quote_error": {
-      "description": "Largest absolute quote error divided by its positive market quote.",
+    "accepted_steps": {
+      "description": "Accepted steps at the selected start.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "atm_evaluations": {
+      "description": "ATM evaluations for pinning including bracket and final checks.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "candidate_reprices": {
+      "description": "Final candidate quote evaluations across all starts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "controls": {
+      "$ref": "#/$defs/SabrFitControls",
+      "description": "Solver controls and physical search bounds."
+    },
+    "jacobian_evaluations": {
+      "description": "Analytic Jacobian callback invocations including aborted work.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_abs_quote_error": {
+      "description": "Largest absolute original quote error, including companions.",
       "format": "double",
       "type": "number"
     },
     "parameters": {
       "$ref": "#/$defs/SabrParameters",
-      "description": "Calibrated model parameters."
+      "description": "Calibrated parameters with literal beta and displacement."
     },
-    "parameters_at_bounds": {
-      "description": "Parameter names whose calibrated values landed on configured bounds.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+    "pin_solves": {
+      "description": "Attempted inner alpha solves excluding cache hits.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
     },
     "quote_errors": {
-      "description": "Signed model-minus-market errors, in the original quote units: decimal\nabsolute rate volatility for normal quotes, relative decimals for Black.",
+      "description": "Signed model minus observed annual volatilities in caller order.",
       "items": {
         "format": "double",
         "type": "number"
       },
       "type": "array"
     },
+    "rejections": {
+      "description": "Start indices and causes for each failed or rejected start.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "request": {
+      "$ref": "#/$defs/SabrCalibrationRequest",
+      "description": "Original observations and native error policy."
+    },
     "residual_evaluations": {
-      "description": "Actual objective residual invocations across all deterministic starts,\nincluding attempts rejected by the solver or final quote-fit checks.",
+      "description": "Residual callback invocations including aborted work.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
+    "termination": {
+      "description": "Literal LM termination reason of the selected start.",
+      "type": "string"
+    },
     "total_iterations": {
-      "description": "Total iterations consumed across all attempted starts.",
+      "description": "Attempted steps across starts, unavailable when a solver aborted without statistics.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "weighted_norm": {
+      "description": "Norm of the final weighted relative volatility residuals.",
+      "format": "double",
+      "type": "number"
+    },
+    "winning_index": {
+      "description": "Zero-based nu-major schedule index.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "winning_iterations": {
-      "description": "Iterations consumed by the selected start.",
+      "description": "Attempted steps at the selected start.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "winning_start": {
-      "description": "Initial alpha, nu, and rho values for the selected start.",
+      "description": "Actual physical alpha, nu and rho at the selected start.",
       "items": {
         "format": "double",
         "type": "number"
@@ -134,14 +469,23 @@
     }
   },
   "required": [
+    "request",
+    "controls",
     "parameters",
-    "total_iterations",
     "winning_iterations",
-    "residual_evaluations",
+    "accepted_steps",
+    "termination",
+    "winning_index",
     "winning_start",
+    "residual_evaluations",
+    "jacobian_evaluations",
+    "pin_solves",
+    "atm_evaluations",
+    "candidate_reprices",
     "quote_errors",
-    "max_relative_quote_error",
-    "parameters_at_bounds"
+    "max_abs_quote_error",
+    "weighted_norm",
+    "rejections"
   ],
   "title": "SabrCalibrationOutcome",
   "type": "object"

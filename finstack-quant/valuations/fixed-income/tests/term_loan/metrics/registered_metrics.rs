@@ -252,8 +252,8 @@ fn test_embedded_option_value_negative_for_callable() {
         "embedded_option_value",
     );
 
-    // Independent 100-step Ho-Lee rollback at zero spread, T+2.
-    assert!((eov - -248_267.479832).abs() < 0.01, "{eov}");
+    // Independent ACT/365F Ho-Lee rollback at zero spread, T+2 (HO_LEE_REFERENCES.md).
+    assert!((eov - -244_948.707934).abs() < 0.01, "{eov}");
 }
 
 #[test]
@@ -271,10 +271,10 @@ fn oas_and_eov_match_independent_callable_loan_values() {
         .calculate_oas(&loan, &market, as_of, 95.0)
         .expect("OAS from discounted quote");
     // Independent binomial Ho-Lee grid, 100 dates, 1% normal volatility,
-    // closed-form cosh normalization and effective-dated hard call at 101.
+    // ACT/365F cosh normalization and effective-dated hard call at 101.
     // The 95 clean quote is inverted at T+2. The separate 50 bp market
     // quote keeps the embedded option active and the inputs independent.
-    assert!((oas_bp - 196.3650966791).abs() < 1e-5, "{oas_bp}");
+    assert!((oas_bp - 199.7142643947).abs() < 1e-5, "{oas_bp}");
 
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.005);
     let priced = loan
@@ -288,7 +288,7 @@ fn oas_and_eov_match_independent_callable_loan_values() {
     let oas_decimal = *priced.get_measures().get("oas").unwrap();
     let eov = *priced.get_measures().get("embedded_option_value").unwrap();
     assert_eq!(oas_decimal, 0.005);
-    assert!((eov - -171_514.520324).abs() < 0.01, "{eov}");
+    assert!((eov - -168_972.011255).abs() < 0.01, "{eov}");
 
     let pv_callable = pricer
         .price_callable(&loan, &market, as_of)
@@ -306,11 +306,11 @@ fn oas_and_eov_match_independent_callable_loan_values() {
         .expect("straight at quoted OAS")
         .amount();
     assert!(
-        (pv_callable - 10_013_017.032064).abs() < 0.01,
+        (pv_callable - 10_018_664.319424).abs() < 0.01,
         "{pv_callable}"
     );
     assert!(
-        (pv_straight - 10_184_531.552388).abs() < 0.01,
+        (pv_straight - 10_187_636.330679).abs() < 0.01,
         "{pv_straight}"
     );
 }

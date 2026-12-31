@@ -90,10 +90,12 @@ def _instruments(calls: _Calls) -> None:
     import ast
 
     from tests import test_cashflows_wasm_parity as cf
+    from tests.models.credit_snapshots import FACTOR_TABLE
     from tests.test_typed_structured_credit_surface import CLOSE, _clo, _market
 
     from finstack_quant.core.money import Money
     from finstack_quant.margin import CsaSpec, OtcMarginSpec
+    from finstack_quant.models.credit import RatingFactorTable
     from finstack_quant.models.volatility import SabrParameters
     from finstack_quant.valuations import instruments as ins
 
@@ -140,7 +142,7 @@ def _instruments(calls: _Calls) -> None:
         "oid_eir": {"include_fees": False},
         "call_schedule": {"calls": []},
         "custom_cashflows": cf.bond(),
-        "sabr_params": SabrParameters.equity_default(),
+        "sabr_params": SabrParameters(0.2, 1.0, 0.3, -0.2),
         "margin_spec": OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")),
         "doc_clause": "cr14",
         "calendar_id": "nyse",
@@ -207,6 +209,7 @@ def _instruments(calls: _Calls) -> None:
     calls(ins.Bond.example().min_moic, 1.1)
     calls(ins.Bond.example().min_xirr, 0.05)
     deal = _clo()
+    calls(deal.pool.with_rating_factor_table, RatingFactorTable.from_json(FACTOR_TABLE))
     run = deal.run_simulation(_market(), CLOSE)
     calls.restore(run.diagnostics)
     calls.restore(run.tranches["A"])
@@ -245,6 +248,18 @@ def _instruments(calls: _Calls) -> None:
     calls(cv._bond().conversion_premium, cv._market(100.0), 1100.0)
     calls(cv._bond().greeks, cv._market(100.0), cv.AS_OF)
     calls(ins.FxForward.example().market_forward_rate, fx._fx_market(), "2025-01-15")
+    from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+
+    day = "2025-01-15"
+    cds_market = (
+        MarketContext()
+        .insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
+        .insert(HazardCurve.flat("CORP-HAZARD", day, 0.02, 0.4, "act_365f"))
+    )
+    calls(ins.CdsIndex.example().to_builder().settlement, {"as_of": day, "events": [], "earned": []}).build()
+    cds_option = ins.CdsOption.example()
+    calls(cds_option.to_builder().outcome, {"status": "expired"}).build()
+    calls(cds_option.implied_vol, cds_market, day, Money(175_000, "USD"), Money(0.01, "USD"), 0.30)
     for option, market, day in [
         (ins.EquityOption.example(), fx._equity_market(), "2024-01-15"),
         (ins.FxOption.example(), fx._fx_market(), "2025-01-15"),
@@ -253,7 +268,18 @@ def _instruments(calls: _Calls) -> None:
     calls(ins.EquityOption.example().option_market_params, fx._equity_market(), "2024-01-15")
 
     def config() -> Any:
-        return ins.MertonMcConfig(credit.MertonModel(100.0, 0.25, 60.0, 0.04), 0.4)
+        return ins.MertonMcConfig(
+            credit.MertonModel(
+                100.0,
+                0.25,
+                60.0,
+                0.04,
+                0.0,
+                credit.MertonBarrierType.terminal(),
+                credit.AssetDynamics.geometric_brownian(),
+            ),
+            0.4,
+        )
 
     calls(config().benchmark_pik_schedule, ins.PikSchedule.uniform(ins.PikMode.cash()))
     calls(config().recovery_rate, 0.35)
@@ -407,12 +433,13 @@ def _core(calls: _Calls) -> None:
         calls(ctx.get_credit_index, "CDX-IG-43")
         calls(ctx.condition, "2025-02-01")
         hazard = calls(ctx.get_hazard, "CDX-IG-HZD")
-        calls(ctx.insert_credit_index, "CDX-IG-44", CreditIndexData(125, 0.4, hazard, core._base_correlation()))
+        calls(ctx.insert_credit_index, "CDX-IG-44", CreditIndexData(125, 0.4, hazard, core._base_correlation(), []))
         state = CreditIndexState(
             "CDX-IG-45",
             {"mode": "homogeneous", "num_constituents": 125, "recovery_rate": 0.4},
             hazard.id,
             core._base_correlation().id,
+            [],
         )
         calls(ctx.insert_credit_index_state, state)
         calls(MarketContext().insert_series, core._series())
@@ -745,17 +772,30 @@ def _credit(calls: _Calls) -> None:
 
     domain = calls.module.rsplit(".", 1)[-1]
     if domain == "credit":
+        from tests.models.credit_snapshots import FACTOR_TABLE
         from tests.test_models_credit_rust_owned import _actions, _comparison
 
-        model = c.MertonModel(100.0, 0.25, 80.0, 0.05)
+        model = c.MertonModel(
+            100.0, 0.25, 80.0, 0.05, 0.0, c.MertonBarrierType.terminal(), c.AssetDynamics.geometric_brownian()
+        )
         calls(model.default_probabilities, [1.0, 2.0])
+        calls(model.jump_truncation, 1.0)
+        calls(c.RatingFactorTable.from_json(FACTOR_TABLE).rating_from_warf, 10.0)
         calls(model.implied_equity, 1.0)
-        calls(model.to_hazard_curve, "ACME", "2025-01-15", [1.0, 5.0], 0.4, DayCount.ACT_365F)
-        calls(model.simulate_paths(2, 4, 1.0, 7, True).path, 0)
+        calls(
+            model.to_hazard_curve,
+            "ACME",
+            "2025-01-15",
+            [1.0, 5.0],
+            0.4,
+            DayCount.ACT_365F,
+            {"survival_basis": "terminal_proxy", "calendar_id": None},
+        )
+        calls(model.simulate_paths(2, 4, 1.0, 7, 0, True).path, 0)
         calls(c.EndogenousHazardSpec.tabular([2.0], [0.01]).hazard_after_pik_accrual, 80.0, 100.0)
         calls(_comparison().compare_equity, _actions(104.0, 5.0))
     elif domain == "migration":
-        scale = m.RatingScale.custom(["AAA", "D"])
+        scale = m.RatingScale.custom(["AAA", "D"], "D")
         transition = m.TransitionMatrix(scale, [0.9, 0.1, 0.0, 1.0], 1.0)
         calls(scale.index_of_required, "AAA")
         calls(scale.label_of, 0)
@@ -763,27 +803,36 @@ def _credit(calls: _Calls) -> None:
         calls(transition.row, "AAA")
         calls(transition.compose, transition)
         sim = m.MigrationSimulator(m.GeneratorMatrix(scale, [-0.05, 0.05, 0.0, 0.0]), 1.0)
-        calls(sim.empirical_matrix, 10, 7)
-        calls(sim.simulate(0, 2, 7)[0].state_at, 0.5)
+        calls(sim.simulated_transition_matrix, 10, 7, 0, 10000)
+        calls(sim.simulate(0, 2, 7, 0, 10000)[0].state_at, 0.5)
     elif domain == "pd":
-        from tests.test_models_credit_scoring import ZMIJEWSKI
+        from tests.models.credit_snapshots import BASIS, SCALE_A, SOURCE
 
-        scale = calls(c.pd.MasterScale, c.pd.MasterScale.default_calibration().grades)
-        calls(scale.map_pds, [0.003])
-        calls(scale.map_score, c.scoring.zmijewski_score(c.scoring.ZmijewskiInput(**ZMIJEWSKI)))
+        scale = calls(c.pd.MasterScale, SOURCE, BASIS, c.pd.MasterScale.from_json(SCALE_A).grades)
+        calls(scale.map_pds, [0.003], BASIS)
     elif domain == "liability_management":
+        from finstack_quant.core.money import Money
+
         calls(
             c.liability_management.LmeTerms,
             lme_type="amend_and_extend",
-            notional=500.0,
-            participation_fraction=0.75,
-            fee_fraction=0.02,
+            notional=Money(500, "USD"),
+            participation_fraction="0.75",
+            fee_fraction="0.02",
+            gross_debt=Money(600, "USD"),
+            ebitda=Money(100, "USD"),
         )
-        calls(c.liability_management.LmeTerms, lme_type="dropdown", asset_basis="IP rights", transfer_fraction=0.35)
+        calls(
+            c.liability_management.LmeTerms,
+            lme_type="dropdown",
+            currency="USD",
+            asset_basis="IP rights",
+            transfer_fraction="0.35",
+        )
     elif domain == "lgd":
         beta = c.lgd.BetaRecovery(0.4, 0.1)
         calls(beta.quantile, 0.5)
-        calls(beta.sample_seeded, 8, 42)
+        calls(beta.sample_seeded, 8, 42, 0)
         calls(c.lgd.EadCalculator(100.0, 100.0, 0.5).leq_from_observed_ead, 150.0)
         calls(c.lgd.WorkoutLgd.builder().collateral_pieces, [])
 
@@ -794,7 +843,7 @@ def _volatility(calls: _Calls) -> None:
     svi = SviParams(0.04, 0.1, 0.0, 0.0, 0.1)
     calls(svi.durrleman_g, 0.0)
     calls(svi.total_variance, 0.0)
-    smile = SabrSmile(SabrParameters.equity_default(), 100.0, 1.0, "black_lognormal")
+    smile = SabrSmile(SabrParameters(0.2, 1.0, 0.3, -0.2), 100.0, 1.0, "lognormal")
     calls(smile.implied_vol, 100.0)
     for method in _TABLES:
         calls(getattr(smile, method), [90.0, 100.0, 110.0])
@@ -900,7 +949,11 @@ def _paths(calls: _Calls) -> None:
     from finstack_quant.models.monte_carlo import EuropeanPricer, simulate_paths
 
     if calls.module.endswith("capture"):
-        paths = EuropeanPricer(4, 71).price_gbm(CALL, GRID, capture={"mode": "all"}).capture.paths
+        paths = (
+            EuropeanPricer(4, 71, False, False)
+            .price_gbm(CALL, GRID, capture={"mode": "all"}, currency="USD")
+            .capture.paths
+        )
         calls(paths.path, 0)
         calls(paths.terminal_values, paths.factors[0]["name"])
         calls(paths.statistics, [0.5])
@@ -911,10 +964,11 @@ def _paths(calls: _Calls) -> None:
 def _correlation(calls: _Calls) -> None:
     from finstack_quant.models import correlation as c
 
-    calls(c.LatentFactorSpec.single_factor(0.2, 0.05).build().diagonal_factor_contribution, 0, 0.5)
-    calls(c.LatentMultiFactor.uncorrelated(2, [1.0, 1.0]).generate_correlated_factors, [0.5, -0.25])
+    calls(c.LatentFactorSpec.single_factor(0.2).build().generate_correlated_factors, [0.5])
+    calls(c.LatentFactorSpec.single_factor(0.2).build().systematic_variance, [0.5])
+    calls(c.LatentMultiFactor.uncorrelated(["A", "B"], 1e-10, [1.0, 1.0]).generate_correlated_factors, [0.5, -0.25])
     calls(c.CorrelatedBernoulli(0.5, 0.5, 0.0).sample, 0.2)
-    recovery = c.RecoverySpec.market_correlated(0.5, 0.25, 1.0).build()
+    recovery = c.RecoverySpec.logistic_normal(0.5, 1.0, 1.0).build()
     calls(recovery.conditional_lgd, 0.0)
     calls(recovery.sample_recovery, 0.0, 1.0)
 

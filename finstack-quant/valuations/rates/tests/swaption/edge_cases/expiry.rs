@@ -47,13 +47,8 @@ fn at_expiry_direct_sabr_and_registry_models_share_intrinsic_without_volatility(
     let expiry = time::macros::date!(2024 - 01 - 01);
     let swap_end = time::macros::date!(2029 - 01 - 01);
     let mut swaption = create_standard_payer_swaption(expiry, expiry, swap_end, 0.03);
-    swaption.sabr_params = Some(SabrParameters {
-        alpha: 0.20,
-        beta: 0.5,
-        rho: -0.3,
-        nu: 0.4,
-        shift: None,
-    });
+    swaption.sabr_params =
+        Some(SabrParameters::new(0.20, 0.5, 0.4, -0.3, None).expect("valid SABR parameters"));
     assert_ne!(
         swaption.get_discount_curve_id(),
         swaption.get_forward_curve_id(),

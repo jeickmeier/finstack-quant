@@ -411,6 +411,7 @@ from finstack_quant._wire._common import (
     RoundingContext as RoundingContext,
     RoundingMode as RoundingMode,
     RunProvenance as RunProvenance,
+    SabrParameterData as SabrParameterData,
     SabrParameters as SabrParameters,
     SamplingEndpointFlag as SamplingEndpointFlag,
     ScalarTimeSeries as ScalarTimeSeries,
@@ -419,6 +420,7 @@ from finstack_quant._wire._common import (
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
     ScorecardScale as ScorecardScale,
+    ScoringModel as ScoringModel,
     ScoringResult as ScoringResult,
     ScoringZone as ScoringZone,
     SeasonalMode as SeasonalMode,
@@ -1114,14 +1116,8 @@ class CreditScoringModelZmijewski(TypedDict):
 
 class CreditScoringModelOhlsonO(TypedDict):
     """
-    Ohlson's O-score, a nine-predictor logistic model with an implied PD.
-
-    Its size predictor is `ln(total_assets / price_level_index)`, with
-    total assets in statement currency units. Ohlson (1980) deflated
-    assets by the GNP price-level index (1968 = 100); the published
-    coefficients, zones and probability assume that scale, so a different
-    index or unit shifts the score by a constant and the probability is
-    then not calibrated.
+    Ohlson Model 1 uses nominal USD assets in dollars divided by the
+    preceding year's US GNP price-level index (1968 = 100).
     """
 
     model: Literal["ohlson_o"]
@@ -2569,13 +2565,13 @@ misconfigured methodology cannot be silently stamped into results.
     documented mean-plus-Bernoulli-stdev approximation (see
     `core/src/credit/lgd/downturn.rs` Methodology Note; Frye & Jacobs
     (2012) is related literature only, not the formula implemented here).
-  - Regulatory floor (`DownturnMethod::RegulatoryFloor`):
+  - Scenario floor (`DownturnMethod::AddOnAndFloor`):
     `LGD_eff = clamp(max(base + add_on, floor), 0, 1)`.
 
 # References
 
 - Basel Framework CRE36.85-36.90 -- downturn LGD requirement and
-  regulatory floors.
+  scenario floors.
 - Frye, J. & Jacobs, M. (2012). "Credit Loss and Systematic Loss Given
   Default." *Journal of Credit Risk*, 8(1), 109-140 (related literature
   only; see [`DownturnLgd`] for the exact formula implemented).
@@ -8202,6 +8198,7 @@ __all__ = [
     "RoundingContext",
     "RoundingMode",
     "RunProvenance",
+    "SabrParameterData",
     "SabrParameters",
     "SaleLine",
     "SalesBridge",
@@ -8228,6 +8225,7 @@ __all__ = [
     "ScorecardStatus",
     "ScorecardTemplate",
     "ScoringDimension",
+    "ScoringModel",
     "ScoringResult",
     "ScoringZone",
     "SeasonalMode",

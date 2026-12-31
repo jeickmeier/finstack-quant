@@ -5,7 +5,7 @@ applies, and what behavior callers can rely on.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-The current catalogue maps **1,771 Rust files** to **637 detailed methodology
+The current catalogue maps **1,920 Rust file entries** to **641 detailed methodology
 records across 35 source scopes**. Scope ledgers distinguish original audit
 fingerprints from later source-ownership additions. Accepted scopes are
 identified below; remaining choices retain their stated Proposed or Draft status.
@@ -29,10 +29,10 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Core: numerical and expression methods](core-numerics/README.md) | Interpolation, roots/least squares, quadrature, matrix/correlation methods, distributions, statistics, RNGs, grids and expression evaluation | 64 | 26 | [Coverage](core-numerics/coverage.json) |
 | [Core: market representations and transformations](core-market/README.md) | Discount/forward/hazard/CPI/price curves, volatility representations, FX quotes, shocks, rolls and market-state semantics | 60 | 22 | [Coverage](core-market/coverage.json) |
 | [Cashflow construction and analysis](cashflows/README.md) | Schedule compilation, event ordering, fixed/floating/overnight coupons, PIK, amortization, fees, default/recovery, accrual and aggregation | 35 | 16 | [Coverage](cashflows/coverage.json) |
-| [Models: analytic pricing, volatility and rates](models-analytic/README.md) | Closed forms, inverse volatility, Heston/rough Fourier, COS/jumps, SABR/SVI/local volatility, rate models and empirical term structures | 64 | 28 | [Coverage](models-analytic/coverage.json) |
-| [Models: trees and finite differences](models-numerical/README.md) | CRR/LR, Ho–Lee/BDT/BK/HW, joint rates-credit lattices, grids/stencils, theta/ADI stepping, obstacles and PDE bridges | 37 | 17 | [Coverage](models-numerical/coverage.json) |
-| [Models: simulation, payoffs and estimation](models-monte-carlo/README.md) | RNG/QMC, process-specific stepping, rough drivers, monitoring, path-dependent payoffs, regression/exercise, Greeks and uncertainty | 78 | 28 | [Coverage](models-monte-carlo/coverage.json) |
-| [Models and valuations: credit and liquidity](models-and-valuations-credit/README.md) | Structural/intensity/default/recovery/prepayment models, copulas/correlation, loss distributions, liquidity, CDS/index/options/tranches and risk | 132 | 20 | [Coverage](models-and-valuations-credit/coverage.json) |
+| [Models: analytic pricing, volatility and rates](models-analytic/README.md) | Closed forms, inverse volatility, Heston/rough Fourier, COS/jumps, SABR/SVI/local volatility, rate models and empirical term structures | 78 | 28 | [Coverage](models-analytic/coverage.json) |
+| [Models: trees and finite differences](models-numerical/README.md) | CRR/LR, Ho–Lee/BDT/BK/HW, joint rates-credit lattices, grids/stencils, theta/ADI stepping, obstacles and PDE bridges | 53 | 17 | [Coverage](models-numerical/coverage.json) |
+| [Models: simulation, payoffs and estimation](models-monte-carlo/README.md) | RNG/QMC, process-specific stepping, rough drivers, monitoring, path-dependent payoffs, regression/exercise, Greeks and uncertainty | 120 | 28 | [Coverage](models-monte-carlo/coverage.json) |
+| [Models and valuations: credit and liquidity](models-and-valuations-credit/README.md) | Structural/intensity/default/recovery/prepayment models, copulas/correlation, loss distributions, liquidity, CDS/index/options/tranches and risk | 172 | 21 | [Coverage](models-and-valuations-credit/coverage.json) |
 | [Valuations: shared framework and risk](valuations-framework/README.md) | Market/convention resolution, lifecycle, projection, listed products, model controls, risk bumps/recalibration, Greeks, historical risk and reporting | 133 | 21 | [Coverage](valuations-framework/coverage.json) |
 | [Valuations: rates](valuations-rates/README.md) | Deposits/FRAs, swaps/basis/XCCY, futures, inflation, repo, CMS, vanilla/early-exercise rate options and their metrics | 101 | 17 | [Coverage](valuations-rates/coverage.json) |
 | [Valuations: bonds](valuations-bonds/README.md) | Settlement/quotes, discount/hazard/tree/joint/Merton pricing, yield/spread/OAS inverses, exercise/return floors and bond risk/returns | 72 | 20 | [Coverage](valuations-bonds/coverage.json) |
@@ -40,15 +40,15 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Valuations: equity, property and composition](valuations-equity-and-composition/README.md) | Equity/options/path products, DCF/private equity, real estate, baskets, composite sizing/history and selected-model risk | 104 | 24 | [Coverage](valuations-equity-and-composition/coverage.json) |
 | [Valuations: FX, commodity and exotic products](valuations-fx-and-exotics/README.md) | FX linear/option/barrier/touch/variance contracts; commodity curves/averages/options; Asian/barrier/lookback/range/snowball/TARN calculations | 113 | 22 | [Coverage](valuations-fx-and-exotics/coverage.json) |
 | [Valuations: structured credit](valuations-structured-credit/README.md) | Statistical/instrument collateral, waterfall claims/triggers, servicing/recovery/reinvestment, stochastic pools/OAS, CMO and facilities | 100 | 22 | [Coverage](valuations-structured-credit/coverage.json) |
-| [Calibration: orchestration, solvers and replay](calibration-framework/README.md) | Plan validation and dependencies, quote/build materialization, bootstrap/global solvers, acceptance/reporting, quote risk and recalibration | 50 | 23 | [Coverage](calibration-framework/coverage.json) |
+| [Calibration: orchestration, solvers and replay](calibration-framework/README.md) | Plan validation and dependencies, quote/build materialization, bootstrap/global solvers, acceptance/reporting, quote risk and recalibration | 57 | 23 | [Coverage](calibration-framework/coverage.json) |
 | [Calibration: quotes and curve/smile targets](calibration-targets/README.md) | Discount/forward/hazard/CPI/XCCY curves, parametric term structures, SABR/SVI/swaption surfaces, base correlation and tail calibration | 25 | 17 | [Coverage](calibration-targets/coverage.json) |
 | [Calibration: Hull–White and LMM](calibration-rate-models/README.md) | Contractual/synthetic option targets, scalar/piecewise Hull–White fits, objectives and schedules, LMM covariance and parameter fits | 12 | 9 | [Coverage](calibration-rate-models/coverage.json) |
 | [Analytics](analytics/README.md) | Returns and windows, wealth/ratios, drawdowns and tail risk, rolling statistics, benchmarks/capture, regression and multifactor estimation | 23 | 15 | [Coverage](analytics/coverage.json) |
 | [Statements: contracts, formulas and checks](statements-contracts/README.md) | Model and builder validation, DSL compilation, built-in financial metrics, input/registry conventions and statement checks | 36 | 16 | [Coverage](statements-contracts/coverage.json) |
 | [Statements: evaluation, forecasting and adjustments](statements-evaluation/README.md) | Dependency/evaluation ordering, formula/time-series semantics, forecast sampling, periods/rollups, FX/capital integration and normalization | 28 | 15 | [Coverage](statements-evaluation/coverage.json) |
-| [Statements: capital structure](statements-capital/README.md) | Dated debt and hedge flows, principal/PIK balances, residual schedules, funding/prepayment waterfalls and capital results | 19 | 9 | [Coverage](statements-capital/coverage.json) |
+| [Statements: capital structure](statements-capital/README.md) | Dated debt and hedge flows, principal/PIK balances, residual schedules, funding/prepayment waterfalls and capital results | 19 | 11 | [Coverage](statements-capital/coverage.json) |
 | [Statements analytics: valuation and analysis](statements-analytics-valuation/README.md) | Corporate/LBO valuation, comparable companies, goal seek and scenarios, backtesting/reports, scorecards and operating templates | 33 | 16 | [Coverage](statements-analytics-valuation/coverage.json) |
-| [Statements analytics: credit and financial checks](statements-analytics-credit/README.md) | ECL/CECL projection/staging/reversion, credit measures, covenant adapters and financial consistency/reconciliation checks | 30 | 18 | [Coverage](statements-analytics-credit/coverage.json) |
+| [Statements analytics: credit and financial checks](statements-analytics-credit/README.md) | ECL/CECL projection/staging/reversion, credit measures, covenant adapters and financial consistency/reconciliation checks | 31 | 19 | [Coverage](statements-analytics-credit/coverage.json) |
 | [Scenarios](scenarios/README.md) | Shock composition and execution, market/statement/instrument adapters, curve repair/calibration, horizon roll and partial-failure semantics | 42 | 17 | [Coverage](scenarios/coverage.json) |
 | [Portfolio: execution, risk and aggregation](portfolio-execution/README.md) | State/dependency reuse, materialization and valuation, cashflows/FX/metrics, sensitivity/scenarios, margin aggregation and replay | 41 | 17 | [Coverage](portfolio-execution/coverage.json) |
 | [Portfolio: attribution, allocation and optimization](portfolio-attribution/README.md) | Attribution composition, Brinson/fixed-income/factor/excess-return analysis, return measures, allocation, optimization and factor aggregation | 23 | 17 | [Coverage](portfolio-attribution/coverage.json) |
@@ -61,8 +61,8 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Curve fitting](curve-fit/README.md) | Penalized additive curve fits: natural cubic knot-value spline and curvature penalty, sum-to-zero categorical coding, raw and Kish-rescaled weights, Huber reweighting, checked dense solve with an identifiability gate, tabulation and serving of the published curve, joint fits with shared terms, the constrained minimum of a solved problem by a library solver, comparisons and ladders over grids with the fit under their rows, knots chosen for each cohort by the support of its rows (Accepted 2026-12-13; production values not chosen) | 24 | 10 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The current ledgers classify **1,423 algorithm-bearing**, **311 support**,
-**61 dedicated test**, and **4 generated** Rust files. These counts include
+The current ledgers classify **1,470 algorithm-bearing**, **342 support**,
+**103 dedicated test**, and **5 generated** Rust files. These counts include
 ownership changes since the audit. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are
@@ -726,355 +726,16 @@ downstream economic results.
 The [16 accepted cashflow records](cashflows/README.md#methodology-inventory)
 cover the implementation and its evidence limits.
 
-[Analytic-model record01](models-analytic/spot-vanilla-and-greeks.md#accepted-decision-checked-spot-prices-native-derivatives-and-explicit-composite-results)
-has complete scoped acceptance as of2026-11-09 for checked spot BSM pricing,
-raw derivative units, explicit singular Greek availability and composite
-calculation behavior. [Analytic-model record02](models-analytic/forward-normal-shifted.md#accepted-decision-unit-forward-prices-and-native-model-greek-bundles)
-has complete scoped acceptance as of2026-11-09 for common unit-forward pricing and
-native Greek bundles, checked exact boundaries and original displacement identity,
-with external product multipliers and explicit unit-output range limits.
-[Analytic-model record03](models-analytic/implied-volatility-solvers.md#accepted-decision-explicit-bounded-model-inversion-and-paired-premium-acceptance)
-was accepted on 2026-11-10 with one explicit model inverse, five required controls,
-strict bounds/identifiable time, bounded core Brent with stable OTM objectives and
-paired original-premium/time-value acceptance. Its complete24-point package
-retains caller normalization, real product objectives and truthful failures.
-[Analytic-model record 04](models-analytic/asian-moments.md#accepted-decision-for-discrete-asian-pricing)
-was accepted on 2026-11-10 for one discrete Asian pricing API with prepared
-fixing levels and independent payment discount. The decision covers the exact
-geometric law, arithmetic moment matching on the future contribution, and
-seasoned equity and commodity reconciliation.
-[Analytic-model record 05](models-analytic/barriers-and-rebates.md#accepted-decision-for-continuous-barrier-premiums-and-cash)
-was accepted on 2026-11-10 for checked continuous barrier premiums,
-independent first-passage tails and explicit hit/no-hit cash timing with
-bounded numerical work.
-[Analytic-model record 06](models-analytic/lookback-extrema.md#accepted-decision-for-continuous-lookback-premiums)
-was accepted on 2026-11-10 for checked inclusive continuous lookbacks with
-qualified extrema, independent carry and discount, positive payoff components
-and exact carry limits.
-[Analytic-model record 07](models-analytic/quanto-drift.md#accepted-decision-for-fixed-conversion-quanto-premiums)
-was accepted on 2026-11-10 for one checked normalized quanto price,
-explicit payout-per-asset FX orientation and signed covariance, with
-contractual conversion and quantity at the dated owner.
-[Analytic-model record 08](models-analytic/heston-characteristic-function.md#accepted-decision-for-the-checked-heston-transform)
-was accepted on 2026-11-10 for checked parameters, normalized cash and
-share contours, the decaying affine logarithm and exact boundary laws.
-[Analytic-model record 09](models-analytic/heston-fourier-integration.md#accepted-decision-for-bounded-heston-fourier-pricing)
-was accepted on 2026-11-10 for one checked Heston price, exact singular
-payoffs, stable OTM inversion, conservative tail enclosure and bounded mesh work.
-[Analytic-model record 10](models-analytic/cos-inversion.md#accepted-decision-for-checked-cos-pricing)
-was accepted on 2026-11-10 for direct bounded COS payoffs with explicit premium tolerance,
-separate window and series bounds, and capped work.
-[Analytic-model record 11](models-analytic/jump-characteristic-laws.md#accepted-decision-for-checked-characteristic-laws)
-was accepted on 2026-11-10 for checked forward-normalized Black, Merton and variance-gamma
-laws with selected contours, exact moment domains and support.
-[Analytic-model record 12](models-analytic/rough-heston-riccati.md#accepted-decision-for-checked-rough-heston-pricing)
-was accepted on 2026-11-10 for checked rough Heston Lewis pricing with explicit tolerances,
-an analytic tail enclosure, separate time and mesh checks, and bounded work.
-[Analytic-model record 13](models-analytic/sabr-expansions.md#accepted-decision-for-explicit-checked-sabr-quotes)
-was accepted on 2026-11-10 for explicit SABR quote conventions, canonical parameter admission,
-exact CEV distance, stable skew and Hagan midpoint time correction.
-[Analytic-model record 14](models-analytic/sabr-calibration.md#accepted-decision-for-explicit-checked-sabr-calibration)
-was accepted on 2026-11-10 for explicit SABR fitting, native quote-error acceptance,
-literal shifts and an observed-ATM pin with a checked alpha bracket.
-[Analytic-model record 15](models-analytic/sabr-smile-repair.md#accepted-decision-for-checked-sabr-smile-and-finite-grid-repair)
-was accepted on 2026-11-10 for the checked ATM delta proxy, unit call grid diagnostics
-and exact down-only repair with move and repricing gates.
-[Analytic-model record 16](models-analytic/volatility-source-interpolation.md#accepted-decision-for-explicit-volatility-source-evaluation-and-materialization)
-was accepted on 2026-11-10 for typed source evaluation, exact support and explicit boundaries,
-native sigma and total-variance interpolation, qualified SABR cube modes,
-strict materialization and native-unit reference moves.
-[Analytic-model record 17](models-analytic/fx-delta-smiles.md#accepted-decision-for-checked-fx-delta-smiles-and-strike-materialization)
-was accepted on 2026-11-10 for checked FX delta strikes and labelled pillars, strict-expiry quote
-evaluation and explicit strike wings, plus exact-union materialization
-with qualified row forwards.
-[Analytic-model record 18](models-analytic/svi-fit-and-density.md#accepted-decision-for-checked-raw-svi-and-slice-fit-acceptance)
-was accepted on 2026-11-10 for checked raw SVI, exact shape and wing boundaries, a finite density
-scan, one seeded checked fit and separate annual-volatility and sampled-density
-acceptance.
-[Analytic-model record 19](models-analytic/dupire-local-volatility.md#accepted-decision-for-checked-dupire-extraction-and-local-volatility-grids)
-was accepted on 2026-11-10 for checked fixed-moneyness Dupire stencils, explicit extraction
-support and smoothing, and checked local sigma grids and simulation
-consumption.
-[Analytic-model record 20](models-analytic/surface-arbitrage-diagnostics.md#accepted-decision-for-checked-surface-arbitrage-diagnostics-and-coverage)
-was accepted on 2026-11-10 for checked sampled call-price, common-support calendar and Dupire
-sign checks, with explicit coverage and unfiltered status.
-[Analytic-model record 21](models-analytic/variance-replication.md#accepted-decision-for-checked-variance-replication-and-explicit-black-wings)
-was accepted on 2026-11-10 for checked forward-split variance replication, an explicit mesh
-gate and selected finite-strip or full flat-Black wings.
-[Analytic-model record 22](models-analytic/atm-volatility-conversion.md#accepted-decision-for-checked-price-equivalent-atm-volatility-conversion)
-was accepted on 2026-11-10 for literal at-the-forward conversion using checked analytic
-pricing, direct inversion and premium replay in the smaller boundary
-component.
-[Analytic-model record 23](models-analytic/hull-white-analytic-kernels.md#accepted-decision-for-checked-hullwhite-analytic-kernels-and-payment-measures)
-was accepted on 2026-11-10 for checked scheduled Hull–White moments
-and affine bonds, explicit payment-measure caplets and coupons,
-exact simple futures bias and a price-equivalent term ATM Normal quote.
-[Analytic-model record 24](models-analytic/rate-clock-and-projection.md#accepted-decision-for-checked-model-clocks-curve-fit-and-term-projection)
-was accepted on 2026-11-10 for checked dated clock mapping, an exact
-deterministic curve shift, contractual term-period reconstruction and
-active fitted-state rules.
-[Analytic-model record 25](models-analytic/hw1f-monte-carlo-discounting.md#accepted-decision-for-exact-joint-hullwhite-paths-and-sampling)
-was accepted on 2026-11-10 for exact joint Hull–White state and log-bank
-steps, explicit event and stream controls, and pair-based sampling
-uncertainty.
-[Analytic-model record 26](models-analytic/hw1f-issuer-lsmc.md#accepted-decision-for-checked-issuer-call-policy-training-and-pricing)
-was accepted on 2026-11-10 for dated issuer-call cash, checked
-continuation regression and independent pricing of a frozen policy.
-[Analytic-model record 27](models-analytic/diebold-li-var.md#accepted-decision-for-checked-nelsonsiegel-factors-and-var-forecasts)
-was accepted on 2026-11-10 for explicit observation cadence, checked
-Nelson–Siegel factor extraction, stable VAR dynamics and marginal
-fitted-yield forecasts.
-[Analytic-model record 28](models-analytic/yield-pca.md#accepted-decision-for-checked-yield-change-pca-and-scenarios)
-was accepted on 2026-11-11 for checked yield-change PCA, full-spectrum
-variance accounting and fitted-basis reconstruction and scenarios.
-All 28 analytic-model records are Accepted.
-[Numerical-model record 001](models-numerical/equity-binomial-construction.md#accepted-decision-for-checked-crr-and-leisenreimer-lattices)
-was accepted on 2026-11-11 for checked CRR and Leisen–Reimer
-transitions, explicit lattice counts and exact vanilla payoff limits.
-[Numerical-model record 002](models-numerical/dividends-and-lattice-exercise.md#accepted-decision-for-checked-escrowed-dividends-and-lattice-exercise)
-was accepted on 2026-11-11 for dated ex-claim values, a common escrow
-reserve horizon, exact alignment and product-qualified exercise phases.
-[Numerical-model record 003](models-numerical/tree-discounting-and-induction.md#accepted-decision-for-checked-tree-discounting-and-rollback)
-was accepted on 2026-11-11 for checked interval discounting, explicit
-nodewise OAS, validated rollback and genuine terminal state.
-[Numerical-model record 004](models-numerical/ho-lee-curve-fit.md#accepted-decision-for-checked-holee-curve-fitting)
-was accepted on 2026-11-11 for origin-relative Ho–Lee targets,
-checked additive row fits and one repricing gate.
-[Numerical-model record 005](models-numerical/bdt-lognormal-curve-fit.md#accepted-decision-for-checked-bdt-curve-fitting)
-was accepted on 2026-11-11 for strictly decreasing BDT targets,
-unclamped log-rate fits and one inclusive replay gate.
-[Numerical-model record 006](models-numerical/black-karasinski-trinomial.md#accepted-decision-for-checked-bk-trinomial-fitting)
-was accepted on 2026-11-11 for exact conditional OU moments on a
-capped trinomial, positive rate fitting and one inclusive replay gate.
-[Numerical-model record 007](models-numerical/hull-white-event-grid-and-affine-bonds.md#accepted-decision-for-checked-hullwhite-event-lattices-and-node-bonds)
-was accepted on 2026-11-11 for exact Hull–White event grids,
-conditional OU moments, Continuous base fitting and explicit
-affine exercise valuation.
-[Numerical-model record 008](models-numerical/rates-credit-marginal-calibration.md#accepted-decision-for-checked-rates-credit-marginal-calibration)
-was accepted on 2026-11-11 for centered binary marginals,
-strict variance retention, local integrated-hazard fitting
-and checked replay.
-[Numerical-model record 009](models-numerical/rates-credit-coupling-and-sampling.md#accepted-decision-for-checked-rates-credit-coupling-and-path-sampling)
-was accepted on 2026-11-11 for strict Bernoulli coupling, indexed
-Philox midpoints and bound segment replay.
-[Numerical-model record 010](models-numerical/rates-credit-coupon-folding.md#accepted-decision-for-checked-joint-credit-rollback-and-coupon-folding)
-was accepted on 2026-11-11 for checked joint survival and recovery,
-projection on exact index dates and a full coupon fold with explicit
-exercise eligibility.
-[Numerical-model record 011](models-numerical/pde-grids-interpolation-and-greeks.md#accepted-decision-for-checked-pde-grids-interpolation-and-coordinate-greeks)
-was accepted on 2026-11-11 for validated spatial grids, closed-domain
-value extraction and interpolated quadratic nodal derivative estimates.
-[Numerical-model record 012](models-numerical/pde-spatial-stencils.md#accepted-decision-for-checked-directional-and-mixed-pde-stencils)
-was accepted on 2026-11-11 for checked diffusion admission, an inclusive
-central-to-one-sided drift switch and an explicit tensor mixed stencil.
-[Numerical-model record 013](models-numerical/pde-boundary-elimination.md#accepted-decision-for-checked-pde-boundary-elimination-and-reconstruction)
-was accepted on 2026-11-11 for shared checked edge relations, explicit
-x-edge corner ownership and stage-consistent reconstruction and cache reuse.
-[Numerical-model record 014](models-numerical/theta-time-march-and-thomas.md#accepted-decision-for-checked-theta-marching-and-tridiagonal-solves)
-was accepted on 2026-11-11 for exact event-grid theta steps, full-interval
-damping and one checked Thomas kernel with a componentwise residual gate.
-[Numerical-model record 015](models-numerical/pde-exercise-projection.md#accepted-decision-for-checked-grid-based-pde-exercise)
-was accepted on 2026-11-11 for exact post-step payoff comparison,
-exact exercise knots and actual-spot immediate exercise at eligible
-equity valuations.
-[Numerical-model record 016](models-numerical/mcs-adi-time-march.md#accepted-decision-for-checked-modified-craigsneyd-adi)
-was accepted on 2026-11-11 for fixed full MCS, checked factorized startup
-and atomic stages with application-specific stability and price qualification.
-[Numerical-model record 017](models-numerical/black-scholes-and-heston-pde-bridges.md#accepted-decision-for-checked-pde-coefficient-bridges)
-was accepted on 2026-11-11 for checked bridge parameters and diffusion,
-explicit edge laws, exact deterministic limits and qualified price and
-risk boundaries. All 17 trees and finite differences records are accepted.
-Runtime/caller/host/state reconciliation and independent qualification remain pending.
+The model inventories link the 94 detailed decisions to their implementation,
+independent examples and limits. The credit inventory includes the December
+[liability management recovery decision](models-and-valuations-credit/21-lme-recovery.md).
 
-The first Monte Carlo package was accepted on 2026-11-11 for fixed-budget
-pseudorandom execution, scalar discounting, independent estimator units and
-fixed-sample uncertainty. [Monte Carlo record 01](models-monte-carlo/01-engine-and-estimation.md#accepted-decision-for-checked-monte-carlo-execution-and-estimation).
-The second package was accepted on 2026-11-11 for Philox stream addresses,
-fallible uniforms and normals, explicit FNV seed derivation and replay.
-[Monte Carlo record 02](models-monte-carlo/02-random-streams.md#accepted-decision-for-checked-philox-streams-and-seed-derivation).
-The third package was accepted on 2026-11-11 for equal dyadic Sobol
-blocks, checked whole-path construction and descriptive replicate spread.
-[Monte Carlo record 03](models-monte-carlo/03-randomized-qmc.md#accepted-decision-for-whole-path-sobol-pricing-and-replicate-diagnostics).
-The fourth package was accepted on 2026-11-11 for checked exact GBM,
-bounded carry, dated ATM variance bootstrapping and log-Euler local
-volatility. [Monte Carlo record 04](models-monte-carlo/04-lognormal-diffusions.md#accepted-decision-for-checked-gbm-and-local-volatility-paths).
-The fifth package was accepted on 2026-11-11 for checked coordinatewise
-Euler, removal of obsolete generic steppers and exact Gaussian transitions.
-[Monte Carlo record 05](models-monte-carlo/05-generic-steppers.md#accepted-decision-for-checked-coordinatewise-euler-and-exact-gaussian-steps).
-The sixth package was accepted on 2026-11-11 for exact-knot discrete
-dividend jumps, explicit carry and ex phases, and the capped cash model.
-[Monte Carlo record 06](models-monte-carlo/06-cash-dividend-jumps.md#accepted-decision-for-checked-discrete-dividend-jumps-on-exact-grid-knots).
-The seventh package was accepted on 2026-11-11 for checked Hull–White
-endpoints and reconciliation of dated callers to the accepted curve fit.
-[Monte Carlo record 07](models-monte-carlo/07-hull-white.md#accepted-decision-for-checked-hullwhite-endpoints-and-curve-fit-boundaries).
-The eighth package was accepted on 2026-11-11 for checked CIR and CIR++
-QE, the shared log moment and signed shift projection.
-[Monte Carlo record 08](models-monte-carlo/08-cir-qe.md#accepted-decision-for-checked-cir-and-cir-quadratic-exponential-paths).
-The ninth package was accepted on 2026-11-11 for checked Heston QE-M, an
-exact deterministic variance limit and strict moment errors on the
-declared grid.
-[Monte Carlo record 09](models-monte-carlo/09-heston-qe.md#accepted-decision-for-checked-heston-qe-m-paths).
-The tenth package was accepted on 2026-11-11 for checked displaced LMM
-predictor-corrector, exact grid boundaries and explicit tenor-bond ratios.
-[Monte Carlo record 10](models-monte-carlo/10-lmm.md#accepted-decision-for-checked-terminal-measure-lmm-paths).
-The eleventh package was accepted on 2026-11-11 for checked revolving-credit
-paths with clamped utilization, explicit spread and rate laws, and joint
-Hull–White discounting for the dated fitted mode.
-[Monte Carlo record 11](models-monte-carlo/11-credit-line.md#accepted-decision-for-checked-revolving-credit-paths).
-The twelfth package was accepted on 2026-11-11 for checked exact
-Schwartz–Smith paths with explicit factor initialization, scaled
-covariance and spot expectation.
-[Monte Carlo record 12](models-monte-carlo/12-schwartz-smith.md#accepted-decision-for-checked-schwartzsmith-paths-and-expectations).
-The thirteenth package was accepted on 2026-11-11 for checked standalone
-fBM and actual-grid RL with Brownian leverage and sampled-variance compensation.
-[Monte Carlo record 13](models-monte-carlo/13-fractional-noise.md#accepted-decision-for-checked-fractional-noise-and-volterra-drivers).
-The fourteenth package was accepted on 2026-11-11 for checked adapted
-rough Bergomi paths, sampled-variance normalization and bounded
-European call estimation.
-[Monte Carlo record 14](models-monte-carlo/14-rough-bergomi.md#accepted-decision-for-checked-rough-bergomi-spot-and-pricing).
-The fifteenth package was accepted on 2026-11-11 for checked rough Heston
-hybrid paths with full Volterra history and fixed-grid European
-estimation. Amended 2026-12-22: a moment-matched variance step replaces variance projection.
-[Monte Carlo record 15](models-monte-carlo/15-rough-heston.md#accepted-decision-for-checked-rough-heston-paths-and-pricing).
-The sixteenth package was accepted on 2026-11-11 for checked rough
-Cheyette raw paths with model-owned amplitude, a signed shift, exact
-frozen-amplitude state marginals and Brownian increment covariance.
-[Monte Carlo record 16](models-monte-carlo/16-rough-cheyette.md#accepted-decision-for-checked-rough-cheyette-paths).
-The seventeenth package was accepted on 2026-11-11 for checked terminal
-and Asian payoffs with strict digital ties, exact observation coverage,
-count-normalized fixings and separate settlement and diagnostic values.
-[Monte Carlo record 17](models-monte-carlo/17-vanilla-and-asian.md#accepted-decision-for-checked-terminal-and-asian-payoffs).
-The eighteenth package was accepted on 2026-11-11 for checked barrier
-monitoring and rebates with exact observation binding, sampled continuous
-first passage, an explicit Heston approximation and same-source discounting.
-[Monte Carlo record 18](models-monte-carlo/18-barrier-monitoring.md#accepted-decision-for-checked-monte-carlo-barrier-monitoring-and-rebates).
-The nineteenth package was accepted on 2026-11-11 for checked lookback
-extrema with explicit monitoring, qualified history and terminal fixings,
-and range-safe conditional GBM extremum sampling.
-[Monte Carlo record 19](models-monte-carlo/19-lookback-monitoring.md#accepted-decision-for-checked-monte-carlo-lookback-extrema).
-The twentieth package was accepted on 2026-11-11 for checked autocallable
-payoffs with exact observation rows, explicit call and coupon eligibility,
-shared history replay and actual dated coupon and principal cash.
-[Monte Carlo record 20](models-monte-carlo/20-autocallable.md#accepted-decision-for-checked-monte-carlo-autocallable-payoffs).
-The twenty-first package was accepted on 2026-11-11 for checked cliquet
-payoffs with exact period ends, shared historical and live accumulation,
-and one payoff on the actual payment date.
-[Monte Carlo record 21](models-monte-carlo/21-cliquet.md#accepted-decision-for-checked-monte-carlo-cliquet-payoffs).
-The twenty-second package was accepted on 2026-11-11 for checked range
-accrual with a fixed contractual denominator, exact tied observation
-rows, qualified history and one cash amount on the actual payment date.
-[Monte Carlo record 22](models-monte-carlo/22-range-accrual.md#accepted-decision-for-checked-monte-carlo-range-accrual).
-The twenty-third package was accepted on 2026-11-11 for exact GBM
-exercise nodes, explicit sparse-date and origin rules, immutable policy
-replay and conditional uncertainty on held-out price paths.
-[Monte Carlo record 23](models-monte-carlo/23-lsmc-exercise.md#accepted-decision-for-checked-holder-exercise-policy-training-and-pricing).
-The twenty-fourth package was accepted on 2026-11-11 for strike-centered
-holder powers, explicit standardized multivariate bases, bounded
-full-rank SVD and immutable prediction.
-[Monte Carlo record 24](models-monte-carlo/24-regression-policies.md#accepted-decision-for-checked-continuation-regression).
-The twenty-fifth package was accepted on 2026-11-11 for actual spot nodes,
-complete common-draw groups, signed finite sensitivities and fixed-sample
-uncertainty.
-[Monte Carlo record 25](models-monte-carlo/25-finite-difference-greeks.md#accepted-decision-for-checked-paired-monte-carlo-spot-greeks).
-The twenty-sixth package was accepted on 2026-11-11 for density-only
-payoff eligibility, consumed-shock scoring and joint execution
-with marginal uncertainty in native Greek units.
-[Monte Carlo record 26](models-monte-carlo/26-likelihood-ratio-greeks.md#accepted-decision-for-checked-gbm-likelihood-ratio-greeks).
-The twenty-seventh package was accepted on 2026-11-11 for a qualified
-expected control PV, a fixed or independently fitted coefficient,
-complete paired groups and held-out fixed-sample uncertainty.
-[Monte Carlo record 27](models-monte-carlo/27-control-variate.md#accepted-decision-for-checked-single-control-monte-carlo-pricing).
-The twenty-eighth package was accepted on 2026-11-11 for exact retained
-subsets, timed cash diagnostics, explicit model-owned schemes and
-checked replay on stored knots. All 28 Monte Carlo packages are accepted.
-[Monte Carlo record 28](models-monte-carlo/28-capture-and-simulation-contracts.md#accepted-decision-for-checked-path-capture-and-raw-simulation).
-
-The first credit and liquidity package was accepted on 2026-11-11
-for explicit distress score profiles, qualified ratio inputs,
-checked affine evaluation and removal of automatic grading.
-[Credit record 01](models-and-valuations-credit/01-financial-distress-scores.md#accepted-decision-for-checked-financial-distress-scores).
-The second credit and liquidity package was accepted on 2026-11-11
-for checked Gaussian conditioning, equal-year default rates,
-complete PD scales and explicitly selected rating-factor tables.
-[Credit record 02](models-and-valuations-credit/02-pd-scales-and-rating-data.md#accepted-decision-for-checked-pd-transforms-and-explicit-rating-data).
-The third credit and liquidity package was accepted on 2026-11-11
-for explicit migration state and default roles, checked generator fitting
-and projection, and bounded jump-path execution and results.
-[Credit record 03](models-and-valuations-credit/03-rating-migration.md#accepted-decision-for-checked-rating-migration-generator-fitting-and-paths).
-The fourth credit and liquidity package was accepted on 2026-11-11
-for explicit structural laws and measures, checked probability tails,
-calibration repricing, survival and spreads, and bounded asset-only paths.
-[Credit record 04](models-and-valuations-credit/04-structural-default.md#accepted-decision-for-checked-structural-default-models-and-calibrated-outputs).
-The fifth credit and liquidity package was accepted on 2026-11-11 for
-checked leverage hazard maps and local market anchoring, explicit PIK
-action inputs and bounded paired equity comparison.
-[Credit record 05](models-and-valuations-credit/05-hazard-and-toggle.md#accepted-decision-for-checked-leverage-hazard-and-pik-election-models).
-The sixth credit and liquidity package was accepted on 2026-11-12
-for explicit exposure and recovery assumptions, bounded workout and
-downturn scenarios, checked beta recovery and priority allocation.
-[Credit record 06](models-and-valuations-credit/06-recovery-and-lgd.md#accepted-decision-for-checked-exposure-loss-and-recovery-allocations),
-[core beta-quantile amendment](core-numerics/distribution-functions.md#accepted-amendment-checked-rust-beta-quantile).
-The seventh credit and liquidity package was accepted on 2026-11-12
-for explicit monthly default rates, one-period copula conditioning and
-name selection, aligned replay, and checked expected MDR.
-[Credit record 07](models-and-valuations-credit/07-pool-defaults.md#accepted-decision-for-checked-pool-default-rates-and-period-copula-resolution).
-The eighth credit and liquidity package was accepted on 2026-11-12
-for explicit monthly prepayment models, checked expectations and state,
-authored correlation structures, and validated shocks.
-[Credit record 08](models-and-valuations-credit/08-prepayment-and-pool-correlation.md#accepted-decision-for-checked-prepayment-and-pool-correlation).
-The ninth credit and liquidity package was accepted on 2026-11-12
-for explicit checked copula laws and conditional factors, shared mixing,
-calibrated random loading, bounded integration and whole-vector factor application.
-[Credit record 09](models-and-valuations-credit/09-copula-kernels.md#accepted-decision-for-checked-copula-laws-and-latent-factors).
-The tenth credit and liquidity package was accepted on 2026-11-12
-for explicit signed factors and recovery, stable path replay, checked empirical
-loss and tranche measures, and validated sample state.
-[Credit record 10](models-and-valuations-credit/10-portfolio-loss-and-correlated-recovery.md#accepted-decision-for-checked-portfolio-loss-and-correlated-recovery).
-The eleventh credit and liquidity package was accepted on 2026-11-12
-for explicit liquidity data, distinct estimators and impact proxies, checked
-execution schedules, supplied spread stress and capacity outcomes.
-[Credit record 11](models-and-valuations-credit/11-liquidity.md#accepted-decision-for-checked-liquidity-and-execution-estimates).
-The twelfth credit and liquidity package was accepted on 2026-11-13
-for explicit single-name CDS terms, inclusive maturity, local hazard,
-separate default settlement and matching dirty, clean and par valuations.
-[Credit record 12](models-and-valuations-credit/12-cds-legs.md#accepted-decision-for-checked-cds-legs-and-quote-basis).
-The thirteenth credit and liquidity package was accepted on 2026-11-13
-for qualified quote replay, explicit rate and recovery risk, covered
-expected loss, named default scenarios and margin factor deltas.
-[Credit record 13](models-and-valuations-credit/13-cds-and-index-risk.md#accepted-decision-for-checked-cds-and-index-risk).
-The fourteenth credit and liquidity package was accepted on 2026-11-13
-for explicit index allocation, confirmed event and earned coupon cash,
-aggregate quotes and expected cash from the CDS pricing geometry.
-[Credit record 14](models-and-valuations-credit/14-index-valuation.md#accepted-decision-for-checked-cds-index-valuation-and-cashflows).
-The fifteenth credit and liquidity package was accepted on 2026-11-13
-for the dated CDS forward, a bounded continuous-premium state, explicit
-exercise cash and loss, checked fit and integration, and resolved settlement.
-The 2026-12-16 amendment uses dated strike conversion in both spread
-models. Non-knockout indices default to a discounted continuous premium
-for simulated spreads. Single names, knockout contracts and explicit
-`dated` selections value the dated CDS at every spread.
-[Credit record 15](models-and-valuations-credit/15-cds-option-quadrature.md#accepted-decision-for-checked-cds-option-valuation).
-The sixteenth credit and liquidity package was accepted on 2026-11-13
-for matched quote risk and hedge basis, explicit model Vega and diffusion
-Theta, rate and recovery bases, and checked standalone premium inversion.
-[Credit record 16](models-and-valuations-credit/16-cds-option-risk-and-inversion.md#accepted-decision-for-checked-cds-option-risk-and-implied-volatility).
-The seventeenth credit and liquidity package was accepted on 2026-11-13
-for explicit pool and copula selection, original-pool seasoning and loss,
-bounded grid and factor methods, and consistency checks across dates.
-[Credit record 17](models-and-valuations-credit/17-tranche-loss-distribution.md#accepted-decision-for-checked-finite-pool-tranche-losses).
-The eighteenth credit and liquidity package was accepted on 2026-11-13
-for explicit tranche schedules and settlement, daily protection and premium,
-confirmed cash through maturity, residual quotes and one valuation trace.
-[Credit record 18](models-and-valuations-credit/18-tranche-projection.md#accepted-decision-for-checked-tranche-cashflows-and-settlement).
-The nineteenth credit and liquidity package was accepted on 2026-11-13
-for selected-model tranche risk, exact quote and rate replay, explicit
-correlation and recovery stencils, and named economic default scenarios.
-[Credit record 19](models-and-valuations-credit/19-tranche-risk.md#accepted-decision-for-checked-tranche-risk-and-default-scenarios).
-The twentieth credit and liquidity package was accepted on 2026-11-13
-for exact holder PV, explicit tender hurdle, typed issuer effects and
-isolated gross leverage. All 20 detailed credit and liquidity records
-are accepted.
-[Credit record 20](models-and-valuations-credit/20-liability-management.md#accepted-decision-for-checked-exchange-and-liability-management-arithmetic).
+| Model scope | Detailed records | Evidence |
+| --- | ---: | --- |
+| [Analytic models](models-analytic/README.md#decision-index) | 28 | [Price, sensitivity and fit checks](models-analytic/README.md#evidence-boundaries) |
+| [Trees and finite differences](models-numerical/README.md#methodology-inventory) | 17 | [Exercise, boundary and cost choices](models-numerical/README.md#production-choices-and-cost) |
+| [Monte Carlo](models-monte-carlo/README.md#methodology-inventory) | 28 | [Simulation budgets](models-monte-carlo/README.md#simulation-acceptance-budgets) |
+| [Credit models and valuations](models-and-valuations-credit/README.md#inventory) | 21 | [Contracts and limits](models-and-valuations-credit/README.md#source-and-evidence-boundary) |
 
 The first shared valuation framework package was accepted on 2026-11-13
 for exact dispatch, validated ingress, effective dates, raw and Money

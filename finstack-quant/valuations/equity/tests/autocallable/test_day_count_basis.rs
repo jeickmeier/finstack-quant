@@ -10,6 +10,39 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
 
+#[test]
+fn only_surface_volatility_requires_a_current_quote_clock() {
+    use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
+
+    let as_of = date!(2025 - 01 - 01);
+    let mut note = create_quarterly_autocallable(
+        vec![date!(2025 - 04 - 01)],
+        DayCount::Act360,
+        Some("quote_clock"),
+    );
+    let market = build_market_with_day_count(as_of, 100., 0.2, 0., 0., DayCount::Act365F);
+    for clock in [None, Some(act365f_clock(date!(2024 - 12 - 31)))] {
+        let surface = flat_vol_surface(VOL_ID, &[0.1, 0.5], &[80., 120.], 0.2, clock);
+        let invalid = market.clone().insert_surface(surface);
+        let error = note
+            .value(&invalid, as_of)
+            .expect_err("missing or stale clock");
+        assert!(
+            error
+                .to_string()
+                .contains("surface clock anchored at valuation")
+        );
+    }
+
+    // A zero-vol scalar with flat zero carry fixes spot at exactly 100.
+    // The inclusive call pays USD 100,000 plus a USD 2,000 coupon.
+    note.vol_surface_id = "UNQUOTED".into();
+    note.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.);
+    assert_eq!(note.value(&market, as_of).unwrap().amount(), 102_000.);
+}
+
 /// Mixed ACT/365F model and ACT/360 payment clocks.
 #[test]
 fn test_autocallable_mismatched_day_count_bases() {

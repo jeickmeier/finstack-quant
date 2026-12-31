@@ -29,12 +29,25 @@
                   "description": "Volatility of log-jump size.",
                   "format": "double",
                   "type": "number"
+                },
+                "max_terms": {
+                  "description": "Maximum conditional normal components, from 1 through 1,000,000.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omitted_mass_budget": {
+                  "description": "Maximum omitted Poisson probability, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
                 }
               },
               "required": [
                 "jump_intensity",
                 "jump_mean",
-                "jump_vol"
+                "jump_vol",
+                "omitted_mass_budget",
+                "max_terms"
               ],
               "type": "object"
             }

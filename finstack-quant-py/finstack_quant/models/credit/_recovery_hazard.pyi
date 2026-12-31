@@ -255,16 +255,19 @@ class DynamicRecoverySpec(_FactoryOnly):
         Parameters
         ----------
         notional : float
-            Outstanding notional (positive, finite).
+            Finite nonnegative outstanding balance. A zero balance has zero recovery.
 
         Returns
         -------
         float
             Recovery rate as a decimal.
 
-        Notes
-        -----
-        This method does not raise; out-of-domain or non-finite inputs yield ``NaN`` or ``inf`` rather than an exception.
+        Raises
+        ------
+        ValueError
+            If notional is negative or nonfinite.
+        RuntimeError
+            If a positive recovery cannot be represented.
         """
         ...
 
@@ -285,14 +288,14 @@ class DynamicRecoverySpec(_FactoryOnly):
         ...
 
     @property
-    def base_notional(self) -> float:
+    def base_notional(self) -> float | None:
         """
         Base (reference) notional ``N_0`` the recovery mapping is anchored to.
 
         Returns
         -------
-        float
-            Reference notional (positive).
+        float | None
+            Positive reference notional, or None for a constant.
 
         Notes
         -----
@@ -594,8 +597,8 @@ class EndogenousHazardSpec(_FactoryOnly):
 
         Returns
         -------
-        float
-            Annualized hazard rate as a decimal.
+        float | None
+            Annualized hazard rate as a decimal. Tables return ``None``.
 
         Raises
         ------
@@ -633,14 +636,14 @@ class EndogenousHazardSpec(_FactoryOnly):
         ...
 
     @property
-    def base_hazard_rate(self) -> float:
+    def base_hazard_rate(self) -> float | None:
         """
         Base (reference) hazard rate ``lambda_0``.
 
         Returns
         -------
-        float
-            Annualized hazard rate as a decimal.
+        float | None
+            Annualized hazard rate as a decimal. Tables return ``None``.
 
         Notes
         -----
@@ -649,14 +652,14 @@ class EndogenousHazardSpec(_FactoryOnly):
         ...
 
     @property
-    def base_leverage(self) -> float:
+    def base_leverage(self) -> float | None:
         """
         Base (reference) leverage level ``L_0`` the hazard mapping is anchored to.
 
         Returns
         -------
-        float
-            Reference leverage ratio (positive).
+        float | None
+            Reference leverage ratio (positive). Tables return ``None``.
 
         Notes
         -----

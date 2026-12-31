@@ -18,10 +18,10 @@ use finstack_quant_core::{Error, Result};
 /// where the y-diffusion and the mixed coefficient vanish and the y-convection
 /// does not point out of the domain. The coefficients are checked at both
 /// ends of the time interval.
-fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
+pub(super) fn validate_edges<P: PdeProblem2D + ?Sized>(
     problem: &P,
     grid: &Grid2D,
-    maturity: f64,
+    t: f64,
 ) -> Result<()> {
     let degenerate = |bc| matches!(bc, BoundaryCondition::Degenerate);
     let reject = |edge, reason| {
@@ -33,44 +33,50 @@ fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
     let y_lower = grid.y().x_min();
     let solved_edge = SolvedRows::of(problem, grid).first == 0;
 
-    for t in [maturity, 0.0] {
-        for &y in grid.y().points() {
-            if degenerate(problem.boundary_x_lower(y, t)) {
-                return reject("lower x", "only the lower y-edge can be solved");
-            }
-            if degenerate(problem.boundary_x_upper(y, t)) {
-                return reject("upper x", "only the lower y-edge can be solved");
-            }
-        }
-        for &x in x_interior {
-            if degenerate(problem.boundary_y_upper(x, t)) {
-                return reject("upper y", "only the lower y-edge can be solved");
-            }
-            if degenerate(problem.boundary_y_lower(x, t)) != solved_edge {
-                return reject("lower y", "the condition must hold for every x and time");
-            }
-            if !solved_edge {
-                continue;
-            }
-            if problem.diffusion_yy(x, y_lower, t) != 0.0
-                || problem.mixed_diffusion(x, y_lower, t) != 0.0
-            {
-                return reject(
-                    "lower y",
-                    "the y-diffusion and mixed coefficients must vanish on the edge",
-                );
-            }
-            let convection = problem.convection_y(x, y_lower, t);
-            if convection.is_nan() || convection < 0.0 {
-                return reject(
-                    "lower y",
-                    "the y-convection must not point out of the domain",
-                );
-            }
-        }
-    }
     if solved_edge && grid.ny() < 4 {
         return reject("lower y", "the one-sided difference needs four y-nodes");
+    }
+    for &y in grid.y().points() {
+        let lower = problem.boundary_x_lower(y, t);
+        lower.validate(grid.nx_interior())?;
+        let upper = problem.boundary_x_upper(y, t);
+        upper.validate(grid.nx_interior())?;
+        if degenerate(lower) {
+            return reject("lower x", "only the lower y-edge can be solved");
+        }
+        if degenerate(upper) {
+            return reject("upper x", "only the lower y-edge can be solved");
+        }
+    }
+    for &x in x_interior {
+        let lower = problem.boundary_y_lower(x, t);
+        lower.validate(grid.y().n_interior())?;
+        let upper = problem.boundary_y_upper(x, t);
+        upper.validate(grid.y().n_interior())?;
+        if degenerate(upper) {
+            return reject("upper y", "only the lower y-edge can be solved");
+        }
+        if degenerate(lower) != solved_edge {
+            return reject("lower y", "the condition must hold for every x and time");
+        }
+        if !solved_edge {
+            continue;
+        }
+        if problem.diffusion_yy(x, y_lower, t) != 0.0
+            || problem.mixed_diffusion(x, y_lower, t) != 0.0
+        {
+            return reject(
+                "lower y",
+                "the y-diffusion and mixed coefficients must vanish on the edge",
+            );
+        }
+        let convection = problem.convection_y(x, y_lower, t);
+        if !convection.is_finite() || convection < 0.0 {
+            return reject(
+                "lower y",
+                "the y-convection must not point out of the domain",
+            );
+        }
     }
     Ok(())
 }
@@ -82,7 +88,7 @@ fn terminal_state<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D) -> Vec<f
     let y_solved = &grid.y().points()[rows.first..rows.first + rows.count];
     let mut u = Vec::with_capacity(grid.nx_interior() * rows.count);
     for x in grid.x().points().windows(3) {
-        let (lower, upper) = (0.5 * (x[0] + x[1]), 0.5 * (x[1] + x[2]));
+        let (lower, upper) = (x[0].midpoint(x[1]), x[1].midpoint(x[2]));
         u.extend(
             y_solved
                 .iter()
@@ -135,11 +141,17 @@ impl Solver2D {
         maturity: f64,
     ) -> Result<PdeSolution2D> {
         let levels = self.stepper.time_levels(maturity)?;
-        validate_degenerate_edges(problem, &self.grid, maturity)?;
+        validate_edges(problem, &self.grid, maturity)?;
 
         let mut u_int = terminal_state(problem, &self.grid);
+        if with_boundaries(problem, &self.grid, &u_int, maturity)
+            .iter()
+            .any(|v| !v.is_finite())
+        {
+            return Err(Error::Validation("non-finite terminal PDE field".into()));
+        }
         let mut buffers = AdiWorkBuffers::for_problem(problem, &self.grid);
-        let mut cache = StepCache2D::for_solve(problem, &self.grid, levels[0]);
+        let mut cache = StepCache2D::for_solve(problem, &self.grid, levels[0])?;
         let mut ctx = StepContext2D {
             buffers: &mut buffers,
             cache: &mut cache,
@@ -155,9 +167,13 @@ impl Solver2D {
                 &mut ctx,
             )?;
         }
+        let values = with_boundaries(problem, &self.grid, &u_int, 0.);
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation("non-finite ADI solution".into()));
+        }
         Ok(PdeSolution2D {
             grid: self.grid.clone(),
-            values: with_boundaries(problem, &self.grid, &u_int, 0.0),
+            values,
         })
     }
 }
@@ -169,15 +185,39 @@ impl Solver2D {
 #[derive(Debug, Clone)]
 pub struct PdeSolution2D {
     /// Tensor-product grid.
-    pub grid: Grid2D,
+    grid: Grid2D,
     /// Solution values at `t = 0` in row-major layout (`nx * ny`).
-    pub values: Vec<f64>,
+    values: Vec<f64>,
 }
 
 impl PdeSolution2D {
+    /// Borrow the spatial grid matched to this solution.
+    pub fn get_grid(&self) -> &Grid2D {
+        &self.grid
+    }
+    /// Borrow the complete field in grid order including edges.
+    pub fn get_values(&self) -> &[f64] {
+        &self.values
+    }
+
     /// Bilinear interpolation of the solution at `(x, y)`.
-    pub fn interpolate(&self, x: f64, y: f64) -> f64 {
-        self.grid.interpolate(&self.values, x, y)
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Query coordinate inside the closed x axis.
+    /// * `y` - Query coordinate inside the closed y axis.
+    pub fn interpolate(&self, x: f64, y: f64) -> Result<f64> {
+        self.grid.interpolate_checked(&self.values, x, y)
+    }
+
+    /// First and second x derivatives of the solved field at fixed y.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Query within the closed x axis, typically log spot.
+    /// * `y` - Query within the closed y axis, typically variance.
+    pub fn derivatives(&self, x: f64, y: f64) -> Result<(f64, f64)> {
+        self.grid.derivatives_checked(&self.values, x, y)
     }
 }
 

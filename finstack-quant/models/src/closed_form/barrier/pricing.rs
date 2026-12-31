@@ -1,449 +1,345 @@
-//! Closed-form barrier option and rebate formulas.
-
-use super::super::black::{
-    deterministic_log_moneyness, deterministic_price, shifted_log_moneyness,
-};
-use crate::gaussian::{log_norm_cdf_or_nan, norm_cdf_or_nan};
-use crate::types::OptionType;
+//! Checked continuous first-passage cash and terminal payoff expectations.
+use super::super::black::{deterministic_log_moneyness, mills_quotient, shifted_log_moneyness};
+use super::super::{bs_price, vanilla::checked_premium};
+use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::math::integration::adaptive_simpson;
-use finstack_quant_core::math::special_functions::{log_norm_cdf, norm_cdf};
-use finstack_quant_core::types::{BarrierType, PayoutTiming};
-use finstack_quant_core::validation::validate_f64_positive;
+use finstack_quant_core::math::special_functions::{log_norm_cdf, norm_cdf, norm_pdf};
+use finstack_quant_core::math::summation::log_add_exp;
+use finstack_quant_core::types::{BarrierDirection, BarrierType, PayoutTiming};
+use finstack_quant_core::validation::{
+    validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
+};
+use finstack_quant_core::{Error, Result};
 
-/// Hard limit on integrand evaluations for the negative-rate rebate integral.
-///
-/// The integrand is smooth on `[0, 1]`, so the `1e-12` budget is met in a few
-/// thousand samples; the limit only bounds a run that cannot converge.
-pub(super) const REBATE_QUADRATURE_MAX_EVALS: usize = 1_000_000;
-
-/// Parameters for barrier option pricing.
-#[derive(Debug, Clone, Copy)]
+/// Constant continuous GBM parameters for the eligible remaining window.
+#[derive(Clone, Copy, Debug)]
 pub struct BarrierParams {
-    /// Current underlying spot price
-    pub spot: f64,
-    /// Strike price
-    pub strike: f64,
-    /// Barrier level
-    pub barrier: f64,
-    /// Time to expiry in years
-    pub time: f64,
-    /// Risk-free interest rate (annualized)
-    pub rate: f64,
-    /// Continuous dividend yield (annualized)
-    pub div_yield: f64,
-    /// Volatility (annualized)
-    pub vol: f64,
+    spot: f64,
+    barrier: f64,
+    time: f64,
+    rate: f64,
+    div_yield: f64,
+    vol: f64,
+}
+
+/// Trigger and payment date of a conditional cash amount.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarrierCash {
+    /// Pay at the first eligible hit.
+    HitAtHit,
+    /// Pay at expiry if hit.
+    HitAtExpiry,
+    /// Pay at expiry if never hit.
+    NoHitAtExpiry,
+}
+
+impl BarrierCash {
+    /// Translate an explicit product rebate to its cash trigger.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - Knockouts pay on hit and knock-ins pay on survival.
+    /// * `timing` - Contractual payment timing. No-hit cash requires expiry.
+    pub fn from_rebate(kind: BarrierType, timing: PayoutTiming) -> Result<Self> {
+        validate_rebate_timing("barrier", kind, true, Some(timing))?;
+        Ok(if kind.is_knock_in() {
+            Self::NoHitAtExpiry
+        } else if timing == PayoutTiming::AtHit {
+            Self::HitAtHit
+        } else {
+            Self::HitAtExpiry
+        })
+    }
+}
+
+fn unresolved() -> Error {
+    Error::Internal("unresolved continuous barrier geometry".into())
 }
 
 impl BarrierParams {
-    /// Create new barrier parameters
+    /// Admit the complete path law before selecting an entitlement.
+    ///
+    /// # Arguments
+    ///
+    /// * `spot` - Eligible positive current spot in price units.
+    /// * `barrier` - Positive inclusive trigger in the same price units.
+    /// * `time` - Nonnegative monitoring horizon in model years.
+    /// * `rate` - Continuous annual domestic discount rate as a decimal.
+    /// * `div_yield` - Continuous annual dividend yield or foreign rate as a decimal.
+    /// * `vol` - Nonnegative annual decimal relative volatility.
     pub fn new(
         spot: f64,
-        strike: f64,
         barrier: f64,
         time: f64,
         rate: f64,
         div_yield: f64,
         vol: f64,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        validate_f64_positive(spot, "barrier spot")?;
+        validate_f64_positive(barrier, "barrier level")?;
+        validate_f64_non_negative(time, "barrier horizon")?;
+        validate_f64_finite(rate, "barrier rate")?;
+        validate_f64_finite(div_yield, "barrier yield")?;
+        validate_f64_non_negative(vol, "barrier volatility")?;
+        Ok(Self {
             spot,
-            strike,
             barrier,
             time,
             rate,
             div_yield,
             vol,
+        })
+    }
+
+    fn certain_hit(&self, direction: BarrierDirection) -> Result<Option<bool>> {
+        let up = direction == BarrierDirection::Up;
+        if if up {
+            self.spot >= self.barrier
+        } else {
+            self.spot <= self.barrier
+        } {
+            return Ok(Some(true));
         }
-    }
-
-    /// Create barrier parameters from a discount factor, deriving the
-    /// continuously-compounded rate as `-ln(df)/t`.
-    ///
-    /// When `time <= 0` the option is expired and discounting is moot, so the
-    /// rate is set to `0.0` as a harmless convention.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`finstack_quant_core::Error::Validation`] when `df` is not a
-    /// strictly positive finite number. A non-positive discount factor implies
-    /// a corrupt or inverted curve; deriving `rate = -ln(df)/t` is undefined
-    /// (`ln` of a non-positive value), so the previous behaviour of coercing
-    /// such a `df` to `rate = 0.0` silently mispriced the barrier on bad input.
-    pub fn with_df(
-        spot: f64,
-        strike: f64,
-        barrier: f64,
-        time: f64,
-        df: f64,
-        div_yield: f64,
-        vol: f64,
-    ) -> finstack_quant_core::Result<Self> {
-        if !df.is_finite() || df <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BarrierParams::with_df requires a strictly positive finite discount \
-                 factor (corrupt/inverted curve otherwise), got df={df}"
-            )));
+        if self.time == 0. {
+            return Ok(Some(false));
         }
-        // `time <= 0` ⇒ expired: discounting is irrelevant, rate is unused.
-        let rate = if time > 0.0 { -df.ln() / time } else { 0.0 };
-        Ok(Self::new(spot, strike, barrier, time, rate, div_yield, vol))
-    }
-}
-
-#[inline]
-pub(super) fn vanilla_option_price(
-    spot: f64,
-    strike: f64,
-    time: f64,
-    rate: f64,
-    div_yield: f64,
-    vol: f64,
-    eta: f64,
-) -> f64 {
-    let option_type = if eta > 0.0 {
-        OptionType::Call
-    } else {
-        OptionType::Put
-    };
-    super::super::vanilla::bs_price_unchecked(spot, strike, rate, div_yield, vol, time, option_type)
-}
-
-// Compare |r-q| T to ln(high/low) without rounding the terminal spot.
-// On a close decision, bound the logarithm with exact rational arithmetic.
-fn deterministic_barrier_crossed(
-    spot: f64,
-    barrier: f64,
-    time: f64,
-    rate: f64,
-    div_yield: f64,
-    is_up: bool,
-) -> Option<bool> {
-    if (is_up && spot >= barrier) || (!is_up && spot <= barrier) {
-        return Some(true);
-    }
-    let drift = if is_up {
-        rate - div_yield
-    } else {
-        div_yield - rate
-    };
-    if time <= 0.0 || drift <= 0.0 {
-        return Some(false);
-    }
-    let m = deterministic_log_moneyness(spot, barrier, rate, div_yield, time)?;
-    Some(if is_up { m >= 0.0 } else { m <= 0.0 })
-}
-
-/// Validate that the price-like barrier inputs are strictly positive finite
-/// numbers.
-///
-/// `spot`, `strike` and `barrier` all flow into `ln(...)` terms; a non-positive
-/// or non-finite value would produce a `NaN` price. Release builds previously
-/// only had a `debug_assert` here, so such corrupt inputs silently yielded a
-/// `NaN` with no diagnostic. This returns an explicit validation error instead.
-pub(super) fn validate_barrier_inputs(
-    spot: f64,
-    strike: f64,
-    barrier: f64,
-) -> finstack_quant_core::Result<()> {
-    validate_f64_positive(spot, "barrier pricing spot")?;
-    validate_f64_positive(strike, "barrier pricing strike")?;
-    validate_f64_positive(barrier, "barrier pricing barrier")
-}
-
-/// Helper function for barrier pricing.
-///
-/// # Errors
-///
-/// Returns a [`finstack_quant_core::Error::Validation`] when `spot`, `strike` or
-/// `barrier` is not a strictly positive finite number (such inputs would feed a
-/// `NaN` into the `ln`-based Reiner-Rubinstein terms).
-pub(super) fn barrier_helper(
-    params: &BarrierParams,
-    eta: f64, // 1 for call, -1 for put
-    phi: f64, // 1 for up, -1 for down
-) -> finstack_quant_core::Result<f64> {
-    let BarrierParams {
-        spot,
-        strike,
-        barrier,
-        time,
-        rate,
-        div_yield,
-        vol,
-    } = *params;
-
-    validate_barrier_inputs(spot, strike, barrier)?;
-
-    if time <= 0.0 {
-        return Ok(0.0);
-    }
-
-    // Every in-the-money terminal path has already crossed these barriers.
-    // Preserve this exact payoff identity independently of reflection numerics.
-    if (phi > 0.0 && eta > 0.0 && strike >= barrier)
-        || (phi < 0.0 && eta < 0.0 && strike <= barrier)
-    {
-        return Ok(vanilla_option_price(
-            spot, strike, time, rate, div_yield, vol, eta,
-        ));
-    }
-
-    let mu = (rate - div_yield - 0.5 * vol * vol) / (vol * vol);
-    let log_barrier_spot = (barrier / spot).ln();
-    let log_spot_strike = (spot / strike).ln();
-    let sigma_sqrt_t = vol * time.sqrt();
-    let one_plus_mu_st = (1.0 + mu) * sigma_sqrt_t;
-
-    let discount = (-rate * time).exp();
-    let forward_discount = (-div_yield * time).exp();
-
-    let option_sign = eta;
-    let barrier_sign = -phi;
-
-    let vanilla_term = |arg: f64| -> finstack_quant_core::Result<f64> {
-        Ok(
-            option_sign * spot * forward_discount * norm_cdf(option_sign * arg)?
-                - option_sign * strike * discount * norm_cdf(option_sign * (arg - sigma_sqrt_t))?,
+        if self.vol > 0. {
+            return Ok(None);
+        }
+        let m = deterministic_log_moneyness(
+            self.spot,
+            self.barrier,
+            self.rate,
+            self.div_yield,
+            self.time,
         )
-    };
-    let reflected_term = |y_arg: f64| -> finstack_quant_core::Result<f64> {
-        let log_asset_reflection =
-            spot.ln() - div_yield * time + 2.0 * (mu + 1.0) * log_barrier_spot;
-        let log_cash_reflection = strike.ln() - rate * time + 2.0 * mu * log_barrier_spot;
-        Ok(option_sign
-            * ((log_asset_reflection + log_norm_cdf(barrier_sign * y_arg)?).exp()
-                - (log_cash_reflection + log_norm_cdf(barrier_sign * (y_arg - sigma_sqrt_t))?)
-                    .exp()))
-    };
-    let reflected_pair = |y_arg: f64, y1_arg: f64| -> finstack_quant_core::Result<(f64, f64)> {
-        let log_asset_reflection =
-            spot.ln() - div_yield * time + 2.0 * (mu + 1.0) * log_barrier_spot;
-        let log_cash_reflection = strike.ln() - rate * time + 2.0 * mu * log_barrier_spot;
-        let c = option_sign
-            * ((log_asset_reflection + log_norm_cdf(barrier_sign * y_arg)?).exp()
-                - (log_cash_reflection + log_norm_cdf(barrier_sign * (y_arg - sigma_sqrt_t))?)
-                    .exp());
-        let d = option_sign
-            * ((log_asset_reflection + log_norm_cdf(barrier_sign * y1_arg)?).exp()
-                - (log_cash_reflection + log_norm_cdf(barrier_sign * (y1_arg - sigma_sqrt_t))?)
-                    .exp());
-        Ok((c, d))
-    };
-
-    // d1/d2 intentionally inline: Merton barrier x,x1,y,y1 terms — not d1/d2
-    let x = || log_spot_strike / sigma_sqrt_t + one_plus_mu_st;
-    let x1 = || -log_barrier_spot / sigma_sqrt_t + one_plus_mu_st;
-    let y = || (2.0 * log_barrier_spot + log_spot_strike) / sigma_sqrt_t + one_plus_mu_st;
-    let y1 = || log_barrier_spot / sigma_sqrt_t + one_plus_mu_st;
-
-    let is_call = eta > 0.0;
-
-    // Combine based on barrier type AND strike-vs-barrier regime.
-    //
-    // Formula decomposition follows Haug (2007) Table 4.17.
-    // This helper computes the knock-IN value; the public knock-OUT wrappers
-    // use `vanilla - knock_in`.
-    //
-    // Notation: A = vanilla, B = vanilla capped at barrier, C = reflected term,
-    //           D = reflected capped term.
-    let knock_in = if spot > barrier {
-        // DOWN barrier
-        if is_call {
-            if strike >= barrier {
-                reflected_term(y())?
-            } else {
-                vanilla_term(x())? - vanilla_term(x1())? + reflected_term(y1())?
-            }
-        } else if strike >= barrier {
-            let (c, d) = reflected_pair(y(), y1())?;
-            vanilla_term(x1())? - c + d
-        } else {
-            vanilla_term(x())?
-        }
-    } else {
-        // UP barrier
-        if is_call {
-            if strike <= barrier {
-                let (c, d) = reflected_pair(y(), y1())?;
-                vanilla_term(x1())? - c + d
-            } else {
-                vanilla_term(x())?
-            }
-        } else if strike <= barrier {
-            reflected_term(y())?
-        } else {
-            vanilla_term(x())? - vanilla_term(x1())? + reflected_term(y1())?
-        }
-    };
-    Ok(knock_in)
-}
-
-/// Calculate probability of hitting the barrier before T (Touch Probability).
-///
-/// Returns P(min S ≤ H) for a down barrier or P(max S ≥ H) for an up barrier.
-///
-/// Returns NaN when the input is non-finite, the levels are non-positive,
-/// or the deterministic crossing or Gaussian reflection cannot be resolved.
-///
-/// # Arguments
-///
-/// * `spot` - Current underlying spot price in the barrier's quote units.
-/// * `barrier` - Continuously monitored trigger level in the same units as
-///   `spot`.
-/// * `time` - Remaining monitoring horizon in years.
-/// * `rate` - Continuously compounded domestic risk-free rate as a decimal.
-/// * `div_yield` - Continuously compounded dividend yield or foreign-rate
-///   carry as a decimal.
-/// * `vol` - Annualized lognormal volatility as a decimal.
-/// * `is_up` - `true` for an upper barrier and `false` for a lower barrier.
-pub fn barrier_touch_probability(
-    spot: f64,
-    barrier: f64,
-    time: f64,
-    rate: f64,
-    div_yield: f64,
-    vol: f64,
-    is_up: bool,
-) -> f64 {
-    if ![spot, barrier, time, rate, div_yield, vol]
-        .iter()
-        .all(|v| v.is_finite())
-        || spot <= 0.0
-        || barrier <= 0.0
-    {
-        return f64::NAN;
-    }
-    if (is_up && spot >= barrier) || (!is_up && spot <= barrier) {
-        return 1.0;
+        .ok_or_else(unresolved)?;
+        Ok(Some(if up { m >= 0. } else { m <= 0. }))
     }
 
-    if time <= 0.0 || vol <= 0.0 {
-        return match deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
-            Some(true) => 1.0,
-            Some(false) => 0.0,
-            None => f64::NAN,
+    fn path(&self, direction: BarrierDirection) -> Result<Path> {
+        let d = if direction == BarrierDirection::Up {
+            1.
+        } else {
+            -1.
         };
-    }
-
-    let sigma_sqrt_t = vol * time.sqrt();
-    let nu = rate - div_yield - 0.5 * vol * vol;
-    let log_barrier_ratio = (barrier / spot).ln();
-    let log_power = 2.0 * nu * log_barrier_ratio / (vol * vol);
-
-    let (d1, d2) = if is_up {
-        // Up barrier (H > S)
-        // P(max S > H)
-        let x = log_barrier_ratio; // Positive
-        (
-            (-x + nu * time) / sigma_sqrt_t,
-            (-x - nu * time) / sigma_sqrt_t,
-        )
-    } else {
-        // Down barrier (H < S)
-        // P(min S < H) — first-passage formula (Shreve, Theorem 7.2.1):
-        //   P = N((h − νT)/(σ√T)) + e^{2νh/σ²} N((h + νT)/(σ√T))
-        // Note: the ±ν signs differ from the up-barrier case because
-        // P(min ≤ h) and P(max ≥ h) are structurally different formulas.
-        let log_h_s = log_barrier_ratio; // Negative
-        (
-            (log_h_s - nu * time) / sigma_sqrt_t,
-            (log_h_s + nu * time) / sigma_sqrt_t,
-        )
-    };
-    (norm_cdf_or_nan(d1) + (log_power + log_norm_cdf_or_nan(d2)).exp()).clamp(0.0, 1.0)
-}
-
-/// Calculate value of a rebate paid at maturity.
-///
-/// - For Knock-Out: Paid if barrier is hit (Hit Rebate).
-/// - For Knock-In: Paid if barrier is NOT hit (No-Hit Rebate).
-///
-/// `params.strike` is unused by this function; callers can pass any value
-/// (conventionally `params.barrier`) when building the parameter bag.
-///
-/// # Arguments
-///
-/// * `params` - Barrier market parameters; only spot, barrier, time, rates,
-///   carry, and volatility affect the rebate value.
-/// * `rebate` - Cash amount paid under the rebate condition in option-price
-///   currency units.
-/// * `barrier_type` - Knock-in or knock-out direction and activation
-///   convention controlling whether hit or no-hit earns the rebate.
-pub(super) fn barrier_rebate_at_expiry(
-    params: &BarrierParams,
-    rebate: f64,
-    barrier_type: BarrierType,
-) -> f64 {
-    let is_up = barrier_type.is_up();
-    let p_hit = barrier_touch_probability(
-        params.spot,
-        params.barrier,
-        params.time,
-        params.rate,
-        params.div_yield,
-        params.vol,
-        is_up,
-    );
-
-    let probability = if barrier_type.is_knock_out() {
-        p_hit
-    } else {
-        1.0 - p_hit
-    };
-    if params.vol == 0.0 && probability == 0.0 {
-        return 0.0;
-    }
-    let df = if params.time <= 0.0 {
-        1.0
-    } else {
-        (-params.rate * params.time).exp()
-    };
-    rebate * df * probability
-}
-
-/// Calculate value of a barrier rebate with explicit payment timing.
-///
-/// - Knock-in (no-hit) rebates are determined only at expiry, so the only
-///   supported timing is [`PayoutTiming::AtExpiry`]. Knock-in with
-///   [`PayoutTiming::AtHit`] is unsupported and returns a `NaN` sentinel; it
-///   is never silently repriced at expiry.
-/// - Knock-out rebates pay when the barrier is hit. With
-///   [`PayoutTiming::AtExpiry`] the payment is deferred to expiry; with
-///   [`PayoutTiming::AtHit`] the rebate is valued as
-///   `rebate · E[e^{-r·τ} 1{τ≤T}]`
-///   via the Rubinstein–Reiner discounted first-passage value.
-///
-/// Negative rates are supported, including the region where the usual
-/// real-valued closed form has an imaginary square root. In that region,
-/// the discounted first-passage expectation is evaluated by quadrature.
-/// Returns a `NaN` sentinel if the quadrature fails to converge, a deterministic
-/// crossing cannot be resolved, or a knock-in rebate requests `AtHit`.
-///
-/// # Arguments
-///
-/// * `params` - Barrier market parameters used for hit probability and
-///   discounting; strike is not used for the standalone rebate.
-/// * `rebate` - Cash amount paid under the rebate condition in option-price
-///   currency units.
-/// * `barrier_type` - Knock-in or knock-out direction and activation
-///   convention controlling whether hit or no-hit earns the rebate.
-/// * `timing` - Whether a knock-out rebate is paid at expiry or at the first
-///   hit. Knock-in rebates require [`PayoutTiming::AtExpiry`].
-pub fn barrier_rebate(
-    params: &BarrierParams,
-    rebate: f64,
-    barrier_type: BarrierType,
-    timing: PayoutTiming,
-) -> f64 {
-    match (barrier_type, timing) {
-        (BarrierType::UpAndIn | BarrierType::DownAndIn, PayoutTiming::AtHit) => f64::NAN,
-        (_, PayoutTiming::AtExpiry) => barrier_rebate_at_expiry(params, rebate, barrier_type),
-        (BarrierType::UpAndOut | BarrierType::DownAndOut, PayoutTiming::AtHit) => {
-            let is_up = barrier_type.is_up();
-            rebate * discounted_touch_value(params, is_up)
+        let w = self.vol * self.time.sqrt();
+        let a = d * shifted_log_moneyness(self.barrier, self.spot, 0.);
+        let x = a / w;
+        let b = d * ((self.rate - self.div_yield) * self.time.sqrt() / self.vol - 0.5 * w);
+        if !w.is_finite() || !b.is_finite() || !x.is_finite() || x <= 0. {
+            return Err(unresolved());
         }
+        Ok(Path { d, w, x, b })
     }
+}
+
+// x is the barrier distance and b the oriented mean, both in units of
+// total standard deviation w. Image mass uses exp(2bx) Φ(-b-x).
+struct Path {
+    d: f64,
+    w: f64,
+    x: f64,
+    b: f64,
+}
+
+fn log_diff(high: f64, low: f64) -> Result<f64> {
+    if high > low {
+        Ok(high + (-(low - high).exp_m1()).ln())
+    } else {
+        Err(unresolved())
+    }
+}
+
+fn log_image(x: f64, b: f64) -> Result<f64> {
+    if x + b > 10. {
+        // Factor out the reflected normal density before taking the
+        // logarithm. This avoids two enormous cancelling exponents.
+        let z = x + b;
+        let mut r = 0.;
+        for n in (1..=24).rev() {
+            r = 1. / (z + f64::from(n) * r);
+        }
+        Ok(-0.5 * (x - b) * (x - b) - 0.5 * std::f64::consts::TAU.ln() + r.ln())
+    } else {
+        Ok(2. * x * b + log_norm_cdf(-x - b)?)
+    }
+}
+fn log_hit(x: f64, b: f64) -> Result<f64> {
+    Ok(log_add_exp(log_norm_cdf(b - x)?, log_image(x, b)?))
+}
+
+fn log_survival(x: f64, b: f64) -> Result<f64> {
+    if b == 0. {
+        return Ok(libm::erf(x * std::f64::consts::FRAC_1_SQRT_2).ln());
+    }
+    if b - x >= 4. {
+        return Ok(-0.5 * (b - x) * (b - x) - 0.5 * std::f64::consts::TAU.ln()
+            + (2. * x).ln()
+            + mills_quotient(b - x, b + x).ln());
+    }
+    if x * (1. + b.abs()) < 1e-5 {
+        // Φ(x-b)-Φ(-x-b), expanding the centered density integral.
+        let area = 2. * x * norm_pdf(b)? * (1. + (b * b - 1.) * x * x / 6.);
+        let q = area - (2. * x * b).exp_m1() * norm_cdf(-b - x)?;
+        if q > 0. {
+            return Ok(q.ln());
+        }
+        return Err(unresolved());
+    }
+    log_diff(log_norm_cdf(x - b)?, log_image(x, b)?)
+}
+
+impl Path {
+    fn log_at_hit(&self, rt: f64) -> Result<f64> {
+        let Self { x, b, .. } = *self;
+        let hit = log_hit(x, b)?;
+        if rt == 0. {
+            return Ok(hit);
+        }
+        let discriminant = b.mul_add(b, 2. * rt);
+        if discriminant >= 0. {
+            let root = discriminant.sqrt();
+            let difference = if b > 0. {
+                -2. * rt / (b + root)
+            } else {
+                b - root
+            };
+            return Ok(difference * x + log_hit(x, root)?);
+        }
+        // Integrate in the discounted time coordinate. Near certain hit
+        // compare survival tails instead of two rounded CDF values.
+        let c = -rt;
+        let log_e = if c > 50. { c } else { c.exp_m1().ln() };
+        let survival = log_survival(x, b)?;
+        let g = |v: f64| -> Result<f64> {
+            if v == 0. || v.to_bits() == 1.0f64.to_bits() {
+                return Ok(v);
+            }
+            let u = if c < 1. {
+                (c.exp_m1() * (1. - v)).ln_1p() / c
+            } else {
+                1. + (v * (-c).exp_m1()).ln_1p() / c
+            };
+            if !(0.0..1.0).contains(&u) || u == 0. {
+                return Err(unresolved());
+            }
+            let t = u.sqrt();
+            if hit < -std::f64::consts::LN_2 {
+                let ratio = log_hit(x / t, b * t)? - hit;
+                if ratio > 0. {
+                    return Err(unresolved());
+                }
+                Ok(-ratio.exp_m1())
+            } else {
+                let later = log_survival(x / t, b * t)?;
+                if later.partial_cmp(&survival) == Some(std::cmp::Ordering::Equal) {
+                    return Ok(0.);
+                }
+                Ok((log_diff(later, survival)? - hit).exp())
+            }
+        };
+        let mid = g(0.5)?;
+        let tolerance = 1e-12 * ((-log_e).exp() + 0.5 * mid).min(1.);
+        if tolerance <= 0. {
+            return Err(unresolved());
+        }
+        let integral = adaptive_simpson(
+            |v| {
+                if v.to_bits() == 0.5f64.to_bits() {
+                    Ok(mid)
+                } else {
+                    g(v)
+                }
+            },
+            0.,
+            1.,
+            tolerance,
+            48,
+            100_000,
+        )?;
+        if integral <= 0. || integral > 1. {
+            return Err(unresolved());
+        }
+        Ok(hit + log_add_exp(0., log_e + integral.ln()))
+    }
+}
+
+/// Probability of a hit during the inclusive remaining window.
+///
+/// # Arguments
+///
+/// * `params` - Admitted constant path law and current eligible observation.
+/// * `direction` - Up hits at or above the level, down at or below.
+pub fn barrier_touch_probability(
+    params: &BarrierParams,
+    direction: BarrierDirection,
+) -> Result<f64> {
+    if let Some(hit) = params.certain_hit(direction)? {
+        return Ok(if hit { 1. } else { 0. });
+    }
+    let p = params.path(direction)?;
+    let hit = log_hit(p.x, p.b)?;
+    let value = if hit > -std::f64::consts::LN_2 {
+        -log_survival(p.x, p.b)?.exp_m1()
+    } else {
+        hit.exp()
+    };
+    if (0.0..=1.0).contains(&value) {
+        Ok(value)
+    } else {
+        Err(unresolved())
+    }
+}
+
+/// Discounted conditional cash evaluated directly in the requested payment scale.
+///
+/// # Arguments
+///
+/// * `params` - Admitted path law with constant discount rate.
+/// * `direction` - Inclusive trigger direction, independent of cash entitlement.
+/// * `cash` - Hit or survival event and contractual payment timing.
+/// * `amount` - Nonnegative cash amount in payment currency units.
+pub fn barrier_cash(
+    params: &BarrierParams,
+    direction: BarrierDirection,
+    cash: BarrierCash,
+    amount: f64,
+) -> Result<f64> {
+    validate_f64_non_negative(amount, "barrier cash amount")?;
+    if amount == 0. {
+        return Ok(0.);
+    }
+    let p = params;
+    let rt = p.rate * p.time;
+    let factor = if let Some(hit) = p.certain_hit(direction)? {
+        if hit == (cash == BarrierCash::NoHitAtExpiry) {
+            return Ok(0.);
+        }
+        if cash == BarrierCash::HitAtHit {
+            if if direction == BarrierDirection::Up {
+                p.spot >= p.barrier
+            } else {
+                p.spot <= p.barrier
+            } {
+                return Ok(amount);
+            }
+            -p.rate * (shifted_log_moneyness(p.barrier, p.spot, 0.) / (p.rate - p.div_yield))
+        } else {
+            -rt
+        }
+    } else {
+        let path = p.path(direction)?;
+        match cash {
+            BarrierCash::HitAtExpiry => log_hit(path.x, path.b)? - rt,
+            BarrierCash::NoHitAtExpiry => log_survival(path.x, path.b)? - rt,
+            BarrierCash::HitAtHit => path.log_at_hit(rt)?,
+        }
+    };
+    if factor == 0. {
+        return Ok(amount);
+    }
+    checked_premium((amount.ln() + factor).exp(), true, "barrier cash")
 }
 
 /// Validate a barrier product's rebate and its payment timing together.
@@ -503,273 +399,151 @@ pub fn validate_rebate_timing(
     }
 }
 
-/// Expiry-slice payoff of a barrier option whose monitoring window has closed.
-///
-/// The result covers only the amount payable at expiry. An at-hit knock-out
-/// rebate is excluded because it was payable at the hit; whether that cash
-/// was actually settled belongs to the product's cash-flow and settlement
-/// records, not to this helper.
-///
-/// | Barrier | Breached | Payoff |
-/// |---|---|---|
-/// | knock-out | no | `intrinsic` |
-/// | knock-out | yes | rebate amount at [`PayoutTiming::AtExpiry`]; `0.0` at [`PayoutTiming::AtHit`] (payable at the hit, outside the expiry slice) or with no rebate |
-/// | knock-in | yes | `intrinsic` |
-/// | knock-in | no | rebate amount at [`PayoutTiming::AtExpiry`]; `0.0` with no rebate; `NaN` sentinel at [`PayoutTiming::AtHit`] (unsupported) |
-///
-/// # Arguments
-///
-/// * `barrier_type` - Knock-in or knock-out direction of the contract.
-/// * `breached` - Whether the barrier was observed hit during monitoring.
-/// * `intrinsic` - Exercise value at expiry (`max(S - K, 0)` or
-///   `max(K - S, 0)`), on the caller's scale (per unit or total).
-/// * `rebate` - The contract's rebate as `(amount, timing)`, with the amount
-///   on the same scale as `intrinsic`; `None` when the contract has no
-///   rebate. Knock-in (no-hit) rebates require [`PayoutTiming::AtExpiry`].
-///
-/// # Returns
-///
-/// The undiscounted amount the holder receives at expiry, on the scale of
-/// the inputs.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_core::types::{BarrierType, PayoutTiming};
-/// use finstack_quant_models::closed_form::expired_barrier_payoff;
-///
-/// let knocked_out = expired_barrier_payoff(
-///     BarrierType::UpAndOut,
-///     true,
-///     5.0,
-///     Some((1.0, PayoutTiming::AtExpiry)),
-/// );
-/// assert_eq!(knocked_out, 1.0);
-/// let knocked_in = expired_barrier_payoff(BarrierType::DownAndIn, true, 5.0, None);
-/// assert_eq!(knocked_in, 5.0);
-/// ```
-pub fn expired_barrier_payoff(
-    barrier_type: BarrierType,
-    breached: bool,
-    intrinsic: f64,
-    rebate: Option<(f64, PayoutTiming)>,
-) -> f64 {
-    match (barrier_type.is_knock_out(), breached, rebate) {
-        (true, false, _) | (false, true, _) => intrinsic,
-        (_, _, None) | (true, true, Some((_, PayoutTiming::AtHit))) => 0.0,
-        (_, _, Some((amount, PayoutTiming::AtExpiry))) => amount,
-        (false, false, Some((_, PayoutTiming::AtHit))) => f64::NAN,
+// Log probability on a truncated support. Use upper-tail symmetry for
+// positive lower endpoints so the subtraction retains small probabilities.
+fn log_interval(lo: f64, hi: f64) -> Result<f64> {
+    if lo >= hi {
+        return Ok(f64::NEG_INFINITY);
+    }
+    if lo > 0. {
+        log_diff(log_norm_cdf(-lo)?, log_norm_cdf(-hi)?)
+    } else {
+        log_diff(log_norm_cdf(hi)?, log_norm_cdf(lo)?)
     }
 }
 
-/// Discounted first-passage value `E[e^{-r·τ} 1{τ≤T}]` for a continuously
-/// monitored barrier (Rubinstein–Reiner one-touch, pay-at-hit).
-///
-/// Uses `μ = (r − q − σ²/2)/σ²` and `λ = √(μ² + 2r/σ²)`:
-///
-/// ```text
-/// V = (S/H)^{−(μ+λ)} N(ηz) + (S/H)^{−(μ−λ)} N(ηz′)
-/// z  = ln(H/S)/(σ√T) + λσ√T,   z′ = ln(H/S)/(σ√T) − λσ√T
-/// η  = +1 (down barrier), −1 (up barrier)
-/// ```
-///
-/// Already-breached barriers return `1.0` (immediate payment). Zero volatility
-/// discounts at the deterministic crossing time. When `μ² + 2r/σ² < 0`,
-/// integrate the first-passage distribution instead of using a complex root.
-pub(super) fn discounted_touch_value(params: &BarrierParams, is_up: bool) -> f64 {
-    let BarrierParams {
-        spot,
-        barrier,
-        time,
-        rate,
-        div_yield,
-        vol,
-        ..
-    } = *params;
-
-    let already_breached = if is_up {
-        spot >= barrier
-    } else {
-        spot <= barrier
-    };
-    if already_breached {
-        return 1.0;
-    }
-    if time <= 0.0 {
-        return 0.0;
-    }
-    if vol <= 0.0 {
-        return match deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
-            Some(true) => {
-                let hit_time = shifted_log_moneyness(barrier, spot, 0.0) / (rate - div_yield);
-                (-rate * hit_time).exp()
-            }
-            Some(false) => 0.0,
-            None => f64::NAN,
+impl Path {
+    // Exponential tilting shifts the Gaussian mean by d*w for the stock
+    // moment. Intersect exercise with each side of the absorbing boundary
+    // before differencing the direct and image measures.
+    fn moment(&self, k: f64, increasing: bool, hit: bool, mean: f64) -> Result<f64> {
+        let x = self.x;
+        let (lo, hi) = if increasing {
+            (k, f64::INFINITY)
+        } else {
+            (f64::NEG_INFINITY, k)
         };
-    }
-    let log_hs = (barrier / spot).ln();
-
-    let sigma_sqrt_t = vol * time.sqrt();
-    let sigma2 = vol * vol;
-    let nu = rate - div_yield - sigma2 / 2.0;
-    let discriminant = nu * nu + 2.0 * rate * sigma2;
-    if discriminant < 0.0 {
-        // For r < 0, integration by parts gives the nonnegative decomposition
-        // V = F(T) + (-r) ∫₀ᵀ exp(-rt) [F(T) - F(t)] dt.
-        // Normalize by F(T) and integrate over [0,1] for relative accuracy.
-        let hit_probability =
-            barrier_touch_probability(spot, barrier, time, rate, div_yield, vol, is_up);
-        if hit_probability == 0.0 {
-            return 0.0;
+        // For a surviving lower tail ending at k < x, shifting the mean
+        // by x-k turns the direct CDF into a full survival term plus
+        // an image weighted by 1-exp(-2x(x-k)). Both terms are positive,
+        // including when spot is just one representable step from contact.
+        // When x(x-k) >= 1 the original image is at most exp(-2)
+        // times the direct mass. Keep the unshifted coordinates there
+        // to avoid losing strike information at remote barriers.
+        if !hit && !increasing && k < x && x * (x - k) < 1. {
+            let gap = x - k;
+            let shifted = mean + gap;
+            let log_weight = (-(-2. * x * gap).exp_m1()).ln();
+            return Ok(log_add_exp(
+                log_survival(x, shifted)?,
+                log_image(x, shifted)? + log_weight,
+            ));
         }
-        let integral = adaptive_simpson(
-            |u| {
-                let p =
-                    barrier_touch_probability(spot, barrier, time * u, rate, div_yield, vol, is_up);
-                Ok((-rate * time * u).exp() * (1.0 - p / hit_probability).clamp(0.0, 1.0))
-            },
-            0.0,
-            1.0,
-            1e-12,
-            48,
-            REBATE_QUADRATURE_MAX_EVALS,
-        );
-        return integral
-            .map(|value| hit_probability * (1.0 - rate * time * value))
-            .unwrap_or(f64::NAN);
-    }
-    let root = discriminant.sqrt();
-
-    let z = (log_hs + root * time) / sigma_sqrt_t;
-    let z_prime = (log_hs - root * time) / sigma_sqrt_t;
-    let eta = if is_up { -1.0 } else { 1.0 };
-    // Rationalize the cancelling root when volatility is small: ν² - root²
-    // equals -2rσ², so the small exponent retains its deterministic limit.
-    let power_plus = if nu < 0.0 {
-        -2.0 * rate / (nu - root)
-    } else {
-        (nu + root) / sigma2
-    };
-    let power_minus = if nu > 0.0 {
-        -2.0 * rate / (nu + root)
-    } else {
-        (nu - root) / sigma2
-    };
-    let value = (power_plus * log_hs + log_norm_cdf_or_nan(eta * z)).exp()
-        + (power_minus * log_hs + log_norm_cdf_or_nan(eta * z_prime)).exp();
-    if value.is_finite() {
-        value.clamp(0.0, 1.0_f64.max((-rate * time).exp()))
-    } else {
-        f64::NAN
+        let upper = hi.min(x);
+        let full_image =
+            upper.partial_cmp(&x) == Some(std::cmp::Ordering::Equal) && lo == f64::NEG_INFINITY;
+        let image = if full_image {
+            log_image(x, mean)?
+        } else {
+            2. * x * mean + log_interval(lo - 2. * x - mean, upper - 2. * x - mean)?
+        };
+        if hit {
+            Ok(log_add_exp(
+                image,
+                log_interval(lo.max(x) - mean, hi - mean)?,
+            ))
+        } else if full_image {
+            log_survival(x, mean)
+        } else {
+            log_diff(log_interval(lo - mean, upper - mean)?, image)
+        }
     }
 }
 
-/// Price a continuously monitored European barrier option (Reiner-Rubinstein).
-///
-/// Covers all eight up/down, knock-in/knock-out, call/put combinations. A
-/// knock-out is priced as `vanilla - knock-in` and floored at zero, because
-/// catastrophic cancellation near the barrier can produce tiny negative
-/// values. When `spot` is already on or beyond the barrier, a knock-in is the
-/// vanilla option and a knock-out is worth zero (rebates are priced
-/// separately by [`barrier_rebate`]).
-///
-/// Returns `NaN` if `spot`, `strike` or `barrier` is not strictly positive and
-/// finite, or if a deterministic crossing cannot be resolved.
+/// Discounted no-rebate premium on a continuously monitored European option.
 ///
 /// # Arguments
 ///
-/// * `params` - Spot, strike and barrier level in the same quote units, time
-///   to expiry in years, continuously compounded risk-free rate and dividend
-///   yield (or foreign-rate carry) as decimals, and annualized lognormal
-///   volatility as a decimal.
-/// * `barrier_type` - Up/down and knock-in/knock-out convention. "Up" means the
-///   barrier is hit when spot rises to it, "down" when spot falls to it.
-/// * `option_type` - Call or put payoff at expiry.
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_core::types::BarrierType;
-/// use finstack_quant_models::closed_form::{barrier_price, BarrierParams};
-/// use finstack_quant_models::types::OptionType;
-///
-/// // spot 100, strike 100, barrier 90, 1y, r = 5%, q = 2%, vol = 20%
-/// let params = BarrierParams::new(100.0, 100.0, 90.0, 1.0, 0.05, 0.02, 0.20);
-/// let knock_out = barrier_price(&params, BarrierType::DownAndOut, OptionType::Call);
-/// let knock_in = barrier_price(&params, BarrierType::DownAndIn, OptionType::Call);
-///
-/// // The knock-out feature reduces value relative to the vanilla call.
-/// assert!(knock_out >= 0.0 && knock_in >= 0.0);
-/// ```
+/// * `params` - Admitted path law for the eligible remaining monitoring window.
+/// * `strike` - Positive exercise price in spot units.
+/// * `barrier_type` - Inclusive direction and knock-in or knockout event.
+/// * `option_type` - European call or put on the terminal spot.
 pub fn barrier_price(
     params: &BarrierParams,
+    strike: f64,
     barrier_type: BarrierType,
     option_type: OptionType,
-) -> f64 {
-    let BarrierParams {
-        spot,
-        strike,
-        barrier,
-        time,
-        rate,
-        div_yield,
-        vol,
-    } = *params;
-    if validate_barrier_inputs(spot, strike, barrier).is_err() {
-        return f64::NAN;
+) -> Result<f64> {
+    validate_f64_positive(strike, "barrier strike")?;
+    let p = params;
+    let vanilla = || {
+        bs_price(&OptionMarketParams {
+            spot: p.spot,
+            strike,
+            rate: p.rate,
+            dividend_yield: p.div_yield,
+            volatility: p.vol,
+            time_to_expiry: p.time,
+            option_type,
+        })
+    };
+    let direction = barrier_type.direction();
+    let hit = barrier_type.is_knock_in();
+    if let Some(crossed) = p.certain_hit(direction)? {
+        return if crossed == hit { vanilla() } else { Ok(0.) };
     }
-    // eta: +1 call / -1 put. phi: +1 upper barrier / -1 lower barrier.
-    let eta = match option_type {
-        OptionType::Call => 1.0,
-        OptionType::Put => -1.0,
-    };
-    let (is_up, is_in) = match barrier_type {
-        BarrierType::UpAndIn => (true, true),
-        BarrierType::UpAndOut => (true, false),
-        BarrierType::DownAndIn => (false, true),
-        BarrierType::DownAndOut => (false, false),
-    };
-    if vol == 0.0 {
-        // Establish the cashflow before scaling. A knocked-out path is
-        // worth zero even if the vanilla premium would overflow.
-        return match deterministic_barrier_crossed(spot, barrier, time, rate, div_yield, is_up) {
-            Some(hit) if hit == is_in => {
-                deterministic_price(spot, strike, rate, div_yield, time, option_type)
-            }
-            Some(_) => 0.0,
-            None => f64::NAN,
+    let increasing = barrier_type.is_up() == (option_type == OptionType::Call);
+    if increasing
+        && (if barrier_type.is_up() {
+            strike >= p.barrier
+        } else {
+            strike <= p.barrier
+        })
+    {
+        return if hit { vanilla() } else { Ok(0.) };
+    }
+    let path = p.path(direction)?;
+    let Path { x, b, d, w } = path;
+    let k = d * shifted_log_moneyness(strike, p.spot, 0.) / w;
+    // Bound the entire omitted knock-in payoff by the asset (call) or
+    // strike (put) times the corresponding tilted hitting probability.
+    if !hit {
+        let upper = match option_type {
+            OptionType::Call => p.spot.ln() - p.div_yield * p.time + log_hit(x, b + d * w)?,
+            OptionType::Put => strike.ln() - p.rate * p.time + log_hit(x, b)?,
         };
-    }
-    let phi = if is_up { 1.0 } else { -1.0 };
-    let already_hit = if is_up {
-        spot >= barrier
-    } else {
-        spot <= barrier
-    };
-
-    if is_in {
-        if already_hit {
-            // Already knocked in, price as vanilla
-            return vanilla_option_price(spot, strike, time, rate, div_yield, vol, eta);
+        if upper < f64::from_bits(1).ln() - std::f64::consts::LN_2 {
+            return vanilla();
         }
-        return barrier_helper(params, eta, phi).unwrap_or(f64::NAN);
     }
-
-    if already_hit {
-        return 0.0; // Already knocked out
-    }
-    // Knock-out = vanilla - knock-in, clamped to zero.
-    let vanilla = vanilla_option_price(spot, strike, time, rate, div_yield, vol, eta);
-    match barrier_helper(params, eta, phi) {
-        Ok(knock_in) => (vanilla - knock_in).clamp(0.0, f64::INFINITY),
-        Err(_) => f64::NAN,
-    }
+    let width = d * shifted_log_moneyness(p.barrier, strike, 0.) / w;
+    let value = if !hit && increasing && width * (1. + x + b.abs() + w) < 1e-4 {
+        // Integrate y(1-y) on the killed interval y=(z-k)/(x-k),
+        // through quadratic order in scaled width. Its normalized moments
+        // E[y]=1/2, E[y²]=3/10, E[y(1-y)]=1/5 give these coefficients.
+        let a = x - b;
+        let correction = width * (0.25 * d * w - 0.5 * b)
+            + 0.3
+                * ((w * width).powi(2) / 6. + (a * width).powi(2) / 2.
+                    - width * width / 2.
+                    - (a * width) * (x * width)
+                    + 2. * (x * width).powi(2) / 3.)
+            - 0.1 * d * (w * width) * (b * width);
+        strike.ln() - p.rate * p.time - 0.5 * (x - b) * (x - b) - 0.5 * std::f64::consts::TAU.ln()
+            + w.ln()
+            + x.ln()
+            + 3. * width.ln()
+            - 3f64.ln()
+            + correction.ln_1p()
+    } else {
+        let stock =
+            p.spot.ln() - p.div_yield * p.time + path.moment(k, increasing, hit, b + d * w)?;
+        let cash = strike.ln() - p.rate * p.time + path.moment(k, increasing, hit, b)?;
+        if option_type == OptionType::Call {
+            log_diff(stock, cash)?
+        } else {
+            log_diff(cash, stock)?
+        }
+    };
+    checked_premium(value.exp(), true, "barrier")
 }
-
-//
-// When the discount factor is known directly (e.g., from date-based curve
-// lookup), callers should build the parameter bag via
-// [`BarrierParams::with_df`], which derives `rate = -ln(df)/t`. The
-// resulting `BarrierParams` can be passed to
-// [`barrier_price`] or [`barrier_rebate`].

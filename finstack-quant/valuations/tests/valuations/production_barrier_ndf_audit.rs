@@ -98,6 +98,7 @@ fn barrier() -> BarrierOption {
     option.day_count = DayCount::Act365F;
     option.div_yield_id = None;
     option.monitoring = finstack_quant_valuations::instruments::Monitoring::Continuous;
+    option.monitoring_start_date = Some(date!(2024 - 01 - 02));
     option.quantity = 1_000.0;
     option.rebate = Some(Money::from((25_i64, Currency::USD)));
     option
@@ -123,6 +124,12 @@ fn production_barrier_ndf_expired_at_hit_rebate_has_already_been_paid() {
     let mut option = barrier();
     option.observed_barrier_breached = Some(true);
     option.rebate_timing = Some(PayoutTiming::AtHit);
+    option.at_hit_payment = Some(
+        finstack_quant_valuations::instruments::AtHitPayment::Discharged {
+            hit_date: date!(2024 - 01 - 02),
+            discharge_date: date!(2024 - 01 - 02),
+        },
+    );
     option.expiry_fixing = Some(100.0);
     for as_of in [option.expiry, date!(2025 - 01 - 03)] {
         let value = option.value(&market(as_of), as_of).expect("expired value");
@@ -262,11 +269,18 @@ fn production_barrier_ndf_all_engines_keep_known_rebate_units_and_lifecycle() {
     ] {
         for as_of in [date!(2024 - 01 - 02), option.expiry, date!(2025 - 01 - 03)] {
             option.rebate_timing = Some(PayoutTiming::AtExpiry);
+            option.at_hit_payment = None;
             assert!(
                 (barrier_model_value(&option, &market(as_of), as_of, model) - 25.0).abs() < 1e-10,
                 "{model:?}/{as_of}"
             );
             option.rebate_timing = Some(PayoutTiming::AtHit);
+            option.at_hit_payment = Some(
+                finstack_quant_valuations::instruments::AtHitPayment::Discharged {
+                    hit_date: date!(2024 - 01 - 02),
+                    discharge_date: date!(2024 - 01 - 02),
+                },
+            );
             assert_eq!(
                 barrier_model_value(&option, &market(as_of), as_of, model),
                 0.0,

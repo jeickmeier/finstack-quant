@@ -63,11 +63,11 @@ impl ProcessParams {
                 ) => "spot_quote",
                 ("MultiGBM", name) if name.starts_with("spot_") => "spot_quote",
                 ("Heston" | "RoughHeston", "variance") => "annual_variance",
-                ("CheyetteRoughVol", "variance") => "squared_rate",
+                ("CheyetteRoughVol", "y") => "squared_rate",
                 ("RevolvingCredit", "utilization") => "ratio",
                 ("HullWhite1F" | "CIR" | "RevolvingCredit", "short_rate")
                 | ("RevolvingCredit", "credit_spread")
-                | ("CheyetteRoughVol", "rate")
+                | ("CheyetteRoughVol", "x")
                 | ("CIR++", "x")
                 | ("LMM", _) => "annual_decimal",
                 _ => continue,

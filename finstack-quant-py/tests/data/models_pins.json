@@ -33,7 +33,7 @@
     ]
   },
   "monte_carlo.lrm_greeks": {
-    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. First-step GBM log density spot score and joint 12-step volatility score per volatility point.",
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. First-step GBM log density spot score and joint 12-step volatility score per unit of decimal volatility.",
     "abs_tol": 1e-10,
     "expected": [
       {
@@ -49,9 +49,9 @@
           "std_dev": 2.0718708861125177
         },
         "vega": {
-          "mean": 0.33796338057833425,
-          "stderr": 0.06293584695510542,
-          "std_dev": 2.8145766402627777
+          "mean": 33.79633805783342500,
+          "stderr": 6.29358469551054200,
+          "std_dev": 281.4576640262777700
         }
       },
       {
@@ -67,9 +67,9 @@
           "std_dev": 1.3246964032965332
         },
         "vega": {
-          "mean": 0.19114689902184495,
-          "stderr": 0.041459018229575824,
-          "std_dev": 1.8541036608346906
+          "mean": 19.11468990218449500,
+          "stderr": 4.145901822957582400,
+          "std_dev": 185.4103660834690600
         }
       }
     ]
@@ -104,7 +104,11 @@
               85.15408509501289,
               76.10180326122504
             ],
-            "pv": 0.0
+            "pv": 0.0,
+            "settlement": {
+              "amount": 0.0,
+              "currency": "USD"
+            }
           },
           {
             "path_id": 3,
@@ -114,7 +118,11 @@
               85.65371206756438,
               86.5552333298232
             ],
-            "pv": 0.0
+            "pv": 0.0,
+            "settlement": {
+              "amount": 0.0,
+              "currency": "USD"
+            }
           },
           {
             "path_id": 5,
@@ -124,7 +132,11 @@
               101.75007846551685,
               84.82180276615642
             ],
-            "pv": 0.0
+            "pv": 0.0,
+            "settlement": {
+              "amount": 0.0,
+              "currency": "USD"
+            }
           }
         ]
       }
@@ -222,60 +234,60 @@
     }
   },
   "monte_carlo.simulate_paths.multi_gbm": {
-    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Correlated Milstein with lower triangular factor.",
+    "source": "Independent Python worksheet, 52-digit Decimal, math.sin/cos, Random123 Philox4x32-10 streams 0 through 2 under key 42. Reflected Box-Muller from open 52-bit midpoints. Allow binary64 elementary-function and accumulation differences. Exact bivariate lognormal dynamics on four quarterly intervals. Brownian coordinates (z1, 0.6 z1 + 0.8 z2).",
     "abs_tol": 1e-10,
     "expected": {
       "values": [
-        100.0,
-        50.0,
-        92.66158042219547,
-        51.47723934198193,
-        83.27264808351933,
-        50.27598530377911,
-        85.52936241743548,
-        46.52738079807318,
-        74.72801571489329,
-        47.118521857618504,
-        100.0,
-        50.0,
-        98.4295492675754,
-        48.223789034149725,
-        104.34857800717145,
-        59.06321638818655,
-        100.81576648623167,
-        59.859358681946404,
-        121.1818550066358,
-        65.10897227362507,
-        100.0,
-        50.0,
-        94.70335587203526,
-        45.80514646280285,
-        82.95758125065697,
-        39.255676281824925,
-        92.44742317016306,
-        41.67474736965747,
-        116.14454068254139,
-        49.50885273587568
+        100,
+        50,
+        92.65670361037303,
+        51.47698913566328,
+        83.2529277435158,
+        50.27600596947613,
+        85.50867496101867,
+        46.5247834266294,
+        74.67933359228962,
+        47.11572134945346,
+        100,
+        50,
+        98.4299731221064,
+        48.22396100527308,
+        104.35054342950461,
+        59.132124932897014,
+        100.81807902402426,
+        59.9289695569814,
+        121.29006039815609,
+        65.1891849537254,
+        100,
+        50,
+        94.70240041328663,
+        45.80101151286062,
+        82.92489598724316,
+        39.22702116465405,
+        92.42631445742802,
+        41.64501164178373,
+        116.30968500507653,
+        49.50880094358475
       ]
     }
   },
   "monte_carlo.simulate_paths.cir_plus_plus": {
-    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Andersen quadratic-exponential with piecewise additive shifts at half a year.",
+    "source": "Independent Python worksheet, 52-digit Decimal, math.sin/cos, Random123 Philox4x32-10 streams 0 through 2 under key 42. Reflected Box-Muller from open 52-bit midpoints. Allow binary64 elementary-function and accumulation differences. Unshifted state 0.04. Andersen squared Gaussian QE on intervals 0.25, 0.25, 0.5. Report the physical rate with right-continuous shifts of 0.01 before 0.5 and 0.02 thereafter.",
     "abs_tol": 1e-10,
     "expected": {
       "values": [
-        0.04,
-        0.03585032345984058,
-        0.054695495628759944,
-        0.045603987729606055,
-        0.04,
-        0.039618577397568626,
-        0.04632077044383342,
-        0.05349446292114435,
-        0.04,
-        0.03718219810078169,
-        0.039978222835325025,
-        0.03465159241329849
+        0.05,
+        0.04395302696851531,
+        0.06281751586979768,
+        0.05095430500783015,
+        0.05,
+        0.04828848368956274,
+        0.053442939807612784,
+        0.05954532124752974,
+        0.05,
+        0.04548935180988535,
+        0.04614456201916815,
+        0.03832070987222631
       ]
     }
   },
@@ -348,63 +360,40 @@
     }
   },
   "monte_carlo.simulate_paths.rough_bergomi": {
-    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Bennedsen-Lunde-Pakkanen hybrid integral, one exact near-field term and averaged tail kernel, log Euler.",
+    "source": "Independent V8 BigInt Random123 Philox4x32-10, 52-bit midpoint uniforms, reflected Box-Muller, seed 42. Three chronological draws per cell and negated pairs. Direct power-integral RL weights with sampled variance compensation. Allow binary64 elementary function differences.",
     "abs_tol": 1e-10,
     "expected": {
       "values": [
         100,
-        105.62938459913167,
-        112.79999690413473,
-        114.1449883141649,
-        118.0629559833318,
+        98.17419295410595,
+        88.56363004411897,
+        95.31084973581696,
+        88.03006417696376,
         100,
-        94.67062634086581,
-        89.96112092159804,
-        88.30964086589923,
-        77.97945379391925,
+        101.85976272475963,
+        111.34894766138773,
+        104.6076816364204,
+        116.05139627723784,
         100,
-        93.11321340180224,
-        81.5684232792992,
-        77.81956470350856,
-        62.65550330054454,
+        104.31408155979807,
+        93.30421335943235,
+        60.388952177112124,
+        40.18924607318717,
         100,
-        107.39614319664803,
-        132.77273020888214,
-        133.60707271775328,
-        159.0812782819216,
+        95.86433442610046,
+        114.71400455272313,
+        121.03244577966846,
+        125.23112517542702,
         100,
-        97.94051532225218,
-        104.72719975872174,
-        108.92161572622103,
-        102.97001133588293,
+        95.5626602654748,
+        102.58551323653376,
+        94.43996167447165,
+        72.18795772559008,
         100,
-        102.10279134326743,
-        83.70928577475432,
-        59.09142083600927,
-        61.675519080691686
-      ]
-    }
-  },
-  "monte_carlo.simulate_paths.rough_bergomi_cholesky": {
-    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. NumPy Cholesky of fractional Gaussian noise covariance and log Euler.",
-    "abs_tol": 1e-10,
-    "expected": {
-      "values": [
-        100,
-        105.97022066348262,
-        106.75707803329138,
-        120.18486685237892,
-        126.63319126458043,
-        100,
-        98.92486456869405,
-        103.35725050665391,
-        103.67521909753098,
-        85.19790974930899,
-        100,
-        109.68680799825276,
-        123.67054762675829,
-        128.29620293874774,
-        135.93184451339448
+        104.64338238617276,
+        84.76306284196333,
+        105.86013309423069,
+        111.86664252093713
       ]
     }
   },
@@ -425,12 +414,12 @@
     ]
   },
   "rating_factors": {
-    "source": "models/data/credit/credit_assumptions.v1.json Moody’s B2 and Baa3 mapped to B and BBB- plus table default.",
+    "source": "Explicit illustrative rating_factors.json rows B and BBB-. The midpoint 485 selects 610 and hence BBB-.",
     "abs_tol": 1e-12,
     "expected": [
       2720,
       610,
-      3650
+      "BBB-"
     ]
   },
   "lgd.beta_recovery_samples": {
@@ -452,15 +441,15 @@
     ]
   },
   "lgd.seniority_calibration_ids": {
-    "source": "models/data/credit/credit_assumptions.v1.json published recovery tables.",
+    "source": "models/data/credit/credit_assumptions.v1.json explicit illustrative recovery scenarios.",
     "abs_tol": 1e-12,
     "expected": [
-      "moodys_recovery_1982_2023",
-      "sp_recovery_historical"
+      "illustrative_recovery_a_v1",
+      "illustrative_recovery_b_v1"
     ]
   },
   "lgd.seniority_recovery_stats": {
-    "source": "models/data/credit/credit_assumptions.v1.json Moody’s senior unsecured mean and deviation and S&P senior secured mean.",
+    "source": "models/data/credit/credit_assumptions.v1.json scenario A senior unsecured moments and scenario B senior secured mean.",
     "abs_tol": 1e-12,
     "expected": [
       0.37,
@@ -469,14 +458,14 @@
     ]
   },
   "lgd.workout": {
-    "source": "Values of this repository's own registry or named presets.",
+    "source": "Explicit direct 5% and indirect 3% workout costs.",
     "abs_tol": 1e-09,
     "expected": {
       "3": 0.08
     }
   },
   "lgd.downturn": {
-    "source": "Values of this repository's own registry or named presets.",
+    "source": "Explicit add-ons and floors on 20% base LGD.",
     "abs_tol": 1e-12,
     "expected": {
       "4": 0.28,
@@ -484,15 +473,15 @@
     }
   },
   "pd.master_scale": {
-    "source": "Values of this repository's own registry or named presets.",
+    "source": "Eight ordered rows each in the supplied pd_scale.json and pd_scale_b.json fixtures.",
     "abs_tol": 1e-12,
     "expected": {
-      "3": 8,
-      "4": 8
+      "2": 8,
+      "3": 8
     }
   },
   "migration.scale": {
-    "source": "Agency rating scales, WARF 2720 from models/data/credit/credit_assumptions.v1.json and A/B/D custom scale.",
+    "source": "Ordered migration presets plus the explicit illustrative rating_factors.json B and BBB- rows.",
     "abs_tol": 1e-12,
     "expected": [
       10,
@@ -512,26 +501,26 @@
       ],
       3,
       2720,
-      "BBB",
+      "BBB-",
       2
     ]
   },
   "migration.simulate": {
-    "source": "Gillespie exponential holding times on A/B/D using NumPy PCG64 seed 7, 50 A paths and 200 per row over five years.",
+    "source": "NumPy PCG64 seed 7 stream 0, 52-bit open midpoint inverse exponential CDF and a uniform destination draw for each jump. A/B/D, five years, 50 A paths and 200 per row.",
     "abs_tol": 1e-12,
     "expected": {
-      "0": 0.14,
+      "0": 0.2,
       "1": 50,
       "4": [
         [
-          0.69,
-          0.2,
-          0.11
+          0.625,
+          0.215,
+          0.16
         ],
         [
-          0.285,
-          0.4,
-          0.315
+          0.24,
+          0.44,
+          0.32
         ],
         [
           0.0,

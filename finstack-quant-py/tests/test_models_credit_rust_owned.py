@@ -14,34 +14,46 @@ import math
 
 import pytest
 
+from finstack_quant.core.money import Money
 from finstack_quant.models.credit import (
+    AssetDynamics,
     CreditState,
     DynamicRecoverySpec,
     EndogenousHazardSpec,
+    MertonBarrierType,
     MertonModel,
     ToggleExerciseModel,
     liability_management,
 )
+from tests.models.credit_snapshots import FACTOR_TABLE
 
-# First path of MertonModel(100, 0.25, 80, 0.05).simulate_paths(2, 4, 1.0, 7, True).
+# First path of MertonModel(100, 0.25, 80, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()).simulate_paths(2, 4, 1.0, 7, 0, True).
 SEEDED_FIRST_PATH = [100.0, 104.47500656048219, 97.35290598039487, 96.15907125715671, 94.90238477603307]
 
 
 def test_simulate_paths_is_seeded_in_rust() -> None:
-    model = MertonModel(100.0, 0.25, 80.0, 0.05)
-    paths = model.simulate_paths(2, 4, 1.0, 7, True)
+    model = MertonModel(100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
+    paths = model.simulate_paths(2, 4, 1.0, 7, 0, True)
     assert paths.path(0) == pytest.approx(SEEDED_FIRST_PATH, rel=1e-12)
-    assert paths.asset_values == model.simulate_paths(2, 4, 1.0, 7, True).asset_values
+    assert paths.asset_values == model.simulate_paths(2, 4, 1.0, 7, 0, True).asset_values
     with pytest.raises(TypeError):
-        model.simulate_paths(2, 4, 1.0, 7)  # type: ignore[call-arg]
+        model.simulate_paths(2, 4, 1.0, 7, 0)  # type: ignore[call-arg]
+    replay = model.simulate_paths(2, 1, 1.0, 18446744073709551615, 9007199254740993, True)
+    assert replay.seed == 18446744073709551615
+    assert replay.stream == 9007199254740993
+    assert replay.antithetic is True
+    with pytest.raises(ValueError, match="complete antithetic pairs"):
+        model.simulate_paths(3, 1, 1.0, 7, 0, True)
 
 
 def test_defaults_rust_leaves_to_the_caller_are_required() -> None:
-    model = MertonModel(100.0, 0.25, 80.0, 0.05)
+    model = MertonModel(100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
     with pytest.raises(TypeError):
         model.to_hazard_curve("X", datetime.date(2025, 1, 15), [1.0, 5.0], 0.4)  # type: ignore[call-arg]
     with pytest.raises(ValueError, match="participation_fraction"):
-        liability_management.LmeTerms(lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.9)
+        liability_management.LmeTerms(
+            lme_type="tender_offer", notional=Money(100, "USD"), purchase_price_fraction="0.9"
+        )
     with pytest.raises(ValueError, match="minimum_gain"):
         liability_management.analyze_exchange_offer({
             "position_id": "loan-42",
@@ -54,16 +66,21 @@ def test_defaults_rust_leaves_to_the_caller_are_required() -> None:
         })
     lme = liability_management.analyze_lme(
         liability_management.LmeTerms(
-            lme_type="tender_offer", notional=100.0, purchase_price_fraction=0.9, participation_fraction=1.0
+            lme_type="tender_offer",
+            notional=Money(100, "USD"),
+            purchase_price_fraction="0.9",
+            participation_fraction="1",
         )
     )
-    assert lme.cost == pytest.approx(90.0)
+    assert lme.cost == Money(90, "USD")
 
 
 def test_default_probabilities_follow_the_rust_horizon_rule() -> None:
-    model = MertonModel(100.0, 0.25, 80.0, 0.05)
-    series = model.default_probabilities([1.0, 0.0, -1.0])
-    assert series.to_list() == pytest.approx([0.16662853244597006, 0.0, 0.0], abs=1e-13)
+    model = MertonModel(100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
+    series = model.default_probabilities([1.0, 0.0])
+    assert series.to_list() == pytest.approx([0.16662853244597006, 0.0], abs=1e-13)
+    with pytest.raises(ValueError, match="horizon must be finite and non-negative"):
+        model.default_probabilities([1.0, 0.0, -1.0])
 
 
 def test_hazard_evaluation_preserves_high_intensities_and_checks_the_post_pik_ratio() -> None:
@@ -121,16 +138,13 @@ def test_spec_json_goes_through_the_rust_constructors() -> None:
     assert DynamicRecoverySpec.from_json(spec.to_json()).to_json() == spec.to_json()
 
 
-def test_unknown_registry_ids_raise_key_error() -> None:
-    """The registry lookup miss is Rust ``InputError::NotFound``; WASM reports ``not_found``."""
-    from finstack_quant.models.credit import RatingFactorTable, lgd, pd
+def test_missing_rating_factor_is_a_lookup_error() -> None:
+    from finstack_quant.models.credit import RatingFactorTable
 
-    with pytest.raises(KeyError, match="rating factor table 'nope'"):
-        RatingFactorTable.from_registry_id(id="nope")
-    with pytest.raises(KeyError, match="PD master scale 'nope'"):
-        pd.MasterScale.from_registry_id(scale_id="nope")
-    with pytest.raises(KeyError, match="downturn LGD preset 'nope'"):
-        lgd.DownturnLgd.from_registry_id(id="nope")
+    table = RatingFactorTable.from_json(FACTOR_TABLE)
+    for symbol in ("NR", "D"):
+        with pytest.raises(KeyError, match="rating factor"):
+            table.get_factor(symbol)
 
 
 def _comparison() -> ToggleExerciseModel:
@@ -229,7 +243,9 @@ def test_recovery_relative_sensitivity_and_single_point_hazard() -> None:
 def test_simulated_path_dataframe_uses_validated_times() -> None:
     from finstack_quant.models.credit import SimulatedPaths
 
-    paths = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(2, 4, 1.0, 7, True)
+    paths = MertonModel(
+        100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ).simulate_paths(2, 4, 1.0, 7, 0, True)
     frame = paths.to_pandas()
     assert frame["time"].to_list() == paths.times * 2
     wire = json.loads(paths.to_json())
@@ -238,33 +254,52 @@ def test_simulated_path_dataframe_uses_validated_times() -> None:
         SimulatedPaths.from_json(json.dumps(wire))
 
 
-def test_lme_rejects_a_nonzero_leverage_reduction_lost_to_underflow() -> None:
-    with pytest.raises(ValueError, match="leverage_reduction"):
-        liability_management.analyze_lme({
-            "lme_type": "tender_offer",
-            "notional": 1.0,
-            "participation_fraction": 1e-30,
-            "purchase_price_fraction": 1.0,
-            "ebitda": 1e300,
-        })
+def test_lme_checks_gross_debt_even_without_retirement() -> None:
+    terms = liability_management.LmeTerms(
+        lme_type="tender_offer",
+        notional=Money(100, "USD"),
+        participation_fraction="0",
+        purchase_price_fraction="1",
+        gross_debt=Money(400, "USD"),
+        ebitda=Money(50, "USD"),
+    )
+    result = liability_management.analyze_lme(terms)
+    assert result.terms == terms
+    assert result.remaining_target_par == Money(100, "USD")
+    assert result.participating_par == Money(0, "USD")
+    assert result.leverage_impact is not None
+    assert result.leverage_impact.post_total_debt == Money(400, "USD")
+    assert result.leverage_impact.post_leverage == 8.0
+    for change in (
+        {"gross_debt": None},
+        {"gross_debt": {"amount": "99", "currency": "USD"}},
+        {"ebitda": {"amount": "50", "currency": "EUR"}},
+        {"participation_fraction": "0.00000000000000000000000000001"},
+        {"purchase_price_fraction": 1.0},
+    ):
+        with pytest.raises(ValueError, match=r"gross_debt|currency|Currency|decimal|string|precision|scale"):
+            liability_management.analyze_lme(json.loads(terms.to_json()) | change)
 
 
 def test_lme_terms_are_transaction_specific_fractions() -> None:
     extension = liability_management.LmeTerms(
-        lme_type="amend_and_extend", notional=500.0, participation_fraction=0.75, fee_fraction=0.02
+        lme_type="amend_and_extend", notional=Money(500, "USD"), participation_fraction="0.75", fee_fraction="0.02"
     )
-    assert extension.fee_fraction == 0.02
+    assert extension.fee_fraction == "0.02"
     assert extension.purchase_price_fraction is None
     restored = liability_management.LmeTerms.from_json(extension.to_json())
     result = liability_management.analyze_lme(restored)
     assert result == liability_management.analyze_lme(json.loads(extension.to_json()))
-    assert result.cost == 7.5
+    assert result.cost == Money(7.5, "USD")
+    assert result.discount_capture is None
     assert result.discount_capture_fraction is None
     assert json.loads(result.to_json())["discount_capture_fraction"] is None
-    dropdown = liability_management.LmeTerms(lme_type="dropdown", asset_basis="IP rights", transfer_fraction=0.35)
+    dropdown = liability_management.LmeTerms(
+        lme_type="dropdown", currency="USD", asset_basis="IP rights", transfer_fraction="0.35"
+    )
     assert dropdown.participation_fraction is None
-    assert liability_management.analyze_lme(dropdown).remaining_holder_impact_fraction == 0.35
-    invalid = json.loads(extension.to_json()) | {"fee_fraction": -0.02}
+    assert liability_management.analyze_lme(dropdown).transfer_fraction == "0.35"
+    invalid = json.loads(extension.to_json()) | {"fee_fraction": "-0.02"}
     with pytest.raises(ValueError, match="fee_fraction"):
         liability_management.analyze_lme(invalid)
     with pytest.raises(ValueError, match="fee_fraction"):

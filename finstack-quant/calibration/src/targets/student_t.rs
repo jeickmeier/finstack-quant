@@ -173,8 +173,7 @@ impl StudentTTarget {
             params.discount_curve_id.clone(),
             index_id,
         );
-        let tranche =
-            build_cds_tranche_instrument(&tranche_quote, &build_context, params.date_regime)?;
+        let tranche = build_cds_tranche_instrument(&tranche_quote, &build_context)?;
 
         let calibrator = Self::new(params.clone(), context.clone(), global_config.clone())?;
         let (df, report) = calibrator.calibrate_df(&tranche, as_of, tranche_quote.fit_tolerance)?;
@@ -358,7 +357,6 @@ mod tests {
         StudentTParams {
             base_date: time::macros::date!(2025 - 03 - 21),
             notional: 1_000_000.0,
-            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
             fit_id: "TRANCHE-1_STUDENT_T_DF".into(),
             tranche_instrument_id: "TRANCHE-1".to_string(),
             discount_curve_id: "USD-OIS".into(),
@@ -386,6 +384,13 @@ mod tests {
             .homogeneous(4, 0.4)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(correlation.clone()))
+            .numeric_tranche(
+                42,
+                1,
+                time::macros::date!(2025 - 06 - 20),
+                base_date,
+                CopulaSpec::Gaussian.fingerprint().expect("Gaussian law"),
+            )
             .build()
             .expect("credit index");
         MarketContext::new()
@@ -401,6 +406,15 @@ mod tests {
 
     fn fixture_quote(upfront_fraction: f64) -> CdsTrancheQuote {
         CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2025 - 03 - 20),
+                calendar_id: "usny".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2025 - 03 - 20),
+                settlement:
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2025 - 03 - 26),
@@ -425,23 +439,26 @@ mod tests {
         build_cds_tranche_instrument(
             quote,
             &CreditBuildCtx::new(base_date, params().notional, "USD-OIS", "CDX.NA.IG"),
-            finstack_quant_valuations_credit::CdsDateRegime::Standard,
         )
         .expect("quote-built tranche")
     }
 
     fn pricer(df: f64) -> CdsTranchePricer {
-        CdsTranchePricer::with_copula(CopulaSpec::student_t(df).expect("Student-t copula"))
-            .expect("tranche pricer")
+        CdsTranchePricer::with_fixed_correlation(
+            CopulaSpec::student_t(df).expect("Student-t copula"),
+            0.3,
+        )
+        .expect("tranche pricer")
     }
 
     // Four equally weighted names, one default exhausts the 3–7% slice.
     // Independent normal/chi-square quadrature (160 points per dimension)
-    // at nu 32, rho 30%, 50% flat hazard gives 0.332579003639544 for
-    // at least one default over 91 days. Discount day-45 protection and
-    // day-91 coupon, including accrual on default. Cash settles on day 5.
-    const THREE_PERCENT_UPFRONT: f64 = 0.3209298699650971;
-    const FIFTEEN_PERCENT_UPFRONT: f64 = 0.3168934448733631;
+    // at nu 32, rho 30%, 50% flat hazard gives 0.332579003639547 for
+    // at least one default over 91 days. Discount each civil-close increment.
+    // The day-91 coupon has 76.55196834406846 expected opening-balance
+    // days from March 20 through June 20 inclusive. Cash settles on day 5.
+    const THREE_PERCENT_UPFRONT: f64 = 0.3210250060475834;
+    const FIFTEEN_PERCENT_UPFRONT: f64 = 0.31737767563447056;
 
     fn student_t_envelope(
         params: StudentTParams,
@@ -611,7 +628,7 @@ mod tests {
             .amount();
         // USD 40,000 tranche notional. A missing settlement discount
         // would change today's answer by over USD 26.
-        assert!((no_upfront_pv - 12649.718499677098).abs() < 1e-7);
+        assert!((no_upfront_pv - 12_669.047_971_195_01).abs() < 1e-7);
         let settings = StudentTParams {
             initial_df: 24.,
             ..params()
@@ -636,7 +653,7 @@ mod tests {
         // The ordinary instrument price must consume exactly the fitted law and flat basis.
         let mut fitted_market = market.clone();
         fitted_market
-            .insert_student_t_fit_mut(fit.clone())
+            .insert_student_t_fit_mut(fit)
             .expect("publish fitted model");
         use finstack_quant_core::market_data::context::MarketContextState;
         let wire =
@@ -675,28 +692,56 @@ mod tests {
         let published_flows = trade
             .raw_cashflow_schedule(&fitted_market, base_date)
             .expect("fitted cashflows");
-        let explicit = CdsTranchePricer::with_fixed_correlation(
-            CopulaSpec::student_t(df).expect("fitted df"),
-            fit.correlation,
-        )
-        .expect("fitted basis");
-        let reference_flows = explicit
-            .build_projected_schedule(&trade, &market, base_date)
-            .expect("reference cashflows");
-        assert_eq!(published_flows.get_flows(), reference_flows.get_flows());
+        let explicit = pricer(32.);
+        let explicit_trade = quoted_tranche(&quote, base_date);
+        let explicit_flows = explicit
+            .build_projected_schedule(&explicit_trade, &market, base_date)
+            .expect("explicit cashflows");
+        // Independent SciPy tensor quadrature (96/160/224 normal GH nodes
+        // crossed with generalized Laguerre alpha 15). ACT/365 hazard,
+        // 93 ACT/360 opening balances. USD 4e-6 is the same absolute
+        // solved-trade budget used above, applied separately to every leg.
+        let expected: Vec<(Date, f64)> = serde_json::from_str(include_str!(
+            "../../tests/fixtures/student_t_daily_settlements.json"
+        ))
+        .expect("dated Student-t references");
+        for schedule in [&published_flows, &explicit_flows] {
+            let rows = schedule.get_flows();
+            assert_eq!(rows.len(), expected.len());
+            for (flow, (date, amount)) in rows.iter().zip(&expected) {
+                assert_eq!(flow.get_date(), *date);
+                assert_eq!(flow.get_amount().currency(), Currency::USD);
+                assert!(
+                    (flow.get_amount().amount() - amount).abs() < 4e-6,
+                    "{flow:?}"
+                );
+            }
+        }
         let fitted_pricer =
             CdsTranchePricer::for_tranche(&trade, &fitted_market).expect("fitted pricer");
-        let actual = fitted_pricer
+        let fitted_delta = fitted_pricer
             .calculate_correlation_delta(&trade, &fitted_market, base_date)
             .expect("fitted risk");
-        let expected = explicit
-            .calculate_correlation_delta(&trade, &market, base_date)
-            .expect("reference risk");
-        assert_eq!(actual, expected);
-        let gaussian = CdsTranchePricer::new()
-            .price_tranche(&trade, &market, base_date)
+        let explicit_delta = explicit
+            .calculate_correlation_delta(&explicit_trade, &market, base_date)
+            .expect("explicit risk");
+        // Same quadrature at 29% and 31% gives ex-upfront PVs
+        // USD 12746.186032579068 and 12591.646402849843.
+        for delta in [fitted_delta, explicit_delta] {
+            assert!((delta - (-77.269_814_864_612_27)).abs() < 4e-6, "{delta}");
+        }
+        assert!(
+            CdsTranchePricer::gaussian()
+                .price_tranche(&trade, &fitted_market, base_date)
+                .is_err()
+        );
+        let gaussian = CdsTranchePricer::gaussian()
+            .price_tranche(&explicit_trade, &market, base_date)
             .expect("Gaussian comparison");
-        assert!((gaussian.amount() - published_pv.amount()).abs() > 4.);
+        // Gaussian law at 30% correlation, same cash and accrual terms.
+        // Independent 160-node normal GH without the chi-square mixture
+        // gives USD 12791.434095436727 before the dated upfront.
+        assert!((gaussian.amount() - 122.386_124_241_713_33).abs() < 1e-7);
         trade.index_version += 1;
         assert!(
             finstack_quant_valuations_core::instruments::Instrument::value(

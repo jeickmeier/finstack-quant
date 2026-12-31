@@ -23,8 +23,10 @@
 
 use super::super::process::ou::{HullWhite1FParams, HullWhite1FProcess};
 use super::super::traits::{Discretization, StepInterval};
-use crate::rates::hull_white::ou_transition_std_dev;
+use crate::monte_carlo::process::ou::decay;
+use finstack_quant_core::Error;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::math::{MAX_WORKSPACE_BYTES, scaled::ScaledFloat as Scale};
 
 #[derive(Debug, Clone, Copy)]
 struct PreparedHw1fInterval {
@@ -37,18 +39,6 @@ struct PreparedHw1fInterval {
 struct PreparedHw1fGrid {
     process_id: u64,
     intervals: Vec<PreparedHw1fInterval>,
-}
-
-fn constant_sigma_cache(params: &HullWhite1FParams, grid: &TimeGrid) -> Option<Hw1fStepConstants> {
-    if params.model.get_times().len() == 1 {
-        Some(Hw1fStepConstants::compute(
-            params.model.kappa,
-            params.model.get_values()[0],
-            *grid.get_dts().first()?,
-        ))
-    } else {
-        None
-    }
 }
 
 /// Exact discretization for Hull-White 1-factor.
@@ -73,52 +63,10 @@ fn constant_sigma_cache(params: &HullWhite1FParams, grid: &TimeGrid) -> Option<H
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct ExactHullWhite1F {
-    /// Per-run cache of the `dt`-dependent step constants, populated by
-    /// [`Discretization::prepare`]. `None` until the engine prepares the scheme
-    /// (e.g. when stepped directly without the engine), in which case the
-    /// constants are computed inline.
-    prepared: Option<Hw1fStepConstants>,
+    preparation_error: Option<String>,
     /// Per-interval prepared transitions indexed in O(1) by [`Discretization::step_at`],
     /// supporting both constant and piecewise sigma/theta schedules.
     prepared_grid: Option<PreparedHw1fGrid>,
-}
-
-/// Path-independent HW1F step constants for a fixed step size.
-///
-/// `exp_kappa_dt = e^{-κΔt}` and `std_dev = σ·√[(1−e^{−2κΔt})/(2κ)]` depend only
-/// on `(κ, σ, Δt)`, so they are identical on every step of a uniform grid and
-/// across every path.
-#[derive(Debug, Clone, Copy)]
-struct Hw1fStepConstants {
-    dt: f64,
-    kappa: f64,
-    sigma: f64,
-    exp_kappa_dt: f64,
-    std_dev: f64,
-}
-
-impl Hw1fStepConstants {
-    /// Compute the constants for one step size. Mirrors the arithmetic in
-    /// [`ExactHullWhite1F::step`] exactly so cached and inline paths are
-    /// bit-identical.
-    #[inline]
-    fn compute(kappa: f64, sigma: f64, dt: f64) -> Self {
-        let exp_kappa_dt = (-kappa * dt).exp();
-        let std_dev = ou_transition_std_dev(kappa, sigma, dt);
-        Self {
-            dt,
-            kappa,
-            sigma,
-            exp_kappa_dt,
-            std_dev,
-        }
-    }
-
-    fn matches(self, kappa: f64, sigma: f64, dt: f64) -> bool {
-        self.dt.to_bits() == dt.to_bits()
-            && self.kappa.to_bits() == kappa.to_bits()
-            && self.sigma.to_bits() == sigma.to_bits()
-    }
 }
 
 /// Exact Hull-White transition coefficients for one grid interval.
@@ -127,54 +75,22 @@ impl Hw1fStepConstants {
 /// parameters and time bounds are frozen; applying it requires only the current
 /// decimal short rate and one independent standard-normal innovation.
 #[derive(Debug, Clone, Copy)]
-struct HullWhiteStep {
-    exp_kappa_dt: f64,
-    theta_contribution: f64,
+pub(super) struct HullWhiteStep {
+    exp_kappa_dt: Scale,
+    theta_contribution: Scale,
     std_dev: f64,
 }
 
 impl HullWhiteStep {
-    fn compute(
+    pub(super) fn compute(
         params: &HullWhite1FParams,
         t: f64,
-        dt: f64,
-        prepared: Option<Hw1fStepConstants>,
+        end: f64,
     ) -> finstack_quant_core::Result<Self> {
-        let end = t + dt;
-        if !t.is_finite() || t < 0.0 || !end.is_finite() || end <= t {
-            return Err(finstack_quant_core::Error::Validation(
-                "invalid Hull-White simulation interval".into(),
-            ));
-        }
-        let theta_contribution = params.theta_mean_contribution(t, dt);
-        let constant_sigma =
-            (params.model.get_times().len() == 1).then(|| params.model.get_values()[0]);
-        let (exp_kappa_dt, std_dev) = match (prepared, constant_sigma) {
-            (Some(c), Some(sigma)) if c.matches(params.model.kappa, sigma, dt) => {
-                (c.exp_kappa_dt, c.std_dev)
-            }
-            (_, Some(sigma)) => {
-                let c = Hw1fStepConstants::compute(params.model.kappa, sigma, dt);
-                (c.exp_kappa_dt, c.std_dev)
-            }
-            _ => (
-                (-params.model.kappa * dt).exp(),
-                params.sigma_variance(t, dt)?.sqrt(),
-            ),
-        };
-        if !std_dev.is_finite()
-            || (std_dev == 0.0 && constant_sigma.is_some_and(|s| s > 0.0))
-            || !theta_contribution.is_finite()
-            || !exp_kappa_dt.is_finite()
-        {
-            return Err(finstack_quant_core::Error::Internal(
-                "non-finite Hull-White step coefficients".into(),
-            ));
-        }
         Ok(Self {
-            exp_kappa_dt,
-            theta_contribution,
-            std_dev,
+            theta_contribution: params.theta_mean_contribution(t, end)?,
+            exp_kappa_dt: decay(params.model.kappa, end - t),
+            std_dev: params.model.endpoint_loading(t, end)?,
         })
     }
 
@@ -192,24 +108,92 @@ impl HullWhiteStep {
     /// Decimal short rate at this interval's right grid node. The operation does
     /// not draw randomness or change the prepared coefficients.
     #[inline]
-    #[must_use]
-    fn apply(&self, short_rate: f64, standard_normal: f64) -> f64 {
-        let mean = short_rate * self.exp_kappa_dt + self.theta_contribution;
-        mean + self.std_dev * standard_normal
+    pub(super) fn apply(
+        &self,
+        short_rate: f64,
+        standard_normal: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        // Fuse decay and forcing at a common binary scale. Rounding the
+        // decayed rate first can move a stationary state by one ulp.
+        let rate = Scale::new(short_rate);
+        let base = rate.exponent() + self.exp_kappa_dt.exponent();
+        let exponent = if self.theta_contribution.is_zero() {
+            base
+        } else {
+            base.max(self.theta_contribution.exponent())
+        };
+        let mean = rate
+            .at_exponent(exponent - self.exp_kappa_dt.exponent())
+            .mul_add(
+                self.exp_kappa_dt.significand(),
+                self.theta_contribution.at_exponent(exponent),
+            );
+        Scale::normalize(mean, exponent)
+            .add_scaled(Scale::new(self.std_dev).mul_scaled(Scale::new(standard_normal)))
+            .checked_value()
     }
 }
 
 impl ExactHullWhite1F {
     /// Create a new exact HW1F discretization.
     pub fn new() -> Self {
-        Self {
-            prepared: None,
-            prepared_grid: None,
+        Self::default()
+    }
+
+    fn check_size(grid: &TimeGrid) -> finstack_quant_core::Result<()> {
+        if grid.get_num_steps() > MAX_WORKSPACE_BYTES / size_of::<PreparedHw1fInterval>() {
+            return Err(Error::Validation(
+                "Hull-White transition grid exceeds workspace budget".into(),
+            ));
         }
+        Ok(())
+    }
+
+    fn build(
+        process: &HullWhite1FProcess,
+        grid: &TimeGrid,
+    ) -> finstack_quant_core::Result<PreparedHw1fGrid> {
+        Self::check_size(grid)?;
+        let mut intervals = Vec::new();
+        intervals
+            .try_reserve_exact(grid.get_num_steps())
+            .map_err(|_| Error::Internal("Hull-White transition allocation failed".into()))?;
+        for nodes in grid.get_times().windows(2) {
+            let (t, end) = (nodes[0], nodes[1]);
+            let step = HullWhiteStep::compute(process.params(), t, end)?;
+            intervals.push(PreparedHw1fInterval {
+                t,
+                dt: end - t,
+                step,
+            });
+        }
+        Ok(PreparedHw1fGrid {
+            process_id: process.instance_id(),
+            intervals,
+        })
     }
 }
 
 impl Discretization<HullWhite1FProcess> for ExactHullWhite1F {
+    fn preparation_bytes(&self, _process: &HullWhite1FProcess, steps: usize) -> usize {
+        steps.saturating_mul(size_of::<PreparedHw1fInterval>())
+    }
+    fn scheme_id(&self) -> &'static str {
+        "exact_hw1f"
+    }
+
+    fn validate_grid(
+        &self,
+        process: &HullWhite1FProcess,
+        grid: &TimeGrid,
+    ) -> finstack_quant_core::Result<()> {
+        Self::check_size(grid)?;
+        for nodes in grid.get_times().windows(2) {
+            HullWhiteStep::compute(process.params(), nodes[0], nodes[1])?;
+        }
+        Ok(())
+    }
+
     fn step(
         &self,
         process: &HullWhite1FProcess,
@@ -219,8 +203,9 @@ impl Discretization<HullWhite1FProcess> for ExactHullWhite1F {
         z: &[f64],
         _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let interval = HullWhiteStep::compute(process.params(), t, dt, self.prepared)?;
-        x[0] = interval.apply(x[0], z[0]);
+        super::euler::validate_step(1, t, dt, x, z)?;
+        let interval = HullWhiteStep::compute(process.params(), t, t + dt)?;
+        x[0] = interval.apply(x[0], z[0])?;
         Ok(())
     }
 
@@ -233,38 +218,30 @@ impl Discretization<HullWhite1FProcess> for ExactHullWhite1F {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
+        if let Some(error) = &self.preparation_error {
+            return Err(Error::Internal(error.clone()));
+        }
         if let Some(cache) = &self.prepared_grid
             && cache.process_id == process.instance_id()
             && let Some(entry) = cache.intervals.get(interval.index)
             && entry.t.to_bits() == interval.t.to_bits()
             && entry.dt.to_bits() == interval.dt.to_bits()
         {
-            x[0] = entry.step.apply(x[0], z[0]);
+            super::euler::validate_step(1, interval.t, interval.dt, x, z)?;
+            x[0] = entry.step.apply(x[0], z[0])?;
             return Ok(());
         }
         self.step(process, interval.t, interval.dt, x, z, work)
     }
 
     fn prepare(&mut self, process: &HullWhite1FProcess, time_grid: &TimeGrid) {
-        let params = process.params();
-        self.prepared = constant_sigma_cache(params, time_grid);
-        let num_steps = time_grid.get_num_steps();
-        if num_steps == 0 {
-            self.prepared_grid = None;
-            return;
+        *self = Self::default();
+        if time_grid.get_num_steps() > 0 {
+            match Self::build(process, time_grid) {
+                Ok(grid) => self.prepared_grid = Some(grid),
+                Err(error) => self.preparation_error = Some(error.to_string()),
+            }
         }
-        let intervals: finstack_quant_core::Result<Vec<PreparedHw1fInterval>> = (0..num_steps)
-            .map(|idx| {
-                let t = time_grid.get_time(idx)?;
-                let dt = time_grid.get_dt(idx)?;
-                let step = HullWhiteStep::compute(params, t, dt, self.prepared)?;
-                Ok(PreparedHw1fInterval { t, dt, step })
-            })
-            .collect();
-        self.prepared_grid = intervals.ok().map(|intervals| PreparedHw1fGrid {
-            process_id: process.instance_id(),
-            intervals,
-        });
     }
 
     fn work_size(&self, _process: &HullWhite1FProcess) -> usize {
@@ -276,6 +253,84 @@ impl Discretization<HullWhite1FProcess> for ExactHullWhite1F {
 mod tests {
     use super::super::super::process::ou::{HullWhite1FParams, HullWhite1FProcess};
     use super::*;
+
+    // MODELS-MONTE-CARLO-07, independently tabulated powers of two.
+    #[test]
+    fn endpoint_keeps_representable_products_at_extreme_scales() {
+        for (kappa, h, theta, sigma, expected, tolerance) in [
+            (
+                2.409919865102884e-181,
+                2.409919865102884e-181,
+                6.668014432879854e240,
+                0.,
+                3.8725919148493183e-121,
+                1e-135,
+            ),
+            (0., 1., -0.02, 1e-200, 1e-200, 1e-213),
+            (
+                8.98846567431158e307,
+                1.,
+                0.,
+                1.3407807929942597e154,
+                1.,
+                1e-14,
+            ),
+        ] {
+            let process =
+                HullWhite1FProcess::new(HullWhite1FParams::new(kappa, sigma, theta).unwrap());
+            let mut x = [0.];
+            ExactHullWhite1F::new()
+                .step(&process, 0., h, &mut x, &[1.], &mut [])
+                .unwrap();
+            assert!((x[0] - expected).abs() < tolerance);
+        }
+    }
+
+    #[test]
+    fn stored_endpoint_includes_the_last_theta_segment() {
+        // MODELS-MONTE-CARLO-07. At start 2^-53, adding the rounded
+        // width gives 1, losing the last 2^-52 years of forcing.
+        let process = HullWhite1FProcess::new(
+            HullWhite1FParams::with_time_dependent_theta(
+                1.,
+                0.,
+                vec![0., 4503599627370496.],
+                vec![0., 1.],
+            )
+            .unwrap(),
+        );
+        let grid =
+            TimeGrid::from_times(vec![0., 1.1102230246251565e-16, 1.0000000000000002]).unwrap();
+        let mut scheme = ExactHullWhite1F::new();
+        scheme.validate_grid(&process, &grid).unwrap();
+        scheme.prepare(&process, &grid);
+        let mut x = [0.];
+        scheme
+            .step_at(
+                StepInterval {
+                    index: 1,
+                    t: 1.1102230246251565e-16,
+                    dt: 1.,
+                },
+                &process,
+                &mut x,
+                &[0.],
+                &mut [],
+            )
+            .unwrap();
+        assert!((x[0] - 0.9999999999999999).abs() < 1e-15);
+    }
+
+    #[test]
+    fn failed_step_does_not_commit_a_nonfinite_rate() {
+        let process = HullWhite1FProcess::new(HullWhite1FParams::new(0., 1., 0.).unwrap());
+        let scheme = ExactHullWhite1F::new();
+        let mut x = [f64::MAX];
+        for z in [&[][..], &[f64::NAN], &[f64::MAX]] {
+            assert!(scheme.step(&process, 0., 1., &mut x, z, &mut []).is_err());
+            assert_eq!(x, [f64::MAX]);
+        }
+    }
 
     // Independent OU transitions from 60-digit Decimal exponential
     // integrals over each theta and volatility segment.
@@ -446,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn positive_unrepresentable_scheduled_variance_reaches_the_step_caller() {
+    fn unrepresentable_variance_can_have_representable_loading() {
         let params = HullWhite1FParams::with_piecewise_sigma(
             0.1,
             vec![0.0, 1.0],
@@ -455,12 +510,13 @@ mod tests {
             vec![0.0],
         )
         .unwrap();
+        let error = params.sigma_variance(0., 1.).unwrap_err();
+        assert!(matches!(error, finstack_quant_core::Error::Internal(_)));
         let process = HullWhite1FProcess::new(params);
         let mut x = [0.03];
-        let error = ExactHullWhite1F::new()
+        ExactHullWhite1F::new()
             .step(&process, 0.0, 1.0, &mut x, &[1.0], &mut [])
-            .unwrap_err();
-        assert!(matches!(error, finstack_quant_core::Error::Internal(_)));
+            .unwrap();
         assert_eq!(x, [0.03]);
     }
 
@@ -488,14 +544,19 @@ mod tests {
                 .collect();
             let [decay, theta, sd, shock, r1, r2, r3, tol]: [f64; 8] = row.try_into().unwrap();
             let (t, dt) = (grid.get_time(step).unwrap(), grid.get_dt(step).unwrap());
-            let transition =
-                HullWhiteStep::compute(process.params(), t, dt, cached.prepared).unwrap();
-            let inline = HullWhiteStep::compute(process.params(), t, dt, None).unwrap();
+            let transition = cached.prepared_grid.as_ref().unwrap().intervals[step].step;
+            let inline =
+                HullWhiteStep::compute(process.params(), t, grid.get_time(step + 1).unwrap())
+                    .unwrap();
             for (prepared, raw, target) in [
-                (transition.exp_kappa_dt, inline.exp_kappa_dt, decay),
                 (
-                    transition.theta_contribution,
-                    inline.theta_contribution,
+                    transition.exp_kappa_dt.to_f64().unwrap(),
+                    inline.exp_kappa_dt.to_f64().unwrap(),
+                    decay,
+                ),
+                (
+                    transition.theta_contribution.to_f64().unwrap(),
+                    inline.theta_contribution.to_f64().unwrap(),
                     theta,
                 ),
                 (transition.std_dev, inline.std_dev, sd),
@@ -507,7 +568,7 @@ mod tests {
                 );
             }
             for (index, target) in [r1, r2, r3].into_iter().enumerate() {
-                rates[index] = transition.apply(rates[index], shock);
+                rates[index] = transition.apply(rates[index], shock).unwrap();
                 direct
                     .step(
                         process,
@@ -588,16 +649,20 @@ mod tests {
                     grids[0].get_time(step).unwrap(),
                     grids[0].get_dt(step).unwrap(),
                 );
-                let prepared =
-                    HullWhiteStep::compute(process.params(), t, dt, cached.prepared).unwrap();
-                let inline = HullWhiteStep::compute(process.params(), t, dt, None).unwrap();
+                let prepared = cached.prepared_grid.as_ref().unwrap().intervals[step].step;
+                let inline = HullWhiteStep::compute(
+                    process.params(),
+                    t,
+                    grids[0].get_time(step + 1).unwrap(),
+                )
+                .unwrap();
                 assert_eq!(
-                    prepared.exp_kappa_dt.to_bits(),
-                    inline.exp_kappa_dt.to_bits()
+                    prepared.exp_kappa_dt.to_f64().unwrap().to_bits(),
+                    inline.exp_kappa_dt.to_f64().unwrap().to_bits()
                 );
                 assert_eq!(
-                    prepared.theta_contribution.to_bits(),
-                    inline.theta_contribution.to_bits()
+                    prepared.theta_contribution.to_f64().unwrap().to_bits(),
+                    inline.theta_contribution.to_f64().unwrap().to_bits()
                 );
                 assert_eq!(prepared.std_dev.to_bits(), inline.std_dev.to_bits());
                 assert!(
@@ -605,7 +670,7 @@ mod tests {
                     "tiny kappa step {step} sd={}",
                     prepared.std_dev
                 );
-                prep_rate[0] = prepared.apply(prep_rate[0], 0.5);
+                prep_rate[0] = prepared.apply(prep_rate[0], 0.5).unwrap();
                 direct
                     .step(&process, t, dt, &mut dir_rate, &[0.5], &mut [])
                     .unwrap();
@@ -658,7 +723,7 @@ mod tests {
         let grid = TimeGrid::uniform(1.0, 4).expect("grid");
         let mut disc = ExactHullWhite1F::new();
         disc.prepare(&initial, &grid);
-        assert!(disc.prepared.is_some());
+        assert!(disc.prepared_grid.is_some());
         let processes = [
             initial.clone(),
             HullWhite1FProcess::new(
@@ -694,9 +759,9 @@ mod tests {
         }
         let empty = TimeGrid::from_times(vec![0.0]).expect("zero-step grid");
         disc.prepare(&initial, &empty);
-        assert!(disc.prepared.is_none());
+        assert!(disc.prepared_grid.is_none());
         disc.prepare(&processes[2], &grid);
-        assert!(disc.prepared.is_some());
+        assert!(disc.prepared_grid.is_some());
         let mut actual = [0.03];
         let mut expected = actual;
         disc.step(&processes[2], 0.0, 0.25, &mut actual, &[-1.0], &mut [])
@@ -706,7 +771,6 @@ mod tests {
             .expect("valid simulation step");
         assert_eq!(actual[0].to_bits(), expected[0].to_bits());
         disc.prepare(&processes[3], &grid);
-        assert!(disc.prepared.is_none());
         assert!(disc.prepared_grid.is_some());
     }
 
@@ -823,7 +887,6 @@ mod tests {
             // Empty grid clears prepared_grid.
             let empty = TimeGrid::from_times(vec![0.0]).expect("empty grid");
             disc.prepare(proc, &empty);
-            assert!(disc.prepared.is_none());
             assert!(disc.prepared_grid.is_none());
         }
     }

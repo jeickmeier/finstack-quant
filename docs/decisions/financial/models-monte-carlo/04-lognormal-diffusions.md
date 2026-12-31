@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-04: GBM, curve-implied interval coefficients and local volatility
 
 - Decision status: **Accepted — complete GBM and local-volatility paths package, 2026-11-11**.
-- Implementation status: Existing GBM, curve bootstrap and local-volatility routes observed. The accepted checked contracts and caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent transition, carry, bootstrap and local-volatility examples checked. Runtime, host and pricing qualification are pending.
+- Implementation status: Exact GBM paths, integrated piecewise coefficients, strict dated source selection and typed local-volatility log-Euler are implemented.
+- Validation status: Fixed independent examples and rejection cases are in the focused Rust tests. Full runtime and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -146,11 +146,11 @@
     [Accepted engine](01-engine-and-estimation.md#accepted-decision-for-checked-monte-carlo-execution-and-estimation),
     [simulation contracts](28-capture-and-simulation-contracts.md).
 
-## Observed choice and input domain
+## Audit baseline — choice and input domain
 
 Single/multiasset GBM uses `dS=(r-q)S dt+sigma S dW`; finite decimal rates/yields and nonnegative annualized volatility are accepted by checked parameters. Local-volatility diffusion replaces sigma by a supplied `LocalVolSurface.value(t,S)`, keeping constant r−q drift. Surface construction/Dupire extraction is delegated to the volatility domain. Convenience APIs require strictly positive volatility, even though generic GBM supports zero.
 
-## Observed algorithm and selection
+## Audit baseline — algorithm and selection
 
 Exact GBM multiplies spot by `exp(integrated_drift - sigma² dt/2 + sigma sqrt(dt) z)`. An optional cumulative drift schedule is linearly interpolated and linearly extrapolated using endpoint slopes; exact stepping takes its endpoint difference. Generic `drift()` still uses constant r−q, so choosing Euler/Milstein ignores this optional schedule. Multiasset exact stepping recovers proportional drift/diffusion coefficients by dividing by state; zero remains absorbing; subnormal states are probed at signed unit level to avoid underflow. Correlation is applied once by the engine.
 
@@ -158,7 +158,7 @@ Piecewise GBM chooses the interval after a knot on equality and extrapolates the
 
 Default path-simulation selection is exact GBM/multi-GBM, and log-Euler local vol; Euler is an explicit local-vol alternative and Milstein is rejected there. Exact lognormal transitions avoid time-step distribution error for constant coefficients, but monitoring remains grid-dependent.
 
-## Observed limitations
+## Audit baseline — limitations
 
 Piecewise structs expose unvalidated vectors, the bootstrap does not
 independently check callback volatility finiteness and sign, and an
@@ -189,6 +189,21 @@ flat-grid reductions, independent vanilla benchmarks and grid refinement
 on state-dependent surfaces. Qualify dated products and host paths with
 their own tolerances.
 
+## Implementation evidence, 2026-12-30
+
+Exact GBM now uses positive levels and direct relative coefficients.
+The single-asset schedule integrates each overlapping segment within
+coverage. Multiasset payoffs requesting a scalar spot must select the
+asset explicitly. The cliquet and autocallable adapter checks the active
+surface's valuation anchor and queries the ATM strike on the surface
+clock. A scalar override uses model time. The bootstrap retains net
+carry and variance per interval, including zero variance increments.
+
+The tests below include extreme growth and decay, an offset of `2^53`,
+unequal source and model clocks, close breaks, strict and flat boundaries,
+and an independent local-volatility transition. Product calibration and
+monitoring error require separate evidence.
+
 ## Evidence
 
 Existing tests cover drift interpolation, interval selection, small
@@ -198,12 +213,7 @@ These tests document observed runtime expectations.
 [piecewise bootstrap](../../../../finstack-quant/models/src/monte_carlo/process/piecewise_gbm.rs),
 [exact schemes](../../../../finstack-quant/models/src/monte_carlo/discretization/exact.rs),
 [local volatility](../../../../finstack-quant/models/src/monte_carlo/process/local_vol.rs),
-[raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
-[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
+[raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
+[simulation tests](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs),
 [dated equity adapter](../../../../finstack-quant/valuations/equity/src/piecewise_gbm.rs),
 [volatility resolution](../../../../finstack-quant/valuations/core/src/instruments/pricing/volatility.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

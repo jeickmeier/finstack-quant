@@ -52,15 +52,15 @@ pub(super) fn yield_panel() -> Result<Vec<Value>> {
 }
 
 pub(super) fn yield_pca() -> Result<Vec<Value>> {
-    example(&YieldPca::fit(&panel()?)?)
+    example(&YieldPca::fit(&panel()?, "indexed")?)
 }
 
 pub(super) fn yield_pca_view() -> Result<Vec<Value>> {
-    example(&YieldPca::fit(&panel()?)?.truncated(1)?)
+    example(&YieldPca::fit(&panel()?, "indexed")?.truncated(1)?)
 }
 
 pub(super) fn diebold_li() -> Result<Vec<Value>> {
-    example(&DieboldLi::new(None)?)
+    example(&DieboldLi::new(0.7308)?)
 }
 
 pub(super) fn hull_white_calibration_params() -> Result<Vec<Value>> {
@@ -100,7 +100,7 @@ pub(super) fn arbitrage_report() -> Result<Vec<Value>> {
 }
 
 pub(super) fn heston_params() -> Result<Vec<Value>> {
-    example(&HestonParams::default())
+    example(&HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5)?)
 }
 
 pub(super) fn local_vol_surface() -> Result<Vec<Value>> {
@@ -122,20 +122,18 @@ pub(super) fn rough_heston_fourier_params() -> Result<Vec<Value>> {
 }
 
 fn rates_smile() -> Result<SabrParameters> {
-    SabrParameters::rates_standard(0.04, 0.3, -0.25)
+    SabrParameters::new(0.04, 0.5, 0.3, -0.25, None)
 }
 
 pub(super) fn sabr_calibration_outcome() -> Result<Vec<Value>> {
-    example(&SabrCalibrationOutcome {
-        parameters: rates_smile()?,
-        total_iterations: 45,
-        winning_iterations: 5,
-        residual_evaluations: 180,
-        winning_start: [0.035, 0.25, -0.2],
-        quote_errors: vec![0.0; 5],
-        max_relative_quote_error: 0.0,
-        parameters_at_bounds: Vec::new(),
-    })
+    // Publish the same native fit across hosts. Running the optimizer during
+    // schema generation lets target-specific roundoff alter the example's
+    // residuals and work counts. Deserialization checks the stored fit.
+    let fit = serde_json::from_str::<SabrCalibrationOutcome>(include_str!(
+        "published/sabr_calibration_outcome.json"
+    ))
+    .map_err(|e| finstack_quant_core::Error::Internal(format!("SABR fit example: {e}")))?;
+    example(&fit)
 }
 
 pub(super) fn sabr_parameters() -> Result<Vec<Value>> {

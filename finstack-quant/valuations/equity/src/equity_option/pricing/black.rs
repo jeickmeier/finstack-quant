@@ -13,7 +13,9 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::{bs_greeks, bs_price};
-use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
+use finstack_quant_models::trees::binomial_tree::{
+    BinomialTree, DividendPhase, DividendReserve, LatticeExercise,
+};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lattice_nodes;
@@ -319,18 +321,15 @@ pub(crate) fn compute_european_greeks_from_inputs(
     disc_curve: Option<&finstack_quant_core::market_data::term_structures::DiscountCurve>,
 ) -> Result<EquityOptionGreeks> {
     let (spot, r, q, sigma, t) = (inputs.spot, inputs.r, inputs.q, inputs.sigma, inputs.t_vol);
-    let greeks_unit = bs_greeks(
-        &OptionMarketParams {
-            spot,
-            strike: inst.strike,
-            rate: r,
-            volatility: sigma,
-            time_to_expiry: t,
-            dividend_yield: q,
-            option_type: inst.option_type,
-        },
-        inst.metric_pricing_overrides.theta_days_per_year(),
-    )?
+    let greeks_unit = bs_greeks(&OptionMarketParams {
+        spot,
+        strike: inst.strike,
+        rate: r,
+        volatility: sigma,
+        time_to_expiry: t,
+        dividend_yield: q,
+        option_type: inst.option_type,
+    })?
     .ok_or_else(|| {
         finstack_quant_core::Error::Validation(
             "live European equity option Greeks are unavailable at zero volatility or expiry"
@@ -338,7 +337,7 @@ pub(crate) fn compute_european_greeks_from_inputs(
         )
     })?;
 
-    let (rho_pct, theta) = if inst.discrete_dividends.is_empty() {
+    let (rho, theta) = if inst.discrete_dividends.is_empty() {
         (greeks_unit.get_rho_r(), greeks_unit.get_theta())
     } else {
         let owned_curve;
@@ -354,8 +353,7 @@ pub(crate) fn compute_european_greeks_from_inputs(
             (greeks_unit.get_rho_r(), greeks_unit.get_theta())
         } else {
             let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
-            let rho_pct = greeks_unit.get_rho_r()
-                + greeks_unit.get_delta() * ds_star_dr * DECIMAL_TO_PERCENT.recip();
+            let rho = greeks_unit.get_rho_r() + greeks_unit.get_delta() * ds_star_dr;
             let mut dividend_carry = 0.0;
             for &(ex_date, amount) in future_discrete_dividends(inst, as_of) {
                 let t_div =
@@ -367,10 +365,8 @@ pub(crate) fn compute_european_greeks_from_inputs(
                     dividend_carry += zero_yield * amount * df;
                 }
             }
-            let theta = greeks_unit.get_theta()
-                - greeks_unit.get_delta() * dividend_carry
-                    / inst.metric_pricing_overrides.theta_days_per_year();
-            (rho_pct, theta)
+            let theta = greeks_unit.get_theta() - greeks_unit.get_delta() * dividend_carry;
+            (rho, theta)
         }
     };
 
@@ -378,9 +374,9 @@ pub(crate) fn compute_european_greeks_from_inputs(
     Ok(EquityOptionGreeks {
         delta: greeks_unit.get_delta() * scale,
         gamma: greeks_unit.get_gamma() * scale,
-        vega: greeks_unit.get_vega() * inputs.quote_to_model_scale * scale,
-        theta: theta * scale,
-        rho: rho_pct * scale / 100.0,
+        vega: greeks_unit.get_vega() * inputs.quote_to_model_scale * scale / DECIMAL_TO_PERCENT,
+        theta: theta * scale / inst.metric_pricing_overrides.theta_days_per_year(),
+        rho: rho * scale * 0.0001,
     })
 }
 
@@ -687,6 +683,9 @@ struct PreparedEquityTree {
     tree: BinomialTree,
     rights: Option<Vec<usize>>,
     dividends: Vec<(usize, f64)>,
+    /// Elapsed model years after expiry and same-day claims through the
+    /// last supplied ex date. Carry shocks must revalue this reserve.
+    later: Vec<(f64, f64)>,
 }
 
 impl PreparedEquityTree {
@@ -725,6 +724,31 @@ impl PreparedEquityTree {
             deterministic,
         )?;
         let nodes = lattice.nodes;
+        if inst.discrete_dividends.len() > lattice.budget {
+            return Err(finstack_quant_core::Error::Validation(
+                "equity dividend schedule exceeds the lattice budget".into(),
+            ));
+        }
+        let mut later = Vec::new();
+        let expiry =
+            inst.day_count
+                .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
+        let mut previous = expiry;
+        for &(date, amount) in &inst.discrete_dividends {
+            if date > inst.expiry {
+                let time = inst
+                    .day_count
+                    .year_fraction(as_of, date, DayCountContext::default())?;
+                if !time.is_finite() || time <= previous {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "post-expiry dividend on {date} collapses on the {:?} clock",
+                        inst.day_count
+                    )));
+                }
+                later.push((time - expiry, amount));
+                previous = time;
+            }
+        }
         let dividends = live
             .iter()
             .zip(&nodes)
@@ -735,9 +759,10 @@ impl PreparedEquityTree {
         let rights =
             (inst.exercise_style == ExerciseStyle::Bermudan).then(|| nodes[live.len()..].to_vec());
         Ok(Self {
-            tree: BinomialTree::new(lattice.steps),
+            tree: BinomialTree::new(lattice.steps, lattice.budget)?,
             rights,
             dividends,
+            later,
         })
     }
 
@@ -748,7 +773,23 @@ impl PreparedEquityTree {
             .map_or(LatticeExercise::American, LatticeExercise::Bermudan);
         #[cfg(test)]
         TREE_PRICES.with(|n| n.set(n.get() + 1));
-        self.tree.price_at_nodes(params, exercise, &self.dividends)
+        let mut reserve = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for &(elapsed, amount) in &self.later {
+            reserve.add(finstack_quant_core::math::scale_mul_exp(
+                amount,
+                (params.dividend_yield - params.rate) * elapsed,
+            )?)?;
+        }
+        self.tree.price_with_reserve(
+            params,
+            exercise,
+            DividendReserve {
+                origin: DividendPhase::Ex,
+                jumps: &self.dividends,
+                after_expiry: reserve.get_total()?,
+                terminal: DividendPhase::Ex,
+            },
+        )
     }
 }
 

@@ -443,12 +443,18 @@ fn cds_tranche_keeps_earned_coupon_cash_due_today() {
     use finstack_quant_core::market_data::term_structures::{
         BaseCorrelationCurve, CreditIndexData, HazardCurve,
     };
-    use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+        CdsTranche, TrancheSchedule,
+    };
     use std::sync::Arc;
     use time::macros::date;
 
     let mut tranche = CdsTranche::example().expect("CDS tranche");
-    tranche.start_date = Some(date!(2029 - 03 - 20));
+    tranche.schedule = TrancheSchedule::Quarterly {
+        first_accrual_day: date!(2029 - 03 - 20),
+        calendar_id: "weekends_only".into(),
+    };
+    tranche.first_covered_day = date!(2029 - 03 - 20);
     let payment = date!(2029 - 06 - 20);
     let previous = payment.previous_day().expect("day before coupon");
     let next = payment.next_day().expect("day after coupon");
@@ -464,6 +470,15 @@ fn cds_tranche_keeps_earned_coupon_cash_due_today() {
         .build()
         .expect("constant base correlation");
     let index = CreditIndexData::builder()
+        .numeric_tranche(
+            42,
+            1,
+            tranche.maturity,
+            previous,
+            finstack_quant_models::correlation::CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("Gaussian copula fingerprint"),
+        )
         .homogeneous(125, 0.40)
         .index_credit_curve(Arc::new(hazard.clone()))
         .base_correlation_curve(Arc::new(correlation.clone()))

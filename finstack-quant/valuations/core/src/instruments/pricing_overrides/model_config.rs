@@ -274,10 +274,8 @@ pub struct ModelConfig {
     /// path rejects it outright. On both bond lattices an explicit `0.0`
     /// selects deterministic rates (the rates-only tree still requires a
     /// positive `hw1f_mean_reversion`); it is the only rates-only setting
-    /// that prices floating coupons. The rates-credit mean reversion is
-    /// additionally capped by
-    /// [`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);
-    /// Hull-White trees on other paths keep their own wider range.
+    /// that prices floating coupons. The rates-credit model
+    /// checks stochastic support and variance retention on the actual grid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hw1f_sigma: Option<f64>,
     /// Optional piecewise-constant Hull-White short-rate volatility schedule.
@@ -337,27 +335,15 @@ pub struct ModelConfig {
     /// Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit
     /// lattice, annualised.
     ///
-    /// `None` and `0.0` both mean no reversion. Capped by
-    /// [`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),
-    /// above which the binomial lattice's conditional variance collapses far
-    /// enough to distort option values. Requires `credit_curve_id`.
-    ///
-    /// Note that mean reversion narrows the feasible correlation range: it
-    /// skews the per-node marginal transition probabilities away from ½, and
-    /// two Bernoulli marginals admit only correlations inside their Fréchet
-    /// bounds. At `KAPPA_MAX` on both factors over a five-year lattice the
-    /// feasible `|ρ|` can fall to around `0.12`. Calibration rejects an
-    /// unattainable correlation and reports the lattice-wide maximum, which is
-    /// also available up front from
-    /// [`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).
+    /// `None` and `0.0` both mean no reversion. The centered binary law
+    /// requires interior branch weights and checks correlation at every row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hazard_mean_reversion: Option<f64>,
     /// Instantaneous correlation between the short-rate and hazard-rate
     /// shocks on the rates-credit lattice, in `[-1, 1]`.
     ///
-    /// `None` and `0.0` both mean independent factors. A non-zero value is
-    /// only meaningful when **both** factor volatilities are positive;
-    /// otherwise it is rejected as an inert input rather than ignored.
+    /// Supply an explicit value for two positive volatilities, including
+    /// zero for independence. Omit when either factor is deterministic.
     /// Requires `credit_curve_id`.
     ///
     /// Feasibility depends on the mean-reversion settings — see
@@ -406,6 +392,24 @@ pub struct ModelConfig {
     /// tests, benchmarks, and controlled revaluation, not as a market quote.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mc_paths: Option<usize>,
+    /// Positive count of uniform base intervals for live rough equity Monte Carlo.
+    /// Rough Bergomi adds interior strip ends before checking the history budget.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rough_steps: Option<usize>,
+    /// Maximum total kernel-cell visits plus state updates, including both
+    /// antithetic legs. Required on live rough equity Monte Carlo routes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rough_history_budget: Option<u64>,
+    /// Explicitly select parallel (true) or serial (false) execution for live
+    /// rough equity Monte Carlo. Either choice uses the same estimator streams.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rough_use_parallel: Option<bool>,
+    /// Select geometric control for a GBM arithmetic Asian by supplying 2 through
+    /// 10 million independent pilot groups. Requires an explicit held-out
+    /// `mc_paths` budget. Omission selects plain Monte Carlo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 2, max = 10000000))]
+    pub asian_control_pilot_groups: Option<usize>,
     /// Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hw1f_training_groups: Option<usize>,
@@ -472,25 +476,32 @@ impl ModelConfig {
         Ok(compounding)
     }
 
-    /// Monte Carlo seed for `instrument_id` under this configuration.
-    ///
-    /// Derives `derive_seed(instrument_id, mc_seed_scenario)`, with the
-    /// `"base"` label when no scenario is set, so every Monte Carlo pricer
-    /// replays the same streams for the same instrument and label.
+    /// Derive a Philox seed from a product-selected scenario or its override.
     ///
     /// # Arguments
     ///
-    /// * `instrument_id` - Identifier of the instrument being priced; part of
-    ///   the seed so distinct instruments never share random streams.
-    pub fn mc_seed(&self, instrument_id: &finstack_quant_core::types::InstrumentId) -> u64 {
+    /// * `instrument_id` - Instrument identifier hashed as its literal UTF-8 bytes.
+    /// * `owner_scenario` - Product-selected label used when `mc_seed_scenario`
+    ///   is absent. The 64-bit hash does not guarantee unique stream keys.
+    pub fn mc_seed(
+        &self,
+        instrument_id: &finstack_quant_core::types::InstrumentId,
+        owner_scenario: &str,
+    ) -> u64 {
         finstack_quant_models::monte_carlo::seed::derive_seed(
             instrument_id,
-            self.mc_seed_scenario.as_deref().unwrap_or("base"),
+            self.mc_seed_scenario.as_deref().unwrap_or(owner_scenario),
         )
     }
 
     /// Validate model config (tree steps > 0, non-negative vol/friction).
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if let Some(groups) = self.asian_control_pilot_groups
+            && (!(2..=10_000_000).contains(&groups)
+                || !matches!(self.mc_paths, Some(2..=10_000_000)))
+        {
+            return Err(finstack_quant_core::Error::Validation("asian_control_pilot_groups and mc_paths must each be 2 through 10000000 for controlled Asian pricing".into()));
+        }
         if self.hw1f_training_groups.is_some_and(|n| n < 2) {
             return Err(finstack_quant_core::Error::Validation(
                 "hw1f_training_groups must be at least two".into(),
@@ -506,6 +517,15 @@ impl ModelConfig {
         {
             return Err(finstack_quant_core::Error::Validation(
                 "tree_steps must be greater than zero".to_string(),
+            ));
+        }
+        if self.rough_steps == Some(0)
+            || self
+                .rough_history_budget
+                .is_some_and(|budget| !(1..=9_007_199_254_740_991).contains(&budget))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "rough_steps must be positive and rough_history_budget must be a positive safe integer".into(),
             ));
         }
         if let Some(paths) = self.mc_paths

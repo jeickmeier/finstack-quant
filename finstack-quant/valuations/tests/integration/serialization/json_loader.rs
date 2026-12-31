@@ -43,6 +43,11 @@ fn load(json: &str) -> Result<Box<dyn Instrument>> {
 fn nested_instrument_input_objects_are_closed() {
     let schema = serde_json::to_value(schemars::schema_for!(InstrumentEnvelope))
         .expect("instrument envelope schema");
+    // The transparent wrapper delegates validation to the closed cube node.
+    assert_eq!(
+        schema["$defs"]["SabrParameters"]["$ref"],
+        "#/$defs/SabrParameterData"
+    );
     for definition in [
         "CallPut",
         "CallPutSchedule",
@@ -56,7 +61,7 @@ fn nested_instrument_input_objects_are_closed() {
         "FutureContractSpecs",
         "PacCollar",
         "RevolvingCreditFees",
-        "SabrParameters",
+        "SabrParameterData",
         "PriceTrigger",
         "TrancheStructure",
         "ValuationDiscounts",
@@ -750,24 +755,17 @@ fn test_inflation_linked_bond_defaults_when_optional_fields_omitted() {
 }
 
 #[test]
-fn test_cds_tranche_default_business_day_convention_when_omitted() {
-    use finstack_quant_core::dates::BusinessDayConvention;
-
+fn test_cds_tranche_requires_explicit_schedule_coverage_and_settlement() {
     let tranche = CdsTranche::example().expect("example");
-    let mut json = serde_json::to_value(InstrumentJson::CdsTranche(tranche))
+    let json = serde_json::to_value(InstrumentJson::CdsTranche(tranche))
         .expect("CdsTranche JSON serialization should succeed");
-    remove_spec_key(&mut json, "business_day_convention");
-
-    let deserialized: InstrumentJson =
-        serde_json::from_value(json).expect("CdsTranche JSON deserialization should succeed");
-    match deserialized {
-        InstrumentJson::CdsTranche(i) => {
-            assert_eq!(
-                i.business_day_convention,
-                BusinessDayConvention::ModifiedFollowing
-            );
-        }
-        _ => panic!("Expected CdsTranche variant"),
+    for key in ["schedule", "first_covered_day", "settlement"] {
+        let mut missing = json.clone();
+        remove_spec_key(&mut missing, key);
+        assert!(
+            serde_json::from_value::<InstrumentJson>(missing).is_err(),
+            "missing {key}"
+        );
     }
 }
 

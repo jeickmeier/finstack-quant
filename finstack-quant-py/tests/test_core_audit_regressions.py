@@ -160,7 +160,7 @@ def test_market_condition_keeps_price_and_cpi_frozen_on_original_clock() -> None
 def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_count: str) -> None:
     from finstack_quant.core.dates import DayCount
     from finstack_quant.core.market_data import DiscountCurve, ForwardCurve
-    from finstack_quant.models.credit import MertonModel
+    from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
 
     for dc in (day_count, DayCount.ACT_360):
         knots = [(0.0, 1.0), (1.0, 0.95)]
@@ -217,8 +217,15 @@ def test_curve_constructors_accept_daycount_objects_and_normalized_names(day_cou
             extrapolation="flat",
         )
         assert price.day_count == DayCount.ACT_360
-        merton = MertonModel(100.0, 0.2, 80.0, 0.03)
-        assert merton.to_hazard_curve("M", "2025-01-01", [1.0, 2.0], 0.4, dc).day_count == DayCount.ACT_360
+        merton = MertonModel(
+            100.0, 0.2, 80.0, 0.03, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        )
+        assert (
+            merton.to_hazard_curve("M", "2025-01-01", [1.0, 2.0], 0.4, dc, {"survival_basis": "terminal_proxy"})[
+                0
+            ].day_count
+            == DayCount.ACT_360
+        )
 
 
 def test_curve_day_count_rejects_non_daycount_types() -> None:
@@ -287,7 +294,7 @@ def test_credit_index_data_issuer_curves_recoveries_and_weights() -> None:
     issuer_a = HazardCurve.flat("A-HZD", "2025-01-01", 0.02, 0.3, "act_365f")
     base_corr = BaseCorrelationCurve("CDX-IG-BC", [(3.0, 0.25), (10.0, 0.55)])
 
-    homogeneous = CreditIndexData(2, 0.4, index_curve, base_corr)
+    homogeneous = CreditIndexData(2, 0.4, index_curve, base_corr, [])
     assert not homogeneous.has_issuer_curves()
     assert homogeneous.issuer_ids() == []
     assert homogeneous.num_constituents == 2
@@ -306,6 +313,7 @@ def test_credit_index_data_issuer_curves_recoveries_and_weights() -> None:
         },
         index_curve.id,
         base_corr.id,
+        [],
     )
     ctx = MarketContext().insert(index_curve).insert(issuer_a).insert(base_corr)
     data = ctx.insert_credit_index_state(state).get_credit_index("CDX-IG")

@@ -1,94 +1,92 @@
 //! Backward induction with node coupons.
 
 use super::super::exercise::ClaimOutcomes;
+use super::super::tree_framework::discounted_expectation;
 use super::super::tree_framework::{LatticeSpread, NodeState, TreeValuator, checked_node};
-use finstack_quant_cashflows::builder::calculate_floating_rate;
+use finstack_quant_core::Error;
 use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::scaled::{ScaledFloat, ScaledSum};
+use std::collections::{BTreeMap, BTreeSet};
+type DiscountRows = BTreeMap<(usize, usize), Vec<f64>>;
 
 use super::*;
 use crate::capture::{TreeNode, TreeRecorder};
 
-/// Flatten the factors using each level's actual width, independently of the
-/// stride of the rollback buffers.
-fn record_branches(
-    rec: &mut TreeRecorder,
-    step: usize,
-    rate: usize,
-    hazard: usize,
-    (uu, ud, du, dd): (f64, f64, f64, f64),
-) {
-    let parent = rate * (step + 1) + hazard;
-    let width = step + 2;
-    let low = rate * width + hazard;
-    // The residual branch is formed by three additions/subtractions of
-    // unit-scale probabilities. Only correct roundoff outside the closed
-    // interval for display. Rollback continues to use the original terms.
-    const TOLERANCE: f64 = 4.0 * f64::EPSILON;
-    for (child, probability) in [
-        (low, dd),
-        (low + 1, du),
-        (low + width, ud),
-        (low + width + 1, uu),
-    ] {
-        let weight = if (-TOLERANCE..=1.0 + TOLERANCE).contains(&probability) {
-            probability.clamp(0.0, 1.0)
-        } else {
-            probability
-        };
-        rec.edge(step, parent, child, weight);
+/// Child offsets use the next row's actual width, including one-state axes.
+struct Branches([(usize, f64); 4]);
+
+impl Branches {
+    fn record(&self, rec: &mut TreeRecorder, step: usize, index: usize) {
+        for &(child, p) in self.0.iter().rev() {
+            if p > 0.0 {
+                rec.edge(step, index, child, p)
+            }
+        }
+    }
+    fn value(&self, values: &[f64], df: f64) -> Result<f64> {
+        discounted_expectation(df, self.0.map(|(i, p)| (p, values[i])))
     }
 }
 
 impl RatesCreditTree {
-    /// Publish the calibrated factor topology for a sampled valuation.
-    ///
-    /// No instrument values are available at these nodes. Interval weights
-    /// describe the simulated factors before OAS and recovery adjustments.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an uncalibrated tree when capture is requested.
+    fn nodes(&self, k: usize) -> usize {
+        self.rate_axis.width(k) * self.hazard_axis.width(k)
+    }
+
+    fn branches(&self, k: usize, i: usize, j: usize) -> Result<Branches> {
+        let width = self.hazard_axis.width(k + 1);
+        let low = i * width + j;
+        let high = low + usize::from(self.rate_axis.shift != 0.0) * width;
+        let h = usize::from(self.hazard_axis.shift != 0.0);
+        let (uu, ud, du, dd) = self.law(k, i, j)?.get_joint();
+        Ok(Branches([
+            (high + h, uu),
+            (high, ud),
+            (low + h, du),
+            (low, dd),
+        ]))
+    }
+
+    fn check_work(&self, first: usize, last: usize) -> Result<()> {
+        if self.nodes(last) > 4_000_000
+            || (first..=last).map(|k| self.nodes(k) as u128).sum::<u128>() > 100_000_000
+        {
+            return Err(Error::Validation(
+                "rates-credit joint rollback exceeds work limit".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Capture the prepared tree, omitting departing terms at maturity.
     pub fn capture_topology(&self) -> Result<()> {
-        let steps = self.config.steps;
-        let Some(mut rec) =
-            TreeRecorder::new("rates_credit_factors", steps, |k| (k + 1).saturating_pow(2))
-        else {
+        let n = self.config.steps;
+        self.calibrated_dt()?;
+        let Some(mut rec) = TreeRecorder::new("rates_credit_factors", n, |k| self.nodes(k)) else {
             return Ok(());
         };
-        let dt = self.calibrated_dt()?;
-        for step in 0..=steps {
-            if !rec.includes(step) {
+        for k in 0..=n {
+            if !rec.includes(k) {
                 continue;
             }
-            for i in 0..=step {
-                let rate =
-                    self.rate_node_terms(step, self.calibrated_rates[step].value_unchecked(i), dt);
-                for j in 0..=step {
-                    let hazard = self.hazard_node_terms(
-                        step,
-                        self.calibrated_hazards[step].value_unchecked(j),
-                        dt,
-                    );
-                    rec.node(TreeNode {
-                        step,
-                        index: i * (step + 1) + j,
-                        time: self.calibration_times[step],
-                        short_rate: Some(rate.level),
-                        hazard_rate: Some(hazard.level),
-                        discount_factor: (step < steps).then_some(rate.decay_to_next),
-                        survival_probability: (step < steps).then_some(hazard.decay_to_next),
-                        ..TreeNode::default()
-                    });
-                    if step < steps {
-                        record_branches(
-                            &mut rec,
-                            step,
-                            i,
-                            j,
-                            self.joint_probabilities(rate.up_prob, hazard.up_prob),
-                        );
-                    }
+            self.check_work(k, k)?;
+            let width = self.hazard_axis.width(k);
+            for index in 0..self.nodes(k) {
+                let (i, j) = (index / width, index % width);
+                let state = self.state_at(k, i, j)?;
+                rec.node(TreeNode {
+                    step: k,
+                    index,
+                    time: state.time,
+                    short_rate: state.interval.map(|x| x.short_rate),
+                    hazard_rate: state.interval.map(|x| x.hazard_rate),
+                    discount_factor: state.interval.map(|x| x.discount_to_next),
+                    survival_probability: state.interval.map(|x| x.survival_to_next),
+                    ..TreeNode::default()
+                });
+                if k < n {
+                    self.branches(k, i, j)?.record(&mut rec, k, index)
                 }
             }
         }
@@ -96,114 +94,229 @@ impl RatesCreditTree {
         Ok(())
     }
 
-    /// Up-probability of a rate node and the rate's share of the joint moves'
-    /// covariance, `ρ·√var_r`.
-    #[inline]
-    fn rate_moves(&self, rate: f64) -> (f64, f64) {
-        let p_r = Self::up_prob_from_scale(rate, self.rate_ref, self.rate_prob_scale);
-        (p_r, self.config.correlation * (p_r * (1.0 - p_r)).sqrt())
-    }
-
-    /// Up-probability, `√var_h` and effective hazard of every node on row
-    /// `step`.
-    fn hazard_moves(&self, step: usize) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
-        self.calibrated_hazards[step].values().map(|hazard| {
-            let p_h = Self::up_prob_from_scale(hazard, self.hazard_ref, self.hazard_prob_scale);
-            (
-                p_h,
-                (p_h * (1.0 - p_h)).sqrt(),
-                Self::effective_hazard(hazard),
-            )
-        })
-    }
-
-    /// Pricing-measure fold of one node coupon's increment onto its reset
-    /// slice (flattened with tight stride `coupon.reset_step + 1`).
-    pub(super) fn folded_increment_values(
+    fn projections(
         &self,
-        coupon: &NodeCoupon,
-        spread: &LatticeSpread,
-    ) -> Result<Vec<f64>> {
-        let dt = self.calibrated_dt()?;
-        let reset = coupon.reset_step;
-        let stride = coupon.payment_step + 1;
-
-        // Node-dependent increment amounts from the forward-derivation
-        // operator (raw rates, no OAS, no survival).
-        let base_composed =
-            calculate_floating_rate(coupon.base_index_rate, &coupon.params)?.as_f64();
-        let increments: Vec<f64> = self
-            .conditional_discount_factors(reset, coupon.payment_step)?
-            .into_iter()
-            .map(|df| {
-                let node_forward = (1.0 / df - 1.0) / coupon.accrual;
-                let delta_f = node_forward - coupon.base_discount_forward;
-                let bumped =
-                    calculate_floating_rate(coupon.base_index_rate + delta_f, &coupon.params)?
-                        .as_f64();
-                Ok(coupon.notional
-                    * coupon.accrual
-                    * coupon.timing_scale
-                    * (bumped - base_composed))
-            })
-            .collect::<Result<_>>()?;
-
-        // Roll a unit claim back on the joint lattice. The reset slice scales
-        // it by the node's increment and leaves that interval's survival to
-        // the valuator, which applies it to the whole continuation.
-        let mut w = vec![1.0; stride * stride];
-        let mut w_next = vec![0.0; stride * stride];
-        let mut hazards = Vec::with_capacity(stride);
-        for k in (reset..coupon.payment_step).rev() {
-            let at_reset = k == reset;
-            hazards.clear();
-            hazards.extend(self.hazard_moves(k).map(|(p_h, sd_h, hazard)| {
-                let survival = if at_reset { 1.0 } else { (-hazard * dt).exp() };
-                (p_h, sd_h, survival)
-            }));
-            for (i, rate) in self.calibrated_rates[k].values().enumerate() {
-                let (p_r, rho_sd_r) = self.rate_moves(rate);
-                let mut df =
-                    Compounding::Continuous.df_from_rate(rate + spread.shift(rate)?, dt)?;
-                if at_reset {
-                    df *= increments[i];
-                }
-                let up = &w[(i + 1) * stride..][..k + 2];
-                let down = &w[i * stride..][..k + 2];
-                let row = &mut w_next[i * stride..][..k + 1];
-                for (j, (slot, &(p_h, sd_h, survival))) in row.iter_mut().zip(&hazards).enumerate()
-                {
-                    let (uu, ud, du, dd) = Self::joint_moves(p_r, p_h, rho_sd_r * sd_h);
-                    let expected = uu * up[j + 1] + ud * up[j] + du * down[j + 1] + dd * down[j];
-                    *slot = checked_node(survival * df * expected)?;
+        requests_in: impl IntoIterator<Item = (usize, usize, usize)>,
+    ) -> Result<DiscountRows> {
+        let mut requests = BTreeMap::<usize, BTreeSet<usize>>::new();
+        self.calibrated_dt()?;
+        for (fixing, start, end) in requests_in {
+            if fixing > start || start >= end || end > self.config.steps {
+                return Err(Error::Validation(
+                    "term index dates outside the prepared grid".into(),
+                ));
+            }
+            if fixing > 0 && self.rate_axis.shift != 0.0 {
+                for target in [start, end] {
+                    requests.entry(target).or_default().extend([0, fixing]);
                 }
             }
-            std::mem::swap(&mut w, &mut w_next);
         }
-        Ok((0..=reset)
-            .flat_map(|i| &w[i * stride..][..=reset])
-            .copied()
-            .collect())
+        let mut rows = DiscountRows::new();
+        let mut work = 0_u128;
+        for (target, fixings) in requests {
+            work += (target as u128 + 1) * (target as u128 + 2) / 2;
+            if work > 100_000_000 {
+                return Err(Error::Validation(
+                    "term coupon projection exceeds work limit".into(),
+                ));
+            }
+            self.rate_claim(0, target, |step, values| {
+                if fixings.contains(&step) {
+                    rows.insert((step, target), values.to_vec());
+                }
+            })?;
+        }
+        Ok(rows)
     }
-}
 
-impl RatesCreditTree {
-    /// Price with node-dependent floating-coupon increments folded into
-    /// continuation at their reset slices.
+    /// Project an index quote at every fixing node using the achieved origin gross.
+    /// The same projection feeds sampled replay and full coupon rollback.
     ///
     /// # Arguments
     ///
-    /// * `spread` - option-adjusted spread, added to each calibrated short
-    ///   rate on its own compounding; the valuator receives each node's
-    ///   continuous shift as [`NodeState::oas_bp`]
-    /// * `valuator` - instrument value function driven by the induction
-    /// * `node_coupons` - future floating-coupon increments to fold at
-    ///   their reset slices
+    /// * `fixing` - Model step at which the term index becomes known.
+    /// * `start` - Index effective step at or after fixing.
+    /// * `end` - Index maturity step strictly after start, within the model.
+    /// * `accrual` - Positive contractual year fraction from start to end.
+    /// * `quote` - Uncomposed market rate in annual decimal units with positive simple gross.
+    pub fn term_index_rates(
+        &self,
+        fixing: usize,
+        start: usize,
+        end: usize,
+        accrual: f64,
+        quote: f64,
+    ) -> Result<Vec<f64>> {
+        let rows = self.projections([(fixing, start, end)])?;
+        Self::term_rates(&rows, fixing, start, end, accrual, quote)
+    }
+
+    fn term_rates(
+        rows: &DiscountRows,
+        fixing: usize,
+        start: usize,
+        end: usize,
+        accrual: f64,
+        quote: f64,
+    ) -> Result<Vec<f64>> {
+        if !accrual.is_finite()
+            || accrual <= 0.0
+            || !quote.is_finite()
+            || quote.mul_add(accrual, 1.0) <= 0.0
+        {
+            return Err(Error::Validation(
+                "invalid term quote, gross or index accrual".into(),
+            ));
+        }
+        if fixing == 0 || rows.is_empty() {
+            return Ok(vec![quote]);
+        }
+        let row = |step, target| {
+            rows.get(&(step, target))
+                .ok_or_else(|| Error::Internal("missing prepared coupon discount".into()))
+        };
+        let starts = row(fixing, start)?;
+        let ends = row(fixing, end)?;
+        let origin_start = row(0, start)?[0];
+        let origin_end = row(0, end)?[0];
+        let product = accrual * quote;
+        let log_gross = if product <= -0.5 {
+            quote.mul_add(accrual, 1.0).ln()
+        } else if product.is_finite() {
+            product.ln_1p()
+        } else {
+            quote.ln() + accrual.ln()
+        };
+        starts
+            .iter()
+            .zip(ends)
+            .map(|(&a, &b)| {
+                let shift = finstack_quant_core::math::stable_log_cross_ratio(
+                    a,
+                    origin_end,
+                    b,
+                    origin_start,
+                )?;
+                checked_node((log_gross + shift).exp_m1() / accrual)
+            })
+            .collect()
+    }
+
+    fn coupon_cash(c: &NodeCoupon, rows: &DiscountRows) -> Result<Vec<f64>> {
+        Self::term_rates(
+            rows,
+            c.reset_step,
+            c.index_start,
+            c.index_end,
+            c.index_accrual,
+            c.base_index_rate,
+        )?
+        .into_iter()
+        .map(|index| c.cash(index))
+        .collect()
+    }
+
+    // One unit claim per distinct payment. A fixing uses the pre-survival
+    // expectation so the product applies its first survival exactly once.
+    pub(super) fn fold(
+        &self,
+        coupons: &[NodeCoupon],
+        spread: &LatticeSpread,
+        dt: f64,
+    ) -> Result<Vec<Option<Vec<f64>>>> {
+        let mut result: Vec<Option<Vec<f64>>> = vec![None; self.config.steps];
+        let mut parents = BTreeSet::new();
+        let mut payments = BTreeMap::<usize, Vec<&NodeCoupon>>::new();
+        for c in coupons {
+            c.validate(self.config.steps)?;
+            if !parents.insert(c.parent) {
+                return Err(Error::Validation("duplicate folded coupon parent".into()));
+            }
+            payments.entry(c.payment_step).or_default().push(c);
+        }
+        let rows = self.projections(
+            coupons
+                .iter()
+                .map(|c| (c.reset_step, c.index_start, c.index_end)),
+        )?;
+        let mut work = 0_u128;
+        for (pay, group) in payments {
+            let first = group
+                .iter()
+                .map(|c| c.reset_step)
+                .min()
+                .ok_or_else(|| Error::Internal("empty coupon group".into()))?;
+            work += (first..=pay).map(|k| self.nodes(k) as u128).sum::<u128>();
+            if work > 100_000_000 {
+                return Err(Error::Validation(
+                    "joint coupon folds exceed work limit".into(),
+                ));
+            }
+            let mut unit = vec![ScaledFloat::new(1.0); self.nodes(pay)];
+            let mut next = vec![ScaledFloat::new(0.0); unit.len()];
+            let mut scratch = ScaledSum::default();
+            for k in (first..pay).rev() {
+                let width = self.hazard_axis.width(k);
+                let amounts = group
+                    .iter()
+                    .filter(|c| c.reset_step == k)
+                    .map(|c| Self::coupon_cash(c, &rows))
+                    .collect::<Result<Vec<_>>>()?;
+                for (i, r) in self.calibrated_rates[k].values().enumerate() {
+                    let df = Compounding::Continuous.df_from_rate(r + spread.shift(r)?, dt)?;
+                    for (j, raw) in self.calibrated_hazards[k].values().enumerate() {
+                        let index = i * width + j;
+                        let branches = self.branches(k, i, j)?;
+                        let hold =
+                            scratch
+                                .sum(branches.0.into_iter().flat_map(|(child, p)| {
+                                    unit[child].mul_exact(ScaledFloat::new(p))
+                                }))?
+                                .mul_scaled(ScaledFloat::new(df));
+                        if !amounts.is_empty() {
+                            let row = result[k].get_or_insert_with(|| vec![0.0; self.nodes(k)]);
+                            row[index] =
+                                scratch
+                                    .sum(std::iter::once(ScaledFloat::new(row[index])).chain(
+                                        amounts.iter().flat_map(|cash| {
+                                            hold.mul_exact(ScaledFloat::new(cash[i]))
+                                        }),
+                                    ))?
+                                    .checked_value()?;
+                        }
+                        // The fixing interval belongs to the product. Earlier
+                        // fixings at this payment need the full alive unit.
+                        if k > first {
+                            let integrated = Self::effective_hazard(raw) * dt;
+                            let survival = if integrated < 700.0 {
+                                ScaledFloat::new((-integrated).exp())
+                            } else {
+                                // Even an underflowed unit may have representable cash.
+                                let half = (-0.5 * integrated).exp();
+                                if half == 0.0 {
+                                    return Err(Error::Computation(
+                                        "coupon survival exceeds supported exponent range".into(),
+                                    ));
+                                }
+                                ScaledFloat::new(half).mul_scaled(ScaledFloat::new(half))
+                            };
+                            next[index] = hold.mul_scaled(survival);
+                        }
+                    }
+                }
+                std::mem::swap(&mut unit, &mut next);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Value an alive claim and its parent-bound term coupons.
     ///
-    /// # Errors
-    ///
-    /// Returns an error when the tree is uncalibrated, a descriptor violates
-    /// its invariants (see [`NodeCoupon`]), or the valuator fails.
+    /// # Arguments
+    /// * `spread` - Original basis-point quote and compounding convention.
+    /// * `valuator` - Owner of recovery, settlement and exercise decisions.
+    /// * `node_coupons` - Unique full coupons excluded from ordinary due cash.
     pub fn price_with_node_coupons<V: TreeValuator>(
         &self,
         spread: LatticeSpread,
@@ -256,52 +369,43 @@ impl RatesCreditTree {
         let steps = self.config.steps;
         let dt = self.calibrated_dt()?;
 
-        let mut folded_by_step: Vec<Option<Vec<f64>>> = vec![None; steps];
-        for coupon in node_coupons {
-            coupon.validate(steps)?;
-            let folded = self.folded_increment_values(coupon, &spread)?;
-            match &mut folded_by_step[coupon.reset_step] {
-                Some(existing) => {
-                    for (slot, add) in existing.iter_mut().zip(folded) {
-                        *slot = checked_node(*slot + add)?;
-                    }
-                }
-                slot @ None => *slot = Some(folded),
-            }
-        }
-
-        let max_nodes = steps + 1;
-        let mut curr_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
-        let mut next_values: Vec<f64> = vec![0.0; max_nodes * max_nodes];
-        // One level, overwritten in place: a node reads only itself and nodes
-        // after it, which still hold the next level.
+        self.check_work(0, steps)?;
+        let folded = self.fold(node_coupons, &spread, dt)?;
+        let mut values = vec![0.0; self.nodes(steps)];
+        let mut next = vec![0.0; values.len()];
         let mut outcomes = if OUTCOMES {
-            vec![ClaimOutcomes::matured(); max_nodes * max_nodes]
+            vec![ClaimOutcomes::matured(); values.len()]
         } else {
             Vec::new()
         };
-
-        let mut trace = TreeRecorder::new("rates_credit", steps, |k| (k + 1).saturating_pow(2));
-        let mut terminal_capture = trace.as_mut().filter(|rec| rec.includes(steps));
-        for (index, value) in curr_values.iter_mut().enumerate() {
-            let rate = self.calibrated_rates[steps].value_unchecked(index / max_nodes);
+        let mut trace = TreeRecorder::new("rates_credit", steps, |k| self.nodes(k));
+        for (index, value) in values.iter_mut().enumerate() {
+            let time = self.calibration_times[steps];
             let claim = valuator.claim_at_maturity(&NodeState {
                 step: steps,
-                oas_bp: spread.shift(rate)? * 10_000.0,
+                index,
+                time,
+                centered: Some(
+                    self.rate_axis
+                        .centered(steps, index / self.hazard_axis.width(steps)),
+                ),
+                centered_hazard: Some(
+                    self.hazard_axis
+                        .centered(steps, index % self.hazard_axis.width(steps)),
+                ),
+                oas_bp: spread.bp,
+                oas_basis: Some(spread.compounding),
                 ..NodeState::default()
             })?;
-            *value = checked_node(claim.value())?;
+            *value = claim.checked_value()?;
             if OUTCOMES {
-                outcomes[index] = outcomes[index].exercised(&claim, self.calibration_times[steps]);
+                outcomes[index] = outcomes[index].exercised(&claim, time)
             }
-            if let Some(rec) = terminal_capture.as_mut() {
-                let hazard = self.calibrated_hazards[steps].value_unchecked(index % max_nodes);
+            if let Some(rec) = trace.as_mut().filter(|r| r.includes(steps)) {
                 let mut node = TreeNode {
                     step: steps,
                     index,
-                    time: self.calibration_times[steps],
-                    short_rate: Some(rate),
-                    hazard_rate: Some(Self::effective_hazard(hazard)),
+                    time,
                     value: Some(*value),
                     ..TreeNode::default()
                 };
@@ -309,132 +413,69 @@ impl RatesCreditTree {
                 rec.node(node);
             }
         }
-
-        let mut hazards = Vec::with_capacity(max_nodes);
-        let no_coupon = vec![0.0; max_nodes];
         for k in (0..steps).rev() {
-            let width = k + 1;
-            let mut level = trace.as_mut().filter(|rec| rec.includes(k));
-            hazards.clear();
-            hazards.extend(self.hazard_moves(k));
-
+            let mut capture = trace.as_mut().filter(|r| r.includes(k));
+            let time = self.calibration_times[k];
+            let width = self.hazard_axis.width(k);
             for (i, rate) in self.calibrated_rates[k].values().enumerate() {
-                let (p_r, rho_sd_r) = self.rate_moves(rate);
                 let shift = spread.shift(rate)?;
                 let df = Compounding::Continuous.df_from_rate(rate + shift, dt)?;
-
-                let up = &curr_values[(i + 1) * max_nodes..][..width + 1];
-                let down = &curr_values[i * max_nodes..][..width + 1];
-                let coupons = folded_by_step[k]
-                    .as_ref()
-                    .map_or(&no_coupon[..width], |folded| &folded[i * width..][..width]);
-                let row = &mut next_values[i * max_nodes..][..width];
-                for (j, ((slot, &(p_h, sd_h, hazard)), &coupon)) in
-                    row.iter_mut().zip(&hazards).zip(coupons).enumerate()
-                {
-                    let moves = Self::joint_moves(p_r, p_h, rho_sd_r * sd_h);
-                    let (uu, ud, du, dd) = moves;
-                    let expected = uu * up[j + 1] + ud * up[j] + du * down[j + 1] + dd * down[j];
+                let base = Compounding::Continuous.df_from_rate(rate, dt)?;
+                for (j, raw) in self.calibrated_hazards[k].values().enumerate() {
+                    let index = i * width + j;
+                    let hazard = Self::effective_hazard(raw);
+                    let branches = self.branches(k, i, j)?;
+                    let coupon = folded[k].as_ref().map_or(0.0, |row| row[index]);
                     let state = NodeState {
                         step: k,
-                        oas_bp: shift * 10_000.0,
+                        index,
+                        time,
+                        oas_bp: spread.bp,
+                        oas_basis: Some(spread.compounding),
+                        centered: Some(self.rate_axis.centered(k, i)),
+                        centered_hazard: Some(self.hazard_axis.centered(k, j)),
+                        shift: Some(shift),
+                        base_basis: Some(Compounding::Continuous),
+                        base_df: Some(base),
                         interest_rate: Some(rate),
                         hazard_rate: Some(hazard),
                         df: Some(df),
                     };
-                    let continuation = checked_node(df * expected + coupon)?;
+                    let continuation = checked_node(branches.value(&values, df)? + coupon)?;
                     let claim = valuator.claim_at_node(&state, continuation, dt)?;
-                    *slot = checked_node(claim.value())?;
+                    next[index] = claim.checked_value()?;
                     if OUTCOMES {
-                        let low = i * max_nodes + j;
-                        let high = low + max_nodes;
                         let held = ClaimOutcomes::held(
-                            [
-                                (uu, outcomes[high + 1]),
-                                (ud, outcomes[high]),
-                                (du, outcomes[low + 1]),
-                                (dd, outcomes[low]),
-                            ],
+                            branches.0.map(|(child, p)| (p, outcomes[child])),
                             hazard,
                             dt,
                         );
-                        outcomes[low] = held.exercised(&claim, self.calibration_times[k]);
+                        outcomes[index] = held.exercised(&claim, time);
                     }
-                    if let Some(rec) = level.as_mut() {
+                    if let Some(rec) = capture.as_mut() {
                         let mut node = TreeNode {
                             step: k,
-                            index: i * width + j,
-                            time: self.calibration_times[k],
+                            index,
+                            time,
                             short_rate: Some(rate),
                             hazard_rate: Some(hazard),
                             discount_factor: Some(df),
                             survival_probability: Some((-hazard * dt).exp()),
-                            value: Some(*slot),
+                            value: Some(next[index]),
                             ..TreeNode::default()
                         };
                         node.set_claim(claim);
                         rec.node(node);
-                        record_branches(rec, k, i, j, moves);
+                        branches.record(rec, k, index);
                     }
                 }
             }
-            std::mem::swap(&mut curr_values, &mut next_values);
+            std::mem::swap(&mut values, &mut next);
         }
-
         if let Some(mut rec) = trace {
-            rec.set_root(curr_values[0]);
-            rec.publish();
+            rec.set_root(values[0]);
+            rec.publish()
         }
-        Ok((
-            curr_values[0],
-            outcomes.first().copied().unwrap_or_default(),
-        ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::capture::{CaptureRequest, TreeWindow, with_capture};
-
-    #[test]
-    fn capture_joint_branches_preserves_saturated_marginals() -> Result<()> {
-        let request = CaptureRequest {
-            tree: Some(TreeWindow::default()),
-            paths: None,
-        };
-        let p_rate = 0.445;
-        let p_hazard = 1.0;
-        let residual = 1.0 - p_rate - p_hazard + p_rate;
-        assert!(residual < 0.0);
-        for dd in [residual, -1e-9] {
-            let (_, capture) = with_capture(Some(&request), || -> Result<()> {
-                let mut rec =
-                    TreeRecorder::new("rates_credit_factors", 1, |step| (step + 1).pow(2))
-                        .expect("valid window");
-                rec.node(TreeNode::default());
-                for index in 0..4 {
-                    rec.node(TreeNode {
-                        step: 1,
-                        index,
-                        time: 1.0,
-                        ..TreeNode::default()
-                    });
-                }
-                record_branches(&mut rec, 0, 0, 0, (p_rate, 0.0, p_hazard - p_rate, dd));
-                rec.publish();
-                Ok(())
-            })?;
-            let capture = capture.expect("requested capture");
-            if dd == residual {
-                let tree = capture.tree.expect("saturated hazard is admissible");
-                let weights: Vec<_> = tree.edges.iter().map(|e| e.probability).collect();
-                assert_eq!(weights, [0.0, 1.0 - p_rate, 0.0, p_rate]);
-            } else {
-                assert!(capture.error.is_some());
-                assert!(capture.tree.is_none());
-            }
-        }
-        Ok(())
+        Ok((values[0], outcomes.first().copied().unwrap_or_default()))
     }
 }

@@ -14,9 +14,7 @@ use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
 use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
 use finstack_quant_valuations_rates::swaption::BermudanSwaptionLmmPricer;
 use finstack_quant_valuations_rates::swaption::{
@@ -258,7 +256,7 @@ fn bench_bermudan_hw_tree(c: &mut Criterion) {
         let swaption = build_swaption(as_of);
         let market = build_market(as_of);
         let hw_params = resolve_hw1f_params(
-            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+            swaption.get_discount_curve_id().as_str(),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             "Bermudan tree",

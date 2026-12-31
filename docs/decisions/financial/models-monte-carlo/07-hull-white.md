@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-07: Hull–White exact transition and curve-fitted theta levels
 
 - Decision status: **Accepted — complete Hull–White endpoint and curve-fit package, 2026-11-11**.
-- Implementation status: Existing endpoint and curve-to-theta routes observed. The accepted checked endpoint stepping and dated caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent endpoint, range, exact-grid and curve-discount examples checked. Runtime, host and pricing qualification are pending.
+- Implementation status: 2026-12-30. Exact signed endpoint paths, shared scheduled noise loading and separate curve-bound joint paths.
+- Validation status: The cases below identify executable evidence. Runtime results belong to the shared model verification run.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -188,14 +188,31 @@ The live dated callers also use the monthly curve-to-theta helper
 and a separate direct Bermudan fit.
 [Theta process and fitting](../../../../finstack-quant/models/src/monte_carlo/process/ou.rs),
 [exact stepping](../../../../finstack-quant/models/src/monte_carlo/discretization/exact_hw1f.rs),
-[raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate.rs),
-[simulation moments](../../../../finstack-quant/models/src/monte_carlo/simulate/tests.rs),
+[raw simulation](../../../../finstack-quant/models/src/monte_carlo/simulate/runner.rs),
+[simulation moments](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs),
 [rates curve helper](../../../../finstack-quant/models/src/rates/hw1f/curve.rs),
 [dated rates driver](../../../../finstack-quant/models/src/rates/hw1f/mc.rs),
 [credit-line step](../../../../finstack-quant/models/src/monte_carlo/discretization/credit_line.rs),
 [MBS MC OAS](../../../../finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/mc_oas.rs).
 
-## Follow-up tracking
+## Implementation evidence, 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+[The explicit-level process](../../../../finstack-quant/models/src/monte_carlo/process/ou.rs)
+validates signed origin-based theta schedules and publishes only the
+short rate. [The exact transition](../../../../finstack-quant/models/src/monte_carlo/discretization/exact_hw1f.rs)
+integrates forcing over each actual stored interval. Scaled decay and
+forcing preserve consequential products. The joint and raw models
+share the checked endpoint loading without first requesting an
+unrepresentable standalone variance. The raw dispatcher admits only
+the exact scheme. A terminal rate option observes the rate coordinate
+explicitly and supplies no stochastic discount.
+
+The transition tests exercise the stored-endpoint example above,
+vanishing theta-weight products, tiny and large Gaussian loadings,
+invalid shocks, stale-grid invalidation and fixed Decimal reference
+paths. [Simulation cases](../../../../finstack-quant/models/src/monte_carlo/simulate/tests/core.rs)
+check raw moments. [Fitted paths](../../../../finstack-quant/models/src/rates/hw1f/fitted.rs)
+and [MBS MC OAS](../../../../finstack-quant/valuations/fixed-income/src/mbs_passthrough/metrics/mc_oas.rs)
+use the curve-bound rate model for dated work. Joint bank replay,
+linked credit dynamics and product exercise accuracy remain distinct
+from endpoint qualification.

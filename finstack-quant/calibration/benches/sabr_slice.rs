@@ -37,6 +37,14 @@ fn bench_sabr_slice(c: &mut Criterion) {
     });
     let settings = CalibrationConfig::default();
     let params = VolSurfaceParams {
+        sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        },
+        sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
         vol_surface_id: "SPY-VOL".to_string(),
         base_date,
         underlying_ticker: "SPY".to_string(),

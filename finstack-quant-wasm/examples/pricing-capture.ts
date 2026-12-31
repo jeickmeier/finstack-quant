@@ -168,6 +168,9 @@ export function pricingReport(): string {
       time_grid: { type: 'uniform', expiry: 1, num_steps: 24 },
       num_paths: 512,
       seed: '17',
+      currency: 'USD',
+      antithetic: false,
+      use_parallel: false,
       capture: { mode: 'all' },
     }
   );

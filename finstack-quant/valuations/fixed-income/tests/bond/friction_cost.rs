@@ -67,11 +67,7 @@ fn call_friction_raises_callable_price_toward_straight() {
 
     let steps = 60usize;
     let vol = 0.01;
-    let mut tree = ShortRateTree::new(ShortRateTreeConfig {
-        steps,
-        volatility: vol,
-        ..Default::default()
-    });
+    let mut tree = ShortRateTree::new(ShortRateTreeConfig::ho_lee(steps, vol));
     tree.calibrate(discount_curve.as_ref(), time_to_maturity)
         .unwrap();
 
@@ -124,7 +120,7 @@ fn call_friction_raises_callable_price_toward_straight() {
 }
 
 /// Callable-bond values at a non-zero OAS: the OAS reaches the valuator and
-/// the short-rate induction unchanged. Tree prices are pinned per libm.
+/// the short-rate induction unchanged. Price ranges use independent Decimal references.
 #[test]
 fn callable_bond_tree_prices_are_bit_pinned() {
     use finstack_quant_valuations_core::pricer::ModelKey;
@@ -187,12 +183,27 @@ fn callable_bond_tree_prices_are_bit_pinned() {
         );
     }
 
-    // Ho-Lee, BDT, Black-Karasinski, then the bond-pricer BDT and Hull-White
-    // values, re-pinned on macOS when the lattices began kink-correcting the
-    // macOS and Linux libm produce nearby bit patterns for these prices. Keep
-    // the accepted bounds tight around the observed values on both platforms.
+    // MODELS-NUMERICAL-003–007 retired the split/naive rollback,
+    // synthetic terminal quotes, unscaled binary drift recurrences, capped
+    // BDT fits and Euler branches. The old macOS samples lay at bit
+    // positions 4652314062403719576, 4652323155517882489,
+    // 4652324286871007264, 4652322927094764552 and
+    // 4652316577323931156–4652316577323931161, respectively.
     //
-    // Re-pinned on macOS when holiday exercise began settling on the next
+    // Independent 40-digit Decimal state-price calculation. Fit each
+    // Gaussian center by the exact discounted mass ratio and each
+    // lognormal center by Newton iteration on the median quote. Use the
+    // OU conditional mean and variance for both trinomials, 75 bp of
+    // continuous spread and the linear crossing-cell correction. The
+    // three direct runs use 60 continuous intervals to Jan 1, 2030.
+    // The owner's BDT uses 142 Simple intervals. Hull-White uses ten
+    // intervals per coupon to Jan 2, 2030. The resulting amounts are
+    // 1045.74768496779717252, 1047.81521975624349793,
+    // 1048.07655319621271978, 1047.76328235236174504 and
+    // 1046.31863850936336811. Preserve every earlier ULP width about
+    // these independent centers, including the six-value HW interval.
+    //
+    // Historical comparison when holiday exercise began settling on the next
     // business day: the New Year 2027-01-01 call settles Monday 2027-01-04
     // beside that day's coupon. The lattices fell by about USD 20 to
     // 1,045.75-1,048.07 (bond-pricer BDT 1,047.76 with its step search aligned
@@ -204,17 +215,17 @@ fn callable_bond_tree_prices_are_bit_pinned() {
     // the same date shift.
     // The Linux bounds are not yet re-observed.
     const PIN_BOUNDS: [(u64, u64); 5] = [
-        (4_652_314_062_403_719_575, 4_652_314_062_403_719_577),
-        (4_652_323_155_517_882_488, 4_652_323_155_517_882_490),
-        (4_652_324_286_871_007_263, 4_652_324_286_871_007_265),
+        (4_652_314_062_403_719_576, 4_652_314_062_403_719_578),
+        (4_652_323_155_517_882_489, 4_652_323_155_517_882_491),
+        (4_652_324_304_874_506_380, 4_652_324_304_874_506_382),
         (4_652_322_927_094_764_551, 4_652_322_927_094_764_553),
-        (4_652_316_577_323_931_156, 4_652_316_577_323_931_161),
+        (4_652_316_573_483_951_062, 4_652_316_573_483_951_067),
     ];
     let got: [u64; 5] = bits.try_into().expect("five tree prices");
     assert!(
         got.iter()
             .zip(PIN_BOUNDS)
             .all(|(bits, (min, max))| (min..=max).contains(bits)),
-        "callable bond tree prices moved off the macOS and Linux libm pins: {got:?}"
+        "callable bond tree prices moved off the Decimal references: {got:?}"
     );
 }

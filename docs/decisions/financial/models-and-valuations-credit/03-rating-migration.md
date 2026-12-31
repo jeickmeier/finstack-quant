@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-03: Rating transition, generator recovery and path simulation
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Current behavior observed in the source listed below. The accepted contract requires Rust and caller reconciliation.
-- Validation status: Independent formula and boundary examples evaluated. Production tests, host checks and empirical qualification were not run.
+- Implementation status: Explicit scales, checked rows, bounded projection and recovery, fit diagnostics and controlled simulation implemented in Rust and both host adapters.
+- Validation status: The scoped Rust models run passed the tests for this record. Python API documentation checks passed.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -188,7 +188,28 @@
     valuation and regulatory uses keep their own decisions.
     [S&P cohort methodology](https://www.maalot.co.il/Publications/FTS20250331162126.pdf#page=67).
 
-## Observed behavior
+## Implementation reconciliation
+
+[Migration](../../../../finstack-quant/models/src/credit/migration/mod.rs)
+requires an ordered scale and explicit default designation. The matrix wire
+carries ordered rows and rebuilds validated state. Computed rows expose
+the largest actual cleanup. Normalization uses exact mass and rounds the
+remaining mass into the largest cell within the full correction budget. Generator fitting requires an explicit policy
+and separate correction and projection residual limits. Bare restored
+matrices carry no inferred fit or sampling provenance.
+
+Both simulation routes use a shared fallible jump sampler, a seed and
+stream, and a budget for path starts and holding draws. A freshly
+sampled matrix retains its terminal counts and controls. Conditional
+default frequency distinguishes an empty or undesignated sample from
+observed zero. [Fixed replay tests](../../../../finstack-quant/models/src/credit/migration/tests.rs)
+use NumPy PCG64 raw seed 7, stream 0, with open 52-bit midpoint holding
+draws and a separate destination draw only for observed jumps. The
+20-year, 10% exit-rate reference gives 54 defaults in 64 paths. Model
+qualification for a particular population remains external. Factor lookup
+and inversion now live exclusively on the [selected table](02-pd-scales-and-rating-data.md).
+
+## Historical observations at the source revision
 
 - Transition construction accepts edge excursions of `1e−12` and row sums
   within `1e−8`, clips entries, and tolerates small positive default leakage.
@@ -250,8 +271,3 @@ Owners: [matrix.rs](../../../../finstack-quant/models/src/credit/migration/matri
   conditioning and repeated spectra, independent exponential and semigroup
   comparisons, fixed-stream path and boundary cases, statistical uncertainty,
   schema/host/worker tests and source-specific cohort validation.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

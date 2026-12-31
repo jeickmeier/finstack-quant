@@ -26,7 +26,8 @@
 
 - Decision status: **Accepted — complete checked CDS option risk and implied volatility package, 2026-11-13**.
 - Amended 2026-12-16 to apply the selected spread model in risk and volatility inversion.
-- Validation status: Source inspected and independent arithmetic probes completed. Production pricing, replay and host parity have not been qualified.
+- Implementation status: See the [2026-12-30 implementation update](#implementation-update-2026-12-30).
+- Validation status: The Rust cases cover the specific inputs and rejection paths described below. External comparisons apply only to their stated terms.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -302,6 +303,63 @@ point. The full lifecycle and reporting requirements remain separate.
 The [CDX comparison](../../../../goldens/data/pricing/bloomberg/cds_option/RECONCILIATION.md)
 records the instrument results and the outstanding Bloomberg inputs.
 
+## Implementation update, 2026-12-30
+
+The live, depleted and confirmed option branches provide one raw
+holder value before currency finalization. The
+[registry test](../../../../finstack-quant/valuations/credit/src/family.rs)
+checks exact agreement of the raw default and registered dispatches
+for a single-name swap and a spread option.
+
+The standalone [implied volatility solver](../../../../finstack-quant/valuations/credit/src/cds_option/pricer.rs)
+takes a currency premium, a positive same-currency cash tolerance and an
+optional starting volatility. It uses the forward exercise state without
+requiring a volatility surface, checks stochastic support and the price
+range, brackets in total deviation and verifies the repriced premium with
+the pricing allowance. A generic metric without those cash inputs cannot
+request inversion. The typed Python and WASM methods take the same inputs.
+
+Resolved cash has no live spread diffusion. An unpaid future amount
+retains discount risk, and a physical delivery uses the underlying
+product risk with the batch recalibration provider until transfer.
+
+The [solver tests](../../../../finstack-quant/valuations/credit/src/cds_option/spread_quadrature/tests.rs)
+cover independent premium inputs, wrong currency and flat or depleted
+states.
+
+The [parallel spread gamma](../../../../finstack-quant/valuations/credit/src/cds_option/metrics/delta.rs)
+replays the equivalent par center and the two parallel quote shifts.
+The `spread_gamma` key reports the resulting PV second difference
+divided by the squared decimal spread step. The [credit attribution
+consumer](../../../../finstack-quant/attribution/src/metrics_based/credit.rs)
+uses this unit. Only the CDX market model offers `gamma`, the
+dimensionless change in delta across the ±5 bp spot interval.
+
+The [benchmark](../../../../finstack-quant/calibration/benches/credit_cs01_pricing.rs)
+uses independently bootstrapped −1, 0 and +1 bp par strips, daily
+default integration and a split 128-node option integral. The USD
+10 million payer has curvature of 3,264,808,667.77 USD per squared
+decimal spread. The dimensionless hedge ratio remains 0.97599179.
+
+The [risk estimator](../../../../finstack-quant/valuations/credit/src/cds_option/estimate.rs)
+propagates the observed normalized mean-fit residual, integration and
+tail budgets, and floating-point allowances from each native option
+repricing. The live parallel and bucketed spread and rate stencils,
+recovery, default jump, hedge ratio, gamma, model Vega and daily
+diffusion Theta use those allowances. The spread shocks retain the
+opening exercise payment and volatility, including surface-derived
+volatility. A clean hedge span whose interval touches zero fails before
+division. Vega below the negative allowance is a pricing inconsistency.
+
+Results retain their computed signs and amounts. The metric siblings
+`cds_option_allowance::absolute::<metric>` and
+`cds_option_allowance::unresolved::<metric>` give the propagated
+amount and a sign diagnostic. The diagnostic is one for a nonzero
+allowance spanning zero. The zero-intensity payer exercises that
+case for Vega and daily Theta. These are operational estimates.
+They do not bound upstream calibration error, full calendar rolls or
+cash and delivered-trade risk transferred to another owner.
+
 ## Observed behavior
 
 The following observations describe the November audit revision above.
@@ -395,8 +453,3 @@ uses the dated model.
   default and settlement branches, both rate and recovery bases,
   bump-size convergence and error amplification, payer/receiver
   parity, IV endpoint/flat/near-flat cases and exact host parity.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

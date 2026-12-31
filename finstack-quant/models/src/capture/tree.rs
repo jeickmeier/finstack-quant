@@ -256,8 +256,13 @@ impl Topology {
         match model {
             "deterministic_discount_curve"
             | "rates_credit_deterministic"
+            | "ho_lee_deterministic"
+            | "black_derman_toy_deterministic"
+            | "black_karasinski_deterministic"
+            | "crr_deterministic"
             | "leisen_reimer_deterministic" => Self::Single,
             "leisen_reimer"
+            | "crr"
             | "normal_futures"
             | "ho_lee"
             | "black_derman_toy"
@@ -277,7 +282,11 @@ impl Topology {
         match self {
             Self::Single => width == 1,
             Self::Binomial => width == step.saturating_add(1),
-            Self::Joint => width == step.saturating_add(1).saturating_pow(2),
+            // A zero-volatility axis has width one at every level.
+            Self::Joint => (0..=2).any(|axes| {
+                width == step.saturating_add(1).saturating_pow(axes)
+                    && previous.is_none_or(|prev| prev == step.saturating_pow(axes))
+            }),
             // BK expands by two until its fixed boundary is reached.
             Self::BlackKarasinski => {
                 width >= 3
@@ -289,7 +298,11 @@ impl Topology {
             }
             // Hull–White chooses the next spacing on each interval. A new
             // level can widen or shrink depending on the calibrated grid.
-            Self::HullWhite => width >= 3 && width % 2 == 1 && (step != 1 || width == 3),
+            Self::HullWhite => {
+                width % 2 == 1
+                    && (width != 1 || previous.is_none_or(|prev| prev == 1))
+                    && (step != 1 && previous != Some(1) || width <= 3)
+            }
             Self::Custom => width > 0,
         }
     }
@@ -305,6 +318,10 @@ impl Topology {
         match self {
             Self::Single => branches.len() == 1,
             Self::Binomial => matches!(branches, [a, b] if a.child == i && b.child == i + 1),
+            Self::Joint if next == 1 => matches!(branches, [a] if a.child == 0),
+            Self::Joint if next.checked_sub(2) == Some(parent.step) => {
+                matches!(branches, [a, b] if a.child == i && b.child == i + 1)
+            }
             Self::Joint => {
                 // Two independent storage indices each advance by zero or one.
                 // Width validation bounds both strides by the node budget.
@@ -317,6 +334,7 @@ impl Topology {
                     low + stride + 2,
                 ])
             }
+            Self::HullWhite if branches.len() == 1 => width == next && branches[0].child == i,
             Self::HullWhite | Self::BlackKarasinski => {
                 let [low, middle, high] = branches else {
                     return false;
@@ -427,6 +445,7 @@ impl TreeDataset {
             ));
         }
         let mut edges = self.edges.as_slice();
+        let mut level_branches = 0;
         for parent in self.nodes.iter().take_while(|n| n.step < self.end_step) {
             let level = parent.step - self.start_step;
             let child_width = widths[level + 1];
@@ -434,6 +453,13 @@ impl TreeDataset {
                 .iter()
                 .take_while(|e| e.step == parent.step && e.parent == parent.index)
                 .count();
+            if parent.index == 0 {
+                level_branches = count;
+            } else if matches!(topology, Topology::HullWhite) && count != level_branches {
+                return Err(Error::Validation(
+                    "inconsistent Hull-White noise regime within a level".into(),
+                ));
+            }
             let (branches, rest) = edges.split_at(count);
             edges = rest;
             let mut last_child = None;

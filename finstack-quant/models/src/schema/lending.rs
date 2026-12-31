@@ -6,8 +6,8 @@ use crate::credit::{
         RecoveryStructure,
     },
     lgd::{
-        BetaRecovery, CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator,
-        SeniorityCalibration, SeniorityClass, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
+        CollateralPiece, CreditConversionFactor, DownturnLgd, EadCalculator, SeniorityCalibration,
+        WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
     },
     liability_management::{
         ExchangeOffer, ExchangeType, LmeTerms, analyze_exchange_offer, analyze_lme,
@@ -23,7 +23,7 @@ use serde_json::Value;
 use time::macros::date;
 
 pub(super) fn downturn_lgd() -> Result<Vec<Value>> {
-    example(&DownturnLgd::regulatory_floor(0.05, 0.25)?)
+    example(&DownturnLgd::add_on_and_floor(0.05, 0.25)?)
 }
 
 fn revolver() -> Result<EadCalculator> {
@@ -35,16 +35,15 @@ pub(super) fn ead_calculator() -> Result<Vec<Value>> {
 }
 
 pub(super) fn seniority_calibration() -> Result<Vec<Value>> {
-    // These moments yield exact beta shapes even after schema example rounding.
-    example(&SeniorityCalibration {
-        source: "Illustrative secured recoveries".into(),
-        classes: vec![(SeniorityClass::SeniorSecured, BetaRecovery::new(0.5, 0.25)?)],
-    })
+    example(&SeniorityCalibration::from_registry_id(
+        "illustrative_recovery_a_v1",
+    )?)
 }
 
 fn workout() -> Result<WorkoutLgd> {
     WorkoutLgd::builder()
         .collateral(CollateralPiece::new(
+            4,
             WorkoutCollateralType::Receivables,
             80.0,
             0.25,
@@ -88,10 +87,11 @@ pub(super) fn exchange_offer_analysis() -> Result<Vec<Value>> {
 
 fn tender() -> LmeTerms {
     LmeTerms::TenderOffer {
-        notional: 100.0,
-        participation_fraction: 0.75,
-        ebitda: Some(20.0),
-        purchase_price_fraction: 0.82,
+        notional: Money::from((100_i64, Currency::USD)),
+        participation_fraction: rust_decimal::Decimal::new(75, 2),
+        gross_debt: Some(Money::from((150_i64, Currency::USD))),
+        ebitda: Some(Money::from((20_i64, Currency::USD))),
+        purchase_price_fraction: rust_decimal::Decimal::new(82, 2),
     }
 }
 
@@ -225,7 +225,7 @@ pub(super) fn ohlson_o_score_input() -> Result<Vec<Value>> {
 
 const ZMIJEWSKI: ZmijewskiInput = ZmijewskiInput {
     net_income_to_total_assets: 0.1,
-    total_liabilities_to_total_assets: 0.4,
+    total_debt_to_total_assets: 0.4,
     current_assets_to_current_liabilities: 2.0,
 };
 const SCORE_REQUEST: CreditScoreRequest = CreditScoreRequest::ZmijewskiScore(ZMIJEWSKI);
@@ -238,10 +238,6 @@ pub(super) fn credit_score_request() -> Result<Vec<Value>> {
     example(&SCORE_REQUEST)
 }
 
-pub(super) fn credit_score_report() -> Result<Vec<Value>> {
-    example(&scoring::credit_score_report(&SCORE_REQUEST)?)
-}
-
 pub(super) fn scoring_result() -> Result<Vec<Value>> {
-    example(&scoring::zmijewski_score(&ZMIJEWSKI)?)
+    example(&scoring::credit_score(&SCORE_REQUEST)?)
 }

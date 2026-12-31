@@ -33,19 +33,7 @@
 //! Bayer-Friz-Gatheral rBergomi model is defined with `Ỹ`. See
 //! [`RiemannLiouvilleVolterra`](super::super::rng::volterra::RiemannLiouvilleVolterra).
 //!
-//! # Design Notes
-//!
-//! The variance process V_t is a *functional* of the entire Volterra path, not
-//! a diffusive state variable. The standard `drift`/`diffusion` interface
-//! cannot express this non-Markovian dependence on path history. Accordingly,
-//! `drift` and `diffusion` are implemented as formal no-ops — the actual
-//! dynamics are handled entirely by the dedicated
-//! [`RoughBergomiEuler`](super::super::discretization::rough_bergomi::RoughBergomiEuler)
-//! discretization, which tracks the accumulated Volterra process internally.
-//!
-//! This is analogous to how the Heston process provides `drift`/`diffusion` for
-//! generic Euler schemes but is typically paired with the QE discretization that
-//! bypasses them.
+//! The discretization uses the variance of each actual sampled row for compensation.
 //!
 //! # References
 //!
@@ -97,22 +85,39 @@ static NEXT_ROUGH_BERGOMI_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 /// Serialization carries the forward variance curve `xi`; it is required on
 /// deserialization.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawBergomi", deny_unknown_fields)]
+#[schemars(!try_from)]
 pub struct RoughBergomiParams {
     /// Risk-free rate (annual, continuously compounded).
-    pub r: f64,
+    pub(crate) r: f64,
     /// Dividend yield (annual, continuously compounded).
-    pub q: f64,
+    pub(crate) q: f64,
     /// Hurst exponent H ∈ (0, 0.5), typically 0.07–0.12 for equity indices.
-    pub hurst: HurstExponent,
-    /// Vol-of-vol scaling (η > 0).
-    pub eta: f64,
+    pub(crate) hurst: HurstExponent,
+    /// Vol-of-vol scaling (η ≥ 0).
+    pub(crate) eta: f64,
     /// Spot-vol correlation ρ ∈ [-1, 1].
-    pub rho: f64,
+    pub(crate) rho: f64,
     /// Initial forward variance curve ξ₀(t).
-    pub xi: ForwardVarianceCurve,
+    pub(crate) xi: ForwardVarianceCurve,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawBergomi {
+    r: f64,
+    q: f64,
+    hurst: HurstExponent,
+    eta: f64,
+    rho: f64,
+    xi: ForwardVarianceCurve,
+}
+impl TryFrom<RawBergomi> for RoughBergomiParams {
+    type Error = finstack_quant_core::Error;
+    fn try_from(p: RawBergomi) -> finstack_quant_core::Result<Self> {
+        Self::new(p.r, p.q, p.hurst, p.eta, p.rho, p.xi)
+    }
+}
 impl RoughBergomiParams {
     /// Create new rBergomi parameters with full validation.
     ///
@@ -120,8 +125,8 @@ impl RoughBergomiParams {
     ///
     /// * `r` - Risk-free rate (must be finite)
     /// * `q` - Dividend yield (must be finite)
-    /// * `hurst` - Hurst exponent; warns if not rough (H ≥ 0.5)
-    /// * `eta` - Vol-of-vol (must be positive and finite)
+    /// * `hurst` - Hurst exponent; must be strictly between zero and one half
+    /// * `eta` - Vol-of-vol (must be nonnegative and finite)
     /// * `rho` - Spot-vol correlation (must be in [-1, 1] and finite)
     /// * `xi` - Forward variance curve (passed through as-is)
     ///
@@ -147,9 +152,9 @@ impl RoughBergomiParams {
                 "rBergomi parameter q must be finite, got {q}"
             )));
         }
-        if eta <= 0.0 || !eta.is_finite() {
+        if eta < 0.0 || !eta.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "rBergomi parameter eta must be positive and finite, got {eta}"
+                "rBergomi parameter eta must be nonnegative and finite, got {eta}"
             )));
         }
         if !(-1.0..=1.0).contains(&rho) || !rho.is_finite() {
@@ -159,13 +164,9 @@ impl RoughBergomiParams {
         }
 
         if !hurst.is_rough() {
-            tracing::warn!(
-                h = hurst.get_value(),
-                "rBergomi Hurst exponent H = {:.4} is not rough (H >= 0.5). \
-                 The model is designed for rough volatility; results may not \
-                 match empirical skew behavior.",
-                hurst.get_value()
-            );
+            return Err(finstack_quant_core::Error::Validation(
+                "rough paths require 0 < H < 0.5".into(),
+            ));
         }
 
         Ok(Self {
@@ -184,11 +185,7 @@ impl RoughBergomiParams {
 /// State: \[S\] (spot only; variance is a functional of the Volterra path and
 /// is reconstructed by the discretization).
 ///
-/// Factors: 3 — one independent standard normal for the uncorrelated spot
-/// component, one Riemann-Liouville Volterra increment `ΔỸ` (accumulated into
-/// the variance), and one unit-variance driving Brownian normal (used for the
-/// exact spot–vol correlation). The latter two are supplied by the engine's
-/// fractional noise integration.
+/// Factors are Brownian drive, newest-cell residual and independent innovation.
 #[derive(Debug, Clone)]
 pub struct RoughBergomiProcess {
     id: u64,
@@ -196,7 +193,11 @@ pub struct RoughBergomiProcess {
 }
 
 impl RoughBergomiProcess {
-    /// Create a new rBergomi process from validated parameters.
+    /// Create a new rough Bergomi process.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Validated dynamics and schedules on the model-year clock.
     pub fn new(params: RoughBergomiParams) -> Self {
         Self {
             id: NEXT_ROUGH_BERGOMI_PROCESS_ID.fetch_add(1, Ordering::Relaxed),
@@ -226,17 +227,8 @@ impl StochasticProcess for RoughBergomiProcess {
     }
 
     fn num_factors(&self) -> usize {
-        // z[0] = independent normal (uncorrelated spot component),
-        // z[1] = RL Volterra increment ΔỸ (accumulated into the variance),
-        // z[2] = unit-variance driving Brownian normal (spot–vol correlation).
         3
-    }
-
-    fn requires_injected_noise(&self) -> bool {
-        // z[1]/z[2] must be Volterra increments and their driving normals,
-        // generated jointly on the full grid; i.i.d. engine noise is invalid.
-        true
-    }
+    } // Brownian drive, near residual, independent model draw
 
     fn hurst_exponent(&self) -> Option<f64> {
         Some(self.params.hurst.get_value())
@@ -246,20 +238,26 @@ impl StochasticProcess for RoughBergomiProcess {
         Some("rough_bergomi_euler")
     }
 
-    /// Formal no-op: actual drift is applied by the rBergomi discretization.
-    fn drift(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
-        out[0] = 0.0;
+    fn drift(&self, _t: f64, _x: &[f64], _out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        Err(finstack_quant_core::Error::Validation(
+            "rough drift requires a grid-bound history".into(),
+        ))
     }
 
-    /// Formal no-op: actual diffusion is applied by the rBergomi discretization.
-    fn diffusion(&self, _t: f64, _x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        out[0] = 0.0;
-        Ok(())
+    fn diffusion(&self, _t: f64, _x: &[f64], _out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        Err(finstack_quant_core::Error::Validation(
+            "rough diffusion requires a grid-bound history".into(),
+        ))
     }
 
     #[inline]
-    fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut PathState,
+    ) -> finstack_quant_core::Result<()> {
         state.set(StateKey::Spot, x[0]);
+        Ok(())
     }
 }
 
@@ -307,7 +305,7 @@ mod tests {
         let restored: RoughBergomiParams =
             serde_json::from_value(json.clone()).expect("valid nested Hurst exponent");
         assert_eq!(restored.hurst, params.hurst);
-        for h in [-0.5, 0.0, 1.0, 1.5] {
+        for h in [-0.5, 0.0, 0.5, 0.75, 1.0, 1.5] {
             json["hurst"]["h"] = serde_json::json!(h);
             assert!(serde_json::from_value::<RoughBergomiParams>(json.clone()).is_err());
         }
@@ -327,9 +325,8 @@ mod tests {
     }
 
     #[test]
-    fn test_eta_must_be_positive() {
-        let res = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 0.0, -0.9, make_xi());
-        assert!(res.is_err());
+    fn eta_allows_zero() {
+        assert!(RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 0., -0.9, make_xi()).is_ok());
 
         let res = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), -1.0, -0.9, make_xi());
         assert!(res.is_err());
@@ -368,22 +365,15 @@ mod tests {
     }
 
     #[test]
-    fn test_drift_diffusion_are_noop() {
+    fn markov_coefficient_queries_are_rejected() {
         let params = RoughBergomiParams::new(0.05, 0.02, make_hurst(0.1), 1.9, -0.9, make_xi())
             .expect("valid");
         let process = RoughBergomiProcess::new(params);
 
         let x = [100.0];
-        let mut drift = [f64::NAN];
-        let mut diff = [f64::NAN];
-
-        process.drift(0.5, &x, &mut drift);
-        process
-            .diffusion(0.5, &x, &mut diff)
-            .expect("valid diffusion");
-
-        assert_eq!(drift[0], 0.0);
-        assert_eq!(diff[0], 0.0);
+        let mut diff = [0.; 2];
+        assert!(process.drift(0.5, &x, &mut diff).is_err());
+        assert!(process.diffusion(0.5, &x, &mut diff).is_err());
     }
 
     #[test]
@@ -394,7 +384,7 @@ mod tests {
 
         let x = [105.0];
         let mut state = PathState::new(0, 0.0);
-        process.populate_path_state(&x, &mut state);
+        process.populate_path_state(&x, &mut state).unwrap();
 
         assert_eq!(state.get(StateKey::Spot), Some(105.0));
     }

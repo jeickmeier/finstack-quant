@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-18: Tranche premium, protection, recovery writedown and settlement
 
 - Decision status: **Accepted — complete checked tranche cashflows and settlement package, 2026-11-13**.
-- Implementation status: Accepted target. The observed behavior appears below.
-- Validation status: Source inspected and independent arithmetic examples executed. Production valuation, dated market comparisons and host parity remain open.
+- Implementation status: Explicit schedules, civil-close loss projection, daily opening-balance premium, actual payment dates, confirmed entitlements, relative discounting and clean or dirty residual quotes are implemented in the native [tranche engine](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing).
+- Validation status: Native payment, quote, settlement, calibration and work-limit cases passed, as did the Python and Node valuation parity suites. Independent qualification beyond those cases remains open.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -44,7 +44,7 @@
    notional. Use their checked adjacent differences
    `ΔL_d=L(d)−L(d−1)` and `ΔW_d=W(d)−W(d−1)`.
    Only loss generates protection cash. Both reductions update
-   outstanding at close of `d) for subsequent coupon accrual.
+   outstanding at close of `d` for subsequent coupon accrual.
    Use the validated outstanding and capacity checks directly.
    Exclude historical erosion from modeled cash and propagate
    model inconsistency and numerical indeterminacy.
@@ -210,7 +210,101 @@
    calibration, CREDIT-19 risk, Python, WASM, schemas, declarations,
    parity, docs and fixtures with this Rust path.
 
+## Implementation update
+
+[Schedules](../../../../finstack-quant/valuations/credit/src/cds_tranche/schedule.rs)
+retain the original accrual anchor and finish after the maturity close.
+The [calibration quote](../../../../finstack-quant/calibration/src/quotes/cds_tranche.rs)
+carries its own mandatory schedule and coverage terms. Admission checks
+dates, controls and signed coupon before calibration. The step no longer
+infers a second date regime. The serialization contract covers Rust and
+the corresponding Python and Node parity cases.
+The scoped native schedule checks passed for the quarterly roll through
+22 September 2025, authored monthly payments, and the 21 March 2030
+exclusive boundary for a 20 March maturity. The projected rows also
+matched the exported schedule, including same-day cashflow ordering.
+All three tests in `schedule.rs` passed for one-day protection, malformed
+authored slices and a dated loss during a leap-year coupon. In that
+ACT/365L case ten days at full face and ten at half face
+earn 0.04098360655737705 years of original face. The December prefix uses
+the denominator of its enclosing March 2024 coupon.
+
+[Settlement terms](../../../../finstack-quant/valuations/credit/src/cds_tranche/settlement.rs)
+select civil-day payment or a positive business-day delay, same-day cash
+eligibility, dirty or dated clean quotes and numerical limits.
+[Confirmed balances](../../../../finstack-quant/valuations/credit/src/cds_tranche/claims.rs)
+support scheduled, settled and dated itemized states. Itemized net claims
+replace their components. Partial balances and booked settlements must
+reconcile exactly. Future events and unresolved overdue claims fail.
+Six native tests exercised these states, including cross-period rebate
+resolution and the fully eroded June 2026 example below. The latter
+returned USD 108,746 with same-day cash and USD 128,746 without it.
+The tranche period-cash override now keeps modeled protection out of
+realized attribution. It uses contractual payment cutoffs and authenticated
+scheduled or settled amounts. A partial balance without an exchange date
+cannot supply a dated period receipt. Prospective ladders continue to use
+the projected schedule. The earlier attribution run identified USD 35.071604
+of expected protection entering the January 2025 ledger. The period-cash
+test passed the June 2024 coupon cutoff, the USD 823.78 net settlement
+on both holder sides and rejection of an undated partial payment.
+
+The one-day [breakeven reference](../../../../finstack-quant/valuations/tests/core/breakeven.rs)
+uses a 3–7% tranche with no scheduled or confirmed January 1 receipts.
+Independent conditional binomial integration on 1 and 2 January 2025,
+conditioning the original survival and discount curves on the second
+close, gives USD 1,184.382032 of carry. The central one-point
+correlation sensitivity is USD 19,136.416147. Orders 192, 256 and 384
+agreed within USD 1e-8 on both quantities. Rust and Python returned
+the corresponding linear breakeven of −0.061891528 correlation points
+within the original tolerance.
+
+[The native projection](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/prepared.rs)
+retains ordered civil closes, separate loss and recovery erosion, signed
+payments, discount factors, contributions, raw and finalized amounts, and
+operational allowances. The report identifies the active law, selected
+curve binding or fixed correlation, index and discount IDs, payment rule,
+same-day cutoff, calendars and requested limits. Historical balances and
+dated opening, closing and cumulative balances accompany the daily year
+fractions and payment dates. Protection uses a discrete civil-close approximation.
+A default on a covered day first reduces the next opening premium balance.
+The active span is bounded at 100,000 days. Net adjacent discount coefficients
+propagate shared loss-node allowance into protection PV. The premium allowance
+uses both channels on each future opening after the known first balance.
+
+Independent controls for the daily profile include a two-day full pool
+at 1% annual hazard and 40% recovery. A 64-digit decimal calculation gives
+USD 328.596463310459 protection, 59.21889768934674 bp clean par and
+7.888546360076475 bp dirty par for USD 10 million and one business day
+of protection lag. The multi-year reference set covers 16 distinct Gaussian
+cases across 22 scenario marks. Independent orders 192 and 256 gave a
+maximum difference of USD 5.71e-7. Fixed controls and input conventions
+are retained in the [credit tests](../../../../finstack-quant/valuations/credit/tests).
+The independent calibration controls cover 125-name conditional binomials
+using SciPy's regularized beta function and 160- and 224-point Legendre
+quadrature at the civil closes. The native run passed the CDX curve and
+full credit desk examples as well as off-grid Gaussian repricing.
+The two-name Student-t reference at
+32 degrees of freedom and correlation 0.30 uses Gauss–Hermite and
+generalized Laguerre quadrature at orders 96, 160 and 224. The native
+fitted and literal Student-t settlement and correlation-risk case passed
+after separating validation of the published fit from the two scalar
+correlation trials.
+
+The scoped native checks passed the two-close clean and dirty quote
+example, the USD 125,000 same-day payment without a live curve, and
+rejection for insufficient factor and conditional-state budgets.
+The first multi-year runs hit wall-time limits on several repeated
+full projections. After exact-input reuse and bounded parallel daily
+integration, the four affected cases passed in 1.3 to 11.1 seconds
+under the original controls. The scoped native reruns passed 138 tranche
+unit tests, 16 credit integration tests and 78 valuation integration
+tests. The valuation parity suites passed all 16 Python and 40 Node
+checks. Separate Node checks covered fitted Student-t, 125-name loss and
+restored maturity selection.
+
 ## Observed behavior
+
+The observations below describe the audited source revision above. The implementation update records subsequent changes.
 
 ### Choice and rationale
 
@@ -308,15 +402,10 @@ tranche discount trace.
 [CORE-MARKET-19's complete accepted package](../core-market/credit-index-composition.md#accepted-decision-explicit-credit-pool-composition-and-exact-issuer-contracts)
 separates future pool/member cash recovery, hazard construction metadata and
 historical default/recovery state. Resolve observed state or an explicitly
-retained historical approximation at its owner. Named pricing currently
-consumes index hazard for protection and accrued timing even when issuer
-hazards supply expected loss. The accepted daily loss timing replaces
-that observed auxiliary role.
+retained historical approximation at its owner. The daily projection
+uses the same active issuer hazards for named loss, protection timing
+and premium balances. The audit's auxiliary index-hazard timing has
+been removed.
 Record 19 was accepted on **2026-11-08**, with reconciliation and
 qualification pending. The accepted tranche package above owns timing,
 settlement and projection.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

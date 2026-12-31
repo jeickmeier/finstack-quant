@@ -5,26 +5,20 @@
 
 use crate::monte_carlo::traits::PathState;
 use crate::monte_carlo::traits::Payoff;
-use finstack_quant_core::Error;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{
+    Error, Result,
+    math::{scaled::ScaledFloat, stable_positive_log_ratio, stats::exact::rational},
+};
 
 /// Cliquet payoff aggregation type.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum CliquetPayoffType {
     /// Additive: Sum of period returns
-    #[default]
     Additive,
     /// Multiplicative: Product of (1 + period returns) - 1
     Multiplicative,
@@ -48,7 +42,7 @@ pub struct CliquetCallParams {
     /// Minimum total return as a decimal (e.g. `0.0`).
     pub global_floor: f64,
     /// Notional amount in payoff currency units.
-    pub notional: f64,
+    pub notional: Money,
     /// Initial spot price `S_0`.
     pub initial_spot: f64,
     /// Additive or multiplicative aggregation of the period returns.
@@ -67,15 +61,13 @@ pub struct CliquetCallParams {
 /// Capped/Floored R_i^* = min(max(R_i, local_floor), local_cap)
 /// Global Return G = min(max(Σ R_i^*, global_floor), global_cap)
 ///
-/// Total Payoff = Notional × max(G, 0)
+/// Total Payoff = Notional × G
 ///
 /// where:
 /// - S_i is spot at reset date i
 /// - local_cap/local_floor are limits per period
 /// - global_cap/global_floor are limits on total return
-/// - the outer `max(·, 0)` is the long-call option floor: the holder lets a
-///   worthless option expire and never pays the issuer, even when a negative
-///   `global_floor` makes the accumulated global return `G` negative.
+/// - the global floor is nonnegative.
 #[derive(Debug, Clone)]
 pub struct CliquetCallPayoff {
     calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
@@ -90,21 +82,45 @@ pub struct CliquetCallPayoff {
     /// Global floor on total return (e.g., 0.0 for 0% min total)
     global_floor: f64,
     /// Notional amount
-    notional: f64,
-    /// Initial spot price S_0
-    initial_spot: f64,
-    /// Locked-in sum of capped/floored past period returns (seasoned trades;
-    /// 0.0 for a new trade). Seeds the additive aggregation.
-    prior_locked_sum: f64,
-    /// Locked-in growth factor `Π(1 + R_i*)` of past periods (seasoned
-    /// trades; 1.0 for a new trade). Seeds the multiplicative aggregation.
-    prior_locked_growth: f64,
-
-    // State variables (tracked during path simulation)
-    /// Spot prices at reset dates
-    reset_spots: Vec<f64>,
-    /// Payoff type (Additive or Multiplicative)
+    notional: Money,
     payoff_type: CliquetPayoffType,
+    next: usize,
+    history: LockedReturns,
+    locked: LockedReturns,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LockedReturns {
+    anchor: f64,
+    span_start: f64,
+    total: super::accumulator::ScaledAccumulator,
+    zero_growth: bool,
+    last_return: f64,
+}
+
+impl LockedReturns {
+    fn add(&mut self, value: f64) {
+        self.total.add(ScaledFloat::new(value));
+    }
+}
+
+/// The subtraction and division can each round. Resolve the contractual
+/// inequality exactly whenever their rounding intervals can meet a bound.
+fn compare_return(spot: f64, anchor: f64, raw: f64, bound: f64) -> Result<std::cmp::Ordering> {
+    if raw.next_up().next_up() < bound {
+        return Ok(std::cmp::Ordering::Less);
+    }
+    if raw.next_down().next_down() > bound {
+        return Ok(std::cmp::Ordering::Greater);
+    }
+    if bound == 0.0 {
+        return Ok(spot.total_cmp(&anchor));
+    }
+    if bound.to_bits() == (-1.0_f64).to_bits() {
+        return Ok(std::cmp::Ordering::Greater);
+    }
+    let a = rational(anchor)?;
+    Ok((rational(spot)? - &a).cmp(&(a * rational(bound)?)))
 }
 
 impl CliquetCallPayoff {
@@ -123,6 +139,18 @@ impl CliquetCallPayoff {
     /// Requires a nonempty, strictly increasing sequence of finite positive
     /// model times and each cap at or above its floor.
     pub fn new(params: CliquetCallParams) -> finstack_quant_core::Result<Self> {
+        Self::with_history(params, &[])
+    }
+
+    /// Replay the observed prefix and prepare the remaining simulation.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Contractual terms, original strike-set anchor and future
+    ///   period ends only. Future periods may be empty for fixed cash.
+    /// * `history` - Positive contractual period-end levels from inception,
+    ///   in order, excluding the strike-setting observation.
+    pub fn with_history(params: CliquetCallParams, history: &[f64]) -> Result<Self> {
         let CliquetCallParams {
             reset_dates,
             local_cap,
@@ -133,35 +161,37 @@ impl CliquetCallPayoff {
             initial_spot,
             payoff_type,
         } = params;
-        if reset_dates.is_empty() || reset_dates.iter().any(|t| !t.is_finite() || *t <= 0.0) {
+        if (history.is_empty() && reset_dates.is_empty())
+            || reset_dates.iter().any(|t| !t.is_finite() || *t <= 0.0)
+            || reset_dates.windows(2).any(|pair| pair[0] >= pair[1])
+        {
             return Err(Error::Validation(
-                "cliquet resets require positive finite times".into(),
+                "cliquet needs at least one period and strictly increasing positive live times"
+                    .into(),
             ));
         }
-        for i in 1..reset_dates.len() {
-            if reset_dates[i - 1] >= reset_dates[i] {
-                return Err(Error::Validation(format!(
-                    "CliquetCallPayoff: reset_dates must be strictly increasing (index {} = {} >= index {} = {})",
-                    i - 1,
-                    reset_dates[i - 1],
-                    i,
-                    reset_dates[i]
-                )));
-            }
+        if !initial_spot.is_finite()
+            || initial_spot <= 0.0
+            || ![local_floor, local_cap, global_floor, global_cap]
+                .iter()
+                .all(|x| x.is_finite())
+            || local_floor < -1.0
+            || local_floor > local_cap
+            || global_floor < 0.0
+            || global_floor > global_cap
+        {
+            return Err(Error::Validation(
+                "invalid cliquet anchor or return limits".into(),
+            ));
         }
-        if local_cap < local_floor {
-            return Err(Error::Validation(format!(
-                "CliquetCallPayoff: local_cap ({local_cap}) must be >= local_floor ({local_floor})"
-            )));
-        }
-        if global_cap < global_floor {
-            return Err(Error::Validation(format!(
-                "CliquetCallPayoff: global_cap ({global_cap}) must be >= global_floor ({global_floor})"
-            )));
-        }
-
-        let reset_spots = Vec::with_capacity(reset_dates.len());
-        Ok(Self {
+        let initial = LockedReturns {
+            anchor: initial_spot,
+            span_start: initial_spot,
+            total: super::accumulator::ScaledAccumulator::default(),
+            zero_growth: false,
+            last_return: 0.0,
+        };
+        let mut payoff = Self {
             calendar: None,
             reset_dates,
             local_cap,
@@ -169,98 +199,110 @@ impl CliquetCallPayoff {
             global_cap,
             global_floor,
             notional,
-            initial_spot,
-            prior_locked_sum: 0.0,
-            prior_locked_growth: 1.0,
-            reset_spots,
             payoff_type,
-        })
+            history: initial,
+            locked: initial,
+            next: 0,
+        };
+        for &level in history {
+            payoff.lock(level)?;
+        }
+        payoff.history = payoff.locked;
+        Ok(payoff)
     }
 
-    /// Seed the payoff with locked-in past period returns of a seasoned trade.
-    ///
-    /// # Arguments
-    ///
-    /// * `locked_sum` — sum of capped/floored past period returns (additive).
-    /// * `locked_growth` — product `Π(1 + R_i*)` over past periods
-    ///   (multiplicative).
-    ///
-    /// The global cap/floor then applies across the whole contract (past and
-    /// simulated periods together), and `initial_spot` should be the level at
-    /// the last observed reset so the in-progress period anchors correctly.
-    #[must_use]
-    pub fn with_prior_locked_returns(mut self, locked_sum: f64, locked_growth: f64) -> Self {
-        self.prior_locked_sum = locked_sum;
-        self.prior_locked_growth = locked_growth;
-        self
+    fn lock(&mut self, spot: f64) -> Result<()> {
+        if !spot.is_finite() || spot <= 0.0 {
+            return Err(Error::Validation(
+                "cliquet fixing must be finite and positive".into(),
+            ));
+        }
+        let mut state = self.locked;
+        let raw = (spot - state.anchor) / state.anchor;
+        let clipped = if compare_return(spot, state.anchor, raw, self.local_floor)?.is_lt() {
+            Some(self.local_floor)
+        } else if compare_return(spot, state.anchor, raw, self.local_cap)?.is_gt() {
+            Some(self.local_cap)
+        } else {
+            None
+        };
+        let locked = clipped.unwrap_or(raw);
+        match self.payoff_type {
+            CliquetPayoffType::Additive => state.add(locked),
+            CliquetPayoffType::Multiplicative if !state.zero_growth => {
+                // Unclipped consecutive ratios telescope. Close the span only
+                // at a clipped return or completion, preserving even a gross
+                // factor so small its simple return rounds to -1.
+                if clipped.is_some() {
+                    if locked.to_bits() == (-1.0_f64).to_bits() {
+                        state.zero_growth = true;
+                    } else {
+                        state.add(stable_positive_log_ratio(state.anchor, state.span_start)?);
+                        state.add(locked.ln_1p());
+                    }
+                    state.span_start = spot;
+                }
+            }
+            CliquetPayoffType::Multiplicative => {}
+        }
+        state.anchor = spot;
+        state.last_return = locked;
+        self.locked = state;
+        Ok(())
     }
 
-    fn amount(&self) -> finstack_quant_core::Result<f64> {
-        if self.reset_spots.len() != self.reset_dates.len() {
+    fn compute_return(&self) -> Result<f64> {
+        if self.next != self.reset_dates.len() {
             return Err(Error::Validation("missing cliquet reset".into()));
         }
-        Ok(self.compute_return().max(0.0) * self.notional)
-    }
-
-    fn period_return(&self, spot: f64, previous: f64) -> f64 {
-        (spot / previous - 1.0)
-            .max(self.local_floor)
-            .min(self.local_cap)
-    }
-
-    /// Compute cliquet return from reset spots.
-    ///
-    /// Returns accumulated return subject to local and global caps/floors.
-    fn compute_return(&self) -> f64 {
-        match self.payoff_type {
+        let mut state = self.locked;
+        let result = match self.payoff_type {
             CliquetPayoffType::Additive => {
-                let mut total_return = self.prior_locked_sum;
-                let mut prev_spot = self.initial_spot;
-
-                for &spot in &self.reset_spots {
-                    // Period return: S_i / S_{i-1} - 1
-                    let period_return = self.period_return(spot, prev_spot);
-                    total_return += period_return;
-                    prev_spot = spot;
+                let total = state.total.sum();
+                if total
+                    .add_scaled(ScaledFloat::new(-self.global_cap))
+                    .significand()
+                    >= 0.0
+                {
+                    return Ok(self.global_cap);
                 }
-
-                // Apply global floor and cap
-                total_return.max(self.global_floor).min(self.global_cap)
+                total.checked_value()?
             }
+            CliquetPayoffType::Multiplicative if self.locked.zero_growth => -1.0,
             CliquetPayoffType::Multiplicative => {
-                let mut total_growth = self.prior_locked_growth;
-                let mut prev_spot = self.initial_spot;
-
-                for &spot in &self.reset_spots {
-                    let period_return = self.period_return(spot, prev_spot);
-                    total_growth *= 1.0 + period_return;
-                    prev_spot = spot;
+                state.add(stable_positive_log_ratio(
+                    self.locked.anchor,
+                    self.locked.span_start,
+                )?);
+                let log_growth = state.total.sum().checked_value()?;
+                if log_growth >= self.global_cap.ln_1p() {
+                    return Ok(self.global_cap);
                 }
-
-                let total_return = total_growth - 1.0;
-                total_return.max(self.global_floor).min(self.global_cap)
+                log_growth.exp_m1()
             }
-        }
+        };
+        Ok(result.clamp(self.global_floor, self.global_cap))
     }
 }
 
 impl Payoff for CliquetCallPayoff {
     observation_methods!("cliquet");
 
+    fn validate_settlement(&self, currency: Currency, _discount_factor: f64) -> Result<()> {
+        super::check_currency(self.notional, currency)
+    }
+
     fn capture(
         &self,
         state: &PathState,
         _currency: Currency,
         path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        if !path.request().events {
-            return Ok(());
-        }
-        if let Some((&spot, earlier)) = self.reset_spots.split_last()
-            && self.reset_dates.get(earlier.len()) == Some(&state.time)
+    ) -> Result<()> {
+        if path.request().events
+            && self.next > 0
+            && self.reset_dates[self.next - 1].to_bits() == state.time.to_bits()
         {
-            let prev = earlier.last().copied().unwrap_or(self.initial_spot);
-            super::record_event(path, state, "cliquet_reset", self.period_return(spot, prev))?;
+            super::record_event(path, state, "cliquet_reset", self.locked.last_return)?;
         }
         Ok(())
     }
@@ -269,44 +311,38 @@ impl Payoff for CliquetCallPayoff {
         &self.reset_dates
     }
 
-    #[inline]
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if !super::event_due(&self.reset_dates, self.reset_spots.len(), state.time)? {
-            return Ok(());
+    fn on_event(&mut self, state: &mut PathState) -> Result<()> {
+        if super::event_due(&self.reset_dates, self.next, state.time)? {
+            self.lock(super::require_finite_state(
+                state.spot(),
+                "SPOT",
+                state.step,
+            )?)?;
+            self.next += 1;
         }
-        let spot = state.spot().ok_or_else(|| {
-            Error::Validation(format!(
-                "CliquetCallPayoff requires SPOT at step {}",
-                state.step
-            ))
-        })?;
-        if !spot.is_finite() || spot <= 0.0 {
-            return Err(Error::Validation(format!(
-                "CliquetCallPayoff SPOT must be finite and positive at step {}, got {spot}",
-                state.step
-            )));
-        }
-        self.reset_spots.push(spot);
         Ok(())
     }
 
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::from_model_value(self.amount()?, currency)
+    fn value(&self, currency: Currency) -> Result<Money> {
+        if self.notional.currency() != currency {
+            return Err(Error::CurrencyMismatch {
+                expected: currency,
+                actual: self.notional.currency(),
+            });
+        }
+        self.notional.checked_mul_f64(self.compute_return()?)
     }
 
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        super::model_value_amount(self.amount()?, currency)
-    }
-
-    fn snapshot(&self, currency: Currency) -> finstack_quant_core::Result<Option<f64>> {
-        if self.reset_spots.len() == self.reset_dates.len() {
-            return super::model_value_amount(self.amount()?, currency).map(Some);
+    fn snapshot(&self, currency: Currency) -> Result<Option<f64>> {
+        if self.next == self.reset_dates.len() {
+            return self.value_amount(currency).map(Some);
         }
         Ok(None)
     }
 
     fn reset(&mut self) {
-        self.reset_spots.clear();
+        self.next = 0;
+        self.locked = self.history;
     }
 }
 
@@ -324,6 +360,76 @@ mod tests {
     }
 
     #[test]
+    fn replay_and_live_share_the_contractual_anchor() {
+        // Decision 21, 100 -> 120 -> 114. The first return caps at 10%.
+        for (payoff_type, expected) in [
+            (CliquetPayoffType::Additive, 50.0),
+            (CliquetPayoffType::Multiplicative, 45.0),
+        ] {
+            let mut terms = CliquetCallParams {
+                reset_dates: vec![0.5],
+                local_cap: 0.1,
+                local_floor: -0.1,
+                global_cap: 0.2,
+                global_floor: 0.0,
+                notional: Money::from((1000_i64, Currency::USD)),
+                initial_spot: 100.0,
+                payoff_type,
+            };
+            let mut remaining = CliquetCallPayoff::with_history(terms.clone(), &[120.0]).unwrap();
+            for _ in 0..2 {
+                observe(&mut remaining, &[114.0]);
+                assert!((remaining.value_amount(Currency::USD).unwrap() - expected).abs() < 1e-12);
+                remaining.reset();
+            }
+            terms.reset_dates.clear();
+            let known = CliquetCallPayoff::with_history(terms, &[120.0, 114.0]).unwrap();
+            assert!((known.value_amount(Currency::USD).unwrap() - expected).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn additive_return_clamps_after_an_oversized_sum() {
+        // Two 1e308 gains and one unit loss exceed the 200% global cap.
+        // The signed USD 100 short pays the capped amount.
+        let payoff = CliquetCallPayoff::with_history(
+            CliquetCallParams {
+                reset_dates: vec![],
+                local_cap: 1e308,
+                local_floor: -1.0,
+                global_cap: 2.0,
+                global_floor: 0.0,
+                notional: Money::from((-100_i64, Currency::USD)),
+                initial_spot: 1.0,
+                payoff_type: CliquetPayoffType::Additive,
+            },
+            &[1e308, 1.0, 1e308],
+        )
+        .unwrap();
+        assert_eq!(payoff.value_amount(Currency::USD).unwrap(), -200.);
+    }
+
+    #[test]
+    fn positive_gross_return_survives_a_simple_return_rounded_to_minus_one() {
+        // Decision 21. 1 -> 2^-60 -> 2, no clipping.
+        let payoff = CliquetCallPayoff::with_history(
+            CliquetCallParams {
+                reset_dates: vec![],
+                local_cap: f64::from_bits(0x43c0_0000_0000_0000), // exactly 2^61
+                local_floor: -1.0,
+                global_cap: 2.0,
+                global_floor: 0.0,
+                notional: Money::from((1_i64, Currency::USD)),
+                initial_spot: 1.0,
+                payoff_type: CliquetPayoffType::Multiplicative,
+            },
+            &[8.673617379884035e-19, 2.0],
+        )
+        .unwrap();
+        assert_eq!(payoff.value_amount(Currency::USD).unwrap(), 1.0);
+    }
+
+    #[test]
     fn test_cliquet_creation() {
         let reset_dates = vec![0.25, 0.5, 0.75, 1.0];
         let cliquet = CliquetCallPayoff::new(CliquetCallParams {
@@ -332,7 +438,7 @@ mod tests {
             local_floor: 0.0,
             global_cap: 0.30,
             global_floor: 0.0,
-            notional: 100_000.0,
+            notional: Money::from((100_000_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
         })
@@ -354,7 +460,7 @@ mod tests {
             local_floor: 0.0,
             global_cap: 0.30,
             global_floor: 0.0,
-            notional: 1.0,
+            notional: Money::from((1_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
         })
@@ -363,7 +469,7 @@ mod tests {
         // Simulate resets: 100 -> 110 -> 115
         observe(&mut cliquet, &[110.0, 115.0]);
 
-        let return_val = cliquet.compute_return();
+        let return_val = cliquet.compute_return().unwrap();
         // Period 1: min(max(110/100 - 1, 0), 0.10) = min(0.10, 0.10) = 0.10
         // Period 2: min(max(115/110 - 1, 0), 0.10) = min(0.0454545..., 0.10) = 0.0454545...
         // Total: 0.10 + 0.0454545... = 0.1454545...
@@ -378,8 +484,8 @@ mod tests {
             local_cap: 0.10,
             local_floor: -0.05,
             global_cap: 0.30,
-            global_floor: -0.20,
-            notional: 1.0,
+            global_floor: 0.0,
+            notional: Money::from((1_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
         })
@@ -388,7 +494,7 @@ mod tests {
         // Simulate: 100 -> 150 (hit cap) -> 100 (drop 33%, hit floor)
         observe(&mut cliquet, &[150.0, 100.0]);
 
-        let return_val = cliquet.compute_return();
+        let return_val = cliquet.compute_return().unwrap();
         // Period 1: 150/100 - 1 = 0.50 -> capped at 0.10
         // Period 2: 100/150 - 1 = -0.333... -> floored at -0.05
         // Total: 0.10 - 0.05 = 0.05
@@ -404,7 +510,7 @@ mod tests {
             local_floor: 0.0,
             global_cap: 0.30,
             global_floor: 0.0,
-            notional: 1.0,
+            notional: Money::from((1_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
         })
@@ -413,7 +519,7 @@ mod tests {
         // Simulate 4 periods each hitting local cap: 4 * 10% = 40%, but capped at 30%
         observe(&mut cliquet, &[110.0, 121.0, 133.1, 146.41]);
 
-        let return_val = cliquet.compute_return();
+        let return_val = cliquet.compute_return().unwrap();
         // Total uncapped: 0.10 + 0.10 + 0.10 + 0.10 = 0.40
         // But global cap: min(0.40, 0.30) = 0.30
         assert!((return_val - 0.30).abs() < 1e-10);
@@ -429,7 +535,7 @@ mod tests {
             local_floor: 0.0,
             global_cap: 0.30,
             global_floor: 0.0,
-            notional: 100_000.0,
+            notional: Money::from((100_000_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
         })
@@ -438,47 +544,24 @@ mod tests {
         let mut state = PathState::new(1, 0.5);
         state.set(StateKey::Spot, 110.0);
         assert!(cliquet.on_event(&mut state).is_err());
-        assert!(cliquet.reset_spots.is_empty());
+        assert_eq!(cliquet.next, 0);
         assert!(cliquet.value(Currency::USD).is_err());
     }
 
     #[test]
-    fn negative_global_floor_long_call_payoff_floored_at_zero() {
+    fn negative_global_floor_is_not_a_cliquet_option() {
         let reset_dates = vec![0.25, 0.5];
-        let mut cliquet = CliquetCallPayoff::new(CliquetCallParams {
+        let invalid = CliquetCallPayoff::new(CliquetCallParams {
             reset_dates,
             local_cap: 0.10,
             local_floor: -0.30,
             global_cap: 0.30,
             global_floor: -0.20,
-            notional: 100_000.0,
+            notional: Money::from((100_000_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
-        })
-        .expect("test fixture is well-formed");
-
-        // Two sharply negative periods: 100 -> 80 -> 64, each -20%.
-        observe(&mut cliquet, &[80.0, 64.0]);
-
-        // Accumulated return: -0.20 + -0.20 = -0.40, clamped to global floor -0.20.
-        let accumulated = cliquet.compute_return();
-        assert!(
-            (accumulated - (-0.20)).abs() < 1e-12,
-            "accumulated return should hit the negative global floor: got {accumulated}"
-        );
-
-        // The long call payoff must be floored at zero — NOT -0.20 * notional.
-        let value = cliquet.value(Currency::USD).expect("valid payoff");
-        assert!(
-            value.amount() >= 0.0,
-            "a long cliquet call must never pay the issuer; got {}",
-            value.amount()
-        );
-        assert!(
-            (value.amount() - 0.0).abs() < 1e-9,
-            "negative-global-floor cliquet call payoff must be exactly zero, got {}",
-            value.amount()
-        );
+        });
+        assert!(invalid.is_err());
     }
 
     #[test]
@@ -490,7 +573,7 @@ mod tests {
             local_floor: 0.0,
             global_cap: 0.30,
             global_floor: 0.0,
-            notional: 1.0,
+            notional: Money::from((1_i64, Currency::USD)),
             initial_spot: 100.0,
             payoff_type: CliquetPayoffType::Additive,
         })
@@ -500,7 +583,7 @@ mod tests {
 
         cliquet.reset();
 
-        assert!(cliquet.reset_spots.is_empty());
+        assert_eq!(cliquet.next, 0);
         assert!(cliquet.value(Currency::USD).is_err());
     }
 }

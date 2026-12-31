@@ -188,41 +188,6 @@
       },
       "type": "object"
     },
-    "BusinessDayConvention": {
-      "description": "Business day adjustment conventions per ISDA standards.\n\nDefines how dates are adjusted when they fall on non-business days\n(weekends or holidays). Used throughout fixed income and derivatives\nmarkets for determining payment dates, fixing dates, and maturity dates.\n\n# Standards References\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.12\n- **FpML**: BusinessDayConventionEnum\n- **ISO 20022**: Business Day Convention codes\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{adjust, calendar_by_id_strict, BusinessDayConvention, Date};\nuse time::Month;\n\nlet target2 = calendar_by_id_strict(\"target2\")?;\n// Saturday, January 4, 2025\nlet weekend = Date::from_calendar_date(2025, Month::January, 4).expect(\"Valid date\");\n\n// Following: moves to next Monday (Jan 6)\nlet adj = adjust(weekend, BusinessDayConvention::Following, target2)?;\nassert_eq!(adj.day(), 6);\n\n// Preceding: moves to previous Friday (Jan 3)\nlet adj = adjust(weekend, BusinessDayConvention::Preceding, target2)?;\nassert_eq!(adj.day(), 3);\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\nThere is no default convention: every roll selects one explicitly\n(CORE-CONVENTIONS-006).",
-      "oneOf": [
-        {
-          "const": "unadjusted",
-          "description": "No adjustment - date remains as specified.\n\n**ISDA**: Section 4.12(a) - \"Unadjusted\"\n**FpML**: \"NONE\"",
-          "type": "string"
-        },
-        {
-          "const": "following",
-          "description": "Adjust to next business day (may cross month boundary).\n\n**ISDA**: Section 4.12(b) - \"Following Business Day Convention\"\n**FpML**: \"FOLLOWING\"\n**ISO 20022**: \"FWNG\"",
-          "type": "string"
-        },
-        {
-          "const": "modified_following",
-          "description": "Following, unless that crosses into next month, then preceding.\n\nEnsures month-end dates don't shift to next month, important for\nconsistent period calculations in swaps and bonds.\n\n**ISDA**: Section 4.12(c) - \"Modified Following Business Day Convention\"\n**FpML**: \"MODFOLLOWING\"\n**ISO 20022**: \"MODF\"",
-          "type": "string"
-        },
-        {
-          "const": "preceding",
-          "description": "Adjust to previous business day (may cross month boundary).\n\n**ISDA**: Section 4.12(d) - \"Preceding Business Day Convention\"\n**FpML**: \"PRECEDING\"\n**ISO 20022**: \"PREC\"",
-          "type": "string"
-        },
-        {
-          "const": "modified_preceding",
-          "description": "Preceding, unless that crosses into previous month, then following.\n\n**ISDA**: Section 4.12(e) - \"Modified Preceding Business Day Convention\"\n**FpML**: \"MODPRECEDING\"",
-          "type": "string"
-        },
-        {
-          "const": "nearest",
-          "description": "Adjust to the closer business day. A tie (equal calendar-day distance)\nrolls Following, matching FpML `NEAREST` and QuantLib `Nearest`.\n\n**FpML**: \"NEAREST\"",
-          "type": "string"
-        }
-      ]
-    },
     "CallRateModel": {
       "additionalProperties": false,
       "description": "How often borrowers call a term loan, as a yearly rate that depends on the\nloan's value and its time to maturity.\n\nThe borrower does not call at a fixed cutoff. With `x` the loan's value if\nheld less its call price, in points per 100 of outstanding principal, and\n`tau` the years to maturity, loans are called at a yearly rate that\n\n- equals `base_rate` at the call price;\n- halves for every `discount_halving_points * tau` points of discount, so a\n  distressed loan is rarely repaid at par;\n- gains `(x / premium_scale_points)^2` above the call price, so a loan worth\n  well above it is almost certain to be refinanced;\n- rises inside the last two years, so that `maturity_refinanced_share` of the\n  loans at the call price are refinanced between two years and one year\n  before maturity, on top of `base_rate`.\n\nThe four inputs describe the market rather than one borrower, so the same\nset serves premium, par and distressed loans. All four are required and none\nhas a default. The lender receives the contractual call price. Yearly rates\nrun on actual days over 365. Where calls are allowed only on coupon dates,\neach date covers the time up to the next one.",
@@ -256,24 +221,9 @@
       ],
       "type": "object"
     },
-    "CdsDateRegime": {
-      "description": "Named contractual date regime of a CDS product.\n\nThe regime owns how the premium grid, its stub and its endpoints are\nderived; no regime is inferred and none is a default.",
-      "oneOf": [
-        {
-          "const": "standard",
-          "description": "Standard quarterly CDS roll dates (20 March, June, September and\nDecember): the premium grid runs quarterly from an accrual start on a\nroll date, with a short final period when the maturity is off the\ngrid. The leg's `frequency` must be quarterly; its `stub` is not used.",
-          "type": "string"
-        },
-        {
-          "const": "bespoke",
-          "description": "A bespoke schedule from the leg's own `frequency`, `stub` and\nboundaries.",
-          "type": "string"
-        }
-      ]
-    },
     "CdsTranche": {
       "additionalProperties": false,
-      "description": "CDS Tranche instrument definition (boilerplate)",
+      "description": "Synthetic credit-index tranche with explicit coverage, coupon and settlement terms.",
       "properties": {
         "attach_pct": {
           "description": "Attachment point in percent (e.g., 0.0 for equity)",
@@ -283,22 +233,6 @@
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "description": "Attributes for scenario selection and tagging"
-        },
-        "business_day_convention": {
-          "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
-          "description": "Business day convention"
-        },
-        "calendar_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional holiday calendar id"
         },
         "copula": {
           "$ref": "#/$defs/TrancheCopula",
@@ -318,15 +252,7 @@
         },
         "credit_index_id": {
           "$ref": "#/$defs/Id",
-          "description": "Credit index identifier for survival/loss modeling (placeholder)"
-        },
-        "date_regime": {
-          "$ref": "#/$defs/CdsDateRegime",
-          "description": "Contractual date regime of the coupon schedule (record\nCALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of Mar,\nJun, Sep, Dec) from an on-roll accrual start, or a `bespoke` schedule\nfrom `frequency` and `stub`. Required; there is no default regime."
-        },
-        "day_count": {
-          "$ref": "#/$defs/DayCount",
-          "description": "Day count (typically Act/360)"
+          "description": "Credit index identifier for pool composition, marginal defaults and base correlation."
         },
         "detach_pct": {
           "description": "Detachment point in percent (e.g., 3.0 for 0-3% tranche)",
@@ -337,9 +263,9 @@
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier (by quote currency)"
         },
-        "frequency": {
-          "$ref": "#/$defs/Tenor",
-          "description": "Payment frequency (typically quarterly)"
+        "first_covered_day": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First civil day on which the contract covers loss."
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -376,6 +302,10 @@
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "schedule": {
+          "$ref": "#/$defs/TrancheSchedule",
+          "description": "Explicit premium schedule, including the original accrual anchor."
+        },
         "series": {
           "description": "Series number (e.g., 37)",
           "format": "uint16",
@@ -383,26 +313,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "settlement": {
+          "$ref": "#/$defs/TrancheSettlement",
+          "description": "Protection payment, quote, entitlement and numerical terms."
+        },
         "side": {
           "$ref": "#/$defs/PayReceive",
           "description": "Tranche side, as on CDS and CdsIndex: `pay` buys protection (pays the\nrunning premium), `receive` sells protection (receives the premium)."
-        },
-        "start_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional effective date for schedule anchoring (if None, uses as_of date)"
-        },
-        "stub": {
-          "$ref": "#/$defs/StubKind",
-          "default": "short_front",
-          "description": "Stub convention of a bespoke coupon schedule; the standard regime owns\nits own stub. Defaults to `short_front`."
         },
         "upfront": {
           "default": null,
@@ -433,14 +350,14 @@
         "notional",
         "maturity",
         "coupon_bp",
-        "frequency",
-        "day_count",
+        "schedule",
+        "first_covered_day",
+        "settlement",
         "discount_curve_id",
         "credit_index_id",
         "side",
         "credit_events",
         "copula",
-        "date_regime",
         "attributes"
       ],
       "type": "object"
@@ -1450,6 +1367,67 @@
         }
       ]
     },
+    "DayCountContextState": {
+      "additionalProperties": false,
+      "description": "Serializable snapshot of [`DayCountContext`] state for persistence and interchange.\n\nThis struct captures the optional context parameters (calendar, frequency, business-day basis)\nneeded to reconstruct a [`DayCountContext`] at runtime using the built-in calendar lookup.\n`Default` is the empty context (no calendar, frequency, basis, coupon\nperiod or termination status), the snapshot of\n[`DayCountContext::default`].",
+      "properties": {
+        "bus_basis": {
+          "description": "Optional custom business-day divisor (defaults to 252 when `None`).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "calendar_id": {
+          "description": "Optional calendar code (e.g. \"target2\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coupon_period": {
+          "default": null,
+          "description": "Optional unadjusted regular ICMA reference period or ACT/365L enclosing\ncoupon `(start, end)`, serialized as two ISO dates.\n\nRequired for exact ICMA accrual on round-trip. `None` selects the\nfrequency-only ICMA calculation path; ACT/365L requires these dates.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "$ref": "#/$defs/DateWire"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "end_is_termination_date": {
+          "default": null,
+          "description": "Whether the later accrual endpoint is the contractual termination\ndate; `None` (omitted or `null` on the wire) means unspecified, which\n30E/360 ISDA rejects.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tenor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional coupon frequency, required for ACT/ACT ISMA."
+        }
+      },
+      "type": "object"
+    },
     "DecimalWire": {
       "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
@@ -1665,6 +1643,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -1742,7 +1730,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -1766,7 +1754,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -1844,7 +1832,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -1861,6 +1849,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -1999,6 +2012,52 @@
         }
       ]
     },
+    "ProtectionSettlement": {
+      "description": "Rule applied to each modeled loss day, independently of coupon dates.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Pay at that civil close even on a holiday.",
+          "properties": {
+            "type": {
+              "const": "civil_day",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Count business days strictly after default on the stated calendar.",
+          "properties": {
+            "calendar_id": {
+              "description": "Registered settlement calendar identifier.",
+              "type": "string"
+            },
+            "lag": {
+              "description": "Positive number of business days.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "business_days",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "lag",
+            "calendar_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RoughHestonControls": {
       "additionalProperties": false,
       "description": "Explicit error controls for a discounted rough Heston premium.",
@@ -2066,36 +2125,6 @@
         }
       ]
     },
-    "StubKind": {
-      "description": "Stub period handling when start/end dates don't align with payment frequency.\n\nControls how schedules are generated when the start and end dates don't\ndivide evenly by the payment frequency, resulting in an irregular period\n(stub) at the beginning or end of the schedule.\n\n# Variants\n\n- **`None`**: No stub allowed (default). Generates regular periods from\n  start to end and returns an error\n  ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide\n  evenly by the frequency. Use a stub variant for misaligned schedules.\n\n[`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor\n- **`ShortFront`**: Short stub period at the start. Schedule is built\n  backward from the end date, creating a short first period.\n- **`ShortBack`**: Short stub period at the end. Schedule is built forward\n  from the start date, creating a short final period.\n- **`LongFront`**: Long stub period at the start. Combines the first two\n  periods into a single longer period.\n- **`LongBack`**: Long stub period at the end. Combines the last two periods\n  into a single longer period.\n\n# Financial Context\n\nStub conventions are important for:\n- Interest accrual calculations (short/long first coupons)\n- Cash flow present value computations\n- Matching market conventions for specific instruments\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{GridMode, Schedule, StubKind, Tenor};\nuse time::{Date, Month};\n\nlet start = Date::from_calendar_date(2025, Month::January, 10)?;\nlet end = Date::from_calendar_date(2025, Month::December, 15)?;\n\n// Short stub at front\nlet sched = Schedule::builder(start, end)?\n    .frequency(Tenor::quarterly())\n    .stub_rule(StubKind::ShortFront)\n    .grid(GridMode::Natural)\n    .unadjusted()\n    .build()?;\n# Ok::<(), Box<dyn std::error::Error>>(())\n```\n\n# See Also\n\n- [`ScheduleBuilder::stub_rule`] to configure stub behavior",
-      "oneOf": [
-        {
-          "const": "none",
-          "description": "No stub allowed: start/end must align exactly with the frequency,\notherwise schedule generation returns an error.",
-          "type": "string"
-        },
-        {
-          "const": "short_front",
-          "description": "Short stub period at the beginning of the schedule.",
-          "type": "string"
-        },
-        {
-          "const": "short_back",
-          "description": "Short stub period at the end of the schedule (final step truncated to maturity).",
-          "type": "string"
-        },
-        {
-          "const": "long_front",
-          "description": "Long stub period at the beginning of the schedule.",
-          "type": "string"
-        },
-        {
-          "const": "long_back",
-          "description": "Long stub period at the end of the schedule (merges final two periods).",
-          "type": "string"
-        }
-      ]
-    },
     "TailConfidenceF64Wire": {
       "description": "Finite JSON number in the open interval `(0.5, 1)`.",
       "exclusiveMaximum": 1.0,
@@ -2154,13 +2183,220 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {
           "const": "trading_252",
           "description": "Trading-day theta: annual theta divided by\n[`crate::constants::TRADING_DAYS_PER_YEAR`] (252).",
           "type": "string"
+        }
+      ]
+    },
+    "TrancheClaim": {
+      "additionalProperties": false,
+      "description": "Confirmed entitlement with an authenticated payment state.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Exact full obligation, positive when received by the protection buyer."
+        },
+        "due": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual due date, including any confirmed resolution of overdue cash."
+        },
+        "id": {
+          "description": "Nonempty identifier unique among components and net settlements.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/TrancheClaimKind",
+          "description": "Reference to the coupon, event, upfront or replaced components."
+        },
+        "payment": {
+          "$ref": "#/$defs/TranchePayment",
+          "description": "Payment state at the confirmed close."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "due",
+        "amount",
+        "payment"
+      ],
+      "type": "object"
+    },
+    "TrancheClaimKind": {
+      "description": "Origin of a confirmed cash obligation. Effective event dates identify\nthe corresponding recognized close in the trade's credit history.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Replaces the earned coupon of one completed or exhausted period.",
+          "properties": {
+            "period_start": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive first accrual date of the original coupon slice."
+            },
+            "type": {
+              "const": "earned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "period_start"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Replaces the separately booked upfront. Its buyer cash sign is reversed\nrelative to a positive buyer-paid contractual upfront.",
+          "properties": {
+            "type": {
+              "const": "upfront",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Actual protection receipt after a recognized credit event.",
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Date the principal loss became effective at close."
+            },
+            "occurrence": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Covered date on which the event occurred."
+            },
+            "type": {
+              "const": "protection",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "occurrence",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Signed event adjustment separate from the original earned coupon.",
+          "properties": {
+            "effective": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Recognition close of the underlying event."
+            },
+            "occurrence": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Covered event date."
+            },
+            "period_start": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive start of the coupon being adjusted, including an earlier period."
+            },
+            "type": {
+              "const": "rebate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "period_start",
+            "occurrence",
+            "effective"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One legal net settlement replaces the listed unpaid component balances.",
+          "properties": {
+            "components": {
+              "description": "At least two distinct IDs of non-net components on this trade.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "net",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "components"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheClaims": {
+      "description": "Explicit entitlement election for completed coupon periods, premium earned\nthrough exhaustion, and actual event or upfront cash. Live premium remains\non the prospective projection until the period ends or exposure is exhausted.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "All earned cash and upfront settled. No other confirmed claims remain.",
+          "properties": {
+            "type": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Earned coupons and upfront settle as scheduled. Earlier dates have\nbeen paid in full and there is no separate event cash.",
+          "properties": {
+            "type": {
+              "const": "scheduled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Scheduled state with specific replacements and additional event cash.",
+          "properties": {
+            "as_of": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Close at which all supplied balances and event history are authoritative."
+            },
+            "rows": {
+              "description": "Full list of adjustments. Other coupons and upfront settle as scheduled.",
+              "items": {
+                "$ref": "#/$defs/TrancheClaim"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "confirmed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "as_of",
+            "rows"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2238,6 +2474,262 @@
         "exited_issuers",
         "loss",
         "recovered"
+      ],
+      "type": "object"
+    },
+    "TrancheLimits": {
+      "additionalProperties": false,
+      "description": "Limits for one complete dated loss and recovery projection.",
+      "properties": {
+        "grid_step": {
+          "description": "Positive adjacent rounding step in original-pool fractions.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_depth": {
+          "description": "Positive adaptive bisection depth.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_factor_evaluations": {
+          "description": "Aggregate number of factor evaluations across all dates and legs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_state_visits": {
+          "description": "Aggregate number of finite-pool visits across dates and legs.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "normalized_tolerance": {
+          "description": "Positive tolerance per loss or recovery fraction of original tranche notional.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "normalized_tolerance",
+        "max_depth",
+        "max_factor_evaluations",
+        "max_state_visits",
+        "grid_step"
+      ],
+      "type": "object"
+    },
+    "TranchePayment": {
+      "description": "Payment state of one contractual component or a net settlement.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The whole amount remains payable.",
+          "properties": {
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "No remaining entitlement.",
+          "properties": {
+            "status": {
+              "const": "settled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The signed booked portion and authoritative remainder must sum exactly to the obligation.",
+          "properties": {
+            "paid": {
+              "$ref": "#/$defs/Money",
+              "description": "Aggregate amount already exchanged, in signed buyer cash."
+            },
+            "status": {
+              "const": "partial",
+              "type": "string"
+            },
+            "unpaid": {
+              "$ref": "#/$defs/Money",
+              "description": "Remaining obligation due on the supplied date, in signed buyer cash."
+            }
+          },
+          "required": [
+            "status",
+            "paid",
+            "unpaid"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheQuoteBasis": {
+      "description": "Residual running-quote basis. Economic value always uses earned premium.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Full coupon PV without an accrued rebate.",
+          "properties": {
+            "type": {
+              "const": "dirty",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove elapsed premium at the authored settlement date.",
+          "properties": {
+            "settlement": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Date on which the quoted upfront exchanges."
+            },
+            "type": {
+              "const": "clean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "settlement"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheSchedule": {
+      "description": "Authored premium dates, independent of trade, valuation and quote settlement.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Quarterly twentieth ACT/360 with Following payments.",
+          "properties": {
+            "calendar_id": {
+              "description": "Explicit registered Following payment calendar.",
+              "type": "string"
+            },
+            "first_accrual_day": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive original accrual anchor."
+            },
+            "type": {
+              "const": "quarterly",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "first_accrual_day",
+            "calendar_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Contiguous fully authored coupons.",
+          "properties": {
+            "slices": {
+              "description": "Positive slices ending at maturity plus one day exclusive.",
+              "items": {
+                "$ref": "#/$defs/TrancheSlice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "bespoke",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "slices"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrancheSettlement": {
+      "additionalProperties": false,
+      "description": "Contractual settlement elections, confirmed claims and numerical limits.",
+      "properties": {
+        "claims": {
+          "$ref": "#/$defs/TrancheClaims",
+          "description": "Explicit earned and confirmed payment state."
+        },
+        "include_today": {
+          "description": "Include eligible unpaid same-day cash at unit discount.",
+          "type": "boolean"
+        },
+        "limits": {
+          "$ref": "#/$defs/TrancheLimits",
+          "description": "Bounded projection controls."
+        },
+        "protection": {
+          "$ref": "#/$defs/ProtectionSettlement",
+          "description": "Payment convention for modeled protection."
+        },
+        "quote": {
+          "$ref": "#/$defs/TrancheQuoteBasis",
+          "description": "Basis of the residual running quote."
+        }
+      },
+      "required": [
+        "protection",
+        "include_today",
+        "quote",
+        "claims",
+        "limits"
+      ],
+      "type": "object"
+    },
+    "TrancheSlice": {
+      "additionalProperties": false,
+      "description": "One contractual coupon slice, retaining its original day-count inputs.",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/DayCountContextState",
+          "description": "Complete coupon day-count context, including original stub references."
+        },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "description": "Convention for daily cumulative accrual."
+        },
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Exclusive accrual endpoint."
+        },
+        "payment": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual payment date, on or after the last accrual day."
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First accrual day, inclusive."
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "payment",
+        "day_count",
+        "context"
       ],
       "type": "object"
     },
@@ -2332,8 +2824,6 @@
         "spec": {
           "attach_pct": 0.0,
           "attributes": {},
-          "business_day_convention": "following",
-          "calendar_id": null,
           "copula": {
             "spec": {
               "type": "gaussian"
@@ -2343,14 +2833,9 @@
           "coupon_bp": 100.0,
           "credit_events": [],
           "credit_index_id": "CDX.NA.IG.HAZARD",
-          "date_regime": "standard",
-          "day_count": "act_360",
           "detach_pct": 3.0,
           "discount_curve_id": "USD-OIS",
-          "frequency": {
-            "count": 3,
-            "unit": "months"
-          },
+          "first_covered_day": "2024-03-20",
           "id": "CDXIG-42-0X3",
           "index_name": "CDX.NA.IG",
           "index_version": 1,
@@ -2359,10 +2844,32 @@
             "amount": "10000000",
             "currency": "USD"
           },
+          "schedule": {
+            "calendar_id": "weekends_only",
+            "first_accrual_day": "2024-03-20",
+            "type": "quarterly"
+          },
           "series": 42,
+          "settlement": {
+            "claims": {
+              "type": "scheduled"
+            },
+            "include_today": true,
+            "limits": {
+              "grid_step": 0.001,
+              "max_depth": 20,
+              "max_factor_evaluations": 100000000,
+              "max_state_visits": 20000000000,
+              "normalized_tolerance": 1e-8
+            },
+            "protection": {
+              "type": "civil_day"
+            },
+            "quote": {
+              "type": "dirty"
+            }
+          },
           "side": "pay",
-          "start_date": null,
-          "stub": "short_front",
           "upfront": null
         },
         "type": "cds_tranche"

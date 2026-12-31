@@ -22,9 +22,11 @@ class SimulatedPaths(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.models.credit import MertonModel
-    >>> model = MertonModel(100.0, 0.25, 80.0, 0.05)
-    >>> paths = model.simulate_paths(4, 10, 1.0, seed=42, antithetic=False)
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+    >>> model = MertonModel(
+    ...     100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ... )
+    >>> paths = model.simulate_paths(4, 10, 1.0, seed=42, stream=0, antithetic=False)
     >>> (paths.num_paths, paths.num_steps, len(paths.times))
     (4, 10, 11)
 
@@ -73,7 +75,9 @@ class SimulatedPaths(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import SimulatedPaths
-        >>> p = SimulatedPaths.from_json('{"times":[0.0,1.0],"asset_values":[100.0,105.0],"num_paths":1,"num_steps":1}')
+        >>> p = SimulatedPaths.from_json(
+        ...     '{"times":[0.0,1.0],"asset_values":[100.0,105.0],"num_paths":1,"num_steps":1,"seed":"7","stream":"0","antithetic":false}'
+        ... )
         >>> p.get(0, 1)
         105.0
         """
@@ -144,6 +148,54 @@ class SimulatedPaths(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def seed(self) -> int:
+        """
+        Seed of the simulation run.
+
+        Returns
+        -------
+        int
+            Unsigned 64-bit PCG seed.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
+        """
+        ...
+
+    @property
+    def stream(self) -> int:
+        """
+        PCG stream used by this simulation.
+
+        Returns
+        -------
+        int
+            Unsigned 64-bit stream selector.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
+        """
+        ...
+
+    @property
+    def antithetic(self) -> bool:
+        """
+        Whether paths were drawn in pairs.
+
+        Returns
+        -------
+        bool
+            True for complete adjacent antithetic pairs.
+
+        Notes
+        -----
+        This accessor does not raise. It reads the stored value.
         """
         ...
 
@@ -241,8 +293,10 @@ class SimulatedPaths(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.credit import MertonModel
-        >>> paths = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(64, 4, 1.0, seed=42, antithetic=False)
+        >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel
+        >>> paths = MertonModel(
+        ...     100.0, 0.25, 80.0, 0.05, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+        ... ).simulate_paths(64, 4, 1.0, seed=42, stream=0, antithetic=False)
         >>> stats = paths.statistics([0.5]).to_pandas()
         >>> len(stats), list(stats["factor"].unique())
         (5, ['asset_value'])

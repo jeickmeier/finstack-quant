@@ -5,10 +5,11 @@ from __future__ import annotations
 import pytest
 
 from finstack_quant.models.credit import pd
+from tests.models.credit_snapshots import BASIS, SCALE_A, SCALE_B, SOURCE
 
 
 def test_library_scales_load_and_are_ordered() -> None:
-    scale = pd.MasterScale.default_calibration()
+    scale = pd.MasterScale.from_json(SCALE_A)
     assert scale.n_grades == len(scale) == 8
 
     uppers = [g.upper_pd for g in scale.grades]
@@ -18,13 +19,13 @@ def test_library_scales_load_and_are_ordered() -> None:
     for grade in scale.grades:
         assert grade.central_pd <= grade.upper_pd
 
-    assert pd.MasterScale.from_registry_id("moodys_assumptions").n_grades > 0
+    assert pd.MasterScale.from_json(SCALE_B).n_grades > 0
 
 
 def test_map_pd_notches_to_the_owning_band() -> None:
-    scale = pd.MasterScale.default_calibration()
+    scale = pd.MasterScale.from_json(SCALE_A)
 
-    result = scale.map_pd(0.003)
+    result = scale.map_pd(0.003, BASIS)
     assert result.grade == "BBB"
     assert result.input_pd == pytest.approx(0.003)
     assert result.central_pd == pytest.approx(0.002)
@@ -32,42 +33,58 @@ def test_map_pd_notches_to_the_owning_band() -> None:
 
     # A PD exactly on a band's upper bound belongs to that band, not the next.
     boundary = 0.005
-    assert scale.map_pd(boundary).grade == "BBB"
+    assert scale.map_pd(boundary, BASIS).grade == "BBB"
 
 
 def test_map_pd_rejects_non_finite() -> None:
-    scale = pd.MasterScale.default_calibration()
+    scale = pd.MasterScale.from_json(SCALE_A)
     for bad in (float("nan"), float("inf"), float("-inf")):
         with pytest.raises(ValueError, match="non-finite"):
-            scale.map_pd(bad)
+            scale.map_pd(bad, BASIS)
 
 
 def test_map_pd_rejects_out_of_range_probabilities() -> None:
     """A sign error or a percent/decimal mix-up (5.0 for "5%") raises."""
-    scale = pd.MasterScale.default_calibration()
+    scale = pd.MasterScale.from_json(SCALE_A)
 
     for bad in (-0.1, 1.5, 5.0):
         with pytest.raises(ValueError, match=r"outside \[0, 1\]"):
-            scale.map_pd(bad)
+            scale.map_pd(bad, BASIS)
     # The closed unit interval itself is accepted.
-    assert scale.map_pd(0.0).grade == "AAA"
-    assert scale.map_pd(1.0).grade == "CC/C"
+    assert scale.map_pd(0.0, BASIS).grade == "AAA"
+    assert scale.map_pd(1.0, BASIS).grade == "CC/C"
 
 
 def test_map_pds_builds_a_grading_table() -> None:
-    scale = pd.MasterScale.default_calibration()
-    table = scale.map_pds([0.0005, 0.003, 0.05])
-    assert table.column_names() == ["grade", "grade_index", "input_pd", "central_pd"]
+    scale = pd.MasterScale.from_json(SCALE_A)
+    table = scale.map_pds([0.0005, 0.003, 0.05], BASIS)
+    assert table.column_names() == [
+        "grade",
+        "grade_index",
+        "input_pd",
+        "central_pd",
+        "scale_id",
+        "scale_version",
+        "probability_basis",
+    ]
     df = table.to_pandas()
     assert list(df["grade"]) == ["AA", "BBB", "B"]
-    assert scale.map_pds([]).column_names() == ["grade", "grade_index", "input_pd", "central_pd"]
+    assert scale.map_pds([], BASIS).column_names() == [
+        "grade",
+        "grade_index",
+        "input_pd",
+        "central_pd",
+        "scale_id",
+        "scale_version",
+        "probability_basis",
+    ]
 
 
 def test_master_scale_json_pickle_and_frame() -> None:
     import pickle
 
-    scale = pd.MasterScale.default_calibration()
-    # Published default eight-band calibration, decimal PDs, inclusive upper limits.
+    scale = pd.MasterScale.from_json(SCALE_A)
+    # Illustrative eight-band calibration, decimal PDs, inclusive upper limits.
     expected = [
         ("AAA", 0.0001, 0.00004),
         ("AA", 0.0005, 0.0002),
@@ -96,7 +113,9 @@ def test_custom_scale_round_trips() -> None:
         pd.MasterScaleGrade("GOOD", 0.01, 0.005),
         pd.MasterScaleGrade("BAD", 1.0, 0.30),
     ]
-    scale = pd.MasterScale(grades)
+    scale = pd.MasterScale(SOURCE, BASIS, grades)
+    with pytest.raises(ValueError, match="basis"):
+        scale.map_pd(0.002, "different")
     assert scale.n_grades == 2
-    assert scale.map_pd(0.002).grade == "GOOD"
-    assert scale.map_pd(0.5).grade == "BAD"
+    assert scale.map_pd(0.002, BASIS).grade == "GOOD"
+    assert scale.map_pd(0.5, BASIS).grade == "BAD"

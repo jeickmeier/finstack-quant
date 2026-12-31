@@ -30,7 +30,7 @@ fn broadcast_rows_match_scalar_prices_and_greeks_exactly() {
                 (Some(spots), Some(&strikes[..1])),
             ] {
                 let prices = bs_price_many(&market, s, k).unwrap();
-                let greeks = bs_greeks_many(&market, s, k, 360.0).unwrap();
+                let greeks = bs_greeks_many(&market, s, k).unwrap();
                 let n = if s.is_none() && k.is_none() { 1 } else { 3 };
                 assert_eq!(prices.len(), n);
                 assert_eq!(greeks.len(), n);
@@ -41,7 +41,7 @@ fn broadcast_rows_match_scalar_prices_and_greeks_exactly() {
                         ..market.clone()
                     };
                     assert_eq!(prices[i], bs_price(&row).unwrap());
-                    assert_eq!(greeks[i], bs_greeks(&row, 360.0).unwrap());
+                    assert_eq!(greeks[i], bs_greeks(&row).unwrap());
                 }
             }
         }
@@ -68,10 +68,9 @@ fn batches_reject_empty_mismatched_or_invalid_coordinates() {
     ] {
         for (s, k) in [(spots, strikes), (strikes, spots)] {
             assert!(bs_price_many(&market, Some(s), Some(k)).is_err());
-            assert!(bs_greeks_many(&market, Some(s), Some(k), 365.0).is_err());
+            assert!(bs_greeks_many(&market, Some(s), Some(k)).is_err());
         }
     }
-    assert!(bs_greeks_many(&market, None, None, 0.0).is_err());
     let overridden = OptionMarketParams {
         spot: 0.0,
         strike: 0.0,
@@ -84,8 +83,8 @@ fn batches_reject_empty_mismatched_or_invalid_coordinates() {
         [bs_price(&market).unwrap()]
     );
     assert_eq!(
-        bs_greeks_many(&overridden, spots, strikes, 365.0).unwrap(),
-        [bs_greeks(&market, 365.0).unwrap()]
+        bs_greeks_many(&overridden, spots, strikes).unwrap(),
+        [bs_greeks(&market).unwrap()]
     );
     let overflow = OptionMarketParams {
         volatility: 0.0,
@@ -138,18 +137,15 @@ fn checked_price_rejects_negative_volatility() {
 
 #[test]
 fn test_bs_greeks_display() {
-    let greeks = bs_greeks(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.02,
-            option_type: OptionType::Call,
-        },
-        365.0,
-    )
+    let greeks = bs_greeks(&OptionMarketParams {
+        spot: 100.0,
+        strike: 100.0,
+        rate: 0.05,
+        volatility: 0.20,
+        time_to_expiry: 1.0,
+        dividend_yield: 0.02,
+        option_type: OptionType::Call,
+    })
     .unwrap()
     .unwrap();
     let s = format!("{}", greeks);
@@ -161,69 +157,57 @@ fn test_bs_greeks_display() {
 #[test]
 fn test_bs_greeks_is_valid() {
     // Normal ATM call should be valid
-    let greeks = bs_greeks(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.02,
-            option_type: OptionType::Call,
-        },
-        365.0,
-    )
+    let greeks = bs_greeks(&OptionMarketParams {
+        spot: 100.0,
+        strike: 100.0,
+        rate: 0.05,
+        volatility: 0.20,
+        time_to_expiry: 1.0,
+        dividend_yield: 0.02,
+        option_type: OptionType::Call,
+    })
     .unwrap()
     .unwrap();
     assert!(greeks.is_valid(), "ATM call Greeks should be valid");
 
     // Normal ATM put should be valid
-    let put_greeks = bs_greeks(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.02,
-            option_type: OptionType::Put,
-        },
-        365.0,
-    )
+    let put_greeks = bs_greeks(&OptionMarketParams {
+        spot: 100.0,
+        strike: 100.0,
+        rate: 0.05,
+        volatility: 0.20,
+        time_to_expiry: 1.0,
+        dividend_yield: 0.02,
+        option_type: OptionType::Put,
+    })
     .unwrap()
     .unwrap();
     assert!(put_greeks.is_valid(), "ATM put Greeks should be valid");
 
     // Deep ITM call should still be valid
-    let deep_itm = bs_greeks(
-        &OptionMarketParams {
-            spot: 200.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 0.01,
-            dividend_yield: 0.02,
-            option_type: OptionType::Call,
-        },
-        365.0,
-    )
+    let deep_itm = bs_greeks(&OptionMarketParams {
+        spot: 200.0,
+        strike: 100.0,
+        rate: 0.05,
+        volatility: 0.20,
+        time_to_expiry: 0.01,
+        dividend_yield: 0.02,
+        option_type: OptionType::Call,
+    })
     .unwrap()
     .unwrap();
     assert!(deep_itm.is_valid(), "Deep ITM call Greeks should be valid");
 
     // Deep OTM put should still be valid
-    let deep_otm = bs_greeks(
-        &OptionMarketParams {
-            spot: 200.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 0.01,
-            dividend_yield: 0.02,
-            option_type: OptionType::Put,
-        },
-        365.0,
-    )
+    let deep_otm = bs_greeks(&OptionMarketParams {
+        spot: 200.0,
+        strike: 100.0,
+        rate: 0.05,
+        volatility: 0.20,
+        time_to_expiry: 0.01,
+        dividend_yield: 0.02,
+        option_type: OptionType::Put,
+    })
     .unwrap()
     .unwrap();
     assert!(deep_otm.is_valid(), "Deep OTM put Greeks should be valid");
@@ -242,7 +226,7 @@ fn whole_greek_bundle_is_unavailable_at_expiry() {
                 dividend_yield: 0.02,
                 option_type,
             };
-            assert!(bs_greeks(&inputs, 365.0).unwrap().is_none());
+            assert!(bs_greeks(&inputs).unwrap().is_none());
         }
     }
 }

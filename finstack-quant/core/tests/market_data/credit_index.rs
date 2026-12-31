@@ -194,6 +194,8 @@ fn fitted_correlation_cannot_be_assigned_to_another_pool() {
             series: 40,
             index_version: 1,
             maturity,
+            market_origin: time::macros::date!(2025 - 01 - 01),
+            quote_ids: vec!["CDX-40-5Y-3".into()],
             copula_fingerprint:
                 "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
             curve_id: "CDX-BC".into(),
@@ -210,12 +212,86 @@ fn fitted_correlation_cannot_be_assigned_to_another_pool() {
     let other = builder().homogeneous(100, 0.25).build().unwrap();
     assert!(market.insert_credit_index_mut("HY", other).is_err());
     assert!(market.get_credit_index("HY").is_err());
+    let original = market.get_credit_index("IG").unwrap();
+    let other_pool = original.to_builder().homogeneous(100, 0.4).build().unwrap();
+    assert!(market.insert_credit_index_mut("IG", other_pool).is_err());
+    assert_eq!(
+        market.get_credit_index("IG").unwrap().num_constituents(),
+        125
+    );
     assert!(market.get_tranche_index("IG", 40, 1, maturity).is_ok());
     assert!(market.get_tranche_index("IG", 41, 1, maturity).is_err());
     assert!(market.get_tranche_index("IG", 40, 2, maturity).is_err());
     assert!(
         market
             .get_tranche_index("IG", 40, 1, time::macros::date!(2030 - 06 - 21))
+            .is_err()
+    );
+}
+
+#[test]
+fn numeric_correlation_requires_explicit_nonconflicting_contracts() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use time::macros::date;
+
+    let origin = date!(2025 - 01 - 01);
+    let maturity = date!(2030 - 06 - 20);
+    // Opaque digests at the core boundary. The model owner supplies the
+    // canonical fingerprints of the selected dependence specifications.
+    let a = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let b = "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    let unbound = builder().homogeneous(125, 0.4).build().unwrap();
+    let mut market = MarketContext::new()
+        .insert(Arc::clone(unbound.index_credit_curve()))
+        .unwrap()
+        .insert(Arc::clone(unbound.base_correlation_curve()))
+        .unwrap()
+        .insert_credit_index("IG", unbound.clone())
+        .unwrap();
+    assert!(market.get_tranche_index("IG", 40, 1, maturity).is_err());
+
+    let bound = unbound
+        .to_builder()
+        .numeric_tranche(40, 1, maturity, origin, a.into())
+        .numeric_tranche(40, 1, maturity, origin, b.into())
+        .numeric_tranche(40, 1, date!(2032 - 06 - 20), origin, b.into())
+        .build()
+        .unwrap();
+    market.insert_credit_index_mut("IG", bound.clone()).unwrap();
+    let index = market.get_tranche_index("IG", 40, 1, maturity).unwrap();
+    assert_eq!(index.base_correlation_curve().id().as_str(), "CDX-BC");
+    assert_eq!(index.correlation_bindings().len(), 3);
+    assert!(
+        bound
+            .to_builder()
+            .numeric_tranche(40, 1, maturity, origin, a.into())
+            .build()
+            .is_err()
+    );
+    assert!(
+        unbound
+            .to_builder()
+            .numeric_tranche(40, 1, maturity, maturity, a.into())
+            .build()
+            .is_err()
+    );
+
+    let mut mixed = bound.correlation_bindings().to_vec();
+    mixed[0].quote_ids = vec!["IG40-3".into()];
+    assert!(
+        bound
+            .to_builder()
+            .correlation_bindings(mixed)
+            .build()
+            .is_err()
+    );
+    let mut ambiguous = bound.correlation_bindings().to_vec();
+    ambiguous[0].curve_id = "IG40-OTHER".into();
+    assert!(
+        bound
+            .to_builder()
+            .correlation_bindings(ambiguous)
+            .build()
             .is_err()
     );
 }

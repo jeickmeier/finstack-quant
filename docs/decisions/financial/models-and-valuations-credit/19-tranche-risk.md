@@ -17,8 +17,8 @@
 > [the amendment](#amendment-2026-12-21-single-name-defaults-on-a-tranche).
 
 - Decision status: **Accepted — complete checked tranche risk and default scenarios package, 2026-11-13**.
-- Implementation status: Accepted target. The observed behavior appears below.
-- Validation status: Source and primary references inspected. Independent arithmetic examples executed. Production repricing, replay, market benchmarks and host parity remain open.
+- Implementation status: The native tranche metrics use daily loss projection, residual quotes and raw holder PV. Parallel and bucketed direct correlation, replayed quote risk and per-name jumps follow the December amendments. See [the implementation update](#implementation-update-2026-12-30).
+- Validation status: The controls below cover named quote replay, clean and dirty premium, analytical boundary correlations and numerical allowances. The Rust integration run passed all 78 tranche cases using daily projection.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -242,7 +242,62 @@
    prepared paths, reports, scenarios, Python/WASM, schemas, declarations and
    parity. Hosts only convert Rust inputs and results.
 
-## Observed behavior
+## Implementation update 2026-12-30
+
+[Tranche sensitivities](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/sensitivities.rs)
+apply the selected copula, daily premium and protection schedule and
+contractual quote election. Clean and dirty residual annuities exclude
+confirmed balances and booked fees. A nonnegative coefficient qualifies
+for `risky_pv01`. Par requires an annuity positive after its numerical
+allowance. The registered expected loss reads the final projected close.
+The December amendment governs valuation-close jumps, gross payouts
+and issuer averages.
+
+[CS01](../../../../finstack-quant/valuations/credit/src/cds_tranche/metrics/cs01.rs)
+and [Recovery01](../../../../finstack-quant/valuations/credit/src/cds_tranche/metrics/recovery01.rs)
+replay the homogeneous source or the distinct positive, surviving member
+sources. A stored index hazard with no active role contributes no bucket.
+Recovery replay requires matching calibrated and cash recoveries.
+[DV01](../../../../finstack-quant/valuations/credit/src/cds_tranche/metrics/dv01.rs)
+uses direct rate shocks for a bare discount curve or rate quote replay
+for a calibrated one. Affected calibrated credit curves replay on
+their own discount dependency. Directly supplied intensities remain
+frozen. An exhausted trade can retain rate risk on eligible fixed cash.
+
+`correlation01` selects its stencil for the entire source.
+`bucketed_correlation01` independently moves each stored detachment
+percentage knot by one correlation point. A full admissible one-sided
+move is used at a bound. A source spanning both bounds cannot take a
+parallel shock. A fitted scalar has no detachment buckets.
+
+[Risk allowances](../../../../finstack-quant/valuations/credit/src/cds_tranche/metrics/risk.rs)
+combine lower and upper endpoint errors with opposite signs for a
+difference and include arithmetic error. The [metric guide](../../../INSTRUMENT_METRICS.md#credit-derivatives)
+documents how to retrieve both sides and the unresolved-direction
+indicator. These are operational projection allowances. They do not
+bound calibration model error or establish convergence to a derivative.
+External registry implementations returning scalar marks do not supply
+native projection certificates.
+
+[Registry controls](../../../../finstack-quant/valuations/tests/instruments/cds_tranche/metrics_calculator_tests.rs)
+cover a two-name first-loss tranche with 50% annual default probability
+per name. Joint survival is `1/4 + asin(ρ)/(2π)`. For a USD 10 million
+seller, the one-point risk is USD 15,915.75958 at zero and USD 225,267.06822
+at one. A separate zero-rate, zero-default example distinguishes the
+378-day ACT/360 dirty coefficient from 365 days on the clean basis.
+Additional controls use independent five-year issuer quote roots and
+daily Gaussian integration for unequal issuer spreads and recoveries.
+
+The [direct discount benchmark](../../../../finstack-quant/valuations/credit/benches/cds_tranche_pricing.rs)
+uses a USD 10 million 0–3% layer on 125 names with 25% correlation.
+Daily incomplete-beta moments integrated with 384 Gauss–Legendre nodes
+give a seller PV of −USD 4,268,994.097965 and a positive-up DV01 of
+USD 855.970719. An independent sum over the seven surviving default
+counts with 512 Gauss–Hermite nodes agreed within USD 0.000001 for PV
+and USD 0.000000001 for every risk. Both calculations apply triangular
+zero-rate shocks at actual payment dates.
+
+## Observed behavior at the audited revision
 
 ### Choice and rationale
 
@@ -278,7 +333,7 @@ Consistent selected-pricer dispatch and per-name recovery replay are possible al
 
 ## Evidence
 
-Owners: [sensitivities.rs](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/sensitivities.rs), [metric implementations](../../../../finstack-quant/valuations/credit/src/cds_tranche/metrics). [Tranche tests](../../../../finstack-quant/valuations/credit/tests/cds_tranche) locate finite-difference/repricing and sign evidence; these do not establish independent risk accuracy.
+Owners: [sensitivities.rs](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/sensitivities.rs), [metric implementations](../../../../finstack-quant/valuations/credit/src/cds_tranche/metrics). [Tranche tests](../../../../finstack-quant/valuations/tests/instruments/cds_tranche) locate finite-difference/repricing and sign evidence; these do not establish independent risk accuracy.
 
 The [tranche instrument](../../../../finstack-quant/valuations/credit/src/cds_tranche/types.rs)
 and [shared instrument pricing trait](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs)
@@ -369,11 +424,6 @@ pending. Its acceptance does not adopt this
 record's named default, quote replay, recovery, rate or credit-risk
 experiments, accepted separately above.
 
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).
-
 ## Amendment 2026-12-21: single-name defaults on a tranche
 
 Owner decision of 2026-12-21: "tranches should lose the notional\*(1-R) of the
@@ -404,8 +454,9 @@ jumps. `default_payout` is the signed payment alone.
   the tranche and leaves its earned premium and booked cash.
 
 **Cost.** A named pool takes one tranche repricing per distinct combination of
-curve, weight and recovery. A five-year tranche on 125 distinct curves takes
-about four seconds.
+curve, weight and recovery. The December 21 implementation took about
+four seconds for a five-year tranche on 125 distinct curves. The daily
+projection now requires a fresh timing run.
 
 **Evidence.** An independent one-factor integration of 125 equal names (flat 2%
 hazard, 40% recovery, five years, no coupon or rates, correlation 25% at 3% and

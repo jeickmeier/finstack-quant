@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-006: Black–Karasinski capped log-rate trinomial
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Source and callers inspected. Independent rational and Decimal references checked transition moments, capped geometry, curve replay and a finite-tree bond option. Production pricing, risk and external qualification remain open.
+- Implementation status: Reconciliation updated on 2026-12-30. See the [implementation update](#implementation-update-on-2026-12-30). The audit observations below describe the original revision.
+- Validation status: The scoped Rust tree suite passed on 2026-12-30, including the exact OU transition, capped branches and captured node panels. Source and callers inspected. Independent rational and Decimal references checked transition moments, capped geometry, curve replay and a finite-tree bond option. Production pricing, risk and external qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked BK trinomial fitting
@@ -226,7 +226,7 @@ spread derived from the repeated rate. The bond uses that
 shift when adjusting cash displaced from its actual date.
 [Bond tree preparation](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs),
 [short-rate rollback](../../../../finstack-quant/models/src/trees/short_rate_tree/pricing.rs),
-[bond payoff](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator.rs)
+[bond payoff](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs)
 
 ### Evidence
 
@@ -237,7 +237,50 @@ terminal rate. Qualify the accepted terminal-state boundary using
 a payoff on a genuinely outgoing interval or on a separately
 qualified conditional claim.
 
-## Follow-up tracking
+## Implementation update on 2026-12-30
 
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[BK transitions](../../../../finstack-quant/models/src/trees/short_rate_tree/black_karasinski.rs)
+use exact OU contraction and innovation spacing, including inward
+branches at the active cap. [The fixed panel](../../../../finstack-quant/models/src/trees/short_rate_tree/bk_ou_capture.json)
+supersedes the Euler panel. It was prepared offline in NumPy for eight
+quarter-year periods, κ = 0.8, σ = 0.2 and a flat 5% continuous curve.
+Each three-point law solves the mass, centered first and centered second
+moment equations by dense linear algebra. Bisection fits each log center.
+Matrix rollback applies 25 bp to a unit redemption and leaves the final
+rate absent. [Tests](../../../../finstack-quant/models/src/trees/short_rate_tree/tests.rs)
+compare every callback and edge. Additional NumPy panels preserve
+the original 50, 200 and 400 interval cases. They cover each final
+departure, the centered terminal states and every active transition.
+The former synthetic-rate payoff and Euler branch probes are retired.
+No vendor option prices are qualified by these panels.
+
+The eight-step capture test passed against an independent two-year
+unit redemption of 0.9003245225862655 for a flat 5% continuous
+curve and a 25 bp continuous OAS, within 1e-10 per unit. This is a
+discount and rollback check. Exercise-value convergence remains a
+separate qualification.
+
+The [callable zero test](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/tests.rs)
+uses a two-year USD 100 redemption on two annual Simple intervals.
+The year-one issuer strike bisects the two adjacent conditional bond
+values. Integrating the crossing with the production cell convention
+adds 1/48 of their gap to each bracketing holder value. Rational
+enumeration gives USD 13656875/182952 at issue. This control passed within USD 1e-9.
+Scaled state prices and a compensated log residual preserve near-par
+discount differences during calibration.
+
+The [callable convergence panel](../../../../finstack-quant/valuations/fixed-income/tests/bond/validation/black_karasinski_tree.rs)
+uses 20% log-rate volatility and κ = 0.01, 0.001 and 0.0001. An
+independent NumPy fit to the Simple discounted mass equation gives
+upper final-departure continuous rates of 2006.734, 2006.116 and
+2006.051 per year on the 802-step settlement grid. Even at a
+100% semiannual OAS the equivalent shift is smaller than one
+binary64 subnormal unit. The required callback shift is unavailable
+under [the checked spread rule](../core-numerics/compounding.md).
+The 800-step request retains the unquoted price checks and explicitly
+tests the semiannual failure. Additional controls cover continuous
+OAS on that grid and semiannual OAS on the 200-step request. The
+κ = 0.0001 reference spreads are 0.009404307339495967 and
+0.009571498856548568 respectively. The Jan 1, 2032 final payment
+rolls to Jan 2, so the extra day uses the curve-implied forward
+−ln(0.82)/7 with the spread converted on the same quote basis.

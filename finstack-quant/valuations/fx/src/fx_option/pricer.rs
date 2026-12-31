@@ -13,8 +13,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::{bs_greeks, bs_price};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 
-const STRIKE_ZERO_TOL: f64 = 1e-12;
-
 #[cfg(test)]
 thread_local! {
     pub(crate) static COMPUTE_GREEKS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -117,7 +115,7 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
         );
     }
 
-    if inst.strike.abs() < STRIKE_ZERO_TOL {
+    if inst.strike == 0.0 {
         let unit_price = match inst.option_type {
             OptionType::Call => spot * (-r_f * t).exp(),
             OptionType::Put => 0.0,
@@ -154,7 +152,7 @@ pub(crate) fn input_request<'a>(
         domestic_discount_curve_id: &inst.domestic_discount_curve_id,
         foreign_discount_curve_id: &inst.foreign_discount_curve_id,
         vol_surface_id: inst.vol_surface_id.as_str(),
-        strike: inst.strike,
+        vol_strike: (inst.strike != 0.0).then_some(inst.strike),
         instrument_pricing_overrides: &inst.instrument_pricing_overrides,
         spot_id: None,
         rate_context: "FxOption",
@@ -193,7 +191,6 @@ pub(crate) fn implied_vol(
         div_yield: r_f,
         expiry: t,
         is_call: inst.option_type == finstack_quant_models::types::OptionType::Call,
-        theta_days_per_year: None,
     };
     implied_vol(
         &model,
@@ -303,7 +300,7 @@ pub(crate) fn compute_greeks(
             .get_discount(inst.foreign_discount_curve_id.as_str())?
             .df_between_dates(as_of, date)?,
     };
-    if inst.strike.abs() < STRIKE_ZERO_TOL {
+    if inst.strike == 0.0 {
         // A positive-time zero-strike call receives the underlying.
         let call_probability = 1.0;
         let signed_probability = if inst.option_type == OptionType::Call {
@@ -337,18 +334,15 @@ pub(crate) fn compute_greeks(
         });
     }
 
-    let greeks_unit = bs_greeks(
-        &OptionMarketParams {
-            spot,
-            strike: inst.strike,
-            rate: r_d,
-            volatility: sigma,
-            time_to_expiry: t,
-            dividend_yield: r_f,
-            option_type: inst.option_type,
-        },
-        inst.metric_pricing_overrides.theta_days_per_year(),
-    )?
+    let greeks_unit = bs_greeks(&OptionMarketParams {
+        spot,
+        strike: inst.strike,
+        rate: r_d,
+        volatility: sigma,
+        time_to_expiry: t,
+        dividend_yield: r_f,
+        option_type: inst.option_type,
+    })?
     .ok_or_else(|| {
         finstack_quant_core::Error::Validation(
             "live FX option Greeks are unavailable at zero volatility or expiry".into(),
@@ -400,10 +394,11 @@ pub(crate) fn compute_greeks(
         delta_premium_adjusted_spot: delta_premium_adjusted_spot_unit * scale,
         delta_premium_adjusted_forward: delta_premium_adjusted_forward_unit * scale,
         gamma: greeks_unit.get_gamma() * scale * spot_conversion * spot_conversion,
-        vega: greeks_unit.get_vega() * scale,
-        theta: greeks_unit.get_theta() * scale,
-        rho_domestic_bp: greeks_unit.get_rho_r() * scale * delivery_scale / 100.0 - bridge_rho,
-        rho_foreign_bp: greeks_unit.get_rho_q() * scale * delivery_scale / 100.0 + bridge_rho,
+        vega: greeks_unit.get_vega() * scale / 100.0,
+        theta: greeks_unit.get_theta() * scale
+            / inst.metric_pricing_overrides.theta_days_per_year(),
+        rho_domestic_bp: greeks_unit.get_rho_r() * scale * delivery_scale * 0.0001 - bridge_rho,
+        rho_foreign_bp: greeks_unit.get_rho_q() * scale * delivery_scale * 0.0001 + bridge_rho,
     })
 }
 
@@ -679,6 +674,7 @@ mod delegation_tests {
         assert!((g.delta_premium_adjusted_forward - 833_333.333_333_333_4).abs() < 1e-9);
         option.expiry = date!(2026 - 01 - 01);
         option.strike = 0.0;
+        option.vol_surface_id = CurveId::new("UNUSED");
         let g = compute_greeks(&option, &market, as_of).unwrap();
         let pv = compute_pv(&option, &market, as_of).unwrap().amount();
         assert_eq!(g.delta_forward, 1_000_000.0);
@@ -699,7 +695,9 @@ mod delegation_tests {
         use finstack_quant_core::dates::{DayCountContext, DayCountContextState, VolatilityClock};
         use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
         use finstack_quant_core::money::fx::CurrencyPair;
-        use finstack_quant_models::volatility::{VolSource, get_fx_delta_vol};
+        use finstack_quant_models::volatility::{
+            VolBoundary, VolPoint, VolSource, get_fx_delta_vol,
+        };
 
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2024 - 04 - 02);
@@ -725,7 +723,17 @@ mod delegation_tests {
         )
         .expect("fx delta surface");
         let source = VolSource::FxDelta(Arc::new(fx_delta.clone()));
-        assert!(source.get_vol(0.25, 1.20, option.strike).is_err());
+        assert!(
+            source
+                .quote(
+                    VolPoint::Strike {
+                        expiry: 0.25,
+                        strike: option.strike
+                    },
+                    VolBoundary::Strict
+                )
+                .is_err()
+        );
 
         let market = build_market(as_of).insert_fx_delta_vol_surface(fx_delta.clone());
         let t = option
@@ -736,19 +744,38 @@ mod delegation_tests {
         // strikes and interpolating from the delta-neutral ATM gives 11.71145%.
         let cirp_fwd = 1.206_064_588_311_000_4;
         let expected_vol = 0.117_114_537_688_479_3;
-        let queried =
-            get_fx_delta_vol(&fx_delta, t, option.strike, cirp_fwd).expect("forward smile");
+        let queried = get_fx_delta_vol(
+            &fx_delta,
+            t,
+            option.strike,
+            cirp_fwd,
+            VolBoundary::Flat,
+            1e-3,
+        )
+        .expect("forward smile")
+        .sigma;
         assert!((queried - expected_vol).abs() < 1e-12);
-        let wrong_expiry_as_fwd_vol = get_fx_delta_vol(&fx_delta, t, option.strike, t)
-            .expect("vol if expiry were passed as forward");
+        let wrong_expiry_as_fwd_vol =
+            get_fx_delta_vol(&fx_delta, t, option.strike, t, VolBoundary::Flat, 1e-3)
+                .expect("vol if expiry were passed as forward")
+                .sigma;
         assert!(
             (expected_vol - wrong_expiry_as_fwd_vol).abs() > 1e-3,
             "test smile must distinguish forward={cirp_fwd} from expiry={t}"
         );
         assert!(
             (source
-                .get_fx_vol_clamped(t, option.strike, cirp_fwd)
-                .expect("VolSource::get_fx_vol_clamped")
+                .quote(
+                    VolPoint::FxDelta {
+                        expiry: t,
+                        strike: option.strike,
+                        forward: cirp_fwd,
+                        delta_rel_tol: 1e-3
+                    },
+                    VolBoundary::Flat
+                )
+                .expect("FX quote")
+                .sigma
                 - expected_vol)
                 .abs()
                 < 1e-12
@@ -864,7 +891,7 @@ mod delegation_tests {
     }
 
     #[test]
-    fn deep_otm_pv_flushes_subnormal_without_conversion_overflow() {
+    fn deep_otm_pv_rejects_lost_positive_premium_before_money_conversion() {
         use crate::fx_option::FxOptionDelivery;
         use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 
@@ -892,8 +919,13 @@ mod delegation_tests {
             .expect("deep OTM option");
 
         let market = build_market(as_of);
-        let pv = compute_pv(&option, &market, as_of).expect("deep OTM PV should not overflow");
-        assert_eq!(pv, Money::from((0_i64, Currency::USD)));
+        // MODELS-ANALYTIC-01 §8. The positive lognormal tail at 5% vol
+        // lies below binary64, even before conversion to USD money.
+        assert!(matches!(
+            compute_pv(&option, &market, as_of),
+            Err(finstack_quant_core::Error::Internal(message))
+                if message.contains("premium is outside the representable range")
+        ));
     }
 
     #[test]

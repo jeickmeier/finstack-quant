@@ -88,9 +88,6 @@ pub(crate) fn calculate_credit_dv01(
 
     let settings = bump_config::resolve(context)?;
     let bp = settings.rate_bump_bp;
-    if bp.abs() <= 1e-10 {
-        return Ok(0.0);
-    }
     if !bucketed {
         return sensitivity_central_diff(
             reprice(context, DiscountShock::ParallelBp(bp))?,

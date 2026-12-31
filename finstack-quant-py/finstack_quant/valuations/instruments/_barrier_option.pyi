@@ -10,7 +10,12 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    AtHitPayment,
+    InstrumentPricingOverrides,
+    Monitoring,
+    ScenarioPricingOverrides,
+)
 
 class BarrierOption(_FactoryOnly):
     """Option with barrier monitoring and a contractual rebate. The default pricing method follows the selected monitoring convention.
@@ -347,7 +352,7 @@ class BarrierOption(_FactoryOnly):
         Returns
         -------
         dict[str, object] | str | None
-            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
+            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in rebate is determined only at expiry and must use at_expiry. The analytical pricer discounts first-passage cash. Monte Carlo samples the payment curve at simulation knots for the hit-time discount.
 
         Notes
         -----
@@ -416,13 +421,43 @@ class BarrierOption(_FactoryOnly):
         ...
 
     @property
+    def monitoring_start_date(self) -> date | None:
+        """Read the first eligible continuous observation.
+
+        Returns
+        -------
+        date | None
+            Calendar start date, or None for an explicit prior history or discrete schedule.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def at_hit_payment(self) -> AtHitPayment | None:
+        """Read the dated disposition of earned at-hit cash.
+
+        Returns
+        -------
+        AtHitPayment | None
+            Supply status unpaid with hit_date and due_date, or discharged with hit_date and discharge_date. Dates use ISO format. Use None when no at-hit cash was earned.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def observed_barrier_breached(self) -> bool | None:
         """Read the contract's observed barrier breached.
 
         Returns
         -------
         bool | None
-            Observed barrier state for expired options. Historical barrier monitoring must be supplied explicitly for expired options because terminal spot alone does not reveal whether the barrier was breached intralife and then reversed.
+            Processed breach history, independent of the settlement of earned cash.
 
         Notes
         -----
@@ -685,7 +720,7 @@ class BarrierOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : dict[str, object] | str | None
-            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in (no-hit) rebate is only determined at expiry, so it must be at_expiry; at_hit is rejected. The analytical pricer values at-hit knock-out rebates via the discounted first-passage closed form; Monte Carlo applies at-hit timing via with_rebate_at_hit.
+            Payment timing of the rebate. Required exactly when rebate is set. For a knock-out, at_hit pays the rebate at the first qualifying hit and at_expiry defers it to expiry. A knock-in rebate is determined only at expiry and must use at_expiry. The analytical pricer discounts first-passage cash. Monte Carlo samples the payment curve at simulation knots for the hit-time discount.
 
         Returns
         -------
@@ -779,13 +814,53 @@ class BarrierOptionBuilder(_FactoryOnly):
         """
         ...
 
+    def monitoring_start_date(self, value: date | str | None) -> BarrierOptionBuilder:
+        """Set the first eligible continuous observation.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Calendar start date, or None for an explicit prior history or discrete schedule.
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            Active builder carrying the supplied evidence.
+
+        Raises
+        ------
+        ValueError
+            If conversion fails or the builder was consumed.
+        """
+        ...
+
+    def at_hit_payment(self, value: AtHitPayment | None) -> BarrierOptionBuilder:
+        """Set the dated disposition of earned at-hit cash.
+
+        Parameters
+        ----------
+        value : AtHitPayment | None
+            Supply status unpaid with hit_date and due_date, or discharged with hit_date and discharge_date. Dates use ISO format. Use None when no at-hit cash was earned.
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            Active builder carrying the supplied evidence.
+
+        Raises
+        ------
+        ValueError
+            If conversion fails or the builder was consumed.
+        """
+        ...
+
     def observed_barrier_breached(self, value: bool | None) -> BarrierOptionBuilder:
         """Set the contract's observed barrier breached.
 
         Parameters
         ----------
         value : bool | None
-            Observed barrier state for expired options. Historical barrier monitoring must be supplied explicitly for expired options because terminal spot alone does not reveal whether the barrier was breached intralife and then reversed.
+            Processed breach history, independent of the settlement of earned cash.
 
         Returns
         -------

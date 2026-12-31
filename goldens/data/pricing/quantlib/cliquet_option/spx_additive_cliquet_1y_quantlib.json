@@ -19,7 +19,7 @@
         "global_cap": 100.0,
         "global_floor": 0.0,
         "id": "SPX-ADDITIVE-CLIQUET-1Y-QUANTLIB",
-        "initial_level": null,
+        "initial_level": 100.0,
         "instrument_pricing_overrides": {
           "model_config": {
             "mc_paths": 100000
@@ -93,10 +93,15 @@
       "surfaces": [
         {
           "expiries": [
-            0.25,
+            0.2493150684931507,
             1.0,
             2.0
           ],
+          "expiry_clock": {
+            "context": {},
+            "day_count": "act_365f",
+            "reference_date": "2026-04-30"
+          },
           "id": "SPX-CLIQUET-VOL-QL",
           "interpolation_mode": "vol",
           "quote_type": "black_lognormal",

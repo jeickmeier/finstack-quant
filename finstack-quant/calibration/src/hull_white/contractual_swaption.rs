@@ -11,7 +11,9 @@ use super::SwaptionSchedule;
 use finstack_quant_core::math::integration::gauss_legendre_integrate_adaptive;
 use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::rates::hull_white::{hw_b, hw1f_delayed_coupon_adjustment};
+use finstack_quant_models::rates::hull_white::{
+    CouponAccumulation, HullWhiteParams, hw_b, hw1f_delayed_coupon_adjustment,
+};
 
 struct GaussianTerm {
     sign: f64,
@@ -37,7 +39,8 @@ pub(crate) fn price(
             )))
         }
     };
-    let variance = params.sigma * params.sigma * hw_b(2.0 * params.kappa, 0.0, expiry);
+    let model = HullWhiteParams::try_from(params)?;
+    let variance = model.state_variance(expiry)?;
     if !variance.is_finite() || variance < 0.0 {
         return Err(Error::Validation(
             "contractual HW swaption has invalid state variance".into(),
@@ -47,18 +50,23 @@ pub(crate) fn price(
     let mut terms =
         Vec::with_capacity(2 * schedule.floating_periods.len() + schedule.accruals.len());
     for period in &schedule.floating_periods {
-        let start_b = hw_b(params.kappa, expiry, period.start_time);
-        let end_b = hw_b(params.kappa, expiry, period.end_time);
-        let pay_b = hw_b(params.kappa, expiry, period.payment_time);
+        let start_b = hw_b(params.kappa, expiry, period.start_time)?;
+        let end_b = hw_b(params.kappa, expiry, period.end_time)?;
+        let pay_b = hw_b(params.kappa, expiry, period.payment_time)?;
         let adjustment = hw1f_delayed_coupon_adjustment(
-            params,
+            &model,
             expiry,
             period.start_time,
             period.end_time,
             period.payment_time,
-            period.fixing_time,
-            schedule.floating_is_compounded,
-        );
+            if schedule.floating_is_compounded {
+                CouponAccumulation::Continuous
+            } else {
+                CouponAccumulation::Term {
+                    fixing: period.fixing_time,
+                }
+            },
+        )?;
         // The exercise-date discount factor cancels from these PV-weighted
         // terms. Only the normal expectation remains to be integrated.
         terms.push(GaussianTerm {
@@ -77,7 +85,7 @@ pub(crate) fn price(
     }
     if strike != 0.0 {
         for (&payment, &accrual) in schedule.payment_times.iter().zip(&schedule.accruals) {
-            let pay_b = hw_b(params.kappa, expiry, payment);
+            let pay_b = hw_b(params.kappa, expiry, payment)?;
             terms.push(GaussianTerm {
                 sign: -strike.signum(),
                 log_abs: (strike.abs() * accrual * factor(payment)?).ln()

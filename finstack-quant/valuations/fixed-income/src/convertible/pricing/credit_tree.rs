@@ -62,9 +62,6 @@ pub(super) struct CreditTreeMarketInputs {
     pub(super) spot: f64,
     /// Annualized equity volatility (decimal).
     pub(super) volatility: f64,
-    /// Short risk-free rate (continuously compounded, decimal) used only for
-    /// the lattice's constant up/down factors.
-    pub(super) risk_free_rate: f64,
     /// Continuous dividend yield (decimal).
     pub(super) dividend_yield: f64,
 }
@@ -77,10 +74,12 @@ pub(super) struct CreditTreeEngine<'a> {
 }
 
 impl<'a> CreditTreeEngine<'a> {
-    /// Per-step credit discount of the cash part, or `None` on the
-    /// defaultable-equity lattice, where survival weights the whole claim.
+    /// Per-step credit discount of the cash part, or `None` when the
+    /// whole claim uses the same discount law.
     fn cash_credit_dfs(&self) -> Option<&[f64]> {
-        (self.model != ConvertibleModel::DefaultableEquity)
+        self.valuator
+            .straight_debt
+            .is_empty()
             .then_some(self.valuator.credit_step_dfs.as_slice())
     }
 
@@ -88,7 +87,6 @@ impl<'a> CreditTreeEngine<'a> {
         let CreditTreeMarketInputs {
             spot,
             volatility,
-            risk_free_rate,
             dividend_yield,
         } = market;
 
@@ -107,9 +105,6 @@ impl<'a> CreditTreeEngine<'a> {
         };
         let ratio_accretion_at = |step: usize| (protected_dividend_rate * step as f64 * dt).exp();
 
-        // Constant CRR up/down factors retain recombination.
-        let params = EvolutionParams::equity_crr(volatility, risk_free_rate, dividend_yield, dt)?;
-
         // Per-step probabilities driven by the per-step forward rates:
         // `r + lambda - q` for defaultable equity (conditional on survival),
         // `r - q` for the others (credit enters via discounting only).
@@ -126,13 +121,11 @@ impl<'a> CreditTreeEngine<'a> {
                      factors, got {df}"
                 )));
             }
-            let step_rate = match self.model {
-                ConvertibleModel::DefaultableEquity => -(df * survival).ln() / dt,
-                ConvertibleModel::TsiveriotisFernandes | ConvertibleModel::FlatSpread { .. } => {
-                    -df.ln() / dt
-                }
-            };
-            step_params.push(params.with_drift(step_rate - dividend_yield, dt)?);
+            let mut growth = -df.ln() - dividend_yield * dt;
+            if matches!(self.model, ConvertibleModel::DefaultableEquity) {
+                growth -= survival.ln();
+            }
+            step_params.push(EvolutionParams::crr_step(volatility, dt, growth)?);
         }
 
         // State tracking: (Total Value, Cash Component)
@@ -140,7 +133,7 @@ impl<'a> CreditTreeEngine<'a> {
 
         // CRR has d = 1/u. Preserve the quoted spot exactly at the root and
         // every central node, where an exp(ln(spot)) round trip can break a tie.
-        let log_u = params.up_factor.ln();
+        let log_u = volatility * dt.sqrt();
         let log_spot = spot.ln();
         let get_spot = |step: usize, node: usize| -> f64 {
             if 2 * node == step {
@@ -249,6 +242,18 @@ impl<'a> CreditTreeEngine<'a> {
         // 2. Backward Induction. Double-buffer the value layers so each per-step
         // layer reuses one allocation (cleared) instead of allocating a fresh Vec.
         let mut next_values: Vec<(f64, f64)> = Vec::with_capacity(values.len());
+        // Keep the premium separately across unchanged hold decisions. A
+        // near-zero conversion premium can otherwise round up to one ulp of
+        // the debt at every level and propagate as fictitious stock risk.
+        let debt = &self.valuator.straight_debt;
+        let mut premium: Vec<_> = if let Some(&(_, redemption)) = debt.last() {
+            values
+                .iter()
+                .map(|&(total, _)| (total - redemption, total))
+                .collect()
+        } else {
+            Vec::new()
+        };
         for step in (0..self.steps).rev() {
             let current_num_nodes = step + 1;
 
@@ -282,8 +287,17 @@ impl<'a> CreditTreeEngine<'a> {
             for i in 0..current_num_nodes {
                 let (v_up, c_up) = values[i + 1];
                 let (v_down, c_down) = values[i];
-                let exp_total = sp.prob_up * v_up + sp.prob_down * v_down;
-                let exp_cash = sp.prob_up * c_up + sp.prob_down * c_down;
+                // Interpolate from the more probable branch. This preserves
+                // constant claims exactly and uses the directly resolved tail.
+                let mean = |up: f64, down: f64| {
+                    if sp.prob_up <= sp.prob_down {
+                        sp.prob_up.mul_add(up - down, down)
+                    } else {
+                        sp.prob_down.mul_add(down - up, up)
+                    }
+                };
+                let exp_total = mean(v_up, v_down);
+                let exp_cash = mean(c_up, c_down);
 
                 let (continuation_total, continuation_cash) = match cash_credit_df {
                     Some(credit_df) if (credit_df - 1.0).abs() > 0.0 => {
@@ -294,10 +308,20 @@ impl<'a> CreditTreeEngine<'a> {
                     Some(_) => (exp_total * rf_df, exp_cash * rf_df),
                     None => {
                         let discount = rf_df * survival;
-                        (
-                            exp_total * discount + recovery,
-                            exp_cash * discount + recovery,
-                        )
+                        // Roll the optionality relative to straight debt. The
+                        // deterministic hold already contains this recovery.
+                        // Use the direct form far below the debt value where
+                        // subtraction would lose the small remaining claim.
+                        let (extra, hold) = if exp_total >= 0.5 * debt[step + 1].1 {
+                            let extra = discount * mean(premium[i + 1].0, premium[i].0);
+                            (extra, debt[step].0 + extra)
+                        } else {
+                            let hold = discount.mul_add(exp_total, recovery);
+                            (hold - debt[step].0, hold)
+                        };
+                        // Ascending traversal has finished with child i.
+                        premium[i] = (extra, hold + coupon);
+                        (hold, discount.mul_add(exp_cash, recovery))
                     }
                 };
 
@@ -447,6 +471,12 @@ impl<'a> CreditTreeEngine<'a> {
                 node.cash_value = Some(cash);
             }
             apply_corrected_totals(&level, coupon, &mut next_values, |node| &mut node.0);
+            for ((extra, hold), &(total, _)) in premium.iter_mut().zip(&next_values) {
+                // A one-ulp exercise correction is a real state change.
+                if total.to_bits() != hold.to_bits() {
+                    *extra = total - debt[step].1;
+                }
+            }
             if let Some(rec) = trace.as_mut().filter(|_| keep_level) {
                 for (index, node) in decisions.drain(..).enumerate() {
                     rec.node(TreeNode {
@@ -455,7 +485,8 @@ impl<'a> CreditTreeEngine<'a> {
                         time: step as f64 * dt,
                         discount_factor: Some(rf_df),
                         cash_discount_factor: Some(rf_df * cash_credit_df.unwrap_or(survival)),
-                        recovery: cash_credit_df.is_none().then_some(recovery),
+                        recovery: (self.model == ConvertibleModel::DefaultableEquity)
+                            .then_some(recovery),
                         survival_probability: Some(survival),
                         cashflow: Some(coupon),
                         value: Some(next_values[index].0),
@@ -477,7 +508,9 @@ impl<'a> CreditTreeEngine<'a> {
 
     /// Present value of the straight cash component (no conversion or options).
     pub(super) fn bond_floor(&self) -> Result<f64> {
-        let cash_credit_dfs = self.cash_credit_dfs();
+        let Some(credit_dfs) = self.cash_credit_dfs() else {
+            return Ok(self.valuator.straight_debt[0].1);
+        };
         let payment = |step| {
             self.valuator.coupon_map.get(&step).copied().unwrap_or(0.0)
                 + self
@@ -489,18 +522,7 @@ impl<'a> CreditTreeEngine<'a> {
         };
         let mut value = payment(self.steps);
         for step in (0..self.steps).rev() {
-            value = match cash_credit_dfs {
-                Some(credit_dfs) => {
-                    payment(step) + value * self.valuator.rf_step_dfs[step] * credit_dfs[step]
-                }
-                None => {
-                    payment(step)
-                        + value
-                            * self.valuator.rf_step_dfs[step]
-                            * self.valuator.survival_factors[step]
-                        + self.valuator.recovery_by_step[step]
-                }
-            };
+            value = payment(step) + value * self.valuator.rf_step_dfs[step] * credit_dfs[step];
         }
         Ok(value)
     }

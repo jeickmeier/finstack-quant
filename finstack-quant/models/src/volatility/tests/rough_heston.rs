@@ -53,7 +53,14 @@ fn deterministic_variance_limit_matches_gaussian_characteristic_and_black_price(
     let frequency = Complex64::new(1.0, 0.0);
     let solver = FractionalRiccatiSolver::new(0.1, 10.0, 6400).unwrap();
     let actual = params
-        .demeaned_char_func_with_scratch(&solver, frequency, &mut Vec::new(), &mut Vec::new())
+        .weighted_transform(
+            &solver,
+            frequency,
+            0.0,
+            1.0,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
         .unwrap();
     // Gaussian characteristic function at integrated variance 0.4.
     let gaussian = Complex64::new(0.8024106473425202, -0.16265669081533915);
@@ -136,16 +143,17 @@ fn rough_heston_params_serde_validates_on_deserialize() {
     assert_eq!(p, back);
 
     // Out-of-range rho rejected.
-    let bad_rho = r#"{"v0":0.04,"kappa":2.0,"theta":0.04,"sigma":0.3,"rho":1.5,"hurst":0.1}"#;
+    let bad_rho = r#"{"v0":0.04,"kappa":2.0,"theta":0.04,"vol_of_vol":0.3,"rho":1.5,"hurst":0.1}"#;
     assert!(serde_json::from_str::<RoughHestonFourierParams>(bad_rho).is_err());
 
     // Out-of-range hurst rejected (H must be in (0, 0.5)).
-    let bad_hurst = r#"{"v0":0.04,"kappa":2.0,"theta":0.04,"sigma":0.3,"rho":-0.7,"hurst":0.7}"#;
+    let bad_hurst =
+        r#"{"v0":0.04,"kappa":2.0,"theta":0.04,"vol_of_vol":0.3,"rho":-0.7,"hurst":0.7}"#;
     assert!(serde_json::from_str::<RoughHestonFourierParams>(bad_hurst).is_err());
 
     // Unknown field rejected.
     let unknown =
-        r#"{"v0":0.04,"kappa":2.0,"theta":0.04,"sigma":0.3,"rho":-0.7,"hurst":0.1,"x":1}"#;
+        r#"{"v0":0.04,"kappa":2.0,"theta":0.04,"vol_of_vol":0.3,"rho":-0.7,"hurst":0.1,"x":1}"#;
     assert!(serde_json::from_str::<RoughHestonFourierParams>(unknown).is_err());
 }
 
@@ -161,7 +169,8 @@ fn riccati_grid_validates_inputs_and_preserves_positive_integral_order() {
     let solver = FractionalRiccatiSolver::new(0.5_f64.next_down(), 1.0, 4)
         .expect("valid near-classical integral order");
     let constant = Complex64::new(1.0, 0.0);
-    let integral = solver.fractional_integral_d(&[constant; 5]);
+    let [real, imag] = solver.fractional_integral_d(&[constant; 5]).unwrap();
+    let integral = Complex64::new(real.checked_value().unwrap(), imag.checked_value().unwrap());
     assert!((integral - constant).norm() < 1e-12);
 }
 
@@ -196,8 +205,25 @@ fn riccati_values_finite() {
 fn riccati_c_zero_for_zero_d() {
     let solver = FractionalRiccatiSolver::new(0.1, 1.0, 100).expect("valid Riccati grid");
     let d_zero = vec![Complex64::new(0.0, 0.0); 101];
-    let c = solver.solve_c(&d_zero, 2.0, 0.04);
+    let [real, imag] = solver.solve_c(&d_zero, 2.0, 0.04).unwrap();
+    let c = Complex64::new(real.checked_value().unwrap(), imag.checked_value().unwrap());
     assert!(c.norm() < 1e-15, "C should be zero for zero D trajectory");
+}
+
+#[test]
+fn riccati_trapezoids_preserve_scale_across_coefficients() {
+    // Unit-time linear D from zero to ±2^-1022. Each trapezoidal integral
+    // is ±2^-1023. κθ = 2^1024 gives ±2 exactly after weighting.
+    let solver = FractionalRiccatiSolver::new(0.25, 1.0, 1).expect("one interval");
+    let trajectory = [
+        Complex64::default(),
+        Complex64::new(f64::MIN_POSITIVE, -f64::MIN_POSITIVE),
+    ];
+    let [real, imag] = solver
+        .solve_c(&trajectory, 8.98846567431158e307, 2.0)
+        .unwrap();
+    assert_eq!(real.checked_value().unwrap(), 2.0);
+    assert_eq!(imag.checked_value().unwrap(), -2.0);
 }
 
 /// Regression: the Riccati constant term must satisfy a(−i) = 0, so
@@ -229,7 +255,8 @@ fn fractional_integral_constant_trajectory() {
 
     // Constant-trajectory integral at order 0.4, evaluated with math.gamma.
     let expected = Complex64::new(0.9278585461583052, -0.39765366263927365);
-    let actual = solver.fractional_integral_d(&traj);
+    let [real, imag] = solver.fractional_integral_d(&traj).unwrap();
+    let actual = Complex64::new(real.checked_value().unwrap(), imag.checked_value().unwrap());
     assert!(
         (actual - expected).norm() < 1e-12,
         "I^{{1−α}} of a constant must be exact: got {actual}, expected {expected}"
@@ -255,7 +282,7 @@ fn demeaned_characteristic_function_matches_independent_fractional_grid() {
     ] {
         let u = Complex64::new(re, im);
         let phi = params
-            .demeaned_char_func_with_scratch(&solver, u, &mut d, &mut f)
+            .weighted_transform(&solver, u, 0.0, 1.0, &mut d, &mut f)
             .unwrap();
         assert!(phi.norm() <= 1.0);
         assert!(
@@ -265,7 +292,14 @@ fn demeaned_characteristic_function_matches_independent_fractional_grid() {
     }
     assert!(
         params
-            .demeaned_char_func_with_scratch(&solver, Complex64::new(f64::NAN, 0.0), &mut d, &mut f)
+            .weighted_transform(
+                &solver,
+                Complex64::new(f64::NAN, 0.0),
+                0.0,
+                1.0,
+                &mut d,
+                &mut f
+            )
             .is_err()
     );
 }
@@ -471,4 +505,34 @@ fn short_expiry_frequency_truncation_cannot_hide_behind_time_convergence() {
     let result = params.price_european(&c, &RoughHestonControls::new(1e-4, 1e-3).unwrap());
     let price = result.expect("short-expiry Gaussian limit should resolve");
     assert!((price - 0.20881569492069652).abs() < 1e-4);
+}
+
+#[test]
+fn lewis_log_transform_matches_independent_fractional_power_series() {
+    // MODELS-ANALYTIC-12 records the two finite-H series and their
+    // 512-step product integration errors, both below 4e-8 in modulus.
+    for (kappa, sigma, rho, t, re, im) in [
+        (0.8, 0.2, -0.6, 0.3, -0.039898590639, 0.002546774559),
+        (0.1, 0.8, 0.8, 0.2, -0.024924161263, -0.007290870093),
+    ] {
+        let params = RoughHestonFourierParams::new(0.04, kappa, 0.05, sigma, rho, 0.25).unwrap();
+        let solver = FractionalRiccatiSolver::new(0.25, t, 512).unwrap();
+        let log = params
+            .log_transform(
+                &solver,
+                Complex64::new(2.5, -0.5),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        assert!((log - Complex64::new(re, im)).norm() < 4e-8, "log={log}");
+    }
+}
+
+#[test]
+fn lewis_dyadic_tail_encloses_the_reference_at_unit_atm() {
+    // Record 12, G(200) ≈ 6.51705. Bound rounded to four significant figures.
+    let params = RoughHestonFourierParams::new(0.04, 2.0, 0.04, 0.3, -0.7, 0.1).unwrap();
+    let tail = params.tail_bound(1.0, 200.0).unwrap();
+    assert!((tail - 4.995e-7).abs() < 5e-11);
 }

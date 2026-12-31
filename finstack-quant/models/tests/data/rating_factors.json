@@ -1,0 +1,118 @@
+{
+  "snapshot": {
+    "id": "example_factors",
+    "version": "1",
+    "source": "Finstack illustrative rows from credit_assumptions.v1, historical revision 7e82fd03. Synthetic test policy only.",
+    "effective_date": "2020-01-01",
+    "applicability": "Synthetic corporate credit example"
+  },
+  "methodology": "Illustrative ordered factors",
+  "units": "dimensionless",
+  "rows": [
+    {
+      "source_symbol": "AAA",
+      "rating": "AAA",
+      "factor": 1.0
+    },
+    {
+      "source_symbol": "AA+",
+      "rating": "AA+",
+      "factor": 10.0
+    },
+    {
+      "source_symbol": "AA",
+      "rating": "AA",
+      "factor": 20.0
+    },
+    {
+      "source_symbol": "AA-",
+      "rating": "AA-",
+      "factor": 40.0
+    },
+    {
+      "source_symbol": "A+",
+      "rating": "A+",
+      "factor": 70.0
+    },
+    {
+      "source_symbol": "A",
+      "rating": "A",
+      "factor": 120.0
+    },
+    {
+      "source_symbol": "A-",
+      "rating": "A-",
+      "factor": 180.0
+    },
+    {
+      "source_symbol": "BBB+",
+      "rating": "BBB+",
+      "factor": 260.0
+    },
+    {
+      "source_symbol": "BBB",
+      "rating": "BBB",
+      "factor": 360.0
+    },
+    {
+      "source_symbol": "BBB-",
+      "rating": "BBB-",
+      "factor": 610.0
+    },
+    {
+      "source_symbol": "BB+",
+      "rating": "BB+",
+      "factor": 940.0
+    },
+    {
+      "source_symbol": "BB",
+      "rating": "BB",
+      "factor": 1350.0
+    },
+    {
+      "source_symbol": "BB-",
+      "rating": "BB-",
+      "factor": 1766.0
+    },
+    {
+      "source_symbol": "B+",
+      "rating": "B+",
+      "factor": 2220.0
+    },
+    {
+      "source_symbol": "B",
+      "rating": "B",
+      "factor": 2720.0
+    },
+    {
+      "source_symbol": "B-",
+      "rating": "B-",
+      "factor": 3490.0
+    },
+    {
+      "source_symbol": "CCC+",
+      "rating": "CCC+",
+      "factor": 4770.0
+    },
+    {
+      "source_symbol": "CCC",
+      "rating": "CCC",
+      "factor": 6500.0
+    },
+    {
+      "source_symbol": "CCC-",
+      "rating": "CCC-",
+      "factor": 8070.0
+    },
+    {
+      "source_symbol": "CC",
+      "rating": "CC",
+      "factor": 10000.0
+    },
+    {
+      "source_symbol": "C",
+      "rating": "C",
+      "factor": 10000.0
+    }
+  ]
+}

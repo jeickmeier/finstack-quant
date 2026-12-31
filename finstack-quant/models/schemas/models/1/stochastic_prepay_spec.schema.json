@@ -1,5 +1,53 @@
 {
   "$defs": {
+    "MonthlyControls": {
+      "additionalProperties": false,
+      "description": "Normal-factor quadrature controls for a monthly default or prepayment expectation.",
+      "properties": {
+        "cutoff": {
+          "description": "Positive symmetric limit in standard deviations.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_depth": {
+          "description": "Maximum adaptive bisection depth per interval.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_evaluations": {
+          "description": "Total callback cap across all intervals.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "description": "Gauss–Legendre nodes per panel, one of 2, 4, 8 or 16.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_budget": {
+          "description": "Maximum omitted two-sided probability in (0,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "Positive absolute error-estimator budget in monthly probability units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cutoff",
+        "tail_budget",
+        "order",
+        "tolerance",
+        "max_depth",
+        "max_evaluations"
+      ],
+      "type": "object"
+    },
     "PrepaymentCurve": {
       "description": "Curve parameters for inspection and risk transformations.\nOnly a validated [`PrepaymentModelSpec`] can evaluate mortality.",
       "oneOf": [
@@ -129,6 +177,26 @@
     "PrepaymentModelSpec": {
       "$ref": "#/$defs/PrepaymentCurve",
       "description": "An immutable prepayment assumption. Every parameter is checked at construction\nand on deserialization, including rates that apply only to future months."
+    },
+    "RegimeInitialization": {
+      "description": "Initial regime immediately before the first simulated month.",
+      "oneOf": [
+        {
+          "const": "age_only",
+          "description": "Start Low at origination and use the chain's age distribution without survivor information.",
+          "type": "string"
+        },
+        {
+          "const": "known_low",
+          "description": "A previously observed Low regime at the supplied completed age.",
+          "type": "string"
+        },
+        {
+          "const": "known_high",
+          "description": "A previously observed High regime at the supplied positive completed age.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_prepay_spec.schema.json",
@@ -137,18 +205,27 @@
   "examples": [
     {
       "base_cpr": 0.06,
+      "baseline_controls": {
+        "cutoff": 10.0,
+        "max_depth": 24,
+        "max_evaluations": 20000,
+        "order": 16,
+        "tail_budget": 1e-20,
+        "tolerance": 1e-12
+      },
       "burnout_rate": 0.1,
-      "cpr_volatility": 0.2,
-      "factor_loading": 0.4,
-      "model": "richard_roll",
+      "initial_burnout": 1.0,
+      "log_loading": 0.08,
+      "model": "refinancing_burnout",
       "pool_coupon": 0.05,
-      "refi_sensitivity": 2.0
+      "refi_sensitivity": 2.0,
+      "refi_slope": 20.0
     }
   ],
   "oneOf": [
     {
       "$ref": "#/$defs/PrepaymentModelSpec",
-      "description": "Use deterministic prepayment model (no stochastic component).",
+      "description": "Apply the unshocked cashflow curve.",
       "properties": {
         "model": {
           "const": "deterministic",
@@ -162,19 +239,14 @@
     },
     {
       "additionalProperties": false,
-      "description": "Factor-correlated prepayment model.\n\nSimple stochastic model that shocks base CPR by systematic factor.",
+      "description": "Shock the annual CPR before conversion to monthly mortality.",
       "properties": {
         "base_spec": {
           "$ref": "#/$defs/PrepaymentModelSpec",
-          "description": "Base deterministic prepayment specification"
+          "description": "Conditional CPR curve. ABS count benchmarks cannot be shocked."
         },
-        "cpr_volatility": {
-          "description": "CPR volatility (typical: 0.15-0.30)",
-          "format": "double",
-          "type": "number"
-        },
-        "factor_loading": {
-          "description": "Factor loading (typical: 0.3-0.5)",
+        "log_loading": {
+          "description": "Signed log-CPR response to a one-sigma common factor move.",
           "format": "double",
           "type": "number"
         },
@@ -186,48 +258,61 @@
       "required": [
         "model",
         "base_spec",
-        "factor_loading",
-        "cpr_volatility"
+        "log_loading"
       ],
       "type": "object"
     },
     {
       "additionalProperties": false,
-      "description": "Richard-Roll prepayment model for RMBS.\n\nFull stochastic model with refinancing incentive, seasoning and\nburnout.",
+      "description": "Rate-sensitive refinancing with feedback against baseline monthly speed.",
       "properties": {
         "base_cpr": {
-          "description": "Base CPR at full seasoning",
+          "description": "Full-season annual CPR in [0,1].",
           "format": "double",
           "type": "number"
+        },
+        "baseline_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MonthlyControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Required for a nonzero stochastic burnout baseline. Bounds all\nGaussian integration work for one monthly baseline calculation."
         },
         "burnout_rate": {
-          "description": "Burnout decay rate",
+          "description": "Monthly feedback coefficient in [0,1].",
           "format": "double",
           "type": "number"
         },
-        "cpr_volatility": {
-          "default": 0.2,
-          "description": "CPR volatility",
+        "initial_burnout": {
+          "description": "Remaining prepayment propensity in [0,1] at the start of the first simulation month.",
           "format": "double",
           "type": "number"
         },
-        "factor_loading": {
-          "default": 0.4,
-          "description": "Factor loading for correlation",
+        "log_loading": {
+          "description": "Signed log-CPR response to a one-sigma common factor move.",
           "format": "double",
           "type": "number"
         },
         "model": {
-          "const": "richard_roll",
+          "const": "refinancing_burnout",
           "type": "string"
         },
         "pool_coupon": {
-          "description": "AssetPool weighted average coupon",
+          "description": "Annual decimal weighted average coupon.",
           "format": "double",
           "type": "number"
         },
         "refi_sensitivity": {
-          "description": "Refinancing sensitivity (gamma)",
+          "description": "Nonnegative amplitude of the refinancing response.",
+          "format": "double",
+          "type": "number"
+        },
+        "refi_slope": {
+          "description": "Nonnegative arctangent slope per unit decimal rate.",
           "format": "double",
           "type": "number"
         }
@@ -236,34 +321,34 @@
         "model",
         "base_cpr",
         "refi_sensitivity",
+        "refi_slope",
         "pool_coupon",
-        "burnout_rate"
+        "burnout_rate",
+        "initial_burnout",
+        "log_loading"
       ],
       "type": "object"
     },
     {
       "additionalProperties": false,
-      "description": "Regime-switching prepayment model.\n\nTwo-state Markov model, initially in the low regime at origination.\nEvery simulated month transitions before computing its monthly rate.\nLatent transition draws are independent of the systematic CPR shock.",
+      "description": "Low-origin two-state model with monthly transitions before each observation.",
       "properties": {
-        "cpr_volatility": {
-          "default": 0.2,
-          "description": "CPR volatility for systematic prepayment shocks.",
-          "format": "double",
-          "type": "number"
-        },
-        "factor_loading": {
-          "default": 0.4,
-          "description": "Factor loading for systematic prepayment shocks.",
-          "format": "double",
-          "type": "number"
-        },
         "high_cpr": {
-          "description": "CPR in high prepayment regime",
+          "description": "Upper annual CPR in [low_cpr,1].",
+          "format": "double",
+          "type": "number"
+        },
+        "initialization": {
+          "$ref": "#/$defs/RegimeInitialization",
+          "description": "Observed prior regime or explicit age-only initialization from Low."
+        },
+        "log_loading": {
+          "description": "Signed log-CPR response to a one-sigma common factor move.",
           "format": "double",
           "type": "number"
         },
         "low_cpr": {
-          "description": "CPR in low prepayment regime",
+          "description": "Lower annual CPR in [0,1].",
           "format": "double",
           "type": "number"
         },
@@ -272,22 +357,24 @@
           "type": "string"
         },
         "transition_down": {
-          "description": "Transition probability: high -> low (per month)",
+          "description": "Monthly probability of switching from high to low.",
           "format": "double",
           "type": "number"
         },
         "transition_up": {
-          "description": "Transition probability: low -> high (per month)",
+          "description": "Monthly probability of switching from low to high.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
         "model",
+        "initialization",
         "low_cpr",
         "high_cpr",
         "transition_up",
-        "transition_down"
+        "transition_down",
+        "log_loading"
       ],
       "type": "object"
     }

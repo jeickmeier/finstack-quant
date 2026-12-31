@@ -1,29 +1,21 @@
 //! Builders for CDS Tranche instruments from market quotes.
 
 use crate::build::CreditBuildCtx;
-use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::CdsTrancheQuote;
-use finstack_quant_cashflows::builder::ScheduleParams;
-use finstack_quant_core::dates::is_cds_date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::market::conventions::{
-    CdsValuationConvention, ConventionRegistry,
-};
-use finstack_quant_valuations_credit::CdsDateRegime;
-use finstack_quant_valuations_credit::cds::{CdsDateTerms, CdsMaturity};
+use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use finstack_quant_valuations_credit::cds_tranche::{CdsTranche, CdsTrancheParams};
 
 /// Build a CDS Tranche instrument from a [`CdsTrancheQuote`].
 ///
-/// The convention registry supplies the schedule. `date_regime` selects standard
-/// CDS roll dates or a bespoke schedule from the convention frequency and stub.
+/// Premium and protection dates are authored on the quote. The convention
+/// key identifies the currency and documentation clause only.
 pub(crate) fn build_cds_tranche_instrument(
     quote: &CdsTrancheQuote,
     ctx: &CreditBuildCtx,
-    date_regime: CdsDateRegime,
 ) -> Result<CdsTranche> {
     tracing::debug!(quote_id = %quote.id(), "building CDS tranche instrument");
     let (interval, width) = quote.validated_interval()?;
@@ -37,7 +29,7 @@ pub(crate) fn build_cds_tranche_instrument(
     let coupon_bp = quote.coupon_bp;
     let upfront_fraction = quote.upfront_fraction;
 
-    let conv = registry.resolve_cds(convention_key)?;
+    registry.resolve_cds(convention_key)?;
     let pool = Money::new(ctx.notional, convention_key.currency)?;
     if pool.amount_decimal() <= rust_decimal::Decimal::ZERO {
         return Err(Error::Validation(
@@ -52,42 +44,6 @@ pub(crate) fn build_cds_tranche_instrument(
             quote.id
         )));
     }
-    let effective_date = match date_regime {
-        CdsDateRegime::Standard => {
-            // Premium accrual follows the trade-date coupon period, even when
-            // upfront cash settlement crosses the next quarterly roll. The
-            // quoted maturity is literal and must be a CDS roll date (record
-            // CALIBRATION-FRAMEWORK-007, O7).
-            if !is_cds_date(maturity) {
-                return Err(Error::Validation(format!(
-                    "CDS tranche quote {}: the standard date regime matures on a CDS roll \
-                     date, got {maturity}",
-                    quote.id
-                )));
-            }
-            // Tranche premium accrues on the dirty basis: from the
-            // unadjusted roll on or before the trade date. The quote states
-            // its own cash settlement date.
-            CdsDateRegime::Standard
-                .resolve(&CdsDateTerms {
-                    trade_date: ctx.as_of,
-                    maturity: CdsMaturity::Date(maturity),
-                    accrual_start: None,
-                    calendar_id: &conv.calendar_id,
-                    business_day_convention: conv.business_day_convention,
-                    settlement_days: conv.settlement_days,
-                    valuation_convention: CdsValuationConvention::IsdaDirty,
-                })?
-                .accrual_start
-        }
-        CdsDateRegime::Bespoke => resolve_spot_date(
-            ctx.as_of,
-            &conv.calendar_id,
-            i32::from(conv.settlement_days),
-            conv.business_day_convention,
-        )?,
-    };
-
     let mut tranche_params = CdsTrancheParams::gaussian(
         index.clone(),
         series,
@@ -101,18 +57,6 @@ pub(crate) fn build_cds_tranche_instrument(
 
     tranche_params.index_version = quote.index_version;
 
-    let schedule_params =
-        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
-            frequency: conv.frequency,
-            day_count: conv.day_count,
-            business_day_convention: conv.business_day_convention,
-            calendar_id: Some(conv.calendar_id.clone().into()),
-            stub: conv.stub,
-            grid: finstack_quant_core::dates::GridMode::Natural,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-        })?;
-
     // Quote-built tranches are constructed as buy-protection (pay premium),
     // the standard orientation for calibration instruments.
     let side = PayReceive::Pay;
@@ -120,13 +64,12 @@ pub(crate) fn build_cds_tranche_instrument(
     let mut instrument = CdsTranche::new(
         InstrumentId::new(id.as_str()),
         &tranche_params,
-        &schedule_params,
-        date_regime,
+        quote.schedule.clone(),
+        quote.terms.clone(),
         ctx.discount_curve_id.clone(),
         ctx.credit_curve_id.clone(),
         side,
     )?;
-    instrument.start_date = Some(effective_date);
     let elapsed = instrument.clean_quote_accrual(ctx.as_of)?;
     let cash = match quote.upfront_basis {
         crate::quotes::CdsUpfrontBasis::Clean => upfront_fraction - coupon_bp / 10_000.0 * elapsed,
@@ -138,6 +81,7 @@ pub(crate) fn build_cds_tranche_instrument(
         Some((quote.settlement_date, notional.checked_mul_f64(cash)?))
     };
 
+    instrument.validate()?;
     Ok(instrument)
 }
 
@@ -151,6 +95,7 @@ mod tests {
     use finstack_quant_valuations_core::market::conventions::ids::{
         CdsConventionKey, CdsDocClause,
     };
+    use finstack_quant_valuations_credit::cds_tranche::{ProtectionSettlement, TrancheSettlement};
     use time::Month;
 
     #[test]
@@ -165,6 +110,27 @@ mod tests {
         let maturity = Date::from_calendar_date(2029, Month::January, 15).expect("valid date");
 
         let quote = CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Bespoke {
+                slices: vec![
+                    finstack_quant_valuations_credit::cds_tranche::TrancheSlice {
+                        start: time::macros::date!(2024 - 01 - 05),
+                        end: time::macros::date!(2029 - 01 - 16),
+                        payment: time::macros::date!(2029 - 01 - 15),
+                        day_count: finstack_quant_core::dates::DayCount::Act360,
+                        context: finstack_quant_core::dates::DayCountContextState::default(),
+                    },
+                ],
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2024 - 01 - 08),
+                settlement: TrancheSettlement {
+                    protection: ProtectionSettlement::BusinessDays {
+                        lag: 3,
+                        calendar_id: "usny".into(),
+                    },
+                    ..TrancheSettlement::same_day()
+                },
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2024 - 01 - 05),
@@ -178,29 +144,19 @@ mod tests {
             maturity,
             upfront_fraction: -0.025, // -2.5% as decimal fraction
             coupon_bp: 500.0,
-            convention: convention_key.clone(),
+            convention: convention_key,
         };
 
-        let date_regime = CdsDateRegime::Bespoke;
-
-        let instrument = build_cds_tranche_instrument(&quote, &ctx, date_regime)
+        let instrument = build_cds_tranche_instrument(&quote, &ctx)
             .expect("non-IMM tranche build should succeed");
         let tranche = instrument;
 
-        assert_eq!(tranche.date_regime, CdsDateRegime::Bespoke);
-
-        let conv = ConventionRegistry::try_global()
-            .expect("registry")
-            .resolve_cds(&convention_key)
-            .expect("convention should exist");
-        let spot = resolve_spot_date(
-            as_of,
-            &conv.calendar_id,
-            i32::from(conv.settlement_days),
-            conv.business_day_convention,
-        )
-        .expect("spot date");
-        assert_eq!(tranche.start_date, Some(spot));
+        assert_eq!(tranche.schedule, quote.schedule);
+        assert_eq!(
+            tranche.first_covered_day,
+            time::macros::date!(2024 - 01 - 08)
+        );
+        assert_eq!(tranche.settlement, quote.terms.settlement);
         assert_eq!(tranche.maturity, maturity);
     }
 
@@ -210,6 +166,14 @@ mod tests {
         use time::macros::date;
         let ctx = CreditBuildCtx::new(date!(2025 - 01 - 18), 100_000_000.0, "USD-OIS", "CDX.NA.IG");
         let quote = CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2024 - 12 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2024 - 12 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
             settlement_date: date!(2025 - 01 - 23),
@@ -233,8 +197,7 @@ mod tests {
                 doc_clause: CdsDocClause::IsdaNa,
             },
         };
-        let tranche = build_cds_tranche_instrument(&quote, &ctx, CdsDateRegime::Standard)
-            .expect("seasoned tranche");
+        let tranche = build_cds_tranche_instrument(&quote, &ctx).expect("seasoned tranche");
         // Hand ledger in USD. Dec 20–29 earns ten full days and Dec 30–Jan 18
         // earns twenty days at 62.5% outstanding. The clean credit of 100,000
         // on original face of 4m and 12,500 earned premium settle together.
@@ -259,6 +222,14 @@ mod tests {
         let maturity = Date::from_calendar_date(2029, Month::June, 20).expect("valid date");
 
         let quote = CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2023 - 12 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2023 - 12 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2024 - 01 - 05),
@@ -275,9 +246,8 @@ mod tests {
             convention: convention_key,
         };
 
-        let date_regime = CdsDateRegime::Standard;
-        let instrument = build_cds_tranche_instrument(&quote, &ctx, date_regime)
-            .expect("tranche build should succeed");
+        let instrument =
+            build_cds_tranche_instrument(&quote, &ctx).expect("tranche build should succeed");
         let tranche = instrument;
 
         // Tranche notional = 100M * 0.04 = 4M
@@ -295,8 +265,8 @@ mod tests {
             detachment: 0.005,
             ..quote.clone()
         };
-        let small = build_cds_tranche_instrument(&first_loss, &ctx, date_regime)
-            .expect("half-percent first loss");
+        let small =
+            build_cds_tranche_instrument(&first_loss, &ctx).expect("half-percent first loss");
         assert_eq!((small.attach_pct, small.detach_pct), (0.0, 0.5));
         assert_eq!(small.notional, Money::from((500_000_i64, Currency::USD)));
 
@@ -304,8 +274,7 @@ mod tests {
             detachment: 0.0300000005,
             ..quote.clone()
         };
-        let thin =
-            build_cds_tranche_instrument(&thin, &ctx, date_regime).expect("resolvable thin layer");
+        let thin = build_cds_tranche_instrument(&thin, &ctx).expect("resolvable thin layer");
         assert_eq!(
             thin.notional,
             Money::from_decimal_str("0.05", Currency::USD).expect("amount")
@@ -315,7 +284,7 @@ mod tests {
             ..quote
         };
         assert!(collapsed.validate().is_err());
-        assert!(build_cds_tranche_instrument(&collapsed, &ctx, date_regime).is_err());
+        assert!(build_cds_tranche_instrument(&collapsed, &ctx).is_err());
     }
 
     /// Regression test: verify that upfront_fraction > 1.0 is rejected (prevents old percentage-point notation)
@@ -332,6 +301,14 @@ mod tests {
 
         // Use old percentage-point notation (-2.5 instead of -0.025)
         let quote = CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2023 - 12 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2023 - 12 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2024 - 01 - 05),
@@ -348,8 +325,7 @@ mod tests {
             convention: convention_key,
         };
 
-        let date_regime = CdsDateRegime::Standard;
-        let result = build_cds_tranche_instrument(&quote, &ctx, date_regime);
+        let result = build_cds_tranche_instrument(&quote, &ctx);
 
         assert!(
             result.is_err(),
@@ -377,6 +353,14 @@ mod tests {
         let maturity = Date::from_calendar_date(2029, Month::June, 20).expect("valid date");
 
         let quote = CdsTrancheQuote {
+            schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+                first_accrual_day: time::macros::date!(2023 - 12 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+                first_covered_day: time::macros::date!(2023 - 12 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             fit_tolerance: 1e-3,
             upfront_basis: crate::quotes::CdsUpfrontBasis::ActualCash,
             settlement_date: time::macros::date!(2024 - 01 - 05),
@@ -393,9 +377,8 @@ mod tests {
             convention: convention_key,
         };
 
-        let date_regime = CdsDateRegime::Standard;
-        let instrument = build_cds_tranche_instrument(&quote, &ctx, date_regime)
-            .expect("tranche build should succeed");
+        let instrument =
+            build_cds_tranche_instrument(&quote, &ctx).expect("tranche build should succeed");
         let tranche = instrument;
 
         assert!(
@@ -406,8 +389,7 @@ mod tests {
             upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
             ..quote
         };
-        let clean =
-            build_cds_tranche_instrument(&clean_quote, &ctx, date_regime).expect("clean upfront");
+        let clean = build_cds_tranche_instrument(&clean_quote, &ctx).expect("clean upfront");
         let (date, payment) = clean.upfront.expect("zero clean quote settles accrued");
         assert_eq!(date, clean_quote.settlement_date);
         // Dec 20 through Jan 2 inclusive, on four million original tranche notional.

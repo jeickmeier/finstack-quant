@@ -106,6 +106,7 @@ def pool_deal(
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
         .default_spec(DefaultModelSpec.constant_cdr(0.0))
         .recovery_spec(RecoveryModelSpec.constant(0.6, 12))
+        .correlation_structure({"structure": "flat", "asset_correlation": 0.20})
         .build()
     )
 

@@ -281,11 +281,45 @@ fn expired_lookback_payoff_requires_strike_for_fixed_strike_options() {
 /// engine through the shared `merged_path_config`; toggling it changes the
 /// simulated streams and therefore the PV.
 #[test]
+fn fresh_continuous_window_requires_evidence_before_market_lookup() {
+    let as_of = date(2025, 1, 2);
+    let mut option = fixed_strike_call(date(2026, 1, 2), 100., None);
+    for start in [None, Some(date(2025, 1, 1)), Some(date(2025, 1, 3))] {
+        option.monitoring_start = start;
+        let error = option.value(&MarketContext::new(), as_of).unwrap_err();
+        assert!(error.to_string().contains("monitoring"));
+    }
+    option.monitoring_start = Some(as_of);
+    assert!(
+        option
+            .value(&market(as_of, 100., 0.25, 0.03, 0.), as_of)
+            .is_ok()
+    );
+}
+
+#[test]
+fn completed_fixed_schedule_needs_no_terminal_price() {
+    let expiry = date(2025, 1, 31);
+    let mut option = fixed_strike_call(expiry, 100., Some(120.));
+    option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
+        observation_dates: vec![date(2025, 1, 30)],
+    };
+    assert_eq!(
+        option
+            .value(&MarketContext::new(), expiry)
+            .unwrap()
+            .amount(),
+        20.
+    );
+}
+
+#[test]
 fn lookback_honours_mc_antithetic() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2026, 1, 1);
     let market = market(as_of, 100.0, 0.20, 0.05, 0.0);
     let mut option = fixed_strike_call(expiry, 100.0, None);
+    option.monitoring_start = Some(as_of);
     option.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
 
     let pv_with = |antithetic: bool| {
@@ -323,7 +357,10 @@ fn lookback_mc_includes_terminal_step_in_extremum() {
             seed: 20240101,
             steps_per_year: 2.0, // forces num_steps = 2
             min_steps: 2,
-            ..Default::default()
+            ..PathDependentPricerConfig {
+                chunk_size: 1000,
+                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
+            }
         },
     };
 
@@ -436,6 +473,7 @@ fn missing_discount_curve_surfaces_as_not_found() {
     let as_of = date(2025, 1, 2);
     let curves = market(as_of, 100.0, 0.25, 0.03, 0.0);
     let mut option = fixed_strike_call(date(2026, 1, 2), 100.0, None);
+    option.monitoring_start = Some(as_of);
     option.discount_curve_id = CurveId::new("MISSING-OIS");
     let err = option.value(&curves, as_of).expect_err("missing curve");
     assert!(
@@ -457,7 +495,8 @@ fn foreign_currency_spot_price_is_rejected_on_every_path() {
     );
 
     // Continuous monitoring: analytical pricer.
-    let continuous = fixed_strike_call(expiry, 100.0, None);
+    let mut continuous = fixed_strike_call(expiry, 100.0, None);
+    continuous.monitoring_start = Some(as_of);
     let err = continuous.value(&curves, as_of).expect_err("analytical");
     assert!(
         err.to_string().contains("Currency mismatch"),
@@ -500,6 +539,7 @@ fn rho_reprices_with_the_requested_model() {
     let curves = market(as_of, 100.0, 0.25, 0.03, 0.0);
     let mut option = fixed_strike_call(date(2026, 1, 2), 100.0, None);
     option.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
+    option.monitoring_start = Some(as_of);
     let mc = PricingOptions::default().with_model(ModelKey::MonteCarloGBM);
 
     let rho = option
@@ -508,10 +548,11 @@ fn rho_reprices_with_the_requested_model() {
         .metric(MetricId::Rho)
         .expect("rho present");
 
-    // USD per 1 bp. Offline central difference from the 2,000 seeded
-    // bridge maxima at 2.99% and 3.01%. Independent discounted call
-    // expectations are 22.663582020895742 and 22.67155582575044.
-    let expected = 0.003_986_902_427_348_227;
+    // Offline NumPy reflection-principle reference with 2,000 Philox
+    // streams and 252 intervals, one uniform per bridge and none at
+    // inception (MC19). Discounted USD values at 2.99% and 3.01%
+    // are 22.58625784220261 and 22.59454435983029.
+    let expected = 0.004_143_258_813_840_589;
     assert!(
         (rho - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
         "MC rho {rho} must match the same-model central bump {expected}"
@@ -522,7 +563,8 @@ fn rho_reprices_with_the_requested_model() {
 fn expired_continuous_lookback_requires_observed_extremum_and_validates_invariants() {
     let expiry = date(2025, 1, 31);
     let curves = market(expiry, 110.0, 0.25, 0.03, 0.0);
-    let unrecorded_call = fixed_strike_call(expiry, 100.0, None);
+    let mut unrecorded_call = fixed_strike_call(expiry, 100.0, None);
+    unrecorded_call.monitoring_start = Some(date(2025, 1, 30));
     assert!(unrecorded_call.value(&curves, expiry).is_err());
 
     let mut bad = fixed_strike_call(expiry, 100.0, Some(120.0));
@@ -562,7 +604,8 @@ fn gbm_mc_publishes_stderr_scaling_with_paths() {
     use finstack_quant_valuations_core::pricer::Pricer;
     let as_of = date(2024, 1, 1);
     let mkt = market(as_of, 100.0, 0.25, 0.05, 0.01);
-    let option = fixed_strike_call(date(2025, 1, 1), 100.0, None);
+    let mut option = fixed_strike_call(date(2025, 1, 1), 100.0, None);
+    option.monitoring_start = Some(as_of);
     let stderr = |paths: usize| {
         let mut option = option.clone();
         option.instrument_pricing_overrides.model_config.mc_paths = Some(paths);

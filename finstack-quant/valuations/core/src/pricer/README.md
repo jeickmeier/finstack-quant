@@ -68,8 +68,7 @@ Registration tables live with the instruments. Each family crate declares a
 `structured-credit/src/structured_credit/family.rs` (`STRUCTURED_CREDIT`),
 `credit/src/family.rs` (`CREDIT`), `equity/src/family.rs` (`EQUITY`),
 `fx/src/family.rs` (`FX`) and `exotics/src/exotics/family.rs` (`EXOTICS`, which
-also owns the commodity leaves). The two hand-written registry adapters (`CdsHazardPricer`,
-`StructuredCreditStochasticPricer`) sit in their family files. `STANDARD` in
+also owns the commodity leaves). The single-name CDS, index and option use the generic adapter and their raw valuation methods. The custom tranche adapter seeds the daily projection for risk. `StructuredCreditStochasticPricer` sits in its family file. `STANDARD` in
 `mod.rs` merges every family and adds `Composite` and `Basket`; an instrument
 priced without an explicit registry resolves its own family through
 `Instrument::family`.

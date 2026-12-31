@@ -19,7 +19,7 @@
 //! };
 //!
 //! // 2-state generator (AAA defaults at rate 0.01/yr)
-//! let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], None)
+//! let scale = RatingScale::custom(vec!["AAA".to_string(), "D".to_string()], Some("D"))
 //!     .expect("valid scale");
 //! let generator = GeneratorMatrix::new(scale.clone(), &[-0.01, 0.01, 0.0, 0.0])
 //!     .expect("valid generator");
@@ -49,8 +49,8 @@ mod simulation;
 #[cfg(test)]
 mod tests;
 
-pub use generator::GeneratorMatrix;
-pub use matrix::TransitionMatrix;
+pub use generator::{FitMode, GeneratorFit, GeneratorMatrix};
+pub use matrix::{MigrationSample, TransitionMatrix};
 pub use projection::project;
 pub use scale::RatingScale;
-pub use simulation::{MigrationSimulator, RatingPath, RatingPaths, default_rate};
+pub use simulation::{MigrationSimulator, RatingPath, RatingPaths, default_frequency};

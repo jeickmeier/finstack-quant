@@ -7,7 +7,7 @@
     {
       "current_assets_to_current_liabilities": 2.0,
       "net_income_to_total_assets": 0.1,
-      "total_liabilities_to_total_assets": 0.4
+      "total_debt_to_total_assets": 0.4
     }
   ],
   "properties": {
@@ -21,15 +21,15 @@
       "format": "double",
       "type": "number"
     },
-    "total_liabilities_to_total_assets": {
-      "description": "Total Liabilities / Total Assets (leverage / financial leverage ratio).",
+    "total_debt_to_total_assets": {
+      "description": "Total Debt / Total Assets (leverage / financial leverage ratio).",
       "format": "double",
       "type": "number"
     }
   },
   "required": [
     "net_income_to_total_assets",
-    "total_liabilities_to_total_assets",
+    "total_debt_to_total_assets",
     "current_assets_to_current_liabilities"
   ],
   "title": "ZmijewskiInput",

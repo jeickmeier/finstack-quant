@@ -948,6 +948,46 @@ fn theta_propagates_market_roll_failure() {
     assert!(result.is_err(), "theta hid a roll failure: {result:?}");
 }
 
+#[test]
+fn daily_conversion_tree_preserves_deep_out_of_money_cash_risk() -> finstack_quant_core::Result<()>
+{
+    use finstack_quant_core::market_data::term_structures::HazardCurve;
+    use time::macros::date;
+
+    let origin = date!(2024 - 01 - 01);
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat(
+            "USD-IG",
+            origin,
+            0.04,
+            DayCount::Act365F,
+        )?)?
+        .insert(HazardCurve::flat(
+            "USD-CREDIT-BBB",
+            origin,
+            0.02,
+            0.4,
+            DayCount::Act365F,
+        )?)?
+        .insert_price(
+            "TECH",
+            MarketScalar::price(Money::from((45_i64, Currency::USD))),
+        )
+        .insert_price("TECH-VOL", MarketScalar::unitless(0.30)?);
+    let greeks = ConvertibleBond::example()?.greeks(&market, date!(2024 - 06 - 20))?;
+    // Independent 54-digit Decimal discounting of ten USD 10,000 payments
+    // on Following dates and USD 1m redemption. The contract recovers zero.
+    // Even at 31% volatility, delivery of 25 shares at spot 45 needs an
+    // extreme tail move to beat debt. Its effect is below one PV ulp.
+    assert!((greeks.price - 847_254.678_100_719_3).abs() < 1e-9);
+    assert_eq!(greeks.delta, 0.0);
+    assert_eq!(greeks.gamma, 0.0);
+    assert_eq!(greeks.vega, 0.0);
+    assert!((greeks.theta - 139.286_189_471_905_54).abs() < 1e-9);
+    assert!((greeks.rho - (-366.891_646_563_122_6)).abs() < 3.66e-10);
+    Ok(())
+}
+
 /// The registry's Delta/Gamma/Vega/Rho come from one shared Greek run and
 /// equal the direct `ConvertibleBond::greeks` values exactly.
 #[test]
@@ -2100,7 +2140,6 @@ fn convertible_forced_delivery_overrides_put_and_retains_risky_coupon() {
                     .price(CreditTreeMarketInputs {
                         spot: 50.0,
                         volatility: 0.01,
-                        risk_free_rate: 0.0,
                         dividend_yield: 0.0,
                     })
                     .expect("forced price");

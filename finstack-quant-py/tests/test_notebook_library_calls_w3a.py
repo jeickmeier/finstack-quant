@@ -10,7 +10,6 @@ from finstack_quant.cashflows.builder import FloatingRateSpec
 from finstack_quant.core.dates import Schedule
 from finstack_quant.core.market_data import ForwardCurve
 from finstack_quant.models.correlation import CopulaSpec, RecoverySpec
-from finstack_quant.models.monte_carlo import simulate_paths, strong_error_table
 from finstack_quant.models.volatility import SviParams
 from finstack_quant.valuations.instruments import RevolvingCredit, TermLoan
 
@@ -59,25 +58,6 @@ def test_svi_smile_table_reads_each_strike_at_its_log_moneyness() -> None:
     assert table["log_moneyness"].iloc[0] == 0.0
     assert table["vol"].iloc[0] == pytest.approx(0.2449489742783178, abs=1e-15)
     assert table["durrleman_g"].iloc[0] == pytest.approx(1.24619375, abs=1e-12)
-
-
-def test_strong_error_table_matches_each_pair_of_runs() -> None:
-    def spec(scheme: str, num_steps: int) -> dict[str, object]:
-        return {
-            "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.2},
-            "scheme": scheme,
-            "initial_state": [100.0],
-            "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": num_steps},
-            "num_paths": 64,
-            "seed": "7",
-        }
-
-    table = strong_error_table(spec("euler", 4), schemes=["euler", "default"], steps=[4, 16], factor=0).to_pandas()
-    assert table["num_steps"].tolist() == [4, 16]
-    assert table["default"].tolist() == [0.0, 0.0]
-    for row, num_steps in enumerate([4, 16]):
-        exact = simulate_paths(spec("default", num_steps))
-        assert table["euler"].iloc[row] == simulate_paths(spec("euler", num_steps)).strong_error(exact, 0)
 
 
 def test_loan_rates_are_typed_and_round_trip_into_builders() -> None:

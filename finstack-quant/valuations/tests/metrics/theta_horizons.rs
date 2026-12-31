@@ -245,7 +245,10 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
     const SCHEDULE_ERRORS: &[(&str, &str)] = &[
         ("asian_option", UNMODELED),
         ("autocallable", UNMODELED),
-        ("barrier_option", UNMODELED),
+        (
+            "barrier_option",
+            "BarrierOption cashflow schedule requires a recorded at-hit settlement",
+        ),
         ("basket", UNMODELED),
         ("bermudan_swaption", UNMODELED),
         ("callable_range_accrual", UNMODELED),
@@ -262,11 +265,17 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         ("composite", UNMODELED),
         ("equity_future_option", UNMODELED),
         ("equity_option", UNMODELED),
-        ("fx_barrier_option", UNMODELED),
+        (
+            "fx_barrier_option",
+            "FxBarrierOption cashflow schedule requires a recorded at-hit settlement",
+        ),
         ("fx_digital_option", UNMODELED),
         ("fx_future_option", UNMODELED),
         ("fx_option", UNMODELED),
-        ("fx_touch_option", UNMODELED),
+        (
+            "fx_touch_option",
+            "FxTouchOption cashflow schedule requires a recorded at-hit settlement",
+        ),
         ("inflation_cap_floor", UNMODELED),
         ("interest_rate_future_option", UNMODELED),
         ("lookback_option", UNMODELED),

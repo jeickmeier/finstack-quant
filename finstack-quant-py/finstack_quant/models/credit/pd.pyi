@@ -22,7 +22,6 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.models.credit import scoring
 
 __all__ = [
     "MasterScale",
@@ -56,7 +55,7 @@ class MasterScaleGrade:
         upper_pd : float
             Inclusive upper PD bound of the band, a decimal in ``(0, 1]``.
         central_pd : float
-            Representative PD assigned to the band, a decimal in ``(0, 1)``.
+            Representative probability belonging to the same band, endpoints allowed.
 
         Raises
         ------
@@ -194,11 +193,31 @@ class MasterScaleResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.credit import pd as pdm
-    >>> result = pdm.MasterScale.default_calibration().map_pd(0.003)
+    >>> metadata = dict(
+    ...     id="demo", version="1", source="Example", effective_date="2026-11-11", applicability="Corporate"
+    ... )
+    >>> grades = [pdm.MasterScaleGrade("BBB", 0.005, 0.002), pdm.MasterScaleGrade("B", 1.0, 0.1)]
+    >>> result = pdm.MasterScale(metadata, "annual-ttc", grades).map_pd(0.003, "annual-ttc")
     >>> (result.grade, result.grade_index, result.central_pd)
-    ('BBB', 3, 0.002)
+    ('BBB', 0, 0.002)
 
     """
+
+    @property
+    def scale(self) -> MasterScale:
+        """
+        Full dated source scale used to assign this grade.
+
+        Returns
+        -------
+        MasterScale
+            Full dated source scale used to assign this grade.
+
+        Notes
+        -----
+        Reading this field does not raise.
+        """
+        ...
 
     @property
     def grade(self) -> str:
@@ -284,7 +303,11 @@ class MasterScaleResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import pd
-        >>> value = pd.MasterScale.default_calibration().map_pd(0.003)
+        >>> metadata = dict(
+        ...     id="demo", version="1", source="Example", effective_date="2026-11-11", applicability="Corporate"
+        ... )
+        >>> grades = [pd.MasterScaleGrade("BBB", 0.005, 0.002), pd.MasterScaleGrade("B", 1.0, 0.1)]
+        >>> value = pd.MasterScale(metadata, "annual-ttc", grades).map_pd(0.003, "annual-ttc")
         >>> pd.MasterScaleResult.from_json(value.to_json()) == value
         True
         """
@@ -327,7 +350,8 @@ class MasterScaleResult(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Single-row table with ``grade``, ``grade_index``, ``input_pd``, and ``central_pd``.
+            Single-row table with ``grade``, ``grade_index``, ``input_pd``, ``central_pd``,
+            ``scale_id``, ``scale_version`` and ``probability_basis``.
 
         Raises
         ------
@@ -342,7 +366,8 @@ class MasterScaleResult(_FactoryOnly):
         Returns
         -------
         pandas.DataFrame
-            Single-row frame with ``grade``, ``grade_index``, ``input_pd``, and ``central_pd``.
+            Single-row frame with ``grade``, ``grade_index``, ``input_pd``, ``central_pd``,
+            ``scale_id``, ``scale_version`` and ``probability_basis``.
 
         Raises
         ------
@@ -359,7 +384,8 @@ class MasterScaleResult(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            Single-row frame with ``grade``, ``grade_index``, ``input_pd``, and ``central_pd``.
+            Single-row frame with ``grade``, ``grade_index``, ``input_pd``, ``central_pd``,
+            ``scale_id``, ``scale_version`` and ``probability_basis``.
 
         Raises
         ------
@@ -376,7 +402,8 @@ class MasterScaleResult(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            Single-row table with ``grade``, ``grade_index``, ``input_pd``, and ``central_pd``.
+            Single-row table with ``grade``, ``grade_index``, ``input_pd``, ``central_pd``,
+            ``scale_id``, ``scale_version`` and ``probability_basis``.
 
         Raises
         ------
@@ -416,20 +443,28 @@ class MasterScale:
     Examples
     --------
     >>> from finstack_quant.models.credit import pd as pdm
-    >>> scale = pdm.MasterScale.default_calibration()
-    >>> (scale.n_grades, scale.map_pd(0.003).grade)
-    (8, 'BBB')
+    >>> metadata = dict(
+    ...     id="demo", version="1", source="Example", effective_date="2026-11-11", applicability="Corporate"
+    ... )
+    >>> grades = [pdm.MasterScaleGrade("BBB", 0.005, 0.002), pdm.MasterScaleGrade("B", 1.0, 0.1)]
+    >>> scale = pdm.MasterScale(metadata, "annual-ttc", grades)
+    >>> (scale.n_grades, scale.map_pd(0.003, "annual-ttc").grade)
+    (2, 'BBB')
 
     """
 
-    def __init__(self, grades: list[MasterScaleGrade]) -> None:
+    def __init__(self, snapshot: dict[str, str], probability_basis: str, grades: list[MasterScaleGrade]) -> None:
         """
         Build a master scale from ordered grades.
 
         Parameters
         ----------
+        snapshot : dict[str, str]
+            Source identity with id, version, source, ISO effective_date and applicability.
+        probability_basis : str
+            Nonblank qualification key for horizon, event, population, measure and conditioning.
         grades : list[MasterScaleGrade]
-            Bands in ascending ``upper_pd`` order, strongest grade first.
+            Unique, trimmed labels with ascending inclusive bounds ending at 1.
 
         Raises
         ------
@@ -439,60 +474,39 @@ class MasterScale:
         """
         ...
 
-    @staticmethod
-    def default_calibration() -> MasterScale:
+    @property
+    def snapshot_id(self) -> str:
         """
-        Load the calibration selected by the embedded registry's default ID.
+        Normalized identifier of the selected dated scale.
 
         Returns
         -------
-        MasterScale
-            Validated calibration selected by the current registry data.
+        str
+            Normalized identifier of the selected dated scale.
 
-        Raises
-        ------
-        ValueError
-            If the embedded registry or its configured default is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit.pd import MasterScale
-        >>> isinstance(MasterScale.default_calibration(), MasterScale)
-        True
+        Notes
+        -----
+        Reading this field does not raise.
         """
         ...
 
-    @staticmethod
-    def from_registry_id(scale_id: str) -> MasterScale:
+    @property
+    def probability_basis(self) -> str:
         """
-        Load a master scale by id from the embedded credit registry.
-
-        Parameters
-        ----------
-        scale_id : str
-            Registry identifier of the scale.
+        Qualification key for horizon, event, population, measure and conditioning.
 
         Returns
         -------
-        MasterScale
-            The registry scale.
+        str
+            Qualification key for horizon, event, population, measure and conditioning.
 
-        Raises
-        ------
-        KeyError
-            If ``scale_id`` is unknown.
-        ValueError
-            If the registry is invalid.
-
-        Examples
-        --------
-        >>> from finstack_quant.models.credit import pd as pdm
-        >>> isinstance(pdm.MasterScale.from_registry_id("sp_assumptions"), pdm.MasterScale)
-        True
+        Notes
+        -----
+        Reading this field does not raise.
         """
         ...
 
-    def map_pd(self, pd: float) -> MasterScaleResult:
+    def map_pd(self, pd: float, basis: str) -> MasterScaleResult:
         """
         Map a PD onto its rating grade.
 
@@ -502,6 +516,8 @@ class MasterScale:
         ----------
         pd : float
             Probability of default as a decimal in ``[0, 1]``.
+        basis : str
+            Exact qualification key for the supplied probabilities, matching the scale.
 
         Returns
         -------
@@ -511,12 +527,13 @@ class MasterScale:
         Raises
         ------
         ValueError
+            If the basis differs from this scale.
             If ``pd`` is non-finite or outside ``[0, 1]`` (a percent /
             decimal mix-up such as ``5.0`` is rejected, not clamped).
         """
         ...
 
-    def map_pds(self, pds: list[float]) -> ArrowTable:
+    def map_pds(self, pds: list[float], basis: str) -> ArrowTable:
         """
         Map several PDs and return one grading :class:`~finstack_quant.core.table.ArrowTable`.
 
@@ -524,40 +541,20 @@ class MasterScale:
         ----------
         pds : list[float]
             Probabilities of default as decimals in ``[0, 1]``.
+        basis : str
+            Exact qualification key for the supplied probabilities, matching the scale.
 
         Returns
         -------
         ArrowTable
             Table with ``grade``, ``grade_index``, ``input_pd``, and
-            ``central_pd``; one row per input in input order.
+            ``central_pd`` plus scale ID, version and basis. One row per input in input order.
 
         Raises
         ------
         ValueError
+            If the basis differs from this scale.
             If any PD is non-finite or outside ``[0, 1]``.
-        """
-        ...
-
-    def map_score(self, result: scoring.ScoringResult) -> MasterScaleResult:
-        """
-        Map a scoring result's implied PD onto its rating grade.
-
-        Parameters
-        ----------
-        result : ScoringResult
-            Output of a ``scoring`` model carrying an ``implied_pd``
-            (Ohlson, Zmijewski).
-
-        Returns
-        -------
-        MasterScaleResult
-            Grade assigned to ``result.implied_pd``.
-
-        Raises
-        ------
-        ValueError
-            If the result has no implied PD (Altman family) or the PD is
-            non-finite.
         """
         ...
 
@@ -684,7 +681,11 @@ class MasterScale:
         Examples
         --------
         >>> from finstack_quant.models.credit import pd
-        >>> value = pd.MasterScale.default_calibration()
+        >>> metadata = dict(
+        ...     id="demo", version="1", source="Example", effective_date="2026-11-11", applicability="Corporate"
+        ... )
+        >>> grades = [pd.MasterScaleGrade("BBB", 0.005, 0.002), pd.MasterScaleGrade("B", 1.0, 0.1)]
+        >>> value = pd.MasterScale(metadata, "annual-ttc", grades)
         >>> pd.MasterScale.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -760,13 +761,11 @@ def pit_to_ttc(pd_pit: float, asset_correlation: float, cycle_index: float) -> f
     Parameters
     ----------
     pd_pit : float
-        Point-in-Time PD as a decimal in ``(0, 1)``.
+        Point-in-Time PD as a decimal in ``[0, 1]``.
     asset_correlation : float
-        Asset correlation ``rho`` in ``(0, 1)``; Basel uses 0.12-0.24 for
-        corporates.
+        Asset correlation ``rho`` in ``[0, 1)``.
     cycle_index : float
-        Systematic factor ``z``: ``0`` average, ``< 0`` downturn, ``> 0``
-        benign.
+        Finite systematic factor. Zero gives the median conditional probability.
 
     Returns
     -------
@@ -776,8 +775,9 @@ def pit_to_ttc(pd_pit: float, asset_correlation: float, cycle_index: float) -> f
     Raises
     ------
     ValueError
-        If ``pd_pit`` or ``asset_correlation`` is outside ``(0, 1)`` or any
-        input is non-finite.
+        If ``pd_pit`` or the correlation is outside its domain or an input is nonfinite.
+    RuntimeError
+        If the conditional transform loses an interior probability to an endpoint.
 
     Examples
     --------
@@ -796,12 +796,11 @@ def ttc_to_pit(pd_ttc: float, asset_correlation: float, cycle_index: float) -> f
     Parameters
     ----------
     pd_ttc : float
-        Through-the-Cycle PD as a decimal in ``(0, 1)``.
+        Through-the-Cycle PD as a decimal in ``[0, 1]``.
     asset_correlation : float
-        Asset correlation ``rho`` in ``(0, 1)``.
+        Asset correlation ``rho`` in ``[0, 1)``.
     cycle_index : float
-        Systematic factor ``z``: ``0`` average, ``< 0`` downturn, ``> 0``
-        benign.
+        Finite systematic factor. Zero gives the median conditional probability.
 
     Returns
     -------
@@ -811,8 +810,9 @@ def ttc_to_pit(pd_ttc: float, asset_correlation: float, cycle_index: float) -> f
     Raises
     ------
     ValueError
-        If ``pd_ttc`` or ``asset_correlation`` is outside ``(0, 1)`` or any
-        input is non-finite.
+        If ``pd_ttc`` or the correlation is outside its domain or an input is nonfinite.
+    RuntimeError
+        If the conditional transform loses an interior probability to an endpoint.
 
     Examples
     --------
@@ -844,6 +844,8 @@ def central_tendency(annual_default_rates: list[float]) -> float:
     ValueError
         If the list is empty or any rate is non-finite or outside
         ``[0, 1]``.
+    RuntimeError
+        If a strict interior mean rounds to an endpoint.
 
     Examples
     --------

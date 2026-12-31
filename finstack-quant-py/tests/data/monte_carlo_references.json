@@ -1,11 +1,11 @@
 {
   "provenance": "Independent NumPy 2.5.1 replay of Philox4x32-10, seed as key, path ID as stream, 52-bit midpoint uniforms, Box-Muller normals. Prices in USD per unit unless stated. Quantiles use linear interpolation. Unanchored model-year examples have no calendar date. Seeded comparisons allow 1e-11 for floating-point reduction differences across hosts unless an individual case states a mesh budget.",
   "asian_lrm": {
-    "source": "Spot and strike 100, 4% rate, 1% dividend yield, 25% volatility. Seed 7, 20000 independent paths with twelve monthly exact GBM transitions. Arithmetic average. Likelihood scores use the first transition for spot and all transitions for vega per one vol point. Sample error across paths.",
+    "source": "Spot and strike 100, 4% rate, 1% dividend yield, 25% volatility. Seed 7, 20000 independent paths with twelve monthly exact GBM transitions. Arithmetic average. Likelihood scores use the first transition for spot and all transitions for vega per one unit of decimal volatility. Sample error across paths.",
     "price": 6.805530080311533,
     "delta": 0.5835049072253627,
     "delta_stderr": 0.014716136288315144,
-    "vega": 0.20725981270788083,
+    "vega": 20.72598127078808300,
     "put_delta": -0.42782092930153376
   },
   "local_vol": {

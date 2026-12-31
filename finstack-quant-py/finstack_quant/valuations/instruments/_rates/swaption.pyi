@@ -343,7 +343,7 @@ class Swaption(_FactoryOnly):
         Returns
         -------
         str
-            ``"black"`` or ``"normal"``.
+            ``"black"`` (unshifted), ``"shifted_black"`` or ``"normal"``.
 
         Notes
         -----
@@ -685,14 +685,17 @@ class SwaptionBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
-    def vol_model(self, value: Literal["black", "normal"]) -> SwaptionBuilder:
+    def vol_model(self, value: Literal["black", "shifted_black", "normal"]) -> SwaptionBuilder:
         """
         Set the volatility model used for pricing.
 
         Parameters
         ----------
-        value : Literal["black", "normal"]
-            Volatility model used for pricing (serde string).
+        value : Literal["black", "shifted_black", "normal"]
+            Choose unshifted or shifted relative Black volatility or absolute normal
+            volatility. Shifted Black uses the signed displacement of the active
+            market quote or authored SABR parameters. A scalar shifted quote
+            requires a displacement in the authored SABR parameters.
 
         Returns
         -------

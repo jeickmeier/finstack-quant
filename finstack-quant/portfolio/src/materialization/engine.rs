@@ -807,8 +807,10 @@ mod tests {
         let TrancheCopula::Explicit { spec } = &long.copula else {
             panic!("expected explicit copula");
         };
-        let fingerprint = finstack_quant_core::canonical::content_hash(spec).expect("copula hash");
+        let fingerprint = spec.fingerprint().expect("copula hash");
         let binding = |maturity, curve_id: &str| TrancheCorrelationBinding {
+            market_origin: as_of,
+            quote_ids: Vec::new(),
             series: long.series,
             index_version: long.index_version,
             maturity,

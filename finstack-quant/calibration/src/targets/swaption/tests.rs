@@ -1,6 +1,7 @@
 use super::target::*;
 use crate::api::schema::{SurfaceExtrapolationPolicy, SwaptionVolConvention, SwaptionVolParams};
 use crate::config::CalibrationConfig;
+use crate::constants::OrderedF64;
 use crate::quotes::{MarketQuote, QuoteId, VolQuote};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
@@ -63,7 +64,7 @@ fn published_cube_fit_rejects_discarded_interior_smile() {
         1.0,
         3.0,
         0.03,
-        finstack_quant_models::volatility::VolatilityConvention::Normal,
+        VolQuoteType::Normal,
     )
     .expect("interior quote is inside the output axes");
     assert!((fitted - 0.0125).abs() < 1e-7);
@@ -115,6 +116,14 @@ fn swaption_quote_currency_must_match_step_currency() {
 
 fn params(base_date: Date) -> SwaptionVolParams {
     SwaptionVolParams {
+        sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+            residual_tolerance: 1e-12,
+            step_tolerance: 1e-12,
+            max_iterations: 2000,
+            nu_bounds: [0.001, 2.0],
+            rho_bounds: [-0.99, 0.99],
+        },
+        sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
         vol_surface_id: "USD-SWPTN".to_string(),
         base_date,
         discount_curve_id: CurveId::from("USD-OIS"),
@@ -129,7 +138,6 @@ fn params(base_date: Date) -> SwaptionVolParams {
         swap_index: Some("USD-SOFR-3M".into()),
         vol_tolerance: None,
         sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-        allow_sabr_missing_bucket_fallback: false,
     }
 }
 
@@ -287,7 +295,7 @@ fn calibrate_normal_decimal_quotes_preserves_atm_vol_in_model_units() {
             .get("sabr_winning_starts")
             .is_some_and(|value| value.contains("rho="))
     );
-    assert!(report.metadata.contains_key("sabr_parameters_at_bounds"));
+    assert!(report.metadata.contains_key("sabr_fits"));
 
     // VolCube stores SABR params; verify calibrated alpha matches ground truth.
     // For beta=0 (normal SABR), alpha IS the ATM normal vol.
@@ -303,7 +311,7 @@ fn calibrate_normal_decimal_quotes_preserves_atm_vol_in_model_units() {
             EXPIRY,
             5.,
             k,
-            finstack_quant_models::volatility::VolatilityConvention::Normal,
+            VolQuoteType::Normal,
         )
         .expect("normal");
         assert!((vol - expected).abs() < 1e-6);
@@ -385,15 +393,14 @@ fn calibrate_black_quotes_with_shift(shift: Option<f64>) {
     assert!((calibrated.beta() - 0.5).abs() < 1e-12);
     assert!((calibrated.nu() - 0.3).abs() < 0.001);
     assert!((calibrated.rho() + 0.2).abs() < 0.001);
+    let output = if shift.is_some() {
+        VolQuoteType::ShiftedBlackLognormal
+    } else {
+        VolQuoteType::BlackLognormal
+    };
     for (k, expected) in panel {
-        let vol = finstack_quant_models::volatility::get_cube_vol(
-            &cube,
-            EXPIRY,
-            5.,
-            k,
-            finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-        )
-        .expect("Black");
+        let vol = finstack_quant_models::volatility::get_cube_vol(&cube, EXPIRY, 5., k, output)
+            .expect("Black");
         assert!((vol - expected).abs() < 1e-6, "{k}: {vol} vs {expected}");
     }
     let strikes = panel.map(|(strike, _)| strike);
@@ -401,8 +408,9 @@ fn calibrate_black_quotes_with_shift(shift: Option<f64>) {
         &cube,
         5.,
         &strikes,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        output,
         finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+        "SABR-TENOR",
     )
     .expect("materialized cube");
     match shift {
@@ -480,34 +488,10 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
     };
 
     assert!(solve(&p, &quotes, &ctx, &config).is_err());
-    // Explicit diagnostic fallback must still report a failed calibration.
+    // Extrapolation cannot repair a failed source bucket.
     p.sabr_extrapolation = SurfaceExtrapolationPolicy::Clamp;
-    p.allow_sabr_missing_bucket_fallback = true;
-    let (_cube, report) = solve(&p, &quotes, &ctx, &config).expect("diagnostic cube");
-
-    assert!(
-        !report.success,
-        "Item 3: a surface with a failed SABR bucket must NOT report success \
-         (convergence_reason: {})",
-        report.convergence_reason,
-    );
-    assert!(
-        !report.validation_passed,
-        "validation_passed must be false when a bucket failed"
-    );
-    assert_eq!(
-        report.metadata.get("failed_buckets").map(String::as_str),
-        Some("1"),
-        "exactly one bucket should be recorded as failed"
-    );
-    assert!(
-        report
-            .validation_error
-            .as_deref()
-            .is_some_and(|e| e.contains("3 distinct strikes")),
-        "validation_error should describe the failed bucket(s): {:?}",
-        report.validation_error,
-    );
+    let error = solve(&p, &quotes, &ctx, &config).expect_err("incomplete cube");
+    assert!(error.to_string().contains("3 distinct strikes"));
 }
 
 #[test]
@@ -707,40 +691,18 @@ fn forward_swap_rate_multi_curve_uses_df_implied_period_rates() {
 
 #[test]
 fn sabr_param_bilinear_interpolation_interpolates_in_log_space_for_positive_params() {
-    let mut grid: BTreeMap<(u64, u64), SabrParameters> = BTreeMap::new();
-    let p00 = SabrParameters {
-        alpha: 0.01,
-        beta: 0.5,
-        nu: 0.20,
-        rho: -0.20,
-        shift: Some(0.0),
-    };
-    let p10 = SabrParameters {
-        alpha: 0.02,
-        beta: 0.5,
-        nu: 0.40,
-        rho: 0.00,
-        shift: Some(0.0),
-    };
-    let p01 = SabrParameters {
-        alpha: 0.02,
-        beta: 0.5,
-        nu: 0.40,
-        rho: -0.40,
-        shift: Some(0.0),
-    };
-    let p11 = SabrParameters {
-        alpha: 0.04,
-        beta: 0.5,
-        nu: 0.80,
-        rho: 0.20,
-        shift: Some(0.0),
-    };
+    let mut grid: BTreeMap<(OrderedF64, OrderedF64), SabrParameters> = BTreeMap::new();
+    let p00 =
+        SabrParameters::new(0.01, 0.5, 0.20, -0.20, Some(0.0)).expect("valid SABR parameters");
+    let p10 = SabrParameters::new(0.02, 0.5, 0.40, 0.00, Some(0.0)).expect("valid SABR parameters");
+    let p01 =
+        SabrParameters::new(0.02, 0.5, 0.40, -0.40, Some(0.0)).expect("valid SABR parameters");
+    let p11 = SabrParameters::new(0.04, 0.5, 0.80, 0.20, Some(0.0)).expect("valid SABR parameters");
 
-    grid.insert((to_basis_points(1.0), to_basis_points(5.0)), p00);
-    grid.insert((to_basis_points(2.0), to_basis_points(5.0)), p10);
-    grid.insert((to_basis_points(1.0), to_basis_points(10.0)), p01);
-    grid.insert((to_basis_points(2.0), to_basis_points(10.0)), p11);
+    grid.insert((OrderedF64(1.0), OrderedF64(5.0)), p00);
+    grid.insert((OrderedF64(2.0), OrderedF64(5.0)), p10);
+    grid.insert((OrderedF64(1.0), OrderedF64(10.0)), p01);
+    grid.insert((OrderedF64(2.0), OrderedF64(10.0)), p11);
 
     let mid = interpolate_sabr_params_bilinear(
         1.5,
@@ -748,15 +710,14 @@ fn sabr_param_bilinear_interpolation_interpolates_in_log_space_for_positive_para
         &grid,
         (&[1.0, 2.0], &[5.0, 10.0]),
         SurfaceExtrapolationPolicy::Error,
-        false,
     )
     .expect("interpolated params");
 
     // Geometric means for alpha and nu, arithmetic mean for rho.
-    assert!((mid.alpha - 0.02).abs() < 1e-12);
-    assert!((mid.nu - 0.4).abs() < 1e-12);
-    assert!((mid.rho + 0.1).abs() < 1e-12);
-    assert!((mid.beta - 0.5).abs() < 1e-12);
+    assert!((mid.alpha() - 0.02).abs() < 1e-12);
+    assert!((mid.nu() - 0.4).abs() < 1e-12);
+    assert!((mid.rho() + 0.1).abs() < 1e-12);
+    assert!((mid.beta() - 0.5).abs() < 1e-12);
 }
 
 #[test]

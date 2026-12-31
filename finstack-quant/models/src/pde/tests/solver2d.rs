@@ -45,7 +45,7 @@ impl PdeProblem2D for AffineHeat2D {
 fn linear_boundaries_preserve_affine_surface_on_nonuniform_grid() {
     let gx = Grid1D::from_points(vec![0.0, 0.1, 0.4, 0.65, 1.0]).expect("x grid");
     let gy = Grid1D::from_points(vec![0.0, 0.2, 0.3, 0.7, 1.0]).expect("y grid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
     let solver = Solver2D::new(grid, McsStepper::new(100));
     let solution = solver.solve(&AffineHeat2D, 0.1).expect("solve");
     // Stationary affine values in x-major order, tabulated in decimal.
@@ -56,8 +56,12 @@ fn linear_boundaries_preserve_affine_surface_on_nonuniform_grid() {
         [1.65, 2.05, 2.25, 3.05, 3.65],
         [2.0, 2.4, 2.6, 3.4, 4.0],
     ];
-    assert_eq!(solution.values.len(), 25);
-    for (actual, target) in solution.values.iter().zip(expected.into_iter().flatten()) {
+    assert_eq!(solution.get_values().len(), 25);
+    for (actual, target) in solution
+        .get_values()
+        .iter()
+        .zip(expected.into_iter().flatten())
+    {
         assert!((actual - target).abs() < 1e-9, "{actual} vs {target}");
     }
 }
@@ -66,7 +70,7 @@ fn linear_boundaries_preserve_affine_surface_on_nonuniform_grid() {
 fn boundary_corners_use_current_adjacent_edges() {
     let gx = Grid1D::from_points(vec![0.0, 0.1, 0.4, 0.65, 1.0]).expect("x grid");
     let gy = Grid1D::from_points(vec![0.0, 0.2, 0.5, 0.8, 1.0]).expect("y grid");
-    let grid = Grid2D::new(gx, gy);
+    let grid = Grid2D::new(gx, gy).expect("valid tensor");
     let interior = [1.5, 2.1, 2.7, 1.8, 2.4, 3.0, 2.05, 2.65, 3.25];
     let full = with_boundaries(&AffineHeat2D, &grid, &interior, 0.0);
     // Same affine surface with the middle y knots at 0.5 and 0.8.

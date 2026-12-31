@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete checked, forward-normalized Black, Merton and variance-gamma law package for COS, 2026-11-10.
 
-**Implementation status:** Observed. Runtime, consumer and schema reconciliation remain open.
+**Implementation status:** Private forward-normalized laws and exact variance-gamma moment admission implemented.
 
-**Validation status:** Source, primary papers and existing tests inspected. Standalone exact, high-precision and conditional-law checks cover selected cases. Production numerical and complete-path qualification remain open.
+**Validation status:** Tests cover the adjacent binary64 martingale boundary, the two selected probe domains, compensated small and rare jumps, and scaled cumulants. Extreme transform and enclosure qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -245,49 +245,20 @@ The complete 24-decision package was accepted on 2026-11-10.
   Independent bounded payoff integration gives 128/729 in
   both selected measures at S=K=1 and r=q=0.
 
-## Observed scope and input domain
-
-Risk-neutral log-return characteristic laws feeding COS. BS stores finite-domain responsibility in its wrapper; Merton validates nonnegative diffusion/jump intensity/jump std; VG requires positive σ,ν and finite rates/θ.
-
-## Observed choice and rationale
-
-BS Gaussian diffusion, compound-Poisson lognormal jumps, and gamma-time-changed Brownian returns are explicit choices. Their drift compensators preserve the intended forward moment; no calibration is embedded here.
-
-## Observed algorithm
-
-BS exponent is iu(r−q−σ²/2)T−σ²u²T/2. Merton adds λT[exp(iuμJ−σJ²u²/2)−1] and subtracts iuλ[exp(μJ+σJ²/2)−1]T; c1 includes λμJ, c2=σ²T+λT(σJ²+μJ²), c3/c4 are λT times third/fourth raw jump moments. VG φ=exp{iu(r−q+ω)T−(T/ν)ln[1−iuθν+σ²νu²/2]}, ω=ln(1−θν−σ²ν/2)/ν. VG cumulants include c1=(r−q+ω+θ)T, c2=(σ²+νθ²)T and analytic higher moments. These cumulants determine the COS window, not just report statistics.
-
-## Observed selection and controls
-
-Merton wrapper calls validate, including finite compensator. VG constructor/validate requires martingale argument>0. Public struct literals and derived serde can bypass validation; CF methods themselves mostly propagate invalid arithmetic. VG ω returns NaN for a nonpositive argument.
-
-## Observed conventions
-
-λ is jumps/year; μJ and σJ describe log jumps, not arithmetic mean/std. ν is gamma-time variance parameter and θ Brownian drift under time change. Cumulants are of log returns and carry annual-time scaling.
-
-## Observed limitations, failure and fallback
-
-Merton doc formula omits −σ²/2 in its printed drift while implementation includes it. Degenerate zero-jump/diffusion inputs may validate in Merton but later fail COS window construction. No jumps in rates/carry are modeled.
-
-## Alternatives and tradeoffs
-
-The three laws are supported alternatives through distinct wrapper functions. Other Lévy laws require an explicit characteristic-function implementation; no model is inferred from data.
-
 ## Implementation and validation evidence
 
-[black_scholes.rs](../../../../finstack-quant/models/src/fourier/characteristic_function/black_scholes.rs), [merton.rs](../../../../finstack-quant/models/src/fourier/characteristic_function/merton.rs), [variance_gamma.rs](../../../../finstack-quant/models/src/fourier/characteristic_function/variance_gamma.rs) and [mod.rs](../../../../finstack-quant/models/src/fourier/characteristic_function/mod.rs). Module tests compare analytic cumulants to finite differences and λ→0 Merton to BS; these are identity/limit checks. References: [Merton jumps](../../../REFERENCES.md#merton-1976-jump), [Variance gamma](../../../REFERENCES.md#madan-carr-chang-1998).
+**Reconciled 2026-12-30.** The [private laws](../../../../finstack-quant/models/src/fourier/law.rs)
+prepare separate cash and reflected share coefficients. The Merton log
+drift includes both the Brownian Itô term and the Poisson compensation.
+Its weighted exponential remainder handles small jumps and rare large
+jumps. The variance-gamma forward denominator and selected probe signs
+use rational arithmetic on the represented inputs. Only a proven
+out-of-domain probe permits halving. A failed admitted evaluation errors.
 
-Actual uses include the [COS engine](../../../../finstack-quant/models/src/fourier/cos.rs),
-[Fourier benchmark](../../../../finstack-quant/models/benches/fourier_pricing.rs)
-and [schema registry](../../../../finstack-quant/models/src/schema/registry.rs).
-The [Python](../../../../finstack-quant-py/src/bindings/models/fourier.rs) and
-[WASM](../../../../finstack-quant-wasm/src/api/models/fourier.rs) modules
-expose the scalar pricing entries. The
-[Fourier pricing notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/equity/fourier_pricing.ipynb)
-and [equity options notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/equity/equity_options.ipynb)
-use those entries. See the [model-law references](../../../REFERENCES.md#normalized-jump-characteristic-laws).
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+The [scalar tests](../../../../finstack-quant/models/src/fourier/cos.rs)
+include conditional Poisson and bilateral exponential references.
+[Python](../../../../finstack-quant-py/tests/models/test_audit_regressions.py)
+and [WASM](../../../../finstack-quant-wasm/tests/facade/models_audit.test.mjs)
+check the exact martingale boundary at expiry. The
+[benchmark](../../../../finstack-quant/models/benches/fourier_pricing.rs)
+uses these scalar endpoints. See the [law references](../../../REFERENCES.md#normalized-jump-characteristic-laws).

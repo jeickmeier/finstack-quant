@@ -34,6 +34,9 @@ factories!(JsRangeAccrual, "RangeAccrual", RangeAccrual, {
     example as example,
 });
 getters!(JsRangeAccrual, "RangeAccrual", |i| {
+    /// Read settlement evidence for the range coupon.
+    /// @returns Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+    payment_status as paymentStatus: "NonNullable<generated.valuations.RangeAccrual['payment_status']> | null" => json(i.payment_status),
     /// Effective expiry of the contract.
     /// @returns The ISO expiry, or null if the instrument defines none.
     expiry as expiry: "string | null" => opt_date(Instrument::expiry(i)),
@@ -76,6 +79,11 @@ to_builder_method!(
 );
 
 setters!(JsRangeAccrualBuilder, "RangeAccrualBuilder", {
+    /// Set settlement evidence for the range coupon.
+    /// @param value - Use pending for money owed today or discharged for a settled claim. Omit only before the due date.
+    /// @returns The active builder carrying the recorded status.
+    /// @throws FinstackError for an unknown status or an inactive builder.
+    payment_status as paymentStatus: "NonNullable<generated.valuations.RangeAccrual['payment_status']> | null" => opt_wire via payment_status_opt,
     /// Set the stable contract identifier.
     /// @param value - Identifier used for scenario selection and metrics.
     /// @returns The active builder.

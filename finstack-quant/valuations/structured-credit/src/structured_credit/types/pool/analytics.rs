@@ -285,37 +285,51 @@ impl AssetPool {
     }
 }
 
-/// Moody's weighted-average rating factor of `rows`, the only WARF formula in
-/// the crate: weighted by balance over the rows with a positive balance, with
-/// an unrated row taking the Moody's table factor for `NR`.
-///
-/// # Arguments
-///
-/// * `rows` - `(balance, rating)` of each performing row, in pool-currency
-///   units; the caller leaves defaulted rows out.
-///
-/// # Returns
-///
-/// The rating factor, or `None` when no row has a positive balance.
-///
-/// # Errors
-///
-/// Returns an error when the Moody's table has no factor for a counted rating.
+/// WARF over all positive performing par. Partial coverage cannot support
+/// a full-pool value. No grade or contractual factor is inferred for absent
+/// observations, NR or D.
 pub(crate) fn weighted_avg_rating_factor(
+    table: Option<&finstack_quant_models::credit::RatingFactorTable>,
     rows: impl IntoIterator<Item = (f64, Option<CreditRating>)>,
 ) -> finstack_quant_core::Result<Option<f64>> {
-    let mut weighted = 0.0;
-    let mut total = 0.0;
+    use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
+
+    let Some(table) = table else {
+        return Ok(None);
+    };
+    let mut terms = Vec::new();
     for (balance, rating) in rows {
-        if balance <= 0.0 {
+        if !balance.is_finite() || balance < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "WARF requires finite nonnegative performing balances".into(),
+            ));
+        }
+        if balance == 0.0 {
             continue;
         }
-        let factor =
-            finstack_quant_models::credit::moodys_warf_factor(rating.unwrap_or(CreditRating::NR))?;
-        weighted += balance * factor;
-        total += balance;
+        let Some(rating) = rating else {
+            return Ok(None);
+        };
+        // The selected table has no implicit NR, D or gap treatment.
+        let factor = match table.get_factor(rating) {
+            Ok(factor) => factor,
+            Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
+                ..
+            })) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        terms.push((Scale::new(balance), Scale::new(factor)));
     }
-    Ok((total > 0.0).then(|| weighted / total))
+    if terms.is_empty() {
+        return Ok(None);
+    }
+    let total = scaled_float_sum(terms.iter().map(|&(balance, _)| balance))?;
+    let weighted = scaled_float_sum(
+        terms
+            .into_iter()
+            .flat_map(|(balance, factor)| balance.mul_exact(factor)),
+    )?;
+    weighted.div_scaled(total).checked_value().map(Some)
 }
 
 /// Calculate current pool statistics.

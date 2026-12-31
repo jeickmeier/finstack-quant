@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-009: Bernoulli correlation coupling and reproducible lattice paths
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Source and callers inspected. Independent rational checks covered strict coupling and finite-grid sampling boundaries. A standalone Philox calculation matched published vectors and checked segmented and antithetic replay. Production pricing, risk and external joint qualification remain open.
+- Implementation status: Shared strict Bernoulli coupling with indexed Philox midpoints and checked checkpoints. Updated 2026-12-30.
+- Validation status: Independent rational cuts and Philox vectors complement segmented and antithetic replay tests. Joint prices and risk require separate qualification.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked rates-credit coupling and path sampling
@@ -223,38 +223,20 @@
 | p=q=nextDown(1), rho=0 | The down/down cell is exactly 2^−106. The observed subtractive expression for that cell gives zero. |
 | Philox key and stream zero, first four step addresses | The 52-bit indices are `e169c58d6627e`, `9b00dbd8bc57a`, `5cb200dbf8e4c`, and `97eff67b1a57` in hexadecimal. Independent block computation agrees with the Random123 vector and odd/even resumed draws. |
 
-## Observed implementation and evidence
+## Implementation and numerical evidence
 
-### Choice, scope and algorithm
+[Sampling](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs)
+and [rollback](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs)
+use the same [strict Bernoulli law](../../../../finstack-quant/core/src/math/probability.rs).
+Equal centered coordinates reuse one cached law. The band only limits
+storage. The path uses one Philox midpoint address per departing step.
+The opaque checkpoint records the calibration, seed, path, leg and indices.
+A direct node query has no checkpoint. Maturity has only centered states.
 
-[sampling.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs) preserves each fitted marginal while coupling one-step up/down indicators. Set a=p_r p_h+ρ√(p_r(1−p_r)p_h(1−p_h)). Joint probabilities are (a,p_r−a,p_h−a,1−p_r−p_h+a). Clamp a to the Frechet interval [max(p_r+p_h−1,0),min(p_r,p_h)] after a debug assertion; calibration is expected to have rejected economically infeasible ρ.
-
-[calibration.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/calibration.rs) scans each row's minimum/maximum nondegenerate marginal probabilities, tests their four combinations and intersects attainable correlation intervals. Degenerate p=0/1 nodes are skipped. No scan is needed for ρ=0 or two zero mean-reversion factors (p=1/2). `max_feasible_correlation` returns the symmetric magnitude min(|lower|,|upper|), not the complete asymmetric interval.
-
-### Sampling, controls and conventions
-
-Use `PhiloxRng::with_stream_u01_offset(seed,path_index,checkpoint.step)` and consume one uniform per transition. Cumulative intervals select up/up, up/down, down/up, down/down; antithetic sampling replaces U by 1−U. Segment resumption preserves random-coordinate alignment. Each returned node includes raw short rate, floored hazard, exp(−r dt), exp(−h dt), and stable default probability −expm1(−h dt); terminal values use (DF,survival,default)=(1,1,0). These are weighted survival states: no default time is drawn by this method.
-
-`BandTable` stores cached terms around step/2 with half-width 2 ceil(√step)+2. Zero-volatility rows cache one identical term. Out-of-band access evaluates the identical formula; this is an acceleration cache, not lattice truncation or discarded probability mass. Invalid checkpoint/segment geometry fails.
-
-### Alternatives and evidence
-
-Correlation here is Bernoulli innovation correlation, not terminal levels or realized default correlation. Degenerate marginal tails cannot express arbitrary innovation correlation. Gaussian/copula or exact continuous factor simulation would be different methods. [tests.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs) contains `extrema_correlation_scan_matches_exhaustive_node_pairs`, `sampled_joint_moves_preserve_skewed_correlated_marginals`, `sampled_paths_are_seeded_weighted_and_antithetic`, and `sampled_states_match_direct_node_terms_bit_for_bit`. These are implementation/invariant evidence; external market calibration is absent. [Philox reference](../../../REFERENCES.md#salmon-2011-philox) supports the RNG family, not the coupling model. [band_table.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/band_table.rs) is storage plumbing and adds no probability approximation.
-
-The product resolver currently defaults omitted correlation to
-zero. Current checkpoint validation checks the step and two
-indices without binding the prepared model or the random
-coordinates. Callable-bond LSMC constructs and consumes these
-checkpoints in blocked exercise replay and can read terminal
-rate and hazard as regression features. Joint term-loan rollback
-uses the coupled law in both ordinary continuation and its
-coupon-folded claims.
-[Product correlation resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides.rs),
-[bond checkpoint construction](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/mod.rs),
-[bond replay and terminal snapshots](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay.rs),
-[joint rollback and coupon claims](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs)
-
-## Follow-up tracking
-
-Implementation reconciliation and independent qualification are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+[Path and coupling tests](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs)
+include mirrored coordinates, replay across block boundaries, invalid identities
+and recalibration. Independent 54-digit evaluation of the four extremal odds
+on the five-year, 16-step grid with speeds 0.10 and 0.08 yields the signed
+bounds −0.41145828663351943 and 0.41145828663351943 before binary64 rounding.
+The [bond replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/engine.rs)
+stores the product checkpoint separately from the sampled path token.

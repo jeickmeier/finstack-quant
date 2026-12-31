@@ -2,22 +2,34 @@
 
 use finstack_quant_core::dates::VolatilityClock;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::volatility::{VolSource, VolatilityConvention};
+use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolSource, VolatilityConvention};
 use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
 use finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteOverrides;
 use finstack_quant_valuations_core::market::resolve_vol_source;
+
+/// Convention required of one rate-volatility source.
+#[derive(Debug, Clone, Copy)]
+pub enum QuoteSelection {
+    /// Take the stored grid convention. A SABR cube has no stored output family.
+    Stored,
+    /// Require the complete convention, including an exact displacement if present.
+    Exact(VolatilityConvention),
+    /// Require shifted Black and retain the source's actual signed displacement.
+    ShiftedBlack,
+}
 
 /// Coordinates and pricing convention for one volatility resolution.
 pub struct VolatilityRequest {
     /// Positive option time in years.
     pub expiry: f64,
     /// Underlying contract tenor in years when required by the selected source.
-    pub tenor: f64,
+    pub tenor: Option<f64>,
     /// Strike in the source's quoted units.
     pub strike: f64,
-    /// `None` selects source metadata. Explicit models retain their quote units.
-    pub convention: Option<VolatilityConvention>,
+    /// Required units and, if elected, a displacement assertion.
+    pub convention: QuoteSelection,
     /// Whether to use the source's clamped lookup.
     pub clamp: bool,
     /// Required expiry clock for a dated, source-backed SABR cube lookup.
@@ -87,7 +99,12 @@ impl ResolvedVolatility {
             VolatilityConvention::ShiftedLognormal { shift } => shift,
         };
         let (forward, strike) = (forward + shift, strike + shift);
-        if !shift.is_finite() || forward <= 0.0 || strike <= 0.0 {
+        if !shift.is_finite()
+            || !forward.is_finite()
+            || !strike.is_finite()
+            || forward <= 0.0
+            || strike <= 0.0
+        {
             return Err(Error::Validation(format!(
                 "Black pricing requires positive forward and strike after displacement {shift}: forward={forward}, strike={strike}"
             )));
@@ -116,92 +133,113 @@ pub fn resolve_volatility(
     vol_surface_id: &str,
     request: VolatilityRequest,
 ) -> Result<ResolvedVolatility> {
-    let has_cube_tenor = request.tenor.is_finite() && request.tenor > 0.0;
-    let source = if overrides.implied_volatility.is_some() && request.convention.is_some() {
-        // A cube can supply displacement only when the product has a tenor.
-        resolve_vol_source(curves, vol_surface_id)
-            .ok()
-            .filter(|source| has_cube_tenor || !matches!(source, VolSource::Cube(_)))
-    } else {
-        Some(resolve_vol_source(curves, vol_surface_id)?)
-    };
-    if let (Some(VolSource::Cube(cube)), Some(required_clock)) =
-        (&source, &request.required_cube_clock)
-        && overrides.implied_volatility.is_none()
+    if let (Some(sigma), QuoteSelection::Exact(convention)) =
+        (overrides.implied_volatility, request.convention)
     {
-        let clock = cube.expiry_clock().ok_or_else(|| {
-            Error::Validation(format!(
-                "SABR cube '{}' requires an explicit expiry_clock for dated valuation",
-                cube.id()
-            ))
-        })?;
-        if clock != required_clock {
-            return Err(Error::Validation(format!(
-                "SABR cube '{}' expiry_clock {clock:?} does not match the required model clock {required_clock:?}",
-                cube.id()
-            )));
-        }
+        return Ok(ResolvedVolatility {
+            sigma: validate_sigma(sigma)?,
+            convention,
+        });
     }
-    let source_convention = source
-        .as_ref()
-        .map(|source| {
-            if matches!(source, VolSource::Cube(_)) {
-                if !has_cube_tenor {
+    if overrides.implied_volatility.is_some()
+        && matches!(request.convention, QuoteSelection::ShiftedBlack)
+    {
+        return Err(Error::Validation(
+            "shifted Black scalar volatility requires an explicit displacement".into(),
+        ));
+    }
+    let source = resolve_vol_source(curves, vol_surface_id)?;
+    let expiry = request.expiry;
+    let strike = request.strike;
+    let tenor = || {
+        request.tenor.ok_or_else(|| {
+            Error::Validation(format!(
+                "volatility source '{}' requires a finite positive underlying tenor",
+                source.get_id()
+            ))
+        })
+    };
+    let point = match &source {
+        VolSource::Cube(cube) => {
+            if let Some(required_clock) = &request.required_cube_clock {
+                let clock = cube.expiry_clock().ok_or_else(|| {
+                    Error::Validation(format!(
+                        "SABR cube '{}' requires an explicit expiry_clock for dated valuation",
+                        cube.id()
+                    ))
+                })?;
+                if clock != required_clock {
                     return Err(Error::Validation(format!(
-                        "SABR cube '{}' requires a finite positive underlying tenor",
-                        source.get_id()
+                        "SABR cube '{}' expiry_clock {clock:?} does not match the required model clock {required_clock:?}",
+                        cube.id()
                     )));
                 }
-                let requested = request.convention.ok_or_else(|| {
-                    Error::Validation("SABR cube requires explicit output quote convention".into())
-                })?;
-                source.get_cube_convention(request.expiry, request.tenor, requested, request.clamp)
-            } else {
-                source.get_convention(request.expiry, request.tenor)
             }
-        })
-        .transpose()?;
-    let mut convention = request.convention.or(source_convention).ok_or_else(|| {
-        Error::Validation("Auto volatility requires source convention metadata".to_owned())
-    })?;
-    if let (
-        VolatilityConvention::Lognormal,
-        Some(VolatilityConvention::ShiftedLognormal { shift }),
-    ) = (convention, source_convention)
-    {
-        convention = VolatilityConvention::ShiftedLognormal { shift };
-    }
-    if let (
-        VolatilityConvention::ShiftedLognormal { shift },
-        Some(VolatilityConvention::ShiftedLognormal {
-            shift: source_shift,
-        }),
-    ) = (convention, source_convention)
-        && (shift - source_shift).abs() > 1e-12
-    {
-        return Err(Error::Validation(format!(
-            "configured volatility displacement {shift} differs from source displacement {source_shift}"
-        )));
-    }
-    let sigma = if let Some(sigma) = overrides.implied_volatility {
-        sigma
-    } else {
-        let source = source
-            .as_ref()
-            .ok_or_else(|| Error::Internal("volatility source missing".into()))?;
-        match (convention, request.clamp) {
-            (VolatilityConvention::Normal, true) => {
-                source.get_normal_vol_clamped(request.expiry, request.tenor, request.strike)?
+            let tenor = tenor()?;
+            let output = match request.convention {
+                QuoteSelection::Exact(VolatilityConvention::Normal) => VolQuoteType::Normal,
+                QuoteSelection::Exact(VolatilityConvention::Lognormal) => {
+                    VolQuoteType::BlackLognormal
+                }
+                QuoteSelection::ShiftedBlack
+                | QuoteSelection::Exact(VolatilityConvention::ShiftedLognormal { .. }) => {
+                    VolQuoteType::ShiftedBlackLognormal
+                }
+                QuoteSelection::Stored => {
+                    return Err(Error::Validation(
+                        "SABR cube requires explicit output quote convention".into(),
+                    ));
+                }
+            };
+            VolPoint::Cube {
+                expiry,
+                tenor,
+                strike,
+                output,
             }
-            (VolatilityConvention::Normal, false) => {
-                source.get_normal_vol(request.expiry, request.tenor, request.strike)?
-            }
-            (_, true) => source.get_vol_clamped(request.expiry, request.tenor, request.strike)?,
-            (_, false) => source.get_vol(request.expiry, request.tenor, request.strike)?,
+        }
+        VolSource::Surface(surface) => match surface.secondary_axis() {
+            VolSurfaceAxis::Strike => VolPoint::Strike { expiry, strike },
+            VolSurfaceAxis::Tenor => VolPoint::Tenor {
+                expiry,
+                tenor: tenor()?,
+            },
+        },
+        VolSource::CubeExpirySlice(_) => VolPoint::Slice {
+            expiry,
+            tenor: tenor()?,
+            strike,
+        },
+        VolSource::FxDelta(_) => {
+            return Err(Error::Validation(
+                "interest-rate options cannot use an FX delta smile".into(),
+            ));
         }
     };
+    let boundary = if request.clamp {
+        VolBoundary::Flat
+    } else {
+        VolBoundary::Strict
+    };
+    let quote = source.quote(point, boundary)?;
+    match request.convention {
+        QuoteSelection::Exact(convention) => {
+            quote.require_convention(convention)?;
+        }
+        QuoteSelection::ShiftedBlack
+            if !matches!(
+                quote.convention,
+                VolatilityConvention::ShiftedLognormal { .. }
+            ) =>
+        {
+            return Err(Error::Validation(
+                "shifted Black requires a displaced quote".into(),
+            ));
+        }
+        QuoteSelection::Stored | QuoteSelection::ShiftedBlack => {}
+    }
     Ok(ResolvedVolatility {
-        sigma: validate_sigma(sigma)?,
-        convention,
+        sigma: validate_sigma(overrides.implied_volatility.unwrap_or(quote.sigma))?,
+        convention: quote.convention,
     })
 }

@@ -1,0 +1,52 @@
+{
+  "snapshot": {
+    "id": "illustrative_moodys_assumptions",
+    "version": "1",
+    "source": "Finstack illustrative rows from credit_assumptions.v1, historical revision 7e82fd03. Synthetic test policy only.",
+    "effective_date": "2026-11-11",
+    "applicability": "Synthetic corporate credit example"
+  },
+  "probability_basis": "corporate_1y_default_ttc",
+  "grades": [
+    {
+      "label": "Aaa",
+      "upper_pd": 0.0001,
+      "central_pd": 3e-05
+    },
+    {
+      "label": "Aa",
+      "upper_pd": 0.0005,
+      "central_pd": 0.0002
+    },
+    {
+      "label": "A",
+      "upper_pd": 0.001,
+      "central_pd": 0.0007
+    },
+    {
+      "label": "Baa",
+      "upper_pd": 0.005,
+      "central_pd": 0.002
+    },
+    {
+      "label": "Ba",
+      "upper_pd": 0.02,
+      "central_pd": 0.01
+    },
+    {
+      "label": "B",
+      "upper_pd": 0.08,
+      "central_pd": 0.04
+    },
+    {
+      "label": "Caa",
+      "upper_pd": 0.25,
+      "central_pd": 0.13
+    },
+    {
+      "label": "Ca/C",
+      "upper_pd": 1.0,
+      "central_pd": 0.45
+    }
+  ]
+}

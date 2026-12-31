@@ -987,8 +987,6 @@ fn fitted_bank_discounts_commitment_segment_funding_and_lagged_repayment() {
         interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
             hw1f_mean_reversion: 0.1,
             hw1f_sigma: 0.01,
-            initial: 0.03,
-            theta: 0.03,
         }),
         correlation_matrix: None,
         util_credit_corr: None,

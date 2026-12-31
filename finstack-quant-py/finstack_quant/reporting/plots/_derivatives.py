@@ -74,7 +74,7 @@ class OptionMarketParamsPlots(_ObjectPlots):
         metric : str
             "price" (default) per long unit, "delta", "gamma", "vega", "theta",
             "rho_r" (rate) or "rho_q" (dividend yield). Vega and rhos use one
-            percentage point. Theta uses one day on a 365-day basis.
+            unit of decimal volatility or rate. Theta is annual.
         label : str or None
             Legend label for overlays. Omit to use the option type and strike.
         ax : Axes or None
@@ -113,10 +113,10 @@ class OptionMarketParamsPlots(_ObjectPlots):
             "price": "Price per unit",
             "delta": "Delta per spot unit",
             "gamma": "Gamma per spot unit²",
-            "vega": "Vega per vol point",
-            "theta": "Theta per day",
-            "rho_r": "Rate rho per percentage point",
-            "rho_q": "Dividend rho per percentage point",
+            "vega": "Vega per unit volatility",
+            "theta": "Annual theta",
+            "rho_r": "Rate rho per unit rate",
+            "rho_q": "Dividend rho per unit rate",
         }
         if metric not in units:
             raise ValueError(f"Choose a metric from {list(units)}")

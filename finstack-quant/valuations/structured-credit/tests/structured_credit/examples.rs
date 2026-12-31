@@ -8,7 +8,6 @@
 #[cfg(test)]
 mod tests {
     use finstack_quant_core::{currency::Currency, dates::Date, money::Money, types::CreditRating};
-    use finstack_quant_models::credit::moodys_warf_factor;
     use finstack_quant_valuations_structured_credit::structured_credit::{
         AssetPool, DealType, PoolAsset, pool_report,
     };
@@ -94,7 +93,8 @@ mod tests {
 
         let maturity = Date::from_calendar_date(2030, Month::December, 31).unwrap();
 
-        let mut pool = AssetPool::new("CLO_WARF_DEMO", DealType::Clo, Currency::USD);
+        let mut pool = AssetPool::new("CLO_WARF_DEMO", DealType::Clo, Currency::USD)
+            .with_rating_factor_table(crate::structured_credit::rating_factors());
 
         // Add assets with various ratings
         pool.assets.push(
@@ -163,11 +163,11 @@ mod tests {
 
         assert!((warf - 1517.1).abs() < 0.1);
 
-        // Verify individual rating factors
-        assert_eq!(moodys_warf_factor(CreditRating::AAA).unwrap(), 1.0);
-        assert_eq!(moodys_warf_factor(CreditRating::A).unwrap(), 120.0);
-        assert_eq!(moodys_warf_factor(CreditRating::BB).unwrap(), 1350.0);
-        assert_eq!(moodys_warf_factor(CreditRating::B).unwrap(), 2720.0);
+        let table = pool.rating_factor_table.as_ref().expect("selected table");
+        assert_eq!(table.get_factor(CreditRating::AAA).unwrap(), 1.0);
+        assert_eq!(table.get_factor(CreditRating::A).unwrap(), 120.0);
+        assert_eq!(table.get_factor(CreditRating::BB).unwrap(), 1350.0);
+        assert_eq!(table.get_factor(CreditRating::B).unwrap(), 2720.0);
     }
 
     #[test]
@@ -224,7 +224,8 @@ mod tests {
         let maturity = Date::from_calendar_date(2031, Month::December, 15).unwrap();
 
         // 1. Create pool with proper spread tracking
-        let mut pool = AssetPool::new("CLO_2024_1A", DealType::Clo, Currency::USD);
+        let mut pool = AssetPool::new("CLO_2024_1A", DealType::Clo, Currency::USD)
+            .with_rating_factor_table(crate::structured_credit::rating_factors());
 
         // Add diversified loan portfolio
         pool.assets.push(PoolAsset {

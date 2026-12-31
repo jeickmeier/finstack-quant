@@ -13,12 +13,12 @@
 use crate::cds::metrics::market_doc_clause;
 use crate::cds_index::{CdsIndex, IndexPricing};
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
-    RECOVERY_BUMP, RecoveryReplayTerms, bumped_recovery, market_with_recovery,
+    RecoveryReplayTerms, market_with_recovery,
 };
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Recovery01 calculator for CDS Index.
@@ -33,6 +33,32 @@ impl MetricCalculator for Recovery01Calculator {
         // `SingleCurve` mode, the surviving constituents otherwise. Defaulted
         // names are settled and outside both PV and market dependencies.
         let by_constituent = index.pricing == IndexPricing::Constituents;
+        if index.index_factor == 0.0 || as_of >= index.premium_leg.end {
+            return Ok(0.0);
+        }
+        let mut sources = BTreeMap::new();
+        if by_constituent {
+            for member in index
+                .constituents
+                .iter()
+                .filter(|c| !c.defaulted && c.weight > 0.0)
+            {
+                let id = member.credit.credit_curve_id.as_str();
+                let recovery = member.credit.recovery_rate;
+                if let Some(previous) = sources.insert(id, recovery)
+                    && previous.to_bits() != recovery.to_bits()
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Conflicting live recoveries for shared hazard curve '{id}'"
+                    )));
+                }
+            }
+        } else {
+            sources.insert(
+                index.protection_leg.credit_curve_id.as_str(),
+                index.protection_leg.recovery_rate,
+            );
+        }
         let synthetic = index.to_synthetic_cds()?;
         let risk_market =
             super::replay::spread_risk_market(context, index, &synthetic, "recovery01")?;
@@ -42,90 +68,35 @@ impl MetricCalculator for Recovery01Calculator {
             cds_valuation_convention: Some(synthetic.valuation_convention),
             deal_quote_override: None,
         };
-        let bump = |idx: &CdsIndex, delta: f64| -> CdsIndex {
-            let mut bumped = idx.clone();
-            if by_constituent {
-                for con in bumped.constituents.iter_mut().filter(|c| !c.defaulted) {
-                    let base = con.credit.recovery_rate;
-                    con.credit.recovery_rate = bumped_recovery(base, delta);
-                }
-            } else {
-                let base = bumped.protection_leg.recovery_rate;
-                bumped.protection_leg.recovery_rate = bumped_recovery(base, delta);
-            }
-            bumped
-        };
-
-        let effective_delta = |idx: &CdsIndex, delta: f64| -> f64 {
-            if by_constituent {
-                let mut weighted_delta = 0.0;
-                let mut total_weight = 0.0;
-                for con in idx.constituents.iter().filter(|con| !con.defaulted) {
-                    let base = con.credit.recovery_rate;
-                    weighted_delta += con.weight * (bumped_recovery(base, delta) - base);
-                    total_weight += con.weight;
-                }
-                if total_weight <= 0.0 {
-                    0.0
+        crate::cds::metrics::recovery01::recovery_scenarios(
+            sources.values().copied(),
+            context.base_value.amount(),
+            |delta| {
+                let mut bumped = index.clone();
+                if by_constituent {
+                    for member in bumped
+                        .constituents
+                        .iter_mut()
+                        .filter(|c| !c.defaulted && c.weight > 0.0)
+                    {
+                        member.credit.recovery_rate += delta;
+                    }
                 } else {
-                    weighted_delta / total_weight
+                    bumped.protection_leg.recovery_rate += delta;
                 }
-            } else {
-                let base = idx.protection_leg.recovery_rate;
-                bumped_recovery(base, delta) - base
-            }
-        };
-
-        // Re-express every hazard curve the bumped index will price against
-        // at its bumped recovery (re-bootstrap when par quotes are stored).
-        let market_for = |bumped: &CdsIndex| -> Result<Arc<MarketContext>> {
-            let mut market = Arc::clone(&risk_market);
-            let mut rebuild = |curve_id: &str, recovery: f64| -> Result<()> {
-                market = Arc::new(market_with_recovery(
-                    context,
-                    &market,
-                    curve_id,
-                    recovery,
-                    &terms,
-                    "CDS index Recovery01",
-                )?);
-                Ok(())
-            };
-            if by_constituent {
-                for con in bumped.constituents.iter().filter(|c| !c.defaulted) {
-                    rebuild(
-                        con.credit.credit_curve_id.as_str(),
-                        con.credit.recovery_rate,
-                    )?;
+                let mut market = Arc::clone(&risk_market);
+                for (&id, &recovery) in &sources {
+                    market = Arc::new(market_with_recovery(
+                        context,
+                        &market,
+                        id,
+                        recovery + delta,
+                        &terms,
+                        "CDS index Recovery01",
+                    )?);
                 }
-            } else {
-                rebuild(
-                    bumped.protection_leg.credit_curve_id.as_str(),
-                    bumped.protection_leg.recovery_rate,
-                )?;
-            }
-            Ok(market)
-        };
-
-        let up_delta = effective_delta(index, RECOVERY_BUMP);
-        let down_delta = -effective_delta(index, -RECOVERY_BUMP);
-
-        let index_up = bump(index, RECOVERY_BUMP);
-        let pv_up = index_up
-            .value(market_for(&index_up)?.as_ref(), as_of)?
-            .amount();
-
-        let index_down = bump(index, -RECOVERY_BUMP);
-        let pv_down = index_down
-            .value(market_for(&index_down)?.as_ref(), as_of)?
-            .amount();
-
-        let span = up_delta + down_delta;
-        if span <= 0.0 {
-            return Ok(0.0);
-        }
-        let recovery01 = (pv_up - pv_down) / span * RECOVERY_BUMP;
-
-        Ok(recovery01)
+                bumped.value_raw(&market, as_of)
+            },
+        )
     }
 }

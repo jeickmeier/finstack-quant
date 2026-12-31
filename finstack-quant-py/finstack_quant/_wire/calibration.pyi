@@ -37,7 +37,6 @@ from finstack_quant._wire._common import (
     CapFloorHullWhiteKey as CapFloorHullWhiteKey,
     CapFloorHullWhiteModel as CapFloorHullWhiteModel,
     CapFloorHullWhiteVolatility as CapFloorHullWhiteVolatility,
-    CdsDateRegime as CdsDateRegime,
     CdsDocClause as CdsDocClause,
     CdsValuationConvention as CdsValuationConvention,
     CopulaSpec as CopulaSpec,
@@ -87,6 +86,7 @@ from finstack_quant._wire._common import (
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
     PriceCurveKind as PriceCurveKind,
     ProjectedFixing as ProjectedFixing,
+    ProtectionSettlement as ProtectionSettlement,
     RateCalibrationCurveRole as RateCalibrationCurveRole,
     RateCalibrationExecution as RateCalibrationExecution,
     RateCalibrationMethod as RateCalibrationMethod,
@@ -99,6 +99,8 @@ from finstack_quant._wire._common import (
     ResultsMeta as ResultsMeta,
     RoundingContext as RoundingContext,
     RoundingMode as RoundingMode,
+    SabrFitControls as SabrFitControls,
+    SabrFitMode as SabrFitMode,
     SabrParameterData as SabrParameterData,
     SabrParameters as SabrParameters,
     ScalarTimeSeries as ScalarTimeSeries,
@@ -115,8 +117,18 @@ from finstack_quant._wire._common import (
     TenorUnit as TenorUnit,
     TermBasisQuotes as TermBasisQuotes,
     TraceEntry as TraceEntry,
+    TrancheClaim as TrancheClaim,
+    TrancheClaimKind as TrancheClaimKind,
+    TrancheClaims as TrancheClaims,
     TrancheCorrelationBinding as TrancheCorrelationBinding,
     TrancheCreditEvent as TrancheCreditEvent,
+    TrancheLimits as TrancheLimits,
+    TranchePayment as TranchePayment,
+    TrancheQuoteBasis as TrancheQuoteBasis,
+    TrancheSchedule as TrancheSchedule,
+    TrancheSettlement as TrancheSettlement,
+    TrancheSlice as TrancheSlice,
+    VolConstruction as VolConstruction,
     VolCube as VolCube,
     VolInterpolationMode as VolInterpolationMode,
     VolQuoteType as VolQuoteType,
@@ -336,13 +348,6 @@ class CalibrationStepBaseCorrelation(TypedDict):
     """
     Explicit output ID, unique to this fitted index series, version and maturity.
     """
-    date_regime: CdsDateRegime
-    """
-    Contractual date regime of the synthetic tranches (record
-    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-    frequency and stub. Required; there is no default regime.
-    """
     discount_curve_id: Id
     """
     Discount curve identifier for pricing.
@@ -390,10 +395,6 @@ class CalibrationStepStudentT(TypedDict):
     correlation: float
     """
     Market-implied flat correlation for the tranche.
-    """
-    date_regime: CdsDateRegime
-    """
-    Contractual tranche schedule, matching the terms of the observed quote.
     """
     df_bounds: NotRequired[tuple[float, float] | list[float]]
     """
@@ -767,22 +768,6 @@ class FittedSliceParametersSabr(TypedDict):
 
     sabr: SabrParameters
 
-class FittedSliceParametersSvi(TypedDict):
-    """
-    Raw SVI total-variance parameters (`a`, `b`, `rho`, `m`, `sigma`) in
-    log-moneyness `ln(K / F)`.
-    """
-
-    svi: SviParams
-
-FittedSliceParameters: TypeAlias = FittedSliceParametersSabr | FittedSliceParametersSvi
-"""
-Smile-model parameters fitted to one expiry slice of a volatility surface.
-
-The wire form is externally tagged by model: `{"sabr": {...}}` or
-`{"svi": {...}}`.
-"""
-
 HullWhiteVolatilityMode: TypeAlias = Literal["scalar", "piecewise"]
 """
 Parameters for Hull-White 1-factor calibration to cap/floor volatility quotes.
@@ -916,7 +901,7 @@ class MarketDatumCreditIndex(TypedDict):
     """
     correlation_bindings: NotRequired[list[TrancheCorrelationBinding]]
     """
-    Exact dated correlation sources for calibrated tranches of this index.
+    Exact dated numeric or fitted correlation sources for tranches of this index.
     """
     id: str
     """
@@ -1483,6 +1468,7 @@ class PriorMarketObjectVolSurface(TypedDict):
     Pre-built volatility surface (expiry x strike).
     """
 
+    construction: NotRequired[VolConstruction | None]
     displacements: NotRequired[list[float] | None]
     """
     Additive displacements in forward/strike units, one per expiry for shifted Black quotes.
@@ -2075,7 +2061,7 @@ class StepParamsVolSurface(TypedDict):
     """
     Base date for the surface.
     """
-    beta: NotRequired[float]
+    beta: float
     """
     SABR Beta parameter.
     """
@@ -2092,6 +2078,14 @@ class StepParamsVolSurface(TypedDict):
     Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
     """
     kind: Literal["vol_surface"]
+    sabr_controls: SabrFitControls
+    """
+    Explicit solver thresholds, physical bounds and work per start.
+    """
+    sabr_mode: SabrFitMode
+    """
+    Free or observed ATM pinned alpha fit.
+    """
     spot_override: NotRequired[float | None]
     """
     Optional spot price override.
@@ -2134,13 +2128,6 @@ class StepParamsBaseCorrelation(TypedDict):
     """
     Explicit output ID, unique to this fitted index series, version and maturity.
     """
-    date_regime: CdsDateRegime
-    """
-    Contractual date regime of the synthetic tranches (record
-    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-    frequency and stub. Required; there is no default regime.
-    """
     discount_curve_id: Id
     """
     Discount curve identifier for pricing.
@@ -2180,10 +2167,6 @@ class StepParamsStudentT(TypedDict):
     correlation: float
     """
     Market-implied flat correlation for the tranche.
-    """
-    date_regime: CdsDateRegime
-    """
-    Contractual tranche schedule, matching the terms of the observed quote.
     """
     df_bounds: NotRequired[tuple[float, float] | list[float]]
     """
@@ -2299,57 +2282,6 @@ class StepParamsCapFloorHullWhite(TypedDict):
     Scalar short-rate volatility or a term structure bootstrapped across the dated strips.
     """
 
-class StepParamsSviSurface(TypedDict):
-    """
-    SVI volatility surface calibration.
-    """
-
-    base_date: DateWire
-    """
-    Base date for the surface.
-    """
-    discount_curve_id: NotRequired[Id | None]
-    """
-    Discount curve ID (optional).
-    """
-    dividend_yield_override: NotRequired[float | None]
-    """
-    Optional continuous dividend yield in decimal units. Without an override,
-    uses the unitless market scalar `"<underlying_ticker>-DIVYIELD"`. When a
-    discount curve is supplied, a matching cash-dividend schedule may supply
-    carry instead; otherwise an explicit yield is required.
-    """
-    expiry_extrapolation: FittedExpiryExtrapolation
-    """
-    Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
-    """
-    kind: Literal["svi_surface"]
-    slice_vol_tolerance: float
-    """
-    Maximum absolute annual Black volatility error on each original fitted-slice quote.
-    Must be finite and nonnegative. Zero requires exact agreement.
-    """
-    spot_override: NotRequired[float | None]
-    """
-    Optional spot price override.
-    """
-    target_expiries: NotRequired[list[float]]
-    """
-    Target expiries for calibration.
-    """
-    target_strikes: NotRequired[list[float]]
-    """
-    Target strikes for calibration.
-    """
-    underlying_ticker: str
-    """
-    Underlying instrument ticker.
-    """
-    vol_surface_id: str
-    """
-    Identifier for the volatility surface being built.
-    """
-
 class StepParamsXccyBasis(TypedDict):
     """
     Cross-currency basis curve calibration.
@@ -2452,6 +2384,58 @@ SurfaceExtrapolationPolicy: TypeAlias = Literal["error", "clamp"]
 Extrapolation policy for volatility surface construction.
 """
 
+class SviDensity(TypedDict):
+    """
+    Result of a finite density scan, without a continuous no-arbitrage claim.
+    """
+
+    k: float
+    """
+    First sampled log-forward moneyness attaining the minimum.
+    """
+    minimum: float
+    """
+    Smallest checked Durrleman factor, dimensionless.
+    """
+    samples: int
+    """
+    Number of distinct evaluated points.
+    """
+    tolerance: float
+    """
+    Permitted dimensionless downside at each point.
+    """
+
+class SviFitControls(TypedDict):
+    """
+    Explicit settings for a single raw SVI solve and mandatory sampled density test.
+    """
+
+    density_points: list[float]
+    """
+    Strictly ascending log-forward moneyness points spanning the observed strikes.
+    """
+    density_tolerance: float
+    """
+    Nonnegative dimensionless sampled downside tolerance.
+    """
+    max_iterations: int
+    """
+    Number of attempted damped LM steps allowed.
+    """
+    residual_tolerance: float
+    """
+    Positive residual norm tolerance in total variance units.
+    """
+    seed: SviParams
+    """
+    Raw starting tuple with strictly positive minimum and both slopes in (0,2).
+    """
+    step_tolerance: float
+    """
+    Positive Euclidean step tolerance in transformed coordinates.
+    """
+
 SwapFrequency: TypeAlias = Literal["annual", "semi_annual", "quarterly"]
 """
 Number of coupon payments per year for the underlying swap in HW1F calibration.
@@ -2512,6 +2496,20 @@ SwaptionVolConvention: TypeAlias = Literal["normal"] | Literal["lognormal"] | Sw
 """
 Volatility quoting convention for swaptions.
 """
+
+class TrancheTerms(TypedDict):
+    """
+    First protection day and independent settlement terms.
+    """
+
+    first_covered_day: DateWire
+    """
+    First civil day covered through its close.
+    """
+    settlement: TrancheSettlement
+    """
+    Authored protection and quote settlement, claims and numerical limits.
+    """
 
 class ValidationConfigDict(TypedDict):
     """
@@ -2944,7 +2942,7 @@ class CalibrationStepVolSurface(TypedDict):
     """
     Base date for the surface.
     """
-    beta: NotRequired[float]
+    beta: float
     """
     SABR Beta parameter.
     """
@@ -2961,6 +2959,14 @@ class CalibrationStepVolSurface(TypedDict):
     Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
     """
     kind: Literal["vol_surface"]
+    sabr_controls: SabrFitControls
+    """
+    Explicit solver thresholds, physical bounds and work per start.
+    """
+    sabr_mode: SabrFitMode
+    """
+    Free or observed ATM pinned alpha fit.
+    """
     spot_override: NotRequired[float | None]
     """
     Optional spot price override.
@@ -2995,13 +3001,6 @@ class CalibrationStepSwaptionVol(TypedDict):
     """
     Reference to a named quote set in the parent plan.
     """
-    allow_sabr_missing_bucket_fallback: NotRequired[bool]
-    """
-    Allow deterministic fallbacks when SABR grid corners are missing during interpolation.
-
-    If `false` (default), missing corner buckets are treated as an error instead of
-    silently substituting a nearby bucket.
-    """
     base_date: DateWire
     """
     Base date for the calibration.
@@ -3028,14 +3027,22 @@ class CalibrationStepSwaptionVol(TypedDict):
     Optional forward curve identifier (if different from discount curve).
     """
     kind: Literal["swaption_vol"]
-    sabr_beta: NotRequired[float]
+    sabr_beta: float
     """
     SABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).
+    """
+    sabr_controls: SabrFitControls
+    """
+    Explicit solver thresholds, physical bounds and work per start.
     """
     sabr_extrapolation: NotRequired[SurfaceExtrapolationPolicy]
     """
     Extrapolation policy used when interpolating SABR parameters across the
     expiry–tenor grid for target points that do not have a directly calibrated bucket.
+    """
+    sabr_mode: SabrFitMode
+    """
+    Free or observed ATM pinned alpha fit.
     """
     swap_index: NotRequired[Id | None]
     """
@@ -3055,7 +3062,7 @@ class CalibrationStepSwaptionVol(TypedDict):
     """
     Target tenor times (in years) for the surface grid.
     """
-    vol_convention: NotRequired[SwaptionVolConvention]
+    vol_convention: SwaptionVolConvention
     """
     Volatility quoting convention (normal or lognormal).
     """
@@ -3165,6 +3172,10 @@ class CalibrationStepSviSurface(TypedDict):
     expiry_extrapolation: FittedExpiryExtrapolation
     """
     Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
+    """
+    fit_controls: SviFitControls
+    """
+    Explicit raw seed, LM controls and sampled density support used on each quoted expiry.
     """
     kind: Literal["svi_surface"]
     slice_vol_tolerance: float
@@ -3406,7 +3417,7 @@ class CdsTrancheQuoteDict(TypedDict):
     """
     coupon_bp: float
     """
-    Contractual running coupon of the tranche, in basis points.
+    Finite signed contractual running coupon in basis points, including zero.
     """
     credit_events: list[TrancheCreditEvent]
     """
@@ -3435,7 +3446,11 @@ class CdsTrancheQuoteDict(TypedDict):
     """
     maturity: DateWire
     """
-    Maturity date.
+    Unadjusted final day of coverage and premium accrual.
+    """
+    schedule: TrancheSchedule
+    """
+    Authored original premium anchor and calendar, or explicit coupon slices.
     """
     series: int
     """
@@ -3445,9 +3460,15 @@ class CdsTrancheQuoteDict(TypedDict):
     """
     Contractual buyer cash settlement date for this quote.
     """
+    terms: TrancheTerms
+    """
+    First covered civil day, protection settlement, claims and loss controls.
+    """
     upfront_basis: CdsUpfrontBasis
     """
     Whether the signed upfront is clean or actual buyer settlement cash.
+    A clean upfront requires subtracting accrued premium through valuation close.
+    This field is independent of the residual running quote basis on the terms.
     """
     upfront_fraction: float
     """
@@ -3602,42 +3623,6 @@ EnvelopeError: TypeAlias = (
 """
 Errors surfaced when an envelope is invalid or calibration fails.
 """
-
-class FittedSlice(TypedDict):
-    """
-    Parameters a surface calibrator fitted to the quotes of one expiry.
-
-    The SABR and SVI surface calibrators fit one smile per quoted expiry and
-    then sample those smiles onto the surface's target grid. The gridded
-    surface keeps only the sampled volatilities, so the fitted parameters are
-    recorded here, one entry per quoted expiry in increasing expiry order.
-    """
-
-    expiry: float
-    """
-    Expiry of the quotes this slice was fitted to, as an Act/365F year
-    fraction from the calibration base date. This is a quoted expiry, not
-    necessarily a node of the surface's target expiry grid.
-    """
-    iterations: int
-    """
-    Solver iterations spent on this slice (all attempted starts for SABR).
-    The slice iterations sum to [`CalibrationReport::iterations`].
-    """
-    max_relative_quote_error: NotRequired[float | None]
-    """
-    Largest `|model − market| / market` volatility error of the fitted
-    smile over this slice's quotes, as a decimal fraction of the quoted
-    volatility (`1e-4` is 0.01%). It measures the smile fit itself; the
-    report's residuals measure the gridded surface instead.
-
-    Present for SABR slices. Absent for SVI slices, whose fit reports no
-    per-slice error.
-    """
-    parameters: FittedSliceParameters
-    """
-    Fitted model parameters for this expiry.
-    """
 
 class ForwardCurveSolveConfig(TypedDict):
     """
@@ -4069,7 +4054,7 @@ class MarketDatumCdsTrancheQuote(TypedDict):
     """
     coupon_bp: float
     """
-    Contractual running coupon of the tranche, in basis points.
+    Finite signed contractual running coupon in basis points, including zero.
     """
     credit_events: list[TrancheCreditEvent]
     """
@@ -4099,7 +4084,11 @@ class MarketDatumCdsTrancheQuote(TypedDict):
     kind: Literal["cds_tranche_quote"]
     maturity: DateWire
     """
-    Maturity date.
+    Unadjusted final day of coverage and premium accrual.
+    """
+    schedule: TrancheSchedule
+    """
+    Authored original premium anchor and calendar, or explicit coupon slices.
     """
     series: int
     """
@@ -4109,9 +4098,15 @@ class MarketDatumCdsTrancheQuote(TypedDict):
     """
     Contractual buyer cash settlement date for this quote.
     """
+    terms: TrancheTerms
+    """
+    First covered civil day, protection settlement, claims and loss controls.
+    """
     upfront_basis: CdsUpfrontBasis
     """
     Whether the signed upfront is clean or actual buyer settlement cash.
+    A clean upfront requires subtracting accrued premium through valuation close.
+    This field is independent of the residual running quote basis on the terms.
     """
     upfront_fraction: float
     """
@@ -4284,13 +4279,6 @@ class StepParamsSwaptionVol(TypedDict):
     Swaption volatility surface calibration.
     """
 
-    allow_sabr_missing_bucket_fallback: NotRequired[bool]
-    """
-    Allow deterministic fallbacks when SABR grid corners are missing during interpolation.
-
-    If `false` (default), missing corner buckets are treated as an error instead of
-    silently substituting a nearby bucket.
-    """
     base_date: DateWire
     """
     Base date for the calibration.
@@ -4317,14 +4305,22 @@ class StepParamsSwaptionVol(TypedDict):
     Optional forward curve identifier (if different from discount curve).
     """
     kind: Literal["swaption_vol"]
-    sabr_beta: NotRequired[float]
+    sabr_beta: float
     """
     SABR beta parameter (typically 0.0 for normal, 1.0 for lognormal).
+    """
+    sabr_controls: SabrFitControls
+    """
+    Explicit solver thresholds, physical bounds and work per start.
     """
     sabr_extrapolation: NotRequired[SurfaceExtrapolationPolicy]
     """
     Extrapolation policy used when interpolating SABR parameters across the
     expiry–tenor grid for target points that do not have a directly calibrated bucket.
+    """
+    sabr_mode: SabrFitMode
+    """
+    Free or observed ATM pinned alpha fit.
     """
     swap_index: NotRequired[Id | None]
     """
@@ -4344,7 +4340,7 @@ class StepParamsSwaptionVol(TypedDict):
     """
     Target tenor times (in years) for the surface grid.
     """
-    vol_convention: NotRequired[SwaptionVolConvention]
+    vol_convention: SwaptionVolConvention
     """
     Volatility quoting convention (normal or lognormal).
     """
@@ -4361,6 +4357,61 @@ class StepParamsSwaptionVol(TypedDict):
     market-appropriate tolerance (e.g., 10–20 normal vol bp), not machine epsilon.
     Normal quotes use decimal rate per square-root year; Black quotes use
     dimensionless annual volatility. Errors are never scaled by vega.
+    """
+
+class StepParamsSviSurface(TypedDict):
+    """
+    SVI volatility surface calibration.
+    """
+
+    base_date: DateWire
+    """
+    Base date for the surface.
+    """
+    discount_curve_id: NotRequired[Id | None]
+    """
+    Discount curve ID (optional).
+    """
+    dividend_yield_override: NotRequired[float | None]
+    """
+    Optional continuous dividend yield in decimal units. Without an override,
+    uses the unitless market scalar `"<underlying_ticker>-DIVYIELD"`. When a
+    discount curve is supplied, a matching cash-dividend schedule may supply
+    carry instead; otherwise an explicit yield is required.
+    """
+    expiry_extrapolation: FittedExpiryExtrapolation
+    """
+    Required fitted-slice tail policy for materializing expiry nodes beyond the quoted range.
+    """
+    fit_controls: SviFitControls
+    """
+    Explicit raw seed, LM controls and sampled density support used on each quoted expiry.
+    """
+    kind: Literal["svi_surface"]
+    slice_vol_tolerance: float
+    """
+    Maximum absolute annual Black volatility error on each original fitted-slice quote.
+    Must be finite and nonnegative. Zero requires exact agreement.
+    """
+    spot_override: NotRequired[float | None]
+    """
+    Optional spot price override.
+    """
+    target_expiries: NotRequired[list[float]]
+    """
+    Target expiries for calibration.
+    """
+    target_strikes: NotRequired[list[float]]
+    """
+    Target strikes for calibration.
+    """
+    underlying_ticker: str
+    """
+    Underlying instrument ticker.
+    """
+    vol_surface_id: str
+    """
+    Identifier for the volatility surface being built.
     """
 
 class StepParamsParametric(TypedDict):
@@ -4418,6 +4469,80 @@ StepParams: TypeAlias = (
 """
 Kind-tagged parameters of one calibration step, flattened into `CalibrationStep`.
 """
+
+class SviFit(TypedDict):
+    """
+    Accepted local fit, including replay of the actual represented raw parameters.
+    """
+
+    controls: SviFitControls
+    """
+    Full settings including original seed.
+    """
+    density: SviDensity
+    """
+    Finite sampled minimum and location.
+    """
+    expiry: float
+    """
+    Time to expiry in years.
+    """
+    forward: float
+    """
+    Positive forward in original strike units.
+    """
+    iterations: int
+    """
+    Number of damped steps attempted by LM.
+    """
+    jacobian_evaluations: int
+    """
+    Number of assembled central Jacobians.
+    """
+    max_abs_error: float
+    """
+    Largest absolute replayed annual volatility error.
+    """
+    max_vol_error: float
+    """
+    Supplied absolute tolerance in annual volatility units.
+    """
+    objective_norm: float
+    """
+    Replayed residual norm in total variance.
+    """
+    parameters: SviParams
+    """
+    Validated raw parameters.
+    """
+    quote_errors: list[float]
+    """
+    Signed model-minus-market annual sigma errors in input order.
+    """
+    residual_evaluations: int
+    """
+    Actual residual callbacks including finite-difference probes.
+    """
+    rmse: float
+    """
+    Root mean square error in annual Black volatility.
+    """
+    samples: list[float]
+    """
+    Exact union of supplied and observed log-forward coordinates.
+    """
+    strikes: list[float]
+    """
+    Original strikes in caller order.
+    """
+    termination: str
+    """
+    AnalyticFlat or literal LM termination reason.
+    """
+    vols: list[float]
+    """
+    Original annual Black volatilities in caller order.
+    """
 
 class CalibrationConfigDict(TypedDict):
     """
@@ -4560,6 +4685,176 @@ class CalibrationConfigDict(TypedDict):
     """
     Volatility-surface specific solver configuration (SABR and SVI).
     """
+
+class CalibrationStepParametric(TypedDict):
+    """
+    Parametric (Nelson-Siegel / NSS) curve calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Base date for the curve.
+    """
+    currency: Currency
+    """
+    Currency shared by the source and all calibration instruments.
+    """
+    curve_id: Id
+    """
+    Identifier of the analytical discount source being fitted.
+    """
+    forward_curve_id: NotRequired[Id | None]
+    """
+    Independent index projection for swaps. When absent, eligible overnight
+    observations project from the fitted discount factors.
+    """
+    initial_params: NelsonSiegelModel
+    """
+    Required finite seed model whose variant must match `model`.
+    """
+    kind: Literal["parametric"]
+    model: NsVariant
+    """
+    Explicit Nelson-Siegel variant (NS or NSS).
+    """
+    tau_bounds: ParametricTauBounds
+    """
+    Required positive decay ranges; use `Ns` with one range or `Nss` with
+    two strictly non-overlapping ranges in either orientation.
+    """
+
+CalibrationStep: TypeAlias = (
+    _host_CalibrationStep
+    | CalibrationStepDiscount
+    | CalibrationStepForward
+    | CalibrationStepHazard
+    | CalibrationStepInflation
+    | CalibrationStepVolSurface
+    | CalibrationStepSwaptionVol
+    | CalibrationStepBaseCorrelation
+    | CalibrationStepStudentT
+    | CalibrationStepHullWhite
+    | CalibrationStepCapFloorHullWhite
+    | CalibrationStepSviSurface
+    | CalibrationStepXccyBasis
+    | CalibrationStepParametric
+)
+"""
+A single step in the calibration process.
+
+Each step targets the construction or update of a specific market object
+(e.g., a yield curve) using a specified set of quotes.
+"""
+
+class CalibrationValidationReportDict(TypedDict):
+    """
+    Structural validation findings and the static step dependency graph.
+    """
+
+    dependency_graph: DependencyGraph
+    """
+    Topological view of the steps' inputs and outputs.
+    """
+    errors: list[EnvelopeError]
+    """
+    All errors found in a single pass; empty if the envelope is valid.
+    """
+
+class FittedSliceParametersSvi(TypedDict):
+    """
+    Raw SVI total-variance parameters (`a`, `b`, `rho`, `m`, `sigma`) in
+    log-moneyness `ln(K / F)`.
+    """
+
+    svi: SviFit
+
+FittedSliceParameters: TypeAlias = FittedSliceParametersSabr | FittedSliceParametersSvi
+"""
+Smile-model parameters fitted to one expiry slice of a volatility surface.
+
+The wire form is externally tagged by model: `{"sabr": {...}}` or
+`{"svi": {...}}`.
+"""
+
+class CalibrationPlanDict(TypedDict):
+    """
+    A calibration plan containing quote sets and execution steps.
+
+    A plan organizes market data into named sets and defines a sequence of
+    [`CalibrationStep`] to be executed.
+    """
+
+    description: NotRequired[str | None]
+    """
+    Optional human-readable description of the plan's purpose.
+    """
+    id: str
+    """
+    Unique identifier for the calibration plan.
+    """
+    quote_sets: NotRequired[dict[str, list[QuoteId]]]
+    """
+    Named ID lists; each ID must resolve to a quote in `market_data`.
+    For equity and swaption smiles, the first listed quote ID at each strike
+    selects its optimizer observation. All listed companions retain native fit checks.
+    """
+    settings: NotRequired[CalibrationConfig]
+    """
+    Global settings for the calibration process.
+    """
+    steps: list[CalibrationStep]
+    """
+    Sequence of calibration steps to execute.
+    """
+
+class FittedSlice(TypedDict):
+    """
+    Parameters a surface calibrator fitted to the quotes of one expiry.
+
+    The SABR and SVI surface calibrators fit one smile per quoted expiry and
+    then sample those smiles onto the surface's target grid. The gridded
+    surface keeps only the sampled volatilities, so the fitted parameters are
+    recorded here, one entry per quoted expiry in increasing expiry order.
+    """
+
+    expiry: float
+    """
+    Expiry of the quotes this slice was fitted to, as an Act/365F year
+    fraction from the calibration base date. This is a quoted expiry, not
+    necessarily a node of the surface's target expiry grid.
+    """
+    iterations: int
+    """
+    Solver iterations of the selected fit for this slice.
+    The slice iterations sum to [`CalibrationReport::iterations`].
+    """
+    max_abs_quote_error: float
+    """
+    Maximum absolute annual quote error of the fitted slice in source volatility units.
+    """
+    parameters: FittedSliceParameters
+    """
+    Fitted model parameters for this expiry.
+    """
+
+CalibrationEnvelopeDict = TypedDict(
+    "CalibrationEnvelopeDict",
+    {
+        "$schema": NotRequired[str | None],
+        "market_data": NotRequired[list[MarketDatum]],
+        "plan": CalibrationPlan,
+        "prior_market": NotRequired[list[PriorMarketObject]],
+        "schema": CalibrationSchema,
+    },
+)
 
 class CalibrationReportDict(TypedDict):
     """
@@ -4735,130 +5030,6 @@ class CalibrationResultEnvelopeDict(TypedDict):
     Schema marker; current writers emit [`CALIBRATION_SCHEMA`].
     """
 
-class CalibrationStepParametric(TypedDict):
-    """
-    Parametric (Nelson-Siegel / NSS) curve calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Base date for the curve.
-    """
-    currency: Currency
-    """
-    Currency shared by the source and all calibration instruments.
-    """
-    curve_id: Id
-    """
-    Identifier of the analytical discount source being fitted.
-    """
-    forward_curve_id: NotRequired[Id | None]
-    """
-    Independent index projection for swaps. When absent, eligible overnight
-    observations project from the fitted discount factors.
-    """
-    initial_params: NelsonSiegelModel
-    """
-    Required finite seed model whose variant must match `model`.
-    """
-    kind: Literal["parametric"]
-    model: NsVariant
-    """
-    Explicit Nelson-Siegel variant (NS or NSS).
-    """
-    tau_bounds: ParametricTauBounds
-    """
-    Required positive decay ranges; use `Ns` with one range or `Nss` with
-    two strictly non-overlapping ranges in either orientation.
-    """
-
-CalibrationStep: TypeAlias = (
-    _host_CalibrationStep
-    | CalibrationStepDiscount
-    | CalibrationStepForward
-    | CalibrationStepHazard
-    | CalibrationStepInflation
-    | CalibrationStepVolSurface
-    | CalibrationStepSwaptionVol
-    | CalibrationStepBaseCorrelation
-    | CalibrationStepStudentT
-    | CalibrationStepHullWhite
-    | CalibrationStepCapFloorHullWhite
-    | CalibrationStepSviSurface
-    | CalibrationStepXccyBasis
-    | CalibrationStepParametric
-)
-"""
-A single step in the calibration process.
-
-Each step targets the construction or update of a specific market object
-(e.g., a yield curve) using a specified set of quotes.
-"""
-
-class CalibrationValidationReportDict(TypedDict):
-    """
-    Structural validation findings and the static step dependency graph.
-    """
-
-    dependency_graph: DependencyGraph
-    """
-    Topological view of the steps' inputs and outputs.
-    """
-    errors: list[EnvelopeError]
-    """
-    All errors found in a single pass; empty if the envelope is valid.
-    """
-
-class CalibrationPlanDict(TypedDict):
-    """
-    A calibration plan containing quote sets and execution steps.
-
-    A plan organizes market data into named sets and defines a sequence of
-    [`CalibrationStep`] to be executed.
-    """
-
-    description: NotRequired[str | None]
-    """
-    Optional human-readable description of the plan's purpose.
-    """
-    id: str
-    """
-    Unique identifier for the calibration plan.
-    """
-    quote_sets: NotRequired[dict[str, list[QuoteId]]]
-    """
-    Named ID lists; each ID must resolve to a quote in `market_data`.
-    For equity and swaption smiles, the first listed quote ID at each strike
-    selects its optimizer observation. All listed companions retain native fit checks.
-    """
-    settings: NotRequired[CalibrationConfig]
-    """
-    Global settings for the calibration process.
-    """
-    steps: list[CalibrationStep]
-    """
-    Sequence of calibration steps to execute.
-    """
-
-CalibrationEnvelopeDict = TypedDict(
-    "CalibrationEnvelopeDict",
-    {
-        "$schema": NotRequired[str | None],
-        "market_data": NotRequired[list[MarketDatum]],
-        "plan": CalibrationPlan,
-        "prior_market": NotRequired[list[PriorMarketObject]],
-        "schema": CalibrationSchema,
-    },
-)
-
 CalibrationConfig: TypeAlias = _host_CalibrationConfig | CalibrationConfigDict
 
 CalibrationDiagnostics: TypeAlias = _host_CalibrationDiagnostics | CalibrationDiagnosticsDict
@@ -4912,7 +5083,6 @@ __all__ = [
     "CapFloorHullWhiteVolatility",
     "CapFloorQuote",
     "CdsConventionKey",
-    "CdsDateRegime",
     "CdsDocClause",
     "CdsQuote",
     "CdsTrancheQuote",
@@ -4990,6 +5160,7 @@ __all__ = [
     "PriceCurveKind",
     "PriorMarketObject",
     "ProjectedFixing",
+    "ProtectionSettlement",
     "QuoteId",
     "QuoteQuality",
     "RateBounds",
@@ -5010,6 +5181,8 @@ __all__ = [
     "ResultsMeta",
     "RoundingContext",
     "RoundingMode",
+    "SabrFitControls",
+    "SabrFitMode",
     "SabrParameterData",
     "SabrParameters",
     "ScalarTimeSeries",
@@ -5026,6 +5199,9 @@ __all__ = [
     "StrictLoadDiagnostic",
     "StudentTFit",
     "SurfaceExtrapolationPolicy",
+    "SviDensity",
+    "SviFit",
+    "SviFitControls",
     "SviParams",
     "SwapFrequency",
     "SwaptionConventionId",
@@ -5035,10 +5211,21 @@ __all__ = [
     "TenorUnit",
     "TermBasisQuotes",
     "TraceEntry",
+    "TrancheClaim",
+    "TrancheClaimKind",
+    "TrancheClaims",
     "TrancheCorrelationBinding",
     "TrancheCreditEvent",
+    "TrancheLimits",
+    "TranchePayment",
+    "TrancheQuoteBasis",
+    "TrancheSchedule",
+    "TrancheSettlement",
+    "TrancheSlice",
+    "TrancheTerms",
     "ValidationConfig",
     "ValidationMode",
+    "VolConstruction",
     "VolCube",
     "VolInterpolationMode",
     "VolQuote",

@@ -26,22 +26,12 @@ SOURCE = (
     "losses are fractions of original pool face, except tail input caps in percentage points."
 )
 NOTES = {
-    "conditional": "Gaussian one-factor conditional default probabilities at the listed nodes after exponential correlation wing smoothing (1%, 99%, width 0.5%). Marginals 0, 1, then 0.01 + 0.4 i/N for i >= 2. Enumerate all subsets by count. Tolerance 1e-12 covers binary64 CDF and summation error.",
+    "conditional": "Gaussian one-factor conditional default probabilities at the listed nodes using literal asset correlations. Marginals 0, 1, then 0.01 + 0.4 i/N for i >= 2. Enumerate all subsets by count. Tolerance 1e-12 covers binary64 CDF and summation error.",
     "cohorts": "Convolution of two independent binomial PMFs with 60 names at 3% and 65 names at 72%. Same 1e-12 absolute tolerance.",
     "caps": "Exposure, cap, expected payoff. Exhaust all 1,024 subsets with independent probabilities 0.01 + 0.08 i for i=0..9, contractual weight 0.10000000005. Include both adjacent binary64 values at the third-default kink. Absolute tolerance 1e-13.",
     "tails": "Correlation, cap (%), capped loss, absolute error limit of 1e-5 times cap in fractions. Each of 16 default states is integrated against the normal density on [-10,10] at 512, 1024 and 2048 Simpson intervals. Finest grid shown. All agree within 1e-14.",
     "paired": "Homogeneous binomial loss integrated against the normal density by Simpson's rule on [-10,10], agreeing at 2048 and 4096 intervals within 1e-14. Recovery is scaled in proportion to recovery versus LGD, and uncapped components come from marginal default probabilities. Allow 2e-10 for two quadrature budgets.",
 }
-
-
-def smoothed(rho: float) -> float:
-    """Correlation held inside (1%, 99%) by an exponential wing of width 0.5%."""
-    low, high, width = 0.01, 0.99, 0.005
-    if rho < low + width:
-        return low + width * math.exp((rho - low) / width - 1)
-    if rho > high - width:
-        return high - width * math.exp((high - rho) / width - 1)
-    return rho
 
 
 def conditional_probability(marginal: float, rho: float, z: float) -> float:
@@ -76,7 +66,7 @@ def conditional() -> list[dict[str, Any]]:
         (18, 0.25, 1.5),
     ):
         marginals = [0.0, 1.0, *(0.01 + 0.4 * i / n for i in range(2, n))]
-        probabilities = [conditional_probability(p, smoothed(rho), z) for p in marginals]
+        probabilities = [conditional_probability(p, rho, z) for p in marginals]
         rows.append({"n": n, "rho": rho, "z": z, "pmf": subset_pmf(probabilities)})
     return rows
 

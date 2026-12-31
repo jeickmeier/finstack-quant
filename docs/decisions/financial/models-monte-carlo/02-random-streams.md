@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-02: Philox normals and stable stream seeds
 
 - Decision status: **Accepted — complete Philox streams and seed derivation package, 2026-11-11**.
-- Implementation status: Existing Philox and seed mapping observed. The accepted fallible draws, cache/exhaustion handling and caller reconciliation are pending.
-- Validation status: Source, selected tests and primary references inspected. Independent Philox, midpoint, capacity and seed examples checked. Runtime and host qualification are pending.
+- Implementation status: The Philox cursor, mixed draws, checked capacity and explicit stream and seed selection are implemented in Rust.
+- Validation status: Selected native tests passed. Cross-host execution and broader product qualification remain separate checks.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -132,6 +132,24 @@
    [Accepted Sobol profile](../core-numerics/sobol-sequences.md),
    [dedicated RQMC](03-randomized-qmc.md).
 
+## Implementation reconciliation, 2026-12-30
+
+The stream retains the next block in a counter capable of representing the
+exhausted state. Whole requests are checked before consuming a spare normal
+or any raw word. Splitting addresses an absolute substream. Valuation callers
+select the scenario used for derived keys and literal seeds retain zero.
+The whole-path Sobol adapter remains private to path-dependent pricing.
+
+The Rust tests `published_mixed_block_pins_key_stream_and_counter_word_order`,
+`last_block_is_available_once_and_capacity_errors_are_atomic`,
+`reflected_random123_zero_vector_survives_an_interposed_uniform` and
+`philox_normals_match_pinned_36_sequence_vectors_and_stream_boundary`
+passed. Fixed word and midpoint checks are separate from tolerance-based
+transcendental comparisons. A common seed alone cannot establish a common
+logical draw layout.
+
+The observations below describe the audited source revision.
+
 ## Observed choice, domain and rationale
 
 The production pseudorandom stream is counter-based Philox4x32 with ten rounds. The key and addressed block determine the integer words independently of worker scheduling. Current Sobol integration includes a public scalar adapter as well as a dedicated whole-path driver.
@@ -173,13 +191,8 @@ simulation, Hull–White, joint tree segment replay, Greeks, LSMC and rough
 drivers. Reconcile the actual seed resolution and existing host callers in
 the same slice. [Philox implementation and tests](../../../../finstack-quant/models/src/monte_carlo/rng/philox.rs),
 [seed hashing](../../../../finstack-quant/models/src/monte_carlo/seed.rs),
-[current Sobol adapter](../../../../finstack-quant/models/src/monte_carlo/rng/sobol.rs),
-[valuation seed resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides.rs),
+[current Sobol adapter](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/sobol_bridge.rs),
+[valuation seed resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides/model_config.rs),
 [Hull–White configuration](../../../../finstack-quant/models/src/rates/hw1f/config.rs),
 [tree sampling](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs),
 [WASM seed input](../../../../finstack-quant-wasm/src/utils/input.rs).
-
-## Follow-up tracking
-
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

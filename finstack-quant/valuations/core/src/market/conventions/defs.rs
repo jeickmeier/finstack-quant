@@ -447,13 +447,13 @@ impl CdsValuationConvention {
         )
     }
 
-    /// Whether the par-spread denominator includes accrual-on-default.
+    /// Whether the displayed par spread uses the full running annuity.
+    ///
+    /// All conventions include accrual on default. Only the standard clean
+    /// Bloomberg quote subtracts the accrued rebate from that annuity.
     #[must_use]
     pub fn par_spread_uses_full_premium(self) -> bool {
-        matches!(
-            self,
-            Self::BloombergCdswCleanFullPremium | Self::QuantLibIsdaParity
-        )
+        self != Self::BloombergCdswClean
     }
 
     /// Whether every Act/360 premium accrual period includes its end date.

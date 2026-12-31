@@ -45,7 +45,7 @@ fn test_metrics_registry_all_greeks() {
 
     let metrics = vec![
         MetricId::Delta,
-        MetricId::Gamma,
+        MetricId::SpreadGamma,
         MetricId::Vega,
         MetricId::Theta,
         MetricId::Cs01,
@@ -143,7 +143,7 @@ fn cdx_parallel_ir_dv01_honors_the_market_default_and_configured_bump() {
 }
 
 #[test]
-fn test_metrics_registry_implied_vol() {
+fn test_implied_vol_is_standalone_only() {
     let as_of = date!(2025 - 01 - 01);
     let market = standard_market(as_of);
     let target_vol = 0.30;
@@ -154,6 +154,15 @@ fn test_metrics_registry_implied_vol() {
         .instrument_pricing_overrides
         .market_quotes
         .quoted_premium = Some(pv.amount());
+    let iv = option
+        .implied_vol(&market, as_of, pv, usd_cent(), None)
+        .unwrap();
+    relative_eq(
+        iv,
+        target_vol,
+        1e-6,
+        "Implied vol from standalone inversion",
+    );
     let mut ctx = MetricContext::new(
         std::sync::Arc::new(option),
         std::sync::Arc::new(market),
@@ -161,12 +170,12 @@ fn test_metrics_registry_implied_vol() {
         pv,
         MetricContext::default_config(),
     );
-
-    let registry = STANDARD.metrics();
-    let results = registry.compute(&[MetricId::ImpliedVol], &mut ctx).unwrap();
-
-    let iv = *results.get(&MetricId::ImpliedVol).unwrap();
-    relative_eq(iv, target_vol, 1e-6, "Implied vol from registry");
+    assert!(
+        STANDARD
+            .metrics()
+            .compute(&[MetricId::ImpliedVol], &mut ctx)
+            .is_err()
+    );
 }
 
 #[test]
@@ -188,7 +197,7 @@ fn test_spread_hedge_and_cs01_propagate_replay_errors() {
     let registry = STANDARD.metrics();
     for metrics in [
         &[MetricId::Delta][..],
-        &[MetricId::Gamma],
+        &[MetricId::SpreadGamma],
         &[MetricId::Delta, MetricId::Cs01],
     ] {
         let error = registry

@@ -370,9 +370,9 @@ test('unacceptable SABR slices fail before a surface report exists', () => {
   assert.equal(error.step_id, 'AAPL-EQUITY-VOL-STEP');
   assert.match(
     error.message,
-    /no deterministic SABR start fits every quote within the relative tolerance/
+    /no deterministic SABR start fits every quote within native cap 0\.0001:/
   );
-  assert.match(error.message, /raise the calibrator's tolerance/);
+  assert.match(error.message, /SABR maximum native error .* cap 0\.0001, weighted norm/);
   assert.equal(error.solver_diagnostics, undefined);
 });
 

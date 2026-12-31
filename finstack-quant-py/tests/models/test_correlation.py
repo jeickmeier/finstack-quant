@@ -239,21 +239,27 @@ class TestLatentMultiFactor:
 
     def test_generate_correlated_factors_roundtrip(self) -> None:
         """Valid-length input returns one correlated value per factor."""
-        model = LatentMultiFactor.uncorrelated(2, [1.0, 1.0])
+        model = LatentMultiFactor.uncorrelated(["A", "B"], 1e-10, [1.0, 1.0])
         out = model.generate_correlated_factors([0.5, -0.25])
         assert len(out) == 2
 
     def test_generate_correlated_factors_bad_length_raises_value_error(self) -> None:
         """Wrong-length input raises ValueError, not a Rust panic."""
-        model = LatentMultiFactor.uncorrelated(2, [1.0, 1.0])
+        model = LatentMultiFactor.uncorrelated(["A", "B"], 1e-10, [1.0, 1.0])
         with pytest.raises(ValueError, match=r"(?i)expected 2 \(one per factor\)"):
             model.generate_correlated_factors([0.5])
         with pytest.raises(ValueError, match=r"(?i)expected 2 \(one per factor\)"):
             model.generate_correlated_factors([0.5, 0.1, -0.7])
 
+    def test_credit_first_pair_reports_named_outputs(self) -> None:
+        pair = LatentFactorSpec.two_factor(3.0, 5.0, -1.0).build()
+        assert pair.factor_names == ["Prepayment", "Credit"]
+        assert pair.generate_correlated_factors([2.0, 4.0]) == [-6.0, 10.0]
+        assert pair.systematic_variance([1.0, 2.0]) == 1.0
+
     def test_latent_factor_kind_is_rust_canonical_name(self) -> None:
         """LatentFactorSpec.build() returns the Rust-canonical LatentFactorKind."""
-        built = LatentFactorSpec.single_factor(0.2, 0.1).build()
+        built = LatentFactorSpec.single_factor(0.2).build()
         assert type(built).__name__ == "LatentFactorKind"
         assert built.num_factors == 1
 
@@ -422,9 +428,15 @@ def test_one_factor_exposure_and_two_factor_loadings_from_asset_correlation() ->
         id="ACME", notional=1_000_000.0, default_probability=0.02, lgd=0.6, asset_correlation=0.25
     )
     assert exposure.factor_loadings == [0.5]
-    loadings = LatentTwoFactor.clo_standard().credit_loadings(asset_correlation=0.25)
-    assert loadings == pytest.approx([-0.1, 0.4898979485566356], abs=1e-15)
+    loadings = LatentTwoFactor(0.15, 0.30, -0.20).credit_loadings(asset_correlation=0.25)
+    # The second Cholesky row now belongs to prepayment. Preserve both
+    # reference projections for half-unit innovations in the standardized pair.
+    standardized = LatentFactorSpec.two_factor(1.0, 1.0, -0.2).build()
+    assert standardized.generate_correlated_factors([0.5, 0.0]) == pytest.approx([-0.1, 0.5], abs=1e-15)
+    assert standardized.generate_correlated_factors([0.0, 0.5]) == pytest.approx([0.4898979485566356, 0.0], abs=1e-15)
+    # Credit-first coordinates give the unit credit axis and no prepayment residual.
+    assert loadings == pytest.approx([0.5, 0.0], abs=1e-15)
     with pytest.raises(ValueError, match="asset_correlation"):
         CreditExposure.one_factor("ACME", 1.0, 0.02, 0.6, 1.5)
     with pytest.raises(ValueError, match="asset_correlation"):
-        LatentTwoFactor.clo_standard().credit_loadings(-0.1)
+        LatentTwoFactor(0.15, 0.30, -0.20).credit_loadings(-0.1)

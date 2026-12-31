@@ -55,9 +55,8 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
     registry.register(crate::equity_option::pricing::EquityOptionHestonPdePricer::default())?;
     registry.register(crate::equity_option::pricing::EquityOptionHestonMcPricer::default())?;
     registry.register(crate::equity_option::pricing::EquityOptionRoughHestonFourierPricer)?;
-    registry.register(crate::equity_option::pricing::EquityOptionRoughHestonMcPricer::default())?;
-    registry
-        .register(crate::equity_option::pricing::EquityOptionRoughBergomiMcPricer::default())?;
+    registry.register(crate::equity_option::pricing::EquityOptionRoughHestonMcPricer)?;
+    registry.register(crate::equity_option::pricing::EquityOptionRoughBergomiMcPricer)?;
 
     // Equity-linked structures.
     registry.register(crate::autocallable::pricer::AutocallableMcPricer::default())?;

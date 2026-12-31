@@ -33,6 +33,8 @@ fn option(seasoned: bool) -> BarrierOption {
         option_type: OptionType::Call,
         barrier_type: BarrierType::UpAndIn,
         expiry: EXPIRY,
+        monitoring_start_date: Some(AS_OF),
+        at_hit_payment: None,
         observed_barrier_breached: None,
         quantity: 1.0,
         currency: Currency::USD,
@@ -83,7 +85,22 @@ fn recorded_continuous_hit_and_new_contact_have_different_cash_states() {
         ModelKey::PdeCrankNicolson1D,
     ] {
         contract.rebate_timing = Some(PayoutTiming::AtHit);
+        assert!(price(engine, &contract, &market).is_err());
+        contract.at_hit_payment = Some(
+            finstack_quant_valuations_core::instruments::AtHitPayment::Unpaid {
+                hit_date: AS_OF,
+                due_date: AS_OF,
+            },
+        );
+        assert_eq!(price(engine, &contract, &MarketContext::new()).unwrap(), 3.);
+        contract.at_hit_payment = Some(
+            finstack_quant_valuations_core::instruments::AtHitPayment::Discharged {
+                hit_date: AS_OF,
+                discharge_date: AS_OF,
+            },
+        );
         assert_eq!(price(engine, &contract, &market).unwrap(), 0.0);
+        contract.at_hit_payment = None;
         contract.rebate_timing = Some(PayoutTiming::AtExpiry);
         // QuantLib FlatForward at 5%, one year, USD 3 total.
         let deferred = price(engine, &contract, &market).unwrap();
@@ -95,6 +112,100 @@ fn recorded_continuous_hit_and_new_contact_have_different_cash_states() {
     assert_eq!(
         price(ModelKey::BarrierBSContinuous, &contract, &market).unwrap(),
         3.0
+    );
+}
+
+#[test]
+fn completed_no_hit_window_fixes_knockin_cash_before_simulation() {
+    let mut contract = option(true);
+    contract.monitoring = Monitoring::Discrete {
+        observation_dates: vec![date!(2026 - 01 - 30)],
+    };
+    contract.monitoring_start_date = Some(date!(2026 - 01 - 30));
+    contract.observed_barrier_breached = Some(false);
+    // QuantLib FlatForward at 5%, one year, USD 3 total rebate.
+    for engine in [ModelKey::MonteCarloGBM, ModelKey::MonteCarloHeston] {
+        let pv = price(engine, &contract, &market()).unwrap();
+        assert!((pv - 2.853_688_273_502_142).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn outstanding_cash_respects_due_date_and_monitoring_eligibility() {
+    use finstack_quant_valuations_core::instruments::AtHitPayment;
+    let mut contract = option(false);
+    contract.barrier_type = BarrierType::UpAndOut;
+    contract.observed_barrier_breached = Some(true);
+    contract.rebate_timing = Some(PayoutTiming::AtHit);
+    contract.at_hit_payment = Some(AtHitPayment::Unpaid {
+        hit_date: AS_OF,
+        due_date: EXPIRY,
+    });
+    let pv = price(ModelKey::BarrierBSContinuous, &contract, &market()).unwrap();
+    // QuantLib FlatForward at 5%, one year, USD 3 total outstanding.
+    assert!((pv - 2.853_688_273_502_142).abs() < 1e-12);
+    contract.at_hit_payment = Some(AtHitPayment::Discharged {
+        hit_date: AS_OF,
+        discharge_date: EXPIRY,
+    });
+    assert!(price(ModelKey::BarrierBSContinuous, &contract, &market()).is_err());
+    contract.at_hit_payment = Some(AtHitPayment::Unpaid {
+        hit_date: date!(2026 - 01 - 30),
+        due_date: date!(2026 - 02 - 02),
+    });
+    assert!(contract.validate_invariants().is_err());
+    contract.monitoring_start_date = Some(date!(2026 - 01 - 30));
+    assert!(contract.validate_invariants().is_ok());
+    assert!(price(ModelKey::BarrierBSContinuous, &contract, &market()).is_err());
+}
+
+#[test]
+fn historical_hit_has_one_dated_receipt_after_expiry() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_valuations_core::instruments::AtHitPayment;
+    use finstack_quant_valuations_core::metrics::collect_period_cash;
+    let mut contract = option(false);
+    contract.barrier_type = BarrierType::UpAndOut;
+    contract.rebate_timing = Some(PayoutTiming::AtHit);
+    contract.observed_barrier_breached = Some(true);
+    let due_date = date!(2027 - 05 - 03);
+    contract.at_hit_payment = Some(AtHitPayment::Unpaid {
+        hit_date: AS_OF,
+        due_date,
+    });
+    let empty = MarketContext::new();
+    assert_eq!(
+        contract.last_payment_date(&empty, EXPIRY).unwrap(),
+        Some(due_date)
+    );
+    let rows = contract
+        .get_settlements(&empty, EXPIRY, EXPIRY, true)
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, due_date);
+    assert_eq!(rows[0].1.amount(), 3.);
+    let before = collect_period_cash(&contract, &empty, EXPIRY, due_date, Currency::USD).unwrap();
+    assert_eq!(before.total.amount(), 0.);
+    let on_due = collect_period_cash(
+        &contract,
+        &empty,
+        due_date,
+        date!(2027 - 05 - 04),
+        Currency::USD,
+    )
+    .unwrap();
+    assert_eq!(on_due.total.amount(), 3.);
+    contract.at_hit_payment = Some(AtHitPayment::Discharged {
+        hit_date: AS_OF,
+        discharge_date: due_date,
+    });
+    assert_eq!(contract.last_payment_date(&empty, due_date).unwrap(), None);
+    assert!(
+        contract
+            .cashflow_schedule(&empty, due_date)
+            .unwrap()
+            .get_flows()
+            .is_empty()
     );
 }
 

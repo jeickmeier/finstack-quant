@@ -149,15 +149,18 @@ fn local_vol_rejects_unsupported_conventions_before_smoothing() {
             &surface,
             &forwards,
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect_err("unshifted Black extraction must reject incompatible metadata")
         .to_string();
         for width in [0.0, 7.5] {
-            let smoothed_error = LocalVolSurface::from_implied_vol_smoothed(
+            let smoothed_error = LocalVolSurface::from_implied_vol(
                 &surface,
                 &forwards,
-                width,
                 crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+                None,
+                Some(width),
             )
             .expect_err("smoothing must preserve and enforce input convention")
             .to_string();
@@ -179,6 +182,8 @@ fn local_vol_rejects_bad_forwards_and_thin_grids() {
             &surface,
             &bad,
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect_err("invalid forwards must be rejected");
         assert!(error.to_string().contains("forward"), "{error}");
@@ -189,7 +194,9 @@ fn local_vol_rejects_bad_forwards_and_thin_grids() {
         LocalVolSurface::from_implied_vol(
             &one_expiry,
             &[100.0],
-            crate::volatility::local_vol::ImpliedWingPolicy::Flat
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None
         )
         .is_err()
     );
@@ -198,7 +205,9 @@ fn local_vol_rejects_bad_forwards_and_thin_grids() {
         LocalVolSurface::from_implied_vol(
             &two_strikes,
             &[100.0, 100.0],
-            crate::volatility::local_vol::ImpliedWingPolicy::Flat
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None
         )
         .is_err()
     );
@@ -206,7 +215,9 @@ fn local_vol_rejects_bad_forwards_and_thin_grids() {
         LocalVolSurface::from_implied_vol(
             &surface,
             &forwards,
-            crate::volatility::local_vol::ImpliedWingPolicy::Flat
+            crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None
         )
         .is_ok()
     );
@@ -222,6 +233,8 @@ fn local_vol_grid_is_row_major_expiry_slow_strike_fast() {
         &surface,
         &forwards,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect("extraction should succeed");
 
@@ -230,17 +243,21 @@ fn local_vol_grid_is_row_major_expiry_slow_strike_fast() {
     assert_eq!(lv.expiries(), EXPIRIES);
     assert_eq!(lv.strikes(), STRIKES);
     assert_eq!(lv.local_vols().len(), 28);
-    assert_eq!(lv.value(EXPIRIES[1], STRIKES[5]), lv.local_vols()[7 + 5]);
+    assert_eq!(
+        lv.value(EXPIRIES[1], STRIKES[5], VolBoundary::Flat)
+            .unwrap(),
+        lv.local_vols()[7 + 5]
+    );
 
     // Query with the axes swapped: 0.5 is a valid expiry and 100.0 a valid
     // strike, but 100.0 is far outside the expiry axis and 0.5 far below
     // the strike axis, so both clamp to the (max expiry, min strike)
     // corner. If the axes were transposed internally these would agree.
-    let in_order = lv.value(0.5, 100.0);
-    let swapped = lv.value(100.0, 0.5);
-    assert!((lv.value(0.5, 100.0) - 0.19912350456814767).abs() < 1e-10);
-    assert!((lv.value(0.5, 120.0) - 0.1621451922156107).abs() < 1e-10);
-    assert!((lv.value(2.0, 70.0) - 0.28262107114045504).abs() < 1e-10);
+    let in_order = lv.value(0.5, 100.0, VolBoundary::Flat).unwrap();
+    let swapped = lv.value(100.0, 0.5, VolBoundary::Flat).unwrap();
+    assert!((lv.value(0.5, 100.0, VolBoundary::Flat).unwrap() - 0.19912350456814767).abs() < 1e-10);
+    assert!((lv.value(0.5, 120.0, VolBoundary::Flat).unwrap() - 0.1621451922156107).abs() < 1e-10);
+    assert!((lv.value(2.0, 70.0, VolBoundary::Flat).unwrap() - 0.28262107114045504).abs() < 1e-10);
 
     assert!(
         (in_order - swapped).abs() > 1e-9,
@@ -251,12 +268,13 @@ fn local_vol_grid_is_row_major_expiry_slow_strike_fast() {
 #[test]
 fn local_vol_smoothed_rejects_negative_sigma() {
     let (surface, forwards) = test_surface();
-    for width in [-1.0, f64::NAN] {
-        let err = LocalVolSurface::from_implied_vol_smoothed(
+    for width in [0.0, -1.0, f64::NAN] {
+        let err = LocalVolSurface::from_implied_vol(
             &surface,
             &forwards,
-            width,
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            Some(width),
         )
         .expect_err("invalid smoothing width should be rejected");
         assert!(
@@ -267,22 +285,37 @@ fn local_vol_smoothed_rejects_negative_sigma() {
 }
 
 #[test]
-fn local_vol_smoothed_zero_sigma_matches_unsmoothed() {
-    let (surface, forwards) = test_surface();
-    let unsmoothed = LocalVolSurface::from_implied_vol(
+fn singleton_uses_full_stencils_and_checks_reconstruction() {
+    let surface = flat_surface(&[1., 2.], &[80., 100., 120.], 0.2);
+    let forwards = [100., 110.];
+    let local = LocalVolSurface::from_implied_vol(
         &surface,
         &forwards,
-        crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        ImpliedWingPolicy::Strict,
+        Some([0, 1, 1, 2]),
+        None,
     )
-    .expect("extraction should succeed");
-    let smoothed = LocalVolSurface::from_implied_vol_smoothed(
-        &surface,
-        &forwards,
-        0.0,
-        crate::volatility::local_vol::ImpliedWingPolicy::Flat,
-    )
-    .expect("zero smoothing should delegate to unsmoothed extractor");
-    assert_eq!(smoothed, unsmoothed);
+    .unwrap();
+    assert_eq!(local.grid_shape(), (1, 1));
+    assert!((local.value(1., 100., VolBoundary::Strict).unwrap() - 0.2).abs() < 1e-14);
+    assert!(local.value(2., 100., VolBoundary::Strict).is_err());
+    let mut wire = serde_json::to_value(&local).unwrap();
+    assert_eq!(
+        serde_json::from_value::<LocalVolSurface>(wire.clone()).unwrap(),
+        local
+    );
+    wire["local_vols"][0] = serde_json::json!(0.3);
+    assert!(serde_json::from_value::<LocalVolSurface>(wire).is_err());
+    assert!(
+        LocalVolSurface::from_implied_vol(
+            &surface,
+            &forwards,
+            ImpliedWingPolicy::Flat,
+            Some([1, 1, 0, 1]),
+            None
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -292,22 +325,25 @@ fn local_vol_smoothed_positive_sigma_flattens_the_skew() {
         &surface,
         &forwards,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect("raw");
-    let lv = LocalVolSurface::from_implied_vol_smoothed(
+    let lv = LocalVolSurface::from_implied_vol(
         &surface,
         &forwards,
-        15.0,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        Some(15.0),
     )
     .expect("positive smoothing should succeed");
 
     assert!(lv.local_vols().iter().all(|v| *v > 0.0 && v.is_finite()));
     // Independent NumPy quadratic fits in log strike after Gaussian averaging.
-    assert!((raw.value(1.0, 80.0) - 0.26498689549497073).abs() < 1e-10);
-    assert!((raw.value(1.0, 120.0) - 0.1660692893514455).abs() < 1e-10);
-    assert!((lv.value(1.0, 80.0) - 0.25061870961549954).abs() < 1e-10);
-    assert!((lv.value(1.0, 120.0) - 0.17257827023633932).abs() < 1e-10);
+    assert!((raw.value(1.0, 80.0, VolBoundary::Flat).unwrap() - 0.26498689549497073).abs() < 1e-10);
+    assert!((raw.value(1.0, 120.0, VolBoundary::Flat).unwrap() - 0.1660692893514455).abs() < 1e-10);
+    assert!((lv.value(1.0, 80.0, VolBoundary::Flat).unwrap() - 0.25061870961549954).abs() < 1e-10);
+    assert!((lv.value(1.0, 120.0, VolBoundary::Flat).unwrap() - 0.17257827023633932).abs() < 1e-10);
 }
 
 #[test]
@@ -319,19 +355,25 @@ fn local_vol_interpolates_bilinearly_and_extrapolates_flat() {
     )
     .expect("valid grid");
 
-    assert!((lv.value(1.5, 150.0) - 0.25).abs() < 1e-15);
-    assert!((lv.value(1.0, 125.0) - 0.125).abs() < 1e-15);
-    assert!((lv.value(1.25, 200.0) - 0.25).abs() < 1e-15);
+    assert!((lv.value(1.5, 150.0, VolBoundary::Flat).unwrap() - 0.25).abs() < 1e-15);
+    assert!((lv.value(1.0, 125.0, VolBoundary::Flat).unwrap() - 0.125).abs() < 1e-15);
+    assert!((lv.value(1.25, 200.0, VolBoundary::Flat).unwrap() - 0.25).abs() < 1e-15);
     // Flat outside the grid, on each side of each axis.
-    assert_eq!(lv.value(0.0, 50.0), 0.10);
-    assert_eq!(lv.value(5.0, 50.0), 0.30);
-    assert_eq!(lv.value(0.5, 1e6), 0.20);
-    assert_eq!(lv.value(9.0, 1e6), 0.40);
-    assert!(lv.value(f64::NAN, 100.0).is_nan());
+    assert_eq!(lv.value(0.0, 50.0, VolBoundary::Flat).unwrap(), 0.10);
+    assert_eq!(lv.value(5.0, 50.0, VolBoundary::Flat).unwrap(), 0.30);
+    assert_eq!(lv.value(0.5, 1e6, VolBoundary::Flat).unwrap(), 0.20);
+    assert_eq!(lv.value(9.0, 1e6, VolBoundary::Flat).unwrap(), 0.40);
+    assert!(lv.value(f64::NAN, 100.0, VolBoundary::Flat).is_err());
 
     let single = LocalVolSurface::new(vec![1.0], vec![100.0], vec![0.3]).expect("one node");
-    assert_eq!(single.value(0.2, 80.0), 0.3);
-    assert_eq!(single.value(3.0, 120.0), 0.3);
+    assert!(single.value(0.2, 80.0, VolBoundary::Strict).is_err());
+    assert!(
+        single
+            .value(f64::INFINITY, 80.0, VolBoundary::Flat)
+            .is_err()
+    );
+    assert_eq!(single.value(0.2, 80.0, VolBoundary::Flat).unwrap(), 0.3);
+    assert_eq!(single.value(3.0, 120.0, VolBoundary::Flat).unwrap(), 0.3);
 }
 
 #[test]
@@ -359,6 +401,8 @@ fn local_vol_new_and_serde_enforce_the_grid_invariants() {
         &surface,
         &forwards,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect("extraction");
     let json = serde_json::to_string(&lv).expect("serialize");
@@ -426,6 +470,8 @@ fn local_vol_of_a_flat_surface_is_the_implied_vol() {
             &flat,
             &forwards,
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect("extraction should succeed");
         for (index, vol) in lv.local_vols().iter().enumerate() {
@@ -434,7 +480,7 @@ fn local_vol_of_a_flat_surface_is_the_implied_vol() {
                 "carry {carry}, node {index}: local vol {vol}"
             );
         }
-        assert!((lv.value(0.77, 93.0) - 0.20).abs() < 1e-12);
+        assert!((lv.value(0.77, 93.0, VolBoundary::Flat).unwrap() - 0.20).abs() < 1e-12);
     }
 }
 
@@ -457,12 +503,20 @@ fn local_vol_matches_the_exact_ssvi_local_vol() {
     let samples: Vec<(usize, usize, f64)> =
         serde_json::from_str(include_str!("ssvi_samples.json")).unwrap();
     let surface = skew_surface(&grid.expiries, &grid.strikes, &grid.quotes);
-    let lv = LocalVolSurface::from_implied_vol(&surface, &grid.forwards, ImpliedWingPolicy::Flat)
-        .expect("extraction");
+    let lv = LocalVolSurface::from_implied_vol(
+        &surface,
+        &grid.forwards,
+        ImpliedWingPolicy::Flat,
+        None,
+        None,
+    )
+    .expect("extraction");
     assert_eq!(lv.grid_shape(), (77, 241));
     assert_eq!(samples.len(), 15650);
     for (i, j, expected) in samples {
-        let actual = lv.value(grid.expiries[i], grid.strikes[j]);
+        let actual = lv
+            .value(grid.expiries[i], grid.strikes[j], VolBoundary::Flat)
+            .unwrap();
         assert!(
             (actual - expected).abs() < 5e-4,
             "i={i} j={j} vol={actual} expected={expected}"
@@ -499,9 +553,11 @@ fn local_vol_depends_on_the_forward_term_structure() {
             &surface,
             &forwards,
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect("positive local variance");
-        assert!((local.value(1.0, 100.0) - expected).abs() < 1e-13);
+        assert!((local.value(1.0, 100.0, VolBoundary::Flat).unwrap() - expected).abs() < 1e-13);
     }
 }
 
@@ -524,11 +580,13 @@ fn local_vol_of_a_cash_strike_skew_is_steeper_than_the_implied_skew() {
         &surface,
         &FORWARDS,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect("extraction should succeed");
     assert_eq!(lv.grid_shape(), (4, 5));
-    assert!((lv.value(1.0, 90.0) - 0.2472006557809728).abs() < 1e-10);
-    assert!((lv.value(1.0, 110.0) - 0.17467255719317476).abs() < 1e-10);
+    assert!((lv.value(1.0, 90.0, VolBoundary::Flat).unwrap() - 0.2472006557809728).abs() < 1e-10);
+    assert!((lv.value(1.0, 110.0, VolBoundary::Flat).unwrap() - 0.17467255719317476).abs() < 1e-10);
 
     // The fixture of the Python and WASM tests and of their parity case.
     let host_forwards = [100.5, 101.0, 102.0, 104.0];
@@ -536,22 +594,36 @@ fn local_vol_of_a_cash_strike_skew_is_steeper_than_the_implied_skew() {
         &surface,
         &host_forwards,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect("host fixture extracts");
-    assert!((host.value(1.0, 80.0) - 0.2912731227799236).abs() < 1e-10);
-    assert!((host.value(1.0, 90.0) - 0.24725592463936838).abs() < 1e-10);
-    assert!((host.value(1.0, 110.0) - 0.17468980048786986).abs() < 1e-10);
-    assert!((host.value(1.0, 120.0) - 0.17107830176331978).abs() < 1e-10);
+    assert!((host.value(1.0, 80.0, VolBoundary::Flat).unwrap() - 0.2912731227799236).abs() < 1e-10);
+    assert!(
+        (host.value(1.0, 90.0, VolBoundary::Flat).unwrap() - 0.24725592463936838).abs() < 1e-10
+    );
+    assert!(
+        (host.value(1.0, 110.0, VolBoundary::Flat).unwrap() - 0.17468980048786986).abs() < 1e-10
+    );
+    assert!(
+        (host.value(1.0, 120.0, VolBoundary::Flat).unwrap() - 0.17107830176331978).abs() < 1e-10
+    );
 
-    let smoothed = LocalVolSurface::from_implied_vol_smoothed(
+    let smoothed = LocalVolSurface::from_implied_vol(
         &surface,
         &host_forwards,
-        10.0,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        Some(10.0),
     )
     .expect("smoothed host fixture extracts");
-    assert!((smoothed.value(1.0, 80.0) - 0.2601936237810184).abs() < 1e-10);
-    assert!((smoothed.value(1.0, 120.0) - 0.17326347031593015).abs() < 1e-10);
+    assert!(
+        (smoothed.value(1.0, 80.0, VolBoundary::Flat).unwrap() - 0.2601936237810184).abs() < 1e-10
+    );
+    assert!(
+        (smoothed.value(1.0, 120.0, VolBoundary::Flat).unwrap() - 0.17326347031593015).abs()
+            < 1e-10
+    );
 }
 
 #[test]
@@ -571,6 +643,8 @@ fn local_vol_rejects_calendar_arbitrage_naming_the_node() {
         &surface,
         &[100.0; 3],
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect_err("total variance falls from T=1 to T=2, seen by the backward difference at T=2")
     .to_string();
@@ -597,6 +671,8 @@ fn local_vol_rejects_butterfly_arbitrage_naming_the_node() {
         &surface,
         &[100.0; 3],
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        None,
     )
     .expect_err("a concave smile has negative density")
     .to_string();
@@ -605,11 +681,30 @@ fn local_vol_rejects_butterfly_arbitrage_naming_the_node() {
         "{error}"
     );
     // Heavy smoothing removes the oscillation and the surface extracts.
-    LocalVolSurface::from_implied_vol_smoothed(
+    LocalVolSurface::from_implied_vol(
         &surface,
         &[100.0; 3],
-        60.0,
         crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+        None,
+        Some(60.0),
     )
     .expect("smoothed surface is arbitrage-free");
+}
+
+#[test]
+fn dupire_keeps_representable_sigma_when_variance_is_out_of_range() {
+    // With constant sigma the space derivatives vanish and the local
+    // coefficient equals sigma, even when sigma squared cannot be stored.
+    for sigma in [1e-200, 1e200] {
+        let surface = flat_surface(&[1., 2.], &[80., 100., 120.], sigma);
+        let local = LocalVolSurface::from_implied_vol(
+            &surface,
+            &[100., 100.],
+            ImpliedWingPolicy::Strict,
+            None,
+            Some(5.),
+        )
+        .unwrap();
+        assert_eq!(local.value(1., 100., VolBoundary::Strict).unwrap(), sigma);
+    }
 }

@@ -29,11 +29,11 @@ fn sabr_gradients_match_high_precision_grid_and_fit_boundaries() {
         .chain(references.boundaries)
         .chain(combinations)
     {
-        let parameters = SabrParameters::new(alpha, beta, nu, rho).unwrap();
+        let parameters = SabrParameters::new(alpha, beta, nu, rho, None).unwrap();
         let convention = if beta == 0.0 {
-            VolQuoteType::Normal
+            VolatilityConvention::Normal
         } else {
-            VolQuoteType::BlackLognormal
+            VolatilityConvention::Lognormal
         };
         let actual = PreparedSabrStrike::new(&parameters, f, k, 2.0, convention)
             .unwrap()
@@ -89,22 +89,22 @@ fn sabr_preparation_matches_independent_expansion_grid() {
     let mut checked = 0;
     for (alpha, beta, nu, rho, raw, displaced) in cases {
         for (forward, (strike, quotes), shift, black) in [
-            (0.02, raw, None, VolQuoteType::BlackLognormal),
+            (0.02, raw, None, VolatilityConvention::Lognormal),
             (
                 -0.01,
                 displaced,
                 Some(0.03),
-                VolQuoteType::ShiftedBlackLognormal,
+                VolatilityConvention::ShiftedLognormal { shift: 0.03 },
             ),
         ] {
             let strike = strike.parse::<f64>().unwrap();
             let parameters = match shift {
-                Some(s) => SabrParameters::new_with_shift(alpha, beta, nu, rho, s),
-                None => SabrParameters::new(alpha, beta, nu, rho),
+                Some(s) => SabrParameters::new(alpha, beta, nu, rho, Some(s)),
+                None => SabrParameters::new(alpha, beta, nu, rho, None),
             }
             .unwrap();
             let convention = if beta == 0.0 {
-                VolQuoteType::Normal
+                VolatilityConvention::Normal
             } else {
                 black
             };

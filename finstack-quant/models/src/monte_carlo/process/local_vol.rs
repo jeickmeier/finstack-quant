@@ -23,11 +23,7 @@
 //! S_{t+Δt} = S_t · exp[(r − q − ½σ²)Δt + σ√Δt · Z],   σ = σ_loc(t, S_t)
 //! ```
 //!
-//! Its weak error is first order in `Δt`.
-//! [`EulerMaruyama`](crate::monte_carlo::discretization::euler::EulerMaruyama)
-//! on the spot is also valid but can cross zero. The diffusion is not
-//! proportional to the spot, so the Milstein scheme of this crate, which
-//! assumes `∂σ/∂S = σ/S`, does not apply.
+//! The weak error depends on grid resolution and surface regularity.
 //!
 //! # References
 //!
@@ -42,23 +38,30 @@
 use super::super::paths::ProcessParams;
 use super::super::traits::StochasticProcess;
 use crate::monte_carlo::traits::ProcessMetadata;
+use crate::volatility::VolBoundary;
 use crate::volatility::local_vol::LocalVolSurface;
 use std::sync::Arc;
 
-/// Local-volatility process parameters.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+finstack_quant_core::wire_fields! {
+/// Checked local-volatility process parameters.
+#[derive(Debug,Clone,schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct LocalVolParams {
     /// Risk-free rate, continuously compounded (annualized decimal).
-    pub r: f64,
+    pub(crate) r: f64,
     /// Dividend yield or foreign rate, continuously compounded (annualized
     /// decimal).
-    pub q: f64,
+    pub(crate) q: f64,
     /// Local volatility `σ_loc(t, S)`: expiry axis in years from the
-    /// simulation start, strike axis in spot price units. Flat outside its
-    /// grid.
-    pub surface: LocalVolSurface,
+    /// simulation start, strike axis in spot price units.
+    pub(crate) surface: LocalVolSurface,
+    /// Explicit out-of-grid coordinate policy.
+    pub(crate) boundary: VolBoundary,
 }
+#[serde(remote="LocalVolParams",deny_unknown_fields)]
+struct LocalVolWire;
+}
+finstack_quant_core::checked_wire!(LocalVolParams, LocalVolWire, LocalVolParams::validate);
 
 impl LocalVolParams {
     /// Create local-volatility parameters with validation.
@@ -69,17 +72,37 @@ impl LocalVolParams {
     ///   decimal.
     /// * `q` - Continuously compounded dividend yield (or foreign rate) as an
     ///   annualized decimal.
+    /// * `boundary` - Strict grid support or flat coordinate extension.
     /// * `surface` - Local volatility `σ_loc(t, S)` with time in years from
-    ///   the simulation start and the spot level in price units; flat outside
-    ///   its grid. To reprice a calibrated surface it must use
+    ///   the simulation start and the spot level in price units. To reprice a calibrated surface it must use
     ///   forwards `S_0·exp((r − q)·T)`.
     ///
     /// # Errors
     ///
     /// Returns a validation error for non-finite rates, pointwise diagnostic input,
     /// or calibrated forwards inconsistent with `r − q` to 1e-10 in log-forward units.
-    pub fn new(r: f64, q: f64, surface: LocalVolSurface) -> finstack_quant_core::Result<Self> {
-        for (name, value) in [("r (risk-free rate)", r), ("q (dividend yield)", q)] {
+    pub fn new(
+        r: f64,
+        q: f64,
+        surface: LocalVolSurface,
+        boundary: VolBoundary,
+    ) -> finstack_quant_core::Result<Self> {
+        let params = Self {
+            r,
+            q,
+            surface,
+            boundary,
+        };
+        params.validate()?;
+        Ok(params)
+    }
+
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        let surface = &self.surface;
+        for (name, value) in [
+            ("r (risk-free rate)", self.r),
+            ("q (dividend yield)", self.q),
+        ] {
             if !value.is_finite() {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "local-volatility {name} must be finite, got {value}"
@@ -89,8 +112,15 @@ impl LocalVolParams {
         if surface.kind() == crate::volatility::local_vol::LocalVolGridKind::Pointwise {
             return Err(finstack_quant_core::Error::Validation("pointwise Dupire diagnostics cannot be used as a calibrated diffusion; use LocalVolSurface::calibrate".into()));
         }
-        surface.validate_carry(r - q)?;
-        Ok(Self { r, q, surface })
+        if self.boundary == VolBoundary::Strict
+            && surface.kind() == crate::volatility::local_vol::LocalVolGridKind::Explicit
+            && surface.expiries()[0] != 0.
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "strict local volatility requires time-zero support".into(),
+            ));
+        }
+        surface.validate_carry(self.r - self.q)
     }
 }
 
@@ -107,10 +137,11 @@ impl LocalVolParams {
 ///
 /// // 30% volatility below 100, 20% above, constant in time.
 /// let surface = LocalVolSurface::new(vec![1.0], vec![99.0, 101.0], vec![0.30, 0.20])?;
-/// let process = LocalVolProcess::new(LocalVolParams::new(0.03, 0.01, surface)?)?;
+/// use finstack_quant_models::volatility::VolBoundary;
+/// let process = LocalVolProcess::new(LocalVolParams::new(0.03, 0.01, surface,VolBoundary::Flat)?)?;
 ///
 /// let (mut drift, mut diffusion) = ([0.0], [0.0]);
-/// process.drift(0.5, &[90.0], &mut drift);
+/// process.drift(0.5, &[90.0], &mut drift).expect("valid drift");
 /// process.diffusion(0.5, &[90.0], &mut diffusion).expect("valid diffusion");
 /// // Per-year drift and per-root-year diffusion at spot 90, evaluated by hand.
 /// assert!((drift[0] - 1.8).abs() < 1e-12);
@@ -122,6 +153,7 @@ pub struct LocalVolProcess {
     r: f64,
     q: f64,
     surface: Arc<LocalVolSurface>,
+    boundary: VolBoundary,
 }
 
 impl LocalVolProcess {
@@ -136,12 +168,31 @@ impl LocalVolProcess {
     ///
     /// Returns a validation error for invalid rates, incompatible carry, or pointwise input.
     pub fn new(params: LocalVolParams) -> finstack_quant_core::Result<Self> {
-        let params = LocalVolParams::new(params.r, params.q, params.surface)?;
+        params.validate()?;
         Ok(Self {
             r: params.r,
             q: params.q,
             surface: Arc::new(params.surface),
+            boundary: params.boundary,
         })
+    }
+
+    pub(crate) fn coefficients(
+        &self,
+        t: f64,
+        spot: f64,
+    ) -> finstack_quant_core::Result<(f64, f64, f64)> {
+        if t == 0.0
+            && self
+                .surface
+                .calibration_spot()
+                .is_some_and(|anchor| !anchor.eq(&spot))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "initial spot differs from the local-volatility calibration spot".into(),
+            ));
+        }
+        Ok((self.r, self.q, self.surface.value(t, spot, self.boundary)?))
     }
 
     /// Risk-neutral drift rate `r − q`.
@@ -156,8 +207,32 @@ impl LocalVolProcess {
 }
 
 impl StochasticProcess for LocalVolProcess {
+    fn dedicated_scheme(&self) -> Option<&'static str> {
+        Some("local_vol_log_euler")
+    }
+
+    fn populate_path_state(
+        &self,
+        x: &[f64],
+        state: &mut crate::monte_carlo::traits::PathState,
+    ) -> finstack_quant_core::Result<()> {
+        use crate::monte_carlo::traits::StateKey;
+        state.set(StateKey::Spot, x[0]);
+        Ok(())
+    }
     fn validate_initial_domain(&self, initial_state: &[f64]) -> finstack_quant_core::Result<()> {
-        super::validate_initial_spots(initial_state)
+        super::validate_initial_spots(initial_state)?;
+        if initial_state.len() != 1
+            || self
+                .surface
+                .calibration_spot()
+                .is_some_and(|spot| !spot.eq(&initial_state[0]))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "initial spot differs from the local-volatility calibration spot or shape".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn dim(&self) -> usize {
@@ -169,25 +244,29 @@ impl StochasticProcess for LocalVolProcess {
     }
 
     #[inline]
-    fn drift(&self, _t: f64, x: &[f64], out: &mut [f64]) {
+    fn drift(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        super::validate_query(self.dim(), t, x, out)?;
         // μ(S) = (r - q) S
-        out[0] = self.drift_rate() * x[0];
+        let (r, q, _) = self.coefficients(t, x[0])?;
+        out[0] = super::scaled_difference(r, q, x[0])?;
+        Ok(())
     }
 
     #[inline]
     fn diffusion(&self, t: f64, x: &[f64], out: &mut [f64]) -> finstack_quant_core::Result<()> {
-        if t == 0.0
-            && self
-                .surface
-                .calibration_spot()
-                .is_some_and(|spot| x[0].to_bits() != spot.to_bits())
-        {
+        if x.len() != 1 || out.len() != 1 {
             return Err(finstack_quant_core::Error::Validation(
-                "initial spot differs from the local-volatility calibration spot".into(),
+                "invalid local-volatility diffusion shape".into(),
             ));
         }
-        // σ(t, S) = σ_loc(t, S) S
-        out[0] = self.surface.value(t, x[0]) * x[0];
+        let sigma = self.coefficients(t, x[0])?.2;
+        let loading = sigma * x[0];
+        if !loading.is_finite() || (sigma > 0. && loading == 0.) {
+            return Err(finstack_quant_core::Error::Validation(
+                "unrepresentable local-volatility level diffusion".into(),
+            ));
+        }
+        out[0] = loading;
         Ok(())
     }
 
@@ -216,6 +295,10 @@ impl ProcessMetadata for LocalVolProcess {
         let mut params = ProcessParams::new("LocalVol");
         params.add_param("r", self.r);
         params.add_param("q", self.q);
+        params.add_param(
+            "flat_boundary",
+            f64::from(self.boundary == VolBoundary::Flat),
+        );
         params.with_factors(vec!["spot".to_string()])
     }
 }
@@ -253,7 +336,8 @@ mod tests {
     ) -> PathSummary {
         simulate_paths(&PathSimulationSpec {
             process: ProcessSpec::LocalVol(
-                LocalVolParams::new(RATE, DIV_YIELD, surface).expect("valid parameters"),
+                LocalVolParams::new(RATE, DIV_YIELD, surface, VolBoundary::Flat)
+                    .expect("valid parameters"),
             ),
             scheme,
             initial_state: vec![SPOT],
@@ -261,7 +345,7 @@ mod tests {
             num_paths,
             seed,
             antithetic: true,
-            fbm: None,
+            use_parallel: false,
         })
         .expect("local-volatility simulation")
     }
@@ -304,11 +388,39 @@ mod tests {
     }
 
     #[test]
+    fn strict_grid_requires_origin_and_rejects_outside_spot_before_mutation() {
+        use crate::monte_carlo::traits::Discretization;
+        let delayed = LocalVolSurface::new(vec![0.25], vec![100.], vec![1.]).unwrap();
+        assert!(LocalVolParams::new(0., 0., delayed.clone(), VolBoundary::Strict).is_err());
+        let flat =
+            LocalVolProcess::new(LocalVolParams::new(0., 0., delayed, VolBoundary::Flat).unwrap())
+                .unwrap();
+        let mut x = [100.];
+        LogEuler
+            .step(&flat, 0., 1., &mut x, &[-2.], &mut [])
+            .unwrap();
+        // MC-04, 100 exp(-2.5).
+        assert!((x[0] - 8.20849986238988).abs() < 1e-13);
+        let support = LocalVolSurface::new(vec![0., 1.], vec![80., 120.], vec![0.; 4]).unwrap();
+        let strict = LocalVolProcess::new(
+            LocalVolParams::new(0., 0., support, VolBoundary::Strict).unwrap(),
+        )
+        .unwrap();
+        let mut y = [79.];
+        assert!(
+            LogEuler
+                .step(&strict, 0., 1., &mut y, &[0.], &mut [])
+                .is_err()
+        );
+        assert_eq!(y, [79.]);
+    }
+
+    #[test]
     fn params_reject_non_finite_rates_and_unknown_fields() {
         let surface = || LocalVolSurface::new(vec![1.0], vec![100.0], vec![0.2]).expect("grid");
-        assert!(LocalVolParams::new(f64::NAN, 0.0, surface()).is_err());
-        assert!(LocalVolParams::new(0.0, f64::INFINITY, surface()).is_err());
-        let params = LocalVolParams::new(0.03, 0.01, surface()).expect("valid");
+        assert!(LocalVolParams::new(f64::NAN, 0.0, surface(), VolBoundary::Flat).is_err());
+        assert!(LocalVolParams::new(0.0, f64::INFINITY, surface(), VolBoundary::Flat).is_err());
+        let params = LocalVolParams::new(0.03, 0.01, surface(), VolBoundary::Flat).expect("valid");
         let json = serde_json::to_string(&params).expect("serialize");
         let restored: LocalVolParams = serde_json::from_str(&json).expect("round trip");
         assert_eq!(restored.surface, params.surface);
@@ -328,17 +440,16 @@ mod tests {
         let flat = LocalVolSurface::new(vec![0.5, 1.0], vec![50.0, 150.0], vec![sigma; 4])
             .expect("flat grid");
         let expiry = 1.0;
-        let paths = simulate(flat.clone(), SchemeSpec::Default, expiry, 20, 50_000, 11);
+        let paths = simulate(flat.clone(), SchemeSpec::LogEuler, expiry, 20, 50_000, 11);
         assert_eq!(paths.factor_names, ["spot"]);
         assert!(paths.values.iter().all(|spot| *spot > 0.0));
 
-        let process =
-            LocalVolProcess::new(LocalVolParams::new(RATE, DIV_YIELD, flat).unwrap()).unwrap();
-        let engine = McEngine::new(
-            McEngineConfig::uniform(50_000, expiry, 20)
-                .unwrap()
-                .antithetic(true),
-        );
+        let process = LocalVolProcess::new(
+            LocalVolParams::new(RATE, DIV_YIELD, flat, VolBoundary::Flat).unwrap(),
+        )
+        .unwrap();
+        let engine =
+            McEngine::new(McEngineConfig::uniform(50_000, expiry, 20, true, true).unwrap());
         // Undiscounted QuantLib blackFormula calls at 20% volatility and 2% carry.
         for (strike, exact) in [
             (80.0, 22.998248998864366),
@@ -347,11 +458,12 @@ mod tests {
         ] {
             let estimate = engine
                 .price(McPricingInputs {
-                    rng: &PhiloxRng::new(11),
+                    rng: &PhiloxRng::with_stream(11, 0),
                     process: &process,
                     disc: &LogEuler::new(),
                     initial_state: &[SPOT],
-                    payoff: &European::new(OptionType::Call, strike, 1.0, 20),
+                    payoff: &European::new(OptionType::Call, strike, 1.0, 20)
+                        .expect("valid payoff"),
                     currency: Currency::USD,
                     discount_factor: 1.0,
                 })
@@ -366,6 +478,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn time_ramp_log_euler_prices_converge_to_integrated_variance_call()
+    -> finstack_quant_core::Result<()> {
+        let surface =
+            LocalVolSurface::new(vec![0., 1.], vec![50., 150.], vec![0.1, 0.1, 0.3, 0.3])?;
+        let process = LocalVolProcess::new(LocalVolParams::new(
+            RATE,
+            DIV_YIELD,
+            surface,
+            VolBoundary::Flat,
+        )?)?;
+        // Offline NormalDist, undiscounted Black call with forward 100 exp(.02).
+        // sigma(t) = .1 + .2t gives continuous variance 13/300. Its left sums
+        // are .01, .03375, .040859375, .0427099609375. Bound sampling error
+        // separately (five paired standard errors) from bias plus that allowance.
+        for (steps, grid_call, budget) in [
+            (1, 5.118330337397154, 4.50),
+            (4, 8.446375892357686, 1.40),
+            (16, 9.181407892518116, 0.65),
+            (64, 9.362001766031582, 0.47),
+        ] {
+            let engine = McEngine::new(McEngineConfig::uniform(12_288, 1., steps, false, true)?);
+            let estimate = engine
+                .price(McPricingInputs {
+                    rng: &PhiloxRng::with_stream(73, 0),
+                    process: &process,
+                    disc: &LogEuler::new(),
+                    initial_state: &[SPOT],
+                    payoff: &European::new(OptionType::Call, 100., 1., steps)?,
+                    currency: Currency::USD,
+                    discount_factor: 1.,
+                })?
+                .estimate;
+            let price = estimate.mean.amount();
+            assert!(
+                (price - grid_call).abs() < 5. * estimate.stderr.expect("pair error"),
+                "steps={steps}, price={price}"
+            );
+            assert!(
+                (price - 9.42194986504861).abs() < budget,
+                "steps={steps}, price={price}"
+            );
+        }
+        Ok(())
+    }
+
     /// Fit every observed premium and independently recover the 15 implied quotes from
     /// Monte Carlo call/put prices on the three expiry dates.
     #[test]
@@ -378,8 +536,10 @@ mod tests {
             0.01,
         )
         .expect("arbitrage-free surface extracts");
-        let process =
-            LocalVolProcess::new(LocalVolParams::new(RATE, DIV_YIELD, local).unwrap()).unwrap();
+        let process = LocalVolProcess::new(
+            LocalVolParams::new(RATE, DIV_YIELD, local, VolBoundary::Flat).unwrap(),
+        )
+        .unwrap();
         let controls = IvControls::new(5.0, 1e-13, 100, 0.0, 1e-9).expect("controls");
         // Undiscounted QuantLib blackFormula puts and calls on the quoted grid.
         // The price bands correspond to the 25 bp IV budget, rounded up to mills.
@@ -424,19 +584,17 @@ mod tests {
         .into_iter()
         .zip(VOLS.as_chunks::<5>().0)
         {
-            let engine = McEngine::new(
-                McEngineConfig::uniform(100_000, expiry, steps)
-                    .unwrap()
-                    .antithetic(true),
-            );
+            let engine =
+                McEngine::new(McEngineConfig::uniform(100_000, expiry, steps, true, true).unwrap());
             for ((strike, is_call, premium, tolerance), &target) in quotes.into_iter().zip(vols) {
                 let estimate = engine
                     .price(McPricingInputs {
-                        rng: &PhiloxRng::new(2024),
+                        rng: &PhiloxRng::with_stream(2024, 0),
                         process: &process,
                         disc: &LogEuler::new(),
                         initial_state: &[SPOT],
-                        payoff: &European::new(OptionType::from(is_call), strike, 1.0, steps),
+                        payoff: &European::new(OptionType::from(is_call), strike, 1.0, steps)
+                            .expect("valid payoff"),
                         currency: Currency::USD,
                         discount_factor: 1.0,
                     })
@@ -466,10 +624,11 @@ mod tests {
     fn calibrated_skew_evolves_on_hidden_tenor_boundaries() {
         let local = LocalVolSurface::calibrate(&skewed_surface(), SPOT, &FORWARDS, &[1.0; 3], 0.03)
             .expect("calibration");
-        assert!(LocalVolParams::new(0.04, DIV_YIELD, local.clone()).is_err());
+        assert!(LocalVolParams::new(0.04, DIV_YIELD, local.clone(), VolBoundary::Flat).is_err());
         let spec = |times: Vec<f64>, spot| PathSimulationSpec {
             process: ProcessSpec::LocalVol(
-                LocalVolParams::new(RATE, DIV_YIELD, local.clone()).expect("matched carry"),
+                LocalVolParams::new(RATE, DIV_YIELD, local.clone(), VolBoundary::Flat)
+                    .expect("matched carry"),
             ),
             scheme: SchemeSpec::LogEuler,
             initial_state: vec![spot],
@@ -477,7 +636,7 @@ mod tests {
             num_paths: 4,
             seed: 813,
             antithetic: true,
-            fbm: None,
+            use_parallel: false,
         };
         assert!(simulate_paths(&spec(vec![0.0, 1.5], 101.0)).is_err());
         let coarse = simulate_paths(&spec(vec![0.0, 1.5], SPOT)).expect("internal tenor splitting");
@@ -498,15 +657,9 @@ mod tests {
     fn euler_scheme_is_accepted_and_others_are_rejected() {
         let surface =
             || LocalVolSurface::new(vec![0.5, 1.0], vec![50.0, 150.0], vec![0.2; 4]).expect("grid");
-        let log_euler = simulate(surface(), SchemeSpec::LogEuler, 1.0, 8, 4, 3);
-        let default = simulate(surface(), SchemeSpec::Default, 1.0, 8, 4, 3);
-        assert_eq!(log_euler, default);
-        let euler = simulate(surface(), SchemeSpec::Euler, 1.0, 8, 4, 3);
-        assert_ne!(euler.values, default.values);
-
         let spec = |scheme: SchemeSpec, spot: f64| PathSimulationSpec {
             process: ProcessSpec::LocalVol(
-                LocalVolParams::new(RATE, DIV_YIELD, surface()).expect("valid"),
+                LocalVolParams::new(RATE, DIV_YIELD, surface(), VolBoundary::Flat).expect("valid"),
             ),
             scheme,
             initial_state: vec![spot],
@@ -517,17 +670,11 @@ mod tests {
             num_paths: 4,
             seed: 3,
             antithetic: false,
-            fbm: None,
+            use_parallel: false,
         };
-        let error = simulate_paths(&spec(SchemeSpec::Milstein, SPOT))
-            .expect_err("Milstein assumes proportional diffusion")
-            .to_string();
-        assert!(
-            error.contains("scheme 'milstein' is not available for process 'local_vol'"),
-            "{error}"
-        );
-        assert!(simulate_paths(&spec(SchemeSpec::Default, 0.0)).is_err());
-        let mut bad_rate = spec(SchemeSpec::Default, SPOT);
+        assert!(simulate_paths(&spec(SchemeSpec::Exact, SPOT)).is_err());
+        assert!(simulate_paths(&spec(SchemeSpec::LogEuler, 0.0)).is_err());
+        let mut bad_rate = spec(SchemeSpec::LogEuler, SPOT);
         if let ProcessSpec::LocalVol(params) = &mut bad_rate.process {
             params.r = f64::NAN;
         }

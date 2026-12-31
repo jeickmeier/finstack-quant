@@ -188,25 +188,22 @@ pub struct EquityOption {
     ///   correct for non-dividend-paying single stocks; for index options
     ///   (typically ~2% yield) callers should set `div_yield_id` explicitly.
     ///
-    /// If `discrete_dividends` is non-empty, an escrowed-dividend adjustment
-    /// is applied to spot and `q` is set to 0 internally regardless of
-    /// `div_yield_id`.
+    /// With live cash distributions, American and Bermudan lattices require
+    /// this yield to exclude the scheduled cash. European Black pricing uses
+    /// the discounted-cash adjustment and sets the yield to zero.
     pub div_yield_id: Option<PriceId>,
     /// Optional discrete dividend schedule for more accurate pricing.
     ///
-    /// Each entry is (ex-date, dividend_amount). When provided, the escrowed
-    /// dividend model is used: the spot price is adjusted by subtracting the
-    /// PV of future dividends before option pricing.
+    /// Positive per-share cash amounts in increasing ex-date order.
+    /// This dated pair represents payment on the ex date. Spot at the
+    /// valuation date and the expiry payoff both use the ex phase.
     ///
-    /// # Escrowed Dividend Model
-    ///
-    /// The adjusted spot is:
-    /// ```text
-    /// S* = S - Σ D_i × DF(t_i)
-    /// ```
-    /// where D_i is each dividend amount and DF(t_i) is the discount factor
-    /// to the ex-date. The adjusted spot S* is then used in Black-Scholes
-    /// with zero dividend yield.
+    /// European Black subtracts the present value of future cash through
+    /// expiry from spot and uses zero yield for that cash approximation.
+    /// American and Bermudan trees keep every supplied future amount in
+    /// the reserve, through the later of expiry and the final ex date.
+    /// Cash after expiry remains in terminal spot and reduces the
+    /// effective Leisen–Reimer strike. Yield is residual to these amounts.
     ///
     /// # Reference
     ///
@@ -444,9 +441,9 @@ impl EquityOption {
     /// Black-Scholes inputs for one unit of this option, resolved from the
     /// market as the Black pricer reads them.
     ///
-    /// Spot is net of the present value of discrete dividends before expiry
-    /// when the option has any; the dividend yield is the continuous yield of
-    /// the option's dividend source; rate and volatility are those of the
+    /// European Black uses spot net of live cash dividends. Early exercise
+    /// uses quoted spot and the residual yield alongside the option's same-day
+    /// cash schedule. Rate and volatility are those of the
     /// option's discount curve and volatility surface (or quoted override)
     /// at the model time to expiry.
     ///

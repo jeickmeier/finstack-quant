@@ -19,7 +19,7 @@ function withPathChunks(onChunk, price) {
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const pricer = new models.monteCarlo.EuropeanPricer(32, 7);
+ * const pricer = new models.monteCarlo.EuropeanPricer(32, 7, false, false);
  * const result = pricer.priceGbm(
  *   { spot: 100, strike: 100, rate: 0.03, dividend_yield: 0, volatility: 0.2, time_to_expiry: 1, option_type: "call" },
  *   { type: "uniform", expiry: 1, num_steps: 4 }, "USD", { mode: "sample", count: 3, seed: "42" }

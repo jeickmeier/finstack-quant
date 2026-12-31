@@ -180,7 +180,7 @@ def test_swaption_smile_keeps_quote_conventions_and_tenor_order(cube: VolCube) -
             ],
         ),
         (
-            "lognormal",
+            "black_lognormal",
             black,
             [
                 [0.21444019274433002, 0.19921287371390642, 0.20998648777611334],
@@ -189,10 +189,10 @@ def test_swaption_smile_keeps_quote_conventions_and_tenor_order(cube: VolCube) -
             ],
         ),
     ):
-        grid = materialize_cube_expiry_slice(cube, 1.0, [0.02, 0.03, 0.04], convention)
+        grid = materialize_cube_expiry_slice(cube, 1.0, [0.02, 0.03, 0.04], convention, "vol", "SABR-EXPIRY")
         assert grid.plot(ax=panel) is panel
         assert isinstance(panel.xaxis.get_major_formatter(), PercentFormatter)
-        assert isinstance(panel.yaxis.get_major_formatter(), PercentFormatter) == (convention == "lognormal")
+        assert isinstance(panel.yaxis.get_major_formatter(), PercentFormatter) == (convention == "black_lognormal")
         for line, row in zip(panel.lines, expected, strict=True):
             np.testing.assert_allclose(line.get_ydata(), row, rtol=1e-13, atol=0)
             np.testing.assert_array_equal(line.get_xdata(), [0.02, 0.03, 0.04])

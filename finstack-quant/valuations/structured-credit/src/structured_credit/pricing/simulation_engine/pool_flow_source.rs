@@ -982,7 +982,7 @@ mod recovery_tests {
                 )
             })
             .collect();
-        let recovery = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
+        let recovery = RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4)
             .expect("spec")
             .build()
             .expect("model");
@@ -1074,7 +1074,7 @@ mod recovery_tests {
             CopulaSpec::student_t(6.0).expect("student"),
         ] {
             let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.3).expect("copula"));
-            let recovery = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
+            let recovery = RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4)
                 .expect("spec")
                 .build()
                 .expect("model");
@@ -1159,7 +1159,7 @@ mod recovery_tests {
                 // value at which the copula reduces to the Gaussian case, so
                 // the references below depend on the mixing stream.
                 let mixing = copula
-                    .sample_mixing(engine.stream(period, "", "mixing").next_u01())
+                    .sample_mixing(engine.stream(period, "", "mixing").next_u01().unwrap())
                     .unwrap();
                 assert_ne!(mixing, if spec.is_student_t() { 1.0 } else { 0.0 });
                 let outcome = engine
@@ -1192,7 +1192,7 @@ mod recovery_tests {
             CopulaSpec::random_factor_loading(0.3).unwrap(),
         ] {
             let simulator = Arc::new(PerNameCopulaDefault::new(&spec, 0.3).unwrap());
-            let model = RecoverySpec::market_correlated(0.4, 0.25, 0.4)
+            let model = RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4)
                 .unwrap()
                 .build()
                 .unwrap();
@@ -1253,8 +1253,14 @@ mod recovery_tests {
                 assert!(
                     (anti.sample_recovery(period, "C", -0.7).unwrap() - antithetic).abs() < 1e-12
                 );
-                assert_eq!(engine.stream(period, "", "mixing").next_u01(), mixing);
-                assert_eq!(anti.stream(period, "", "mixing").next_u01(), mixing);
+                assert_eq!(
+                    engine.stream(period, "", "mixing").next_u01().unwrap(),
+                    mixing
+                );
+                assert_eq!(
+                    anti.stream(period, "", "mixing").next_u01().unwrap(),
+                    mixing
+                );
             }
         }
     }

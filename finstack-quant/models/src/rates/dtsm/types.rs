@@ -54,6 +54,13 @@ pub(super) fn rows_to_dmatrix(
         }
     }
 
+    if nrows as u128 * ncols as u128 * size_of::<f64>() as u128
+        > finstack_quant_core::math::MAX_WORKSPACE_BYTES as u128
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{label} matrix exceeds the workspace limit"
+        )));
+    }
     let mut matrix = DMatrix::zeros(nrows, ncols);
     for (i, row) in rows.iter().enumerate() {
         for (j, &value) in row.iter().enumerate() {
@@ -61,6 +68,57 @@ pub(super) fn rows_to_dmatrix(
         }
     }
     Ok(matrix)
+}
+
+/// Require one observation per declared slot. No dates are synthesized.
+pub(super) fn check_cadence(
+    cadence: &str,
+    dates: Option<&[finstack_quant_core::dates::Date]>,
+    rows: usize,
+) -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::{
+        Error,
+        dates::{PeriodCalendar, PeriodId, PeriodKind, calendar_by_id_strict},
+    };
+    let invalid = || {
+        Error::Validation(format!(
+            "observation cadence {cadence:?} requires consecutive aligned observations, with indexed reserved for undated rows"
+        ))
+    };
+    let Some(dates) = dates else {
+        return if cadence == "indexed" {
+            Ok(())
+        } else {
+            Err(invalid())
+        };
+    };
+    if dates.len() != rows || dates.is_empty() || dates.windows(2).any(|p| p[0] >= p[1]) {
+        return Err(invalid());
+    }
+    if let Some(id) = cadence.strip_prefix("business:") {
+        let calendar = calendar_by_id_strict(id)?;
+        for (i, &date) in dates.iter().enumerate() {
+            if !calendar.is_business_day(date)?
+                || (i > 0 && calendar.count_business_days(dates[i - 1], date)? != 1)
+            {
+                return Err(invalid());
+            }
+        }
+    } else {
+        if cadence == "indexed" {
+            return Err(invalid());
+        }
+        let kind = cadence.parse::<PeriodKind>()?;
+        let mut prior = PeriodId::from_date(dates[0], kind, None)?;
+        for &date in &dates[1..] {
+            let current = PeriodId::from_date(date, kind, None)?;
+            if prior.shift(1, PeriodCalendar::Gregorian)? != current {
+                return Err(invalid());
+            }
+            prior = current;
+        }
+    }
+    Ok(())
 }
 
 /// A panel of yield observations: rows = dates, columns = tenors.
@@ -73,12 +131,12 @@ pub struct YieldPanel {
     /// Yield matrix: T rows (dates) x N columns (tenors).
     /// Entry (t, i) is the zero rate at observation t for tenor i.
     #[schemars(with = "(Vec<f64>, usize, usize)")]
-    pub yields: DMatrix<f64>,
+    pub(super) yields: DMatrix<f64>,
     /// Tenor grid in years, length N. Must be sorted ascending, all > 0.
-    pub tenors: Vec<f64>,
+    pub(super) tenors: Vec<f64>,
     /// Observation dates (optional, for labeling). Length T if provided.
     #[schemars(with = "Option<Vec<finstack_quant_core::wire::DateWire>>")]
-    pub dates: Option<Vec<finstack_quant_core::dates::Date>>,
+    pub(super) dates: Option<Vec<finstack_quant_core::dates::Date>>,
 }
 
 #[derive(Deserialize)]
@@ -216,6 +274,24 @@ impl YieldPanel {
         })
     }
 
+    /// Continuously compounded annual decimal yields by observation and tenor.
+    #[must_use]
+    pub fn yields(&self) -> &DMatrix<f64> {
+        &self.yields
+    }
+
+    /// Ordered maturity years aligned with yield columns.
+    #[must_use]
+    pub fn tenors(&self) -> &[f64] {
+        &self.tenors
+    }
+
+    /// Original ordered observations, absent for positional data.
+    #[must_use]
+    pub fn dates(&self) -> Option<&[finstack_quant_core::dates::Date]> {
+        self.dates.as_deref()
+    }
+
     /// Number of observation dates.
     #[must_use]
     pub fn num_dates(&self) -> usize {
@@ -229,17 +305,22 @@ impl YieldPanel {
     }
 
     /// Compute first differences of yields (T-1 x N matrix).
-    #[must_use]
-    pub fn yield_changes(&self) -> DMatrix<f64> {
+    pub fn yield_changes(&self) -> finstack_quant_core::Result<DMatrix<f64>> {
         let t = self.yields.nrows();
         let n = self.yields.ncols();
         let mut changes = DMatrix::zeros(t - 1, n);
         for i in 0..(t - 1) {
             for j in 0..n {
-                changes[(i, j)] = self.yields[(i + 1, j)] - self.yields[(i, j)];
+                let change = self.yields[(i + 1, j)] - self.yields[(i, j)];
+                if !change.is_finite() {
+                    return Err(finstack_quant_core::Error::Internal(format!(
+                        "unrepresentable yield change at interval {i}, tenor {j}"
+                    )));
+                }
+                changes[(i, j)] = change;
             }
         }
-        changes
+        Ok(changes)
     }
 }
 

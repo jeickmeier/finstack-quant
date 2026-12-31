@@ -21,7 +21,7 @@ Examples
 ...     spot=100, strike=100, rate=0.03, dividend_yield=0, volatility=0.2, time_to_expiry=1.0, option_type="call"
 ... )
 >>> grid = {"type": "times", "times": [0.0, 1.0]}
->>> result = EuropeanPricer(8, 1).price_gbm(market, grid, capture={"mode": "all"})
+>>> result = EuropeanPricer(8, 1, False, False).price_gbm(market, grid, capture={"mode": "all"}, currency="USD")
 >>> result.capture.paths.to_numpy().shape
 (8, 2, 1)
 """

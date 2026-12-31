@@ -71,15 +71,15 @@ fn cases() -> [Case; 15] {
 fn simulate(case: &Case, seed: u64, num_paths: usize, antithetic: bool) -> PathSummary {
     let paths = simulate_paths(&PathSimulationSpec {
         process: ProcessSpec::Lmm(case.params.clone()),
-        scheme: SchemeSpec::Default,
-        initial_state: case.params.initial_forwards.clone(),
+        scheme: SchemeSpec::LmmPredictorCorrector,
+        initial_state: vec![],
         time_grid: TimeGridSpec::Times {
             times: case.times.clone(),
         },
         num_paths,
         seed,
         antithetic,
-        fbm: None,
+        use_parallel: false,
     })
     .unwrap();
     paths.validate().unwrap();
@@ -181,16 +181,40 @@ fn scalar_panel(cases: &[Case]) -> Value {
     let mut errors = Errors::new();
     let mut probes = Vec::new();
     let mut count = 0;
+    let mut boundary_rejections = 0;
     for row in rows {
         let case = &cases[row.case];
         case.params.validate().unwrap();
-        let process = LmmProcess::new(case.params.clone());
+        let process = LmmProcess::new(case.params.clone()).expect("valid LMM");
         assert_eq!(row.state.len(), case.params.num_forwards);
         assert_eq!(row.drift.len(), case.params.num_forwards);
         for t in row.times {
             count += 1;
+            // Each historical pole probe is outside displaced support.
+            // The checked transition must reject the supplied state before
+            // evaluating the drift or updating another coordinate.
+            if case.id == "probe" {
+                let mut state = row.state.clone();
+                assert!(
+                    LmmPredictorCorrector::new()
+                        .step(&process, t, 0.25, &mut state, &[0., 0.], &mut [0.; 12])
+                        .is_err()
+                );
+                assert_eq!(state, row.state);
+                probes.push(json!({"state_bits":row.state[2].to_bits(),"rejected":true}));
+                continue;
+            }
             let mut actual = vec![f64::NAN; case.params.num_forwards];
-            process.drift(t, &row.state, &mut actual);
+            // The panel includes a literal -50bp boundary for each
+            // 50bp-shift scenario. It is inadmissible even on a frozen row.
+            if row.state.contains(&-0.005) {
+                assert!(process.drift(t, &row.state, &mut actual).is_err());
+                boundary_rejections += 1;
+                continue;
+            }
+            process
+                .drift(t, &row.state, &mut actual)
+                .expect("valid drift");
             for (i, (&observed, &expected)) in actual.iter().zip(&row.drift).enumerate() {
                 // 1e-14 relative plus the original 1e-18 absolute floor.
                 // This is stricter than 512 eps on an absolute contribution
@@ -206,14 +230,12 @@ fn scalar_panel(cases: &[Case]) -> Value {
                     assert_eq!(observed, 0.0);
                 }
             }
-            if case.id == "probe" {
-                probes.push(json!({"state_bits":row.state[2].to_bits(),"observed":actual,"expected":row.drift}));
-            }
         }
     }
     // Eight scenarios, five states and twelve times, three matrix controls
     // and four independently enumerated points around the denominator pole.
     assert_eq!(count, 487);
+    assert_eq!(boundary_rejections, 96);
     assert_eq!(probes.len(), 4);
     json!({"errors":errors.record(),"denominator_probes":probes})
 }
@@ -225,7 +247,7 @@ fn compare_paths(case: &Case, panel: &PathPanel, shocks: &[Vec<f64>]) -> Value {
     assert_eq!(panel.terminal.len(), legs);
     assert_eq!(shocks.len(), legs);
     assert_eq!(case.frozen.len(), times - 1);
-    let process = LmmProcess::new(case.params.clone());
+    let process = LmmProcess::new(case.params.clone()).expect("valid LMM");
     let disc = LmmPredictorCorrector::new();
     let grid = TimeGrid::from_times(case.times.clone()).unwrap();
     process.validate_time_grid(&grid).unwrap();
@@ -286,7 +308,7 @@ fn compare_paths(case: &Case, panel: &PathPanel, shocks: &[Vec<f64>]) -> Value {
                     assert_eq!(actual.to_bits(), path[step * n + i].to_bits());
                 }
             }
-            process.drift(t, row, &mut drift);
+            process.drift(t, row, &mut drift).expect("valid drift");
             assert_eq!(drift[n - 1].to_bits(), 0.0_f64.to_bits());
         }
         // Independent fixing and terminal-forward observations for every leg.
@@ -364,8 +386,11 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
     ] {
         let case = &cases[id];
         let paths = simulate(case, seed, count, false);
-        let process = LmmProcess::new(case.params.clone());
-        let initial = case.params.bond_ratio(&case.params.initial_forwards, 0, 40);
+        let process = LmmProcess::new(case.params.clone()).expect("valid LMM");
+        let initial = case
+            .params
+            .bond_ratio(&case.params.initial_forwards, 0., 0, 40)
+            .unwrap();
         assert!((initial - 0.3065568407738063).abs() < 1e-14);
         let mut stats = OnlineStats::new();
         let mut observed = Fingerprint::new();
@@ -373,9 +398,11 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
         for path in paths.values.as_chunks::<360>().0 {
             let [rate, numeraire, unit] = targets.next().unwrap();
             let mut state = PathState::new(8, 2.0);
-            process.populate_path_state(&path[320..], &mut state);
+            process
+                .populate_path_state(&path[320..], &mut state)
+                .unwrap();
             let f2 = state.indexed_spot(2).unwrap();
-            let discount = case.params.bond_ratio(&path[320..], 2, 40);
+            let discount = case.params.bond_ratio(&path[320..], 2., 2, 40).unwrap();
             assert!((f2 - rate).abs() <= PATH_TOL);
             assert!((discount - numeraire).abs() < 1e-14);
             let cash =
@@ -421,37 +448,27 @@ fn validation_panel(cases: &[Case]) {
     invalid = base.clone();
     invalid.vol_values[0][1][0] = f64::INFINITY;
     assert_validation(invalid.validate());
-    let process = LmmProcess::new(base.clone());
+    let process = LmmProcess::new(base.clone()).expect("valid LMM");
     let missing_fixing = TimeGrid::from_times(vec![0.0, 0.5, 1.5, 2.0]).expect("valid time grid");
     assert_validation(process.validate_time_grid(&missing_fixing));
     let knot = cases[13].params.clone();
-    let knot_process = LmmProcess::new(knot.clone());
+    let knot_process = LmmProcess::new(knot.clone()).expect("valid LMM");
     let missing_vol =
         TimeGrid::from_times(vec![0.0, 0.5, 1.0, 1.25, 2.0]).expect("valid time grid");
     assert_validation(knot_process.validate_time_grid(&missing_vol));
     let scheme = LmmPredictorCorrector::new();
     for (params, t, dt) in [(&base, 0.0, 1.25), (&knot, 0.5, 0.5)] {
-        let process = LmmProcess::new(params.clone());
+        let process = LmmProcess::new(params.clone()).expect("valid LMM");
         let mut state = params.initial_forwards.clone();
         let mut work = vec![0.0; scheme.work_size(&process)];
         assert_validation(scheme.step(&process, t, dt, &mut state, &[0.4, -0.2], &mut work));
         assert_eq!(state, params.initial_forwards);
     }
-    // The displaced boundary is a valid absorbed runtime state but an
-    // invalid starting rate. Same offline matrix step as the path panel.
+    // At the displaced boundary the full step fails atomically (MC 10).
     let mut state = [0.03, 0.03, -0.005, 0.03];
-    let mut work = vec![0.0; scheme.work_size(&process)];
-    scheme
-        .step(&process, 0.0, 0.25, &mut state, &[0.4, -0.2], &mut work)
-        .unwrap();
-    assert_eq!(state[2].to_bits(), (-0.005_f64).to_bits());
-    for (actual, expected) in
-        state
-            .into_iter()
-            .zip([0.03, 0.030755110624669877, -0.005, 0.030739036882812838])
-    {
-        assert!((actual - expected).abs() <= PATH_TOL);
-    }
+    let mut work = vec![0.; scheme.work_size(&process)];
+    assert_validation(scheme.step(&process, 0., 0.25, &mut state, &[0.4, -0.2], &mut work));
+    assert_eq!(state, [0.03, 0.03, -0.005, 0.03]);
 }
 
 #[test]
@@ -460,7 +477,7 @@ fn lmm_scalar_drift_and_denominator_probes() {
 }
 
 #[test]
-fn lmm_validation_and_absorption() {
+fn lmm_validation_and_support() {
     validation_panel(&cases());
 }
 

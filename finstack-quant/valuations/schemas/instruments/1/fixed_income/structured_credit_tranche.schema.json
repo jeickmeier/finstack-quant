@@ -579,12 +579,25 @@
                   "description": "Volatility of log-jump size.",
                   "format": "double",
                   "type": "number"
+                },
+                "max_terms": {
+                  "description": "Maximum conditional normal components, from 1 through 1,000,000.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "omitted_mass_budget": {
+                  "description": "Maximum omitted Poisson probability, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
                 }
               },
               "required": [
                 "jump_intensity",
                 "jump_mean",
-                "jump_vol"
+                "jump_vol",
+                "omitted_mass_budget",
+                "max_terms"
               ],
               "type": "object"
             }
@@ -694,6 +707,17 @@
             }
           ],
           "description": "Original (cut-off) pool balance the deal's cumulative-loss triggers,\nclean-up call factor and cumulative-loss/timing default curves are\nstated against. `None` reconstructs it as the current balance plus\n`cumulative_defaults`, `cumulative_prepayments` and\n`cumulative_scheduled_amortization` (see\n[`Self::original_balance_or_reconstructed`]); supply it when those\ntallies are incomplete. Target curves require an explicit positive balance.\nCurrent collateral may exceed it following par build."
+        },
+        "rating_factor_table": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RatingFactorTable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Selected dimensionless rating-factor snapshot for performing collateral.\nA missing selection leaves optional WARF unavailable."
         },
         "reinvestment_period": {
           "anyOf": [
@@ -2095,6 +2119,40 @@
         }
       ]
     },
+    "CalibrationSnapshot": {
+      "additionalProperties": false,
+      "description": "Caller-selected immutable calibration identity and intended use.",
+      "properties": {
+        "applicability": {
+          "description": "Population, purpose and restrictions on use.",
+          "type": "string"
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Effective date of this version."
+        },
+        "id": {
+          "description": "Scale or table identifier, trimmed and normalized to ASCII lowercase on admission.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Citation or provenance of the supplied data.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Explicit source revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "source",
+        "effective_date",
+        "applicability"
+      ],
+      "type": "object"
+    },
     "CallAssumption": {
       "additionalProperties": false,
       "description": "Assumed optional redemption on a date at a price.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_valuations_structured_credit::structured_credit::{\n    CallAssumption, CallScope,\n};\nuse time::Month;\n\nlet date = Date::from_calendar_date(2027, Month::January, 15).unwrap();\nlet call = CallAssumption::new(date, 100.0);\nassert_eq!(call.scope, CallScope::Deal);\n```",
@@ -3245,6 +3303,13 @@
               },
               "type": "array"
             },
+            "psd_tolerance": {
+              "description": "Explicit PSD pivot tolerance in [0, 1) for unit-diagonal coefficients.",
+              "exclusiveMaximum": 1.0,
+              "format": "double",
+              "minimum": 0.0,
+              "type": "number"
+            },
             "structure": {
               "const": "matrix",
               "type": "string"
@@ -3253,7 +3318,8 @@
           "required": [
             "structure",
             "correlations",
-            "labels"
+            "labels",
+            "psd_tolerance"
           ],
           "type": "object"
         }
@@ -5470,6 +5536,7 @@
           "description": "`R(t) = R_0 * (N_0 / N(t))^alpha`, `alpha in (0, 1]` -- softened decline.",
           "properties": {
             "inverse_power": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power exponent (`alpha`).",
@@ -5493,6 +5560,7 @@
           "description": "`R(t) = max(floor, R_0 * (N_0 / N(t)))`.",
           "properties": {
             "floored_inverse": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -5516,6 +5584,7 @@
           "description": "`R(t) = clamp(R_0 * (1 - beta * (N(t)/N_0 - 1)), floor, R_0)`.",
           "properties": {
             "linear_decline": {
+              "additionalProperties": false,
               "properties": {
                 "floor": {
                   "description": "Minimum recovery rate floor.",
@@ -5547,9 +5616,13 @@
       "description": "Specification for dynamic (notional-dependent) recovery rate.\n\nModels the relationship between the accreted notional and the recovery\nrate in default. As PIK accrual increases the notional relative to the\noriginal base, recovery declines according to the chosen [`DynamicRecoveryModel`].\nDeserialization enforces the same parameter invariants as the constructors.",
       "properties": {
         "base_notional": {
+          "default": null,
           "description": "Base (reference) notional `N_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "base_recovery": {
           "description": "Base (reference) recovery rate `R_0`.",
@@ -5563,7 +5636,6 @@
       },
       "required": [
         "base_recovery",
-        "base_notional",
         "model"
       ],
       "type": "object"
@@ -5661,14 +5733,22 @@
       "description": "Specification for endogenous (leverage-dependent) hazard rate.\n\nModels the relationship between a firm's leverage and its instantaneous\nhazard rate, allowing PIK accretion to change the hazard through the\nupdated debt balance.\nDeserialization validates the parameters and rejects incomplete or\ninconsistent tabular calibrations before they can be evaluated.",
       "properties": {
         "base_hazard_rate": {
+          "default": null,
           "description": "Base (reference) hazard rate `lambda_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "base_leverage": {
+          "default": null,
           "description": "Base (reference) leverage level `L_0`.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "leverage_hazard_map": {
           "$ref": "#/$defs/LeverageHazardMap",
@@ -5676,8 +5756,6 @@
         }
       },
       "required": [
-        "base_hazard_rate",
-        "base_leverage",
         "leverage_hazard_map"
       ],
       "type": "object"
@@ -6546,12 +6624,13 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nTwo calibration modes, selected by `hw1f_sigma`:\n- `hw1f_sigma > 0` (stochastic): the pricer fits a time-dependent θ(t)\n  to the facility's discount curve and reads the initial short rate\n  from that curve; the supplied `initial`/`theta` are ignored.\n- `hw1f_sigma == 0` (deterministic parity mode): the supplied constant\n  `initial` and `theta` are used verbatim, with no curve fitting.\n\nConsequently the σ → 0 limit of the stochastic mode does **not**\nconverge to the σ = 0 branch unless the supplied `initial`/`theta`\nare themselves curve-consistent. When running a volatility ladder\ndown to zero, keep σ strictly positive for curve-fitted dynamics.",
+          "description": "Hull-White 1-factor model for short rate.\n\nModels short rate as: dr_t = κ[θ(t) - r_t]dt + σ dW_t\n\nThe discount curve determines the initial rate and fitted shift,\nincluding the deterministic zero-volatility limit.",
           "properties": {
             "hull_white_1f": {
+              "additionalProperties": false,
               "properties": {
                 "hw1f_mean_reversion": {
-                  "description": "Hull-White 1F mean reversion speed κ, per year.",
+                  "description": "Hull-White 1F mean reversion speed κ per year. Zero selects the Ho–Lee limit.",
                   "format": "double",
                   "type": "number"
                 },
@@ -6559,23 +6638,11 @@
                   "description": "Hull-White 1F short-rate volatility σ, absolute annual decimal\n(`0.01` = 100 bp).",
                   "format": "double",
                   "type": "number"
-                },
-                "initial": {
-                  "description": "Initial short rate used only when `hw1f_sigma == 0`. For a stochastic\nprocess, the pricer derives the initial rate from the facility's\ndiscount curve at the valuation anchor.",
-                  "format": "double",
-                  "type": "number"
-                },
-                "theta": {
-                  "description": "Constant mean reversion level used only when `hw1f_sigma == 0`. For a\nstochastic process, the pricer fits a time-dependent θ(t) to the\nfacility's discount curve.",
-                  "format": "double",
-                  "type": "number"
                 }
               },
               "required": [
                 "hw1f_mean_reversion",
-                "hw1f_sigma",
-                "initial",
-                "theta"
+                "hw1f_sigma"
               ],
               "type": "object"
             }
@@ -6796,6 +6863,7 @@
           "description": "`lambda(t) = lambda_0 * (L(t) / L_0)^beta`",
           "properties": {
             "power_law": {
+              "additionalProperties": false,
               "properties": {
                 "exponent": {
                   "description": "Power-law exponent (`beta`).",
@@ -6819,6 +6887,7 @@
           "description": "`lambda(t) = lambda_0 * exp(beta * (L(t) - L_0))`",
           "properties": {
             "exponential": {
+              "additionalProperties": false,
               "properties": {
                 "sensitivity": {
                   "description": "Exponential sensitivity (`beta`).",
@@ -6842,6 +6911,7 @@
           "description": "Tabular: linear interpolation from empirical calibration.",
           "properties": {
             "tabular": {
+              "additionalProperties": false,
               "properties": {
                 "hazard_points": {
                   "description": "Corresponding hazard rates at each breakpoint.",
@@ -7105,7 +7175,7 @@
       "description": "Market conditions that affect prepayment behavior.",
       "properties": {
         "refi_rate": {
-          "description": "Finite annual decimal refinancing rate for Richard-Roll incentives; may be negative.",
+          "description": "Finite annual decimal refinancing rate for RefinancingBurnout incentives; may be negative.",
           "format": "double",
           "type": "number"
         }
@@ -7288,7 +7358,7 @@
               "type": "null"
             }
           ],
-          "description": "Interest rate process specification (for floating rates).\n\nIf None, assumes fixed rate (no stochastic dynamics)."
+          "description": "Interest rate process specification (for floating rates).\n\nIf absent, floating facilities use deterministic index forwards."
         },
         "util_credit_corr": {
           "default": null,
@@ -7470,7 +7540,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))`, which hard-clamps\nthe result to `[0, base_recovery]`. The clamp introduces a small kink\nin recovery as a function of the accreted notional; paths far into\nthe clamped region all contribute the same (floored/capped) recovery.\nNo smoothed (e.g. logistic) recovery rule is applied."
+          "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))` with the selected\nbase plateau and contractual floor. A failed evaluation rejects pricing."
         },
         "endogenous_hazard": {
           "anyOf": [
@@ -7684,6 +7754,16 @@
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
       "properties": {
+        "asian_control_pilot_groups": {
+          "description": "Select geometric control for a GBM arithmetic Asian by supplying 2 through\n10 million independent pilot groups. Requires an explicit held-out\n`mc_paths` budget. Omission selects plain Monte Carlo.",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "asw_forward_curve_id": {
           "anyOf": [
             {
@@ -7761,7 +7841,7 @@
           "description": "Optional government discount curve identifier for the bond `g_spread` metric.\n\nThe metric subtracts this curve's par yield from the bond's yield. It\nenters no price, and `g_spread` is an error when it is unset."
         },
         "hazard_mean_reversion": {
-          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. Capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX),\nabove which the binomial lattice's conditional variance collapses far\nenough to distort option values. Requires `credit_curve_id`.\n\nNote that mean reversion narrows the feasible correlation range: it\nskews the per-node marginal transition probabilities away from ½, and\ntwo Bernoulli marginals admit only correlations inside their Fréchet\nbounds. At `KAPPA_MAX` on both factors over a five-year lattice the\nfeasible `|ρ|` can fall to around `0.12`. Calibration rejects an\nunattainable correlation and reports the lattice-wide maximum, which is\nalso available up front from\n[`RatesCreditTree::max_feasible_correlation`](finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree::max_feasible_correlation).",
+          "description": "Mean-reversion speed of the hazard factor (κ_λ) on the rates-credit\nlattice, annualised.\n\n`None` and `0.0` both mean no reversion. The centered binary law\nrequires interior branch weights and checks correlation at every row.",
           "format": "double",
           "type": [
             "number",
@@ -7785,7 +7865,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit model\nchecks stochastic support and variance retention on the actual grid.",
           "format": "double",
           "type": [
             "number",
@@ -7863,7 +7943,7 @@
           "description": "Compounding of the OAS, when it differs from the instrument's other\nspread quotes. Unset, the OAS uses the instrument's `quote_compounding`;\nagency MBS and structured-credit tranches, which state none, use semiannual.\n\nThe OAS is added to the risk-free rate on its compounding: a semiannual\n(`{\"periodic\": 2}`) OAS discounts at `1 + (z + oas) / 2` per half\nyear. Must be `\"continuous\"` or periodic. The Bloomberg OAS screen shows\na semiannual curve for a euro bond too, whose Z-spread is annual, so set\nthis to `{\"periodic\": 2}` to compare such a bond with it."
         },
         "rate_credit_correlation": {
-          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\n`None` and `0.0` both mean independent factors. A non-zero value is\nonly meaningful when **both** factor volatilities are positive;\notherwise it is rejected as an inert input rather than ignored.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
+          "description": "Instantaneous correlation between the short-rate and hazard-rate\nshocks on the rates-credit lattice, in `[-1, 1]`.\n\nSupply an explicit value for two positive volatilities, including\nzero for independence. Omit when either factor is deterministic.\nRequires `credit_curve_id`.\n\nFeasibility depends on the mean-reversion settings — see\n[`Self::hazard_mean_reversion`].",
           "format": "double",
           "type": [
             "number",
@@ -7880,6 +7960,31 @@
             }
           ],
           "description": "Required absolute premium and relative time-value tolerances on the rough Heston Fourier route."
+        },
+        "rough_history_budget": {
+          "description": "Maximum total kernel-cell visits plus state updates, including both\nantithetic legs. Required on live rough equity Monte Carlo routes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_steps": {
+          "description": "Positive count of uniform base intervals for live rough equity Monte Carlo.\nRough Bergomi adds interior strip ends before checking the history budget.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rough_use_parallel": {
+          "description": "Explicitly select parallel (true) or serial (false) execution for live\nrough equity Monte Carlo. Either choice uses the same estimator streams.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "structured_credit_pool_granularity": {
           "anyOf": [
@@ -7987,6 +8092,54 @@
       ],
       "type": "object"
     },
+    "MonthlyControls": {
+      "additionalProperties": false,
+      "description": "Normal-factor quadrature controls for a monthly default or prepayment expectation.",
+      "properties": {
+        "cutoff": {
+          "description": "Positive symmetric limit in standard deviations.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_depth": {
+          "description": "Maximum adaptive bisection depth per interval.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_evaluations": {
+          "description": "Total callback cap across all intervals.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "description": "Gauss–Legendre nodes per panel, one of 2, 4, 8 or 16.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tail_budget": {
+          "description": "Maximum omitted two-sided probability in (0,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "tolerance": {
+          "description": "Positive absolute error-estimator budget in monthly probability units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cutoff",
+        "tail_budget",
+        "order",
+        "tolerance",
+        "max_depth",
+        "max_evaluations"
+      ],
+      "type": "object"
+    },
     "OidEirSpec": {
       "additionalProperties": false,
       "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects).",
@@ -8055,6 +8208,13 @@
           "type": "object"
         }
       ]
+    },
+    "OpenUnitIntervalF64Wire": {
+      "description": "Finite JSON number in the open interval `(0, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
     },
     "Opening": {
       "additionalProperties": false,
@@ -9159,6 +9319,12 @@
         }
       ]
     },
+    "PositiveF64Wire": {
+      "description": "Finite JSON number that is strictly greater than zero.\n\nThis type is used by serde field adapters so runtime deserialization and\ngenerated schemas enforce the same positive-number contract.",
+      "exclusiveMinimum": 0.0,
+      "format": "double",
+      "type": "number"
+    },
     "PrepaymentApplicationOrder": {
       "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments.\n\n[`AmortizationSpec::StepRemaining`] fixes the balance after each date instead\nof the installments, so no order changes it: a prepayment always reduces the\nnext payments.",
       "oneOf": [
@@ -9742,6 +9908,59 @@
         }
       ]
     },
+    "RatingFactorRow": {
+      "additionalProperties": false,
+      "description": "One supplied source-to-canonical mapping and dimensionless factor.",
+      "properties": {
+        "factor": {
+          "description": "Finite nonnegative factor, in the selected methodology's units.",
+          "format": "double",
+          "type": "number"
+        },
+        "rating": {
+          "$ref": "#/$defs/CreditRating",
+          "description": "Rated, non-default grade."
+        },
+        "source_symbol": {
+          "description": "Source symbol mapped explicitly to the canonical rating.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_symbol",
+        "rating",
+        "factor"
+      ],
+      "type": "object"
+    },
+    "RatingFactorTable": {
+      "additionalProperties": false,
+      "description": "Ordered factors for one explicitly selected methodology.",
+      "properties": {
+        "methodology": {
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/RatingFactorRow"
+          },
+          "type": "array"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/CalibrationSnapshot"
+        },
+        "units": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot",
+        "methodology",
+        "units",
+        "rows"
+      ],
+      "type": "object"
+    },
     "Recipient": {
       "additionalProperties": false,
       "description": "Individual payment recipient within a tier",
@@ -9909,7 +10128,7 @@
       "description": "Immutable, validated assumptions with exactly one primary credit input."
     },
     "RecoverySpec": {
-      "description": "Recovery model specification for configuration and serialization.\n\nAllows recovery model selection without constructing the full model.",
+      "description": "An explicitly selected common recovery law.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -9931,33 +10150,47 @@
         {
           "additionalProperties": false,
           "properties": {
-            "factor_correlation": {
-              "$ref": "#/$defs/CorrelationWire",
-              "description": "Systematic standard-normal loading in [-1, 1]; positive means low recovery in stress."
+            "center": {
+              "$ref": "#/$defs/OpenUnitIntervalF64Wire"
             },
-            "mean_recovery": {
-              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
-              "description": "Zero-total-shock recovery location in [0, 1], not the unconditional mean."
+            "logit_scale": {
+              "$ref": "#/$defs/PositiveF64Wire"
             },
-            "recovery_volatility": {
-              "description": "Local shock scale in [0, 0.5], not realized recovery standard deviation.",
-              "format": "double",
-              "maximum": 0.5,
-              "minimum": 0.0,
-              "type": "number"
+            "systematic_loading": {
+              "$ref": "#/$defs/CorrelationWire"
             },
             "type": {
-              "const": "market_correlated",
+              "const": "logistic_normal",
               "type": "string"
             }
           },
           "required": [
             "type",
-            "mean_recovery",
-            "recovery_volatility",
-            "factor_correlation"
+            "center",
+            "logit_scale",
+            "systematic_loading"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "RegimeInitialization": {
+      "description": "Initial regime immediately before the first simulated month.",
+      "oneOf": [
+        {
+          "const": "age_only",
+          "description": "Start Low at origination and use the chain's age distribution without survivor information.",
+          "type": "string"
+        },
+        {
+          "const": "known_low",
+          "description": "A previously observed Low regime at the supplied completed age.",
+          "type": "string"
+        },
+        {
+          "const": "known_high",
+          "description": "A previously observed High regime at the supplied positive completed age.",
+          "type": "string"
         }
       ]
     },
@@ -11415,88 +11648,76 @@
         },
         {
           "additionalProperties": false,
-          "description": "Intensity process (Cox model) for default.\n\nMean-reverting intensity with factor loading.",
+          "description": "Compensated lognormal annual intensity driven by a product factor.",
           "properties": {
             "base_hazard": {
-              "description": "Finite nonnegative intensity per year, with no probability upper bound.",
+              "description": "Nonnegative base intensity in inverse years.",
               "format": "double",
               "minimum": 0.0,
               "type": "number"
             },
-            "correlation": {
-              "default": 0.2,
-              "description": "Asset correlation",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "description": "Loading (β) on the systematic factor, clamped to [-1, 1]",
+            "log_loading": {
+              "description": "Signed log-intensity response to a one-sigma adverse factor move.",
               "format": "double",
               "type": "number"
             },
             "mean_reversion": {
-              "description": "Mean reversion speed",
+              "description": "Stationary product factor reversion in inverse years. Zero selects persistence.",
               "format": "double",
+              "minimum": 0.0,
               "type": "number"
             },
             "model": {
-              "const": "intensity_process",
+              "const": "lognormal_intensity",
               "type": "string"
-            },
-            "volatility": {
-              "description": "Intensity volatility",
-              "format": "double",
-              "type": "number"
             }
           },
           "required": [
             "model",
             "base_hazard",
-            "factor_loading",
-            "mean_reversion",
-            "volatility"
+            "log_loading",
+            "mean_reversion"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Factor-correlated CDR model.\n\nSimple model that shocks base CDR by systematic factor.",
+          "description": "Multiplicative shock to a conditional monthly default curve.",
           "properties": {
             "base_spec": {
               "$ref": "#/$defs/DefaultModelSpec",
-              "description": "Base deterministic default specification"
+              "description": "Conditional CDR assumption, excluding original-balance targets."
             },
-            "cdr_volatility": {
-              "description": "CDR volatility",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "description": "Factor loading",
+            "log_loading": {
+              "description": "Signed log-rate loading. Positive values increase default at low factors.",
               "format": "double",
               "type": "number"
             },
             "model": {
               "const": "factor_correlated",
               "type": "string"
+            },
+            "monthly_cap": {
+              "$ref": "#/$defs/ClosedUnitIntervalF64Wire",
+              "description": "Explicit maximum monthly conditional default probability."
             }
           },
           "required": [
             "model",
             "base_spec",
-            "factor_loading",
-            "cdr_volatility"
+            "log_loading",
+            "monthly_cap"
           ],
           "type": "object"
         }
       ]
     },
     "StochasticPrepaySpec": {
-      "description": "Stochastic prepayment model specification.\n\nAllows prepayment model selection and configuration without\nconstructing the full model, enabling serialization and deferred construction.",
+      "description": "Product-owned prepayment scenario applied once per model month.",
       "oneOf": [
         {
           "$ref": "#/$defs/PrepaymentModelSpec",
-          "description": "Use deterministic prepayment model (no stochastic component).",
+          "description": "Apply the unshocked cashflow curve.",
           "properties": {
             "model": {
               "const": "deterministic",
@@ -11510,19 +11731,14 @@
         },
         {
           "additionalProperties": false,
-          "description": "Factor-correlated prepayment model.\n\nSimple stochastic model that shocks base CPR by systematic factor.",
+          "description": "Shock the annual CPR before conversion to monthly mortality.",
           "properties": {
             "base_spec": {
               "$ref": "#/$defs/PrepaymentModelSpec",
-              "description": "Base deterministic prepayment specification"
+              "description": "Conditional CPR curve. ABS count benchmarks cannot be shocked."
             },
-            "cpr_volatility": {
-              "description": "CPR volatility (typical: 0.15-0.30)",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "description": "Factor loading (typical: 0.3-0.5)",
+            "log_loading": {
+              "description": "Signed log-CPR response to a one-sigma common factor move.",
               "format": "double",
               "type": "number"
             },
@@ -11534,48 +11750,61 @@
           "required": [
             "model",
             "base_spec",
-            "factor_loading",
-            "cpr_volatility"
+            "log_loading"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Richard-Roll prepayment model for RMBS.\n\nFull stochastic model with refinancing incentive, seasoning and\nburnout.",
+          "description": "Rate-sensitive refinancing with feedback against baseline monthly speed.",
           "properties": {
             "base_cpr": {
-              "description": "Base CPR at full seasoning",
+              "description": "Full-season annual CPR in [0,1].",
               "format": "double",
               "type": "number"
+            },
+            "baseline_controls": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MonthlyControls"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required for a nonzero stochastic burnout baseline. Bounds all\nGaussian integration work for one monthly baseline calculation."
             },
             "burnout_rate": {
-              "description": "Burnout decay rate",
+              "description": "Monthly feedback coefficient in [0,1].",
               "format": "double",
               "type": "number"
             },
-            "cpr_volatility": {
-              "default": 0.2,
-              "description": "CPR volatility",
+            "initial_burnout": {
+              "description": "Remaining prepayment propensity in [0,1] at the start of the first simulation month.",
               "format": "double",
               "type": "number"
             },
-            "factor_loading": {
-              "default": 0.4,
-              "description": "Factor loading for correlation",
+            "log_loading": {
+              "description": "Signed log-CPR response to a one-sigma common factor move.",
               "format": "double",
               "type": "number"
             },
             "model": {
-              "const": "richard_roll",
+              "const": "refinancing_burnout",
               "type": "string"
             },
             "pool_coupon": {
-              "description": "AssetPool weighted average coupon",
+              "description": "Annual decimal weighted average coupon.",
               "format": "double",
               "type": "number"
             },
             "refi_sensitivity": {
-              "description": "Refinancing sensitivity (gamma)",
+              "description": "Nonnegative amplitude of the refinancing response.",
+              "format": "double",
+              "type": "number"
+            },
+            "refi_slope": {
+              "description": "Nonnegative arctangent slope per unit decimal rate.",
               "format": "double",
               "type": "number"
             }
@@ -11584,34 +11813,34 @@
             "model",
             "base_cpr",
             "refi_sensitivity",
+            "refi_slope",
             "pool_coupon",
-            "burnout_rate"
+            "burnout_rate",
+            "initial_burnout",
+            "log_loading"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Regime-switching prepayment model.\n\nTwo-state Markov model, initially in the low regime at origination.\nEvery simulated month transitions before computing its monthly rate.\nLatent transition draws are independent of the systematic CPR shock.",
+          "description": "Low-origin two-state model with monthly transitions before each observation.",
           "properties": {
-            "cpr_volatility": {
-              "default": 0.2,
-              "description": "CPR volatility for systematic prepayment shocks.",
-              "format": "double",
-              "type": "number"
-            },
-            "factor_loading": {
-              "default": 0.4,
-              "description": "Factor loading for systematic prepayment shocks.",
-              "format": "double",
-              "type": "number"
-            },
             "high_cpr": {
-              "description": "CPR in high prepayment regime",
+              "description": "Upper annual CPR in [low_cpr,1].",
+              "format": "double",
+              "type": "number"
+            },
+            "initialization": {
+              "$ref": "#/$defs/RegimeInitialization",
+              "description": "Observed prior regime or explicit age-only initialization from Low."
+            },
+            "log_loading": {
+              "description": "Signed log-CPR response to a one-sigma common factor move.",
               "format": "double",
               "type": "number"
             },
             "low_cpr": {
-              "description": "CPR in low prepayment regime",
+              "description": "Lower annual CPR in [0,1].",
               "format": "double",
               "type": "number"
             },
@@ -11620,22 +11849,24 @@
               "type": "string"
             },
             "transition_down": {
-              "description": "Transition probability: high -> low (per month)",
+              "description": "Monthly probability of switching from high to low.",
               "format": "double",
               "type": "number"
             },
             "transition_up": {
-              "description": "Transition probability: low -> high (per month)",
+              "description": "Monthly probability of switching from low to high.",
               "format": "double",
               "type": "number"
             }
           },
           "required": [
             "model",
+            "initialization",
             "low_cpr",
             "high_cpr",
             "transition_up",
-            "transition_down"
+            "transition_down",
+            "log_loading"
           ],
           "type": "object"
         }
@@ -11890,7 +12121,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional market conditions; required for routes consuming `refi_rate`\n(Richard-Roll stochastic prepayment)."
+          "description": "Optional market conditions; required for routes consuming `refi_rate`\n(RefinancingBurnout stochastic prepayment)."
         },
         "maturity": {
           "$ref": "#/$defs/DateWire",
@@ -11969,7 +12200,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional stochastic recovery model for `price_stochastic`:\n`MarketCorrelated` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at the supplied flat recovery."
+          "description": "Optional stochastic recovery model for `price_stochastic`:\n`LogisticNormal` recoveries move with the systematic factor (and\ndisperse per name), so a path with heavy defaults also recovers\nless. `None` keeps recoveries constant at the supplied flat recovery."
         },
         "tranche_draws": {
           "description": "Scheduled lender draws on notes after closing, ascending by date\n([`TrancheDraw`]); empty for a fully funded structure.",
@@ -12545,7 +12776,7 @@
       "oneOf": [
         {
           "const": "calendar_365",
-          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_models::closed_form::DEFAULT_THETA_DAYS_PER_YEAR`] (365).",
+          "description": "Calendar-day theta: annual theta divided by\n[`finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR`] (365).",
           "type": "string"
         },
         {

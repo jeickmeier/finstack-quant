@@ -79,12 +79,11 @@ fn default_count_full_distributions_and_reused_endpoint_buffers() {
 
 #[test]
 fn default_count_matches_subsets_at_transition_sizes_and_correlation_wings() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let cases = reference().conditional;
     let marginals = count_reference().wing_marginals;
     assert_eq!(cases.len(), 7);
     for ConditionalCase { n, rho, z, pmf } in cases {
-        let correlation = pricer.smooth_correlation_boundary(rho);
         let marginal_pds = &marginals[&n.to_string()];
         assert_eq!(marginal_pds.len(), n);
         let probabilities: Vec<_> = marginal_pds
@@ -96,7 +95,7 @@ fn default_count_matches_subsets_at_transition_sizes_and_correlation_wings() {
                     .expect("valid marginal probability");
                 pricer
                     .copula()
-                    .conditional_default_prob_prepared(threshold, &[z], correlation)
+                    .conditional_default_prob_prepared(threshold, &[z], rho)
                     .expect("valid copula inputs")
             })
             .collect();
@@ -201,7 +200,7 @@ fn index(survival: &[f64], weights: &[f64], recoveries: &[f64]) -> Result<Credit
 }
 
 fn capped(index: &CreditIndexData, exposure: PoolExposure) -> f64 {
-    CdsTranchePricer::new()
+    CdsTranchePricer::gaussian()
         .calculate_equity_tranche_capped(100.0, 0.25, index, date!(2026 - 01 - 01), exposure)
         .expect("capped expectation")
 }
@@ -272,7 +271,7 @@ fn count_candidate_preserves_invalid_input_and_old_work_rejections() {
         &[0.4; 3000],
     )
     .expect("large pool");
-    let error = CdsTranchePricer::new()
+    let error = CdsTranchePricer::gaussian()
         .calculate_equity_tranche_capped(
             7.0,
             0.25,

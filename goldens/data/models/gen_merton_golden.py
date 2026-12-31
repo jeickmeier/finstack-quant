@@ -42,7 +42,7 @@ Sections
   `MidPointCdsEngine` run on a `SurvivalProbabilityCurve` whose quarterly nodes
   are the model's survival function (closed-form 1 - N(-d2) for a terminal
   barrier, the QuantLib Black-Cox hitting probability for a first-passage one).
-- cds_calibration: `MertonModel::from_cds_spread` fed the QuantLib par spread
+- cds_calibration: `MertonModel::from_cds_proxy_spread` fed the QuantLib par spread
   of a known terminal-barrier model; the expected asset volatility is the one
   the spread was generated from.
 - hazard_curve: `MertonModel::to_hazard_curve` survival at its pillars against
@@ -566,6 +566,8 @@ for cid, v, sigma, b, r, q, g, maturity, recovery in CDS_CASES:
         cid,
         reference=CDS_REFERENCE,
         **model_fields(v, sigma, b, r, q, g),
+        cds_intervals=int(maturity * 4),
+        survival_basis="terminal_proxy" if g is None else "unconditional",
         maturity=maturity,
         recovery=recovery,
         expected={"par_spread": spread, "tolerance_abs": tolerance},
@@ -576,7 +578,7 @@ CALIBRATION_REFERENCE = (
     "quote = the cds_par_spread reference (QuantLib MidPointCdsEngine) of a terminal-barrier model with the "
     "stated asset volatility; expected asset_vol is that generating volatility"
 )
-BRENT_TOLERANCE = 1e-10  # from_cds_spread's documented coordinate tolerance on sigma
+BRENT_TOLERANCE = 1e-10  # explicit volatility coordinate tolerance
 # (id, asset_value, asset_vol, barrier, rate, payout, maturity, recovery)
 CALIBRATION_CASES = [
     ("terminal_5y", 100.0, 0.25, 80.0, 0.04, 0.00, 5.0, 0.40),
@@ -593,6 +595,7 @@ for cid, v, sigma, b, r, q, maturity, recovery in CALIBRATION_CASES:
         "cds_calibration",
         cid,
         reference=CALIBRATION_REFERENCE,
+        cds_intervals=int(maturity * 4),
         cds_spread_bp=spread * 10_000.0,
         recovery=recovery,
         debt_barrier=b,
@@ -637,6 +640,7 @@ for cid, v, sigma, b, r, q, g, tenors, off_pillar in HAZARD_CASES:
         cid,
         reference=HAZARD_REFERENCE,
         **model_fields(v, sigma, b, r, q, g),
+        survival_basis="terminal_proxy" if g is None else "unconditional",
         tenors=tenors,
         recovery=0.40,
         off_pillar_times=off_pillar,
@@ -770,7 +774,7 @@ def report_model_checks(
     for i, t in enumerate(horizons):
         pd = model_pd(v, sigma, b, r, q, g, t)
         checks.append(check("default_probabilities", pd, EPS_PD, False, i))
-        if g is None or g == 0.0:
+        if g is None:
             # d2 is elementary arithmetic; 1e-12 relative is a few ulps of headroom.
             checks.append(check("distance_to_default", d2_terminal(v, sigma, b, r, q, t), 1e-12, True, i))
         # d/dPD of -ln(1 - PD LGD)/T, times EPS_PD.
@@ -792,7 +796,7 @@ def report_model_checks(
                 )
             )
     spread, spread_tolerance = cds_reference(v, sigma, b, r, q, g, maturity, recovery)
-    checks.append(check("cds_par_spread", spread, spread_tolerance, False))
+    checks.append(check("cds_proxy_spread", spread, spread_tolerance, False))
     if g is None:
         equity, equity_vol = merton_equity(v, sigma, b, r, q, maturity)
         equity_tolerance = EPS_PD * (v * math.exp(-q * maturity) + b * math.exp(-r * maturity))
@@ -824,9 +828,11 @@ for cid, v, sigma, b, r, q, g, horizons, maturity, recovery in REPORT_MODEL_CASE
         horizons=horizons,
         maturity=maturity,
         recovery=recovery,
+        cds_intervals=int(maturity * 4),
+        survival_basis="terminal_proxy" if g is None else "unconditional",
         checks=report_model_checks(v, sigma, b, r, q, g, horizons, maturity, recovery),
         # A first-passage breach extinguishes equity early, invalidating the terminal equity and debt-spread formulas.
-        rejected=[] if g is None else ["debt_spread", "implied_equity"],
+        rejected=[] if g is None else ["debt_spread", "distance_to_default", "implied_equity"],
     )
 
 # Equity source: Hull's Example 24.3 firm with its debt of 10 split as 8 due
@@ -851,6 +857,8 @@ case(
     },
     horizons=[t],
     maturity=t,
+    cds_intervals=4,
+    survival_basis="terminal_proxy",
     recovery=0.40,
     checks=[
         # 8 + 4/2 is exact in binary floating point.

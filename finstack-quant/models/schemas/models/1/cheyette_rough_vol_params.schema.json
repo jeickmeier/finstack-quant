@@ -88,6 +88,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/cheyette_rough_vol_params.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Cheyette + rough stochastic volatility model parameters.",
   "examples": [
     {
@@ -118,7 +119,7 @@
   ],
   "properties": {
     "eta": {
-      "description": "Vol-of-vol scaling (η > 0).",
+      "description": "Vol-of-vol scaling (η ≥ 0).",
       "format": "double",
       "type": "number"
     },
@@ -127,7 +128,7 @@
       "description": "Hurst exponent H ∈ (0, 0.5) for the rough vol driver."
     },
     "kappa": {
-      "description": "Mean reversion of the short rate (κ > 0).",
+      "description": "Mean reversion of the short rate (κ ≥ 0).",
       "format": "double",
       "type": "number"
     },

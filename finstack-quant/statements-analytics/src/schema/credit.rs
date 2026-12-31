@@ -184,7 +184,7 @@ pub(super) fn score_series_examples() -> Result<Vec<Value>> {
     use finstack_quant_models::credit::scoring::{ZmijewskiInput, zmijewski_score};
     let score = zmijewski_score(&ZmijewskiInput {
         net_income_to_total_assets: 0.05,
-        total_liabilities_to_total_assets: 0.5,
+        total_debt_to_total_assets: 0.5,
         current_assets_to_current_liabilities: 1.5,
     })?;
     example(&crate::analysis::ScoreSeries::new(

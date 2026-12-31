@@ -1,5 +1,6 @@
 //! Embedded structured-credit assumptions registry.
 
+#[cfg(test)]
 use crate::structured_credit::pricing::stochastic::calibrations::{
     CloCalibration, CmbsCalibration, RmbsCalibration,
 };
@@ -61,6 +62,7 @@ impl StructuredCreditAssumptionRegistry {
         self.document.simulation.pool_balance_cleanup_threshold
     }
 
+    #[cfg(test)]
     pub(crate) fn rmbs_stochastic_calibration(&self, id: &str) -> Result<RmbsCalibration> {
         let record = self
             .document
@@ -80,6 +82,7 @@ impl StructuredCreditAssumptionRegistry {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn clo_stochastic_calibration(&self, id: &str) -> Result<CloCalibration> {
         let record = self
             .document
@@ -97,6 +100,7 @@ impl StructuredCreditAssumptionRegistry {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn cmbs_stochastic_calibration(&self, id: &str) -> Result<CmbsCalibration> {
         let record = self
             .document

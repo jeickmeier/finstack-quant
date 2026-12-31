@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-07: Monthly pool defaults and per-name copula sampling
 
 - Decision status: **Accepted — full package on 2026-11-12**.
-- Implementation status: Current behavior observed in the source below. The accepted contract requires Rust and product caller reconciliation.
-- Validation status: Independent scalar, quadrature and draw-assignment examples evaluated. Production, host, market and product qualification were not run.
+- Implementation status: Checked deterministic, single-factor copula, capped factor-rate and lognormal intensity routes. Product integration preserves original asset identity and resolves the supplied hazard dates locally.
+- Validation status: All 89 credit pool tests in the Rust workspace run passed, including boundary and matrix admission checks.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -162,7 +162,27 @@
    [instrument collateral](../valuations-structured-credit/08-instrument-collateral.md),
    [local hazard](../core-market/hazard-survival.md), [pool correlation](08-prepayment-and-pool-correlation.md).
 
-## Observed behavior
+## Implementation reconciliation
+
+[Monthly models](../../../../finstack-quant/models/src/credit/pool/default)
+delegate conditional curves and original-balance targets to the cashflow
+owner. A target requires explicit available exposure via `target_mdr`.
+An active stochastic multiplier refuses targets. The lognormal kernel
+uses a signed compensated shock and a controlled probability integral.
+It reports tail mass, interior estimate discrepancy and work. Product
+factor persistence stays in the scenario configuration.
+
+The [period default kernel](../../../../finstack-quant/models/src/credit/pool/default/per_name.rs)
+resolves the full set of live marginals against a shared mixing draw.
+Empty and all-endpoint requests skip that draw. The product addresses
+mixing, default and recovery independently by period and original asset.
+[Instrument flows](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/period.rs)
+use the local conditional default operation on the supplied dates.
+The one-year `1e-20` hazard control distinguishes this calculation from
+division of rounded absolute survivals. Reversed and pre-base intervals
+are checked failures.
+
+## Historical observations at the source revision
 
 - Spec constructors clamp CDR, loadings, volatility and correlation, and
   deterministic `build` returns `None`. The copula paths clip threshold
@@ -184,7 +204,7 @@
 
 ## Evidence
 
-Owners: [Pool default implementations](../../../../finstack-quant/models/src/credit/pool/default), [product factor selection](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs), [period and monthly planning](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine.rs), [pool flow paths](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs), and [instrument hazard flows](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows.rs). Inline tests cover sampled conditions, expectation checks and the live mean-reversion route. References: [Gaussian copula](../../../REFERENCES.md#li-2000-gaussian-copula), [Intensity models](../../../REFERENCES.md#lando-1998).
+Owners: [Pool default implementations](../../../../finstack-quant/models/src/credit/pool/default), [product factor selection](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pricing_methods.rs), [period and monthly planning](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/path.rs), [pool flow paths](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs), and [instrument hazard flows](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/mod.rs). Inline tests cover sampled conditions, expectation checks and the live mean-reversion route. References: [Gaussian copula](../../../REFERENCES.md#li-2000-gaussian-copula), [Intensity models](../../../REFERENCES.md#lando-1998).
 
 ### Independent review evidence
 
@@ -221,8 +241,3 @@ Owners: [Pool default implementations](../../../../finstack-quant/models/src/cre
   endpoint and seeded pair cases, multimonth and finite-pool product
   evidence, existing host and wire checks, and credit/recovery ownership
   reconciliation. The examples are independent scalar oracles.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).

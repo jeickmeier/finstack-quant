@@ -1,7 +1,7 @@
 //! Ohlson O-Score logistic bankruptcy prediction model (1980).
 //!
 //! The O-Score is a nine-predictor logistic regression model that estimates
-//! the probability of bankruptcy within two years. Unlike the Altman Z-Score
+//! the probability of bankruptcy within one year (Model 1). Unlike the Altman Z-Score
 //! (which uses discriminant analysis), the O-Score directly produces a
 //! probability via the logistic transform.
 //!
@@ -10,8 +10,8 @@
 //! Ohlson, J. A. (1980). "Financial Ratios and the Probabilistic Prediction
 //! of Bankruptcy." *Journal of Accounting Research*, 18(1), 109-131. `docs/REFERENCES.md#ohlson-1980`
 
-use super::types::{ScoringResult, ScoringZone};
-use finstack_quant_core::{Error, Result, math::special_functions::logistic};
+use super::types::{ScoringModel, ScoringResult};
+use finstack_quant_core::{Error, Result};
 
 fn check_binary_indicator(field: &'static str, value: f64) -> Result<()> {
     if matches!(
@@ -26,15 +26,6 @@ fn check_binary_indicator(field: &'static str, value: f64) -> Result<()> {
     }
 }
 
-/// Ohlson's published optimal probability cutoff P* = 0.038 (O ≈ −3.23),
-/// the Distress zone boundary. Source: Ohlson (1980), Table 6 — the cutoff
-/// minimizing total misclassification on the estimation sample.
-const OHLSON_OPTIMAL_CUTOFF_PD: f64 = 0.038;
-
-/// Safe/Grey boundary at P*/2 (house convention caution band below
-/// Ohlson's optimal cutoff).
-const OHLSON_GREY_PD: f64 = OHLSON_OPTIMAL_CUTOFF_PD / 2.0;
-
 /// Input for the Ohlson O-Score logistic model (1980).
 ///
 /// Nine predictors capturing size, leverage, performance, and liquidity.
@@ -46,35 +37,8 @@ const OHLSON_GREY_PD: f64 = OHLSON_OPTIMAL_CUTOFF_PD / 2.0;
 #[derive(Debug, Clone, Copy, PartialEq, schemars::JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct OhlsonOScoreInput {
-    /// Ohlson's SIZE variable: `ln(Total Assets / GNP price-level index)`.
-    ///
-    /// The published coefficient `-0.407` is calibrated to this specific
-    /// scale using the US GNP deflator with Ohlson's 1970s base period
-    /// (Ohlson 1980, Table 4). The deflator normalises for inflation so
-    /// firms are compared on a constant-dollar basis.
-    ///
-    /// # Unit sensitivity (IMPORTANT)
-    ///
-    /// Because the coefficient is calibrated to Ohlson's specific scale,
-    /// substituting a different unit shifts the score by a constant and
-    /// therefore shifts every implied PD and every zone boundary. For
-    /// example, `ln(total_assets_millions)` differs from Ohlson's SIZE
-    /// by `+ ln(10^6 / GNP_deflator_1970s)`, which multiplied by
-    /// `-0.407` shifts the O-score by roughly `-2.8` - i.e. every firm
-    /// looks ~60%+ "safer" than it should.
-    ///
-    /// Recommended inputs, in order of fidelity:
-    /// 1. `ln(total_assets_nominal_USD / GNP_deflator)` using a deflator
-    ///    with an explicit base period close to 1968-70. This reproduces
-    ///    Ohlson's original scale.
-    /// 2. `ln(total_assets_deflated_to_Ohlson_base_USD)` if you have
-    ///    pre-deflated real dollars.
-    /// 3. Any other rescaling, together with a re-estimated intercept and
-    ///    re-calibrated zone thresholds on your own sample.
-    ///
-    /// Do **not** feed raw `ln(total_assets_millions)` or
-    /// `ln(total_assets_billions)` unless you have re-estimated the model
-    /// - the out-of-the-box thresholds will mis-rank.
+    /// Natural log of nominal USD assets in dollars divided by the preceding
+    /// year’s US GNP price-level index (1968 = 100). Both must be positive.
     pub log_total_assets_adjusted: f64,
     /// Total Liabilities / Total Assets.
     pub total_liabilities_to_total_assets: f64,
@@ -116,34 +80,19 @@ crate::credit::input::finite_credit_input!(
 ///
 /// PD = 1 / (1 + exp(-O))    (logistic transform)
 ///
-/// Zone classification on implied PD (mirrors the PD-based zoning used by
-/// [`zmijewski_score`](super::zmijewski_score)):
-/// - PD < 0.019: Safe
-/// - 0.019 <= PD <= 0.038: Grey
-/// - PD > 0.038: Distress
-///
-/// The Distress boundary is Ohlson's published optimal cutoff P* = 0.038
-/// (O ≈ −3.23), which minimized total misclassification in Ohlson (1980,
-/// Table 6). The Safe/Grey boundary at P*/2 = 0.019 is a house convention
-/// creating a caution band below the cutoff. (Re-based per the 2026-06-09
-/// the previous raw-O cutoffs {0.38, 0.50} labeled
-/// PD ≈ 59% firms "Safe" and were unrelated to Ohlson's published cutoff.)
+/// Model 1 produces a native one-year probability without a zone.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] if any input is NaN or infinite, or if a binary indicator is not 0 or 1.
+/// Returns [`Error::Validation`] if any input is NaN or infinite, or if a binary indicator is not 0 or 1,
+/// or if normalized earnings change is outside [-1, 1].
 ///
 /// # Examples
 ///
 /// A healthy firm: low leverage, positive earnings, no recent losses.
 ///
-/// **Note on `log_total_assets_adjusted`:** Ohlson's published `-0.407`
-/// coefficient is calibrated to a specific scale (1970s GNP-deflated USD,
-/// log-transformed). See [`OhlsonOScoreInput::log_total_assets_adjusted`]
-/// for the recommended input shape.
-///
 /// ```
-/// use finstack_quant_models::credit::scoring::{ohlson_o_score, OhlsonOScoreInput, ScoringZone};
+/// use finstack_quant_models::credit::scoring::{ohlson_o_score, OhlsonOScoreInput};
 ///
 /// let healthy = OhlsonOScoreInput {
 ///     log_total_assets_adjusted: 12.0,
@@ -159,9 +108,9 @@ crate::credit::input::finite_credit_input!(
 /// let result = ohlson_o_score(&healthy)?;
 /// // Well below Ohlson's optimal cutoff O ≈ −3.23 (P* = 0.038)
 /// assert!(result.score < -3.23);
-/// assert_eq!(result.zone, ScoringZone::Safe);
+/// assert!(result.zone.is_none());
 /// // Implied PD via logistic transform: 1 / (1 + exp(-O))
-/// assert!(result.implied_pd.is_some_and(|pd| pd < 0.019));
+/// assert!(result.model_probability.is_some_and(|pd| pd < 0.019));
 /// # Ok::<_, finstack_quant_core::Error>(())
 /// ```
 ///
@@ -177,34 +126,21 @@ pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult> {
         input.negative_net_income_two_years,
     )?;
 
-    let o = -1.32 - 0.407 * input.log_total_assets_adjusted
-        + 6.03 * input.total_liabilities_to_total_assets
-        - 1.43 * input.working_capital_to_total_assets
-        + 0.0757 * input.current_liabilities_to_current_assets
-        - 1.72 * input.liabilities_exceed_assets
-        - 2.37 * input.net_income_to_total_assets
-        - 1.83 * input.funds_from_operations_to_total_liabilities
-        + 0.285 * input.negative_net_income_two_years
-        - 0.521 * input.net_income_change;
-
-    // Logistic transform: PD = 1 / (1 + exp(-O))
-    let implied_pd = logistic(o)?;
-
-    // Zone classification based on implied PD (consistent with zmijewski.rs).
-    // Distress boundary: Ohlson's published optimal cutoff P* = 0.038
-    // (O ≈ −3.23). Safe/Grey boundary: P*/2 (house convention caution band).
-    let zone = if implied_pd < OHLSON_GREY_PD {
-        ScoringZone::Safe
-    } else if implied_pd > OHLSON_OPTIMAL_CUTOFF_PD {
-        ScoringZone::Distress
-    } else {
-        ScoringZone::Grey
-    };
-
-    Ok(ScoringResult {
-        score: o,
-        zone,
-        implied_pd: Some(implied_pd),
-        model: "Ohlson O-Score (1980)".to_string(),
-    })
+    if !(-1.0..=1.0).contains(&input.net_income_change) {
+        return Err(Error::Validation(
+            "net_income_change must be in [-1, 1]".into(),
+        ));
+    }
+    ScoringModel::OhlsonOScore.evaluate(&[
+        (-13200, 1.0),
+        (-4070, input.log_total_assets_adjusted),
+        (60300, input.total_liabilities_to_total_assets),
+        (-14300, input.working_capital_to_total_assets),
+        (757, input.current_liabilities_to_current_assets),
+        (-17200, input.liabilities_exceed_assets),
+        (-23700, input.net_income_to_total_assets),
+        (-18300, input.funds_from_operations_to_total_liabilities),
+        (2850, input.negative_net_income_two_years),
+        (-5210, input.net_income_change),
+    ])
 }

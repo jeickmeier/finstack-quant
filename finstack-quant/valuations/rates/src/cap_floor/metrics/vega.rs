@@ -79,7 +79,7 @@ fn hull_white_sigma_vega_per_pct(option: &CapFloor, context: &MetricContext) -> 
         bumped
             .instrument_pricing_overrides
             .model_config
-            .hw1f_mean_reversion = Some(base.kappa);
+            .hw1f_mean_reversion = Some(base.kappa());
         if !base.get_times().is_empty() {
             let values = base
                 .get_values()

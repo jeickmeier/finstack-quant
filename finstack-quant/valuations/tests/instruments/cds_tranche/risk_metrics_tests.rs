@@ -61,7 +61,7 @@ fn test_standard_cs01_requires_replay_recipe() {
 }
 
 #[test]
-fn test_cs01_sell_protection_typically_positive() {
+fn test_cs01_sell_protection_daily_loss_repricing() {
     // Arrange
     let mut tranche = mezzanine_tranche();
     tranche.side = PayReceive::Receive;
@@ -79,10 +79,10 @@ fn test_cs01_sell_protection_typically_positive() {
         .unwrap();
     let cs01 = *result.get_measures().get("cs01").unwrap();
 
-    // Assert
-    // For protection seller, higher spreads typically increase PV
-    // (protection leg value increases more than any premium increase)
-    assert!(cs01.is_finite());
+    // The protection seller bears higher losses when quoted spreads rise.
+    // Independent ACT/360 CDS refits at ±1 bp, then 384-point Legendre
+    // integration of the daily conditional binomial premium and losses.
+    approx_eq(cs01, -32_985.029_073_49, 0.01, "seller parallel CS01 USD");
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn test_standard_cs01_is_normalized_across_bump_sizes() {
 #[test]
 fn test_correlation_delta_is_finite() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
     let as_of = base_date();
@@ -169,7 +169,7 @@ fn test_correlation_delta_is_finite() {
 #[test]
 fn test_correlation_delta_equity_vs_senior() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -195,7 +195,7 @@ fn test_correlation_delta_equity_vs_senior() {
 #[test]
 fn test_default_payout_falls_on_equity_before_senior() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -219,7 +219,7 @@ fn test_default_payout_falls_on_equity_before_senior() {
 #[test]
 fn test_default_payout_is_zero_inside_subordination_and_the_jump_is_not() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -244,7 +244,7 @@ fn test_default_payout_is_zero_inside_subordination_and_the_jump_is_not() {
 #[test]
 fn test_default_payout_scales_with_notional() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -281,7 +281,7 @@ fn test_default_payout_scales_with_notional() {
 #[test]
 fn test_spread_dv01_positive_for_sell_protection() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = mezzanine_tranche();
     assert_eq!(tranche.side, PayReceive::Receive);
     let market = standard_market_context();
@@ -304,7 +304,7 @@ fn test_spread_dv01_positive_for_sell_protection() {
 #[test]
 fn test_spread_dv01_scales_with_notional() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -332,8 +332,8 @@ fn test_spread_dv01_scales_with_notional() {
 
     // Assert
     // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
-    approx_eq(dv01_10, 4_064.199_715_66, 1e-5, "USD 10m dv01");
-    approx_eq(dv01_20, 8_128.399_431_32, 1e-5, "USD 20m dv01");
+    approx_eq(dv01_10, 4_067.479_528_00, 1e-5, "USD 10m dv01");
+    approx_eq(dv01_20, 8_134.959_056_01, 1e-5, "USD 20m dv01");
 }
 
 // ==================== Par Spread Tests ====================
@@ -341,7 +341,7 @@ fn test_spread_dv01_scales_with_notional() {
 #[test]
 fn test_par_spread_equity_greater_than_senior() {
     // Arrange
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -364,34 +364,12 @@ fn test_par_spread_equity_greater_than_senior() {
     );
 }
 
-/// Invariant/property guard for `calculate_par_spread`: verifies that par spread is strictly
-/// positive and finite for both protection sides and that the two sides agree to within a small
-/// relative tolerance (par spread is a tranche property, independent of side).  Also verifies
-/// that pricing each tranche at its computed par spread yields ~0 NPV.
-///
-/// # Note: invariant guard, not a fail-on-parent regression test (M14 investigation)
-///
-/// This test passes on BOTH the pre-fix and post-fix code for the 3-7% mezzanine tranche
-/// used here. The fix changed the Newton-Raphson seed from `protection_pv / premium_per_bp`
-/// (which is negative for SellProtection, clamped to 0 by the loop's `.clamp(0, 100000)`) to
-/// `protection_pv.abs() / premium_per_bp.abs()` (always positive).
-///
-/// The wrong seed can only produce a wrong result when `|NPV(spread=0)| < PAR_SPREAD_TOLERANCE
-/// * notional = 1e-6 * notional`.  Since `NPV(spread=0) ≈ protection_pv` (premium leg is 0 at
-/// zero coupon), this requires `|protection_pv| < 1e-6 * notional`.
-///
-/// In practice (verified for IG spreads 12–140 bp, tenors 1.25–5Y, attachments 10–60%,
-/// 125-name pool, recovery 40%), the protection PV is either exactly $0 (EL below the model's
-/// numerical floor, implying the correct par spread truly is 0) or comfortably above the $10
-/// threshold on a $10M notional (smallest observed: ~$4,400 for a 20-100% tranche with very
-/// tight spreads).  The latent false-convergence path therefore cannot be triggered by any
-/// realistic market inputs: Newton always recovers from the wrong seed in subsequent iterations.
-///
-/// The seed fix is nonetheless correct hardening: it removes a latent code smell, makes the
-/// sign intent explicit, and eliminates an unnecessary iteration for all non-degenerate inputs.
+/// The residual protection leg and ACT/360 dirty annuity give one par
+/// spread for both sides. The independent daily conditional binomial
+/// integral uses 384 Gauss–Legendre nodes, checked against 256 nodes.
 #[test]
 fn test_par_spread_positive_and_side_invariant() {
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let market = standard_market_context();
     let as_of = base_date();
 
@@ -406,6 +384,9 @@ fn test_par_spread_positive_and_side_invariant() {
     let par_buy = pricer
         .calculate_par_spread(&tranche_buy, &market, as_of)
         .expect("par spread BuyProtection should succeed");
+
+    approx_eq(par_sell, 622.175_056_690_23, 0.002, "seller par bp");
+    approx_eq(par_buy, 622.175_056_690_23, 0.002, "buyer par bp");
 
     // (a) Both must be strictly positive and finite
     assert!(
@@ -429,8 +410,7 @@ fn test_par_spread_positive_and_side_invariant() {
     );
 
     // (c) Pricing at the computed par spread must yield ~0 NPV for each side
-    let notional = tranche_sell.notional.amount();
-    let npv_tol = notional * 0.001; // 0.1% of notional
+    let npv_tol = 10_000.0; // 0.1% of USD 10m
 
     let mut at_par_sell = tranche_sell;
     at_par_sell.coupon_bp = par_sell;
@@ -462,26 +442,26 @@ fn test_par_spread_positive_and_side_invariant() {
 #[test]
 fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
     let market = standard_market_context();
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let as_of = base_date();
     // Independent finite-pool calculation. Conditional binomial losses of
     // 123 surviving names, 25%/30% base correlations, 256-point Legendre
     // quadrature over +/-10 normal standard deviations (checked at 384).
-    // ACT/360 quarterly accruals, weekend-adjusted payments, log-linear
+    // Daily ACT/360 opening accrual, civil-day protection, Following payments, log-linear
     // discounting and USD 1,000 upfront at day 7. Allow a cent in the
     // protection leg and a microdollar per bp for copula integration.
     for (side, expected_zero, expected_one, expected_pv01) in [
         (
             PayReceive::Pay,
-            3_186_319.714_719,
-            3_182_425.460_596,
-            -3_894.254_122_831,
+            3_185_925.939_045,
+            3_182_028.290_504,
+            -3_897.648_541_438,
         ),
         (
             PayReceive::Receive,
-            -3_186_319.714_719,
-            -3_182_425.460_596,
-            3_894.254_122_831,
+            -3_185_925.939_045,
+            -3_182_028.290_504,
+            3_897.648_541_438,
         ),
     ] {
         let mut tranche = mezzanine_tranche();
@@ -511,11 +491,19 @@ fn affine_coupon_matches_public_repricing_with_upfront_and_seasoned_losses() {
         let par = pricer
             .calculate_par_spread(&tranche, &market, as_of)
             .unwrap();
-        approx_eq(par, 818.210_526_128, 1e-5, "par coupon bp");
+        approx_eq(par, 817.653_239_367, 1e-5, "par coupon bp");
         tranche.coupon_bp = par;
-        assert!(
-            tranche.base_value(&market, as_of).unwrap().amount().abs()
-                < 1e-6 * tranche.notional.amount()
+        // Par offsets only residual legs. The booked fee retains its
+        // independently discounted signed value at day seven.
+        let fee = match side {
+            PayReceive::Pay => -999.016_776_665_481_5,
+            PayReceive::Receive => 999.016_776_665_481_5,
+        };
+        approx_eq(
+            tranche.base_value(&market, as_of).unwrap().amount(),
+            fee,
+            10.0, // One part per million of USD 10m.
+            "booked fee at residual par",
         );
         tranche.coupon_bp = 900.0;
         assert!(

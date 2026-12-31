@@ -506,9 +506,9 @@ impl InflationCapFloor {
                     self.vol_surface_id.as_str(),
                     VolatilityRequest {
                         expiry: t_fix,
-                        tenor: 0.0,
+                        tenor: None,
                         strike,
-                        convention: Some(convention),
+                        convention: crate::vol_resolution::QuoteSelection::Exact(convention),
                         clamp: true,
                         required_cube_clock: None,
                     },

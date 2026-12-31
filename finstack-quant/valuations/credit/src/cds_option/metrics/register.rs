@@ -1,25 +1,23 @@
 //! Metric registration and calculators.
 
-use crate::cds_option::CdsOption;
 use crate::cds_option::pricer;
 use crate::cds_option::types::MAX_IMPLIED_VOL;
+use crate::cds_option::{CdsOption, estimate::Estimate};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::validation::{validate_f64_finite, validate_f64_positive};
+use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::sensitivities::theta::{
     GenericThetaAny, theta_period,
 };
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricId, MetricRegistry, VOL_POINTS_PER_ABSOLUTE_VOL,
-    scaled_central_diff_by_width,
 };
 
 /// Per-deal CS01 conventions for `CdsOption`.
 ///
-/// Drives the generic credit CS01 calculator
-/// ([`crate::cs01::CreditParallelCs01`]). The CDS
+/// Supply conventions to the shared quote replay. The CDS
 /// option does not carry its own doc clause / valuation convention; CS01 is a
 /// quote-spread risk measured against the *synthetic underlying CDS*, so the
 /// conventions are read off `synthetic_underlying_cds`.
@@ -83,17 +81,15 @@ pub(crate) fn register_cds_option_metrics(
         metrics: [
             (Delta, super::delta::DeltaCalculator),
             (Gamma, super::gamma::GammaCalculator),
+            (SpreadGamma, super::gamma::SpreadGammaCalculator),
             (Vega, VegaCalculator),
             (Cs01, Cs01Calculator),
-            (BucketedCs01, crate::cs01::CreditBucketedCs01::<
-                crate::cds_option::CdsOption,
-            >::default()),
+            (BucketedCs01, BucketedCs01Calculator),
             (Dv01, super::dv01::CdsOptionDv01Calculator(false)),
             // Daily diffusion theta holds all cash-flow dates fixed.
             // A calendar-date roll has a different financial basis.
             (Theta, ThetaCalculator, PositionOnly),
             (ParSpread, ParSpreadCalculator),
-            (ImpliedVol, ImpliedVolCalculator),
             (BucketedDv01, super::dv01::CdsOptionDv01Calculator(true)),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),
@@ -103,25 +99,87 @@ pub(crate) fn register_cds_option_metrics(
     Ok(())
 }
 
-/// Implied volatility metric for credit options on CDS spreads.
-///
-/// Computes the model spread volatility that matches the observed
-/// option premium in `instrument_pricing_overrides.market_quotes.quoted_premium`
-/// using the CDS option pricer and its implied-volatility solver.
-pub(crate) struct ImpliedVolCalculator;
-
-impl finstack_quant_valuations_core::metrics::MetricCalculator for ImpliedVolCalculator {
-    fn calculate(
-        &self,
-        context: &mut finstack_quant_valuations_core::metrics::MetricContext,
-    ) -> finstack_quant_core::Result<f64> {
+struct BucketedCs01Calculator;
+impl MetricCalculator for BucketedCs01Calculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &CdsOption = context.instrument_as()?;
-        let target_price = option
-            .instrument_pricing_overrides
-            .market_quotes
-            .required_quoted_premium()?;
-        option.implied_vol(&context.curves, context.as_of, target_price, None)
+        if let Some(outcome) = option.outcome.clone() {
+            return outcome.delivered_metric(context, MetricId::BucketedCs01);
+        }
+        if option.depleted() {
+            return Ok(0.0);
+        }
+        central_cs01(context, true)
     }
+}
+
+/// Resolve the surface quote and strike once. A shock must not requery
+/// volatility or refit the fixed exercise payment to the shocked curve.
+fn central_cs01(context: &mut MetricContext, bucketed: bool) -> Result<f64> {
+    use finstack_quant_valuations_core::metrics::sensitivities::cs01::{
+        compute_key_rate_cs01_series_with_context_raw, compute_parallel_cs01_with_context_raw,
+        ensure_cs01_prefetch,
+    };
+    crate::cs01::with_prepared_cds_risk_context::<CdsOption>(
+        context,
+        None,
+        "CDS option CS01",
+        |context, prepared| {
+            let bump = bump_config::resolve(context)?.credit_spread_bump_bp;
+            validate_f64_positive(bump, "CDS option credit shock in bp")?;
+            let request = prepared.cs01_request(bump);
+            let hazard_id = &prepared.hazard_id;
+            ensure_cs01_prefetch(context, hazard_id, &request, !bucketed, bucketed);
+            let date = context.as_of;
+            let option = context.instrument_as::<CdsOption>()?.clone();
+            let cds = pricer::synthetic_underlying_cds(&option, date)?;
+            let exercise = crate::cds_option::spread_quadrature::Exercise::for_risk(
+                &option,
+                &cds,
+                &context.curves,
+                date,
+            )?;
+            let mut endpoints = Vec::new();
+            let revalue = |market: &MarketContext| {
+                let estimate = exercise.reprice(&option, &cds, market, date)?;
+                endpoints.push(estimate);
+                Ok(estimate.value)
+            };
+            if bucketed {
+                let id = MetricId::composite(&MetricId::BucketedCs01, &[hazard_id.as_str()]);
+                let hazard = context.curves.get_hazard(hazard_id.as_str())?;
+                let buckets = context.hazard_spread_risk_buckets(&hazard)?;
+                let labels = buckets
+                    .iter()
+                    .map(|b| b.get_metric_label(&buckets))
+                    .collect::<Vec<_>>();
+                let total = compute_key_rate_cs01_series_with_context_raw(
+                    context,
+                    hazard_id,
+                    id.clone(),
+                    &request,
+                    revalue,
+                )?;
+                return Ok(
+                    Estimate::buckets(context, &id, &labels, &endpoints, bump, total)?
+                        .publish(context, &MetricId::BucketedCs01),
+                );
+            }
+            let total =
+                compute_parallel_cs01_with_context_raw(context, hazard_id, &request, revalue)?;
+            let [up, down] = endpoints.as_slice() else {
+                return Err(finstack_quant_core::Error::Internal(
+                    "Missing CDS option CS01 endpoints".into(),
+                ));
+            };
+            let estimate = up.difference(*down, 2.0 * bump)?;
+            let key = MetricId::composite(&MetricId::Cs01, &[hazard_id.as_str()]);
+            estimate.publish(context, &key);
+            estimate.publish(context, &MetricId::Cs01);
+            context.computed.insert(key, total);
+            Ok(total)
+        },
+    )
 }
 
 /// CDX quotes report the premium change on an upward parallel par move.
@@ -131,8 +189,17 @@ struct Cs01Calculator;
 impl MetricCalculator for Cs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &CdsOption = context.instrument_as()?;
+        if let Some(outcome) = option.outcome.clone() {
+            return outcome.delivered_metric(
+                context,
+                finstack_quant_valuations_core::metrics::MetricId::Cs01,
+            );
+        }
+        if option.depleted() {
+            return Ok(0.0);
+        }
         if !option.is_cdx_market() {
-            return crate::cs01::CreditParallelCs01::<CdsOption>::default().calculate(context);
+            return central_cs01(context, false);
         }
         let provider = context.get_recalibration_provider();
         let Some(hedge) = super::delta::ForwardHedge::prepare(
@@ -145,8 +212,10 @@ impl MetricCalculator for Cs01Calculator {
         else {
             return Ok(0.0);
         };
-        let cs01 = hedge.upward_cs01()?;
+        let estimate = hedge.upward_cs01()?;
         let key = MetricId::composite(&MetricId::Cs01, &[option.credit_curve_id.as_str()]);
+        let cs01 = estimate.publish(context, &MetricId::Cs01);
+        estimate.publish(context, &key);
         context.computed.insert(key, cs01);
         Ok(cs01)
     }
@@ -172,13 +241,14 @@ impl MetricCalculator for ThetaCalculator {
             return GenericThetaAny.calculate(context);
         }
         let option: &CdsOption = context.instrument_as()?;
-        let theta = pricer::theta(option, &context.curves, context.as_of)?;
+        let estimate = pricer::theta(option, &context.curves, context.as_of)?;
         // The reporting horizon is one day for either spread model.
         let days = if context.as_of < option.expiry {
             1.0
         } else {
             0.0
         };
+        let theta = estimate.publish(context, &MetricId::Theta);
         context.computed.insert(MetricId::ThetaCarry, 0.0);
         context.computed.insert(MetricId::ThetaRollDown, theta);
         context.computed.insert(MetricId::ThetaPeriodDays, days);
@@ -191,28 +261,30 @@ pub(crate) struct VegaCalculator;
 
 impl MetricCalculator for VegaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        vega(
+        let estimate = vega(
             context.instrument_as()?,
             &context.curves,
             context.as_of,
             bump_config::resolve_greek_bumps(context)?.vol_bump_decimal,
-        )
+        )?;
+        Ok(estimate.publish(context, &MetricId::Vega))
     }
 }
 
-pub(crate) fn vega(
+pub(in crate::cds_option) fn vega(
     option: &CdsOption,
     curves: &MarketContext,
     as_of: Date,
     step: f64,
-) -> Result<f64> {
+) -> Result<Estimate> {
+    validate_f64_positive(step, "CDS option volatility bump")?;
     let Some(mut ctx) = pricer::live_context(option, curves, as_of)? else {
-        return Ok(0.0);
+        return Ok(Estimate::default());
     };
     model_vega(ctx.sigma, step, option.is_cdx_market(), |bumped| {
         // Refit the spread mean at each variance to the same forward cash value.
         ctx.sigma = bumped;
-        Ok(ctx.price_per_n()? * option.notional.amount())
+        ctx.estimate()?.scale(option.notional.amount())
     })
 }
 
@@ -222,8 +294,8 @@ fn model_vega(
     sigma: f64,
     step: f64,
     cdx_market: bool,
-    mut price: impl FnMut(f64) -> Result<f64>,
-) -> Result<f64> {
+    mut price: impl FnMut(f64) -> Result<Estimate>,
+) -> Result<Estimate> {
     validate_f64_positive(step, "CDS option volatility bump")?;
     let down = sigma - step;
     let up = sigma + step;
@@ -242,19 +314,20 @@ fn model_vega(
             )));
         }
     };
-    let vega = scaled_central_diff_by_width(
-        price(high)?,
-        price(low)?,
-        high - low,
-        1.0 / VOL_POINTS_PER_ABSOLUTE_VOL,
-    )?;
-    validate_f64_finite(vega, "CDS option model vega")?;
+    let vega = price(high)?
+        .difference(price(low)?, high - low)?
+        .scale(1.0 / VOL_POINTS_PER_ABSOLUTE_VOL)?;
+    if vega.value < -vega.allowance {
+        return Err(finstack_quant_core::Error::Validation(
+            "CDS option premium decreases with volatility beyond its pricing allowance".into(),
+        ));
+    }
     Ok(vega)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_IMPLIED_VOL, model_vega, vega};
+    use super::{Estimate, MAX_IMPLIED_VOL, model_vega, vega};
     use crate::cds_option::{CdsOption, CdsOptionSpreadModel, pricer};
     use finstack_quant_core::Result;
     use finstack_quant_core::dates::DayCount;
@@ -306,11 +379,17 @@ mod tests {
                     .instrument_pricing_overrides
                     .market_quotes
                     .implied_volatility = Some(vol);
-                Ok(pricer::npv(&option, &curves, as_of)?.amount())
+                pricer::live_context(&option, &curves, as_of)?
+                    .expect("live option")
+                    .estimate()?
+                    .scale(option.notional.amount())
             })?;
             requested.sort_by(f64::total_cmp);
             assert_eq!(requested, endpoints);
-            assert!((registered - direct).abs() < 1e-7, "{model:?} at {sigma}");
+            assert!(
+                (registered.value - direct.value).abs() < 1e-7,
+                "{model:?} at {sigma}"
+            );
         }
         Ok(())
     }
@@ -326,7 +405,7 @@ mod tests {
                     "failed lower repricing".into(),
                 ));
             }
-            Ok(s)
+            Estimate::new(s, 0.0)
         });
         assert!(
             result

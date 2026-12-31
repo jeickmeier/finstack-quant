@@ -2,6 +2,8 @@
   "scope": "models-numerical",
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
+  "inventory_date": "2026-12-30",
+  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
   "records": [
     {
       "id": "MODELS-NUMERICAL-001",
@@ -25,7 +27,7 @@
     },
     {
       "id": "MODELS-NUMERICAL-005",
-      "title": "BDT lognormal lattice with clamped node rates",
+      "title": "Black\u2013Derman\u2013Toy lognormal lattice and curve fitting",
       "path": "bdt-lognormal-curve-fit.md"
     },
     {
@@ -91,11 +93,18 @@
   ],
   "files": [
     {
+      "path": "finstack-quant/models/src/bin/gen_schemas.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Schema generation command for the model registry.",
+      "sha256": "0b59e93eecccc5de6da98449a1952479bfe2710e5df120601e283e1c308103c7"
+    },
+    {
       "path": "finstack-quant/models/src/lib.rs",
       "classification": "support",
       "records": [],
-      "reason": "Module and feature exports plus invalid_input Validation-error construction; no numerical selection or calculation.",
-      "sha256": "5a1c0644d3739f7f7a5fae6e54e9c335cbe3a751612ba3fbb6ba6545b4875a3c"
+      "reason": "Model module declarations and exports.",
+      "sha256": "6e5b2dcbeeea79259db6b34ab343a5371d0f0c3886a0fd821f017a50fb5ba53d"
     },
     {
       "path": "finstack-quant/models/src/pde/adi.rs",
@@ -106,8 +115,8 @@
         "MODELS-NUMERICAL-014",
         "MODELS-NUMERICAL-016"
       ],
-      "reason": "MCS predictor/correctors, explicit mixed operator, split startup halfsteps, line solves, cached affine boundaries and corner reconstruction.",
-      "sha256": "97d09841f7ed1036935ee07c109c3dfbf55f30f8ee509043033e7c88a7c877fe"
+      "reason": "Modified Craig\u2013Sneyd predictor, corrections, split startup, degenerate boundary row, checked directional solves and stage publication.",
+      "sha256": "1804a6c4e08b5a86eb6a10f74c9b415619bd4fd24fd50404b0c3e0cc41c799ed"
     },
     {
       "path": "finstack-quant/models/src/pde/boundary.rs",
@@ -116,29 +125,30 @@
         "MODELS-NUMERICAL-013",
         "MODELS-NUMERICAL-017"
       ],
-      "reason": "Boundary variants and stable exponential-coordinate extrapolation ratios used by log-spot closures.",
-      "sha256": "6678257f7101a1802f17b5fac1e99e3ac3fe25aa57eba7325bd8bc8c6ddbd3c7"
+      "reason": "Checked affine edge elimination and reconstruction, exponential secant ratios and degenerate lower variance edge.",
+      "sha256": "c1ed341e7710d5924bad8c7331da55240d9384b6a0febf771595e79207816c07"
     },
     {
       "path": "finstack-quant/models/src/pde/bridge.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-NUMERICAL-017",
-        "MODELS-NUMERICAL-013"
+        "MODELS-NUMERICAL-013",
+        "MODELS-NUMERICAL-017"
       ],
-      "reason": "Black-Scholes log-spot coefficients, vanilla payoffs and option-direction far-field selection.",
-      "sha256": "83e81785b97afe98c73c7ee137e4f4cc0333756d740e2cb59d9381f25a1aecf3"
+      "reason": "Validated Black\u2013Scholes generator, payoff and log-spot edge conditions.",
+      "sha256": "146e9752859c4c194b6aa83adc8d42344f9cddd8bc4e241bcab83d0439464f94"
     },
     {
       "path": "finstack-quant/models/src/pde/bridge2d.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-NUMERICAL-017",
+        "MODELS-NUMERICAL-012",
         "MODELS-NUMERICAL-013",
-        "MODELS-NUMERICAL-016"
+        "MODELS-NUMERICAL-016",
+        "MODELS-NUMERICAL-017"
       ],
-      "reason": "Heston log-spot/variance generator, variance flooring in diffusion and linear variance boundary choice.",
-      "sha256": "bec5c9cfdbee1fcdad9fc799516603c52d26c78f70a7cb45b036f1c944d60d42"
+      "reason": "Heston parameter checks, directed rounding of diffusion products, integrated variance, log-spot payoff and variance edge laws.",
+      "sha256": "9161b37a0a5ffb51d34e203e7cff559c3ddef25fcb7caa1eb1c80f6d230fa1cd"
     },
     {
       "path": "finstack-quant/models/src/pde/exercise.rs",
@@ -146,8 +156,8 @@
       "records": [
         "MODELS-NUMERICAL-015"
       ],
-      "reason": "Finite penalty post-step projection, exercise-time test, payoff validation and all adjacent exercise/continuation transitions.",
-      "sha256": "94342a867237776768d3d0146dee3c98286b9cb08cbf01768a1941b5f1b71ea6"
+      "reason": "Exact Bermudan knot selection, American exercise eligibility, payoff validation and strict interior projection.",
+      "sha256": "55965e1f6b7b9d46f3ae2dedd40e2a5a42fb338e6a52a38d4cfa13d0523d5ca6"
     },
     {
       "path": "finstack-quant/models/src/pde/grid.rs",
@@ -155,8 +165,8 @@
       "records": [
         "MODELS-NUMERICAL-011"
       ],
-      "reason": "Uniform/custom/sinh grid construction and validation, endpoint-clamped linear interpolation, nearest/interval search policies.",
-      "sha256": "564ea3ab940450e4bad9aef5482217beb6f865f2a2a5fe1253588b004c6442a7"
+      "reason": "Checked uniform, custom and sinh nodes, closed-domain interpolation and quadratic nodal derivatives.",
+      "sha256": "0b08981cb86e376beb09f47a77fa6d62f3805ed1518d9f1ff75517dbc74c0507"
     },
     {
       "path": "finstack-quant/models/src/pde/grid2d.rs",
@@ -164,15 +174,15 @@
       "records": [
         "MODELS-NUMERICAL-011"
       ],
-      "reason": "Cartesian grid geometry and boundary-clamped bilinear interpolation in x-major storage.",
-      "sha256": "56d91b76fed5ccef16b6605fd03b8e83422114784c4c1759672b5ab23918770a"
+      "reason": "Checked Cartesian product, bilinear reconstruction and first and second x derivatives at the requested y.",
+      "sha256": "d3c35fd78d262276a3d0df3e5c7bade4aa2d847ddfb2bf9fbc29aeb98817e2d1"
     },
     {
       "path": "finstack-quant/models/src/pde/mod.rs",
       "classification": "support",
       "records": [],
-      "reason": "PDE module visibility and public reexports only; prose reviewed separately from active engine selection.",
-      "sha256": "25ea50663461f1a640103e73cd5f8c14911c94e1dfe7660892807930b0cb74e6"
+      "reason": "Public PDE reexports and internal module declarations.",
+      "sha256": "73b551d45a33a1b128dd295c6c01ef1fc80415855a814a28da1cb0ea63e6216a"
     },
     {
       "path": "finstack-quant/models/src/pde/operator.rs",
@@ -182,8 +192,8 @@
         "MODELS-NUMERICAL-013",
         "MODELS-NUMERICAL-014"
       ],
-      "reason": "Nonuniform diffusion/drift stencils and monotonicity switch, affine boundary elimination, Thomas elimination and pivot checks.",
-      "sha256": "1b4586d3d01c882d17fac86a84c0d0f06eaf1627bd140f65f29366ca845357d4"
+      "reason": "Directional rows, exact product comparisons, affine boundary elimination and checked Thomas factors with a componentwise residual test.",
+      "sha256": "ffb488cf95079746db243af82aba0a3c65c817a29690c4889bd035a0137b0592"
     },
     {
       "path": "finstack-quant/models/src/pde/operator2d.rs",
@@ -193,8 +203,8 @@
         "MODELS-NUMERICAL-013",
         "MODELS-NUMERICAL-016"
       ],
-      "reason": "Directional assembly with half reaction/source and averaged-spacing four-corner mixed derivative.",
-      "sha256": "65632260f49edd320361e1dd74b8eae6a5c576c263f947ab61f883076ac278a1"
+      "reason": "Split reaction and source, directional operators, degenerate lower row and tensor mixed derivative on nonuniform meshes.",
+      "sha256": "5fc8bd7701e979f4e3810ed708c2991e03b6ba8649ef722fe632436cdda5ae27"
     },
     {
       "path": "finstack-quant/models/src/pde/problem.rs",
@@ -216,7 +226,7 @@
         "MODELS-NUMERICAL-017"
       ],
       "reason": "2D coefficient and mixed-derivative convention, four edge callbacks, zero source and no-cache default.",
-      "sha256": "d3e77e0982c8a0e4f4fcd91d839848eeef54391e78289cb6161fa15abeba5549"
+      "sha256": "3890d996923e738ccb20e7fd59749d7309d02877b2d0f1bd03d8d7a5e7198924"
     },
     {
       "path": "finstack-quant/models/src/pde/solver.rs",
@@ -227,8 +237,8 @@
         "MODELS-NUMERICAL-014",
         "MODELS-NUMERICAL-015"
       ],
-      "reason": "Builder selection, backward initialization/march, exercise eligibility/alignment, boundaries, nearest-node delta/gamma and input failures.",
-      "sha256": "1986897dd7c1cf00d30bdc8eb961644e711696b9c936a40602c6cea0ffa2a7b7"
+      "reason": "Checked terminal data, prepared event grids, three projected American solves, exact Bermudan dates, preference brackets and field extraction.",
+      "sha256": "dea33968100a424a768b6f010d53bd5cdbcce6852a9143955b792a0de91c7937"
     },
     {
       "path": "finstack-quant/models/src/pde/solver2d.rs",
@@ -238,24 +248,104 @@
         "MODELS-NUMERICAL-013",
         "MODELS-NUMERICAL-016"
       ],
-      "reason": "2D terminal initialization, boundary enforcement and ADI march; nearest-y x Greeks and maturity/step validation.",
-      "sha256": "be2f5ff51f52b51fe24ba75818f154ea73ebdf883575ad98f281284ca92f4ee2"
+      "reason": "Checked two-dimensional terminal field, time grid, boundary reconstruction, ADI integration and value and coordinate derivative extraction.",
+      "sha256": "ad19a09c23d6fb0287c127eb0549a308b3d9f3862454b988dcb06c8d6596542b"
     },
     {
       "path": "finstack-quant/models/src/pde/stepper.rs",
       "classification": "algorithm",
       "records": [
+        "MODELS-NUMERICAL-013",
         "MODELS-NUMERICAL-014"
       ],
-      "reason": "Theta endpoint discretization, finite theta clamp, full-step implicit startup, diffusion-only CFL check, time levels and cache policy.",
-      "sha256": "d119e844821c4159d9a36c90ecbe46cce51e922527d2379f99ed9b3dce638e0d"
+      "reason": "Endpoint theta weights, full backward-Euler startup, operator and edge refresh and checked time levels.",
+      "sha256": "9dd4ddedb51c81c14a189f1f02ebb75632dd498039b4b889a4e3538bcb9a5c34"
     },
     {
-      "path": "finstack-quant/models/src/schema.rs",
+      "path": "finstack-quant/models/src/pde/tests/bridge2d.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-NUMERICAL-012",
+        "MODELS-NUMERICAL-013",
+        "MODELS-NUMERICAL-016",
+        "MODELS-NUMERICAL-017"
+      ],
+      "reason": "Heston coefficients, boundary conditions, deterministic limits, external prices and grid refinement.",
+      "sha256": "d4aa6816b976b1c0343d63a84fea4e8f1546f2bd89783f0a9b908aaa2df7dbdb"
+    },
+    {
+      "path": "finstack-quant/models/src/pde/tests/solver2d.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-NUMERICAL-011",
+        "MODELS-NUMERICAL-013",
+        "MODELS-NUMERICAL-016"
+      ],
+      "reason": "Affine surface preservation on a nonuniform mesh and corner reconstruction from current edges.",
+      "sha256": "bcc0ff1785654a5cf613a0730b98c1c31697d592b481bd7e992b91e354763001"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/credit.rs",
       "classification": "support",
       "records": [],
-      "reason": "Hand-written SchemaArtifact registration table for model payload types under json-schema; schema assembly metadata, not generated code or pricing algorithms.",
-      "sha256": "fe75a3620bfeb60514aac2517f1ecfd8dd7d57a6a8e9821edcb17ed294801b90"
+      "reason": "Model schema structural credit, election and migration examples.",
+      "sha256": "a1ea898dc0dd54adcb2d879bde8c80efa6cd674dd4ce879cbb8d47207a657df9"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/lending.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema workout LGD and exposure examples.",
+      "sha256": "af39350cbb0a685a714ad014ebe591140fcef79eab191e57f8a6cf128ce3f1cc"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/market.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema yield, volatility and Fourier examples.",
+      "sha256": "efb64d28b499947d00e5840d089b00f22bf0e6ddfce0bf3dcab4d91687d48080"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema module and artifact registration.",
+      "sha256": "524fcbbf07435897d32ab5bc3dc6c01699d8f7da4dd86d29e433add5712c0b92"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/options.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema option market and contract examples.",
+      "sha256": "cbb677cec069cd1b012e7df49847b55260fe50745de97c6666ddffbf9d7d7148"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/process.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema process and simulation examples.",
+      "sha256": "2d487fd34e6745a25071620ffb8b5498efd2fa67725a310f9bd8f0aeece51ed0"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/registry.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema model contract declarations.",
+      "sha256": "3fa869b92e34f8017c0355ec88cd9d1d312f2d1df5c44b80a1f17d457f46d1be"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/risk.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema portfolio loss and liquidity examples.",
+      "sha256": "3620294c238c9d73c0116c4c35dd41d0bfbe070a88d71e1aaa8c9302897b1a3c"
+    },
+    {
+      "path": "finstack-quant/models/src/schema/simulation.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Model schema path and tree capture examples.",
+      "sha256": "de2124ef81b5e9551c18a7d3b3f48ae43114c56a790c6386ab1ebc80ac05d461"
     },
     {
       "path": "finstack-quant/models/src/trees/binomial_tree.rs",
@@ -265,8 +355,27 @@
         "MODELS-NUMERICAL-002",
         "MODELS-NUMERICAL-003"
       ],
-      "reason": "CRR/LR construction, odd-step conversion, zero-volatility path, dividend reserve and European/American/Bermudan payoff decisions.",
-      "sha256": "1574ae608953ed1f931fc9c26b45ffc720e544d142b931eaa99f96b27cb5d1d9"
+      "reason": "Checked CRR and odd or even Leisen\u2013Reimer construction, deterministic limits, escrow horizon, dividend phases and finite-grid exercise.",
+      "sha256": "5452dcfb807c37bd13ac0a5a5185b63a6a2f11e2abd3858245ce618f28728be1"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/dividends.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-NUMERICAL-002"
+      ],
+      "reason": "Discounted delayed claims and exact ACT/365F node assignment for identified dividends with separate origin and terminal phases.",
+      "sha256": "890d7254285eb502136fbb830b1a3025450cbd6b810497fbaf2c2eeb4b65f4fc"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/exercise.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-NUMERICAL-003",
+        "MODELS-NUMERICAL-010"
+      ],
+      "reason": "Undiscounted outcome probabilities and lifetime from exercise decisions, default and maturity.",
+      "sha256": "c0ea0a81ae07de25637cdbc0f070ff297736757294a5d00af37f6f5a2e496195"
     },
     {
       "path": "finstack-quant/models/src/trees/hull_white_tree.rs",
@@ -275,24 +384,25 @@
         "MODELS-NUMERICAL-003",
         "MODELS-NUMERICAL-007"
       ],
-      "reason": "Event/volatility-knot grid, variable-spacing nearest-mean probabilities, alpha fit, state prices, affine node bonds, rollback and snapping.",
-      "sha256": "1fe2b930389243b8ac7168fb9d4ec017af5557d12402425d53a014bba5c9e5e4"
+      "reason": "Event and volatility grids, conditional OU moments, origin-relative fit and replay, affine node bonds and rollback.",
+      "sha256": "767322cf68162ae28282657f05a221a4a9a016b05fa90e5e1563e68814670c4d"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/kink_smoothing.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-NUMERICAL-003",
+        "MODELS-NUMERICAL-007"
+      ],
+      "reason": "Level corrections around exercise crossings and fractional call decisions with friction, used in rates-only rollback and swaption valuation.",
+      "sha256": "01c406d8c6daea7f08f511c7aeef4978e63ff67f172c3dd0123003b6da5fc456"
     },
     {
       "path": "finstack-quant/models/src/trees/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Public tree-family module declarations without runtime dispatch or defaults.",
-      "sha256": "11b2407890375469cd8b139e810657deeaf5e130c9648f48c51e0c7419ab7b38"
-    },
-    {
-      "path": "finstack-quant/models/src/trees/short_rate_tree/bdt.rs",
-      "classification": "algorithm",
-      "records": [
-        "MODELS-NUMERICAL-005"
-      ],
-      "reason": "Lognormal binary row scale fit with node clamps, diagnostic clamp tracking and relative-DF quality gate.",
-      "sha256": "a17327220b2e1f54c67375431ca6aec2ce22b5e3a83c7e309dca7c93ff11d4ee"
+      "sha256": "e2f0502a090b546fa987f5894866e80730e7eb7eee16c9bf7bf143bd1984f89e"
     },
     {
       "path": "finstack-quant/models/src/trees/short_rate_tree/black_karasinski.rs",
@@ -300,8 +410,8 @@
       "records": [
         "MODELS-NUMERICAL-006"
       ],
-      "reason": "Capped trinomial moments and shifted branches in log rates, additive-log drift root fit and repricing.",
-      "sha256": "833bedceebd29b8ce07a4cc907337950589a510389a4fd757591b27206c3ba7a"
+      "reason": "Conditional OU moments, active cap, inward branches and checked trinomial probabilities.",
+      "sha256": "fc0d87aab60d87ce21b104de2e938a5406423416bd0705301335321aa400b582"
     },
     {
       "path": "finstack-quant/models/src/trees/short_rate_tree/config.rs",
@@ -313,33 +423,37 @@
         "MODELS-NUMERICAL-006"
       ],
       "reason": "Economic model variants and volatility units, Ho-Lee default, compounding selection and configurable curve-fit gate.",
-      "sha256": "810a90988936feb9c13c2dfb91e47da9f6ee2e7eb6142479d0879adf095fa609"
+      "sha256": "e0eee2a6a7d8a7e4737b770b1daaaee86c724ebc637c82e2534ea2b229150937"
     },
     {
-      "path": "finstack-quant/models/src/trees/short_rate_tree/ho_lee.rs",
+      "path": "finstack-quant/models/src/trees/short_rate_tree/fit.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-NUMERICAL-004"
+        "MODELS-NUMERICAL-004",
+        "MODELS-NUMERICAL-005",
+        "MODELS-NUMERICAL-006"
       ],
-      "reason": "Normal binary rows, analytical/Brent drift fit, stored-lattice repricing and extreme node-DF rejection.",
-      "sha256": "e3282b96739bdd6fc97aa22cc92c390042673164fe64d247190d665edd0dbee2"
+      "reason": "Bounded additive or log-center row fits, state-price propagation and stored departure replay for all three short-rate models.",
+      "sha256": "09815f3b8ff5e06e3f47d955e1c6b5931b49bb61d6a6886f4933b1e166834abf"
     },
     {
       "path": "finstack-quant/models/src/trees/short_rate_tree/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Short-rate implementation modules, constants/types reexports and test-module declaration; no dispatch algorithm.",
-      "sha256": "be848dea5fb5de637b0b1e803af3418798392918dc9a7696e98398b449e536f2"
+      "sha256": "dd765b898746be9e8054a5096cc58cc901ddbe0f9803ca924c32ed084288ecd6"
     },
     {
       "path": "finstack-quant/models/src/trees/short_rate_tree/pricing.rs",
       "classification": "algorithm",
       "records": [
         "MODELS-NUMERICAL-003",
+        "MODELS-NUMERICAL-004",
+        "MODELS-NUMERICAL-005",
         "MODELS-NUMERICAL-006"
       ],
-      "reason": "Separate capped BK rollback and shared binary rollback; per-node OAS quote conversion, compounding and callback state.",
-      "sha256": "f8b658bc01cb29ed3dca947d9a8ca3348a51a05df7f8de0c15f7a545f3f3ffa1"
+      "reason": "Departure discount and spread factors, centered terminal state, deterministic, binary and capped trinomial rollback and callbacks.",
+      "sha256": "6f177ff805f687633c09a7e002b1edfb658bc6b79b45044c61e4f17c965e9b67"
     },
     {
       "path": "finstack-quant/models/src/trees/short_rate_tree/tests.rs",
@@ -350,8 +464,8 @@
         "MODELS-NUMERICAL-005",
         "MODELS-NUMERICAL-006"
       ],
-      "reason": "Test-only curves/valuators and assertions for calibration/compounding/model dispatch, OU limits, error paths, OAS and bit pins; no production implementation.",
-      "sha256": "99231e01e502a9b851b1c571013753aaa1a03864fe36671c0c5f64d00147a36f"
+      "reason": "Curve fitting, compounding, spread and terminal callbacks, fixed OU transitions and calibration failure checks.",
+      "sha256": "3e68e65b2d08d28d02347dee9080267ec7202f96ffef65aedfb65009288aa1c3"
     },
     {
       "path": "finstack-quant/models/src/trees/short_rate_tree/tree.rs",
@@ -361,8 +475,40 @@
         "MODELS-NUMERICAL-005",
         "MODELS-NUMERICAL-006"
       ],
-      "reason": "Input/target validation, transactional model dispatch, calibration quality threshold, lattice geometry and node/time access errors.",
-      "sha256": "194388d1221cfe027fd44be92488402c14d5975c4b376975500d044f3b74fd51"
+      "reason": "Calibration validation and publication, checked centered states and departing rates, geometry and time access.",
+      "sha256": "1d447614bdc1a2fbfc82025f2ce3d23b08e63c61de98a442c6e98c2591f0cc7e"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/state_price.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-NUMERICAL-004",
+        "MODELS-NUMERICAL-005",
+        "MODELS-NUMERICAL-006",
+        "MODELS-NUMERICAL-007"
+      ],
+      "reason": "Scaled state-price propagation and fitted discount residuals for short-rate lattices.",
+      "sha256": "d7842685c1867cb63c8e8855b819081de5905ad43153192e944b63974a09362c"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/tests/binomial_tree.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-NUMERICAL-001",
+        "MODELS-NUMERICAL-002",
+        "MODELS-NUMERICAL-003"
+      ],
+      "reason": "Independent prices and checks on support, grid limits, deterministic valuation and dated dividend exercise.",
+      "sha256": "455f6bc17cb18ec14b4930c21195b52e49f87c5396822ff01ae9ac27f55c5dfb"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/tests/hull_white_tree.rs",
+      "classification": "test",
+      "records": [
+        "MODELS-NUMERICAL-007"
+      ],
+      "reason": "Independent checks on the live storage cap and preservation of distinct adjacent event anchors.",
+      "sha256": "6abdd23e6fb42e54097d74846c13923dbd014117df2f4a7f6026620abcd390a7"
     },
     {
       "path": "finstack-quant/models/src/trees/tree_framework.rs",
@@ -371,8 +517,8 @@
         "MODELS-NUMERICAL-001",
         "MODELS-NUMERICAL-003"
       ],
-      "reason": "Compounding discount/inverse fallback policy, CRR factors and drift changes, callback node state and binary backward induction.",
-      "sha256": "1caabb87477b9cb2e66fdad7814ab3f970f1b2358f514046670a576e5518a724"
+      "reason": "Checked CRR support, interval discount and OAS conversion, callback states, level exercise and backward induction.",
+      "sha256": "b01603dd660ccd29ad6b41cafc9e050ee8c96e7c8e01b30533716276f699b9d7"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/band_table.rs",
@@ -381,7 +527,7 @@
         "MODELS-NUMERICAL-009"
       ],
       "reason": "Generic flat storage/index lookup for per-step cached bands; no truncation, probability weighting or financial interpolation.",
-      "sha256": "f890ad53d2cda48e2db33671de9b39917da6c2994e9d4c87c1b6477505f4d396"
+      "sha256": "b79915517906f5861a2b66c090f06090df43b0c71c1f5f38a8573b6dbbf332c0"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/calibration.rs",
@@ -390,8 +536,8 @@
         "MODELS-NUMERICAL-008",
         "MODELS-NUMERICAL-009"
       ],
-      "reason": "Bounded local discount and hazard fits, local and cumulative replay before publication, variance-loss and correlation feasibility.",
-      "sha256": "2f1aa3e03dd43458e15e63a01de7a20ce5e839a162c1ae92826b40d542643b50"
+      "reason": "Conditional innovation spacing, retention checks, local discount and integrated hazard fits, floor limits, correlation feasibility and replay.",
+      "sha256": "79f12f0f5ba6ac125b0c3443d9a6bf4617a87c42475827cc180f3bd8659c8c7d"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/mod.rs",
@@ -402,17 +548,18 @@
         "MODELS-NUMERICAL-010"
       ],
       "reason": "Module convention documentation, internal component declarations, and public re-exports.",
-      "sha256": "9925a70779bf19ccde8d0a229c7908af1b933fb8aaf4a6e94c8d9a27bb6f9e5b"
+      "sha256": "5cb1eed8874c77cc069db1bc7d4d477735d258d7da0dc4c3cb933df7c430ec91"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-NUMERICAL-010",
-        "MODELS-NUMERICAL-009"
+        "MODELS-NUMERICAL-003",
+        "MODELS-NUMERICAL-009",
+        "MODELS-NUMERICAL-010"
       ],
-      "reason": "Joint OAS rollback, floored callback states, risk-free forward increments and risky reset-folded unit claims before callback survival/exercise.",
-      "sha256": "907d37e436a118cf7c6d79cffe7cb9b592bce792f605c37987e2261a2e441e44"
+      "reason": "Signed rate, spread and credit terms, conditional unit claims, index-basis projection, joint coupon folding and product callbacks.",
+      "sha256": "13bdf62d9dcbbcac4f418b4f0df306b35d35c8014c4693c7b8a3d2d6b1891b25"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/sampling.rs",
@@ -422,8 +569,8 @@
         "MODELS-NUMERICAL-009",
         "MODELS-NUMERICAL-010"
       ],
-      "reason": "Philox stream/resumption/antithetics, Frechet Bernoulli coupling, effective node discount/survival/default terms and conditional rate-marginal unit-claim rollback.",
-      "sha256": "f94249aec6ec2be8f4e2736d43d138c954ef5c971582d66e83fe325a1f5f5bef"
+      "reason": "Shared strict Bernoulli laws, interval terms, conditional rate claims, indexed Philox midpoints, antithetic paths and checkpoint validation.",
+      "sha256": "af371f38825250d10c18368bf2d93354615884698b0dd7cbc4e17fe062bd0fa6"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs",
@@ -433,8 +580,8 @@
         "MODELS-NUMERICAL-009",
         "MODELS-NUMERICAL-010"
       ],
-      "reason": "Test-only conditional-curve fixtures and calibration, floor/variance, Frechet, sampled-path and coupon-folding assertions; no production algorithm.",
-      "sha256": "65de7b19384fd7687adacb3ab002b9890fdb510a9d725efa9537e63c648073e7"
+      "reason": "Calibration and floor limits, correlation bounds, checkpoint replay and independent joint coupon panels.",
+      "sha256": "f7b13d641e63f778dfe8a3aacfd727f649b616355ba1a11ad5a996eeaec0a188"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/tree.rs",
@@ -444,17 +591,18 @@
         "MODELS-NUMERICAL-009",
         "MODELS-NUMERICAL-010"
       ],
-      "reason": "Local integrated-hazard target contract, fitted row representation, and marginal fit and transition diagnostics.",
-      "sha256": "d6e3514c216e2ac411e101dcee4d18388c8d226d1b177c49c5a55455176895e4"
+      "reason": "Calibration targets and controls, axis states, departing intervals, checkpoints and variance, correlation and fit diagnostics.",
+      "sha256": "faf0b98fe38d655273fac174972da0a1eed03e2d8913065647d44fc21ae4da1a"
     },
     {
       "path": "finstack-quant/models/src/types.rs",
       "classification": "algorithm",
       "records": [
-        "MODELS-NUMERICAL-001"
+        "MODELS-NUMERICAL-001",
+        "MODELS-NUMERICAL-002"
       ],
-      "reason": "Call/put intrinsic payoff, European exercise default and option-market validation domains; financially material shared contract.",
-      "sha256": "d729a100d0bd0d8c9bcff5d5cad8be8a7d5b08870ff53f308b2d3b177324366a"
+      "reason": "Shared call and put intrinsic values, exercise conventions, contract checks and volatility and market input validation.",
+      "sha256": "5f83a05cfa77f2129b02e67a245a5915eaae57ac4dbef6162262a827bae93abe"
     }
   ]
 }

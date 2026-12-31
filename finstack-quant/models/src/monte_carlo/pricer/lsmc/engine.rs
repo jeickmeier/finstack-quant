@@ -51,7 +51,7 @@ pub(super) fn origin_decision(
 
 impl<'a> ExercisePolicy<'a> {
     pub(super) fn train(pricer: &'a LsmcPricer, market: &OptionMarketParams) -> Result<Self> {
-        market.validate_allow_zero_vol()?;
+        market.validate()?;
         if market.time_to_expiry.to_bits() != pricer.grid.get_t_max().to_bits() {
             return Err(Error::Validation(
                 "LSMC grid must end at time_to_expiry".into(),
@@ -318,6 +318,7 @@ impl<'a> ExercisePolicy<'a> {
             .parameters
             .insert("strike".into(), self.market.strike);
         dataset.run = Some(RunMetadata {
+            times: self.pricer.grid.get_times().to_vec(),
             seed: simulated.then_some(settings.seed),
             antithetic: simulated && settings.antithetic,
             chunk_size: 1,
@@ -422,7 +423,8 @@ impl<'a> ExercisePolicy<'a> {
         }
         path.pv = pv;
         path.termination_step = (step < grid.get_num_steps()).then_some(step);
-        path.settlement = Some(amount);
+        let payment = Money::from_model_value(amount, self.pricer.settings.currency)?;
+        path.settlement = Some(payment);
         if request.events && path.events.last().is_none_or(|event| event.step != step) {
             path.events.push(PricingEvent {
                 step,
@@ -440,7 +442,7 @@ impl<'a> ExercisePolicy<'a> {
                 payment_time: Some(grid.get_time(step)?),
                 payment_date: None,
                 discount_factor: Some(self.discount(1., step, 0)?),
-                amount: Money::from_model_value(amount, self.pricer.settings.currency)?,
+                amount: payment,
                 component: kind.into(),
             });
         }

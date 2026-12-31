@@ -43,7 +43,7 @@ fn assert_validation_contains<T: std::fmt::Debug>(result: Result<T>, expected: &
 fn test_swap_rate_computation() {
     let forwards = vec![0.03, 0.035, 0.04];
     let taus = vec![1.0, 1.0, 1.0];
-    let (sr, ann) = compute_swap_rate_and_annuity(&forwards, &taus, 0, 3);
+    let (sr, ann) = compute_swap_rate_and_annuity(&forwards, &taus, 0, 3).unwrap();
 
     // Offline single-curve bootstrap, 2026-12-16. Annual unit
     // accruals, annuity per USD and decimal fixed par rate.
@@ -52,17 +52,12 @@ fn test_swap_rate_computation() {
 }
 
 #[test]
-fn first_alive_forward_snaps_rounding_error_tenors() {
+fn bond_projection_includes_only_unexpired_tenors() {
     let tenors = [0.0, 1.0, 2.0, 3.0];
     // Exact hit: T_1 == t → alive (T_j >= t).
     assert_eq!(first_alive_forward(&tenors, 1.0), 1);
-    // Tenor perturbed a rounding error BELOW t must still count as alive.
-    let tenors_perturbed = [0.0, 1.0 - 1e-12, 2.0, 3.0];
-    assert_eq!(
-        first_alive_forward(&tenors_perturbed, 1.0),
-        1,
-        "a 1e-12 perturbation must not expire the first forward"
-    );
+    let tenors_perturbed = [0.0, 0.9999999999999999, 2.0, 3.0];
+    assert_eq!(first_alive_forward(&tenors_perturbed, 1.), 2);
     // Genuinely expired tenor is excluded.
     assert_eq!(first_alive_forward(&tenors, 1.5), 2);
 }
@@ -91,7 +86,7 @@ fn exercise_schedule_rejects_invalid_times_without_normalizing() {
         (vec![4.0], 4.0, "strictly inside"),
         (vec![4.5], 4.0, "strictly inside"),
         (vec![1.0, 1.0], 4.0, "duplicates"),
-        (vec![1.0, 1.0 + 5e-11], 4.0, "duplicates"),
+        (vec![1.0, 1.00000000005], 4.0, "must coincide"),
         (vec![2.0, 1.0], 4.0, "strictly increasing"),
     ];
 
@@ -131,20 +126,21 @@ fn lmm_grid_includes_unexercised_fixings_and_volatility_knots() {
     }
     assert_eq!(grid.get_time(indices[0]).unwrap(), 0.7);
     assert_eq!(grid.get_time(indices[1]).unwrap(), 2.7);
-    assert!(LmmProcess::new(params).validate_time_grid(&grid).is_ok());
+    assert!(
+        LmmProcess::new(params)
+            .expect("valid LMM")
+            .validate_time_grid(&grid)
+            .is_ok()
+    );
 }
 
 #[test]
-fn near_tenor_exercise_times_use_canonical_model_nodes() {
-    for offset in [-1e-12, 1e-12] {
-        let mut params = test_lmm_params();
-        params.tenors[1] = 1.0 + offset;
-        let (grid, indices) = build_exercise_aligned_grid(&[1.0, 2.0], &params, 1)
-            .expect("near-tenor exercise must not introduce a tiny interval");
-        assert_eq!(grid.get_time(indices[0]).unwrap(), params.tenors[1]);
-        assert_eq!(grid.get_time(indices[1]).unwrap(), 2.0);
-        assert!(!grid.get_times().contains(&1.0));
-        assert!(LmmProcess::new(params).validate_time_grid(&grid).is_ok());
+fn near_tenor_exercise_times_do_not_snap() {
+    for time in [0.9999999999999999, 1.0000000000000002] {
+        assert_validation_contains(
+            build_exercise_aligned_grid(&[time, 2.], &test_lmm_params(), 1),
+            "must coincide",
+        );
     }
 }
 
@@ -257,7 +253,9 @@ fn test_bermudan_price_positive() {
 
 /// The registry prices 25,000 independent antithetic pairs. The reference
 /// uses integer Philox, reflected Box–Muller, terminal-measure displaced
-/// forwards and a NumPy SVD fit of the co-terminal exercise policy.
+/// forwards and a full ten-column cubic on swap rate and annuity. Offline
+/// NumPy SVD and QR projection agree on all stops (MC-24). This in-sample
+/// estimator checks the regression rule, not the value of a held-out policy.
 #[test]
 fn lmm_default_estimate_matches_independent_bermudan_reference() {
     let params = test_lmm_params();
@@ -277,8 +275,8 @@ fn lmm_default_estimate_matches_independent_bermudan_reference() {
     .expect("default price");
     assert_eq!(estimate.num_paths, 25_000);
     assert_eq!(estimate.num_simulated_paths, 50_000);
-    assert!((estimate.mean.amount() - 13_094.093_557_288_317).abs() < 3e-9);
-    assert!((estimate.stderr.expect("sampled estimate") - 25.752_437_242_585_245).abs() < 2e-11);
+    assert!((estimate.mean.amount() - 13_093.003_556_710_286).abs() < 3e-9);
+    assert!((estimate.stderr.expect("sampled estimate") - 25.745_101_068_080_785).abs() < 2e-11);
 }
 
 #[test]
@@ -390,17 +388,9 @@ fn test_bermudan_oos_lsmc_uses_pricing_half() {
 }
 
 #[test]
-fn sparse_itm_date_retains_continuation_without_lookahead_bias() {
+fn quadratic_policy_requires_six_distinct_eligible_groups() {
     let params = test_lmm_params();
     let df_terminal = 0.886_920_436_717_157_5;
-    let config = Hw1fMcConfig {
-        num_paths: 12,
-        seed: 99,
-        basis_degree: 2,
-        antithetic: false,
-        min_steps_between_events: 4,
-        oos_lsmc: false,
-    };
     let swap = LmmBermudanSwap {
         strike: 0.025,
         payer: true,
@@ -408,16 +398,29 @@ fn sparse_itm_date_retains_continuation_without_lookahead_bias() {
         discount_factor_terminal: df_terminal,
         currency: Currency::USD,
     };
-    let euro_last = price_bermudan_lmm(&params, &[3.0], &swap, &config).expect("last exercise");
-    let bermudan =
-        price_bermudan_lmm(&params, &[1.0, 2.0, 3.0], &swap, &config).expect("sparse itm bermudan");
-    assert!(
-        (bermudan.mean.amount() - euro_last.mean.amount()).abs() < 1e-8,
-        "sparse ITM dates (< num_basis + 10) must keep continuation without lookahead exercise: \
-         berm={}, euro_last={}",
-        bermudan.mean.amount(),
-        euro_last.mean.amount()
-    );
+    // Offline Philox/NumPy panel (MC-24). At 12 groups, 12 and 11 rows
+    // qualify at the two earlier dates. With five groups neither date can
+    // support the six-column fit, so each must freeze continue-only.
+    for (num_paths, last, policy) in [
+        (12, 9_024.716_397_319_055, 22_580.848_627_842_108),
+        (6, 10_811.702_010_224_823, 26_318.288_733_329_173),
+        (5, 11_140.267_546_988_198, 11_140.267_546_988_198),
+    ] {
+        let settings = Hw1fMcConfig {
+            num_paths,
+            seed: 99,
+            basis_degree: 2,
+            antithetic: false,
+            min_steps_between_events: 4,
+            oos_lsmc: false,
+        };
+        let european =
+            price_bermudan_lmm(&params, &[3.0], &swap, &settings).expect("last exercise");
+        let bermudan =
+            price_bermudan_lmm(&params, &[1.0, 2.0, 3.0], &swap, &settings).expect("Bermudan");
+        assert!((european.mean.amount() - last).abs() < 1e-8);
+        assert!((bermudan.mean.amount() - policy).abs() < 1e-8);
+    }
 }
 
 #[test]
@@ -445,7 +448,7 @@ fn capture_lmm_expiry_is_zero_without_economic_events() -> Result<()> {
     })?;
     assert_eq!(price.mean.amount(), 0.0);
     for path in capture.expect("requested").paths.expect("paths").paths {
-        assert_eq!(path.settlement, Some(0.0));
+        assert_eq!(path.settlement.map(|v| v.amount()), Some(0.0));
         assert_eq!(path.times.last(), Some(&3.0));
         assert_eq!(path.payoffs.last(), Some(&Some(0.0)));
         assert!(path.states.is_empty() && path.events.is_empty() && path.cashflows.is_empty());

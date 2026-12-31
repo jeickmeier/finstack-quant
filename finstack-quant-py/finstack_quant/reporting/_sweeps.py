@@ -490,13 +490,18 @@ class PikToggle(_Sweep[float, "MertonMcResult"]):
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.models.credit import MertonModel, ToggleExerciseModel
+    >>> from finstack_quant.models.credit import AssetDynamics, MertonBarrierType, MertonModel, ToggleExerciseModel
     >>> from finstack_quant import reporting
     >>> from finstack_quant.valuations.instruments import Bond, MertonMcConfig, PikMode, PikSchedule
     >>> bond = Bond.fixed("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
     >>> runs = {
     ...     assets: bond.price_merton_mc(
-    ...         MertonMcConfig(MertonModel(assets, 0.25, 80.0, 0.04), 0.4)
+    ...         MertonMcConfig(
+    ...             MertonModel(
+    ...                 assets, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
+    ...             ),
+    ...             0.4,
+    ...         )
     ...         .steps_per_year(4)
     ...         .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
     ...         .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),
@@ -602,7 +607,7 @@ class McConvergence(_Report):
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ... )
     >>> grid = {"type": "times", "times": [0.0, 1.0]}
-    >>> marks = [EuropeanPricer(n, 7).price_gbm(call, grid).estimate for n in [128, 512]]
+    >>> marks = [EuropeanPricer(n, 7, False, False).price_gbm(call, grid, currency="USD").estimate for n in [128, 512]]
     >>> ax = reporting.McConvergence(marks).plot(ax=Figure().subplots())
     >>> list(ax.lines[0].get_xdata()) == [128, 512]
     True
@@ -637,7 +642,7 @@ class McConvergence(_Report):
         ... )
         >>> grid = {"type": "times", "times": [0.0, 1.0]}
         >>> curve = reporting.McConvergence.sweep(
-        ...     [128, 512], lambda n: EuropeanPricer(n, 7).price_gbm(call, grid).estimate
+        ...     [128, 512], lambda n: EuropeanPricer(n, 7, False, False).price_gbm(call, grid, currency="USD").estimate
         ... )
         >>> ax = curve.plot(ax=Figure().subplots())
         >>> list(ax.lines[0].get_xdata()) == [128, 512]
@@ -685,7 +690,10 @@ class EstimateProfile(_Sweep[float, "MoneyEstimate | Estimate"]):
     ...     return dict(
     ...         spot=spot, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ...     )
-    >>> marks = {s: EuropeanPricer(512, 7).price_gbm(call(s), grid).estimate for s in (90.0, 110.0)}
+    >>> marks = {
+    ...     s: EuropeanPricer(512, 7, False, False).price_gbm(call(s), grid, currency="USD").estimate
+    ...     for s in (90.0, 110.0)
+    ... }
     >>> ax = reporting.EstimateProfile(marks).plot(xlabel="Spot", label="Call", ax=Figure().subplots())
     >>> ax.get_ylabel()
     'Price (USD)'
@@ -815,39 +823,50 @@ class CdsOptionSmile(_Report):
 
     Parameters
     ----------
-    pairs : sequence of (CdsOption, ValuationResult)
-        One option expiry, underlying credit curve and maturity, paired by ID.
-        Request implied_vol with a quoted premium for each strike. Use either
-        decimal spread strikes or index clean-price strikes in points throughout.
+    pairs : sequence of (CdsOption, float)
+        One option expiry, underlying credit curve, currency and maturity.
+        Pair each option with the annual decimal lognormal volatility returned
+        by its implied_vol method. Supply one strike convention throughout.
+    as_of : date
+        Common valuation date used to invert the premiums, before expiry.
+
+    Raises:
+    ------
+    ValueError
+        If quotes are empty, currencies differ, volatility is negative or
+        nonfinite, or the observation date reaches exercise.
 
     Examples:
     --------
     >>> from datetime import date
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext, VolSurface
+    >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+    >>> from finstack_quant.core.money import Money
     >>> from finstack_quant import reporting
-    >>> from finstack_quant.valuations.instruments import CdsOption, price_instrument
+    >>> from finstack_quant.valuations.instruments import CdsOption
     >>> today = date(2025, 1, 15)
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
     >>> _ = market.insert(HazardCurve.flat("CORP-HAZARD", today, 0.02, 0.4, "act_365f"))
-    >>> _ = market.insert(VolSurface.flat("CDSOPT-VOL", 0.40, secondary_axis="strike", quote_type="black_lognormal"))
     >>> trade = CdsOption.example()
-    >>> quote = {"market_quotes": {"quoted_premium": price_instrument(trade, market, today).price}}
-    >>> result = price_instrument(
-    ...     trade, market, today, metrics=["implied_vol"], extras={"instrument_pricing_overrides": quote}
-    ... )
-    >>> ax = reporting.CdsOptionSmile([(trade, result)]).plot(ax=Figure().subplots())
-    >>> float(ax.lines[0].get_ydata()[0]) == result["implied_vol"]
+    >>> vol = trade.implied_vol(market, today, Money(175_000, "USD"), Money(0.01, "USD"))
+    >>> ax = reporting.CdsOptionSmile([(trade, vol)], today).plot(ax=Figure().subplots())
+    >>> float(ax.lines[0].get_ydata()[0]) == vol
     True
     """
 
-    pairs: Sequence[tuple[CdsOption, ValuationResult]]
+    pairs: Sequence[tuple[CdsOption, float]]
+    as_of: date
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "pairs", tuple(self.pairs))
-        from .plots._credit_derivatives import _check_pairs
-
-        _check_pairs(self.pairs)
+        if not self.pairs:
+            raise ValueError("Supply at least one option and implied volatility.")
+        if any(not isfinite(vol) or vol < 0 for _, vol in self.pairs):
+            raise ValueError("Implied volatility must be finite and nonnegative.")
+        if any(self.as_of >= t.expiry for t, _ in self.pairs):
+            raise ValueError("Select a valuation date before option expiry.")
+        if len({str(t.notional.currency) for t, _ in self.pairs}) > 1:
+            raise ValueError("Select options in one currency.")
 
     def _rows(self) -> list[dict[str, object]]:
         return [
@@ -857,7 +876,10 @@ class CdsOptionSmile(_Report):
                 "credit_curve_id": t.credit_curve_id,
                 "strike_kind": next(iter(t.strike)),
                 "strike": float(next(iter(t.strike.values()))),
-                **_mark(v),
+                "instrument_id": t.id,
+                "as_of": self.as_of,
+                "currency": str(t.notional.currency),
+                "implied_vol": v,
             }
             for t, v in self.pairs
         ]
@@ -899,7 +921,17 @@ class TrancheLosses(_Report):
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", today, 0.04, "act_365f"))
     >>> hazard = HazardCurve.flat(trade.credit_index_id, today, 0.02, 0.4, "act_365f")
     >>> corr = BaseCorrelationCurve("BC", [(3.0, 0.20), (7.0, 0.25), (100.0, 0.50)])
-    >>> data = CreditIndexData(125, 0.4, hazard, corr)
+    >>> from finstack_quant.models.correlation import CopulaSpec
+    >>> binding = {
+    ...     "series": 42,
+    ...     "index_version": 1,
+    ...     "maturity": "2029-12-20",
+    ...     "market_origin": "2025-01-15",
+    ...     "curve_id": "BC",
+    ...     "quote_ids": [],
+    ...     "copula_fingerprint": CopulaSpec.gaussian().fingerprint(),
+    ... }
+    >>> data = CreditIndexData(125, 0.4, hazard, corr, [binding])
     >>> _ = market.insert(hazard).insert(corr).insert_credit_index(trade.credit_index_id, data)
     >>> result = price_instrument(trade, market, today, metrics=["expected_loss"])
     >>> ax = reporting.TrancheLosses([(trade, result)]).plot(ax=Figure().subplots())

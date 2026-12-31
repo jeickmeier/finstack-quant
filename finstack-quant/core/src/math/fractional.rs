@@ -161,9 +161,23 @@ pub fn fbm_increment_covariance(
             }
         }
         let [q1, q2, q3, q4] = terms;
-        let sum = super::summation::neumaier_sum([q1, q2, -q3, -q4])?;
+        let raw_sum = super::summation::neumaier_sum([q1, q2, -q3, -q4])?;
+        // When all square roots are close to one, center every corner at
+        // one. The constants cancel exactly. Rationalization retains the
+        // difference without subtracting rounded powers. Outside this range
+        // centering could discard a small positive term.
+        let sum = if exact_f64_eq(p, 0.5) && terms.iter().all(|&q| q >= 0.5) {
+            let mut centered = terms;
+            for (q, distance) in centered.iter_mut().zip(distances) {
+                *q = ((distance - scale) / scale) / (1.0 + *q);
+            }
+            let [a, b, c, d] = centered;
+            super::summation::neumaier_sum([a, b, -c, -d])?
+        } else {
+            raw_sum
+        };
         let magnitude = super::summation::neumaier_sum(terms)?;
-        if sum.abs() <= 8.0 * f64::EPSILON * magnitude {
+        if sum.abs().min(raw_sum.abs()) <= 8.0 * f64::EPSILON * magnitude {
             return Err(Error::Computation(format!(
                 "unresolved fractional covariance cancellation for [{a}, {b}], [{c}, {d}]"
             )));
@@ -373,6 +387,13 @@ mod tests {
 
     fn covariance(a: f64, b: f64, c: f64, d: f64, h: f64) -> Result<f64> {
         fbm_increment_covariance(a, b, c, d, HurstExponent::new(h)?)
+    }
+
+    #[test]
+    fn quarter_hurst_disjoint_unit_increments() {
+        // 50-digit decimal evaluation of (1 + sqrt(3) - 2*sqrt(2))/2.
+        let value = covariance(0., 1., 2., 3., 0.25).unwrap();
+        assert!((value + 0.0481881585886564).abs() < 4e-17);
     }
 
     #[test]

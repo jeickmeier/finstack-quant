@@ -37,9 +37,7 @@ use finstack_quant_core::{Error, Result};
 /// use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
 /// use finstack_quant_models::types::OptionType;
 ///
-/// let config = PathDependentPricerConfig::new(10_000)
-///     .with_seed(42)
-///     .with_parallel(false);
+/// let config = PathDependentPricerConfig::new(10_000, 42, false, false);
 /// let pricer = PathDependentPricer::new(config);
 /// let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.05, 0.02, 0.20).map(GbmProcess::new).unwrap();
 /// let payoff = Asian::new(
@@ -61,7 +59,7 @@ use finstack_quant_core::{Error, Result};
 #[derive(Clone, Debug)]
 pub struct PathDependentPricer {
     pub(super) config: PathDependentPricerConfig,
-    settlement_date: Option<time::Date>,
+    pub(super) settlement_date: Option<time::Date>,
 }
 
 impl PathDependentPricer {
@@ -142,7 +140,7 @@ impl PathDependentPricer {
         // Use the common event and capture loop without its IID estimator.
         let engine = self.engine(process, time_grid);
         let (disc, correlation) = engine.prepare(&McPricingInputs {
-            rng: &PhiloxRng::new(profile.seed),
+            rng: &PhiloxRng::with_stream(profile.seed, 0),
             process,
             disc: &disc,
             initial_state: &initial_state,
@@ -150,13 +148,16 @@ impl PathDependentPricer {
             currency,
             discount_factor,
         })?;
+        let plan = engine.uniform_plan(payoff);
         let inputs = PathInputs {
+            uniform_plan: &plan,
             process,
             disc: &disc,
             initial_state: &initial_state,
             correlation: correlation.as_ref(),
             currency,
             discount_factor,
+            discount_decimal: finstack_quant_core::decimal::f64_to_decimal(discount_factor)?,
         };
         let mut scratch = PathScratch::new(inputs, payoff, false);
         let mut recorder = engine.recorder(
@@ -165,6 +166,7 @@ impl PathDependentPricer {
             1,
             Some(profile.points_per_replicate),
             payoff,
+            Some(profile.seed),
         )?;
         let grid = &engine.config().time_grid;
         let bridge = (profile.construction == SobolConstruction::BrownianBridge)
@@ -238,7 +240,7 @@ impl PathDependentPricer {
             grid.get_times().to_vec(),
             spread,
         )?;
-        engine.finish_result(estimate, recorder)
+        engine.finish_result(estimate, recorder, Some(profile.seed))
     }
 
     /// Collect discounted arithmetic and geometric Asian payoff moments on
@@ -252,15 +254,13 @@ impl PathDependentPricer {
     /// # Arguments
     ///
     /// * `process` - GBM dynamics, including any cumulative carry schedule.
-    /// * `initial_spot` - Finite initial asset price in payoff price units. For
-    ///   geometric averaging, callers should supply a positive price; the
-    ///   underlying GBM initial-state rules are unchanged.
+    /// * `initial_spot` - Finite, positive opening asset price in the strike units.
     /// * `time_grid` - Owned simulation times in years from zero, containing
     ///   every contractual fixing index used by `payoff`.
     /// * `payoff` - Arithmetic Asian payoff. Its existing historical state and
     ///   fixing multipliers are preserved for both accumulators.
     /// * `currency` - Currency in which both discounted payoffs are evaluated.
-    /// * `discount_factor` - Finite, non-negative present-value factor from payoff
+    /// * `discount_factor` - Finite, positive present-value factor from payoff
     ///   payment to valuation, applied once to each payoff after simulation.
     ///
     /// # Returns
@@ -299,7 +299,7 @@ impl PathDependentPricer {
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
         let engine = self.engine(process, time_grid);
-        let rng = PhiloxRng::new(self.config.seed);
+        let rng = PhiloxRng::with_stream(self.config.seed, 0);
         engine.paired_moments(
             McPricingInputs {
                 rng: &rng,
@@ -311,6 +311,78 @@ impl PathDependentPricer {
                 discount_factor,
             },
             AsianPair::control_value,
+        )
+    }
+
+    /// Price an arithmetic Asian against its geometric control on the same paths.
+    ///
+    /// Sampling uncertainty is conditional on the frozen coefficient and excludes
+    /// centering error in the geometric law. Pilot observations are never captured.
+    ///
+    /// # Arguments
+    ///
+    /// * `process` - Exact GBM process with the carry and decimal volatility used for the control.
+    /// * `initial_spot` - Positive opening level in the strike units.
+    /// * `time_grid` - Exact year fractions containing every scheduled fixing.
+    /// * `payoff` - Arithmetic target with positive historical observations.
+    /// * `currency` - Common target and control settlement currency.
+    /// * `control` - Positive discount from the terminal payment and an independent coefficient policy.
+    ///   The geometric expectation uses the target process, history, fixing rows and quantity.
+    ///
+    /// # Errors
+    ///
+    /// Rejects incompatible sampling, invalid terms, a constant fitted control
+    /// or an unresolved leg, coefficient or adjusted observation.
+    pub fn price_controlled_asian(
+        &self,
+        process: &GbmProcess,
+        initial_spot: f64,
+        time_grid: TimeGrid,
+        payoff: &Asian,
+        currency: Currency,
+        control: crate::monte_carlo::control_variate::AsianControl,
+    ) -> Result<crate::monte_carlo::control_variate::ControlledPrice> {
+        use crate::monte_carlo::control_variate::Coefficient;
+        use crate::monte_carlo::convenience::check_pricing_work;
+        self.config.validate()?;
+        if self.config.sobol.is_some() {
+            return Err(Error::Validation(
+                "Asian control requires Philox sampling".into(),
+            ));
+        }
+        let steps = time_grid.get_num_steps();
+        let check = |groups| {
+            check_pricing_work(
+                groups,
+                steps,
+                self.config.antithetic,
+                1,
+                false,
+                // Calendar of auxiliary draw slots, plus result metadata.
+                (steps + 1) * (size_of::<bool>() + size_of::<f64>()),
+            )
+        };
+        let pricing_legs = check(self.config.num_paths)?;
+        if let Coefficient::Pilot(groups) = control.coefficient {
+            let pilot_legs = check(groups)?;
+            // Exact GBM consumes at most (steps + 1) uniforms per group.
+            pricing_legs
+                .checked_add(pilot_legs)
+                .and_then(|legs| legs.checked_mul(steps + 1))
+                .ok_or_else(|| Error::Validation("combined Asian control work overflow".into()))?;
+        }
+        let pair = AsianPair::new(payoff)?;
+        self.engine(process, time_grid).controlled_asian(
+            McPricingInputs {
+                rng: &PhiloxRng::with_stream(self.config.seed, 0),
+                process,
+                disc: &ExactGbm::new(),
+                initial_state: &[initial_spot],
+                payoff: &pair,
+                currency,
+                discount_factor: control.discount_factor,
+            },
+            control,
         )
     }
 
@@ -366,7 +438,7 @@ impl PathDependentPricer {
 
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
-        let rng = PhiloxRng::new(self.config.seed);
+        let rng = PhiloxRng::with_stream(self.config.seed, 0);
         engine.price(McPricingInputs {
             rng: &rng,
             process,

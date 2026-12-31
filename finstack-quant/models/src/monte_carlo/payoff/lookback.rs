@@ -19,102 +19,183 @@ use crate::types::OptionType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 
-/// Conditional log-GBM extremum state shared by fixed and floating payoffs.
+use finstack_quant_core::{
+    Error, Result,
+    math::{scale_mul_exp, scaled::ScaledFloat, stable_positive_log_ratio},
+};
+
+/// The exact endpoint and log excursion remain separate through settlement.
+#[derive(Debug, Clone, Copy)]
+struct Extreme {
+    anchor: f64,
+    shift: f64,
+}
+
+impl Extreme {
+    fn exceeds(self, other: Self, maximum: bool) -> Result<bool> {
+        let gap =
+            stable_positive_log_ratio(self.anchor, other.anchor)? + (self.shift - other.shift);
+        Ok(if maximum { gap > 0.0 } else { gap < 0.0 })
+    }
+
+    fn amount(self, reference: f64, maximum: bool, quantity: f64) -> Result<f64> {
+        if quantity == 0.0 {
+            return Ok(0.0);
+        }
+        let kind = if maximum {
+            OptionType::Call
+        } else {
+            OptionType::Put
+        };
+        if self.shift == 0.0 || reference <= 0.0 {
+            return super::vanilla::option_amount(
+                kind,
+                scale_mul_exp(self.anchor, self.shift)?,
+                reference,
+                quantity,
+            );
+        }
+        let gap = stable_positive_log_ratio(self.anchor, reference)? + self.shift;
+        if (maximum && gap <= 0.) || (!maximum && gap >= 0.) {
+            return Ok(0.0);
+        }
+        if gap > 1.0 {
+            let sample = scale_mul_exp(self.anchor, self.shift)?;
+            return super::vanilla::signed_difference(sample, reference, quantity);
+        }
+        ScaledFloat::new(reference)
+            .mul_scaled(ScaledFloat::new(gap.exp_m1().abs()))
+            .mul_scaled(ScaledFloat::new(quantity))
+            .checked_value()
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ContinuousExtremum {
     volatility: f64,
-    vol_sq: f64,
     previous: Option<(f64, f64)>,
-    /// Running extremum in log-spot space, avoiding per-step `exp()` calls;
-    /// exponentiated once when evaluating the terminal payoff.
-    extreme_log: f64,
-    has_log_sample: bool,
+    selected: Option<Extreme>,
 }
 
 impl ContinuousExtremum {
-    fn new(volatility: f64) -> finstack_quant_core::Result<Self> {
+    fn new(volatility: f64) -> Result<Self> {
         if !volatility.is_finite() || volatility < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "Continuous lookback volatility must be finite and nonnegative".into(),
+            return Err(Error::Validation(
+                "continuous lookback requires finite nonnegative volatility".into(),
             ));
         }
         Ok(Self {
             volatility,
-            vol_sq: volatility * volatility,
             previous: None,
-            extreme_log: 0.0,
-            has_log_sample: false,
+            selected: None,
         })
     }
 
     fn reset(&mut self) {
         self.previous = None;
-        self.extreme_log = 0.0;
-        self.has_log_sample = false;
+        self.selected = None;
     }
 
-    #[inline]
-    fn observe(
-        &mut self,
-        state: &PathState,
-        spot: f64,
-        maximum: bool,
-    ) -> finstack_quant_core::Result<()> {
+    fn observe(&mut self, state: &PathState, spot: f64, maximum: bool) -> Result<()> {
         if spot <= 0.0 || !state.time.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Continuous lognormal lookback requires positive spot and finite time".into(),
+            return Err(Error::Validation(
+                "continuous lookback requires positive spot and finite time".into(),
             ));
         }
-        let current = spot.ln();
-        let previous = self.previous.replace((state.time, current));
-        let sample_log = match previous {
-            None => current,
-            Some((time, log_spot)) => {
-                let dt = state.time - time;
-                if dt < 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Continuous lookback event times must be nondecreasing".into(),
-                    ));
-                }
-                let variance = self.vol_sq * dt;
-                let root = if variance == 0.0 {
-                    (current - log_spot).abs()
-                } else {
-                    let u = state.uniform_random();
-                    if !u.is_finite() || !(0.0..=1.0).contains(&u) {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "Lookback bridge requires a uniform draw in [0,1]".into(),
-                        ));
-                    }
-                    ((current - log_spot).powi(2) - 2.0 * variance * u.max(f64::MIN_POSITIVE).ln())
-                        .sqrt()
-                };
-                0.5 * (current + log_spot + if maximum { root } else { -root })
-            }
+        let mut sample = Extreme {
+            anchor: spot,
+            shift: 0.0,
         };
-        if !self.has_log_sample {
-            self.extreme_log = sample_log;
-            self.has_log_sample = true;
-        } else if maximum {
-            self.extreme_log = self.extreme_log.max(sample_log);
-        } else {
-            self.extreme_log = self.extreme_log.min(sample_log);
+        if let Some((time, left)) = self.previous {
+            let dt = state.time - time;
+            let u = state.uniform_random();
+            if !(dt > 0.0 && dt.is_finite() && u > 0.0 && u < 1.0) {
+                return Err(Error::Validation(
+                    "lookback bridge requires a positive interval and open uniform".into(),
+                ));
+            }
+            sample.anchor = if maximum {
+                spot.max(left)
+            } else {
+                spot.min(left)
+            };
+            if self.volatility > 0.0 {
+                let d = stable_positive_log_ratio(spot, left)?.abs();
+                let w = self.volatility * dt.sqrt() * (-2.0 * u.ln()).sqrt();
+                let excursion = (0.5 * w) * (w / (d.hypot(w) + d));
+                if !excursion.is_finite() || excursion <= 0.0 {
+                    return Err(Error::Validation("unresolved lookback excursion".into()));
+                }
+                sample.shift = if maximum { excursion } else { -excursion };
+            }
+        } else if state.uniform_random() != 0.0 {
+            return Err(Error::Validation(
+                "no draw permitted at first lookback observation".into(),
+            ));
         }
+        if self
+            .selected
+            .map(|prior| sample.exceeds(prior, maximum))
+            .transpose()?
+            .unwrap_or(true)
+        {
+            self.selected = Some(sample);
+        }
+        self.previous = Some((state.time, spot));
         Ok(())
     }
 
-    #[inline]
-    fn resolved_extreme(&self, base_extreme: f64, maximum: bool) -> f64 {
-        if !self.has_log_sample {
-            return base_extreme;
-        }
-        let sampled = self.extreme_log.exp();
-        if maximum {
-            base_extreme.max(sampled)
+    fn resolved(&self, history: Option<f64>, maximum: bool) -> Result<Extreme> {
+        let selected = self
+            .selected
+            .ok_or_else(|| Error::Validation("missing lookback observation".into()))?;
+        let Some(history) = history else {
+            return Ok(selected);
+        };
+        let prior = Extreme {
+            anchor: history,
+            shift: 0.0,
+        };
+        if prior.exceeds(selected, maximum)? {
+            Ok(prior)
         } else {
-            base_extreme.min(sampled)
+            Ok(selected)
         }
     }
+}
+
+fn next_observation(
+    monitoring: &BarrierMonitoring,
+    maturity: usize,
+    consumed: usize,
+) -> Option<usize> {
+    match monitoring {
+        BarrierMonitoring::Continuous { start_step } => start_step
+            .checked_add(consumed)
+            .filter(|step| *step <= maturity),
+        BarrierMonitoring::Discrete { observation_steps } => {
+            observation_steps.get(consumed).copied()
+        }
+    }
+}
+
+fn required(
+    monitoring: &BarrierMonitoring,
+    maturity: usize,
+    consumed: usize,
+    step: usize,
+) -> Result<bool> {
+    let due = next_observation(monitoring, maturity, consumed);
+    if due.is_some_and(|next| step > next)
+        || (consumed > 0
+            && next_observation(monitoring, maturity, consumed - 1)
+                .is_some_and(|last| step <= last))
+    {
+        return Err(Error::Validation(
+            "skipped or repeated lookback observation".into(),
+        ));
+    }
+    Ok(due == Some(step))
 }
 
 /// Unified fixed-strike lookback option.
@@ -131,7 +212,7 @@ impl ContinuousExtremum {
 /// For seasoned options where some monitoring has already occurred, use
 /// [`with_initial_extremum`](Lookback::with_initial_extremum) to seed the
 /// historical extremum. This ensures each MC path starts from the known
-/// historical max/min rather than the default (±infinity).
+/// historical max/min. A fresh window has no extremum until its first fixing.
 ///
 /// # Examples
 ///
@@ -152,21 +233,22 @@ impl ContinuousExtremum {
 pub struct Lookback {
     calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Direction (call or put)
-    pub option_type: OptionType,
+    option_type: OptionType,
     /// Strike price
-    pub strike: f64,
+    strike: f64,
     /// Notional amount
-    pub notional: f64,
+    notional: f64,
     /// Time step index for maturity
-    pub maturity_step: usize,
+    maturity_step: usize,
 
     /// Steps at which the extremum is observed (every step by default).
     monitoring: BarrierMonitoring,
     bridge: Option<ContinuousExtremum>,
+    consumed: usize,
     /// Extreme spot price observed (max for Call, min for Put)
-    extreme_spot: f64,
+    extreme_spot: Option<f64>,
     /// Initial extremum for reset (preserves seasoning across MC paths)
-    initial_extreme: f64,
+    initial_extreme: Option<f64>,
 }
 
 impl Lookback {
@@ -174,15 +256,13 @@ impl Lookback {
 
     /// Create a new fixed-strike lookback option.
     ///
-    /// The `extreme_spot` is initialized to:
-    /// - `NEG_INFINITY` for calls (to track maximum)
-    /// - `INFINITY` for puts (to track minimum)
+    /// # Arguments
+    ///
+    /// * `option_type` - A call tracks the maximum and a put tracks the minimum.
+    /// * `strike` - Finite fixed strike in the same price units as spot.
+    /// * `notional` - Finite signed option quantity, positive for a long position.
+    /// * `maturity_step` - Final model node, with zero denoting valuation.
     pub fn new(option_type: OptionType, strike: f64, notional: f64, maturity_step: usize) -> Self {
-        let extreme_spot = match option_type {
-            OptionType::Call => f64::NEG_INFINITY,
-            OptionType::Put => f64::INFINITY,
-        };
-
         Self {
             calendar: None,
             option_type,
@@ -191,8 +271,9 @@ impl Lookback {
             maturity_step,
             monitoring: BarrierMonitoring::Continuous { start_step: 0 },
             bridge: None,
-            extreme_spot,
-            initial_extreme: extreme_spot,
+            consumed: 0,
+            extreme_spot: None,
+            initial_extreme: None,
         }
     }
 
@@ -219,15 +300,9 @@ impl Lookback {
         initial_extremum: f64,
     ) -> Self {
         Self {
-            calendar: None,
-            option_type,
-            strike,
-            notional,
-            maturity_step,
-            monitoring: BarrierMonitoring::Continuous { start_step: 0 },
-            bridge: None,
-            extreme_spot: initial_extremum,
-            initial_extreme: initial_extremum,
+            extreme_spot: Some(initial_extremum),
+            initial_extreme: Some(initial_extremum),
+            ..Self::new(option_type, strike, notional, maturity_step)
         }
     }
 
@@ -243,7 +318,9 @@ impl Lookback {
     #[must_use]
     pub fn with_monitoring(mut self, monitoring: BarrierMonitoring) -> Self {
         self.monitoring = monitoring;
-        self.bridge = None;
+        if matches!(self.monitoring, BarrierMonitoring::Discrete { .. }) {
+            self.bridge = None;
+        }
         self
     }
 
@@ -266,7 +343,11 @@ impl Lookback {
         volatility: f64,
     ) -> finstack_quant_core::Result<Self> {
         self.bridge = Some(ContinuousExtremum::new(volatility)?);
-        self.monitoring = BarrierMonitoring::Continuous { start_step: 0 };
+        if !matches!(self.monitoring, BarrierMonitoring::Continuous { .. }) {
+            return Err(Error::Validation(
+                "discrete lookback cannot use bridge".into(),
+            ));
+        }
         Ok(self)
     }
 }
@@ -290,10 +371,21 @@ impl Payoff for Lookback {
             } else {
                 "running_min"
             };
-            let extreme = self.bridge.as_ref().map_or(self.extreme_spot, |bridge| {
-                bridge.resolved_extreme(self.extreme_spot, maximum)
-            });
-            super::record_event(path, state, kind, extreme)?;
+            let extreme = if let Some(bridge) = &self.bridge {
+                let x = bridge.resolved(self.initial_extreme, maximum)?;
+                scale_mul_exp(x.anchor, x.shift).ok()
+            } else {
+                self.extreme_spot
+            };
+            path.event(
+                kind,
+                crate::capture::PricingEvent {
+                    step: state.step,
+                    time: state.time,
+                    value: extreme,
+                    ..Default::default()
+                },
+            )?;
         }
         Ok(())
     }
@@ -302,8 +394,18 @@ impl Payoff for Lookback {
         &self,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> finstack_quant_core::Result<()> {
+        if !self.strike.is_finite()
+            || !self.notional.is_finite()
+            || self
+                .initial_extreme
+                .is_some_and(|x| !x.is_finite() || (self.bridge.is_some() && x <= 0.0))
+        {
+            return Err(Error::Validation(
+                "invalid lookback quantity or history".into(),
+            ));
+        }
         self.monitoring
-            .validate(self.maturity_step, grid, self.initial_extreme.is_finite())
+            .validate(self.maturity_step, grid, self.initial_extreme.is_some())
     }
 
     fn supports_lrm_greeks(&self) -> bool {
@@ -311,9 +413,12 @@ impl Payoff for Lookback {
     }
 
     fn needs_uniform_random(&self) -> bool {
-        self.bridge
-            .as_ref()
-            .is_some_and(|bridge| bridge.volatility > 0.0)
+        self.bridge.is_some()
+    }
+
+    fn needs_uniform_at(&self, step: usize) -> bool {
+        self.bridge.is_some()
+            && matches!(self.monitoring, BarrierMonitoring::Continuous{start_step} if step > start_step && step <= self.maturity_step)
     }
 
     /// Update the tracked extremum when the event falls on or before maturity.
@@ -328,7 +433,15 @@ impl Payoff for Lookback {
     /// Returns an error if `SPOT` is missing or non-finite at an in-window event.
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step <= self.maturity_step && self.monitoring.observes(state.step) {
+        if !self.needs_uniform_at(state.step) && state.uniform_random() != 0.0 {
+            return Err(Error::Validation("unused lookback uniform".into()));
+        }
+        if required(
+            &self.monitoring,
+            self.maturity_step,
+            self.consumed,
+            state.step,
+        )? {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
             match &mut self.bridge {
                 Some(bridge) => {
@@ -336,39 +449,48 @@ impl Payoff for Lookback {
                 }
                 None => {
                     self.extreme_spot = match self.option_type {
-                        OptionType::Call => self.extreme_spot.max(spot),
-                        OptionType::Put => self.extreme_spot.min(spot),
+                        OptionType::Call => Some(self.extreme_spot.map_or(spot, |x| x.max(spot))),
+                        OptionType::Put => Some(self.extreme_spot.map_or(spot, |x| x.min(spot))),
                     };
                 }
             }
+            self.consumed += 1;
         }
         Ok(())
     }
 
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let extreme = match &self.bridge {
-            Some(bridge) => {
-                bridge.resolved_extreme(self.extreme_spot, self.option_type == OptionType::Call)
-            }
-            None => self.extreme_spot,
+    fn value(&self, currency: Currency) -> Result<Money> {
+        if next_observation(&self.monitoring, self.maturity_step, self.consumed).is_some() {
+            return Err(Error::Validation("missing lookback observation".into()));
+        }
+        let maximum = self.option_type == OptionType::Call;
+        let reference = self.strike;
+        let amount = if let Some(bridge) = &self.bridge {
+            bridge.resolved(self.initial_extreme, maximum)?.amount(
+                reference,
+                maximum,
+                self.notional,
+            )?
+        } else {
+            let extreme = self
+                .extreme_spot
+                .ok_or_else(|| Error::Validation("empty lookback window".into()))?;
+            super::vanilla::option_amount(
+                if maximum {
+                    OptionType::Call
+                } else {
+                    OptionType::Put
+                },
+                extreme,
+                reference,
+                self.notional,
+            )?
         };
-        let intrinsic = self.option_type.intrinsic(extreme, self.strike);
-        Money::from_model_value(intrinsic * self.notional, currency)
-    }
-
-    #[inline]
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let extreme = match &self.bridge {
-            Some(bridge) => {
-                bridge.resolved_extreme(self.extreme_spot, self.option_type == OptionType::Call)
-            }
-            None => self.extreme_spot,
-        };
-        let intrinsic = self.option_type.intrinsic(extreme, self.strike);
-        super::model_value_amount(intrinsic * self.notional, currency)
+        Money::from_model_value(amount, currency)
     }
 
     fn reset(&mut self) {
+        self.consumed = 0;
         self.extreme_spot = self.initial_extreme;
         if let Some(bridge) = &mut self.bridge {
             bridge.reset();
@@ -392,20 +514,21 @@ impl Payoff for Lookback {
 pub struct FloatingStrikeLookback {
     calendar: Option<std::sync::Arc<[Option<time::Date>]>>,
     /// Direction (call or put)
-    pub option_type: OptionType,
+    option_type: OptionType,
     /// Notional amount
-    pub notional: f64,
+    notional: f64,
     /// Time step index for maturity
-    pub maturity_step: usize,
+    maturity_step: usize,
 
     /// Steps at which the extremum is observed (every step by default).
     monitoring: BarrierMonitoring,
     bridge: Option<ContinuousExtremum>,
-    terminal_spot: f64,
+    consumed: usize,
+    terminal_spot: Option<f64>,
     /// Extreme spot price observed (min for Call, max for Put)
-    extreme_spot: f64,
+    extreme_spot: Option<f64>,
     /// Initial extremum for reset (preserves seasoning across MC paths)
-    initial_extreme: f64,
+    initial_extreme: Option<f64>,
 }
 
 impl FloatingStrikeLookback {
@@ -413,15 +536,24 @@ impl FloatingStrikeLookback {
 
     /// Create a new floating-strike lookback option.
     ///
-    /// The `extreme_spot` is initialized to:
-    /// - `INFINITY` for calls (to track minimum)
-    /// - `NEG_INFINITY` for puts (to track maximum)
+    /// # Arguments
+    ///
+    /// * `option_type` - A call tracks the minimum and a put tracks the maximum.
+    /// * `notional` - Finite signed option quantity, positive for a long position.
+    /// * `maturity_step` - Final model node supplying the terminal spot.
     pub fn new(option_type: OptionType, notional: f64, maturity_step: usize) -> Self {
-        let initial_extremum = match option_type {
-            OptionType::Call => f64::INFINITY,
-            OptionType::Put => f64::NEG_INFINITY,
-        };
-        Self::with_initial_extremum(option_type, notional, maturity_step, initial_extremum)
+        Self {
+            calendar: None,
+            option_type,
+            notional,
+            maturity_step,
+            monitoring: BarrierMonitoring::Continuous { start_step: 0 },
+            bridge: None,
+            consumed: 0,
+            terminal_spot: None,
+            extreme_spot: None,
+            initial_extreme: None,
+        }
     }
 
     /// Create a floating-strike lookback option with a known historical extremum.
@@ -444,15 +576,9 @@ impl FloatingStrikeLookback {
         initial_extremum: f64,
     ) -> Self {
         Self {
-            calendar: None,
-            option_type,
-            notional,
-            maturity_step,
-            monitoring: BarrierMonitoring::Continuous { start_step: 0 },
-            bridge: None,
-            terminal_spot: 0.0,
-            extreme_spot: initial_extremum,
-            initial_extreme: initial_extremum,
+            extreme_spot: Some(initial_extremum),
+            initial_extreme: Some(initial_extremum),
+            ..Self::new(option_type, notional, maturity_step)
         }
     }
 
@@ -468,7 +594,9 @@ impl FloatingStrikeLookback {
     #[must_use]
     pub fn with_monitoring(mut self, monitoring: BarrierMonitoring) -> Self {
         self.monitoring = monitoring;
-        self.bridge = None;
+        if matches!(self.monitoring, BarrierMonitoring::Discrete { .. }) {
+            self.bridge = None;
+        }
         self
     }
 
@@ -491,7 +619,11 @@ impl FloatingStrikeLookback {
         volatility: f64,
     ) -> finstack_quant_core::Result<Self> {
         self.bridge = Some(ContinuousExtremum::new(volatility)?);
-        self.monitoring = BarrierMonitoring::Continuous { start_step: 0 };
+        if !matches!(self.monitoring, BarrierMonitoring::Continuous { .. }) {
+            return Err(Error::Validation(
+                "discrete lookback cannot use bridge".into(),
+            ));
+        }
         Ok(self)
     }
 }
@@ -515,10 +647,21 @@ impl Payoff for FloatingStrikeLookback {
             } else {
                 "running_min"
             };
-            let extreme = self.bridge.as_ref().map_or(self.extreme_spot, |bridge| {
-                bridge.resolved_extreme(self.extreme_spot, maximum)
-            });
-            super::record_event(path, state, kind, extreme)?;
+            let extreme = if let Some(bridge) = &self.bridge {
+                let x = bridge.resolved(self.initial_extreme, maximum)?;
+                scale_mul_exp(x.anchor, x.shift).ok()
+            } else {
+                self.extreme_spot
+            };
+            path.event(
+                kind,
+                crate::capture::PricingEvent {
+                    step: state.step,
+                    time: state.time,
+                    value: extreme,
+                    ..Default::default()
+                },
+            )?;
         }
         Ok(())
     }
@@ -527,8 +670,17 @@ impl Payoff for FloatingStrikeLookback {
         &self,
         grid: &finstack_quant_core::math::time_grid::TimeGrid,
     ) -> finstack_quant_core::Result<()> {
+        if !self.notional.is_finite()
+            || self
+                .initial_extreme
+                .is_some_and(|x| !x.is_finite() || (self.bridge.is_some() && x <= 0.0))
+        {
+            return Err(Error::Validation(
+                "invalid lookback quantity or history".into(),
+            ));
+        }
         self.monitoring
-            .validate(self.maturity_step, grid, self.initial_extreme.is_finite())
+            .validate(self.maturity_step, grid, self.initial_extreme.is_some())
     }
 
     fn supports_lrm_greeks(&self) -> bool {
@@ -536,9 +688,12 @@ impl Payoff for FloatingStrikeLookback {
     }
 
     fn needs_uniform_random(&self) -> bool {
-        self.bridge
-            .as_ref()
-            .is_some_and(|bridge| bridge.volatility > 0.0)
+        self.bridge.is_some()
+    }
+
+    fn needs_uniform_at(&self, step: usize) -> bool {
+        self.bridge.is_some()
+            && matches!(self.monitoring, BarrierMonitoring::Continuous{start_step} if step > start_step && step <= self.maturity_step)
     }
 
     /// Update the tracked extremum and capture terminal spot at maturity.
@@ -553,56 +708,82 @@ impl Payoff for FloatingStrikeLookback {
     /// Returns an error if `SPOT` is missing or non-finite at an in-window event.
     #[inline]
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step <= self.maturity_step {
+        if !self.needs_uniform_at(state.step) && state.uniform_random() != 0.0 {
+            return Err(Error::Validation("unused lookback uniform".into()));
+        }
+        let observe = required(
+            &self.monitoring,
+            self.maturity_step,
+            self.consumed,
+            state.step,
+        )?;
+        if self.terminal_spot.is_some() && state.step <= self.maturity_step {
+            return Err(Error::Validation("repeated terminal fixing".into()));
+        }
+        if observe || state.step == self.maturity_step {
             let spot = super::require_finite_state(state.spot(), "SPOT", state.step)?;
-            if self.monitoring.observes(state.step) {
+            if observe {
                 match &mut self.bridge {
                     Some(bridge) => {
                         bridge.observe(state, spot, self.option_type == OptionType::Put)?
                     }
                     None => {
                         self.extreme_spot = match self.option_type {
-                            OptionType::Call => self.extreme_spot.min(spot),
-                            OptionType::Put => self.extreme_spot.max(spot),
+                            OptionType::Call => {
+                                Some(self.extreme_spot.map_or(spot, |x| x.min(spot)))
+                            }
+                            OptionType::Put => {
+                                Some(self.extreme_spot.map_or(spot, |x| x.max(spot)))
+                            }
                         };
                     }
                 }
             }
+            if observe {
+                self.consumed += 1;
+            }
             if state.step == self.maturity_step {
-                self.terminal_spot = spot;
+                self.terminal_spot = Some(spot);
             }
         }
         Ok(())
     }
 
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let extreme = match &self.bridge {
-            Some(bridge) => {
-                bridge.resolved_extreme(self.extreme_spot, self.option_type == OptionType::Put)
-            }
-            None => self.extreme_spot,
+    fn value(&self, currency: Currency) -> Result<Money> {
+        if next_observation(&self.monitoring, self.maturity_step, self.consumed).is_some() {
+            return Err(Error::Validation("missing lookback observation".into()));
+        }
+        let maximum = self.option_type == OptionType::Put;
+        let reference = self
+            .terminal_spot
+            .ok_or_else(|| Error::Validation("missing terminal lookback fixing".into()))?;
+        let amount = if let Some(bridge) = &self.bridge {
+            bridge.resolved(self.initial_extreme, maximum)?.amount(
+                reference,
+                maximum,
+                self.notional,
+            )?
+        } else {
+            let extreme = self
+                .extreme_spot
+                .ok_or_else(|| Error::Validation("empty lookback window".into()))?;
+            super::vanilla::option_amount(
+                if maximum {
+                    OptionType::Call
+                } else {
+                    OptionType::Put
+                },
+                extreme,
+                reference,
+                self.notional,
+            )?
         };
-        // Floor at zero for defensive coding: while mathematically
-        // S_min <= S_T <= S_max, floating-point edge cases (e.g., pathological
-        // reset states) could produce negative values without this guard.
-        let payoff = self.option_type.intrinsic(self.terminal_spot, extreme);
-        Money::from_model_value(payoff * self.notional, currency)
-    }
-
-    #[inline]
-    fn value_amount(&self, currency: Currency) -> finstack_quant_core::Result<f64> {
-        let extreme = match &self.bridge {
-            Some(bridge) => {
-                bridge.resolved_extreme(self.extreme_spot, self.option_type == OptionType::Put)
-            }
-            None => self.extreme_spot,
-        };
-        let payoff = self.option_type.intrinsic(self.terminal_spot, extreme);
-        super::model_value_amount(payoff * self.notional, currency)
+        Money::from_model_value(amount, currency)
     }
 
     fn reset(&mut self) {
-        self.terminal_spot = 0.0;
+        self.terminal_spot = None;
+        self.consumed = 0;
         self.extreme_spot = self.initial_extreme;
         if let Some(bridge) = &mut self.bridge {
             bridge.reset();

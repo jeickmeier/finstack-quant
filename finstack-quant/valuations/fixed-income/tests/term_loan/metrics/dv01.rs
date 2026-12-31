@@ -209,10 +209,10 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .calculate_oas(&loan, &market, as_of, 90.0)
         .expect("OAS from discounted quote");
     // Independent 100-step Ho-Lee valuation at T+2. The flat-curve
-    // binomial discount factors use the closed-form cosh normalization.
+    // binomial factors use ACT/365F log-cosh drift (HO_LEE_REFERENCES.md).
     // Invert the 90 clean quote once, then hold that spread fixed for
     // the central +/-1 bp rate shocks. DV01 is USD per bp.
-    assert!((oas_bp - 326.9371085771).abs() < 1e-5, "{oas_bp}");
+    assert!((oas_bp - 331.7015773060).abs() < 1e-5, "{oas_bp}");
 
     loan.instrument_pricing_overrides
         .market_quotes
@@ -228,17 +228,17 @@ fn quoted_callable_dv01_freezes_solved_oas() {
     let dv01_quoted = *quoted.get_measures().get("dv01").unwrap();
     let oas_decimal = *quoted.get_measures().get("oas").unwrap();
     assert!(
-        (oas_decimal - 0.03269371085771).abs() < 1e-9,
+        (oas_decimal - 0.03317015773060).abs() < 1e-9,
         "{oas_decimal}"
     );
-    assert!((dv01_quoted - -3852.009988).abs() < 0.01, "{dv01_quoted}");
+    assert!((dv01_quoted - -3857.617274).abs() < 0.01, "{dv01_quoted}");
 
     let mut pinned = loan.clone();
     pinned
         .instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = None;
-    pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.03269371085771);
+    pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.03317015773060);
     let pinned_result = pinned
         .price_with_metrics(
             &market,
@@ -248,7 +248,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         )
         .expect("OAS-pinned DV01");
     let dv01_pinned = *pinned_result.get_measures().get("dv01").unwrap();
-    assert!((dv01_pinned - -3852.009988).abs() < 0.01, "{dv01_pinned}");
+    assert!((dv01_pinned - -3857.617274).abs() < 0.01, "{dv01_pinned}");
 
     let mut unquoted = loan;
     unquoted
@@ -267,7 +267,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .get("dv01")
         .unwrap();
     assert!(
-        (dv01_zero_oas - -2937.714092).abs() < 0.01,
+        (dv01_zero_oas - -2928.548652).abs() < 0.01,
         "{dv01_zero_oas}"
     );
 }

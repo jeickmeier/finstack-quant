@@ -40,10 +40,9 @@ pub struct FxBarrierOption {
     ///
     /// For a knock-out, `at_hit` pays the rebate at the first qualifying hit
     /// and `at_expiry` defers it to expiry. A knock-in (no-hit) rebate is
-    /// only determined at expiry, so it must be `at_expiry`; `at_hit` is
-    /// rejected. The analytical pricer values at-hit knock-out rebates via
-    /// the discounted first-passage closed form; Monte Carlo applies at-hit
-    /// timing via `with_rebate_at_hit`.
+    /// only determined at expiry and must use `at_expiry`. The analytical
+    /// pricer discounts first-passage cash. Monte Carlo samples the payment
+    /// curve at simulation knots for the hit-time discount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebate_timing: Option<PayoutTiming>,
     /// Option type (call or put on foreign currency)
@@ -58,18 +57,14 @@ pub struct FxBarrierOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub monitoring_start_date: Option<Date>,
-    /// Processed barrier-monitoring state through the valuation date.
-    ///
-    /// `Some(true)` records a breach whose at-hit rebate has already settled,
-    /// including a hit processed on the valuation date. That rebate is not a
-    /// remaining claim at expiry. An at-expiry rebate remains due on expiry.
-    /// `Some(false)` records no breach in the processed monitoring history.
-    /// Historical monitoring must be supplied explicitly for seasoned and
-    /// expired contracts. Same-day unpaid at-hit claims require a separate
-    /// cash receivable; this boolean does not represent pending settlement.
+    /// Processed breach history. A prior hit does not establish payment.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,
+    /// Dated evidence for nonzero at-hit cash earned by an observed hit.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_hit_payment: Option<finstack_quant_valuations_core::instruments::AtHitPayment>,
     /// Notional amount in foreign currency
     pub notional: Money,
     /// Base currency (the currency being priced, formerly foreign_currency)
@@ -131,8 +126,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(FxBarrierOption);
 
 // FxBarrierOption uses both domestic and foreign curves for FX carry calculation
 impl FxBarrierOption {
-    /// Rebate per unit of base notional (quote currency per base unit), the
-    /// scale the per-unit closed form and Monte Carlo payoff work in.
+    /// Rebate in quote currency per base unit for the expiry payoff breakdown.
     pub(crate) fn rebate_per_unit(&self) -> Option<f64> {
         self.rebate
             .map(|rebate| rebate.amount() / self.notional.amount())
@@ -189,6 +183,15 @@ impl FxBarrierOption {
             self.barrier_type,
             self.rebate.is_some(),
             self.rebate_timing,
+        )?;
+        finstack_quant_valuations_core::instruments::AtHitPayment::validate(
+            self.at_hit_payment,
+            self.observed_barrier_breached == Some(true)
+                && self.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtHit)
+                && self.rebate.is_some_and(|m| m.amount() != 0.),
+            &self.monitoring,
+            self.monitoring_start_date,
+            self.expiry,
         )?;
         let start = self.monitoring_start_date.ok_or_else(|| {
             finstack_quant_core::Error::Validation(
@@ -410,6 +413,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
+
+    fn has_only_terminal_payment(&self) -> bool {
+        self.at_hit_payment.is_none()
+    }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        if let Some(payment) = self.at_hit_payment {
+            self.validate()?;
+            return payment.outstanding_date(as_of);
+        }
+        Ok(Some(self.expiry))
+    }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::FxBarrierOption,
         crate::FX
@@ -544,16 +564,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
         }
         let mut held = self.clone();
         let mut changed = false;
-        let monitored = rolled_date >= self.expiry
-            || match &self.monitoring {
-                Monitoring::Continuous => self
-                    .monitoring_start_date
-                    .is_some_and(|start| start < rolled_date),
-                Monitoring::Discrete { observation_dates } => {
-                    observation_dates.iter().any(|date| *date < rolled_date)
-                }
-            };
-        if hold.observations && monitored && self.observed_barrier_breached.is_none() {
+        let monitored = match &self.monitoring {
+            Monitoring::Continuous => self.monitoring_start_date.is_some_and(|start| {
+                start < rolled_date || (rolled_date >= self.expiry && start == self.expiry)
+            }),
+            Monitoring::Discrete { observation_dates } => observation_dates.iter().any(|&d| {
+                d >= as_of && (d < rolled_date || (rolled_date >= self.expiry && d == self.expiry))
+            }),
+        };
+        if hold.observations && monitored && self.observed_barrier_breached != Some(true) {
             let spot = super::pricer::resolve_fx_spot(self, market, as_of)?;
             held.observed_barrier_breached = Some(if self.barrier_type.is_up() {
                 spot >= self.barrier
@@ -588,7 +607,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for FxBarrierOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for FxBarrierOption {
+    fn raw_cashflow_schedule(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
+        let (payment, cash) = self.at_hit_payment.zip(self.rebate).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "FxBarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
+            )
+        })?;
+        payment.schedule(cash, as_of)
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -6,7 +6,7 @@
     "description": "Synthetic ABS structured credit fixture with deterministic waterfall scalar outputs. Two-step calibration: USD-SOFR-DISC bootstrapped from synthetic SOFR OIS quotes, SOFR-3M bootstrapped from synthetic 3M-Term-SOFR IRS quotes against the calibrated discount curve. The auxiliary SOFR-1M forward curve is preserved verbatim in prior_market. Self-test contract: re-running calibration + waterfall pricing must reproduce the recorded values within solver tolerance.",
     "valuation_date": "2026-04-30",
     "source": "formula",
-    "source_detail": "2026-12-22: loan index periods run from the coupon date for three months on US business days (they started on the fixing date); values recomputed outside the engine from the loan's own cash flows. 2026-12-22: z_spread and cs01 moved to the deal's semiannual quote compounding, solved outside the engine from the projected cash and discount factors; the same solve on a continuous spread reproduces the previous pins. 2026-12-18: regression pin with market dirty price quote of USD 11,000,000.0 (z_spread = 0.10244648666675696, forward-difference cs01 = -2131.998675318435 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
+    "source_detail": "2026-12-30: Omit the unsupported sector structure for this deterministic waterfall. The constant prepayment, default and recovery assumptions have no sector shocks or revolver spread process. 2026-12-22: loan index periods run from the coupon date for three months on US business days (they started on the fixing date); values recomputed outside the engine from the loan's own cash flows. 2026-12-22: z_spread and cs01 moved to the deal's semiannual quote compounding, solved outside the engine from the projected cash and discount factors; the same solve on a continuous spread reproduces the previous pins. 2026-12-18: regression pin with market dirty price quote of USD 11,000,000.0 (z_spread = 0.10244648666675696, forward-difference cs01 = -2131.998675318435 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-01",
     "last_reviewed_by": "jeickmeier",
@@ -1143,11 +1143,6 @@
           "master_servicer_id": "Master-Z",
           "special_servicer_id": "Special-W",
           "trustee_id": "Trustee-T"
-        },
-        "correlation_structure": {
-          "structure": "sectored",
-          "intra_sector": 0.28,
-          "inter_sector": 0.12
         },
         "hedge_swaps": [],
         "calendar_id": "nyse",

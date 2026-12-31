@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-05: Leverage-driven hazard and issuer PIK exercise
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Checked, uncapped leverage maps and the Merton bond's checked hazard feature are implemented. The broader issuer policy remains separately tracked.
-- Validation status: Fixed independent scalar examples and bond election regressions cover the mapped hazard. They do not qualify the election policy as a market or behavioral model.
+- Implementation status: The checked leverage maps, local market window, CIR conversion and issuer election rules are implemented, including the bond and revolver consumers.
+- Validation status: Independent numerical, wire, replay and product regressions are specified below. Execution is tracked in the shared gate. These tests cannot establish an empirical issuer policy.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -170,33 +170,35 @@
     [bond calibration](../valuations-bonds/09-merton-calibration.md),
     [statements PIK and carry](../statements-capital/08-pik-and-carry-state.md).
 
-## Observed behavior
+## Implementation
 
-- Leverage maps reject invalid leverage and evaluate the complete
-  parametric product without an intensity cap. An unrepresentable result
-  fails. Post-PIK lookup checks finite nonnegative debt and positive
-  finite assets before division. The bond identifies that ratio as an
-  instrument-debt proxy, not issuer-wide leverage. The revolver
-  floors absolute survival and reconstructs the source clock using default
-  context. CIR conversion validates its inputs and returns an unchecked
-  product. The revolver applies separate spread, recovery and CIR floors.
-- Toggle state accepts finite negative levels and supplies a default coupon.
-  Distance defaults to zero and missing assets are inferred from leverage
-  or twice debt. Logistic compares a materialized sigmoid with an
-  unchecked uniform. The equity variant clamps a negative coupon, uses a
-  single amount for both actions and chooses PIK immediately on a cash
-  breach, even when both actions breach.
-- The nested simulation uses `ceil(12T)` steps and independent per-path
-  PCG streams with common seeds across actions. It derives the seed by
-  hashing the outer uniform bits, restores asset values by unscaled
-  multiplication and compares two payoff sums. The bond call can use
-  cash for a missing model, `0.5` for missing randomness or zero for
-  an unavailable distance. Its mapped hazard affects the choice feature,
-  while the outer default barrier is separate.
+- Leverage maps reject invalid leverage, preserve tabular knots and evaluate
+  the complete parametric product without a hazard cap. Tabular state
+  omits a reference pair and rejects either reference field on restore.
+  The Python and WASM accessors return no reference value for a table.
+- The revolver measures the local integrated hazard on the curve's retained
+  source clock and context. Its CIR diffusion conversion checks overflow and
+  loss of a positive coefficient. Choice of reference spread and calibration
+  of a feasible mean remain revolver decisions.
+- The selected feature and its basis are explicit. Only logistic elections
+  consume a uniform. The bond passes separate action amounts to paired
+  discrete equity comparison and propagates missing inputs and failures.
+  Its instrument leverage proxy affects elections only. Structural barrier
+  monitoring still owns default.
 
 ## Evidence
 
-Owners: [endogenous_hazard.rs](../../../../finstack-quant/models/src/credit/endogenous_hazard.rs), [market_anchored.rs](../../../../finstack-quant/models/src/credit/market_anchored.rs), [toggle rules](../../../../finstack-quant/models/src/credit/toggle_exercise/rules.rs), [paired equity comparison](../../../../finstack-quant/models/src/credit/toggle_exercise/equity.rs), [bond toggle caller](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs), [revolver anchor](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs). Inline tests cover selected branches, monotonicity and determinism. The current cash-breach example exercises a both-breached origin and therefore does not establish a surviving PIK alternative.
+The 2026-12-30 models run passed 22 endogenous hazard, two market-anchored and nine toggle exercise unit cases. Both forward-window anchor cases passed in the fixed-income run. These counts refer only to the selected cases.
+
+Owners: [endogenous_hazard.rs](../../../../finstack-quant/models/src/credit/endogenous_hazard.rs), [market_anchored.rs](../../../../finstack-quant/models/src/credit/market_anchored.rs), [toggle rules](../../../../finstack-quant/models/src/credit/toggle_exercise/rules.rs), [paired equity comparison](../../../../finstack-quant/models/src/credit/toggle_exercise/equity.rs), [bond toggle caller](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/engine.rs), [revolver anchor](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/path_generator.rs).
+
+[Toggle tests](../../../../finstack-quant/models/src/credit/toggle_exercise/tests.rs)
+exercise strict thresholds, logit boundaries, inclusive breach, ties,
+paired PCG replay, budget and grid failures. Bond regressions cover absent
+features, mapped intensity, distinct action rates and propagation of failed
+maps. The revolver's `market_anchored_parameters_match_documented_mapping`
+covers prior integrated hazard of 1000 with the same future intensity as
+the short-history reference. Host cases check omitted reference fields.
 
 ### Independent review evidence
 
@@ -223,12 +225,6 @@ Owners: [endogenous_hazard.rs](../../../../finstack-quant/models/src/credit/endo
   and `22.20907049` for cash and PIK. Under continuous flat-barrier
   monitoring at zero drift the stopped asset martingale gives `15`
   for both. The grid choice can therefore change the comparison.
-- Source tests were located and independent arithmetic examples evaluated.
-  Qualification still requires range and grid cases, replay and paired
-  statistical evidence, schema/host and full product routes, and
-  applicability to supplied market data and issuer decisions.
-
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[credit-model and valuation follow-ups](../FOLLOW_UPS.md#credit-models-and-valuations).
+- Production qualification still depends on the supplied market data,
+  issuer-policy provenance and monitoring assumptions. Paired replay alone
+  does not establish variance reduction or predictive accuracy.

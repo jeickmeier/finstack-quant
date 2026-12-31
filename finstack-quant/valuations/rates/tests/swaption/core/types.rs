@@ -42,6 +42,10 @@ fn test_vol_model_and_cash_settlement_method_canonical_names() {
         VolatilityModel::Black
     );
     assert_eq!(
+        "shifted_black".parse::<VolatilityModel>().unwrap(),
+        VolatilityModel::ShiftedBlack
+    );
+    assert_eq!(
         "normal".parse::<VolatilityModel>().unwrap(),
         VolatilityModel::Normal
     );
@@ -131,7 +135,7 @@ fn test_resolve_volatility_priority_and_greek_inputs_expired() {
     let override_vol = swaption.resolve_volatility(&market, forward, t).unwrap();
     assert_approx_eq(override_vol, 0.35, 1e-12, "override vol");
 
-    let sabr_params = SabrParameters::rates_standard(0.2, 0.5, -0.25).unwrap();
+    let sabr_params = SabrParameters::new(0.2, 0.5, 0.5, -0.25, None).unwrap();
     swaption.sabr_params = Some(sabr_params);
     let sabr_vol = swaption.resolve_volatility(&market, forward, t).unwrap();
     assert!(sabr_vol.is_finite(), "sabr vol should be finite");
@@ -152,20 +156,20 @@ fn test_resolve_volatility_priority_and_greek_inputs_expired() {
 
 #[test]
 fn test_sabr_parameter_constructors_and_internal_conversion() {
-    let plain = SabrParameters::new(0.2, 0.7, 0.4, -0.2).unwrap();
-    assert_eq!(plain.shift, None);
+    let plain = SabrParameters::new(0.2, 0.7, 0.4, -0.2, None).unwrap();
+    assert_eq!(plain.shift(), None);
 
-    let shifted = SabrParameters::new_with_shift(0.2, 0.5, 0.4, -0.2, 0.01).unwrap();
-    assert_eq!(shifted.shift, Some(0.01));
+    let shifted = SabrParameters::new(0.2, 0.5, 0.4, -0.2, Some(0.01)).unwrap();
+    assert_eq!(shifted.shift(), Some(0.01));
 
-    let eq = SabrParameters::lognormal(0.2, 0.5, -0.3).unwrap();
-    let rates = SabrParameters::rates_standard(0.2, 0.5, -0.3).unwrap();
-    let normal = SabrParameters::normal(0.2, 0.5, -0.3).unwrap();
-    let lognormal = SabrParameters::lognormal(0.2, 0.5, -0.3).unwrap();
-    assert_eq!(eq.beta, 1.0);
-    assert_eq!(rates.beta, 0.5);
-    assert_eq!(normal.beta, 0.0);
-    assert_eq!(lognormal.beta, 1.0);
+    let eq = SabrParameters::new(0.2, 1.0, 0.5, -0.3, None).unwrap();
+    let rates = SabrParameters::new(0.2, 0.5, 0.5, -0.3, None).unwrap();
+    let normal = SabrParameters::new(0.2, 0.0, 0.5, -0.3, None).unwrap();
+    let lognormal = SabrParameters::new(0.2, 1.0, 0.5, -0.3, None).unwrap();
+    assert_eq!(eq.beta(), 1.0);
+    assert_eq!(rates.beta(), 0.5);
+    assert_eq!(normal.beta(), 0.0);
+    assert_eq!(lognormal.beta(), 1.0);
 }
 
 #[test]

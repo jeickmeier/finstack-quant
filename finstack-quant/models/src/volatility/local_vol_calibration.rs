@@ -36,20 +36,18 @@ fn build_time_forwards(
     log_start_forward: f64,
     log_end_forward: f64,
     n_steps: usize,
-) -> (Vec<f64>, Vec<f64>, f64) {
+) -> Result<(Vec<f64>, Vec<f64>, f64)> {
     let step_dt = dt / n_steps as f64;
     let inv_step_dt = 1.0 / step_dt;
-    let mut time_levels = Vec::with_capacity(n_steps + 1);
-    let mut forwards = Vec::with_capacity(n_steps + 1);
-    for i in 0..n_steps {
-        let remaining = (dt - i as f64 * step_dt).max(0.0);
-        let w = remaining / dt;
-        time_levels.push(remaining);
-        forwards.push((w * log_start_forward + (1.0 - w) * log_end_forward).exp());
-    }
-    time_levels.push(0.0);
-    forwards.push(log_end_forward.exp());
-    (time_levels, forwards, inv_step_dt)
+    let time_levels = crate::pde::ThetaStepper::crank_nicolson(n_steps).time_levels(dt)?;
+    let forwards = time_levels
+        .iter()
+        .map(|&remaining| {
+            let w = remaining / dt;
+            (w * log_start_forward + (1. - w) * log_end_forward).exp()
+        })
+        .collect();
+    Ok((time_levels, forwards, inv_step_dt))
 }
 
 /// Coefficients of the forward Dupire equation for C/(DF*F) on x=log(K/F).
@@ -123,7 +121,7 @@ impl PdeProblem1D for Bucket<'_> {
     fn terminal_condition(&self, x: f64) -> f64 {
         match self.grid_index(x) {
             Some(idx) => self.initial[idx],
-            None => self.grid.interpolate(self.initial, x),
+            None => self.grid.interpolate(self.initial, x).unwrap_or(f64::NAN),
         }
     }
 
@@ -163,7 +161,7 @@ impl Mesh {
         let calls = points.iter().map(|x| (-x.exp_m1()).max(0.0)).collect();
         let solver = Solver1D::builder()
             .grid(grid.clone())
-            .rannacher(2, n_steps)
+            .damped_crank_nicolson(2, n_steps)
             .build()?;
         Ok(Self {
             grid,
@@ -207,13 +205,14 @@ impl Mesh {
             inv_step_dt,
             n_steps: self.n_steps,
         };
-        Ok(self.solver.solve(&bucket, slice.dt)?.values)
+        Ok(self.solver.solve(&bucket, slice.dt)?.into_values())
     }
 
-    fn residuals(&self, slice: &Slice<'_>, calls: &[f64], out: &mut [f64]) {
+    fn residuals(&self, slice: &Slice<'_>, calls: &[f64], out: &mut [f64]) -> Result<()> {
         for ((target, &x), error) in slice.targets.iter().zip(&slice.target_x).zip(out) {
-            *error = self.grid.interpolate(calls, x) - target;
+            *error = self.grid.interpolate(calls, x)? - target;
         }
+        Ok(())
     }
 }
 
@@ -265,9 +264,9 @@ fn fit_skew(
         let log_end_forward = forward.ln();
         let target_x = strikes.iter().map(|&k| k.ln() - log_end_forward).collect();
         let (time_levels_coarse, forwards_coarse, inv_step_dt_coarse) =
-            build_time_forwards(dt, log_start_forward, log_end_forward, coarse.n_steps);
+            build_time_forwards(dt, log_start_forward, log_end_forward, coarse.n_steps)?;
         let (time_levels_fine, forwards_fine, inv_step_dt_fine) =
-            build_time_forwards(dt, log_start_forward, log_end_forward, fine.n_steps);
+            build_time_forwards(dt, log_start_forward, log_end_forward, fine.n_steps)?;
         let slice = Slice {
             strikes,
             inv_dk: inv_dk.clone(),
@@ -289,7 +288,7 @@ fn fit_skew(
             |params, out| {
                 let vols: Vec<_> = params.iter().map(|s| s.abs()).collect();
                 let calls = coarse.advance(&slice, &vols, false)?;
-                coarse.residuals(&slice, &calls, out);
+                coarse.residuals(&slice, &calls, out)?;
                 Ok(())
             },
             &initial,
@@ -299,7 +298,7 @@ fn fit_skew(
         let mut errors = vec![0.0; strikes.len()];
         for (mesh, is_fine) in [(&mut coarse, false), (&mut fine, true)] {
             let calls = mesh.advance(&slice, &vols, is_fine)?;
-            mesh.residuals(&slice, &calls, &mut errors);
+            mesh.residuals(&slice, &calls, &mut errors)?;
             for (&strike, &error) in strikes.iter().zip(&errors) {
                 let discounted_error = error * pv_scale;
                 if !discounted_error.is_finite() || discounted_error.abs() > premium_tolerance {
@@ -404,6 +403,7 @@ pub(super) fn calibrate_vols(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::volatility::VolBoundary;
     use crate::volatility::local_vol::LocalVolSurface;
     use finstack_quant_core::market_data::surfaces::{
         VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
@@ -521,9 +521,11 @@ mod tests {
             .zip(local.local_vols().as_chunks::<3>().0)
         {
             let (time_levels_coarse, forwards_coarse, inv_step_dt_coarse) =
-                build_time_forwards(0.5, log_start_forward, log_end_forward, mesh.n_steps);
+                build_time_forwards(0.5, log_start_forward, log_end_forward, mesh.n_steps)
+                    .expect("valid grid");
             let (time_levels_fine, forwards_fine, inv_step_dt_fine) =
-                build_time_forwards(0.5, log_start_forward, log_end_forward, 320);
+                build_time_forwards(0.5, log_start_forward, log_end_forward, 320)
+                    .expect("valid grid");
             let slice = Slice {
                 strikes: &strikes,
                 inv_dk: vec![0.1, 0.1],
@@ -541,7 +543,10 @@ mod tests {
             };
             mesh.calls = mesh.advance(&slice, vols, false).unwrap();
             for (coord, expected) in x.into_iter().zip(targets) {
-                let actual = mesh.grid.interpolate(&mesh.calls, coord);
+                let actual = mesh
+                    .grid
+                    .interpolate(&mesh.calls, coord)
+                    .expect("valid grid");
                 assert!(
                     (actual - expected).abs() < tol,
                     "premium {actual} expected {expected}"
@@ -573,20 +578,34 @@ mod tests {
         // calibrate_vols replays each premium internally. Assert the actual
         // calibrated and interpolated nodes at both tenors to roundoff.
         for k in strikes {
-            assert!((local.value(0.0, k) - 0.2).abs() < 1e-14);
-            assert!((local.value(0.5, k) - 0.2).abs() < 1e-14);
-            assert!((local.value(1.0, k) - 0.07071067811865475).abs() < 1e-14);
-            assert!((local.value(1.5, k) - 0.07071067811865475).abs() < 1e-14);
+            assert!((local.value(0.0, k, VolBoundary::Flat).unwrap() - 0.2).abs() < 1e-14);
+            assert!((local.value(0.5, k, VolBoundary::Flat).unwrap() - 0.2).abs() < 1e-14);
+            assert!(
+                (local.value(1.0, k, VolBoundary::Flat).unwrap() - 0.07071067811865475).abs()
+                    < 1e-14
+            );
+            assert!(
+                (local.value(1.5, k, VolBoundary::Flat).unwrap() - 0.07071067811865475).abs()
+                    < 1e-14
+            );
         }
         let restored: LocalVolSurface =
             serde_json::from_value(serde_json::to_value(&local).expect("encode")).expect("decode");
-        assert!((restored.value(1.5, 100.0) - 0.07071067811865475).abs() < 1e-14);
+        assert!(
+            (restored.value(1.5, 100.0, VolBoundary::Flat).unwrap() - 0.07071067811865475).abs()
+                < 1e-14
+        );
         let diagnostic = LocalVolSurface::from_implied_vol(
             &market,
             &[100.0, 100.0],
             crate::volatility::local_vol::ImpliedWingPolicy::Flat,
+            None,
+            None,
         )
         .expect("diagnostic");
-        assert!((diagnostic.value(1.0, 100.0) - 0.07071067811865475).abs() < 1e-12);
+        assert!(
+            (diagnostic.value(1.0, 100.0, VolBoundary::Flat).unwrap() - 0.07071067811865475).abs()
+                < 1e-12
+        );
     }
 }

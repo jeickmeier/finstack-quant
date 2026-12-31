@@ -1,6 +1,6 @@
 //! Core [`StochasticPricer`] and [`PreparedRun`] engine.
 
-use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
+use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
 use super::super::config::StochasticPricerConfig;
 use crate::structured_credit::pricing::simulation_engine::{
@@ -11,7 +11,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::correlation::{RecoveryModel, RecoverySpec};
 use finstack_quant_models::credit::pool::{
-    StochasticDefault, StochasticDefaultSpec, StochasticPrepaySpec, StochasticPrepayment,
+    StochasticDefault, StochasticPrepaySpec, StochasticPrepayment,
 };
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
@@ -28,26 +28,6 @@ use finstack_quant_models::capture::publish;
 /// from actual dated tranche payments, not from terminal expected loss shortcuts.
 pub(crate) struct StochasticPricer {
     pub(super) config: StochasticPricerConfig,
-}
-
-/// Selected default branch, prepared once from the immutable run config.
-pub(super) enum PreparedDefault {
-    Deterministic(DefaultModelSpec),
-    Model(Box<dyn StochasticDefault>),
-}
-
-impl PreparedDefault {
-    pub(super) fn new(spec: &StochasticDefaultSpec) -> Result<Self> {
-        match (spec.build()?, spec) {
-            (Some(model), _) => Ok(Self::Model(model)),
-            (None, StochasticDefaultSpec::Deterministic(base)) => {
-                Ok(Self::Deterministic(base.clone()))
-            }
-            (None, _) => Err(finstack_quant_core::Error::Internal(
-                "stochastic default specification built no model".into(),
-            )),
-        }
-    }
 }
 
 /// Selected prepayment branch, with no spec/model mismatch in path loops.
@@ -83,14 +63,14 @@ impl PreparedPrepayment {
 pub(crate) struct PreparedRun {
     /// Checked deterministic specification or built stochastic default model.
     /// Selects the monthly MDR calculation and sources copula marginal PDs.
-    pub(super) default_model: PreparedDefault,
+    pub(super) default_model: Box<dyn StochasticDefault>,
     /// Canonical recovery distribution shared across path engines.
     pub(super) recovery_model: RecoveryModel,
     /// Checked deterministic specification or built stochastic prepayment model.
     /// Selects the SMM calculation and whether latent path state is advanced.
     pub(super) prepay_model: PreparedPrepayment,
-    /// `Some(rho)` iff the default spec is a copula variant, with the deal
-    /// correlation override applied. Gates the per-name overlay channel;
+    /// `Some(rho)` iff the default spec is a copula variant.
+    /// Gates the per-name overlay channel;
     /// other stochastic default variants keep the pool-wide channel.
     pub(crate) copula_rho: Option<f64>,
     /// Configured systematic-factor mean-reversion speed κ (per year).
@@ -105,7 +85,7 @@ pub(crate) struct PreparedRun {
     pub(crate) instrument_schedules: Option<PreparedInstrumentSchedules>,
     /// Deal asset correlation loading instrument-collateral spread shocks on
     /// the systematic factor.
-    pub(crate) asset_correlation: f64,
+    pub(crate) asset_correlation: Option<f64>,
     /// Precomputed Philox stream IDs for per-name default draws, indexed by pool asset.
     pub(crate) default_stream_ids: Option<std::sync::Arc<[u64]>>,
     /// Precomputed Philox stream IDs for per-name recovery draws, indexed by pool asset.
@@ -139,7 +119,7 @@ impl StochasticPricer {
         }
         // Fail fast on invalid default specs and keep the built model so the
         // per-path hot loops can assume a validated, already-built spec.
-        let default_model = PreparedDefault::new(&self.config.tree_config.default_spec)?;
+        let default_model = self.config.tree_config.default_spec.build()?;
         // Prepare the loop-invariant deal simulation once. A `None` here
         // (exhausted pool) yields no tranche results, which the collector
         // reports as a missing-tranche validation error; raise it here with
@@ -158,7 +138,7 @@ impl StochasticPricer {
             })?;
         if matches!(
             &self.config.tree_config.prepay_spec,
-            finstack_quant_models::credit::pool::StochasticPrepaySpec::RichardRoll { .. }
+            finstack_quant_models::credit::pool::StochasticPrepaySpec::RefinancingBurnout { .. }
         ) && !self
             .config
             .tree_config
@@ -166,7 +146,7 @@ impl StochasticPricer {
             .is_some_and(f64::is_finite)
         {
             return Err(finstack_quant_core::Error::Validation(
-                "Richard-Roll stochastic prepayment requires an explicit finite market_refi_rate"
+                "RefinancingBurnout stochastic prepayment requires an explicit finite market_refi_rate"
                     .into(),
             ));
         }
@@ -209,10 +189,7 @@ impl StochasticPricer {
         } else {
             None
         };
-        let asset_correlation = match copula_rho {
-            Some(rho) => rho,
-            None => instrument.effective_asset_correlation()?,
-        };
+        let asset_correlation = instrument.revolver_asset_correlation()?;
         Ok(PreparedRun {
             default_model,
             recovery_model: self.config.tree_config.recovery_spec.build()?,
@@ -409,7 +386,7 @@ impl StochasticPricer {
             || self.config.tree_config.default_spec.is_stochastic()
             || matches!(
                 self.config.tree_config.recovery_spec,
-                RecoverySpec::MarketCorrelated { .. }
+                RecoverySpec::LogisticNormal { .. }
             )
     }
 

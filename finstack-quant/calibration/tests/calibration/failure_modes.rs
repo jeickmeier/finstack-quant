@@ -216,6 +216,14 @@ fn vol_surface_deserialization_rejects_unknown_model() {
         id: "vol".to_string(),
         quote_set: "vols".to_string(),
         params: StepParams::VolSurface(VolSurfaceParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "USD-SWAPTION-SABR".to_string(),
             base_date,
             underlying_ticker: "USD-SWAPTION".to_string(),
@@ -250,6 +258,14 @@ fn swaption_vol_preflight_rejects_invalid_shift() {
         id: "swaption".to_string(),
         quote_set: "swaption_quotes".to_string(),
         params: StepParams::SwaptionVol(SwaptionVolParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "USD-SWAPTION-VOL".to_string(),
             base_date,
             discount_curve_id: "USD-OIS".into(),
@@ -264,7 +280,6 @@ fn swaption_vol_preflight_rejects_invalid_shift() {
             swap_index: None,
             vol_tolerance: None,
             sabr_extrapolation: SurfaceExtrapolationPolicy::Error,
-            allow_sabr_missing_bucket_fallback: false,
         }),
     };
 
@@ -308,6 +323,15 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
         .expect("credit index dependencies");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2024 - 12 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: base_date,
@@ -341,7 +365,6 @@ fn base_correlation_preflight_rejects_invalid_attachment_detachment() {
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
             notional: 1.0,
-            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Bespoke,
         }),
     };
 
@@ -363,6 +386,15 @@ fn base_correlation_preflight_requires_credit_index_data() {
         .expect("insert market curve");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2024 - 12 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: base_date,
@@ -396,7 +428,6 @@ fn base_correlation_preflight_requires_credit_index_data() {
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
             notional: 1.0,
-            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Bespoke,
         }),
     };
 
@@ -449,6 +480,15 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
         .expect("credit index dependencies");
 
     let tranche_quote = MarketQuote::CdsTranche(CdsTrancheQuote {
+        schedule: finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
+            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+            calendar_id: "nyse".into(),
+        },
+        terms: finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
+            first_covered_day: time::macros::date!(2024 - 12 - 20),
+            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
+            ),
+        },
         fit_tolerance: 1e-3,
         upfront_basis: finstack_quant_calibration::quotes::CdsUpfrontBasis::ActualCash,
         settlement_date: base_date,
@@ -482,7 +522,6 @@ fn base_correlation_preflight_rejects_non_monotone_tranche_points() {
             discount_curve_id: "USD-OIS".into(),
             currency: Currency::USD,
             notional: 1.0,
-            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Bespoke,
         }),
     };
 
@@ -601,6 +640,14 @@ fn vol_surface_requires_quotes_even_when_params_valid() {
         id: "vol".to_string(),
         quote_set: "vols".to_string(),
         params: StepParams::VolSurface(VolSurfaceParams {
+            sabr_controls: finstack_quant_models::volatility::sabr::SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: finstack_quant_models::volatility::sabr::SabrFitMode::Free,
             vol_surface_id: "EQ-VOL".to_string(),
             base_date,
             underlying_ticker: "SPX".to_string(),

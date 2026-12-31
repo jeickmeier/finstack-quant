@@ -35,14 +35,19 @@ struct CalibrationCase {
     instrument: CdsTranche,
 }
 
-fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs, target: &Value) -> Value {
+fn case_record(
+    case: &CalibrationCase,
+    inputs: &CalibrationInputs,
+    schedule: &Value,
+    target: &Value,
+) -> Value {
     assert_eq!(target["id"], case.id);
     assert_eq!(target["role"], case.role);
     assert_eq!(target["quote_id"], json!(case.quote_id));
     if case.role == "off_grid" {
         assert!(case.instrument.upfront.is_none());
     }
-    let pricer = CdsTranchePricer::new();
+    let pricer = CdsTranchePricer::gaussian();
     let tranche = &case.instrument;
     let as_of = inputs.as_of;
     let market = &inputs.market;
@@ -54,7 +59,6 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs, target: &Valu
     let projection = pricer
         .prepare_projection_inputs(tranche, market, as_of)
         .expect("actual calibration projection inputs");
-    assert_eq!(projection.known_count, 0);
     let mut observed = Vec::new();
     let el_wd = projection
         .losses
@@ -64,36 +68,64 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs, target: &Valu
             |_, _, _, values| observed.push(values),
         )
         .expect("actual calibration EL/WD curve");
-    assert_eq!(observed.len(), projection.periods.len());
+    assert_eq!(observed.len(), projection.days.len());
+    let days = projection.days;
     let index = projection.index;
     let periods = projection.periods;
     assert!(index.members().is_none());
     assert_eq!(index.num_constituents(), 125);
-    assert_eq!(periods.len(), el_wd.len());
+    assert_eq!(days.len(), el_wd.len());
     assert!(!periods.is_empty());
     assert!(
         periods
             .windows(2)
             .all(|pair| pair[0].get_accrual_end() <= pair[1].get_accrual_end())
     );
-    let pins = target["periods"].as_array().expect("period references");
-    assert_eq!(periods.len(), pins.len());
+    let coupon_pins = schedule["periods"].as_array().expect("coupon references");
+    assert_eq!(periods.len(), coupon_pins.len());
+    for (period, pin) in periods.iter().zip(coupon_pins) {
+        assert_eq!(json!(period.get_accrual_start()), pin["accrual_start"]);
+        assert_eq!(json!(period.get_accrual_end()), pin["accrual_end"]);
+        assert_eq!(json!(period.get_payment_date()), pin["payment_date"]);
+    }
+    let pins = target["days"].as_array().expect("daily references");
+    assert_eq!(days.len(), pins.len());
     let limit = target["fraction_limit"].as_f64().expect("EL and WD limit");
-    let records: Vec<_> = periods.iter().zip(&el_wd).zip(observed).zip(pins).map(
-        |(((period, point), caps), pin)| {
-            assert_eq!(json!(period.get_accrual_end()), pin["accrual_end"]);
-            assert_eq!(json!(period.get_payment_date()), pin["payment_date"]);
-            assert!(period.get_accrual_end() > as_of);
-            assert!(point.el_fraction >= 0.0 && point.wd_fraction >= 0.0);
-            assert!(point.wd_fraction.abs() <= limit);
-            assert!((point.el_fraction - pin["expected_el"].as_f64().expect("expected EL")).abs() <= limit, "{} {} loss {}", case.id, period.get_accrual_end(), point.el_fraction);
-            for (i,cap) in caps.iter().enumerate() {
-                let reference = pin["raw_caps"][i].as_f64().expect("cap reference");
-                assert!((cap-reference).abs() <= CAP_LIMIT, "{} {} cap {i}: {cap} vs {reference}",case.id,period.get_accrual_end());
-            }
-            json!({"accrual_start":period.get_accrual_start(), "accrual_end":period.get_accrual_end(), "payment_date":period.get_payment_date(), "raw_caps":caps, "el":point.el_fraction, "wd":point.wd_fraction})
+    let calendar = schedule["days"].as_array().expect("daily schedule");
+    assert_eq!(calendar.len(), days.len());
+    let mut records = Vec::with_capacity(days.len());
+    for (i, day) in days.iter().enumerate() {
+        // Every recovery strike exceeds the maximum 40% recovery.
+        // Its common reference is stored once alongside each civil date.
+        let date = &calendar[i];
+        let pin = &pins[i];
+        let point = &el_wd[i];
+        let caps = &observed[i];
+        assert_eq!(json!(day.date), date[0]);
+        assert_eq!(day.payment, day.date);
+        assert!(day.date > as_of);
+        assert_eq!(json!(day.period), date[1]);
+        assert!(point.el_fraction >= 0.0 && point.wd_fraction >= 0.0);
+        assert!(point.wd_fraction.abs() <= limit);
+        let expected = pin[0].as_f64().expect("expected EL");
+        assert!(
+            (point.el_fraction - expected).abs() <= limit,
+            "{} {} loss {}",
+            case.id,
+            day.date,
+            point.el_fraction
+        );
+        for (cap, target) in caps.iter().zip([&pin[1], &date[2], &pin[2], &date[2]]) {
+            let reference = target.as_f64().expect("cap reference");
+            assert!(
+                (cap - reference).abs() <= CAP_LIMIT,
+                "{} {} cap {cap} vs {reference}",
+                case.id,
+                day.date
+            );
         }
-    ).collect();
+        records.push(json!({"date":day.date, "period":day.period,"payment_date":day.payment,"raw_caps":caps,"el":point.el_fraction,"wd":point.wd_fraction}));
+    }
     let actual_pv = pricer
         .price_tranche(tranche, market, as_of)
         .expect("calibration control PV");
@@ -109,7 +141,7 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs, target: &Valu
         "id": case.id, "role": case.role, "quote_id":case.quote_id,
         "upfront_settlement": tranche.upfront.map(|(date, _)| date),
         "notional": notional, "actual_pv": actual_pv, "actual_pv_bits": actual_pv.to_bits(),
-        "pv_error_bound": USD_LIMIT, "periods": records,
+        "pv_error_bound": USD_LIMIT, "days": records,
     })
 }
 
@@ -138,7 +170,7 @@ fn base_correlation_pv_budget_export() {
         .cases
         .iter()
         .zip(pins)
-        .map(|(case, pin)| case_record(case, &inputs, pin))
+        .map(|(case, pin)| case_record(case, &inputs, &reference, pin))
         .collect();
     let tranche = &inputs.cases[0].instrument;
     let index = inputs
@@ -155,7 +187,7 @@ fn base_correlation_pv_budget_export() {
             .all(|rho| (0.0..0.999).contains(rho))
     );
     let record = json!({
-        "evidence_schema_version": 2,
+        "evidence_schema_version": 3,
         "benchmark": BENCHMARK,
         "fixture_hash": content_hash(&fixture).expect("fixture hash"),
         "envelope_hash": inputs.envelope_hash,

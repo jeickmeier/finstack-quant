@@ -110,7 +110,7 @@ impl JsCreditDefaultSwap {
     /// zero. Use `toBuilder()` for a contractual protection lag or dated upfront.
     /// @param convention - Regional ISDA convention: `"isda_na"`, `"isda_eu"`, `"isda_as"` or `"custom"`.
     /// @param couponBp - Contractual running premium coupon in basis points as an exact decimal string (`"100"` = 1% a year).
-    /// @param params - `CdsTradeParams` (plain object or JSON text), every key required: `id`; `notional` - Money wire object `{ amount: "10000000", currency: "USD" }` (decimal string amount) on which both legs are computed; `side` - `"pay"` (buy protection) or `"receive"`; `start` / `end` - ISO-8601 premium accrual start and scheduled maturity; `recovery_rate` - decimal fraction of par (`0.4` = 40%); `discount_curve_id`; `credit_curve_id` - hazard curve; `include_valuation_date_cashflows` - true when payments dated on the valuation date are still owed.
+    /// @param params - `CdsTradeParams` (plain object or JSON text), every key required: `id`; `notional` - strictly positive Money wire object `{ amount: "10000000", currency: "USD" }` (decimal string amount) on which both legs are computed; `side` - `"pay"` (buy protection) or `"receive"`; `start` / `end` - ISO-8601 premium accrual start and scheduled maturity; `recovery_rate` - decimal fraction of par (`0.4` = 40%); `discount_curve_id`; `credit_curve_id` - hazard curve; `include_valuation_date_cashflows` - true when payments dated on the valuation date are still owed.
     /// @returns The validated CDS.
     /// @throws Error - Throws with kind `validation` if `convention` is not one of the four labels, `couponBp` is not a valid decimal string, `params` is malformed or the instrument fails validation (start after end, recovery outside `[0, 1]`). Throws with kind `not_found` if neither a currency-specific record nor a regional default exists, and kind `invalid_type` if `convention` is not a string, `couponBp` is not a string or `params` is not an object or JSON text.
     #[wasm_bindgen(js_name = fromConvention)]
@@ -213,7 +213,7 @@ setters!(JsCreditDefaultSwapBuilder, "CreditDefaultSwapBuilder", {
 common_setters!(JsCreditDefaultSwapBuilder, "CreditDefaultSwapBuilder");
 
 handle_setters!(JsCreditDefaultSwapBuilder, "CreditDefaultSwapBuilder", {
-        /// Set the notional amount.
+        /// Set the strictly positive protection notional.
         /// @param value - Notional amount, as a `Money` handle.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `validation` if the builder was already consumed by `build()`.

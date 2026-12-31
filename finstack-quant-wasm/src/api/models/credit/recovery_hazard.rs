@@ -30,8 +30,8 @@ wasm_getters!(JsDynamicRecoverySpec, DynamicRecoverySpec |s| {
     kind -> Result<String, JsValue> = serde_tag(s.inner.model()).map_err(to_js_err);
     /// Base (reference) recovery rate `R0`, as a fraction from 0 through 1.
     base_recovery as baseRecovery -> f64 = s.inner.base_recovery();
-    /// Base (reference) notional `N0` the recovery mapping is anchored to.
-    base_notional as baseNotional -> f64 = s.inner.base_notional();
+    /// Base (reference) notional `N0` the recovery mapping is anchored to, omitted for a constant.
+    base_notional as baseNotional -> Option<f64> = s.inner.base_notional();
     /// Notional-to-recovery mapping in canonical JSON form: a tag string for
     /// the parameterless models, or a single-key object carrying the parameters.
     model returns "generated.models.DynamicRecoveryModel" -> Result<JsValue, JsValue> = to_js_value(s.inner.model());
@@ -158,21 +158,21 @@ impl JsDynamicRecoverySpec {
         .map_err(to_js_err)
     }
 
-    /// Recovery rate at a given current notional, clamped to `[0, baseRecovery]`.
+    /// Recovery fraction on a finite nonnegative balance, zero on a zero balance.
     /// @param notional - Current (accreted) notional in the instrument's currency.
     /// @returns Recovery rate as a fraction of par.
     ///
     /// # Errors
     ///
-    /// Throws a `TypeError` if `notional` is not a number.
+    /// @throws Error - If notional is invalid or a positive recovery cannot be represented.
     #[wasm_bindgen(js_name = recoveryAtNotional)]
     pub fn recovery_at_notional(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] notional: JsValue,
     ) -> Result<f64, JsValue> {
-        Ok(self
-            .inner
-            .recovery_at_notional(js_f64(&notional, "notional")?))
+        self.inner
+            .recovery_at_notional(js_f64(&notional, "notional")?)
+            .map_err(to_js_err)
     }
 }
 
@@ -197,10 +197,10 @@ wasm_getters!(JsEndogenousHazardSpec, EndogenousHazardSpec |s| {
     /// Canonical name of the active mapping: `"power_law"`, `"exponential"` or
     /// `"tabular"`.
     kind -> Result<String, JsValue> = serde_tag(s.inner.leverage_hazard_map()).map_err(to_js_err);
-    /// Base (reference) hazard rate, annualized, as a decimal.
-    base_hazard_rate as baseHazardRate -> f64 = s.inner.base_hazard_rate();
-    /// Base (reference) leverage the hazard mapping is anchored to.
-    base_leverage as baseLeverage -> f64 = s.inner.base_leverage();
+    /// Annual decimal reference hazard, undefined for a table.
+    base_hazard_rate as baseHazardRate -> Option<f64> = s.inner.base_hazard_rate();
+    /// Reference leverage, undefined for a table.
+    base_leverage as baseLeverage -> Option<f64> = s.inner.base_leverage();
     /// Leverage-to-hazard mapping in canonical JSON form: a single-key object
     /// (`power_law`, `exponential`, `tabular`) carrying that model's parameters.
     leverage_hazard_map as leverageHazardMap returns "generated.models.LeverageHazardMap" -> Result<JsValue, JsValue> = to_js_value(s.inner.leverage_hazard_map());

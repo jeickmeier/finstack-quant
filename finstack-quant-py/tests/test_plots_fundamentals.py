@@ -236,14 +236,14 @@ def test_after_capex_coverage_respects_engine_interest_basis(cash_interest: floa
     assert ax.lines[-1].get_ydata()[0] == assessment.ebitda_less_capex_coverage == expected
 
 
-def test_credit_scores_keep_order_and_native_zones() -> None:
+def test_probit_scores_keep_order_without_synthetic_zones() -> None:
     from finstack_quant.models.credit import scoring
 
     scores = [
         scoring.zmijewski_score(
             scoring.ZmijewskiInput(
                 net_income_to_total_assets=net_income,
-                total_liabilities_to_total_assets=0.6,
+                total_debt_to_total_assets=0.6,
                 current_assets_to_current_liabilities=1.5,
             )
         )
@@ -260,7 +260,7 @@ def test_credit_scores_keep_order_and_native_zones() -> None:
     ax = series.plot(ax=Figure().subplots())
     assert ax.get_title() == scores[0].model
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [s.score for s in scores])
-    assert set(ax.get_legend_handles_labels()[1]) == {s.zone.title() for s in scores}
+    assert not ax.get_legend_handles_labels()[1]
     with pytest.raises(ValueError, match="distinct fiscal period"):
         ScoreSeries(["2025"], scores)
     with pytest.raises(ValueError, match="twice"):

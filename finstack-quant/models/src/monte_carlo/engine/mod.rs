@@ -13,8 +13,6 @@
 //! - online mean / variance estimation via Welford's algorithm
 //! - fixed budgets for price and sampling uncertainty
 //! - optional path capture for visualization and diagnostics
-//! - [`simulate_path_fractional`], a per-path loop that injects pre-generated
-//!   fractional noise for rough-volatility schemes the generic engine rejects
 //! - built-in antithetic pairing in the generic engine loop
 //!
 //! # Important Runtime Constraints
@@ -23,14 +21,14 @@
 //!
 //! - estimates require at least two independent observations; each antithetic
 //!   pair contributes one observation
-//! - parallel execution requires an RNG with deterministic stream splitting
+//! - pricing requires an RNG with deterministic stream splitting
 //! - capture identifies the two physical legs of each antithetic group
 //! - fixed-size capture retains the lowest ranked physical IDs in ascending ID order
 //!
 //! # Conventions
 //!
 //! - `discount_factor` is the present-value multiplier for the payoff horizon
-//!   and must be finite and non-negative.
+//!   and must be finite and positive.
 //! - Payoffs produce undiscounted [`finstack_quant_core::money::Money`] amounts in the
 //!   requested currency. The engine applies `discount_factor` after each path is
 //!   simulated.
@@ -44,7 +42,7 @@
 //!   `docs/REFERENCES.md#hull-options-futures`.
 
 mod config;
-mod fractional;
+mod control;
 mod pricing;
 mod simulation;
 
@@ -52,16 +50,10 @@ mod simulation;
 mod tests;
 
 pub use config::{MAX_CAPTURED_PATHS, MAX_NUM_PATHS, McEngineConfig};
-pub use fractional::{
-    FractionalBatch, FractionalCapture, FractionalPath, simulate_fractional_batch_philox,
-    simulate_path_fractional,
-};
 pub use pricing::{McEngine, McPricingInputs};
 
 pub(crate) use pricing::{
     DiscountedGroup, PathInputs, PathScratch, adaptive_chunk_size, build_correlation_factor,
     parallel_path_chunks,
 };
-pub(crate) use simulation::{
-    NoiseHook, PathBuffers, PathLoop, fill_shocks, run_path_events, run_path_loop,
-};
+pub(crate) use simulation::{NoiseHook, PathBuffers, PathLoop, fill_shocks, run_path_events};

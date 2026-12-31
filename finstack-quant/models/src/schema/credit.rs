@@ -64,7 +64,15 @@ pub(super) fn toggle_exercise_model() -> Result<Vec<Value>> {
 }
 
 fn firm() -> Result<MertonModel> {
-    MertonModel::new(100.0, 0.25, 60.0, 0.03, None, None, None)
+    MertonModel::new(
+        100.0,
+        0.25,
+        60.0,
+        0.03,
+        0.0,
+        crate::credit::MertonBarrierType::Terminal,
+        crate::credit::AssetDynamics::GeometricBrownian,
+    )
 }
 
 fn report_request() -> Result<MertonReportRequest> {
@@ -73,7 +81,51 @@ fn report_request() -> Result<MertonReportRequest> {
         horizons: vec![1.0, 5.0],
         maturity: 5.0,
         recovery: 0.4,
+        cds_intervals: 20,
+        survival_basis: crate::credit::SurvivalBasis::TerminalProxy,
     })
+}
+
+pub(super) fn cds_proxy_fit() -> Result<Vec<Value>> {
+    example(&crate::credit::CdsProxyFit {
+        quote_bp: 150.0,
+        quote_tolerance_bp: 1e-8,
+        recovery: 0.4,
+        debt_barrier: 80.0,
+        asset_value: 100.0,
+        risk_free_rate: 0.04,
+        payout_rate: 0.0,
+        maturity: 5.0,
+        intervals: 20,
+        bracket: [0.1, 0.3],
+        vol_tolerance: 1e-13,
+        max_iterations: 100,
+    })
+}
+
+pub(super) fn merton_hazard_terms() -> Result<Vec<Value>> {
+    example(&crate::credit::MertonHazardTerms {
+        survival_basis: crate::credit::SurvivalBasis::TerminalProxy,
+        calendar_id: None,
+    })
+}
+
+fn pd_controls() -> crate::credit::MertonPdControls {
+    crate::credit::MertonPdControls {
+        measure: crate::credit::MertonPdMeasure::RiskNeutral,
+        log_tail_tolerance: 1e-11,
+    }
+}
+
+pub(super) fn merton_pd_controls() -> Result<Vec<Value>> {
+    example(&pd_controls())
+}
+
+pub(super) fn merton_pd_diagnostics() -> Result<Vec<Value>> {
+    // The median terminal asset coincides with the initial asset for this log drift.
+    let (_, diagnostics) =
+        MertonModel::from_target_pd(100.0, 0.5, 0.125, 0.0, 0.5, 1.0, pd_controls())?;
+    example(&diagnostics)
 }
 
 pub(super) fn merton_model() -> Result<Vec<Value>> {
@@ -98,6 +150,9 @@ pub(super) fn simulated_paths() -> Result<Vec<Value>> {
         asset_values: vec![100.0, 105.0, 110.0, 100.0, 95.0, 90.0],
         num_paths: 2,
         num_steps: 2,
+        seed: 7,
+        stream: 0,
+        antithetic: false,
     })
 }
 
@@ -133,16 +188,55 @@ pub(super) fn rating_paths() -> Result<Vec<Value>> {
     example_from_json::<RatingPaths>(json!({"paths": [migration_path()?]}))
 }
 
+fn illustrative_snapshot() -> crate::credit::CalibrationSnapshot {
+    crate::credit::CalibrationSnapshot {
+        id: "example".into(),
+        version: "1".into(),
+        source: "Illustrative rows".into(),
+        effective_date: time::macros::date!(2026 - 11 - 11),
+        applicability: "Synthetic corporate credits".into(),
+    }
+}
+
 pub(super) fn rating_factor_table() -> Result<Vec<Value>> {
-    example(&RatingFactorTable::default_calibration()?)
+    example(&RatingFactorTable::new(
+        illustrative_snapshot(),
+        "Illustrative factor".into(),
+        "dimensionless".into(),
+        vec![crate::credit::RatingFactorRow {
+            source_symbol: "B".into(),
+            rating: finstack_quant_core::types::CreditRating::B,
+            factor: 2720.0,
+        }],
+    )?)
+}
+
+fn pd_partition() -> Result<MasterScale> {
+    use crate::credit::pd::MasterScaleGrade;
+    MasterScale::new(
+        illustrative_snapshot(),
+        "corporate_1y_default_ttc".into(),
+        vec![
+            MasterScaleGrade {
+                label: "A".into(),
+                upper_pd: 0.01,
+                central_pd: 0.005,
+            },
+            MasterScaleGrade {
+                label: "B".into(),
+                upper_pd: 1.0,
+                central_pd: 0.05,
+            },
+        ],
+    )
 }
 
 pub(super) fn master_scale() -> Result<Vec<Value>> {
-    example(&MasterScale::default_calibration()?)
+    example(&pd_partition()?)
 }
 
 pub(super) fn master_scale_result() -> Result<Vec<Value>> {
-    example(&MasterScale::default_calibration()?.map_pd(0.0015)?)
+    example(&pd_partition()?.map_pd(0.0015, "corporate_1y_default_ttc")?)
 }
 
 pub(super) fn pd_cycle_params() -> Result<Vec<Value>> {

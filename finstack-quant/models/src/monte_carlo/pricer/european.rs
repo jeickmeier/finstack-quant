@@ -23,62 +23,49 @@ use finstack_quant_core::math::time_grid::TimeGrid;
 /// The pricer always uses exact GBM transitions and delegates the simulation
 /// loop to [`crate::monte_carlo::engine::McEngine`]. Its simulation vocabulary is
 /// deliberately a subset of [`McEngineConfig`] (`num_paths`, `seed`,
-/// `use_parallel`) carried inline rather than through a separate config
+/// `use_parallel`, `antithetic`) carried inline rather than through a separate config
 /// struct, so there is one obvious way to describe a European run.
 #[derive(Debug, Clone)]
 pub struct EuropeanPricer {
     num_paths: usize,
     seed: u64,
     use_parallel: bool,
+    antithetic: bool,
     capture: Option<crate::capture::PathRequest>,
 }
 
-impl Default for EuropeanPricer {
-    fn default() -> Self {
-        let defaults = &crate::monte_carlo::generated_defaults::EUROPEAN_PRICER_DEFAULTS;
-        Self {
-            num_paths: defaults.num_paths,
-            seed: defaults.seed,
-            use_parallel: defaults.use_parallel,
-            capture: None,
-        }
-    }
-}
-
 impl EuropeanPricer {
-    /// Create a pricer with the given path count and defaults for the rest.
-    ///
-    /// Seed and parallelism come from the registry. WASM executes serially.
+    /// Create a fixed-budget Philox pricer with exact GBM transitions.
     ///
     /// # Arguments
     ///
-    /// * `num_paths` - Independent Monte Carlo estimators in `2..=10_000_000`.
+    /// * `num_paths` - Independent estimators in `2..=10_000_000`, counting each pair once.
+    /// * `seed` - Root Philox stream key, including zero.
+    /// * `use_parallel` - Execute ordered chunks on native threads. WASM requires false.
+    /// * `antithetic` - Average one ordinary and one reflected leg per estimator.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `num_paths` is outside the supported range.
-    pub fn new(num_paths: usize) -> Result<Self> {
+    /// Returns a validation error for unsupported execution or estimator counts.
+    pub fn new(num_paths: usize, seed: u64, use_parallel: bool, antithetic: bool) -> Result<Self> {
         crate::monte_carlo::convenience::validate_estimator_count(num_paths)?;
+        if cfg!(target_arch = "wasm32") && use_parallel {
+            return Err(finstack_quant_core::Error::Validation(
+                "parallel execution is unavailable on WASM".into(),
+            ));
+        }
         Ok(Self {
             num_paths,
-            ..Self::default()
+            seed,
+            use_parallel,
+            antithetic,
+            capture: None,
         })
     }
 
-    /// Override the RNG seed.
-    #[must_use]
-    pub fn with_seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
-    }
-
-    /// Enable or disable parallel execution.
-    ///
-    /// The WASM target executes serially regardless of this flag.
-    #[must_use]
-    pub fn with_parallel(mut self, parallel: bool) -> Self {
-        self.use_parallel = parallel;
-        self
+    /// Whether one estimator averages two reflected trajectories.
+    pub fn antithetic(&self) -> bool {
+        self.antithetic
     }
 
     /// Retain selected physical paths from each valuation.
@@ -142,12 +129,10 @@ impl EuropeanPricer {
     /// use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
     /// use finstack_quant_models::monte_carlo::process::gbm::GbmProcess;
     ///
-    /// let pricer = EuropeanPricer::new(25_000)
-    ///     .expect("positive path count")
-    ///     .with_seed(19)
-    ///     .with_parallel(false);
+    /// let pricer = EuropeanPricer::new(25_000, 19, false, false)
+    ///     .expect("positive path count");
     /// let process = finstack_quant_models::monte_carlo::process::gbm::GbmParams::new(0.03, 0.01, 0.20).map(GbmProcess::new).unwrap();
-    /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
+    /// let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
     /// let discount_factor = 0.9704455335485082;
     ///
     /// let grid = TimeGrid::uniform(1.0, 252).expect("valid grid");
@@ -170,20 +155,17 @@ impl EuropeanPricer {
     where
         P: Payoff,
     {
-        // Serial ≡ parallel by the determinism invariant, so the flag only
-        // sets throughput. On wasm32 no thread pool exists, so force serial
-        // there regardless of the configured (registry-backed) default.
-        #[cfg(target_arch = "wasm32")]
-        let use_parallel = false;
-        #[cfg(not(target_arch = "wasm32"))]
-        let use_parallel = self.use_parallel;
-        let mut engine_config =
-            McEngineConfig::new(self.num_paths, time_grid).parallel(use_parallel);
+        let mut engine_config = McEngineConfig::new(
+            self.num_paths,
+            time_grid,
+            self.use_parallel,
+            self.antithetic,
+        );
         engine_config.seed = Some(self.seed);
         engine_config.capture = self.capture;
         let engine = McEngine::new(engine_config.with_process(process));
 
-        let rng = PhiloxRng::new(self.seed);
+        let rng = PhiloxRng::with_stream(self.seed, 0);
         let disc = ExactGbm::new();
         let initial_state = [initial_spot];
 
@@ -209,22 +191,20 @@ impl EuropeanPricer {
     /// * `time_grid` - Explicit uniform or strictly increasing grid of model
     ///   years from zero to the exact expiry. A single step is sufficient for
     ///   this terminal payoff. Zero volatility gives deterministic carry.
-    /// * `currency` - Currency stamped on the returned estimate; `None` uses the
-    ///   registry default `convenience.default_currency`.
+    /// * `currency` - ISO currency of the unit payoff and estimate.
     ///
     /// # Errors
     ///
-    /// Returns an error when the embedded registry defaults cannot be loaded,
+    /// Returns an error when the market or grid fails validation,
     /// GBM parameters fail validation, the grid is invalid, or the
     /// underlying engine rejects the run.
     pub fn price_gbm(
         &self,
         params: &OptionMarketParams,
         time_grid: &TimeGridSpec,
-        currency: Option<Currency>,
+        currency: Currency,
     ) -> Result<MonteCarloResult> {
-        params.validate_allow_zero_vol()?;
-        let currency = crate::monte_carlo::convenience::resolve_currency(currency)?;
+        params.validate()?;
         let process = crate::monte_carlo::process::gbm::GbmParams::new(
             params.rate,
             params.dividend_yield,
@@ -239,19 +219,23 @@ impl EuropeanPricer {
             time_grid,
             params.time_to_expiry,
             self.num_paths,
-            false,
+            self.antithetic,
             1,
             0,
         )?;
-        let payoff = European::new(params.option_type, params.strike, 1.0, grid.get_num_steps());
-        self.price(
+        let payoff = European::new(params.option_type, params.strike, 1.0, grid.get_num_steps())?;
+        let mut result = self.price(
             &process,
             params.spot,
             grid,
             &payoff,
             currency,
             discount_factor,
-        )
+        )?;
+        result.replay = crate::monte_carlo::results::PricingReplay::ExactGbmEuropean {
+            market: params.clone(),
+        };
+        Ok(result)
     }
 }
 
@@ -273,13 +257,30 @@ mod tests {
             time_to_expiry: 1.0,
             option_type: OptionType::Call,
         };
-        let pricer = EuropeanPricer::new(12).unwrap();
+        let pricer = EuropeanPricer::new(12, 42, true, false).unwrap();
         let grid = TimeGridSpec::Times {
             times: vec![0.0, 0.3, 1.0],
         };
-        let price = pricer.price_gbm(&market, &grid, None).unwrap();
+        let price = pricer.price_gbm(&market, &grid, Currency::USD).unwrap();
         assert_eq!(price.estimate.mean.amount(), 10.0);
         assert_eq!(price.estimate.stderr, Some(0.0));
+        let wire = serde_json::to_value(&price).unwrap();
+        assert_eq!(wire["replay"]["type"], "exact_gbm_european");
+        assert_eq!(
+            wire["replay"]["market"],
+            serde_json::to_value(&market).unwrap()
+        );
+        let restored: MonteCarloResult = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(price.replay, restored.replay);
+        for (key, invalid) in [
+            ("/replay/market/time_to_expiry", serde_json::json!(2.0)),
+            ("/replay/market/volatility", serde_json::json!(-1.0)),
+            ("/run/seed", serde_json::Value::Null),
+        ] {
+            let mut malformed = wire.clone();
+            *malformed.pointer_mut(key).unwrap() = invalid;
+            assert!(serde_json::from_value::<MonteCarloResult>(malformed).is_err());
+        }
         for invalid in [
             OptionMarketParams {
                 spot: -1.0,
@@ -298,7 +299,7 @@ mod tests {
                 ..market
             },
         ] {
-            assert!(pricer.price_gbm(&invalid, &grid, None).is_err());
+            assert!(pricer.price_gbm(&invalid, &grid, Currency::USD).is_err());
         }
         for steps in [0, usize::MAX, 100_000_000] {
             assert!(
@@ -309,7 +310,7 @@ mod tests {
                             expiry: 1.0,
                             num_steps: steps
                         },
-                        None
+                        Currency::USD
                     )
                     .is_err()
             );
@@ -323,17 +324,19 @@ mod tests {
     #[test]
     fn european_pricer_requires_two_independent_estimators() {
         for num_paths in [0, 1] {
-            assert!(EuropeanPricer::new(num_paths).is_err());
+            assert!(EuropeanPricer::new(num_paths, 42, true, false).is_err());
         }
-        let pricer = EuropeanPricer::new(2)
-            .expect("two independent estimators")
-            .with_parallel(false);
+        let pricer = EuropeanPricer::new(2, 42, false, false).expect("two independent estimators");
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
-        let call = European::new(OptionType::Call, 100.0, 1.0, 1);
+        let call = European::new(OptionType::Call, 100.0, 1.0, 1).expect("valid payoff");
         let result = pricer
             .price(&gbm, 100.0, grid(1.0, 1), &call, Currency::USD, 0.95)
             .expect("minimum-size estimate");
         assert_eq!(result.estimate.num_paths, 2);
+        assert_eq!(
+            result.replay,
+            crate::monte_carlo::results::PricingReplay::Unavailable
+        );
         assert!(result.estimate.stderr.expect("standard error").is_finite());
         assert!(
             result
@@ -358,8 +361,8 @@ mod tests {
     #[test]
     fn gbm_price_records_selected_discounted_values_and_grid() {
         let process = GbmProcess::new(GbmParams::new(0.03, 0.0, 0.2).unwrap());
-        let call = European::new(OptionType::Call, 80.0, 1.0, 2);
-        let pricer = EuropeanPricer::new(14).unwrap().with_seed(12);
+        let call = European::new(OptionType::Call, 80.0, 1.0, 2).expect("valid payoff");
+        let pricer = EuropeanPricer::new(14, 12, true, false).unwrap();
         let grid = TimeGrid::from_times(vec![0., 0.13, 1.]).unwrap();
         let plain = pricer
             .price(&process, 100., grid.clone(), &call, Currency::USD, 0.95)
@@ -390,9 +393,9 @@ mod tests {
             assert_eq!(path.path_id, id);
             assert_eq!(path.times, grid.get_times());
             assert_eq!(path.states.first(), Some(&100.));
-            assert_eq!(path.payoffs[2], path.settlement);
+            assert_eq!(path.payoffs[2], path.settlement.map(|v| v.amount()));
             assert!((path.states[2] - spot).abs() < 1e-12);
-            assert!((path.settlement.unwrap() - cash).abs() < 1e-12);
+            assert!((path.settlement.unwrap().amount() - cash).abs() < 1e-12);
             assert!((path.pv - pv).abs() < 1e-12);
         }
     }
@@ -403,15 +406,12 @@ mod tests {
         use finstack_quant_core::money::Money;
 
         let process = GbmProcess::new(GbmParams::new(0.03, 0., 0.2).unwrap());
-        let call = European::new(OptionType::Call, 40., 1., 2);
+        let call = European::new(OptionType::Call, 40., 1., 2).expect("valid payoff");
         let price = |request, df| {
-            EuropeanPricer::new(8)
+            EuropeanPricer::new(8, 12, false, false)
                 .unwrap()
-                .with_seed(12)
-                .with_parallel(false)
                 .with_capture(request)
                 .price(&process, 100., grid(1., 2), &call, Currency::USD, df)
-                .unwrap()
         };
         let full = PathRequest::all().with_payoffs();
         let scalar = PathRequest {
@@ -420,14 +420,16 @@ mod tests {
             cashflows: false,
             ..PathRequest::all()
         };
-        for df in [0., 0.95, 1.02] {
-            let result = price(full, df);
+        // MC-01 rejects zero discount even for a fully retained run.
+        assert!(price(full, 0.).is_err());
+        for df in [0.95, 1., 1.02] {
+            let result = price(full, df).unwrap();
             assert!(result.capture.as_ref().unwrap().paths.is_some());
             let wire = serde_json::to_string(&result).unwrap();
             serde_json::from_str::<MonteCarloResult>(&wire).unwrap();
         }
         let reject = |request, mutate: fn(&mut PathDataset)| {
-            let mut result = price(request, 0.95);
+            let mut result = price(request, 0.95).unwrap();
             let data = result.capture.as_mut().unwrap().paths.as_mut().unwrap();
             mutate(data);
             assert!(data.validate().is_err());
@@ -442,7 +444,7 @@ mod tests {
                 assert_ne!(a.pv, b.pv);
                 std::mem::swap(&mut a.pv, &mut b.pv);
             });
-            let mut wire = serde_json::to_value(price(request, 0.95)).unwrap();
+            let mut wire = serde_json::to_value(price(request, 0.95).unwrap()).unwrap();
             let data = &mut wire["capture"]["paths"];
             let first = data["paths"][0]["pv"].take();
             data["paths"][0]["pv"] = data["paths"][1]["pv"].take();
@@ -451,6 +453,9 @@ mod tests {
             assert!(serde_json::from_value::<MonteCarloResult>(wire).is_err());
         }
         reject(full, |data| data.paths[0].settlement = None);
+        reject(scalar, |data| {
+            data.paths[0].settlement = Some(Money::zero(Currency::EUR));
+        });
         reject(full, |data| {
             data.paths[0].cashflows[0].amount = Money::zero(Currency::USD);
         });
@@ -464,13 +469,10 @@ mod tests {
 
     #[test]
     fn test_european_pricer_basic() {
-        let pricer = EuropeanPricer::new(1000)
-            .expect("positive path count")
-            .with_seed(42)
-            .with_parallel(false);
+        let pricer = EuropeanPricer::new(1000, 42, false, false).expect("positive path count");
 
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.0, 0.2).unwrap());
-        let call = European::new(OptionType::Call, 100.0, 1.0, 10);
+        let call = European::new(OptionType::Call, 100.0, 1.0, 10).expect("valid payoff");
 
         let result = pricer
             .price(&gbm, 100.0, grid(1.0, 10), &call, Currency::USD, 0.95)
@@ -485,13 +487,10 @@ mod tests {
 
     #[test]
     fn test_european_pricer_atm_call() {
-        let pricer = EuropeanPricer::new(10000)
-            .expect("positive path count")
-            .with_seed(42)
-            .with_parallel(false);
+        let pricer = EuropeanPricer::new(10000, 42, false, false).expect("positive path count");
 
         let gbm = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.2).unwrap());
-        let call = European::new(OptionType::Call, 100.0, 1.0, 252);
+        let call = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
 
         let result = pricer
             .price(&gbm, 100.0, grid(1.0, 252), &call, Currency::USD, 1.0)
@@ -505,13 +504,10 @@ mod tests {
 
     #[test]
     fn test_european_pricer_deep_itm() {
-        let pricer = EuropeanPricer::new(10000)
-            .expect("positive path count")
-            .with_seed(42)
-            .with_parallel(false);
+        let pricer = EuropeanPricer::new(10000, 42, false, false).expect("positive path count");
 
         let gbm = GbmProcess::new(GbmParams::new(0.0, 0.0, 0.01).unwrap());
-        let call = European::new(OptionType::Call, 50.0, 1.0, 100);
+        let call = European::new(OptionType::Call, 50.0, 1.0, 100).expect("valid payoff");
 
         let result = pricer
             .price(&gbm, 100.0, grid(1.0, 100), &call, Currency::USD, 1.0)
@@ -590,10 +586,7 @@ mod tests {
             },
         ];
 
-        let pricer = EuropeanPricer::new(50_000)
-            .expect("positive path count")
-            .with_seed(42)
-            .with_parallel(false);
+        let pricer = EuropeanPricer::new(50_000, 42, false, false).expect("positive path count");
 
         for case in cases {
             let option_type = crate::types::OptionType::from(case.is_call);
@@ -612,7 +605,7 @@ mod tests {
                         expiry: case.expiry,
                         num_steps: 1,
                     },
-                    Some(Currency::USD),
+                    Currency::USD,
                 )
                 .expect("pricing should succeed");
             // Independent Black-Scholes values use Python NormalDist. The

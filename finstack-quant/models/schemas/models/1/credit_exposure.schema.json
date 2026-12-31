@@ -33,9 +33,12 @@
       "type": "string"
     },
     "lgd": {
-      "description": "Loss given default in `[0, 1]`.",
+      "description": "Fixed loss given default in `[0, 1]`. Omit for a shared recovery law.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "notional": {
       "description": "Non-negative exposure notional in one caller-defined unit.",
@@ -47,7 +50,6 @@
     "id",
     "notional",
     "default_probability",
-    "lgd",
     "factor_loadings"
   ],
   "title": "CreditExposure",

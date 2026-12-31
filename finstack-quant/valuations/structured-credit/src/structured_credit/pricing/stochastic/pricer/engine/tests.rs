@@ -6,7 +6,7 @@ use crate::structured_credit::pricing::stochastic::calibrations::{
 };
 use crate::structured_credit::types::StructuredCredit;
 use finstack_quant_core::dates::DayCount;
-use finstack_quant_models::correlation::{LatentFactorSpec, RecoverySpec};
+use finstack_quant_models::correlation::RecoverySpec;
 use finstack_quant_models::credit::pool::{StochasticDefaultSpec, StochasticPrepaySpec};
 use finstack_quant_models::monte_carlo::estimate::independent_estimator_stats;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
@@ -296,7 +296,7 @@ mod core_tests {
         let config = StochasticPricerConfig::new(
             test_date(),
             test_discount_curve(),
-            ScenarioTreeConfig::new(
+            ScenarioTreeConfig::psa_cdr_fixture(
                 test_date()
                     .months_until(instrument.maturity)
                     .expect("valid maturity range") as usize,
@@ -529,12 +529,10 @@ mod core_tests {
             .insert((*test_discount_curve()).clone())
             .expect("insert market curve");
         let price_with_kappa = |kappa: f64| {
-            let mut tree_config = ScenarioTreeConfig::new(24);
-            tree_config.factor_spec =
-                LatentFactorSpec::single_factor(1.0, kappa).expect("valid model inputs");
-            tree_config.default_spec =
-                StochasticDefaultSpec::intensity_process(0.10, 1.0, 0.5, 0.8)
-                    .expect("valid intensity");
+            let mut tree_config = ScenarioTreeConfig::psa_cdr_fixture(24);
+            tree_config.factor_mean_reversion = kappa;
+            tree_config.default_spec = StochasticDefaultSpec::lognormal_intensity(0.10, 0.8, 0.5)
+                .expect("valid intensity");
             let config = StochasticPricerConfig::new(
                 test_date(),
                 test_discount_curve(),
@@ -570,17 +568,17 @@ mod core_tests {
     /// factor ⇒ high MDR and low recovery).
     #[test]
     fn mc_engine_defaults_and_recoveries_co_move_negatively() {
-        let mut rmbs = ScenarioTreeConfig::new(24);
+        let mut rmbs = ScenarioTreeConfig::psa_cdr_fixture(24);
         rmbs.default_spec = rmbs_default_spec().expect("rmbs default spec");
-        rmbs.recovery_spec =
-            RecoverySpec::market_standard_stochastic().expect("valid model inputs");
+        rmbs.recovery_spec = RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4)
+            .expect("valid model inputs");
 
-        let mut clo = ScenarioTreeConfig::new(24);
+        let mut clo = ScenarioTreeConfig::psa_cdr_fixture(24);
         clo.default_spec = clo_default_spec().expect("clo default spec");
-        clo.recovery_spec = RecoverySpec::MarketCorrelated {
-            mean_recovery: 0.40,
-            recovery_volatility: 0.30,
-            factor_correlation: 0.50,
+        clo.recovery_spec = RecoverySpec::LogisticNormal {
+            center: 0.40,
+            logit_scale: 1.25,
+            systematic_loading: 0.50,
         };
 
         for (label, tree_config) in [("rmbs", rmbs), ("clo", clo)] {
@@ -608,13 +606,14 @@ mod core_tests {
                             &prepared,
                             36,
                             z,
-                            &mut pricer.prepayment_path(&prepared, (0, false)),
+                            &mut pricer.prepayment_path(&prepared, (0, false)).unwrap(),
                         )
                         .expect("valid monthly shock")
                 })
                 .collect();
             let (simulator, _) = pricer.per_name_simulator().unwrap().unwrap();
-            let mut rng = finstack_quant_models::monte_carlo::rng::philox::PhiloxRng::new(5);
+            let mut rng =
+                finstack_quant_models::monte_carlo::rng::philox::PhiloxRng::with_stream(5, 0);
             let mdrs: Vec<f64> = shocks
                 .iter()
                 .zip(zs)
@@ -819,7 +818,7 @@ mod per_name_copula_tests {
         granularity: PoolGranularity,
         num_paths: usize,
     ) -> StochasticPricerConfig {
-        let mut tree_config = ScenarioTreeConfig::new(num_periods);
+        let mut tree_config = ScenarioTreeConfig::psa_cdr_fixture(num_periods);
         tree_config.default_spec = StochasticDefaultSpec::gaussian_copula(base_cdr, correlation);
         StochasticPricerConfig::new(
             close(),
@@ -863,7 +862,7 @@ mod per_name_copula_tests {
         granularity: PoolGranularity,
         num_paths: usize,
     ) -> StochasticPricerConfig {
-        let mut tree_config = ScenarioTreeConfig::new(num_periods);
+        let mut tree_config = ScenarioTreeConfig::psa_cdr_fixture(num_periods);
         tree_config.default_spec = default_spec;
         StochasticPricerConfig::new(
             close(),
@@ -1130,10 +1129,7 @@ mod per_name_copula_tests {
         );
         // Fast mean reversion (κ = 6 ⇒ φ ≈ 0.61) so months within a period
         // stay distinct; at κ = 0 (φ = 1) later months equal month 1.
-        cfg.tree_config.factor_spec = LatentFactorSpec::SingleFactor {
-            volatility: 1.0,
-            mean_reversion: 6.0,
-        };
+        cfg.tree_config.factor_mean_reversion = 6.0;
         let pricer = StochasticPricer::new(cfg);
 
         // Craft 6 monthly factors covering two quarterly periods. The first
@@ -1191,10 +1187,7 @@ mod per_name_copula_tests {
 
         for kappa in [0.0_f64, 0.25, 1.0, 6.0, 50.0] {
             let mut cfg = copula_config(0.05, 0.30, 12, PoolGranularity::PerName, 16);
-            cfg.tree_config.factor_spec = LatentFactorSpec::SingleFactor {
-                volatility: 1.0,
-                mean_reversion: kappa,
-            };
+            cfg.tree_config.factor_mean_reversion = kappa;
             let pricer = StochasticPricer::new(cfg);
             let prepared = pricer
                 .prepare_run(
@@ -1205,7 +1198,7 @@ mod per_name_copula_tests {
 
             let mut draws = Vec::with_capacity(PATHS);
             for path in 0..PATHS {
-                let mut rng = PhiloxRng::new(20_260_719).substream(path as u64);
+                let mut rng = PhiloxRng::with_stream(20_260_719, 0).substream(path as u64);
                 let innovations: Vec<f64> = (0..MONTHS)
                     .map(|_| rng.next_std_normal().expect("normal draw"))
                     .collect();
@@ -1243,10 +1236,7 @@ mod per_name_copula_tests {
 
         let unexpected_loss_for = |kappa: f64| -> f64 {
             let mut cfg = copula_config(0.06, 0.30, 36, PoolGranularity::PerName, 6_000);
-            cfg.tree_config.factor_spec = LatentFactorSpec::SingleFactor {
-                volatility: 1.0,
-                mean_reversion: kappa,
-            };
+            cfg.tree_config.factor_mean_reversion = kappa;
             StochasticPricer::new(cfg)
                 .price(&deal, &market)
                 .expect("per-name copula pricing")
@@ -1266,19 +1256,17 @@ mod per_name_copula_tests {
         );
     }
 
-    /// Declaring a flat correlation structure changes unexpected loss.
+    /// The selected copula coefficient controls unexpected loss.
     #[test]
     #[ignore = "slow: covered by mise run rust-test --slow"]
-    fn explicit_correlation_structure_changes_the_price() {
+    fn copula_correlation_changes_the_price() {
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
             .expect("insert market curve");
-        use finstack_quant_models::credit::pool::CorrelationStructure;
-        let run = |structure| {
+        let run = |correlation| {
             let mut deal = clo_deal(60, 1_666_666.666_666_666_7);
             deal.credit_model.stochastic_default_spec =
-                Some(StochasticDefaultSpec::gaussian_copula(0.06, 0.10));
-            deal.credit_model.correlation_structure = structure;
+                Some(StochasticDefaultSpec::gaussian_copula(0.06, correlation));
             let tree = deal
                 .build_scenario_tree_config(close())
                 .expect("deal scenarios");
@@ -1298,28 +1286,21 @@ mod per_name_copula_tests {
                 .unexpected_loss
                 .amount()
         };
-        let baseline = run(None);
-        let high = run(Some(
-            CorrelationStructure::flat(0.45).expect("flat correlation"),
-        ));
+        let baseline = run(0.10);
+        let high = run(0.45);
         assert!(
             high > baseline * 1.10,
             "UL at 45% ({high:.0}) vs 10% ({baseline:.0})"
         );
     }
 
-    /// The intensity model's `mean_reversion` must drive the factor.
-    ///
-    /// `IntensityProcessDefault` documents `dX = kappa(theta - X)dt + sigma dW`
-    /// and cites Duffie-Singleton, but `kappa` was stored, clamped, exposed by
-    /// a getter and used in NO computation — the model was a static lognormal
-    /// shock. The systematic factor is now a genuine OU path, so
-    /// sourcing its kappa from this spec realizes the documented model.
+    /// The static intensity transform receives a persistent or evolving
+    /// systematic factor from the selected product dynamics.
     #[test]
     fn intensity_mean_reversion_drives_the_systematic_factor() {
         let mut deal = clo_deal(20, 5_000_000.0);
         deal.credit_model.stochastic_default_spec = Some(
-            StochasticDefaultSpec::intensity_process(0.03, 0.8, 2.5, 0.4).expect("valid intensity"),
+            StochasticDefaultSpec::lognormal_intensity(0.03, 0.32, 2.5).expect("valid intensity"),
         );
 
         let as_of = deal.closing_date;
@@ -1327,21 +1308,13 @@ mod per_name_copula_tests {
             .build_scenario_tree_config(as_of)
             .expect("scenario config");
 
-        match tree_config.factor_spec {
-            LatentFactorSpec::SingleFactor { mean_reversion, .. } => assert!(
-                (mean_reversion - 2.5).abs() < 1e-12,
-                "the factor's kappa must come from the intensity spec (2.5), \
-                 got {mean_reversion}. Zero means the parameter is still inert \
-                ."
-            ),
-            other => panic!("expected a single-factor spec, got {other:?}"),
-        }
+        assert!((tree_config.factor_mean_reversion - 2.5).abs() < 1e-12);
     }
 
     /// Burnout must ACCUMULATE across a path, not sit at 1.0.
     ///
     /// `update_burnout` had zero production callers and the engine passed a
-    /// hard-coded 1.0, so the burnout channel of Richard-Roll was inert:
+    /// hard-coded 1.0, so the burnout channel of RefinancingBurnout was inert:
     /// seasoned pools that had already refinanced heavily were modelled with
     /// full prepayment propensity, while `has_burnout()` returned true.
     ///
@@ -1352,7 +1325,7 @@ mod per_name_copula_tests {
     fn burnout_accumulates_across_a_path() {
         let deal = clo_deal(60, 1_666_666.666_666_666_7);
         let mut cfg = copula_config(0.06, 0.20, 36, PoolGranularity::PerName, 16);
-        // Richard-Roll with a live burnout rate.
+        // RefinancingBurnout with a live burnout rate.
         cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06).expect("rmbs prepay spec");
         cfg.tree_config.market_refi_rate = Some(0.045);
         let pricer = StochasticPricer::new(cfg);
@@ -1362,7 +1335,7 @@ mod per_name_copula_tests {
             .prepare_run(&deal, &MarketContext::new())
             .expect("prepared run");
         let factors = vec![1.5_f64; pricer.month_count(&deal)];
-        let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+        let mut prepayment = pricer.prepayment_path(&prepared, (0, false)).unwrap();
         let _ = pricer
             .path_shocks_from_factors(&deal, &factors, (0, false), &prepared, None)
             .expect("path shocks");
@@ -1400,12 +1373,12 @@ mod per_name_copula_tests {
         let mut cfg = copula_config(0.06, 0.20, 24, PoolGranularity::PerName, 16);
         cfg.tree_config.seasoning_months = 0;
         cfg.tree_config.prepay_spec = StochasticPrepaySpec::RegimeSwitching {
+            initialization: finstack_quant_models::credit::pool::RegimeInitialization::AgeOnly,
             low_cpr: 0.04,
             high_cpr: 0.80,
             transition_up: 0.10,
             transition_down: 0.20,
-            factor_loading: 0.4,
-            cpr_volatility: 0.0,
+            log_loading: 0.0,
         };
         let pricer = StochasticPricer::new(cfg);
         let prepared = pricer
@@ -1419,7 +1392,9 @@ mod per_name_copula_tests {
         let mut high_months = 0_usize;
         let mut high_to_high = 0_usize;
         for path_index in 0..paths {
-            let mut prepayment = pricer.prepayment_path(&prepared, (path_index, false));
+            let mut prepayment = pricer
+                .prepayment_path(&prepared, (path_index, false))
+                .unwrap();
             let mut previous_high = false;
             for month in 1..=12 {
                 let smm = pricer
@@ -1459,12 +1434,12 @@ mod per_name_copula_tests {
         let mut cfg = copula_config(0.06, 0.20, 24, PoolGranularity::PerName, 16);
         cfg.tree_config.seasoning_months = 0;
         cfg.tree_config.prepay_spec = StochasticPrepaySpec::RegimeSwitching {
+            initialization: finstack_quant_models::credit::pool::RegimeInitialization::AgeOnly,
             low_cpr: 0.04,
             high_cpr: 0.80,
             transition_up: 0.10,
             transition_down: 0.20,
-            factor_loading: 0.4,
-            cpr_volatility: 0.0,
+            log_loading: 0.0,
         };
         let pricer = StochasticPricer::new(cfg);
         let prepared = pricer
@@ -1474,7 +1449,7 @@ mod per_name_copula_tests {
         let low = 0.003_396_053_198_917_559;
         let high = 0.125_514_727_778_832_1;
         // Random123 Philox4x32-10, seed 42, PREPAYRG substreams. The first
-        // uniform selects the initial regime. The following twelve draws
+        // address is reserved for initialization. The following twelve draws
         // include transitions in both directions and a high-regime run.
         for (path_index, months) in [
             (0, [low; 12]),
@@ -1501,7 +1476,9 @@ mod per_name_copula_tests {
                 ],
             ),
         ] {
-            let mut prepayment = pricer.prepayment_path(&prepared, (path_index, false));
+            let mut prepayment = pricer
+                .prepayment_path(&prepared, (path_index, false))
+                .unwrap();
             for (month, expected) in (1..=12).zip(months) {
                 let smm = pricer
                     .monthly_shock(&prepared, month, 0.0, &mut prepayment)
@@ -1514,10 +1491,10 @@ mod per_name_copula_tests {
             }
         }
 
-        let mut first = pricer.prepayment_path(&prepared, (8, true));
-        let mut repeated = pricer.prepayment_path(&prepared, (8, true));
-        let mut paired = pricer.prepayment_path(&prepared, (9, true));
-        for (raw, mirrored) in [
+        let first = pricer.prepayment_path(&prepared, (8, true)).unwrap();
+        let repeated = pricer.prepayment_path(&prepared, (8, true)).unwrap();
+        let paired = pricer.prepayment_path(&prepared, (9, true)).unwrap();
+        for (month, (raw, mirrored)) in (1..).zip([
             (0.414_147_182_961_227_2, 0.585_852_817_038_772_8),
             (0.976_607_652_220_579_2, 0.023_392_347_779_420_786),
             (0.195_876_656_540_657_9, 0.804_123_343_459_342_1),
@@ -1530,11 +1507,43 @@ mod per_name_copula_tests {
             (0.138_012_720_133_270_93, 0.861_987_279_866_729_1),
             (0.732_461_011_073_816_4, 0.267_538_988_926_183_55),
             (0.991_720_232_009_066_4, 0.008_279_767_990_933_551),
-        ] {
-            assert_eq!(first.next_uniform(), raw);
-            assert_eq!(repeated.next_uniform(), raw);
-            assert_eq!(paired.next_uniform(), mirrored);
+        ]) {
+            assert_eq!(first.uniform_at(month).unwrap(), raw);
+            assert_eq!(repeated.uniform_at(month).unwrap(), raw);
+            assert_eq!(paired.uniform_at(month).unwrap(), mirrored);
         }
+    }
+
+    #[test]
+    fn seasoned_regime_and_factor_addresses_preserve_original_months() {
+        let deal = clo_deal(24, 4_166_666.666_666_666_5);
+        let mut cfg = copula_config(0.06, 0.20, 24, PoolGranularity::PerName, 16);
+        cfg.tree_config.seasoning_months = 2;
+        cfg.tree_config.prepay_spec = StochasticPrepaySpec::RegimeSwitching {
+            initialization: finstack_quant_models::credit::pool::RegimeInitialization::KnownLow,
+            low_cpr: 0.04,
+            high_cpr: 0.80,
+            transition_up: 0.2,
+            transition_down: 0.1,
+            log_loading: 0.0,
+        };
+        let pricer = StochasticPricer::new(cfg);
+        let prepared = pricer.prepare_run(&deal, &MarketContext::new()).unwrap();
+        // Random123 Philox4x32-10, seed 42, path pair 4. The original
+        // month 3 PREPAYRG uniform is 0.1958766565406579. Its complement
+        // leaves the paired path Low. Speeds are Decimal twelfth-root complements.
+        for (path, expected) in [(8, 0.12551472777883216), (9, 0.0033960531989175877)] {
+            let mut state = pricer.prepayment_path(&prepared, (path, true)).unwrap();
+            let shock = pricer
+                .aggregate_monthly_shocks(&prepared, 0, &[0.0], &mut state)
+                .unwrap();
+            assert!((shock.smm - expected).abs() < 1e-15);
+        }
+        // Independent pinned normal coordinate 2 of seed 42, stream 0.
+        let factors = pricer.monte_carlo_path_factors(&deal, 0, true).unwrap();
+        assert!((factors[0] + 0.8536440633116091).abs() < 1e-14);
+        let paired = pricer.monte_carlo_path_factors(&deal, 1, true).unwrap();
+        assert!((paired[0] - 0.8536440633116091).abs() < 1e-14);
     }
 
     /// `period_factor_scale` hits its analytic limits at φ = 0 and φ = 1.
@@ -1649,13 +1658,12 @@ mod per_name_copula_tests {
         let deal = clo_deal(10, 10_000_000.0);
         let market = MarketContext::new();
         let scenario = |curve, cpr| {
-            let spec = StochasticDefaultSpec::factor_correlated(curve, 0.4, 0.2);
+            let spec = StochasticDefaultSpec::factor_correlated(curve, 0.08, 0.5);
             let mut config =
                 copula_config_with_spec(spec, 12, PoolGranularity::ConditionalFraction, 4);
             config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
                 PrepaymentModelSpec::constant_cpr(cpr).expect("valid CPR"),
-                0.4,
-                0.2,
+                0.08,
             );
             StochasticPricer::new(config)
         };
@@ -1671,7 +1679,7 @@ mod per_name_copula_tests {
             0.0,
         );
         let prepared = pricer.prepare_run(&deal, &market).unwrap();
-        let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+        let mut prepayment = pricer.prepayment_path(&prepared, (0, false)).unwrap();
         assert!(
             pricer
                 .conditional_smm(&prepared, 0, &[0.0], &mut prepayment)
@@ -1692,18 +1700,17 @@ mod per_name_copula_tests {
         config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
             PrepaymentModelSpec::constant_cpr(annual).expect("valid model"),
             0.0,
-            0.2,
         );
         config.tree_config.default_spec = StochasticDefaultSpec::factor_correlated(
             DefaultModelSpec::constant_cdr(annual).expect("valid model"),
             0.0,
-            0.2,
+            0.5,
         );
         let pricer = StochasticPricer::new(config);
         let prepared = pricer
             .prepare_run(&clo_deal(10, 10_000_000.0), &MarketContext::new())
             .expect("prepared run");
-        let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+        let mut prepayment = pricer.prepayment_path(&prepared, (0, false)).unwrap();
         let shock = pricer
             .aggregate_monthly_shocks(&prepared, 0, &[-2.0, 0.0, 1.5], &mut prepayment)
             .expect("quarterly shock");
@@ -1723,14 +1730,14 @@ mod per_name_copula_tests {
         ] {
             let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::ConditionalFraction, 4);
             config.tree_config.default_spec =
-                StochasticDefaultSpec::intensity_process(hazard, 0.0, 0.0, 0.0)
+                StochasticDefaultSpec::lognormal_intensity(hazard, 0.0, 0.0)
                     .expect("valid intensity");
             let pricer = StochasticPricer::new(config);
             let prepared = pricer
                 .prepare_run(&deal, &MarketContext::new())
                 .expect("prepared run");
             let factors = [0.0; 12];
-            let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+            let mut prepayment = pricer.prepayment_path(&prepared, (0, false)).unwrap();
             let shock = pricer
                 .aggregate_monthly_shocks(&prepared, 0, &factors, &mut prepayment)
                 .expect("pool shock");
@@ -1742,9 +1749,8 @@ mod per_name_copula_tests {
     fn recovery_uses_raw_period_mean_while_default_uses_standardized_factor() {
         let mut config = copula_config(0.05, 0.3, 36, PoolGranularity::PerName, 20);
         config.tree_config.recovery_spec =
-            RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("spec");
-        config.tree_config.factor_spec =
-            LatentFactorSpec::single_factor(1.0, 20.0).expect("factor");
+            RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4).expect("spec");
+        config.tree_config.factor_mean_reversion = 20.0;
         let pricer = StochasticPricer::new(config);
         let market = MarketContext::new()
             .insert((*discount_curve()).clone())
@@ -1752,7 +1758,7 @@ mod per_name_copula_tests {
         let deal = clo_deal(40, 2_500_000.0);
         let prepared = pricer.prepare_run(&deal, &market).expect("prepared");
         let factors = [-1.0, 0.0, 0.4];
-        let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
+        let mut prepayment = pricer.prepayment_path(&prepared, (0, false)).unwrap();
         let shock = pricer
             .aggregate_monthly_shocks(&prepared, 0, &factors, &mut prepayment)
             .expect("shock");
@@ -1779,7 +1785,7 @@ mod per_name_copula_tests {
             student_t_copula_config(0.05, 0.3, 6.0, 36, PoolGranularity::PerName, 128),
         ] {
             config.tree_config.recovery_spec =
-                RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("spec");
+                RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4).expect("spec");
             let pricer = StochasticPricer::new(config);
             let run = |threads| {
                 rayon::ThreadPoolBuilder::new()
@@ -1811,7 +1817,7 @@ mod per_name_copula_tests {
                     copula_config(0.05, 0.3, 36, granularity, 2_000)
                 };
                 config.tree_config.recovery_spec =
-                    RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("spec");
+                    RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.4).expect("spec");
                 StochasticPricer::new(config)
                     .price(&deal, &market)
                     .expect("price")
@@ -1853,8 +1859,8 @@ mod per_name_copula_tests {
         let mut dispersed_cfg = copula_config(0.06, 0.02, 36, PoolGranularity::PerName, 4_000);
         // Zero correlation gives a constant conditional mean, with residual
         // obligor variation around that mean.
-        dispersed_cfg.tree_config.recovery_spec = RecoverySpec::market_correlated(0.40, 0.30, 0.0)
-            .expect("valid dispersed recovery inputs");
+        dispersed_cfg.tree_config.recovery_spec =
+            RecoverySpec::logistic_normal(0.4, 1.25, 0.0).expect("valid dispersed recovery inputs");
 
         let constant = StochasticPricer::new(constant_cfg)
             .price(&deal, &market)

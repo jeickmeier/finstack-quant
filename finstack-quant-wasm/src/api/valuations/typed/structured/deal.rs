@@ -174,7 +174,7 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// @returns `null` until set.
         stochastic_default_spec as stochasticDefaultSpec: "NonNullable< generated.valuations.StructuredCredit['stochastic_default_spec'] > | null" => json(i.credit_model.stochastic_default_spec),
         /// Stochastic recovery specification as its `RecoverySpec` serde plain object.
-        /// @returns `{"type": "constant", "rate": ...}` or `{"type": "market_correlated", "mean_recovery": ..., "recovery_volatility": ..., "factor_correlation": ...}`; `null` for constant recoveries at the deterministic rate.
+        /// @returns `{"type": "constant", "rate": ...}` or `{"type": "logistic_normal", "center": ..., "logit_scale": ..., "systematic_loading": ...}`; `null` for constant recoveries at the deterministic rate.
         stochastic_recovery_spec as stochasticRecoverySpec: "NonNullable< generated.valuations.StructuredCredit['stochastic_recovery_spec'] > | null" => json(i.credit_model.stochastic_recovery_spec),
         /// Default correlation structure as its serde plain object.
         /// @returns `null` until set.
@@ -272,7 +272,7 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
         /// Set market conditions from a JSON object.
-        /// @param value - `MarketConditions` object with finite annual decimal `refi_rate` for Richard-Roll refinancing incentives. Negative rates are accepted. Required when running Richard-Roll stochastic prepayment; unknown macro-factor fields fail.
+        /// @param value - `MarketConditions` object with finite annual decimal `refi_rate` for RefinancingBurnout refinancing incentives. Negative rates are accepted. Required when running RefinancingBurnout stochastic prepayment; unknown macro-factor fields fail.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         market_conditions as marketConditions: "NonNullable<generated.valuations.StructuredCredit['market_conditions']>" => from_js_json,
@@ -307,7 +307,7 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         recovery_spec as recoverySpec: "NonNullable<generated.valuations.StructuredCredit['recovery_spec']>" => from_js_json,
         /// Set the stochastic prepayment specification used by `StructuredCredit.priceStochastic`.
-        /// @param value - `StochasticPrepaySpec` serde object (Richard-Roll or factor parameters).
+        /// @param value - `StochasticPrepaySpec` serde object (RefinancingBurnout or factor parameters).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         stochastic_prepay_spec as stochasticPrepaySpec: "NonNullable<generated.valuations.StructuredCredit['stochastic_prepay_spec']>" => from_js_json,
@@ -317,7 +317,7 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         stochastic_default_spec as stochasticDefaultSpec: "NonNullable<generated.valuations.StructuredCredit['stochastic_default_spec']>" => from_js_json,
         /// Set the stochastic recovery specification used by `StructuredCredit.priceStochastic`.
-        /// @param value - `RecoverySpec` serde object: `{"type": "constant", "rate": 0.4}` or `{"type": "market_correlated", "mean_recovery": 0.4, "recovery_volatility": 0.25, "factor_correlation": 0.4}` (recovery falls with the systematic factor, so heavy-default paths recover less).
+        /// @param value - `RecoverySpec` serde object: `{"type": "constant", "rate": 0.4}` or `{"type": "logistic_normal", "center": 0.4, "logit_scale": 0.25, "systematic_loading": 0.4}` (recovery falls with the systematic factor, so heavy-default paths recover less).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         stochastic_recovery_spec as stochasticRecoverySpec: "NonNullable<generated.valuations.StructuredCredit['stochastic_recovery_spec']>" => from_js_json,

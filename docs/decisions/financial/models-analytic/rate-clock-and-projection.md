@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted (complete package, 2026-11-10).
 
-**Implementation status:** Observed in the source scope identified below; discrepancies are identified explicitly.
+**Implementation status:** Updated on 2026-12-30 in the production paths identified below.
 
-**Validation status:** Source and caller paths inspected. Independent date, scalar and Gaussian checks were executed for the accepted formulas. Production pricing, calibration and host qualification remain pending.
+**Validation status:** Seven Rust curve tests, three fitted-step tests and the exact fixing-date volatility roll test passed. The independent ACT/365F loan and bond accrual checks passed, as did five Hull–White calibration regressions including separate discount and projection day counts. Python passed the delayed-payment and distinct-curve cap checks, plus the shared cap, swaption and piecewise calibration fixtures. The evidence covers the specific product and calibration fixtures below.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -284,7 +284,47 @@ The date, Decimal and quadrature checks support the accepted
 semantics and formulas. Production and complete-path qualification
 remain pending.
 
+## Implementation evidence (2026-12-30)
+
+The [discount adapter](../../../../finstack-quant/models/src/rates/clock.rs)
+takes log ratios at original source coordinates for the fitted bank and
+conditional bonds. [Period reconstruction](../../../../finstack-quant/models/src/rates/hw1f/curve.rs)
+takes explicit fixing, start, maturity, contractual accrual and inception
+projection factors. The signed simple rate is checked after combining the
+affine loading and gross accumulation. A known fixing is a separate literal.
+[Rate notes](../../../../finstack-quant/valuations/exotics/src/exotics/hw1f_note.rs)
+resolve dated projection factors and swaption discounting requests a bond
+directly. [Calibration](../../../../finstack-quant/calibration/src/step_runtime.rs)
+publishes the original ordered fixing dates of a fitted strip. The
+[shared resolver](../../../../finstack-quant/valuations/core/src/instruments/pricing/hw1f_params.rs)
+materializes the volatility effective at the active origin and reuses
+future contractual dates. Synthetic numeric schedules require their original
+origin. The lagged-period test uses this record's independent reference.
+The leap-day test checks effective dates and atomic rejection of invalid support.
+The [loan reference worksheet](../../../../finstack-quant/valuations/fixed-income/tests/term_loan/HO_LEE_REFERENCES.md)
+separates the ACT/365F volatility and spread clock from ACT/360 source
+discounting, interest and XIRR. It records both bases and the six call
+dates changed by represented half-day distances.
+
+The [seeded coupon controls](../../../../finstack-quant/valuations/tests/instruments/coupon_strike_inflation_wire_keys.rs)
+use an independent 52-digit replay of 32 Philox pairs with Gaussian
+Cholesky increments, ACT/365F model time and ACT/360 simple accruals.
+The June 30 resets end December 30 and pay December 31. The old additive
+basis reproduces USD 1,006,976.4854601584 for Snowball and
+886,842.096526203 for TARN. Multiplying the path gross discount ratio by
+the initial projection-to-discount gross ratio instead gives
+1,007,091.7286253946 and 886,815.4284758435 on the same inputs and draws.
+The independent [TARN path checks](../../../../finstack-quant/valuations/exotics/src/exotics/tarn/tests/pricer.rs)
+isolate the corresponding change in dated cash on three individual legs.
+These figures test projection and payment, independent of market sampling
+accuracy.
+
+These checks do not establish qualification of all dated fit publication,
+rolling, calibration or risk scenarios.
+
 ## Observed implementation and evidence
+
+The following observations describe the original audit revision.
 
 ### Scope and input domain
 
@@ -335,7 +375,7 @@ supplies an explicit simulation origin.
 [Snowball](../../../../finstack-quant/valuations/exotics/src/exotics/snowball/pricer.rs)
 and [TARN](../../../../finstack-quant/valuations/exotics/src/exotics/tarn/pricer.rs)
 use nominal tenor in rate reconstruction. The
-[cap/floor parameter resolver](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer.rs)
+[cap/floor parameter resolver](../../../../finstack-quant/valuations/rates/src/cap_floor/hw_pricer/mod.rs)
 can move the sigma anchor to the discount curve base, while the
 [fit publisher](../../../../finstack-quant/calibration/src/step_runtime.rs)
 rounds numeric support into dates. The
@@ -343,8 +383,3 @@ rounds numeric support into dates. The
 and existing [Python](../../../../finstack-quant-py/src/bindings/models/rates/hull_white.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/rates/hull_white.rs)
 cap/floor paths also require clock and role reconciliation.
-
-## Follow-up tracking
-
-Implementation and validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).

@@ -56,7 +56,8 @@ fn fitted_bank_reprices_sloped_curve_for_each_interpolator() {
                         antithetic: true,
                         seed: 42,
                         ..Default::default()
-                    },
+                    }
+                    .sampling(),
                     terminal_time: time,
                     sampling_times: Vec::new(),
                     event_times: vec![time],
@@ -166,7 +167,8 @@ fn rebased_act360_curve_matches_cash_date_for_coarse_and_fine_paths() {
                     seed: 4242,
                     antithetic: true,
                     ..Default::default()
-                },
+                }
+                .sampling(),
                 terminal_time: model_time(as_of, date),
                 sampling_times: (1..min_steps_between_events)
                     .map(|i| {

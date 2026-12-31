@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-23: LSMC exercise fitting, replay and statistical interpretation
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Existing standalone Rust and Python/WASM GBM LSMC routes observed. Exact exercise binding, independent pricing, policy identity and caller reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent exercise, sampling and GBM price examples reviewed. Runtime, host and financial qualification are pending.
+- Implementation status: Standalone GBM holder exercise uses an exact grid, a frozen policy and disjoint pricing streams. Numerical defaults follow the December amendment.
+- Validation status: 24 Rust holder-policy tests passed, including the independently integrated half-year exercise case. Host qualification remains open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -229,7 +229,9 @@
 
 ## Observed behavior and limitations
 
-The [Rust pricer](../../../../finstack-quant/models/src/monte_carlo/pricer/lsmc.rs)
+These observations describe earlier implementations. See [the reconciliation](#implementation-reconciliation) for current behavior.
+
+The [Rust pricer](../../../../finstack-quant/models/src/monte_carlo/pricer/lsmc/mod.rs)
 generates uniform GBM rows. It initializes maturity intrinsic
 regardless of the supplied exercise list, reconstructs times
 from the step count, and skips positive-time fits with at most
@@ -264,11 +266,18 @@ exercise and settlement contract.
 
 These examples check the selected stopping, sampling and discount
 semantics. Existing tests cover selected bounds, seed checks and
-time-zero behavior. Runtime, host and financial qualification
-remain pending.
+time-zero behavior.
+
 [Primary references](../../../REFERENCES.md#longstaff-schwartz-holder-stopping-and-independent-policy-pricing).
 
-## Follow-up tracking
+## Implementation reconciliation
 
-Adoption questions and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).
+The [holder tests](../../../../finstack-quant/models/src/monte_carlo/pricer/lsmc/tests.rs)
+exercise exact rights, sparse dates, strict origin exercise, policy restoration,
+disjoint replay, physical work and capture. A put with one intermediate
+exercise date at half a year has a reference of 6.4896326729 from independent
+integration of the optimal exercise rule. The test uses 20,000 training
+groups and 200,000 held-out pricing groups. Its price tolerance includes
+regression error. Sampling intervals condition on the policy actually fitted.
+This check covers the standalone contract. Dated instruments retain their
+own exercise and settlement rules.

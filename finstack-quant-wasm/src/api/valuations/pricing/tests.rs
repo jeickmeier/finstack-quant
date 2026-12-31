@@ -575,23 +575,53 @@ fn price_instrument_tarn_hull_white_mc() {
     assert_hull_white_estimate(&tarn_json());
 }
 
+fn tiny_vol_hull_white(fixture: &str) -> finstack_quant_core::Result<ValuationResult> {
+    let market = serde_json::from_str(&tarn_market_context_json()).expect("market");
+    let mut trade: serde_json::Value = serde_json::from_str(fixture).expect("trade");
+    trade["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["hw1f_sigma"] =
+        1e-12.into();
+    price_instrument_result(
+        &trade.to_string(),
+        &market,
+        "2025-01-01",
+        "monte_carlo_hull_white_1f",
+        Vec::new(),
+    )
+}
+
 #[test]
 fn hull_white_rejects_unresolved_antithetic_intervals() {
-    let market = serde_json::from_str(&tarn_market_context_json()).expect("market");
-    for fixture in [tarn_json(), snowball_json()] {
-        let mut trade: serde_json::Value = serde_json::from_str(&fixture).expect("trade");
-        trade["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["hw1f_sigma"] =
-            1e-12.into();
-        let error = price_instrument_result(
-            &trade.to_string(),
-            &market,
-            "2025-01-01",
-            "monte_carlo_hull_white_1f",
-            Vec::new(),
-        )
-        .expect_err("tiny antithetic variation cannot resolve a confidence interval");
-        assert!(error.to_string().contains("interval"), "{error}");
-    }
+    let error = tiny_vol_hull_white(&tarn_json())
+        .expect_err("positive TARN sampling error loses a confidence bound");
+    assert!(
+        error
+            .to_string()
+            .contains("95% interval must strictly bracket"),
+        "{error}"
+    );
+}
+
+#[test]
+fn hull_white_constant_snowball_pairs_have_a_point_interval() {
+    // MC-01 §7 distinguishes a constant realized sample from lost bounds.
+    // Opposite shocks cancel the linear exposure. The quadratic term at
+    // sigma 1e-12 is below one binary64 spacing at this notional.
+    // Independent 55-digit Decimal reference, 3% continuous projection
+    // converted to simple rates on ACT/365F periods of 181, 184, 181 days.
+    // The resulting coupons are 4.977573860436557%, 6.954774138340530%
+    // and 8.932347998777087%. Discount these and USD 1m principal at 2%.
+    let result = tiny_vol_hull_white(&snowball_json()).expect("constant estimator");
+    let parsed = serde_json::to_value(result).expect("serialize valuation result");
+    let amount = amount_from_result(&parsed);
+    // Four binary64 spacings allow for exponential and coupon summation rounding.
+    assert!((amount - 1_072_319.557_081_676).abs() < 1e-9);
+    let measures = &parsed["measures"];
+    assert_eq!(measures["mc_num_paths"], 32.0);
+    assert_eq!(measures["mc_num_simulated_paths"], 64.0);
+    assert_eq!(measures["mc_stderr"], 0.0);
+    assert_eq!(measures["mc_relative_stderr"], 0.0);
+    assert_eq!(measures["mc_ci_95_low"], amount);
+    assert_eq!(measures["mc_ci_95_high"], amount);
 }
 
 #[test]

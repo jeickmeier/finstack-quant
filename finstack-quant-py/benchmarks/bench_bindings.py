@@ -869,12 +869,12 @@ class TestCorrelationBenchmarks:
         )
 
     def test_factor_model(self, benchmark) -> None:
-        assert LatentFactorSpec.single_factor(0.15, 0.5).build().num_factors == 1
+        assert LatentFactorSpec.single_factor(0.15).build().num_factors == 1
 
         def _build_and_query():
-            spec = LatentFactorSpec.single_factor(0.15, 0.5)
+            spec = LatentFactorSpec.single_factor(0.15)
             model = spec.build()
-            return model.diagonal_factor_contribution(0, 1.0)
+            return model.generate_correlated_factors([1.0])
 
         _ccm_bench(
             benchmark,
@@ -893,7 +893,7 @@ class TestCorrelationBenchmarks:
     def test_single_factor_model_construction(self, benchmark) -> None:
         _ccm_bench(
             benchmark,
-            lambda: LatentSingleFactor(0.15, 0.5),
+            lambda: LatentSingleFactor(0.15),
             _ccm._factor,
             parameters={"volatility": 0.15, "mean_reversion": 0.5, "factors": 1},
             boundary="Single-factor model construction is timed; complete accessor validation is outside timing.",
@@ -1022,7 +1022,7 @@ class TestMonteCarloBenchmarks:
         )
 
     def test_european_pricer(self, benchmark) -> None:
-        pricer = EuropeanPricer(num_paths=10_000, seed=42, use_parallel=False)
+        pricer = EuropeanPricer(num_paths=10_000, seed=42, use_parallel=False, antithetic=False)
         assert pricer.num_paths == 10_000
         assert pricer.seed == 42
         assert pricer.use_parallel is False

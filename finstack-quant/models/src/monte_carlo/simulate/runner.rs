@@ -1,14 +1,13 @@
 //! Process/scheme dispatch and path-simulation execution kernels.
 
-use super::fractional::{FbmSpec, FractionalNoise};
 use super::spec::*;
-use crate::monte_carlo::discretization::cheyette_rough::CheyetteRoughEuler;
-use crate::monte_carlo::discretization::euler::{EulerMaruyama, LogEuler};
+use crate::monte_carlo::discretization::cheyette_rough::CheyetteRoughFrozenAmplitude;
+use crate::monte_carlo::discretization::euler::{ExactBrownian, LogEuler};
 use crate::monte_carlo::discretization::exact::{ExactGbm, ExactMultiGbm};
 use crate::monte_carlo::discretization::exact_gbm_dividends::ExactGbmWithDividends;
 use crate::monte_carlo::discretization::exact_hw1f::ExactHullWhite1F;
+use crate::monte_carlo::discretization::exact_ou::ExactMultiOu;
 use crate::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
-use crate::monte_carlo::discretization::milstein::Milstein;
 use crate::monte_carlo::discretization::qe_cir::QeCir;
 use crate::monte_carlo::discretization::qe_heston::QeHeston;
 use crate::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
@@ -29,12 +28,12 @@ use crate::monte_carlo::process::lmm::LmmProcess;
 use crate::monte_carlo::process::local_vol::LocalVolProcess;
 use crate::monte_carlo::process::multi_ou::MultiOuProcess;
 use crate::monte_carlo::process::ou::HullWhite1FProcess;
-use crate::monte_carlo::process::rough_bergomi::{RoughBergomiParams, RoughBergomiProcess};
+use crate::monte_carlo::process::rough_bergomi::RoughBergomiProcess;
 use crate::monte_carlo::process::rough_heston::RoughHestonProcess;
-use crate::monte_carlo::process::schwartz_smith::{SchwartzSmithParams, SchwartzSmithProcess};
+use crate::monte_carlo::process::schwartz_smith::SchwartzSmithProcess;
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::{
-    Discretization, ProcessMetadata, RandomStream, StepInterval, StochasticProcess,
+    Discretization, ProcessMetadata, StepInterval, StochasticProcess,
 };
 use finstack_quant_core::{Error, Result};
 
@@ -56,8 +55,7 @@ use finstack_quant_core::{Error, Result};
 ///
 /// * a process parameter is out of range, or a correlation matrix is not a
 ///   valid correlation matrix of the process dimension;
-/// * the scheme is not available for the process, or `fbm` is set for a
-///   process that does not consume fractional noise;
+/// * the scheme is not available for the process, or WASM parallelism is requested;
 /// * `initial_state` has the wrong length, is non-finite, or lies outside the
 ///   process's state domain (for example a non-positive GBM spot);
 /// * the time grid is invalid or crosses an event the scheme cannot integrate;
@@ -80,13 +78,13 @@ use finstack_quant_core::{Error, Result};
 ///
 /// let spec = PathSimulationSpec {
 ///     process: ProcessSpec::Cir(CirParams::new(0.5, 0.04, 0.1)?),
-///     scheme: SchemeSpec::Default,
+///     scheme: SchemeSpec::Qe,
 ///     initial_state: vec![0.03],
 ///     time_grid: TimeGridSpec::Uniform { expiry: 2.0, num_steps: 24 },
 ///     num_paths: 100,
 ///     seed: 7,
 ///     antithetic: false,
-///     fbm: None,
+///     use_parallel: false,
 /// };
 /// let paths = simulate_paths(&spec)?;
 ///
@@ -97,165 +95,96 @@ use finstack_quant_core::{Error, Result};
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn simulate_paths(spec: &PathSimulationSpec) -> Result<PathSummary> {
-    dispatch(
-        spec,
-        crate::monte_carlo::generated_defaults::ENGINE_DEFAULTS.use_parallel,
-    )
-}
-
-/// Strong error of several schemes at several step counts against the exact step.
-///
-/// For each step count the spec is simulated once on its process's default
-/// (exact where one exists) scheme and once per listed scheme, all on the
-/// same seed, path count and uniform grid, and each scheme's
-/// [`PathSummary::strong_error`] against the default run is reported.
-///
-/// # Arguments
-///
-/// * `spec` - Simulation to vary; its `time_grid` must be uniform, whose
-///   `expiry` is kept, and its `scheme` is ignored.
-/// * `schemes` - Schemes to measure, one output column each, in order.
-/// * `steps` - Positive step counts over the horizon, one row each, in order.
-/// * `factor` - Zero-based state column whose horizon value is compared.
-///
-/// # Returns
-///
-/// A table with a `num_steps` column and one column per scheme, named by the
-/// scheme's wire label (`euler`, `milstein`, `log_euler`, `default`),
-/// holding the root-mean-square horizon gap in the factor's units.
-///
-/// # Errors
-///
-/// Returns a validation error for a non-uniform grid, a scheme the process
-/// does not support, a zero step count, an out-of-range factor, or any
-/// simulation error.
-pub fn strong_error_table(
-    spec: &PathSimulationSpec,
-    schemes: &[SchemeSpec],
-    steps: &[usize],
-    factor: usize,
-) -> Result<finstack_quant_core::table::TableEnvelope> {
-    use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-    let TimeGridSpec::Uniform { expiry, .. } = spec.time_grid else {
-        return Err(Error::Validation(
-            "strong_error_table needs a uniform time grid to vary its step count".into(),
-        ));
-    };
-    let mut columns = vec![Vec::with_capacity(steps.len()); schemes.len()];
-    for &num_steps in steps {
-        let run = |scheme| {
-            simulate_paths(&PathSimulationSpec {
-                scheme,
-                time_grid: TimeGridSpec::Uniform { expiry, num_steps },
-                ..spec.clone()
-            })
-        };
-        let exact = run(SchemeSpec::Default)?;
-        for (column, &scheme) in columns.iter_mut().zip(schemes) {
-            column.push(run(scheme)?.strong_error(&exact, factor)?);
-        }
-    }
-    let step_column = steps
-        .iter()
-        .map(|&n| {
-            i64::try_from(n).map_err(|_| Error::Validation(format!("step count {n} exceeds i64")))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut table = vec![TableColumn::new(
-        "num_steps",
-        TableColumnData::Int64(step_column),
-    )];
-    for (values, &scheme) in columns.into_iter().zip(schemes) {
-        table.push(TableColumn::new(
-            scheme_tag(scheme),
-            TableColumnData::Float64(values),
-        ));
-    }
-    TableEnvelope::new(table, Default::default())
+    dispatch(spec, false)
 }
 
 /// Build the concrete process and scheme named by `spec` and run them.
-pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<PathSummary> {
+pub(super) fn dispatch(spec: &PathSimulationSpec, layout_only: bool) -> Result<PathSummary> {
     let x0 = spec.initial_state.as_slice();
-    let unsupported = || {
-        Err(Error::Validation(format!(
+    if cfg!(target_arch = "wasm32") && spec.use_parallel && !layout_only {
+        return Err(Error::Validation(
+            "parallel path simulation is unavailable on WASM".into(),
+        ));
+    }
+    if spec.scheme != spec.process.scheme() {
+        return Err(Error::Validation(format!(
             "scheme '{}' is not available for process '{}'",
             scheme_tag(spec.scheme),
             spec.process.tag()
-        )))
-    };
-    if spec.fbm.is_some()
-        && !matches!(
-            spec.process,
-            ProcessSpec::RoughBergomi(_) | ProcessSpec::CheyetteRough(_)
-        )
-    {
-        return Err(Error::Validation(format!(
-            "fbm applies only to processes 'rough_bergomi' and 'cheyette_rough', which consume \
-             fractional noise; process '{}' does not",
-            spec.process.tag()
         )));
-    }
-    // Run `$process` with the scheme type listed for the requested `SchemeSpec`.
-    macro_rules! run {
-        ($process:expr, $x0:expr, $noise:expr, [$($scheme:ident => $disc:expr),+]) => {
-            $(if spec.scheme == SchemeSpec::$scheme {
-                simulate_with_noise(&$process, |_| Ok($disc), spec, $x0, parallel, $noise)
-            } else)+ {
-                unsupported()
-            }
-        };
     }
     match &spec.process {
         ProcessSpec::Gbm(p) => {
             let process = GbmProcess::new(GbmParams::new(p.r, p.q, p.sigma)?);
-            run!(process, x0, None, [Default => ExactGbm::new(), Euler => EulerMaruyama, LogEuler => LogEuler, Milstein => Milstein])
+            simulate(&process, |_| Ok(ExactGbm::new()), spec, x0, layout_only)
         }
         ProcessSpec::GbmWithDividends { params, dividends } => {
             let process = GbmWithDividends::new(
                 GbmParams::new(params.r, params.q, params.sigma)?,
                 dividends.clone(),
             )?;
-            run!(process, x0, None, [Default => ExactGbmWithDividends::new()])
+            simulate(
+                &process,
+                |_| Ok(ExactGbmWithDividends::new()),
+                spec,
+                x0,
+                layout_only,
+            )
         }
         ProcessSpec::MultiGbm {
             assets,
             correlation,
+            pivot_tolerance,
         } => {
             let assets = assets
                 .iter()
                 .map(|p| GbmParams::new(p.r, p.q, p.sigma))
                 .collect::<Result<Vec<_>>>()?;
-            let process = MultiGbmProcess::new(assets, correlation.clone())?;
-            run!(process, x0, None, [Default => ExactMultiGbm::new(), Euler => EulerMaruyama, LogEuler => LogEuler, Milstein => Milstein])
+            let process = MultiGbmProcess::new(assets, correlation.clone(), *pivot_tolerance)?;
+            simulate(
+                &process,
+                |_| Ok(ExactMultiGbm::new()),
+                spec,
+                x0,
+                layout_only,
+            )
         }
         ProcessSpec::Brownian(p) => {
             let process = BrownianProcess::new(BrownianParams::new(p.mu, p.sigma)?);
-            run!(process, x0, None, [Default => EulerMaruyama, Euler => EulerMaruyama])
+            simulate(&process, |_| Ok(ExactBrownian), spec, x0, layout_only)
         }
         ProcessSpec::MultiBrownian {
             mus,
             sigmas,
             correlation,
+            pivot_tolerance,
         } => {
-            let process =
-                MultiBrownianProcess::new(mus.clone(), sigmas.clone(), correlation.clone())?;
-            run!(process, x0, None, [Default => EulerMaruyama, Euler => EulerMaruyama])
+            let process = MultiBrownianProcess::new(
+                mus.clone(),
+                sigmas.clone(),
+                correlation.clone(),
+                *pivot_tolerance,
+            )?;
+            simulate(&process, |_| Ok(ExactBrownian), spec, x0, layout_only)
         }
         ProcessSpec::MultiOu(p) => {
             p.validate()?;
             let process = MultiOuProcess::new(p.clone());
-            run!(process, x0, None, [Default => EulerMaruyama, Euler => EulerMaruyama])
+            simulate(&process, |_| Ok(ExactMultiOu::new()), spec, x0, layout_only)
         }
         ProcessSpec::HullWhite1F(p) => {
             let process = HullWhite1FProcess::new(p.clone());
-            run!(process, x0, None, [Default => ExactHullWhite1F::new(), Euler => EulerMaruyama])
+            simulate(
+                &process,
+                |_| Ok(ExactHullWhite1F::new()),
+                spec,
+                x0,
+                layout_only,
+            )
         }
         ProcessSpec::Cir(p) => {
-            let process =
-                crate::monte_carlo::process::cir::CirParams::new(p.kappa, p.theta, p.sigma)
-                    .map(CirProcess::new)?;
-            run!(process, x0, None, [Default => QeCir::new(), Euler => EulerMaruyama])
+            let process = CirProcess::new(p.clone());
+            simulate(&process, |_| Ok(QeCir::new()), spec, x0, layout_only)
         }
         ProcessSpec::CirPlusPlus {
             params,
@@ -263,37 +192,14 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             shift_times,
         } => {
             let process = CirPlusPlusProcess::new(
-                crate::monte_carlo::process::cir::CirParams::new(
-                    params.kappa,
-                    params.theta,
-                    params.sigma,
-                )
-                .map(CirProcess::new)?,
+                CirProcess::new(params.clone()),
                 shift_curve.clone(),
                 shift_times.clone(),
             )?;
-            // The spec carries the short rate; the scheme advances the
-            // unshifted factor `x = r - φ(t)`.
-            let factor0: Vec<f64> = x0.iter().map(|r| r - process.shift_at_time(0.0)).collect();
-            if factor0.iter().any(|x| x.is_nan() || *x < 0.0) {
-                return Err(Error::Validation(format!(
-                    "process 'cir_plus_plus' needs an initial short rate of at least the \
-                     initial shift {}, got {x0:?}",
-                    process.shift_at_time(0.0)
-                )));
-            }
-            let mut summary =
-                run!(process, &factor0, None, [Default => QeCir::new(), Euler => EulerMaruyama])?;
-            let stride = summary.times.len();
-            for path in summary.values.chunks_mut(stride) {
-                // Time zero is the caller's short rate exactly, not a
-                // subtract-then-add round trip of it.
-                path[0] = x0[0];
-                for (rate, time) in path.iter_mut().zip(&summary.times).skip(1) {
-                    *rate = process.actual_rate(*rate, *time);
-                    if !rate.is_finite() {
-                        return Err(Error::Validation("CIR++ shifted rate is not finite".into()));
-                    }
+            let mut summary = simulate(&process, |_| Ok(QeCir::new()), spec, x0, layout_only)?;
+            for path in summary.values.chunks_mut(summary.times.len()) {
+                for (rate, time) in path.iter_mut().zip(&summary.times) {
+                    *rate = process.actual_rate(*rate, *time)?;
                 }
             }
             summary.factor_names = vec!["short_rate".to_string()];
@@ -303,76 +209,89 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             let process = crate::monte_carlo::process::heston::HestonProcessParams::new(
                 p.r,
                 p.q,
-                p.model.kappa,
-                p.model.theta,
-                p.model.vol_of_vol,
-                p.model.rho,
-                p.model.v0,
+                p.model.get_kappa(),
+                p.model.get_theta(),
+                p.model.get_vol_of_vol(),
+                p.model.get_rho(),
+                p.model.get_v0(),
             )
             .map(HestonProcess::new)?;
-            let initial = heston_initial_state(spec, p.model.v0)?;
-            run!(process, &initial, None, [Default => QeHeston::new(), Euler => EulerMaruyama])
+            let initial = heston_initial_state(spec, p.model.get_v0())?;
+            simulate(
+                &process,
+                |_| Ok(QeHeston::new()),
+                spec,
+                &initial,
+                layout_only,
+            )
         }
         ProcessSpec::SchwartzSmith(p) => {
-            let params = SchwartzSmithParams::new(p.kappa, p.sigma_x, p.mu_y, p.sigma_y, p.rho_xy)?
-                .with_lambda_x(p.lambda_x)?;
-            // The process records its starting point; the length is checked
-            // again, with a precise message, inside `simulate`.
-            let process = SchwartzSmithProcess::new(
-                params,
-                x0.first().copied().unwrap_or(f64::NAN),
-                x0.get(1).copied().unwrap_or(f64::NAN),
-            );
-            run!(process, x0, None, [Default => ExactSchwartzSmith::new(), Euler => EulerMaruyama])
+            let [x, y] = *x0 else {
+                return Err(Error::Validation(
+                    "Schwartz-Smith initial_state needs two coordinates".into(),
+                ));
+            };
+            let process = SchwartzSmithProcess::new(p.clone(), x, y)?;
+            simulate(
+                &process,
+                |_| Ok(ExactSchwartzSmith::new()),
+                spec,
+                x0,
+                layout_only,
+            )
         }
         ProcessSpec::LocalVol(p) => {
             let process = LocalVolProcess::new(p.clone())?;
-            run!(process, x0, None, [Default => LogEuler, LogEuler => LogEuler, Euler => EulerMaruyama])
+            simulate(&process, |_| Ok(LogEuler), spec, x0, layout_only)
         }
         ProcessSpec::Lmm(p) => {
             p.validate()?;
-            let process = LmmProcess::new(p.clone());
-            run!(process, x0, None, [Default => LmmPredictorCorrector::new()])
+            let process = LmmProcess::new(p.clone())?;
+            if !x0.is_empty() {
+                return Err(Error::Validation(
+                    "LMM initial_state must be empty, supply initial_forwards once".into(),
+                ));
+            }
+            simulate(
+                &process,
+                |_| Ok(LmmPredictorCorrector::new()),
+                spec,
+                &p.initial_forwards,
+                layout_only,
+            )
         }
         ProcessSpec::RoughBergomi(p) => {
-            let params = RoughBergomiParams::new(p.r, p.q, p.hurst, p.eta, p.rho, p.xi.clone())?;
-            let process = RoughBergomiProcess::new(params);
-            run!(process, x0, Some((spec.fbm.unwrap_or_default(), p.hurst.get_value())), [Default => RoughBergomiEuler::new()])
+            let process = RoughBergomiProcess::new(p.clone());
+            simulate(
+                &process,
+                |grid| RoughBergomiEuler::new(&process, grid),
+                spec,
+                x0,
+                layout_only,
+            )
         }
         ProcessSpec::RoughHeston(p) => {
             p.validate()?;
             let process = RoughHestonProcess::new(p.clone());
-            let initial = heston_initial_state(spec, p.model.v0)?;
-            if spec.scheme != SchemeSpec::Default {
-                return unsupported();
-            }
-            // The scheme stores one kernel weight per pair of steps.
-            let num_steps = spec.time_grid.get_num_steps();
-            if num_steps
-                .checked_mul(num_steps)
-                .is_none_or(|weights| weights > MAX_STORED_VALUES)
-            {
-                return Err(Error::Validation(format!(
-                    "process 'rough_heston' supports at most 8000 steps, got {num_steps}"
-                )));
-            }
-            simulate_with_noise(
+            let initial = heston_initial_state(spec, p.model.get_v0())?;
+            simulate(
                 &process,
-                |grid| RoughHestonHybrid::new(grid.get_times(), p.hurst.get_value()),
+                |grid| RoughHestonHybrid::new(grid.get_times(), &process),
                 spec,
                 &initial,
-                parallel,
-                None,
+                layout_only,
             )
         }
         ProcessSpec::CheyetteRough(p) => {
             p.validate()?;
             let process = CheyetteRoughVolProcess::new(p.clone());
-            let mut summary = run!(process, x0, Some((spec.fbm.unwrap_or_default(), p.hurst.get_value())), [Default => CheyetteRoughEuler::new()])?;
-            // The raw state, not the short rate `x + φ(t)` the process
-            // metadata describes.
-            summary.factor_names = vec!["x".to_string(), "y".to_string()];
-            Ok(summary)
+            simulate(
+                &process,
+                |grid| CheyetteRoughFrozenAmplitude::new(&process, grid),
+                spec,
+                x0,
+                layout_only,
+            )
         }
     }
 }
@@ -391,10 +310,15 @@ pub(super) fn heston_initial_state(spec: &PathSimulationSpec, v0: f64) -> Result
 /// Serialized tag of a scheme, used in error messages.
 pub(super) fn scheme_tag(scheme: SchemeSpec) -> &'static str {
     match scheme {
-        SchemeSpec::Default => "default",
-        SchemeSpec::Euler => "euler",
+        SchemeSpec::Exact => "exact",
         SchemeSpec::LogEuler => "log_euler",
-        SchemeSpec::Milstein => "milstein",
+        SchemeSpec::Qe => "qe",
+        SchemeSpec::QeM => "qe_m",
+        SchemeSpec::ExactSchwartzSmith => "exact_schwartz_smith",
+        SchemeSpec::LmmPredictorCorrector => "lmm_predictor_corrector",
+        SchemeSpec::RoughBergomiEuler => "rough_bergomi_euler",
+        SchemeSpec::RoughHestonHybrid => "rough_heston_hybrid",
+        SchemeSpec::CheyetteRoughFrozenAmplitude => "cheyette_rough_frozen_amplitude",
     }
 }
 
@@ -406,39 +330,14 @@ pub(super) struct Scratch {
     work_anti: Vec<f64>,
     z: Vec<f64>,
     z_raw: Vec<f64>,
-    /// Standard normals behind one path's fractional noise; empty without it.
-    fbm_normals: Vec<f64>,
-    /// One path's fractional increments, one per step; empty without them.
-    fbm_increments: Vec<f64>,
 }
 
-/// Factor slot receiving the fractional increment of the step.
-pub(super) const FBM_Z_INDEX: usize = 1;
-/// Factor slot receiving the unit-variance normal that drives that increment.
-pub(super) const DRIVE_Z_INDEX: usize = 2;
-
-/// Simulate `spec.num_paths` streams of one concrete process and scheme.
-///
-/// Draws follow the generic engine exactly: stream `p` is the Philox
-/// substream `p`, each step draws one vector of standard normals, the
-/// engine-side Cholesky factor is applied unless the scheme correlates
-/// internally, and an antithetic partner reuses the negated correlated draws.
-///
-/// `fractional` is the generator and Hurst exponent for a process that needs
-/// injected noise. Such a stream follows
-/// [`simulate_path_fractional`](crate::monte_carlo::engine::simulate_path_fractional)
-/// as the pricers drive it: the generator's normals are drawn first, then each
-/// step draws its vector of normals and has the fractional increment and its
-/// driving normal written over factor slots 1 and 2. No engine-side
-/// correlation is applied. The generators are linear in their normals, so the
-/// antithetic partner still sees every Gaussian input negated.
-pub(super) fn simulate_with_noise<P, D>(
+fn simulate<P, D>(
     process: &P,
     build_scheme: impl FnOnce(&finstack_quant_core::math::time_grid::TimeGrid) -> Result<D>,
     spec: &PathSimulationSpec,
     initial_state: &[f64],
-    parallel: bool,
-    fractional: Option<(FbmSpec, f64)>,
+    layout_only: bool,
 ) -> Result<PathSummary>
 where
     P: StochasticProcess + ProcessMetadata,
@@ -453,14 +352,6 @@ where
             factor_names.len()
         )));
     }
-    if process.requires_injected_noise() != fractional.is_some()
-        || (fractional.is_some() && process.num_factors() <= DRIVE_Z_INDEX)
-    {
-        return Err(Error::Validation(format!(
-            "process '{}' and its noise source disagree on externally injected noise",
-            spec.process.tag()
-        )));
-    }
     process.validate_initial_state(initial_state)?;
 
     if spec.num_paths == 0 || spec.num_paths > MAX_CAPTURED_PATHS {
@@ -472,11 +363,6 @@ where
     let legs = if spec.antithetic { 2 } else { 1 };
     let num_simulated_paths = spec.num_paths * legs;
     let num_steps = spec.time_grid.get_num_steps();
-    if num_steps == 0 {
-        return Err(Error::Validation(
-            "time_grid must contain at least one simulation step".to_string(),
-        ));
-    }
     let too_large = || {
         Error::Validation(format!(
             "simulated paths exceed {MAX_STORED_VALUES} stored values"
@@ -492,7 +378,41 @@ where
         .filter(|&values| values <= MAX_STORED_VALUES)
         .ok_or_else(too_large)?;
 
-    let capture_grid = spec.time_grid.build()?;
+    let mut capture_grid = spec.time_grid.build()?;
+    let mut stride = stride;
+    if let ProcessSpec::GbmWithDividends { dividends, .. } = &spec.process
+        && matches!(spec.time_grid, TimeGridSpec::Uniform { .. })
+    {
+        let missing = dividends.iter().map(|(time, _)| *time).filter(|date| {
+            capture_grid
+                .get_times()
+                .binary_search_by(|t| t.total_cmp(date))
+                .is_err()
+        });
+        let count = missing.clone().count();
+        if count > 0 {
+            stride = stride.checked_add(count).ok_or_else(too_large)?;
+            num_simulated_paths
+                .checked_mul(dim)
+                .and_then(|rows| rows.checked_add(3))
+                .and_then(|rows| rows.checked_mul(stride))
+                .filter(|&values| values <= MAX_STORED_VALUES)
+                .ok_or_else(too_large)?;
+            if dividends
+                .last()
+                .is_some_and(|(time, _)| *time > capture_grid.get_t_max())
+            {
+                return Err(Error::Validation(
+                    "dividend beyond the terminal knot".into(),
+                ));
+            }
+            let mut times = Vec::with_capacity(stride);
+            times.extend_from_slice(capture_grid.get_times());
+            times.extend(missing);
+            times.sort_unstable_by(f64::total_cmp);
+            capture_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(times)?;
+        }
+    }
     let mut integration_grid = None;
     if let ProcessSpec::LocalVol(p) = &spec.process {
         let knots = p.surface.tenor_knots();
@@ -519,26 +439,40 @@ where
         }
     }
     let time_grid = integration_grid.as_ref().unwrap_or(&capture_grid);
-    let num_steps = time_grid.get_num_steps();
     process.validate_time_grid(time_grid)?;
     let mut scheme = build_scheme(time_grid)?;
     McEngine::validate_scheme_pairing(process, &scheme)?;
+    McEngine::check_stepper_budget(
+        process,
+        &scheme,
+        time_grid.get_num_steps(),
+        spec.num_paths,
+        spec.antithetic,
+        spec.use_parallel && !layout_only,
+        0,
+    )?;
     scheme.validate_grid(process, time_grid)?;
     scheme.prepare(process, time_grid);
     let scheme = &scheme;
-    let noise = fractional
-        .map(|(fbm, hurst)| FractionalNoise::new(fbm, hurst, time_grid))
-        .transpose()?;
-    let noise = noise.as_ref();
-    let correlation = match noise {
-        Some(_) => None,
-        None => build_correlation_factor(process, scheme)?,
-    };
-    let rng = PhiloxRng::new(spec.seed);
+    let correlation = build_correlation_factor(process, scheme)?;
+    let rng = PhiloxRng::with_stream(spec.seed, 0);
 
     let path_len = stride * dim;
     let num_factors = process.num_factors();
     let work_size = scheme.work_size(process);
+    // Restoration uses the same model admission, event grid, checked
+    // opening projection and labels, without consuming any random draws.
+    if layout_only {
+        return Ok(PathSummary {
+            replay: spec.clone(),
+            num_paths: spec.num_paths,
+            num_simulated_paths,
+            dim,
+            times: capture_grid.get_times().to_vec(),
+            factor_names,
+            values: initial_state.to_vec(),
+        });
+    }
     let new_scratch = || Scratch {
         state: vec![0.0; dim],
         work: vec![0.0; work_size],
@@ -553,8 +487,6 @@ where
                 0
             }
         ],
-        fbm_normals: vec![0.0; noise.map_or(0, FractionalNoise::normals_len)],
-        fbm_increments: vec![0.0; noise.map_or(0, |_| num_steps)],
     };
     let record = |path: &mut [f64],
                   capture: Option<usize>,
@@ -593,51 +525,70 @@ where
             }
             mirrored[..dim].copy_from_slice(initial_state);
         }
-        if let Some(noise) = noise {
-            path_rng.fill_std_normals(&mut s.fbm_normals)?;
-            noise.generate(&s.fbm_normals, &mut s.fbm_increments);
-        }
+
         let hook = NoiseHook::Correlation(correlation.as_ref());
         let mut next_capture = 1;
+        let mut reflected_error = None;
         for (step, &dt) in dts.iter().enumerate() {
             let t = times[step];
             let next_t = times[step + 1];
-            fill_shocks(&mut path_rng, &mut s.z, &mut s.z_raw, step, &hook)?;
-            if let Some(noise) = noise {
-                s.z[FBM_Z_INDEX] = s.fbm_increments[step];
-                s.z[DRIVE_Z_INDEX] = noise.driving_normal(&s.fbm_normals, step);
-            }
+            let failure = |leg: &str, stage: &str, error: Error| {
+                Error::Validation(format!(
+                    "group {stream} {leg} leg node {} {stage}: {error}",
+                    step + 1
+                ))
+            };
+            fill_shocks(&mut path_rng, &mut s.z, &mut s.z_raw, step, &hook)
+                .map_err(|err| failure("primary", "shocks", err))?;
+
             let interval = StepInterval { index: step, t, dt };
-            scheme.step_at(interval, process, &mut s.state, &s.z, &mut s.work)?;
+            scheme
+                .step_at(interval, process, &mut s.state, &s.z, &mut s.work)
+                .map_err(|err| failure("primary", "transition", err))?;
             let capture = if direct_capture {
                 Some(step + 1)
             } else {
                 (next_t.to_bits() == capture_times[next_capture].to_bits()).then_some(next_capture)
             };
-            record(primary, capture, step + 1, &s.state, stream)?;
-            if spec.antithetic {
+            record(primary, capture, step + 1, &s.state, stream)
+                .map_err(|err| failure("primary", "observation", err))?;
+            if spec.antithetic && reflected_error.is_none() {
                 for z in &mut s.z {
                     *z = -*z;
                 }
-                scheme.step_at(interval, process, &mut s.state_anti, &s.z, &mut s.work_anti)?;
-                record(mirrored, capture, step + 1, &s.state_anti, stream)?;
+                reflected_error = scheme
+                    .step_at(interval, process, &mut s.state_anti, &s.z, &mut s.work_anti)
+                    .map_err(|err| failure("reflected", "transition", err))
+                    .and_then(|()| {
+                        record(mirrored, capture, step + 1, &s.state_anti, stream)
+                            .map_err(|err| failure("reflected", "observation", err))
+                    })
+                    .err();
             }
             if capture.is_some() {
                 next_capture += 1;
             }
         }
-        Ok(())
+        reflected_error.map_or(Ok(()), Err)
     };
 
-    let mut values = vec![0.0; num_simulated_paths * path_len];
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(num_simulated_paths * path_len)
+        .map_err(|_| too_large())?;
+    values.resize(num_simulated_paths * path_len, 0.0);
     let block_len = legs * path_len;
     #[cfg(not(target_arch = "wasm32"))]
-    if parallel {
+    if spec.use_parallel {
         use rayon::prelude::*;
-        values
+        if let Some(error) = values
             .par_chunks_mut(block_len)
             .enumerate()
-            .try_for_each_init(new_scratch, fill)?;
+            .map_init(new_scratch, fill)
+            .find_map_first(Result::err)
+        {
+            return Err(error);
+        }
     } else {
         let mut scratch = new_scratch();
         values
@@ -647,7 +598,6 @@ where
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = parallel;
         let mut scratch = new_scratch();
         values
             .chunks_mut(block_len)
@@ -657,6 +607,7 @@ where
 
     let times = capture_grid.get_times().to_vec();
     Ok(PathSummary {
+        replay: spec.clone(),
         num_paths: spec.num_paths,
         num_simulated_paths,
         dim,

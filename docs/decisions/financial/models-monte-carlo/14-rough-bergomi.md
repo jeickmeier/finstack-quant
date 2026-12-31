@@ -1,8 +1,8 @@
 # MODELS-MONTE-CARLO-14: Rough Bergomi adapted variance and log-Euler spot
 
 - Decision status: **Accepted — complete checked rough Bergomi spot and pricing package, 2026-11-11**.
-- Implementation status: The dedicated spot scheme and equity pricing route exist. Checked grid dynamics, variance normalization and estimator reconciliation are pending.
-- Validation status: Source, selected tests, primary references and independent moment, grid, scaling and parity examples reviewed. Runtime, host and product qualification are pending.
+- Implementation status: The checked log-Euler scheme uses sampled left-node variance. Equity pricing aligns the variance strip, checks leverage and uses bounded put observations plus parity on stochastic grids.
+- Validation status: Independent finite-grid evidence is recorded below. Product and cross-host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - Scope and coverage: [slice inventory](README.md), [file ledger](coverage.json).
 
@@ -195,7 +195,41 @@
     on the grid. Grid, tail, finite-normal, input-fit and
     between-node monitoring effects require separate evidence.
 
-## Observed behavior and limitations
+## Implementation and numerical evidence
+
+The equity owner takes `rough_steps`, `mc_paths`, `mc_seed_scenario`,
+`rough_use_parallel`, `mc_antithetic` and `rough_history_budget`.
+The history budget counts one triangular row and one state transition
+per cell on every physical leg after adding variance strip knots. The
+result reports actual knots, derived seed, estimator and physical counts,
+sampling design and position standard error. A signed paired-call fixture
+uses an interior variance break and an independent Philox replay of
+the put estimator and deterministic parity adjustment.
+
+The Rust martingale check uses 200,000 paths and 100 steps. It passed
+with the original path order and error band after batching independent
+paths. This check alone does not establish a finite call variance.
+
+An independent NumPy calculation integrated the power kernel over
+each cell and formed the projected driver by dense matrix product.
+The newest residual was sampled separately. Inputs were one year,
+spot 100, strike 102, total carry .03, discount .97, flat variance .04,
+H=.25, eta=1.2 and rho=-.7. Each grid used 131,072 plain observations
+in batches of 4,096, resetting PCG64DXSM to seed 20261230 and drawing
+drive, residual and independent normal matrices in that order.
+
+| Steps | Put PV | Call by parity | Put SE | Spot .1% | Spot 99.9% |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 7.03308 | 8.04717 | .03015 | 37.31 | 175.17 |
+| 8 | 6.79167 | 7.80576 | .03186 | 30.96 | 162.07 |
+| 32 | 6.72348 | 7.73757 | .03232 | 28.33 | 157.62 |
+| 64 | 6.71790 | 7.73199 | .03243 | 28.18 | 157.26 |
+
+The 32-to-64 change is smaller than either sampling error in this
+example. This does not certify a mesh, a continuum price or the
+variance of direct call observations.
+
+## Historical audit observations and limitations
 
 The current constructor requires positive eta and warns at
 nonrough Hurst values. The step uses the left Volterra level,
@@ -248,8 +282,3 @@ reuse is not a new conditional curve or a qualified history-free restart.
 Record 17 was accepted on **2026-11-08**, with reconciliation/qualification
 pending. Its acceptance does not adopt this record's full driver,
 compensation, dynamics, simulation or pricing accuracy.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#monte-carlo-models).

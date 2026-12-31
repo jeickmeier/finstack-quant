@@ -365,7 +365,7 @@ where
     let dts = cfg.time_grid.get_dts();
     let nf = process.num_factors();
     let scenarios = unit.scenarios();
-    let rng = PhiloxRng::new(inputs.seed);
+    let rng = PhiloxRng::with_stream(inputs.seed, 0);
     if cfg.capture.is_some() || (cfg.use_parallel && cfg!(target_arch = "wasm32")) {
         return Err(invalid_input(
             "paired Greeks require disabled capture and native-only parallel execution",
@@ -383,7 +383,7 @@ where
     for spot in [down, initial_spot, up] {
         engine.validate_runtime(process, &[spot], inputs.discount_factor)?;
         let mut opening = PathState::new(0, 0.0);
-        process.populate_path_state(&[spot], &mut opening);
+        process.populate_path_state(&[spot], &mut opening)?;
         if opening.spot() != Some(spot) {
             return Err(invalid_input(
                 "initial state must map directly to the spot observable",
@@ -441,13 +441,13 @@ where
                 .split(group as u64)
                 .ok_or_else(|| invalid_input(format!("Philox split failed for group {group}")))?;
             if let Some(Some(u)) = uniforms.first_mut() {
-                *u = stream.next_u01();
+                *u = stream.next_u01()?;
             }
             for (step, z) in shocks.chunks_exact_mut(nf).enumerate() {
                 fill_shocks(&mut stream, z, &mut z_raw, step, &hook)
                     .map_err(|e| invalid_input(format!("group {group}, node {}: {e}", step + 1)))?;
                 if let Some(Some(u)) = uniforms.get_mut(step + 1) {
-                    *u = stream.next_u01();
+                    *u = stream.next_u01()?;
                 }
             }
             let mut replay = |spot: f64, reflected: bool| -> Result<Money> {
@@ -456,6 +456,7 @@ where
                     process,
                     disc: &disc,
                     initial_state: &[spot],
+                    uniform_plan: None,
                     hook: NoiseHook::Replay {
                         shocks: &shocks,
                         uniforms: &uniforms,

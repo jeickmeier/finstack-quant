@@ -65,6 +65,9 @@ crate::bindings::macros::serde_repr!(PySimulatedPaths, "SimulatedPaths");
 py_getters!(PySimulatedPaths("SimulatedPaths", module = "finstack_quant.models.credit._paths") |s| {
     times -> Vec<f64> = s.inner.times.clone();
     asset_values -> Vec<f64> = s.inner.asset_values.clone();
+    seed -> u64 = s.inner.seed;
+    stream -> u64 = s.inner.stream;
+    antithetic -> bool = s.inner.antithetic;
     num_paths -> usize = s.inner.num_paths;
     num_steps -> usize = s.inner.num_steps;
     values_per_path -> usize = s.inner.values_per_path();

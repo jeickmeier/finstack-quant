@@ -7,19 +7,100 @@
 
 use crate::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_core::Result;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteKey, CapFloorHullWhiteVolatility, MarketContext,
 };
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, hw1f_scalar_keys};
+use finstack_quant_models::rates::hull_white::{
+    HullWhiteCalibrationParams, HullWhiteParams, hw1f_scalar_keys,
+};
 
-/// Market source of fitted one-factor Hull–White parameters.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Hw1fParamFamily<'a> {
-    /// Parameters fitted to a swaption volatility grid.
-    Swaption(&'a str),
-    /// Parameters fitted to the strip identified by the three contractual market roles.
-    CapFloor(CapFloorHullWhiteKey),
+/// Resolve one cap/floor strip for analytic pricing, risk or rate-note paths.
+/// Explicit instrument settings take precedence over an authored pricer pair
+/// and the keyed fitted state. The same schedule drives projection and paths.
+///
+/// # Arguments
+///
+/// * `key` - Exact discount, projection and index identifiers of the fitted strip.
+/// * `config` - Instrument settings. Supply both mean reversion in inverse years
+///   and one absolute annual volatility or model-time schedule, or neither.
+/// * `fallback` - Complete scalar pricer choice, in the same units, when no
+///   instrument choice is present.
+/// * `context` - Instrument or pricing-path label used in validation messages.
+/// * `market` - Source of the keyed fitted strip if no authored choice applies.
+/// * `as_of` - Valuation date and origin of the ACT/365F pricing clock.
+pub fn resolve_cap_floor_hw1f(
+    key: &CapFloorHullWhiteKey,
+    config: &ModelConfig,
+    fallback: Option<HullWhiteCalibrationParams>,
+    context: &str,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<HullWhiteParams> {
+    match (
+        config.hw1f_mean_reversion,
+        config.hw1f_sigma,
+        &config.hw1f_sigma_schedule,
+    ) {
+        (Some(kappa), Some(sigma), None) => {
+            if let Ok(model) = market.get_cap_floor_hw1f(key)
+                && !matches!(model.volatility, CapFloorHullWhiteVolatility::Scalar(_))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} scalar hw1f_sigma conflicts with the fitted volatility schedule"
+                )));
+            }
+            return HullWhiteParams::constant(kappa, sigma);
+        }
+        (Some(kappa), None, Some(schedule)) => {
+            return HullWhiteParams::new(kappa, schedule.clone());
+        }
+        (_, Some(_), Some(_)) => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} supplies both hw1f_sigma and hw1f_sigma_schedule"
+            )));
+        }
+        (None, None, None) => {}
+        _ => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} requires hw1f_mean_reversion with either hw1f_sigma or hw1f_sigma_schedule"
+            )));
+        }
+    }
+    if let Some(params) = fallback {
+        return params.try_into();
+    }
+    let model = market.get_cap_floor_hw1f(key)?;
+    if model.base_date > as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} HW1F calibration date {} follows valuation {}",
+            model.base_date, as_of
+        )));
+    }
+    match &model.volatility {
+        CapFloorHullWhiteVolatility::Scalar(sigma) => {
+            HullWhiteParams::constant(model.kappa, *sigma)
+        }
+        CapFloorHullWhiteVolatility::Piecewise(schedule) => {
+            if model.base_date != as_of {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} numeric volatility knots require their declared fit origin"
+                )));
+            }
+            HullWhiteParams::new(model.kappa, schedule.clone())
+        }
+        CapFloorHullWhiteVolatility::Dated { dates, values } => {
+            let first = dates.partition_point(|&date| date <= as_of) - 1;
+            let mut times = vec![0.0];
+            times.extend(
+                dates[first + 1..]
+                    .iter()
+                    .map(|&date| finstack_quant_models::rates::clock::model_time(as_of, date)),
+            );
+            HullWhiteParams::piecewise(model.kappa, times, values[first..].to_vec())
+        }
+    }
 }
 
 fn scalar_as_unitless_positive_f64(scalar: &MarketScalar, key: &str, context: &str) -> Result<f64> {
@@ -52,25 +133,25 @@ fn override_positive_f64(value: Option<f64>, key: &str) -> Result<Option<f64>> {
 /// Precedence: a complete `(hw1f_mean_reversion, hw1f_sigma)` pair on
 /// `config` wins; a partial pair is an error. Otherwise `fallback` (a pair the
 /// pricer was constructed with) is used when present; otherwise the complete
-/// fitted market state selected by `family`.
+/// swaption scalar pair selected by `curve_id`.
 ///
 /// # Arguments
 ///
-/// * `family` - Swaption fit or cap/floor model with its exact discount, projection and index identifiers.
+/// * `curve_id` - Discount curve identifier selecting the fitted swaption scalar keys.
 /// * `config` - Instrument model configuration carrying the optional
 ///   `hw1f_mean_reversion` (κ, inverse years) and `hw1f_sigma` (short-rate
 ///   absolute volatility, annual decimal) overrides.
 /// * `fallback` - Optional complete pair supplied by the pricer, consulted
 ///   only when `config` sets neither override.
 /// * `context` - Instrument or pricing-path label included in validation errors.
-/// * `market` - Market containing the swaption scalar pair or a cap/floor fit with scalar volatility.
+/// * `market` - Market containing the swaption scalar pair.
 ///
 /// # Errors
 ///
 /// Returns a validation error for invalid, partial, or missing parameters, or
 /// a volatility schedule supplied to a scalar-only pricing path.
 pub fn resolve_hw1f_params(
-    family: Hw1fParamFamily<'_>,
+    curve_id: &str,
     config: &ModelConfig,
     fallback: Option<HullWhiteCalibrationParams>,
     context: &str,
@@ -103,22 +184,6 @@ pub fn resolve_hw1f_params(
         return HullWhiteCalibrationParams::new(params.kappa, params.sigma);
     }
 
-    let curve_id = match family {
-        Hw1fParamFamily::Swaption(curve_id) => curve_id,
-        Hw1fParamFamily::CapFloor(key) => {
-            let model = market.get_cap_floor_hw1f(&key)?;
-            return match model.volatility {
-                CapFloorHullWhiteVolatility::Scalar(sigma) => {
-                    HullWhiteCalibrationParams::new(model.kappa, sigma)
-                }
-                CapFloorHullWhiteVolatility::Piecewise(_) => {
-                    Err(finstack_quant_core::Error::Validation(format!(
-                        "{context}: calibrated cap/floor model {key} has scheduled volatility; a scalar-only engine requires a complete scalar override"
-                    )))
-                }
-            };
-        }
-    };
     let (kappa_key, sigma_key) = hw1f_scalar_keys(curve_id);
     let kappa = market
         .get_price(&kappa_key)
@@ -148,6 +213,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dated_sigma_rolls_on_the_exact_fixing_calendar() {
+        use finstack_quant_core::market_data::context::CapFloorHullWhiteModel;
+        use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
+        use time::macros::date;
+
+        let key = CapFloorHullWhiteKey {
+            discount_curve_id: "D".into(),
+            forward_curve_id: "P".into(),
+            index_id: "USD-SOFR-3M".into(),
+        };
+        let mut market = MarketContext::new();
+        let mut strip = CapFloorHullWhiteModel {
+            key: key.clone(),
+            base_date: date!(2024 - 01 - 01),
+            kappa: 0.02,
+            volatility: CapFloorHullWhiteVolatility::Dated {
+                dates: vec![
+                    date!(2024 - 01 - 01),
+                    date!(2024 - 02 - 29),
+                    date!(2024 - 03 - 01),
+                ],
+                values: vec![0.01, 0.02, 0.03],
+            },
+        };
+        market.insert_cap_floor_hw1f_mut(strip.clone()).unwrap();
+        let model = |market: &MarketContext, day| {
+            resolve_cap_floor_hw1f(&key, &ModelConfig::default(), None, "test", market, day)
+        };
+        assert!(model(&market, date!(2023 - 12 - 31)).is_err());
+        let leap_day = model(&market, date!(2024 - 02 - 29)).unwrap();
+        // The next contractual step is exactly one ACT/365F day away.
+        assert_eq!(leap_day.get_times(), &[0.0, 0.0027397260273972603]);
+        assert_eq!(leap_day.get_values(), &[0.02, 0.03]);
+        assert_eq!(
+            model(&market, date!(2026 - 01 - 01)).unwrap().get_values(),
+            &[0.03]
+        );
+        strip.volatility = CapFloorHullWhiteVolatility::Dated {
+            dates: vec![date!(2024 - 01 - 02)],
+            values: vec![0.01],
+        };
+        assert!(market.insert_cap_floor_hw1f_mut(strip.clone()).is_err());
+        assert_eq!(model(&market, date!(2024 - 02 - 29)).unwrap(), leap_day);
+        strip.volatility = CapFloorHullWhiteVolatility::Piecewise(
+            PiecewiseConstantCurve::new(vec![0.0, 0.123], vec![0.01, 0.02]).unwrap(),
+        );
+        market.insert_cap_floor_hw1f_mut(strip).unwrap();
+        assert!(model(&market, date!(2024 - 01 - 01)).is_ok());
+        assert!(model(&market, date!(2024 - 01 - 02)).is_err());
+    }
+
+    #[test]
     fn scalar_hw_resolver_does_not_ignore_a_volatility_schedule() {
         let config = ModelConfig {
             hw1f_mean_reversion: Some(0.05),
@@ -169,13 +286,7 @@ mod tests {
         fallback: Option<HullWhiteCalibrationParams>,
         market: &MarketContext,
     ) -> Result<HullWhiteCalibrationParams> {
-        resolve_hw1f_params(
-            Hw1fParamFamily::Swaption("USD-OIS"),
-            config,
-            fallback,
-            "test",
-            market,
-        )
+        resolve_hw1f_params("USD-OIS", config, fallback, "test", market)
     }
 
     #[test]

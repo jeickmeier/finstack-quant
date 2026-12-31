@@ -121,8 +121,8 @@ impl<'a> RandomStream for SobolPathStream<'a> {
     }
 
     #[inline]
-    fn fill_u01(&mut self, out: &mut [f64]) {
-        self.aux.fill_u01(out);
+    fn fill_u01(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()> {
+        self.aux.fill_u01(out)
     }
 
     #[inline]

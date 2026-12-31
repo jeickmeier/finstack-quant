@@ -56,10 +56,7 @@ fn term_spec(index: &str) -> FloatingRateSpec {
     }
 }
 
-/// Zero-volatility utilization that still drifts toward `target`, so the
-/// simulated path carries genuine draws/repayments without Monte Carlo noise.
-/// Stochastic utilization spec. Zero volatility freezes utilization (parity
-/// mode); a positive volatility produces genuine simulated draws/repayments.
+/// Zero volatility retains deterministic reversion to the supplied target.
 fn stochastic(target: f64, volatility: f64, mc_config: Option<McConfig>) -> DrawRepaySpec {
     DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
         utilization_process: UtilizationProcess::MeanReverting {
@@ -439,8 +436,6 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
         interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
             hw1f_mean_reversion: 0.05,
             hw1f_sigma: 1e-6,
-            initial: 0.05,
-            theta: 0.05,
         }),
         util_credit_corr: None,
     };
@@ -466,9 +461,13 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     hw_mode.instrument_pricing_overrides.model_config.mc_paths = Some(2);
     let (pv_fwd_details, pv_fwd) = super::captured(&forward_mode, &market, as_of);
     let (pv_hw_details, pv_hw) = super::captured(&hw_mode, &market, as_of);
+    assert_eq!(pv_fwd.parameters["model_days_per_year"], 365.0);
+    assert_eq!(pv_fwd.parameters["normals_per_step"], 3.0);
     assert_eq!(pv_fwd.parameters["rate_type"], 2.0);
     assert!(pv_fwd.parameters.contains_key("rate_forward_0"));
     assert!(!pv_fwd.parameters.contains_key("rate_sigma"));
+    assert_eq!(pv_hw.parameters["model_days_per_year"], 365.0);
+    assert_eq!(pv_hw.parameters["normals_per_step"], 4.0);
     assert_eq!(pv_hw.parameters["rate_type"], 1.0);
     assert_eq!(pv_hw.parameters["rate_kappa"], 0.05);
     assert_eq!(pv_hw.parameters["rate_sigma"], 1e-6);
@@ -527,8 +526,6 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
         interest_rate_process: Some(InterestRateProcessSpec::HullWhite1F {
             hw1f_mean_reversion: 0.1,
             hw1f_sigma: 0.01,
-            initial: 0.99,
-            theta: 0.99,
         }),
         ..no_credit_config()
     };

@@ -12,7 +12,7 @@ models `mc` feature, and the crate has no Cargo features.
 | `fourier_pricing` | 13 | COS scalar batches (Black-Scholes, Merton jump, Variance Gamma) and repeated independent scalar Heston calls |
 | `migration_matrix` | 8 | Recorded paths, empirical transition matrices, generator extraction and matrix-exponential projection |
 | `liquidity` | 5 | Roll spread, Amihud illiquidity, Kyle volume proxy and Almgren-Chriss optimal execution trajectories |
-| `pde_solvers` | 8 | 1D Black-Scholes European/American penalty PDEs, 2D Heston ADI PDE and 1D implicit Thomas kernel |
+| `pde_solvers` | 8 | 1D Black-Scholes European and projected American PDEs, 2D Heston ADI PDE and 1D implicit Thomas kernel |
 | `tree_pricing` | 13 | Leisen–Reimer American put, HW1F trinomial, short-rate trees (Ho-Lee/BDT/BK) and 2F rates-credit tree |
 | `volatility_models` | 17 | SABR smile/calibration, SVI calibration, Black/Bachelier IV, LocalVol extract/calibrate, Rough Heston Fourier, arbitrage suite, FX delta surface and Carr-Madan variance replication |
 | `closed_form_and_rates` | 16 | BS/Black-76/Bachelier batches, Asian/Barrier/Lookback/Quanto exotics, analytic HW1F bond options & 20Y cap, HW1F MC/LSMC engines and DTSM Diebold-Li/PCA |
@@ -171,8 +171,8 @@ terminal-forward path.
 
 `pde_solvers` registers:
 
-- `pde_1d_bs_european/{100x100,200x200}`: Rannacher 1D sinh-concentrated Black-Scholes European call.
-- `pde_1d_bs_american/{100x100,200x200}`: Rannacher 1D penalty-iteration American put verified against QuantLib and Leisen–Reimer with 1,201 steps.
+- `pde_1d_bs_european/{100x100,200x200}`: Damped Crank–Nicolson 1D sinh-concentrated Black-Scholes European call.
+- `pde_1d_bs_american/{100x100,200x200}`: Three-grid American projection with 7N theta steps, a put verified against QuantLib and Leisen–Reimer with 1,201 steps.
 - `pde_2d_heston_adi/{51x25x50,101x41x100}`: 2D Heston MCS-ADI with damping halfsteps verified against QuantLib and Heston Fourier.
 - `pde_1d_thomas_kernel/{200,1000}`: 1D implicit `ThetaStepper` heat step verified against a precomputed discrete sine eigenmode.
 

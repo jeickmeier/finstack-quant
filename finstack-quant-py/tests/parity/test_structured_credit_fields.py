@@ -43,6 +43,7 @@ RUST_ONLY_DEAL_FIELDS = {
 # ``AssetPool`` setters are ``with_*`` methods on the immutable pool.
 POOL_SETTERS = {
     "assets": "with_assets",
+    "rating_factor_table": "with_rating_factor_table",
     "rep_lines": "with_rep_lines",
     "instruments": "with_instruments",
     "reserve_account": "with_reserve",

@@ -46,6 +46,7 @@ pub(crate) fn surface_violations(
             total_variance_abs_tol: (config.check_arbitrage && proportional_carry)
                 .then_some(config.tolerance),
             check_local_vol_density: false,
+            dupire_region: None,
             price_abs_tol: (config.check_arbitrage).then_some(config.tolerance),
             max_volatility: Some(config.max_volatility),
             forward_prices: Some(forwards.to_vec()),

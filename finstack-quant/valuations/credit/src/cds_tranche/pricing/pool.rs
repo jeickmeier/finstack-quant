@@ -37,7 +37,7 @@ pub(super) struct PreparedPool {
     pub(super) kind: PoolKind,
     // Issuer pools historically integrate loss/recovery separately, including
     // uniform pools. Preserve that accumulation contract for Student-t.
-    separate_pair: bool,
+    pub(super) separate_pair: bool,
 }
 pub(super) enum PoolKind {
     Homogeneous(HomogeneousPool),
@@ -60,6 +60,7 @@ impl PreparedPool {
     pub(super) fn new(
         pricer: &CdsTranchePricer,
         index_data: &CreditIndexData,
+        as_of: Date,
         maturity: Date,
         events: &[crate::cds_tranche::TrancheCreditEvent],
         live_fraction: f64,
@@ -79,7 +80,7 @@ impl PreparedPool {
             let live = live_name_count(index_data.num_constituents(), live_fraction)?;
             if events.iter().any(|e| {
                 let exits = (e.loss + e.recovered) * count;
-                (exits.round() - exits).abs() > 1e-9
+                (exits.round() / count - (e.loss + e.recovered)).abs() > f64::EPSILON
             }) {
                 return Err(Error::Validation(
                     "historical defaulted notional must reconcile to whole homogeneous names"
@@ -91,7 +92,7 @@ impl PreparedPool {
                 kind: PoolKind::Homogeneous(HomogeneousPool::new(
                     pricer,
                     live,
-                    curve.conditional_default_prob_on_dates(curve.base_date(), maturity)?,
+                    curve.conditional_default_prob_on_dates(as_of, maturity)?,
                     recovery_rate,
                 )?),
                 separate_pair: false,
@@ -108,16 +109,16 @@ impl PreparedPool {
         }
         let mut exited = std::collections::BTreeSet::new();
         for event in events {
-            let mut gross = 0.0;
+            let mut gross = finstack_quant_core::math::summation::NeumaierAccumulator::new();
             for id in &event.exited_issuers {
                 if !exited.insert(id.as_str()) {
                     return Err(Error::Validation(format!(
                         "issuer '{id}' exits the tranche pool twice"
                     )));
                 }
-                gross += index_data.get_issuer_weight(id)?;
+                gross.add(index_data.get_issuer_weight(id)?)?;
             }
-            if (gross - event.loss - event.recovered).abs() > 1e-12 {
+            if (gross.get_total()? - event.loss - event.recovered).abs() > f64::EPSILON {
                 return Err(Error::Validation(
                     "tranche event does not reconcile to named exited issuer weights".into(),
                 ));
@@ -131,8 +132,7 @@ impl PreparedPool {
                 continue;
             }
             let curve = &member.curve;
-            probabilities
-                .push(curve.conditional_default_prob_on_dates(curve.base_date(), maturity)?);
+            probabilities.push(curve.conditional_default_prob_on_dates(as_of, maturity)?);
             recoveries.push(member.recovery_rate);
             weights.push(member.weight / live_fraction);
         }
@@ -278,8 +278,7 @@ impl HomogeneousPool {
                 }
                 if self.count == 1
                     || self.marginal.get_probability().to_bits() == 1.0_f64.to_bits()
-                    || (correlation.to_bits() == 1.0_f64.to_bits()
-                        && pricer.copula_spec.is_student_t())
+                    || correlation.to_bits() == 1.0_f64.to_bits()
                 {
                     return Ok(payoff.value(exposure) * self.marginal.get_probability());
                 }
@@ -316,8 +315,10 @@ impl HomogeneousPool {
             std::slice::from_ref(&self.marginal),
             correlation,
             &|factors| {
-                with_conditional_pmf(self.count, conditional_p(factors)?, |pmf| {
-                    pmf[..=defaults].iter().sum()
+                with_conditional_pmf(pricer, self.count, conditional_p(factors)?, |pmf| {
+                    finstack_quant_core::math::summation::neumaier_sum(
+                        pmf[..=defaults].iter().copied(),
+                    )
                 })
             },
         )
@@ -329,41 +330,58 @@ impl HomogeneousPool {
         recovery_cap: f64,
         correlation: f64,
     ) -> Result<(f64, f64)> {
-        let loss = pricer.marginal_cap_identity(
-            loss_cap,
+        self.caps(
+            pricer,
+            [loss_cap, recovery_cap],
+            [1.0 - self.recovery, self.recovery],
+            correlation,
+        )
+    }
+
+    /// Share conditional mass when two caps use a common dependence law.
+    /// Each component keeps its own adaptive estimator and error gate.
+    pub(super) fn caps(
+        &self,
+        pricer: &CdsTranchePricer,
+        [first_cap, second_cap]: [f64; 2],
+        [first_exposure, second_exposure]: [f64; 2],
+        correlation: f64,
+    ) -> Result<(f64, f64)> {
+        let first = pricer.marginal_cap_identity(
+            first_cap,
             self.count,
             self.marginal.get_probability(),
-            1.0 - self.recovery,
+            first_exposure,
             correlation,
         );
-        let recovery = pricer.marginal_cap_identity(
-            recovery_cap,
+        let second = pricer.marginal_cap_identity(
+            second_cap,
             self.count,
             self.marginal.get_probability(),
-            self.recovery,
+            second_exposure,
             correlation,
         );
         let conditional_p = self.conditional_pd(pricer, correlation)?;
-        match (loss, recovery) {
-            (Some(loss), Some(recovery)) => return Ok((loss, recovery)),
-            (Some(loss), None) => {
+        match (first, second) {
+            (Some(first), Some(second)) => return Ok((first, second)),
+            (Some(first), None) => {
                 return Ok((
-                    loss,
+                    first,
                     pricer.integrate_factors(
                         std::slice::from_ref(&self.marginal),
                         correlation,
                         &|factors| {
                             pricer.conditional_pool_expectation(
                                 self.count,
-                                PoolPayoff::Cap(recovery_cap),
+                                PoolPayoff::Cap(second_cap),
                                 conditional_p(factors)?,
-                                self.recovery,
+                                second_exposure,
                             )
                         },
                     )?,
                 ));
             }
-            (None, Some(recovery)) => {
+            (None, Some(second)) => {
                 return Ok((
                     pricer.integrate_factors(
                         std::slice::from_ref(&self.marginal),
@@ -371,13 +389,13 @@ impl HomogeneousPool {
                         &|factors| {
                             pricer.conditional_pool_expectation(
                                 self.count,
-                                PoolPayoff::Cap(loss_cap),
+                                PoolPayoff::Cap(first_cap),
                                 conditional_p(factors)?,
-                                1.0 - self.recovery,
+                                first_exposure,
                             )
                         },
                     )?,
-                    recovery,
+                    second,
                 ));
             }
             (None, None) => {}
@@ -389,11 +407,11 @@ impl HomogeneousPool {
             &|factors| {
                 pricer.conditional_equity_tranche_pair(
                     self.count,
-                    loss_cap,
-                    recovery_cap,
+                    first_cap,
+                    second_cap,
                     conditional_p(factors)?,
-                    1.0 - self.recovery,
-                    self.recovery,
+                    first_exposure,
+                    second_exposure,
                 )
             },
         )

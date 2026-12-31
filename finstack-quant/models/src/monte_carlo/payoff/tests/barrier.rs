@@ -35,6 +35,42 @@ fn up_out_cell(
 }
 
 #[test]
+fn at_hit_rebate_uses_the_dated_node_factor() -> Result<()> {
+    let grid = TimeGrid::uniform(1.0, 2)?;
+    let payoff = BarrierOptionPayoff::new(BarrierOptionParams {
+        barrier: 100.0,
+        strike: 50.0,
+        notional: 2.0,
+        rebate: Some(Money::from_decimal_str("10", Currency::USD)?),
+        option_type: OptionType::Call,
+        barrier_type: BarrierType::UpAndOut,
+        bridge: BarrierBridge::Gbm { sigma: 0.20 },
+        time_grid: &grid,
+        maturity_step: 2,
+        monitoring: BarrierMonitoring::Discrete {
+            observation_steps: vec![1],
+        },
+    });
+    assert!(
+        payoff
+            .clone()
+            .with_rebate_discounts(vec![1.0, 0.95])
+            .is_err()
+    );
+    let mut payoff = payoff.with_rebate_discounts(vec![1.0, 0.80, 0.95])?;
+    payoff.validate_events(&grid)?;
+    payoff.validate_settlement(Currency::USD, 0.95)?;
+    assert!(payoff.validate_settlement(Currency::USD, 0.90).is_err());
+    assert!(payoff.validate_settlement(Currency::EUR, 0.95).is_err());
+    payoff.on_event(&mut create_path_state(1, 0.5, 100.0, 0.0))?;
+    payoff.on_event(&mut PathState::new(2, 1.0))?;
+    // MC-18 independent example, rounded to ten decimal places.
+    let equivalent = payoff.value(Currency::USD)?;
+    assert!((equivalent.amount() - 8.4210526316).abs() < 5e-11);
+    Ok(())
+}
+
+#[test]
 fn capture_preserves_interior_passage_and_original_rebate() {
     let payoff = up_out_cell(96.0, 106.0, 0.20, 0.50).unwrap();
     let node = create_path_state(1, 1.0, 106.0, 0.50);

@@ -54,16 +54,16 @@ def _flat(vol: float = 0.2) -> VolSurface:
 
 
 def test_flat_implied_vol_is_its_own_local_vol() -> None:
-    local = LocalVolSurface.from_implied_vol(_flat(), FORWARDS, "flat")
+    local = LocalVolSurface.from_implied_vol(_flat(), FORWARDS, "flat", None, None)
 
     assert local.grid_shape == (4, 5)
     assert local.expiries == EXPIRIES
     assert local.strikes == STRIKES
     assert len(local.local_vols) == 20
     assert all(abs(vol - 0.2) < 1e-12 for vol in local.local_vols)
-    assert abs(local.value(0.7, 93.0) - 0.2) < 1e-12
+    assert abs(local.value(0.7, 93.0, "flat") - 0.2) < 1e-12
     # Flat outside the grid.
-    assert local.value(9.0, 500.0) == local.local_vols[-1]
+    assert local.value(9.0, 500.0, "flat") == local.local_vols[-1]
 
 
 def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> None:
@@ -78,15 +78,23 @@ def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> 
     )
     calibrated = LocalVolSurface.calibrate(market, 100.0, [100.0, 100.0], [0.98, 0.95], 1e-10)
     assert calibrated.kind == "calibrated"
-    assert calibrated.value(0.0, 100.0) == pytest.approx(0.2)
-    assert calibrated.value(1.0, 100.0) == pytest.approx(0.07071067811865475)
+    assert calibrated.value(0.0, 100.0, "flat") == pytest.approx(0.2)
+    assert calibrated.value(1.0, 100.0, "flat") == pytest.approx(0.07071067811865475)
     assert LocalVolSurface.from_json(calibrated.to_json()).to_json() == calibrated.to_json()
 
     skew = LocalVolSurface.calibrate(_skew(), 100.0, [100.0] * 4, [1.0] * 4, 0.03)
 
     def paths(grid: LocalVolSurface, times: list[float]) -> list[float]:
         result = simulate_paths({
-            "process": {"type": "local_vol", "r": 0.0, "q": 0.0, "surface": json.loads(grid.to_json())},
+            "process": {
+                "type": "local_vol",
+                "boundary": "flat",
+                "r": 0.0,
+                "q": 0.0,
+                "surface": json.loads(grid.to_json()),
+            },
+            "scheme": "log_euler",
+            "use_parallel": False,
             "initial_state": [100.0],
             "time_grid": {"type": "times", "times": times},
             "num_paths": 4,
@@ -97,28 +105,28 @@ def test_calibration_replays_term_structure_and_simulates_at_hidden_tenors() -> 
         return result.values[len(times) - 1 :: len(times)]
 
     assert paths(skew, [0.0, 2.0]) == paths(skew, [0.0, *EXPIRIES])
-    diagnostic = LocalVolSurface.from_implied_vol(market, [100.0, 100.0], "flat")
+    diagnostic = LocalVolSurface.from_implied_vol(market, [100.0, 100.0], "flat", None, None)
     with pytest.raises(ValueError, match="pointwise"):
         paths(diagnostic, [0.0, 2.0])
 
 
 def test_skewed_surface_has_a_steeper_local_skew() -> None:
-    local = LocalVolSurface.from_implied_vol(_skew(), FORWARDS, "flat")
+    local = LocalVolSurface.from_implied_vol(_skew(), FORWARDS, "flat", None, None)
 
-    assert local.value(1.0, 90.0) > 0.22
-    assert local.value(1.0, 110.0) < 0.19
-    assert local.value(1.0, 100.0) == local.local_vols[12]
-    smoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 10.0, "flat")
-    assert smoothed.value(1.0, 80.0) < local.value(1.0, 80.0)
-    assert smoothed.value(1.0, 120.0) > local.value(1.0, 120.0)
-    unsmoothed = LocalVolSurface.from_implied_vol_smoothed(_skew(), FORWARDS, 0.0, "flat")
-    assert unsmoothed.local_vols == local.local_vols
+    assert local.value(1.0, 90.0, "flat") > 0.22
+    assert local.value(1.0, 110.0, "flat") < 0.19
+    assert local.value(1.0, 100.0, "flat") == local.local_vols[12]
+    smoothed = LocalVolSurface.from_implied_vol(_skew(), FORWARDS, "flat", None, 10.0)
+    assert smoothed.value(1.0, 80.0, "flat") < local.value(1.0, 80.0, "flat")
+    assert smoothed.value(1.0, 120.0, "flat") > local.value(1.0, 120.0, "flat")
+    with pytest.raises(ValueError, match="sigma_strikes"):
+        LocalVolSurface.from_implied_vol(_skew(), FORWARDS, "flat", None, 0.0)
 
 
 def test_explicit_grid_round_trips_and_tabulates() -> None:
     local = LocalVolSurface([1.0, 2.0], [100.0, 200.0], [0.1, 0.2, 0.3, 0.4])
 
-    assert local.value(1.5, 150.0) == pytest.approx(0.25, abs=1e-15)
+    assert local.value(1.5, 150.0, "flat") == pytest.approx(0.25, abs=1e-15)
     assert json.loads(local.to_json()) == {
         "expiries": [1.0, 2.0],
         "strikes": [100.0, 200.0],
@@ -141,7 +149,7 @@ def test_explicit_grid_round_trips_and_tabulates() -> None:
     implied = _skew().to_pandas().pivot(index="expiry", columns="secondary_value", values="vol")
     extracted = (
         LocalVolSurface
-        .from_implied_vol(_skew(), FORWARDS, "flat")
+        .from_implied_vol(_skew(), FORWARDS, "flat", None, None)
         .to_pandas()
         .pivot(index="expiry", columns="strike", values="local_vol")
     )
@@ -173,11 +181,11 @@ def test_invalid_json_is_a_value_error() -> None:
 
 def test_extraction_errors_are_value_errors() -> None:
     with pytest.raises(ValueError, match="one forward per expiry"):
-        LocalVolSurface.from_implied_vol(_flat(), [100.0], "flat")
+        LocalVolSurface.from_implied_vol(_flat(), [100.0], "flat", None, None)
     with pytest.raises(ValueError, match="forwards must be finite and positive"):
-        LocalVolSurface.from_implied_vol(_flat(), [100.0, 100.0, -1.0, 100.0], "flat")
+        LocalVolSurface.from_implied_vol(_flat(), [100.0, 100.0, -1.0, 100.0], "flat", None, None)
     with pytest.raises(ValueError, match="sigma_strikes"):
-        LocalVolSurface.from_implied_vol_smoothed(_flat(), FORWARDS, -1.0, "flat")
+        LocalVolSurface.from_implied_vol(_flat(), FORWARDS, "flat", None, -1.0)
 
     calendar = VolSurface(
         "BAD",
@@ -189,7 +197,7 @@ def test_extraction_errors_are_value_errors() -> None:
         interpolation_mode="vol",
     )
     with pytest.raises(ValueError, match="calendar arbitrage"):
-        LocalVolSurface.from_implied_vol(calendar, [100.0] * 3, "flat")
+        LocalVolSurface.from_implied_vol(calendar, [100.0] * 3, "flat", None, None)
     butterfly = VolSurface(
         "BAD",
         [0.5, 1.0, 2.0],
@@ -200,7 +208,7 @@ def test_extraction_errors_are_value_errors() -> None:
         interpolation_mode="vol",
     )
     with pytest.raises(ValueError, match="butterfly arbitrage"):
-        LocalVolSurface.from_implied_vol(butterfly, [100.0] * 3, "flat")
+        LocalVolSurface.from_implied_vol(butterfly, [100.0] * 3, "flat", None, None)
     normal = VolSurface(
         "N",
         EXPIRIES,
@@ -211,7 +219,7 @@ def test_extraction_errors_are_value_errors() -> None:
         interpolation_mode="vol",
     )
     with pytest.raises(ValueError, match="stores 'normal' quotes"):
-        LocalVolSurface.from_implied_vol(normal, FORWARDS, "flat")
+        LocalVolSurface.from_implied_vol(normal, FORWARDS, "flat", None, None)
 
 
 def test_black_scholes_reference_price() -> None:
@@ -231,7 +239,15 @@ def test_flat_local_vol_matches_seeded_gbm_spots() -> None:
     rate, div_yield, sigma, expiry = 0.03, 0.01, 0.2, 1.0
     flat = LocalVolSurface([0.5, 1.0], [50.0, 150.0], [sigma] * 4)
     paths = simulate_paths({
-        "process": {"type": "local_vol", "r": rate, "q": div_yield, "surface": json.loads(flat.to_json())},
+        "process": {
+            "type": "local_vol",
+            "boundary": "flat",
+            "r": rate,
+            "q": div_yield,
+            "surface": json.loads(flat.to_json()),
+        },
+        "scheme": "log_euler",
+        "use_parallel": False,
         "initial_state": [100.0],
         "time_grid": {"type": "uniform", "expiry": expiry, "num_steps": 10},
         "num_paths": 20_000,
@@ -257,10 +273,18 @@ def test_flat_local_vol_matches_seeded_gbm_spots() -> None:
         abs=1e-10,
     )
 
-    with pytest.raises(ValueError, match="scheme 'milstein' is not available for process 'local_vol'"):
+    with pytest.raises(ValueError, match="scheme 'exact' is not available for process 'local_vol'"):
         simulate_paths({
-            "process": {"type": "local_vol", "r": rate, "q": div_yield, "surface": json.loads(flat.to_json())},
-            "scheme": "milstein",
+            "process": {
+                "type": "local_vol",
+                "boundary": "flat",
+                "r": rate,
+                "q": div_yield,
+                "surface": json.loads(flat.to_json()),
+            },
+            "scheme": "exact",
+            "use_parallel": False,
+            "antithetic": False,
             "initial_state": [100.0],
             "time_grid": {"type": "uniform", "expiry": expiry, "num_steps": 2},
             "num_paths": 2,
@@ -300,9 +324,17 @@ def test_changing_forward_local_vol_matches_fitted_grid_and_seeded_paths() -> No
     assert local.local_vols == pytest.approx(expected["nodes"], abs=0.001)
     buckets = [(0.0, 90.0), (0.0, 100.0), (0.0, 110.0), (0.5, 90.0), (0.5, 100.0), (0.5, 110.0)]
     for node, (start, strike) in zip(expected["nodes"], buckets, strict=True):
-        assert local.value(start, strike) == pytest.approx(node, abs=0.001)
+        assert local.value(start, strike, "flat") == pytest.approx(node, abs=0.001)
     paths = simulate_paths({
-        "process": {"type": "local_vol", "r": rate, "q": dividend, "surface": json.loads(local.to_json())},
+        "process": {
+            "type": "local_vol",
+            "boundary": "flat",
+            "r": rate,
+            "q": dividend,
+            "surface": json.loads(local.to_json()),
+        },
+        "scheme": "log_euler",
+        "use_parallel": False,
         "initial_state": [spot],
         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 40},
         "num_paths": 20_000,
@@ -331,14 +363,14 @@ def test_irregular_expiry_slopes_and_calendar_union() -> None:
         )
 
     irregular = grid([1.0, 2.0, 5.0], [[0.1] * 3, [0.1414213562373095] * 3, [0.22360679774997896] * 3])
-    local = LocalVolSurface.from_implied_vol(irregular, [100.0] * 3, "strict")
-    assert local.value(2.0, 100.0) == pytest.approx(0.20)
+    local = LocalVolSurface.from_implied_vol(irregular, [100.0] * 3, "strict", None, None)
+    assert local.value(2.0, 100.0, "flat") == pytest.approx(0.20)
     times = [1.0, 2.0, 2.1, 5.0]
     dip = grid(
         times, [[0.1414213562373095] * 3, [0.1414213562373095] * 3, [0.13627702877384937] * 3, [0.1341640786499874] * 3]
     )
     with pytest.raises(ValueError, match="expiry 2, strike 80"):
-        LocalVolSurface.from_implied_vol(dip, [100.0] * 4, "strict")
+        LocalVolSurface.from_implied_vol(dip, [100.0] * 4, "strict", None, None)
     assert check_surface(dip, {"forward_prices": [100.0] * 4, "check_local_vol_density": True}).status == "failed"
     market = grid([1.0, 2.0], [[0.2] * 3, [0.3, 0.1, 0.3]])
     for fwd, status in [(110.0, "failed"), (150.0, "incomplete"), (200.0, "incomplete")]:
@@ -359,3 +391,12 @@ def test_svi_density_at_a_narrow_vertex() -> None:
 
     params = SviParams(0.04, 0.1, 0.0, 0.0, 1e-200)
     assert params.durrleman_g(0.0) == pytest.approx(5e198)
+
+
+def test_local_vol_requires_supported_coordinates() -> None:
+    local = LocalVolSurface([1.0], [100.0], [0.2])
+    assert local.value(1.0, 100.0, "strict") == 0.2
+    with pytest.raises(ValueError, match="out of bounds"):
+        local.value(0.0, 100.0, "strict")
+    with pytest.raises(ValueError, match="positive spot"):
+        local.value(1.0, 0.0, "flat")

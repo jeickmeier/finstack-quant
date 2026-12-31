@@ -21,7 +21,7 @@
 //!
 //! # Copula Models
 //!
-//! ## One-Factor Gaussian (Default)
+//! ## One-Factor Gaussian
 //!
 //! Default correlation modeled via single systematic factor:
 //!
@@ -42,19 +42,16 @@
 //! Stochastic correlation - correlation itself is random, typically
 //! higher in stressed markets. Important for senior tranches.
 //!
-//! ## Multi-Factor
+//! ## Shared Two-Factor Gaussian
 //!
-//! Sector-specific correlation structure for bespoke portfolios
-//! with industry concentration.
+//! Both common factors apply to the whole pool. Rotating them into the
+//! shared loading direction preserves the one-pool expectation.
 //!
-//! # Arbitrage-Free Base Correlation
+//! # Base correlation
 //!
-//! Base correlation curves are validated for arbitrage-free conditions:
-//! - Monotonicity: β(K₁) ≤ β(K₂) for K₁ < K₂
-//! - Valid bounds: 0 ≤ β(K) ≤ 1
-//!
-//! Smoothing methods available: Isotonic Regression (PAVA), Strict
-//! Monotonic, Weighted Smoothing.
+//! Strike-specific correlations are used literally at the contractual
+//! maturity. Each daily loss and recovery projection must respect the
+//! original tranche width and the remaining outstanding principal.
 //!
 //! # References
 //!
@@ -78,10 +75,16 @@
 //! - Base correlation calibration via plan-driven `calibration::api`
 
 mod basis;
+mod claims;
+mod settlement;
 pub use basis::{TrancheCopula, TrancheCreditEvent};
+pub use claims::*;
+pub use settlement::*;
 pub(crate) mod metrics;
 pub(crate) mod parameters;
 pub(crate) mod pricing;
+mod schedule;
+pub use schedule::{TrancheSchedule, TrancheSlice, TrancheTerms};
 mod types;
 
 pub use parameters::CdsTrancheParams;
@@ -90,5 +93,7 @@ pub use types::{CdsTranche, CdsTrancheBuilder};
 pub use pricing::pool_loss::{
     PoolLossDistribution, PoolLossParams, expected_pool_loss, pool_loss_distribution,
 };
-pub use pricing::prepared::PreparedTranche;
-pub use pricing::pricer::CdsTranchePricer;
+pub use pricing::prepared::{PreparedTranche, TrancheClose, TrancheProjection};
+pub use pricing::pricer::{CdsTranchePricer, ProjectedDiscountedRow};
+pub use pricing::sensitivities::TrancheQuote;
+pub use pricing::work::TrancheWork;

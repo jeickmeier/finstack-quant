@@ -3,17 +3,15 @@
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_models::credit::scoring::{
-    AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, CreditScoreReport,
-    CreditScoreRequest, OhlsonOScoreInput, ScoringResult, ZmijewskiInput,
-    altman_em_score as core_altman_em_score, altman_z_double_prime as core_altman_z_double_prime,
-    altman_z_prime as core_altman_z_prime, altman_z_score as core_altman_z_score,
-    credit_score_report as core_credit_score_report, ohlson_o_score as core_ohlson_o_score,
-    zmijewski_score as core_zmijewski_score,
+    AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, CreditScoreRequest,
+    OhlsonOScoreInput, ScoringResult, ZmijewskiInput, altman_em_score as core_altman_em_score,
+    altman_z_double_prime as core_altman_z_double_prime, altman_z_prime as core_altman_z_prime,
+    altman_z_score as core_altman_z_score, credit_score as core_credit_score,
+    ohlson_o_score as core_ohlson_o_score, zmijewski_score as core_zmijewski_score,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
-use super::pd::PyMasterScaleResult;
 use crate::errors::core_to_py;
 
 /// A frozen pyclass over one scoring input struct: a keyword-only constructor
@@ -132,10 +130,10 @@ scoring_input!(
     PyZmijewskiInput,
     ZmijewskiInput,
     "ZmijewskiInput",
-    "(*, net_income_to_total_assets, total_liabilities_to_total_assets, current_assets_to_current_liabilities)",
+    "(*, net_income_to_total_assets, total_debt_to_total_assets, current_assets_to_current_liabilities)",
     [
         net_income_to_total_assets,
-        total_liabilities_to_total_assets,
+        total_debt_to_total_assets,
         current_assets_to_current_liabilities,
     ]
 );
@@ -160,9 +158,9 @@ impl PyScoringResult {
 
 py_getters!(PyScoringResult("ScoringResult", module = "finstack_quant.models.credit.scoring") |s| {
     score -> f64 = s.inner.score;
-    zone -> PyResult<String> = crate::bindings::extract::label(&s.inner.zone);
-    implied_pd -> Option<f64> = s.inner.implied_pd;
-    model -> String = s.inner.model.clone();
+    zone -> PyResult<Option<String>> = s.inner.zone.as_ref().map(crate::bindings::extract::label).transpose();
+    model_probability -> Option<f64> = s.inner.model_probability;
+    model -> PyResult<String> = crate::bindings::extract::label(&s.inner.model);
 });
 
 crate::bindings::macros::serde_repr!(PyScoringResult, "ScoringResult");
@@ -177,32 +175,6 @@ wire_methods!(
     PyScoringResult,
     ScoringResult,
     "ScoringResult",
-    module = "finstack_quant.models.credit.scoring"
-);
-
-#[doc = pydoc!("finstack_quant.models.credit.scoring", "CreditScoreReport")]
-#[pyclass(
-    module = "finstack_quant.models.credit.scoring",
-    name = "CreditScoreReport",
-    frozen,
-    eq
-)]
-#[derive(Clone, PartialEq)]
-pub(crate) struct PyCreditScoreReport {
-    pub(crate) inner: CreditScoreReport,
-}
-
-crate::bindings::macros::serde_repr!(PyCreditScoreReport, "CreditScoreReport");
-
-py_getters!(PyCreditScoreReport("CreditScoreReport", module = "finstack_quant.models.credit.scoring") |s| {
-    result -> PyScoringResult = PyScoringResult::from_inner(s.inner.result.clone());
-    grade -> Option<PyMasterScaleResult> = s.inner.grade.clone().map(PyMasterScaleResult::from_inner);
-});
-
-wire_methods!(
-    PyCreditScoreReport,
-    CreditScoreReport,
-    "CreditScoreReport",
     module = "finstack_quant.models.credit.scoring"
 );
 
@@ -230,14 +202,14 @@ scoring_fn!(
     zmijewski_score => (core_zmijewski_score, PyZmijewskiInput);
 );
 
-#[doc = pydoc!("finstack_quant.models.credit.scoring", "credit_score_report")]
+#[doc = pydoc!("finstack_quant.models.credit.scoring", "credit_score")]
 #[pyfunction]
 #[pyo3(text_signature = "(request)")]
-fn credit_score_report(request: &Bound<'_, PyAny>) -> PyResult<PyCreditScoreReport> {
+fn credit_score(request: &Bound<'_, PyAny>) -> PyResult<PyScoringResult> {
     let request: CreditScoreRequest =
         crate::bindings::json_bridge::py_to_serde(request.py(), request, "CreditScoreRequest")?;
-    Ok(PyCreditScoreReport {
-        inner: core_credit_score_report(&request).map_err(core_to_py)?,
+    Ok(PyScoringResult {
+        inner: core_credit_score(&request).map_err(core_to_py)?,
     })
 }
 
@@ -251,7 +223,6 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "AltmanZDoublePrimeInput",
             "AltmanZPrimeInput",
             "AltmanZScoreInput",
-            "CreditScoreReport",
             "OhlsonOScoreInput",
             "ScoringResult",
             "ZmijewskiInput",
@@ -259,7 +230,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "altman_z_double_prime",
             "altman_z_prime",
             "altman_z_score",
-            "credit_score_report",
+            "credit_score",
             "ohlson_o_score",
             "zmijewski_score",
         ],
@@ -267,7 +238,6 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             m.add_class::<PyAltmanZDoublePrimeInput>()?;
             m.add_class::<PyAltmanZPrimeInput>()?;
             m.add_class::<PyAltmanZScoreInput>()?;
-            m.add_class::<PyCreditScoreReport>()?;
             m.add_class::<PyOhlsonOScoreInput>()?;
             m.add_class::<PyScoringResult>()?;
             m.add_class::<PyZmijewskiInput>()?;
@@ -275,7 +245,7 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
             m.add_function(wrap_pyfunction!(altman_z_prime, m)?)?;
             m.add_function(wrap_pyfunction!(altman_z_double_prime, m)?)?;
             m.add_function(wrap_pyfunction!(altman_em_score, m)?)?;
-            m.add_function(wrap_pyfunction!(credit_score_report, m)?)?;
+            m.add_function(wrap_pyfunction!(credit_score, m)?)?;
             m.add_function(wrap_pyfunction!(ohlson_o_score, m)?)?;
             m.add_function(wrap_pyfunction!(zmijewski_score, m)?)?;
             Ok(())

@@ -23,7 +23,7 @@ fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
     // up-and-out survival uses the log-Brownian bridge conditional law.
 
     let grid = TimeGrid::from_times(vec![0.0, 0.125, 0.7, 1.0]).unwrap();
-    let rng = PhiloxRng::new(42);
+    let rng = PhiloxRng::with_stream(42, 0);
     let scheme = QeHeston::new();
     for (sigma, cells, plain_price, paired_price) in [
         (
@@ -90,7 +90,7 @@ fn payoff_sees_the_full_qe_cell_variance_in_plain_paired_and_captured_paths() {
             currency: Currency::USD,
             discount_factor: 1.0,
         };
-        let config = McEngineConfig::new(8, grid.clone()).antithetic(false);
+        let config = McEngineConfig::new(8, grid.clone(), false, false);
         let plain = McEngine::new(config.clone()).price(inputs()).unwrap();
         let paired = McEngine::new(config.clone().antithetic(true))
             .price(inputs())
@@ -275,6 +275,7 @@ fn test_integrated_variance_symmetric() {
 #[test]
 fn integrated_variance_preserves_representable_extremes() {
     let tiny = f64::from_bits(1);
+    assert_eq!(QeHeston::integrated_variance(tiny, 0., 2.), tiny);
     for (v, dt, expected) in [(1., tiny, tiny), (tiny, 1., tiny), (f64::MAX, 1., f64::MAX)] {
         assert_eq!(QeHeston::integrated_variance(v, v, dt), expected);
     }
@@ -305,8 +306,8 @@ fn test_integrated_variance_various_dt() {
 }
 
 #[test]
-fn test_with_psi_c() {
-    let qe = QeHeston::with_psi_c(2.0).expect("psi_c = 2.0 is the Andersen upper bound");
+fn fixed_quadratic_regime_draws() {
+    let qe = QeHeston::new();
     let params = HestonProcessParams::new(0.05, 0.02, 2.0, 0.04, 0.3, -0.7, 0.04).expect("valid");
 
     let process = HestonProcess::new(params);
@@ -320,17 +321,6 @@ fn test_with_psi_c() {
             .unwrap();
         assert!((x[1] - expected).abs() < 1e-14);
     }
-}
-
-#[test]
-fn test_with_psi_c_rejects_out_of_band_threshold() {
-    // ψ_c > 2 would let ψ ∈ (2, ψ_c] reach Case A's sqrt of a negative
-    // argument and silently propagate NaN through the path.
-    assert!(QeHeston::with_psi_c(3.0).is_err());
-    assert!(QeHeston::with_psi_c(0.5).is_err());
-    assert!(QeHeston::with_psi_c(f64::NAN).is_err());
-    assert!(QeHeston::with_psi_c(1.0).is_ok());
-    assert!(QeHeston::with_psi_c(1.5).is_ok());
 }
 
 #[test]
@@ -371,18 +361,14 @@ fn k0_star_one_step_martingale() {
     )
     .map(HestonProcess::new)
     .expect("valid");
-    let engine = McEngine::new(
-        McEngineConfig::uniform(400_000, 0.25, 1)
-            .unwrap()
-            .antithetic(false),
-    );
+    let engine = McEngine::new(McEngineConfig::uniform(400_000, 0.25, 1, false, false).unwrap());
     let estimate = engine
         .price(McPricingInputs {
-            rng: &PhiloxRng::new(0xA11D_0001),
+            rng: &PhiloxRng::with_stream(0xA11D_0001, 0),
             process: &heston,
             disc: &QeHeston::new(),
             initial_state: &[1., 0.04],
-            payoff: &Forward::long(0., 1., 1),
+            payoff: &Forward::new(0., 1., 1).expect("valid payoff"),
             currency: Currency::USD,
             discount_factor: 1.,
         })
@@ -409,18 +395,14 @@ fn k0_star_multi_step_martingale_at_high_vol_of_vol() {
     )
     .map(HestonProcess::new)
     .expect("valid");
-    let engine = McEngine::new(
-        McEngineConfig::uniform(200_000, 1., 12)
-            .unwrap()
-            .antithetic(false),
-    );
+    let engine = McEngine::new(McEngineConfig::uniform(200_000, 1., 12, false, false).unwrap());
     let estimate = engine
         .price(McPricingInputs {
-            rng: &PhiloxRng::new(0xA11D_0002),
+            rng: &PhiloxRng::with_stream(0xA11D_0002, 0),
             process: &heston,
             disc: &QeHeston::new(),
             initial_state: &[1., 0.04],
-            payoff: &Forward::long(0., 1., 12),
+            payoff: &Forward::new(0., 1., 12).expect("valid payoff"),
             currency: Currency::USD,
             discount_factor: 1.,
         })
@@ -438,23 +420,9 @@ fn k0_star_multi_step_martingale_at_high_vol_of_vol() {
 
 #[test]
 fn test_qe_heston_rejects_invalid_correlation() {
-    let heston = HestonProcess::new(HestonProcessParams {
-        r: 0.03,
-        q: 0.01,
-        model: crate::volatility::heston::HestonParams {
-            kappa: 1.5,
-            theta: 0.04,
-            vol_of_vol: 1.0e-16,
-            rho: 1.0 + 1.0e-12,
-            v0: 0.04,
-        },
-    });
-    let qe = QeHeston::new();
-    let mut x = vec![100.0, 0.04];
-    let z = vec![0.2, -0.1];
-    let mut work = vec![];
-
-    assert!(qe.step(&heston, 0.0, 0.25, &mut x, &z, &mut work).is_err());
+    assert!(
+        HestonProcessParams::new(0.03, 0.01, 1.5, 0.04, 1.0e-16, 1.000000000001, 0.04).is_err()
+    );
 }
 
 #[test]
@@ -590,4 +558,67 @@ fn prepared_qe_heston_step_at_matches_direct_bits_and_invalidates_on_change() {
     prepared.prepare(&proc_a, &empty);
     assert!(prepared.prepared_steps.is_empty());
     assert_eq!(prepared.prepared_process_id, None);
+}
+
+#[test]
+fn mixture_compensation_includes_the_atom_and_rejects_the_pole() {
+    // Independent Andersen mixture quadrature in financial decision MC-09.
+    let p = HestonProcess::new(HestonProcessParams::new(0., 0., 1., 0.25, 1., 0.5, 0.).unwrap());
+    for (draw, spot, v) in [(-1., 91.80268490, 0.), (0., 94.31231158, 0.05394038858)] {
+        let mut x = [100., 0.];
+        QeHeston::new()
+            .step(&p, 0., std::f64::consts::LN_2, &mut x, &[0., draw], &mut [])
+            .unwrap();
+        assert!((x[0] - spot).abs() < 1e-8);
+        assert!((x[1] - v).abs() < 1e-11);
+    }
+    let divergent =
+        HestonProcess::new(HestonProcessParams::new(0., 0., 1., 0.01, 1., 0.5, 0.).unwrap());
+    let mut x = [100., 0.];
+    let err = QeHeston::new()
+        .step(&divergent, 0., 20., &mut x, &[0., -1.], &mut [])
+        .unwrap_err();
+    assert!(err.to_string().contains("mixture"));
+    assert_eq!(x, [100., 0.]);
+}
+
+#[test]
+fn scheduled_carry_uses_the_stored_receiving_knot() {
+    use crate::monte_carlo::process::gbm::DriftSchedule;
+    use finstack_quant_core::math::time_grid::TimeGrid;
+    use std::sync::Arc;
+
+    // MC-09. The width rounds to one. Reconstructing the right endpoint
+    // loses the final carry segment. Unit carry offsets exactly half the
+    // fixed integrated variance, so the zero-noise spot must be unchanged.
+    let left = 1.110_223_024_625_156_5e-16;
+    let right = 1.000_000_000_000_000_2;
+    let grid = TimeGrid::from_times(vec![0., left, right]).unwrap();
+    let schedule = DriftSchedule::new(vec![0., 1., right], vec![0., 0., 1.]).unwrap();
+    let process = HestonProcess::new(HestonProcessParams::new(0., 0., 1., 2., 0., 0., 2.).unwrap())
+        .with_drift_schedule(Arc::new(schedule));
+    let mut scheme = QeHeston::new();
+    for prepare in [false, true] {
+        if prepare {
+            scheme.prepare(&process, &grid);
+        }
+        let mut node = PathState::new(2, right);
+        let mut x = [100., 2.];
+        scheme
+            .step_at_with_state(
+                StepInterval {
+                    index: 1,
+                    t: left,
+                    dt: 1.,
+                },
+                &process,
+                &mut x,
+                &[0., 0.],
+                &mut [],
+                &mut node,
+            )
+            .unwrap();
+        assert_eq!(x, [100., 2.]);
+        assert_eq!(node.get(StateKey::HestonIntegratedVariance), Some(2.));
+    }
 }

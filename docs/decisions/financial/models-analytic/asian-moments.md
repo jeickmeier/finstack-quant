@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete discrete Asian pricing package with explicit fixing levels and payment discount, 2026-11-10.
 
-**Implementation status:** Observed. Reconciliation covers the scalar functions and the dated Asian option consumers below.
+**Implementation status:** Implemented for the prepared scalar, dated equity and commodity analytics and existing host calls.
 
-**Validation status:** Source, primary references and existing tests inspected. Independent bounded calculations cover selected formulas and discrepancies. Production and complete product qualification remain open.
+**Validation status:** Independent bounded references and regression cases are recorded below. Full product and cross-host qualification remains open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -226,53 +226,29 @@ retain observation eligibility, market sources and payment conventions.
   arithmetic case with level −MAX, K = MAX and D = 0.25, the undiscounted put
   is 2 MAX and the requested discounted price is MAX/2.
 
-## Observed scope and input domain
-
-Fixed-strike calls/puts on an unseasoned equal-weight average under constant GBM. Count-based dates are iT/n; explicit fixing-time variants accept positive nondecreasing times, including duplicates.
-
-## Observed choice and rationale
-
-Geometric averaging is priced through its exact lognormal marginal. Arithmetic
-averaging uses two-moment lognormal matching. The Python and WASM wrappers use
-the arithmetic default constant when averaging is omitted.
-
-## Observed algorithm
-
-For geometric average, μ=ln S+(r−q−σ²/2) mean(ti), variance=σ² Σij min(ti,tj)/n², evaluated with sorted-time weights 2(n−1−i)+1. Its expected level exp(μ+variance/2) is passed to Black with standard deviation √variance and unit time. Count n=0 means continuous geometric average with σ/√3. Arithmetic first moment is mean[S exp((r−q)ti)]. Second moment uses E[Si Sj]=S² exp((r−q)(ti+tj)+σ² min(ti,tj)); a prefix sum reduces the double sum to O(n), with Neumaier accumulation. Match log variance ln(m2/m1²), price Black on m1 and discount. Degenerate variance returns discounted forward intrinsic.
-
-## Observed selection and controls
-
-Explicit-time methods derive one rate −ln(df)/T from df>0. Checked dispatch rejects zero fixings; the raw arithmetic count function instead returns 0 for n=0. Raw geometric n=0 is continuous averaging. Expiry shortcut precedes fixing-list/df validation in explicit-time functions. Arithmetic output clamps to [0,df m1] for calls or [0,df K] for puts.
-
-## Observed conventions
-
-Annual decimal volatility/rates and model-year fixing times; each fixing has equal weight and payment discount is supplied/derived at expiry. No historical fixings or partial accumulated sum are inputs.
-
-## Observed limitations, failure and fallback
-
-Explicit-time validation allows future observations beyond payment expiry.
-Equal model times retain separate equal-weight slots. First and second moment
-agreement leaves arithmetic tail prices unqualified.
-
-## Alternatives and tradeoffs
-
-Geometric is an implemented alternative. Monte Carlo, Curran/Levy approximations, and explicit seasoned-average formulas would have different costs and domains; these are not automatic substitutes in this dispatch.
-
 ## Implementation and validation evidence
 
-[asian.rs](../../../../finstack-quant/models/src/closed_form/asian.rs) and [dispatch.rs](../../../../finstack-quant/models/src/closed_form/dispatch.rs). `test_second_moment_on_algorithm_matches_brute_force` checks O(n) versus double-sum moments; `test_geometric_continuous_limit_matches_discrete_and_kemna_vorst` checks the limiting formula. Arithmetic positivity/parity checks are weaker than independent pricing evidence. References: [Kemna–Vorst](../../../REFERENCES.md#kemna-vorst-1990), [Turnbull–Wakeman](../../../REFERENCES.md#turnbull-wakeman-1991).
+[Asian pricing](../../../../finstack-quant/models/src/closed_form/asian.rs)
+validates the complete schedule and prices the exact geometric law or the
+shifted arithmetic fit. The [equity inputs](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/inputs.rs)
+and [commodity inputs](../../../../finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/pricer.rs)
+supply dated levels and payment factors. The equity
+[tests](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer/tests.rs)
+exercise tied event slots, the geometric control, seasoned history, nonflat
+carry, support boundaries and nonunit quantity.
 
-The [equity Asian pricer](../../../../finstack-quant/valuations/exotics/src/exotics/asian_option/pricer.rs)
-uses dated expectations in the nonpositive effective-strike branch and payment-implied
-flat carry in the other arithmetic branch. Its geometric analytic and MC-control
-paths already carry seasoned state and dated drift. The
-[commodity Asian pricer](../../../../finstack-quant/valuations/exotics/src/commodity/commodity_asian_option/pricer.rs)
-uses dated forward levels and separate moment implementations.
-[Python](../../../../finstack-quant-py/src/bindings/models/closed_form.rs) and
-[WASM](../../../../finstack-quant-wasm/src/api/models/closed_form.rs) expose the
-count-based dispatch with optional averaging today.
+The [independent grids](../../../../finstack-quant/models/tests/models/asian_pricing.rs)
+include the joint-normal geometric and raw double-sum arithmetic references,
+signed observed levels and scaled extremes. At the two nonflat projected
+levels in the first example, conditional midpoint integration gives the
+true call 3.918979520387045 against the fitted 3.919744577626791. The
+wing example also establishes a strict lower bound on the true payoff
+from the geometric call. These checks give no general accuracy bound.
+See [Kemna–Vorst](../../../REFERENCES.md#kemna-vorst-1990) and
+[Turnbull–Wakeman](../../../REFERENCES.md#turnbull-wakeman-1991).
 
-## Follow-up tracking
-
-Adoption questions and implementation or validation work are tracked in the
-[analytic-model follow-ups](../FOLLOW_UPS.md#analytic-models).
+The [Python](../../../../finstack-quant-py/src/bindings/models/closed_form.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/models/closed_form.rs)
+adapters delegate pricing to Rust. The [Python tests](../../../../finstack-quant-py/tests/models/test_analytical_bindings.py)
+and [WASM cases](../../../../finstack-quant-wasm/tests/facade/models_audit.test.mjs)
+document the request shape and selected boundary checks.

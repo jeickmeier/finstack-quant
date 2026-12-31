@@ -195,10 +195,11 @@ fn lsmc_european_uses_pathwise_money_market_numeraire() {
 
 #[test]
 fn lsmc_bermudan_matches_pathwise_numeraire_reference() {
-    // Offline Longstaff-Schwartz with cubic swap-rate basis and pathwise
-    // bank-account ratios for both regression targets and final discounting.
+    // Offline Gaussian OU endpoint and integral draws. NumPy SVD and QR
+    // agree on the centered-factor cubic with pathwise bank-account ratios
+    // for both regression targets and final discounting (MC-24).
     let price = hw_price(&HW_EXERCISES);
-    let expected = 68_004.350_461_885_2;
+    let expected = 68_003.635_663_048_79;
     assert!(
         (price - expected).abs() <= 1e-6 * expected,
         "price={price}, expected={expected}"

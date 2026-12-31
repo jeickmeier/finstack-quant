@@ -19,9 +19,11 @@ impl SpotPinnable for Autocallable {
             .then(|| (&self.spot_id, self.notional.currency()))
     }
 
-    fn pinned_at(&self, spot: f64, _as_of: Date) -> Self {
+    fn pinned_at(&self, spot: f64, as_of: Date) -> Self {
         let mut pinned = self.clone();
-        pinned.initial_level = Some(spot);
+        if self.strike_setting_date == Some(as_of) && self.initial_level.is_none() {
+            pinned.initial_level = Some(spot);
+        }
         pinned
     }
 }

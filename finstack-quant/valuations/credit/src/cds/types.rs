@@ -110,6 +110,7 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 #[derive(
     Clone,
     Debug,
+    PartialEq,
     finstack_quant_valuations_macros::FinancialBuilder,
     serde::Serialize,
     serde::Deserialize,
@@ -512,8 +513,8 @@ impl CreditDefaultSwap {
     /// - Premium leg start date must be before end date
     /// - Recovery rate must be in [0, 1)
     ///
-    /// Note: Zero notional and negative spreads are allowed as they represent
-    /// valid edge cases (testing scenarios, unusual market conditions).
+    /// The notional must be strictly positive. The side determines the
+    /// direction of the protection, and the contractual spread may be signed.
     ///
     /// # Errors
     ///
@@ -608,8 +609,13 @@ impl CreditDefaultSwap {
             margin_spec.validate_for_credit()?;
         }
 
-        // Note: Zero notional is allowed for testing scenarios
-        // Note: Negative spreads are allowed (theoretically possible in unusual market conditions)
+        if !self.notional.amount().is_finite() || self.notional.amount() <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CDS '{}' notional must be finite and positive, got {}",
+                self.id,
+                self.notional.amount()
+            )));
+        }
 
         Ok(())
     }

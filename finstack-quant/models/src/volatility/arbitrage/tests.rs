@@ -1,4 +1,5 @@
 use super::*;
+use crate::volatility::VolBoundary;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 
 /// Flat vol surface: constant 20% vol everywhere. Must pass all checks.
@@ -221,7 +222,7 @@ fn check_surface_preserves_per_expiry_local_vol_behavior() {
     // All eight distinct K/F knots on the shared 1y–2y support lose
     // total variance. No such drop occurs from six months to one year.
     assert_eq!(
-        report.counts_by_type.get(&ArbitrageType::LocalVolDensity),
+        report.counts_by_type.get(&ArbitrageType::LocalVolTimeSlope),
         Some(&4)
     );
     assert_eq!(
@@ -242,7 +243,7 @@ fn check_surface_preserves_per_expiry_local_vol_behavior() {
             .violations
             .iter()
             .find(|v| {
-                v.violation_type == ArbitrageType::LocalVolDensity && v.location.strike == strike
+                v.violation_type == ArbitrageType::LocalVolTimeSlope && v.location.strike == strike
             })
             .expect("negative two-year time slope");
         assert_eq!(violation.location.expiry, 2.0);
@@ -610,12 +611,24 @@ fn irregular_time_stencil_recovers_quadratic_and_detects_interior_drop() {
         &[1.0, 2.0, 5.0],
         &[0.1, 0.1414213562373095, 0.22360679774997896],
     );
-    let local = LocalVolSurface::from_implied_vol(&surface, &[100.0; 3], ImpliedWingPolicy::Strict)
-        .expect("local");
-    assert!((local.value(2.0, 100.0) - 0.2).abs() < 1e-13);
+    let local = LocalVolSurface::from_implied_vol(
+        &surface,
+        &[100.0; 3],
+        ImpliedWingPolicy::Strict,
+        None,
+        None,
+    )
+    .expect("local");
+    assert!((local.value(2.0, 100.0, VolBoundary::Flat).unwrap() - 0.2).abs() < 1e-13);
     let drift = &[100.0, 110.0, 120.0];
-    assert!(LocalVolSurface::from_implied_vol(&surface, drift, ImpliedWingPolicy::Strict).is_err());
-    assert!(LocalVolSurface::from_implied_vol(&surface, drift, ImpliedWingPolicy::Flat).is_ok());
+    assert!(
+        LocalVolSurface::from_implied_vol(&surface, drift, ImpliedWingPolicy::Strict, None, None)
+            .is_err()
+    );
+    assert!(
+        LocalVolSurface::from_implied_vol(&surface, drift, ImpliedWingPolicy::Flat, None, None)
+            .is_ok()
+    );
     let falling = grid(
         &[1.0, 2.0, 2.1, 5.0],
         &[
@@ -626,8 +639,14 @@ fn irregular_time_stencil_recovers_quadratic_and_detects_interior_drop() {
         ],
     );
     assert!(
-        LocalVolSurface::from_implied_vol(&falling, &[100.0; 4], ImpliedWingPolicy::Strict)
-            .is_err()
+        LocalVolSurface::from_implied_vol(
+            &falling,
+            &[100.0; 4],
+            ImpliedWingPolicy::Strict,
+            None,
+            None
+        )
+        .is_err()
     );
     let report = check_surface(
         &falling,
@@ -674,4 +693,65 @@ fn calendar_compares_the_complete_variance_drop_with_the_absolute_tolerance() {
     assert_eq!(strict.status, ArbitrageStatus::Failed);
     assert!((strict.violations[0].magnitude / 1.810549555250244e-18 - 1.0).abs() < 1e-14);
     assert_eq!(report(2e-18).status, ArbitrageStatus::Passed);
+}
+
+#[test]
+fn a_zero_centre_limits_density_but_does_not_hide_a_falling_time_slope() {
+    let surface = VolSurface::builder("ZERO-END")
+        .expiries(&[1., 2.])
+        .secondary_values(&[90., 100., 110.])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol)
+        .row(&[0.25; 3])
+        .row(&[0.; 3])
+        .build()
+        .unwrap();
+    let report = check_surface(
+        &surface,
+        &ArbitrageCheckConfig {
+            check_local_vol_density: true,
+            forward_prices: Some(vec![100.; 2]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.coverage[0].status, ArbitrageStatus::Incomplete);
+    assert_eq!(report.coverage[0].evaluated, 3);
+    assert_eq!(report.coverage[1].evaluated, 6);
+    assert_eq!(report.status, ArbitrageStatus::Failed);
+    // The one-year loss of 1/16 total variance is exact at both endpoints.
+    assert_eq!(report.counts_by_type[&ArbitrageType::LocalVolTimeSlope], 6);
+    for finding in &report.violations {
+        assert_eq!(finding.magnitude, 0.0625);
+    }
+    let mut raw = serde_json::to_value(report).unwrap();
+    raw["violations"][0]["magnitude"] = serde_json::json!(-1.);
+    assert!(serde_json::from_value::<ArbitrageReport>(raw).is_err());
+}
+
+#[test]
+fn dupire_probe_region_restricts_reporting_while_using_outside_knots() {
+    let surface = calendar_spread_violation_surface();
+    let mut config = ArbitrageCheckConfig {
+        check_local_vol_density: true,
+        dupire_region: Some([2, 3, 2, 3]),
+        forward_prices: Some(vec![100.; 3]),
+        ..Default::default()
+    };
+    let report = check_surface(&surface, &config).unwrap();
+    assert_eq!(report.status, ArbitrageStatus::Failed);
+    assert_eq!(report.violations.len(), 1);
+    assert_eq!(
+        report.violations[0].violation_type,
+        ArbitrageType::LocalVolTimeSlope
+    );
+    assert!(
+        report
+            .coverage
+            .iter()
+            .all(|row| row.evaluated == 1 && row.required == 1)
+    );
+    config.dupire_region = Some([0, 0, 1, 3]);
+    assert!(check_surface(&surface, &config).is_err());
 }

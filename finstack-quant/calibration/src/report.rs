@@ -78,7 +78,7 @@ pub enum FittedSliceParameters {
     Sabr(finstack_quant_models::volatility::sabr::SabrParameters),
     /// Raw SVI total-variance parameters (`a`, `b`, `rho`, `m`, `sigma`) in
     /// log-moneyness `ln(K / F)`.
-    Svi(finstack_quant_models::volatility::svi::SviParams),
+    Svi(Box<finstack_quant_models::volatility::svi::SviFit>),
 }
 
 /// Parameters a surface calibrator fitted to the quotes of one expiry.
@@ -96,18 +96,11 @@ pub struct FittedSlice {
     pub expiry: f64,
     /// Fitted model parameters for this expiry.
     pub parameters: FittedSliceParameters,
-    /// Solver iterations spent on this slice (all attempted starts for SABR).
+    /// Solver iterations of the selected fit for this slice.
     /// The slice iterations sum to [`CalibrationReport::iterations`].
     pub iterations: usize,
-    /// Largest `|model − market| / market` volatility error of the fitted
-    /// smile over this slice's quotes, as a decimal fraction of the quoted
-    /// volatility (`1e-4` is 0.01%). It measures the smile fit itself; the
-    /// report's residuals measure the gridded surface instead.
-    ///
-    /// Present for SABR slices. Absent for SVI slices, whose fit reports no
-    /// per-slice error.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_relative_quote_error: Option<f64>,
+    /// Maximum absolute annual quote error of the fitted slice in source volatility units.
+    pub max_abs_quote_error: f64,
 }
 
 /// Machine-readable reason why a sensitivity derivative or conditioning measure is unavailable.

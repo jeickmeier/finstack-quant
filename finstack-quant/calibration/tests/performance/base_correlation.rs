@@ -17,13 +17,13 @@ const BENCHMARK: &str = "calibration_base_correlation_full_plan_5_knots";
 // Independent worksheet from the 05_cdx_base_correlation market quotes.
 // Bootstrap linear ACT/365F discount factors from spot deposits and annual
 // ACT/360 OIS, T+2 payments. Solve clean CDS par spreads with piecewise
-// constant ACT/360 hazards, half-day default accrual, T+3 rebate and four
+// constant ACT/360 hazards, half-day default accrual, T+3 rebate and six
 // Gauss-Legendre points per day. Dates use QuantLib US settlement and NYSE.
 // The live full plan recalibrates both prerequisites. The isolated credit
 // benchmark has historical dependency curves and different risk values.
-// Solve each equity cap by bisection against the upfront, using a 125-name
+// Solve each equity cap by Brent against the upfront, using a 125-name
 // conditional binomial distribution, 40% recovery, Gaussian common factor,
-// ACT/360 premium and survival-weighted default timing. A 224-node
+// daily opening ACT/360 premium and zero-lag civil protection. A 224-node
 // Gauss-Legendre rule over [-10, 10] agrees with 160 nodes within USD 6e-15.
 // Columns are trade, USD notional, PV, signed premium PV per bp and PV change
 // per one percentage point parallel correlation shift (symmetric +/- 0.01).
@@ -33,50 +33,50 @@ const CONTROLS: [(&str, f64, f64, f64, f64); 7] = [
         "CDX-IG-46-0-3",
         0.03,
         0.0,
-        -8.605998625310877e-06,
-        -0.0002623673565738949,
+        -8.613109421522779e-06,
+        -0.000262371269608078,
     ),
     (
         "CDX-IG-46-3-7",
         0.04,
         0.0,
-        -1.668829692714521e-05,
-        -0.0001192694860473542,
+        -1.6700830911748277e-05,
+        -0.00011926788130628245,
     ),
     (
         "CDX-IG-46-7-10",
         0.03,
         0.0,
-        -1.357691750687776e-05,
-        4.918799053365923e-05,
+        -1.3585627392947534e-05,
+        4.922967734762897e-05,
     ),
     (
         "CDX-IG-46-10-15",
         0.05,
         0.0,
-        -2.324858381121069e-05,
-        0.0001235454751057701,
+        -2.3262065940378644e-05,
+        0.00012370296845111363,
     ),
     (
         "CDX-IG-46-15-30",
         0.15,
         0.0,
-        -7.080414523460212e-05,
-        0.0001876832759759917,
+        -7.084172791939092e-05,
+        0.00018890268384132202,
     ),
     (
         "calibration_off_grid_0_5",
         0.03,
-        0.01633282470949724,
-        -9.97633840381622e-6,
-        -0.0002178184723981621,
+        0.016332778076633005,
+        -9.984435699183644e-06,
+        -0.0002178220209887883,
     ),
     (
         "calibration_off_grid_5_12",
         0.03,
-        0.003598093335274185,
-        -1.349343300646484e-05,
-        3.450520771716356e-05,
+        0.0035983026347708403,
+        -1.3502141562107079e-05,
+        3.4548272489333745e-05,
     ),
 ];
 // The credit benchmark allocates USD 1e-9 for finite-pool integration
@@ -156,12 +156,8 @@ fn base_correlation_performance_control_export() {
             id: prepared.quote.id.as_str().to_string(),
             role: "quoted",
             quote_id: Some(prepared.quote.id.as_str().to_string()),
-            instrument: build_cds_tranche_instrument(
-                &prepared.quote,
-                &build_ctx,
-                target.params.date_regime,
-            )
-            .expect("canonical quote trade"),
+            instrument: build_cds_tranche_instrument(&prepared.quote, &build_ctx)
+                .expect("canonical quote trade"),
         })
         .collect();
     for (id, attach_pct, detach_pct) in [
@@ -185,20 +181,25 @@ fn base_correlation_performance_control_export() {
         });
     }
     let index = market
-        .get_credit_index(&params.index_id)
-        .expect("calibrated index");
+        .get_tranche_index(
+            &params.index_id,
+            params.series,
+            params.index_version,
+            params.maturity,
+        )
+        .expect("dated calibrated index");
     let curve = index.base_correlation_curve();
-    // Decimal correlation controls from the same five bisections.
+    // Decimal correlation controls from the same five Brent solves.
     // Use the calibration suite's 1e-6 absolute convention for fitted
     // correlations, allowing for integration error in the thin senior cap.
     assert_eq!(curve.detachment_points(), &[3., 7., 10., 15., 30.]);
     assert_eq!(curve.correlations().len(), 5);
     for (actual, expected) in curve.correlations().iter().zip([
-        0.20052377909159846,
-        0.2108983824024776,
-        0.2192996820705005,
-        0.2310297692832179,
-        0.24102156597075608,
+        0.2005122167650906,
+        0.2108272017138305,
+        0.21917530648763883,
+        0.23074321433875955,
+        0.2360726024924586,
     ]) {
         assert!(
             (actual - expected).abs() < 1e-6,

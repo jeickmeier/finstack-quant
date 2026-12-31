@@ -12,18 +12,21 @@
   ],
   "properties": {
     "kappa": {
-      "description": "Mean reversion speed (κ)",
+      "description": "Positive mean reversion speed per model year.",
+      "exclusiveMinimum": 0.0,
       "format": "double",
       "type": "number"
     },
     "sigma": {
-      "description": "Volatility of volatility (σ)",
+      "description": "Diffusion in square-root factor units per square root model year.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     },
     "theta": {
-      "description": "Long-term mean (θ)",
+      "description": "Nonnegative long-run level in factor units.",
       "format": "double",
+      "minimum": 0.0,
       "type": "number"
     }
   },

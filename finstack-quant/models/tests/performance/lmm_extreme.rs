@@ -22,27 +22,32 @@ fn lmm_extreme_cancellation_drift_stays_finite() {
     let large = f64::from_bits(0x7fe0_0000_0000_0000);
     let small = f64::MIN_POSITIVE;
     let params = parameters([1.0, 1.0], [[small, small, 0.0], [large, -large, 0.0]]);
-    params.validate().expect("finite accepted parameters");
-    // Each covariance product is exactly +/-2 before cancellation. The
-    // weighted absolute contribution scale is 2 * (2 + 2) = 8, finite.
-    let process = LmmProcess::new(params.clone());
-    let mut actual = [0.0; 2];
-    process.drift(0.0, &params.initial_forwards, &mut actual);
-    assert!(actual.iter().all(|value| value.is_finite()), "{actual:?}");
-    assert_eq!(actual.map(f64::to_bits), [0; 2]);
+    // The original stress violates support: tau=2, d=1.
+    assert!(LmmProcess::new(params).is_err());
+    let admissible = parameters([1., 0.5], [[small, small, 0.], [large, -large, 0.]]);
+    let process = LmmProcess::new(admissible).unwrap();
+    let mut actual = [0.; 2];
+    process
+        .drift(0., &[0.; 2], &mut actual)
+        .expect("valid drift");
+    assert_eq!(actual, [0.; 2]);
 }
 
 #[test]
-fn lmm_extreme_zero_shock_step_stays_finite() {
-    let params = parameters([1.0, 1e160], [[1e-160, 1e-160, 0.0], [1e150, -1e150, 0.0]]);
-    params.validate().expect("finite accepted parameters");
-    let mut actual = params.initial_forwards.clone();
-    let process = LmmProcess::new(params);
-    let scheme = LmmPredictorCorrector::new();
-    let mut work = vec![0.0; scheme.work_size(&process)];
-    scheme
-        .step(&process, 0.0, 0.5, &mut actual, &[0.0; 2], &mut work)
-        .expect("valid simulation step");
-    assert!(actual.iter().all(|value| value.is_finite()), "{actual:?}");
-    assert_eq!(actual, [0.0, -1e160]);
+fn lmm_extreme_zero_shock_step_rejects_unqualified_support() {
+    let params = parameters([1., 1e160], [[1e-160, 1e-160, 0.], [1e150, -1e150, 0.]]);
+    assert!(LmmProcess::new(params).is_err());
+    // Even valid support must reject a predictor rounded onto its boundary.
+    let process = LmmProcess::new(parameters(
+        [1., 0.5],
+        [[1e-160, 1e-160, 0.], [1e150, -1e150, 0.]],
+    ))
+    .unwrap();
+    let mut state = [0.; 2];
+    assert!(
+        LmmPredictorCorrector::new()
+            .step(&process, 0., 0.5, &mut state, &[0.; 2], &mut [0.; 6])
+            .is_err()
+    );
+    assert_eq!(state, [0.; 2]);
 }

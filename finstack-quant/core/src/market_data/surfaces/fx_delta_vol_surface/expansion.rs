@@ -159,6 +159,12 @@ pub(super) fn scaled_exp_product(forward: f64, log_ratio: f64) -> crate::Result<
             "FX strike log-ratio must be finite".to_string(),
         ));
     }
+    if log_ratio.abs() < 0.5 {
+        let strike = forward.mul_add(log_ratio.exp_m1(), forward);
+        if strike.is_finite() && strike > 0. {
+            return Ok(strike);
+        }
+    }
     if (-700.0..=700.0).contains(&log_ratio) {
         let k = forward * log_ratio.exp();
         if k.is_finite() && k >= f64::MIN_POSITIVE {

@@ -13,9 +13,7 @@ use finstack_quant_models::capture::{CapturedPath, PathRecorder, publish, update
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::seed::derive_seed;
 use finstack_quant_models::trees::tree_framework::LatticeSpread;
-use finstack_quant_models::trees::two_factor_rates_credit::{
-    RatesCreditPathCheckpoint, RatesCreditTree,
-};
+use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths;
 
 /// Default independent-estimator budget in each training or pricing stage.
@@ -329,7 +327,6 @@ fn simulate(
                                 request,
                                 template,
                                 terms,
-                                config,
                                 states: sampled,
                                 buffers,
                                 currency,
@@ -469,20 +466,18 @@ pub(super) fn build_training_checkpoints(
         seed,
         terms,
     } = run;
-    let origin = || -> Result<TrainingCheckpoint> {
-        Ok(TrainingCheckpoint {
-            factor: RatesCreditPathCheckpoint {
-                step: 0,
-                rate_node: 0,
-                hazard_node: 0,
-            },
-            product: ReplayCursor::new(template)?.checkpoint(),
-        })
-    };
-    // One block starts at the origin, where every path stands in the same
-    // state, and its end boundary is never replayed from.
     if let [0, _] = boundaries {
-        return Ok(vec![vec![origin()?; simulated_paths], Vec::new()]);
+        let product = ReplayCursor::new(template)?.checkpoint();
+        let roots = (0..simulated_paths)
+            .map(|physical| {
+                let (path_index, leg) = physical_path_identity(physical, config.antithetic);
+                Ok(TrainingCheckpoint {
+                    factor: tree.root_checkpoint(seed, path_index, leg)?,
+                    product: product.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(vec![roots, Vec::new()]);
     }
     let per_path = map_paths(simulated_paths, Vec::new, |sampled, physical| {
         let (path_index, antithetic) = physical_path_identity(physical, config.antithetic);
@@ -501,7 +496,7 @@ pub(super) fn build_training_checkpoints(
                     )
                 })?;
                 captured.push(TrainingCheckpoint {
-                    factor: RatesCreditPathCheckpoint::from(factor),
+                    factor: factor.checkpoint()?,
                     product: cursor.checkpoint(),
                 });
                 boundary_index += 1;

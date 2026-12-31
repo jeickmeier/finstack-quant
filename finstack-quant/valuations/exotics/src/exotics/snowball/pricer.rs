@@ -55,33 +55,37 @@ impl SnowballPayoff {
         ledger: &mut PathwiseCouponLedger,
         event: CouponEvent,
         short_rate: f64,
-    ) {
-        let floating_rate = event.forward_coeffs.simple_forward(short_rate);
+    ) -> Result<()> {
+        let floating_rate = event.forward_coeffs.simple_forward(short_rate)?;
         let coupon_rate = spec.compute_coupon(floating_rate, *prev_coupon);
         let coupon_amount = coupon_rate * event.accrual_fraction * notional;
         ledger.settle_coupon(coupon_amount, notional, event.discount_factor, false);
         *prev_coupon = coupon_rate;
+        Ok(())
     }
 
-    fn settle_all_seasoned(&mut self) {
+    fn settle_all_seasoned(&mut self) -> Result<()> {
         let spec = self.spec;
         let notional = self.notional;
         let prev = &mut self.prev_coupon;
         self.ledger.drain_seasoned(|ledger, event, r| {
-            Self::settle_event(spec, notional, prev, ledger, event, r);
-        });
+            Self::settle_event(spec, notional, prev, ledger, event, r)
+        })
     }
 }
 
 impl Payoff for SnowballPayoff {
+    fn observes_short_rate(&self) -> bool {
+        self.ledger.observes_short_rate()
+    }
+
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         let spec = self.spec;
         let notional = self.notional;
         let prev = &mut self.prev_coupon;
         self.ledger.step_event(state, |ledger, event, short_rate| {
-            Self::settle_event(spec, notional, prev, ledger, event, short_rate);
-        });
-        Ok(())
+            Self::settle_event(spec, notional, prev, ledger, event, short_rate)
+        })
     }
 
     fn capture(

@@ -546,7 +546,7 @@ fn remote_origin_survival_underflow_still_prices_the_living_claim() {
 }
 
 #[test]
-fn spread_pair_grid_leaves_base_recovery_factors_empty_when_recovery_is_zero() {
+fn spread_pair_grid_retains_the_recovery_fraction_before_local_integration() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let maturity = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
     let bond = build_test_bond(issue, maturity);
@@ -573,11 +573,11 @@ fn spread_pair_grid_leaves_base_recovery_factors_empty_when_recovery_is_zero() {
         .get_hazard_grid(Arc::new(zero_recovery_hazard))
         .expect("zero hazard grid");
     let zero_pair = prepared.build_spread_pair_grid(&disc_grid, &zero_haz_grid);
-    assert!(zero_pair.base_recovery_factors.is_empty());
+    assert_eq!(zero_pair.recovery_rate, 0.0);
 
     let pos_haz_grid = prepared
         .get_hazard_grid(Arc::new(positive_recovery_hazard))
         .expect("pos hazard grid");
     let pos_pair = prepared.build_spread_pair_grid(&disc_grid, &pos_haz_grid);
-    assert_eq!(pos_pair.base_recovery_factors.len(), prepared.steps);
+    assert_eq!(pos_pair.recovery_rate, 0.4);
 }

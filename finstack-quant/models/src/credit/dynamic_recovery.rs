@@ -12,14 +12,14 @@
 //! - **FlooredInverse**: `R(t) = max(floor, R_0 * (N_0 / N(t)))`.
 //! - **LinearDecline**: `R(t) = clamp(R_0 * (1 - beta * (N(t)/N_0 - 1)), floor, R_0)`.
 //!
-//! All computed recovery rates are clamped to `[0, base_recovery]`.
+//! The base recovery applies through the reference level. A zero claim receives zero.
 
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
 /// Recovery model specification.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DynamicRecoveryModel {
     /// Constant recovery (ignores notional changes).
     Constant,
@@ -59,7 +59,8 @@ pub struct DynamicRecoverySpec {
     /// Base (reference) recovery rate `R_0`.
     base_recovery: f64,
     /// Base (reference) notional `N_0`.
-    base_notional: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base_notional: Option<f64>,
     /// Recovery model governing the notional-to-recovery mapping.
     model: DynamicRecoveryModel,
 }
@@ -76,7 +77,8 @@ struct RawDynamicRecoverySpec {
     /// Base (reference) recovery rate `R_0`.
     base_recovery: f64,
     /// Base (reference) notional `N_0`.
-    base_notional: f64,
+    #[serde(default, deserialize_with = "deserialize_notional")]
+    base_notional: Option<f64>,
     /// Recovery model governing the notional-to-recovery mapping.
     model: DynamicRecoveryModel,
 }
@@ -85,29 +87,33 @@ impl TryFrom<RawDynamicRecoverySpec> for DynamicRecoverySpec {
     type Error = Error;
 
     fn try_from(raw: RawDynamicRecoverySpec) -> Result<Self> {
-        let spec = Self::new(raw.base_recovery, raw.base_notional, raw.model)?;
-        // Only a constant spec fixes a field itself (`base_notional = 1.0`);
-        // reject a payload that carries any other value rather than drop it.
-        if matches!(raw.model, DynamicRecoveryModel::Constant)
-            && spec != Self::constant(raw.base_recovery)?
-        {
-            return Err(Error::Validation(format!(
-                "constant dynamic-recovery spec must carry base_notional 1.0, got {}",
-                raw.base_notional
-            )));
-        }
-        Ok(spec)
+        Self::new(raw.base_recovery, raw.base_notional, raw.model)
     }
 }
 
+fn deserialize_notional<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<f64>, D::Error> {
+    finstack_quant_core::wire::deserialize_positive_f64(d).map(Some)
+}
+
 impl DynamicRecoverySpec {
-    fn new(base_recovery: f64, base_notional: f64, model: DynamicRecoveryModel) -> Result<Self> {
+    fn new(
+        base_recovery: f64,
+        base_notional: Option<f64>,
+        model: DynamicRecoveryModel,
+    ) -> Result<Self> {
         if !(0.0..=1.0).contains(&base_recovery) {
             return Err(finstack_quant_core::Error::Validation(
                 "base_recovery must lie in [0, 1]".to_string(),
             ));
         }
-        if !base_notional.is_finite() || base_notional <= 0.0 {
+        if matches!(model, DynamicRecoveryModel::Constant) != base_notional.is_none() {
+            return Err(Error::Validation(
+                "base_notional is required only for recovery dilution".into(),
+            ));
+        }
+        if base_notional.is_some_and(|n| !n.is_finite() || n <= 0.0) {
             return Err(InputError::NonPositiveValue.into());
         }
         match model {
@@ -155,7 +161,7 @@ impl DynamicRecoverySpec {
     ///
     /// Returns an error if `recovery` is outside `[0, 1]`.
     pub fn constant(recovery: f64) -> Result<Self> {
-        Self::new(recovery, 1.0, DynamicRecoveryModel::Constant)
+        Self::new(recovery, None, DynamicRecoveryModel::Constant)
     }
 
     /// Create an inverse-linear recovery spec.
@@ -176,7 +182,7 @@ impl DynamicRecoverySpec {
     pub fn inverse_linear(base_recovery: f64, base_notional: f64) -> Result<Self> {
         Self::new(
             base_recovery,
-            base_notional,
+            Some(base_notional),
             DynamicRecoveryModel::InverseLinear,
         )
     }
@@ -201,7 +207,7 @@ impl DynamicRecoverySpec {
     pub fn inverse_power(base_recovery: f64, base_notional: f64, exponent: f64) -> Result<Self> {
         Self::new(
             base_recovery,
-            base_notional,
+            Some(base_notional),
             DynamicRecoveryModel::InversePower { exponent },
         )
     }
@@ -225,7 +231,7 @@ impl DynamicRecoverySpec {
     pub fn floored_inverse(base_recovery: f64, base_notional: f64, floor: f64) -> Result<Self> {
         Self::new(
             base_recovery,
-            base_notional,
+            Some(base_notional),
             DynamicRecoveryModel::FlooredInverse { floor },
         )
     }
@@ -256,48 +262,72 @@ impl DynamicRecoverySpec {
     ) -> Result<Self> {
         Self::new(
             base_recovery,
-            base_notional,
+            Some(base_notional),
             DynamicRecoveryModel::LinearDecline { sensitivity, floor },
         )
     }
 
     /// Compute recovery rate given current accreted notional.
     ///
-    /// All results are clamped to `[0.0, base_recovery]`.
-    ///
     /// # Arguments
     ///
-    /// * `current_notional` - Current accreted debt amount in the reference
-    ///   notional's monetary units; a non-positive amount returns zero.
-    pub fn recovery_at_notional(&self, current_notional: f64) -> f64 {
-        if current_notional <= 0.0 {
-            return 0.0;
+    /// * `current_notional` - Finite nonnegative accreted balance in the
+    ///   reference notional's monetary units. A zero balance returns zero.
+    ///
+    /// # Errors
+    /// Rejects invalid balances and loss of a positive recovery fraction.
+    pub fn recovery_at_notional(&self, current_notional: f64) -> Result<f64> {
+        finstack_quant_core::validation::validate_f64_non_negative(
+            current_notional,
+            "current notional",
+        )?;
+        if current_notional == 0.0 || self.base_recovery == 0.0 {
+            return Ok(0.0);
         }
-        if current_notional <= self.base_notional || self.base_recovery == 0.0 {
-            return self.base_recovery;
+        let Some(base) = self.base_notional else {
+            return Ok(self.base_recovery);
+        };
+        if current_notional <= base {
+            return Ok(self.base_recovery);
         }
-        let raw = match self.model {
-            DynamicRecoveryModel::Constant => self.base_recovery,
-            DynamicRecoveryModel::InverseLinear => {
-                self.base_recovery * (self.base_notional / current_notional)
-            }
-            DynamicRecoveryModel::InversePower { exponent } => {
-                self.base_recovery * (self.base_notional / current_notional).powf(exponent)
-            }
-            DynamicRecoveryModel::FlooredInverse { floor } => {
-                let inv = self.base_recovery * (self.base_notional / current_notional);
-                inv.max(floor)
-            }
-            DynamicRecoveryModel::LinearDecline { sensitivity, floor } => {
-                if sensitivity == 0.0 {
-                    return self.base_recovery;
-                }
-                let ratio = current_notional / self.base_notional;
-                let r = self.base_recovery * (1.0 - sensitivity * (ratio - 1.0));
-                r.max(floor)
+        let inverse = |exponent: f64| {
+            let ratio = base / current_notional;
+            if ratio.is_normal() {
+                self.base_recovery * ratio.powf(exponent)
+            } else {
+                exponent
+                    .mul_add(base.ln() - current_notional.ln(), self.base_recovery.ln())
+                    .exp()
             }
         };
-        raw.clamp(0.0, self.base_recovery)
+        let rate = match self.model {
+            DynamicRecoveryModel::Constant => self.base_recovery,
+            DynamicRecoveryModel::InverseLinear => inverse(1.0),
+            DynamicRecoveryModel::InversePower { exponent } => inverse(exponent),
+            DynamicRecoveryModel::FlooredInverse { floor } => inverse(1.0).max(floor),
+            DynamicRecoveryModel::LinearDecline { sensitivity, floor } => {
+                if sensitivity == 0.0 {
+                    return Ok(self.base_recovery);
+                }
+                let excess = current_notional - base;
+                let relative = excess / base;
+                let remaining = if relative.is_finite() {
+                    (-sensitivity).mul_add(relative, 1.0)
+                } else {
+                    (-sensitivity).mul_add(excess, base) / base
+                };
+                if remaining <= 0.0 {
+                    return Ok(floor);
+                }
+                (self.base_recovery * remaining).max(floor)
+            }
+        };
+        if !rate.is_finite() || rate <= 0.0 || rate > self.base_recovery {
+            return Err(Error::Internal(
+                "recovery rate outside representable domain".into(),
+            ));
+        }
+        Ok(rate)
     }
 
     /// Returns the base (reference) recovery rate.
@@ -306,7 +336,7 @@ impl DynamicRecoverySpec {
     }
 
     /// Returns the base (reference) notional.
-    pub fn base_notional(&self) -> f64 {
+    pub fn base_notional(&self) -> Option<f64> {
         self.base_notional
     }
 
@@ -372,19 +402,41 @@ mod tests {
             .expect("deserialize valid recovery");
             assert_eq!(restored, spec);
             assert!(
-                (restored.recovery_at_notional(150.0) - spec.recovery_at_notional(150.0)).abs()
+                (restored.recovery_at_notional(150.0).unwrap()
+                    - spec.recovery_at_notional(150.0).unwrap())
+                .abs()
                     < f64::EPSILON
             );
         }
     }
 
     #[test]
+    fn recovery_preserves_scale_and_rejects_invalid_balances() {
+        // CREDIT-06 reference: sqrt(10^-600) is 10^-300.
+        let spec = DynamicRecoverySpec::inverse_power(0.4, 1e-300, 0.5).unwrap();
+        let recovery = spec.recovery_at_notional(1e300).unwrap();
+        assert!((recovery / 4e-301 - 1.0).abs() < 1e-12);
+        assert!(
+            DynamicRecoverySpec::inverse_linear(0.4, 1e-300)
+                .unwrap()
+                .recovery_at_notional(1e300)
+                .is_err()
+        );
+        let constant = DynamicRecoverySpec::constant(0.4).unwrap();
+        assert_eq!(constant.base_notional(), None);
+        assert_eq!(constant.recovery_at_notional(0.0).unwrap(), 0.0);
+        for n in [-1.0, f64::NAN, f64::INFINITY] {
+            assert!(constant.recovery_at_notional(n).is_err());
+        }
+    }
+
+    #[test]
     fn zero_recovery_and_zero_sensitivity_remain_constant_at_extreme_notionals() {
         let zero = DynamicRecoverySpec::inverse_linear(0.0, f64::MAX).expect("zero recovery");
-        assert!(zero.recovery_at_notional(f64::MIN_POSITIVE).abs() < f64::EPSILON);
+        assert!(zero.recovery_at_notional(f64::MIN_POSITIVE).unwrap().abs() < f64::EPSILON);
         let constant = DynamicRecoverySpec::linear_decline(0.4, f64::MIN_POSITIVE, 0.0, 0.1)
             .expect("zero sensitivity");
-        assert!((constant.recovery_at_notional(f64::MAX) - 0.4).abs() < f64::EPSILON);
+        assert!((constant.recovery_at_notional(f64::MAX).unwrap() - 0.4).abs() < f64::EPSILON);
     }
 
     /// A `floor` above `base_recovery` is inoperative — the outer
@@ -407,15 +459,15 @@ mod tests {
     #[test]
     fn constant_recovery_unchanged() {
         let spec = DynamicRecoverySpec::constant(0.40).unwrap();
-        assert!((spec.recovery_at_notional(150.0) - 0.40).abs() < 1e-10);
-        assert!((spec.recovery_at_notional(50.0) - 0.40).abs() < 1e-10);
+        assert!((spec.recovery_at_notional(150.0).unwrap() - 0.40).abs() < 1e-10);
+        assert!((spec.recovery_at_notional(50.0).unwrap() - 0.40).abs() < 1e-10);
     }
 
     #[test]
     fn inverse_linear_declines_with_notional() {
         let spec = DynamicRecoverySpec::inverse_linear(0.40, 100.0).unwrap();
-        let r_at_par = spec.recovery_at_notional(100.0);
-        let r_at_150 = spec.recovery_at_notional(150.0);
+        let r_at_par = spec.recovery_at_notional(100.0).unwrap();
+        let r_at_150 = spec.recovery_at_notional(150.0).unwrap();
         assert!((r_at_par - 0.40).abs() < 1e-10);
         assert!((r_at_150 - 0.266_666_666_666_666_66).abs() < 1e-10);
         assert!(r_at_150 < r_at_par);
@@ -424,8 +476,8 @@ mod tests {
     #[test]
     fn inverse_power_softer_decline() {
         let spec = DynamicRecoverySpec::inverse_power(0.40, 100.0, 0.5).unwrap();
-        let r_par = spec.recovery_at_notional(100.0);
-        let r_200 = spec.recovery_at_notional(200.0);
+        let r_par = spec.recovery_at_notional(100.0).unwrap();
+        let r_200 = spec.recovery_at_notional(200.0).unwrap();
         assert!((r_par - 0.40).abs() < 1e-10);
         // With exponent 0.5: R = 0.40 * (100/200)^0.5 = 0.40 * sqrt(0.5) ≈ 0.2828
         assert!((r_200 - 0.282_842_712_474_619).abs() < 1e-6);
@@ -434,7 +486,7 @@ mod tests {
     #[test]
     fn floored_inverse_respects_floor() {
         let spec = DynamicRecoverySpec::floored_inverse(0.40, 100.0, 0.15).unwrap();
-        let r_extreme = spec.recovery_at_notional(1000.0);
+        let r_extreme = spec.recovery_at_notional(1000.0).unwrap();
         assert!(
             (r_extreme - 0.15).abs() < 1e-10,
             "Should be floored at 15%, got {r_extreme}"
@@ -445,7 +497,7 @@ mod tests {
     fn linear_decline_formula() {
         let spec = DynamicRecoverySpec::linear_decline(0.40, 100.0, 0.5, 0.10).unwrap();
         // At N=120: R = 0.40 * (1 - 0.5 * (120/100 - 1)) = 0.40 * (1 - 0.1) = 0.40 * 0.90 = 0.36
-        let r = spec.recovery_at_notional(120.0);
+        let r = spec.recovery_at_notional(120.0).unwrap();
         assert!((r - 0.36).abs() < 1e-6, "Got {r}");
     }
 
@@ -453,7 +505,7 @@ mod tests {
     fn linear_decline_respects_floor() {
         let spec = DynamicRecoverySpec::linear_decline(0.40, 100.0, 0.5, 0.10).unwrap();
         // At very high notional, should hit floor
-        let r = spec.recovery_at_notional(10000.0);
+        let r = spec.recovery_at_notional(10000.0).unwrap();
         assert!(
             (r - 0.10).abs() < 1e-10,
             "Should be floored at 10%, got {r}"
@@ -464,7 +516,7 @@ mod tests {
     fn recovery_never_exceeds_base() {
         let spec = DynamicRecoverySpec::inverse_linear(0.40, 100.0).unwrap();
         // At lower notional (N < N_0), recovery should be capped at base_recovery
-        let r = spec.recovery_at_notional(50.0);
+        let r = spec.recovery_at_notional(50.0).unwrap();
         assert!(
             (r - 0.40).abs() < 1e-10,
             "Should cap at base_recovery, got {r}"

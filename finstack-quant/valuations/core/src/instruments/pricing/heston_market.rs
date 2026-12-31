@@ -104,17 +104,22 @@ where
     }
 
     let num_paths = resolve_mc_paths(req.model_config.mc_paths, req.default_num_paths)?;
-    let mut engine_config = McEngineConfig::new(num_paths, req.time_grid);
+    let mut engine_config = McEngineConfig::new(
+        num_paths,
+        req.time_grid,
+        !cfg!(target_arch = "wasm32"),
+        false,
+    );
     if let Some(antithetic) = req.model_config.mc_antithetic {
         engine_config.antithetic = antithetic;
     }
-    let seed = req.model_config.mc_seed(req.instrument_id);
+    let seed = req.model_config.mc_seed(req.instrument_id, "base");
     engine_config.seed = Some(seed);
     engine_config.settlement_date = Some(req.settlement_date);
     let engine = McEngine::new(engine_config.with_process(&process));
-    let rng = PhiloxRng::new(seed);
+    let rng = PhiloxRng::with_stream(seed, 0);
     let discretization = QeHeston::new();
-    let initial_state = [req.spot, heston_params.v0];
+    let initial_state = [req.spot, heston_params.get_v0()];
 
     let result = engine
         .price(McPricingInputs {
@@ -198,10 +203,10 @@ mod tests {
             );
         let params =
             heston_params_from_market_strict(&market).expect("complete Heston inputs must resolve");
-        assert_eq!(params.kappa, 1.5);
-        assert_eq!(params.theta, 0.06);
-        assert_eq!(params.vol_of_vol, 0.4);
-        assert_eq!(params.rho, -0.5);
-        assert_eq!(params.v0, 0.05);
+        assert_eq!(params.get_kappa(), 1.5);
+        assert_eq!(params.get_theta(), 0.06);
+        assert_eq!(params.get_vol_of_vol(), 0.4);
+        assert_eq!(params.get_rho(), -0.5);
+        assert_eq!(params.get_v0(), 0.05);
     }
 }

@@ -1,8 +1,8 @@
 # MODELS-NUMERICAL-011: PDE grid mapping, interpolation and coordinate Greeks
 
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below; no implementation change authorized.
-- Validation status: Independent scalar, manufactured-surface and formula checks executed. Production solver, product risk and host qualification remain open.
+- Implementation status: Validated spatial axes, closed-domain extraction and shared log-spot derivatives. Updated 2026-12-30.
+- Validation status: Scoped Rust checks on an isolated checkout. See the dated reconciliation for coverage and limits.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
 ## Accepted decision for checked PDE grids, interpolation and coordinate Greeks
@@ -38,7 +38,10 @@
    endpoints, including any prescribed boundary coordinate. Smaller
    \(I\) concentrates spacing toward the center. An off-domain center
    is allowed and grades toward the nearer edge. Center insertion
-   requires an explicit custom axis. Remove the transformed-span
+   requires an explicit custom axis. **Amended 2026-12-30.** Use
+   custom Heston axes through log spot and initial variance,
+   including an initial variance at the lower edge.
+   Remove the transformed-span
    \(10^{-15}\) floor. Admit valid near-linear results of the requested
    map and return a range error if required knots cannot be resolved.
    A failed map cannot switch the construction to uniform.
@@ -175,6 +178,9 @@ The original observations below refer to the 2026-11-05 audit baseline.
 
 ## Observed choice and algorithm
 
+The following observations describe the audit baseline. See the
+[dated reconciliation](#reconciliation-on-2026-12-30) for the current solver.
+
 [grid.rs](../../../../finstack-quant/models/src/pde/grid.rs) requires at least three finite strictly increasing points. Uniform grids fix endpoints exactly. Concentrated grids set d=intensity·(xmax−xmin), a_min=asinh((xmin−center)/d), a_max likewise, then x_i=center+d sinh(a_min+i(a_max−a_min)/(N−1)). Smaller positive intensity concentrates more strongly. Center must be finite but need not lie in the domain. Degenerate sinh range (<1e−15 or nonfinite) and nonmonotone floating-point output fail; no uniform fallback is made.
 
 1D values interpolate linearly inside the enclosing cell and clamp to endpoint values outside. [grid2d.rs](../../../../finstack-quant/models/src/pde/grid2d.rs) uses the Cartesian product, x-major/y-contiguous storage, bilinear interpolation and individually clamped cell fractions. There is no extrapolation beyond the spatial domain.
@@ -223,7 +229,22 @@ These are derivatives in grid coordinates. In x=ln S, market delta is u_x/S and 
 
 Inline `sinh_grid_concentrates_near_center`, `interpolation_exact_at_nodes`, and `grid2d_interpolation_outside_domain` check construction/interpolation. `gamma_stencil_is_centred_on_nearest_node_not_left_node`, `delta_stencil_is_centred_on_nearest_node`, and `gamma_x_and_delta_x_centre_stencil_on_nearest_node` test analytic/polynomial stencils. They do not prove derivative accuracy for kinked option payoffs. [Numerical Recipes](../../../REFERENCES.md#press-numerical-recipes) is general numerical background; it does not establish query-Greek or domain-truncation accuracy for a specific product.
 
-## Follow-up tracking
+## Reconciliation on 2026-12-30
 
-Implementation reconciliation and validation work are tracked in the
-[scope follow-ups](../FOLLOW_UPS.md#trees-and-finite-differences).
+A solved field owns its immutable grid and checked ordinates. Supplied
+arrays must cover every knot with finite data. A query uses only the
+bracketing knots and the required local quadratic triples. Interpolation
+weights, slopes and curvatures retain their exponent through the requested
+result. Discrete barriers query the actual interior axis, while Heston
+queries the custom axes at log spot and initial variance. The Heston
+adapter requests its x derivatives directly on the 2D solution.
+
+The [grid tests](../../../../finstack-quant/models/src/pde/grid.rs)
+exercise affine data over a span exceeding binary64 and a subnormal
+query. The [tensor tests](../../../../finstack-quant/models/src/pde/grid2d.rs)
+check the derivatives of a quadratic at both corners and off grid.
+[Equity risk tests](../../../../finstack-quant/valuations/equity/tests/equity_option/test_pde_greeks.rs)
+cover signed position scaling, dividends and Heston risk.
+The [barrier tests](../../../../finstack-quant/valuations/exotics/src/exotics/barrier_option/tests/pde_pricer.rs)
+include daily and expiry-only monitoring. The checks qualify those
+domains and tolerances. A collapsed sinh map still returns an error.

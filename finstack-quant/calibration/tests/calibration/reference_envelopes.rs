@@ -11,6 +11,8 @@ use finstack_quant_calibration::api::engine;
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::surfaces::VolQuoteType;
+use finstack_quant_models::volatility::{VolBoundary, VolPoint};
 use std::path::PathBuf;
 use time::macros::date;
 
@@ -401,18 +403,19 @@ fn example_05_cdx_base_correlation_builds_queryable_curve() {
         .expect("base correlation curve present after calibration");
 
     // Independent USD deposit/OIS and ACT/360 par CDS bootstrap.
-    // 125-name Gaussian conditional binomial, 40% recovery, NYSE dates,
+    // 125-name Gaussian conditional binomial, 40% recovery, NYSE coupons,
+    // zero-lag civil protection and opening daily premium through maturity,
     // 224-point Legendre integration over [-10, 10]. Solve the upfront
-    // equations in detachment order (note: 05_cdx_base_correlation.json
-    // quotes are synthetic round-trip inputs seeded at [0.20..0.24].
+    // equations in detachment order. The synthetic 05 envelope retains
+    // the quoted cash amounts from the original 0.20 to 0.24 skew.
     // Allow 1e-6 in correlation for nested root errors.
     assert_eq!(bc.detachment_points(), &[3., 7., 10., 15., 30.]);
     for (strike, expected) in [
-        (3., 0.20052377909159846),
-        (7., 0.2108983824024776),
-        (10., 0.2192996820705005),
-        (15., 0.2310297692832179),
-        (30., 0.24102156597075608),
+        (3., 0.2005122167650906),
+        (7., 0.2108272017138305),
+        (10., 0.21917530648763883),
+        (15., 0.23074321433875955),
+        (30., 0.2360726024924586),
     ] {
         let actual = bc.get_correlation(strike).expect("detachment");
         assert!(
@@ -477,12 +480,40 @@ fn example_07_swaption_vol_surface_builds_queryable_surface() {
     .expect("swaption vol cube present after calibration");
 
     let vol = surface
-        .get_normal_vol(1.0, 5.0, 0.05)
-        .expect("vol query at 1y × 5y × ATM should succeed");
-    assert!(surface.get_convention(1.0, 5.0).is_err());
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.05,
+                output: VolQuoteType::Normal,
+            },
+            VolBoundary::Strict,
+        )
+        .expect("vol query at 1y × 5y × ATM should succeed")
+        .sigma;
+    assert!(
+        surface
+            .quote(
+                VolPoint::Tenor {
+                    expiry: 1.0,
+                    tenor: 5.0
+                },
+                VolBoundary::Strict
+            )
+            .is_err()
+    );
     let black = surface
-        .get_vol(1.0, 5.0, 0.05)
-        .expect("explicit relative quote");
+        .quote(
+            VolPoint::Cube {
+                expiry: 1.0,
+                tenor: 5.0,
+                strike: 0.05,
+                output: VolQuoteType::BlackLognormal,
+            },
+            VolBoundary::Strict,
+        )
+        .expect("explicit relative quote")
+        .sigma;
     assert!(black > vol);
     // Envelope 07, 1y x 5y payer at 5%, quoted normal volatility 60bp.
     assert!((vol - 0.006).abs() <= 0.0005);
@@ -570,10 +601,8 @@ fn example_08_equity_vol_surface_reports_fitted_sabr_slices() {
         let FittedSliceParameters::Sabr(params) = &slice.parameters else {
             panic!("equity vol surface slices are SABR fits");
         };
-        assert!(params.alpha > 0.0 && params.nu >= 0.0 && params.rho.abs() < 1.0);
-        let error = slice
-            .max_relative_quote_error
-            .expect("SABR slices report their fit error");
+        assert!(params.alpha() > 0.0 && params.nu() >= 0.0 && params.rho().abs() < 1.0);
+        let error = slice.max_abs_quote_error;
         assert!(error.is_finite() && error >= 0.0);
     }
 

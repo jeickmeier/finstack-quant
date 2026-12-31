@@ -345,7 +345,16 @@ fn bond_price_merton_mc_api() {
         "USD-OIS",
     )
     .expect("valid corporate bond");
-    let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
+    let merton = MertonModel::new(
+        200.0,
+        0.25,
+        100.0,
+        0.04,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let result = bond
         .price_merton_mc(&config, 0.04, time::macros::date!(2024 - 01 - 15), None)
@@ -399,7 +408,16 @@ fn bond_price_merton_mc_rejects_amortizing() {
         .build()
         .expect("bond builds");
 
-    let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
+    let merton = MertonModel::new(
+        200.0,
+        0.25,
+        100.0,
+        0.04,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
     let err = bond
         .price_merton_mc(&config, 0.04, issue, None)
@@ -778,7 +796,16 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
         .build()
         .expect("stepup bond builds");
 
-    let merton = MertonModel::new(500.0, 0.05, 100.0, 0.04, None, None, None).expect("valid");
+    let merton = MertonModel::new(
+        500.0,
+        0.05,
+        100.0,
+        0.04,
+        0.0,
+        finstack_quant_models::credit::MertonBarrierType::Terminal,
+        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+    )
+    .expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("valid recovery");
     let const_res = const_bond
         .price_merton_mc(&config, 0.04, issue, None)

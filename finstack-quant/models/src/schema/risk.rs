@@ -20,13 +20,13 @@ pub(super) fn credit_exposure() -> Result<Vec<Value>> {
         id: "ISSUER-1".into(),
         notional: 1_000_000.0,
         default_probability: 0.02,
-        lgd: 0.60,
+        lgd: Some(0.60),
         factor_loadings: vec![0.4],
     })
 }
 
 pub(super) fn latent_factor_spec() -> Result<Vec<Value>> {
-    example(&LatentFactorSpec::single_factor(0.20, 0.10)?)
+    example(&LatentFactorSpec::single_factor(0.20)?)
 }
 
 pub(super) fn portfolio_loss_config() -> Result<Vec<Value>> {
@@ -69,7 +69,23 @@ pub(super) fn stochastic_default_spec() -> Result<Vec<Value>> {
 }
 
 pub(super) fn stochastic_prepay_spec() -> Result<Vec<Value>> {
-    example(&StochasticPrepaySpec::richard_roll(0.06, 2.0, 0.05, 0.10))
+    example(&StochasticPrepaySpec::RefinancingBurnout {
+        base_cpr: 0.06,
+        refi_sensitivity: 2.0,
+        pool_coupon: 0.05,
+        burnout_rate: 0.10,
+        refi_slope: 20.0,
+        initial_burnout: 1.0,
+        baseline_controls: Some(crate::credit::pool::MonthlyControls {
+            cutoff: 10.0,
+            tail_budget: 1e-20,
+            order: 16,
+            tolerance: 1e-12,
+            max_depth: 24,
+            max_evaluations: 20_000,
+        }),
+        log_loading: 0.08,
+    })
 }
 
 fn trade() -> Result<TradeParams> {

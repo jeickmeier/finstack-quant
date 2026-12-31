@@ -372,6 +372,7 @@ def build_barrier_option() -> dict[str, Any]:
                     "quantity": 1.0,
                     "currency": "USD",
                     "day_count": "act_365f",
+                    "monitoring_start_date": "2026-04-30",
                     "monitoring": {"type": "continuous"},
                     "discount_curve_id": "USD-OIS",
                     "spot_id": "SPX-SPOT",

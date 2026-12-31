@@ -112,7 +112,7 @@ class CreditScoringModel(_FactoryOnly):
 
     @staticmethod
     def ohlson_o(price_level_index: float) -> CreditScoringModel:
-        """Elect Ohlson's O-score, a nine-predictor logistic model with an implied PD.
+        """Elect Ohlson's O-score, a nine-predictor logistic model with a native model probability.
 
         It reads ``total_assets``, ``total_liabilities``, ``working_capital``,
         ``current_assets``, ``current_liabilities`` and
@@ -120,10 +120,8 @@ class CreditScoringModel(_FactoryOnly):
         the scored period and for the year before, so the statement must hold
         two complete years. Its size predictor is
         ``ln(total_assets / price_level_index)`` with total assets in
-        statement currency units. Ohlson (1980) deflated assets by the GNP
-        price-level index (1968 = 100); the published coefficients, zones and
-        probability assume that scale, so another index or unit shifts the
-        score by a constant and the probability is then not calibrated.
+        nominal USD dollars, divided by the preceding year's US GNP
+        price-level index (1968 = 100).
 
         This method does not raise; :func:`score_statement` rejects an index
         that is not positive and finite.
@@ -226,7 +224,8 @@ def score_statement(
     (1 annual, 2 semiannual, 4 quarterly, or 12 monthly periods).
 
     The inputs are standard taxonomy items read from ``results`` by id. Every
-    model reads ``total_assets`` and ``total_liabilities``. The Altman models
+    model reads ``total_assets``. Zmijewski uses ``total_debt`` and the other models
+    use ``total_liabilities``. The Altman models
     add ``working_capital``, ``retained_earnings`` and ``ebit``; the original
     Z-score and Z-prime add ``revenue``; every Altman model but the original
     Z-score adds ``total_equity`` as book equity. Zmijewski adds
@@ -248,7 +247,7 @@ def score_statement(
     Returns
     -------
     ScoringResult
-        Native score, classification zone and implied PD when the model defines one.
+        Native score, classification zone and native model probability when the model defines one.
 
     Raises
     ------
@@ -265,7 +264,7 @@ def score_statement(
     >>> b = ModelBuilder("borrower").periods("2024..2024", "2024").currency("USD")
     >>> values = {
     ...     "total_assets": 1000,
-    ...     "total_liabilities": 600,
+    ...     "total_debt": 600,
     ...     "current_assets": 400,
     ...     "current_liabilities": 250,
     ...     "net_income": 60,
@@ -275,7 +274,7 @@ def score_statement(
     >>> results = Evaluator().evaluate(b.build())
     >>> model = CreditScoringModel.zmijewski()
     >>> # Published 1984 probit with ROA 6%, liabilities/assets 60%, current ratio 1.6.
-    >>> abs(score_statement(results, "2024", model).implied_pd - 0.11643860295709905) < 1e-12
+    >>> abs(score_statement(results, "2024", model).model_probability - 0.11643860295709905) < 1e-12
     True
     """
     ...
@@ -316,7 +315,7 @@ def score_statement_series(
     >>> b = ModelBuilder("borrower").periods("2024..2024", "2024").currency("USD")
     >>> values = {
     ...     "total_assets": 1000,
-    ...     "total_liabilities": 600,
+    ...     "total_debt": 600,
     ...     "current_assets": 400,
     ...     "current_liabilities": 250,
     ...     "net_income": 60,
@@ -329,7 +328,7 @@ def score_statement_series(
     >>> series.periods
     ['2024']
     >>> series.to_arrow().column_names()
-    ['period', 'model', 'score', 'zone', 'implied_pd']
+    ['period', 'model', 'score', 'zone', 'model_probability']
     """
     ...
 
@@ -342,7 +341,7 @@ class ScoreSeries:
     >>> from finstack_quant.statements_analytics import ScoreSeries
     >>> inputs = scoring.ZmijewskiInput(
     ...     net_income_to_total_assets=0.05,
-    ...     total_liabilities_to_total_assets=0.5,
+    ...     total_debt_to_total_assets=0.5,
     ...     current_assets_to_current_liabilities=1.5,
     ... )
     >>> series = ScoreSeries(["2025"], [scoring.zmijewski_score(inputs)])
@@ -471,7 +470,7 @@ class ScoreSeries:
         -------
         ArrowTable
             One row per period with ``period``, ``model``, raw ``score``, risk ``zone``
-            and decimal ``implied_pd`` (null for an uncalibrated Altman score).
+            and decimal ``model_probability`` (null for an uncalibrated Altman score).
 
         Raises
         ------

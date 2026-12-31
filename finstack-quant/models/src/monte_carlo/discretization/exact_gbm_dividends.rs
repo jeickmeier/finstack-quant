@@ -3,30 +3,8 @@
 //! Handles the jump discontinuity at ex-dividend dates while maintaining
 //! exact GBM evolution between dividends.
 //!
-//! # Algorithm
-//!
-//! For each time step [t, t+Δt]:
-//! 1. Identify dividends in (t, t+Δt]
-//! 2. Sub-divide interval at dividend times
-//! 3. Apply exact GBM evolution between sub-intervals
-//! 4. Apply dividend jumps at ex-dividend times
-//!
-//! # Example
-//!
-//! ```text
-//! Time:     t=0      t=0.25 (div)    t=0.5
-//!           |-----------|--------------|
-//! Step 1:   S₀ → S₁   (exact GBM)
-//! Step 2:   S₁ → S₁'  (dividend jump: S₁' = S₁ - D)
-//! Step 3:   S₁' → S₂  (exact GBM)
-//! ```
-//!
-//! # Brownian shocks across sub-intervals
-//!
-//! Each GBM leg uses an independent standard normal from the `z` slice so that
-//! sub-increment variances add correctly. Reusing one shock with
-//! `√(Δtᵢ/Δt)` scaling fixes the total variance but distorts intermediate
-//! marginals (path-dependent and dividend timing).
+//! The effective grid contains every ex boundary. Each adjacent interval
+//! consumes one draw even after depletion and publishes only the post-ex spot.
 
 use super::super::process::gbm_dividends::GbmWithDividends;
 use super::super::traits::{Discretization, StepInterval};
@@ -55,34 +33,41 @@ impl ExactGbmWithDividends {
         x: &mut [f64],
         z: &[f64],
     ) -> Result<()> {
-        let params = process.params();
-        let sigma = params.sigma;
-        let mut shocks = z.iter();
-        let mut evolve = |spot: f64, length: f64| -> Result<f64> {
-            let shock = shocks.next().ok_or_else(|| {
-                Error::Validation(
-                    "each dividend-separated GBM interval requires its own shock".into(),
-                )
-            })?;
-            let drift = super::exact::flat_drift(params.r, params.q, sigma, length);
-            super::exact::gbm_spot(spot, drift + sigma * length.sqrt() * *shock)
+        super::euler::validate_step(1, t, dt, x, z)?;
+        if x[0] < 0. || (t == 0. && x[0] == 0.) {
+            return Err(Error::Validation("invalid opening or pre-ex spot".into()));
+        }
+        let events = process.interval_events(t, dt, end);
+        let jump = match events {
+            [] => None,
+            [(date, event)] if end.map_or((*date - t).eq(&dt), |right| date.eq(&right)) => {
+                Some(event)
+            }
+            _ => {
+                return Err(Error::Validation(
+                    "exact dividend step cannot cross an ex boundary".into(),
+                ));
+            }
         };
-        let mut spot = x[0];
-        let mut previous = t;
-        for (date, dividend) in process.interval_events(t, dt, end) {
-            spot = dividend.apply(evolve(spot, *date - previous)?);
-            previous = *date;
-        }
-        let tail = end.map_or(dt - (previous - t), |boundary| boundary - previous);
-        if tail > 0.0 {
-            spot = evolve(spot, tail)?;
-        }
-        x[0] = spot;
+        let p = process.params();
+        let pre = if x[0] == 0. {
+            0.
+        } else {
+            super::exact::flat_spot(x[0], p.r, p.q, p.sigma, dt, z[0])?
+        };
+        x[0] = if let Some(event) = jump {
+            event.jump(pre)?.1
+        } else {
+            pre
+        };
         Ok(())
     }
 }
 
 impl Discretization<GbmWithDividends> for ExactGbmWithDividends {
+    fn preparation_bytes(&self, _process: &GbmWithDividends, steps: usize) -> usize {
+        steps.saturating_add(1).saturating_mul(size_of::<f64>())
+    }
     fn prepare(&mut self, _process: &GbmWithDividends, time_grid: &TimeGrid) {
         // The stored right knot can differ from t + (right - t) by one ulp.
         self.times = time_grid.get_times().to_vec();
@@ -105,6 +90,11 @@ impl Discretization<GbmWithDividends> for ExactGbmWithDividends {
             }
             _ => None,
         });
+        if !self.times.is_empty() && end.is_none() {
+            return Err(Error::Validation(
+                "dividend interval differs from prepared grid".into(),
+            ));
+        }
         Self::advance(process, t, dt, end, x, z)
     }
 
@@ -154,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn dividend_after_maturity_is_excluded_and_each_tiny_leg_uses_its_own_draw() {
+    fn dividend_after_maturity_is_rejected_and_each_tiny_leg_uses_its_own_draw() {
         let t = 0.03_f64;
         let end = 0.29_f64;
         let dt = end - t;
@@ -168,6 +158,14 @@ mod tests {
             ],
         )
         .unwrap();
+        use crate::monte_carlo::traits::StochasticProcess;
+        assert!(process.validate_time_grid(&grid).is_err());
+        let process = GbmWithDividends::new(
+            GbmParams::new(0., 0., 0.).unwrap(),
+            vec![(end, Dividend::Cash(1.))],
+        )
+        .unwrap();
+        process.validate_time_grid(&grid).unwrap();
         let mut disc = ExactGbmWithDividends::new();
         disc.prepare(&process, &grid);
         let mut spot = [100.0];
@@ -175,7 +173,7 @@ mod tests {
             StepInterval { index: 1, t, dt },
             &process,
             &mut spot,
-            &[0.0; 3],
+            &[0.0],
             &mut [],
         )
         .unwrap();
@@ -187,7 +185,13 @@ mod tests {
         )
         .unwrap();
         let mut spot = [100.0];
-        disc.step(&process, 0.0, 1.0, &mut spot, &[1.0, 0.0], &mut [])
+        assert!(
+            disc.step(&process, 0.0, 1.0, &mut spot, &[1.0], &mut [])
+                .is_err()
+        );
+        disc.step(&process, 0.0, 1e-12, &mut spot, &[1.0], &mut [])
+            .unwrap();
+        disc.step(&process, 1e-12, 0.999999999999, &mut spot, &[0.0], &mut [])
             .unwrap();
         // Log return 1e-6 in the first leg and zero in the second.
         assert!((spot[0] - 99.00010000005).abs() < 1e-12);
@@ -207,8 +211,10 @@ mod tests {
         let z = vec![0.5];
         let mut work = vec![];
 
-        disc.step(&gbm_div, 0.0, 0.01, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        disc.step(&gbm_div, 0., 0.005, &mut x, &z, &mut work)
+            .unwrap();
+        disc.step(&gbm_div, 0.005, 0.005, &mut x, &z, &mut work)
+            .unwrap();
 
         // Should have evolved
         assert!(x[0] > 0.0);
@@ -225,13 +231,13 @@ mod tests {
 
         let disc = ExactGbmWithDividends::new();
         let mut x = vec![100.0];
-        // Two GBM legs: [t, div) and (div, t+dt]; matches `num_factors = 1 + schedule.len()`.
-        let z = vec![0.0, 0.0];
+        let z = vec![0.0];
         let mut work = vec![];
 
-        // Step that crosses dividend
-        disc.step(&gbm_div, 0.0, 0.01, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        disc.step(&gbm_div, 0., 0.005, &mut x, &z, &mut work)
+            .unwrap();
+        disc.step(&gbm_div, 0.005, 0.005, &mut x, &z, &mut work)
+            .unwrap();
 
         // Spot should be less than 100 due to dividend
         // (exact value depends on GBM evolution + dividend jump)
@@ -241,7 +247,7 @@ mod tests {
 
     #[test]
     fn test_exact_gbm_div_multiple_dividends() {
-        // Multiple dividends in one step
+        // Each ex boundary receives its own step
         let dividends = vec![(0.003, Dividend::Cash(0.5)), (0.007, Dividend::Cash(0.5))];
 
         let gbm_div = GbmWithDividends::new(
@@ -252,11 +258,15 @@ mod tests {
 
         let disc = ExactGbmWithDividends::new();
         let mut x = vec![100.0];
-        let z = vec![0.0, 0.0, 0.0];
+        let z = vec![0.0];
         let mut work = vec![];
 
-        disc.step(&gbm_div, 0.0, 0.01, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        disc.step(&gbm_div, 0., 0.003, &mut x, &z, &mut work)
+            .unwrap();
+        disc.step(&gbm_div, 0.003, 0.004, &mut x, &z, &mut work)
+            .unwrap();
+        disc.step(&gbm_div, 0.007, 0.003, &mut x, &z, &mut work)
+            .unwrap();
 
         // Should have applied both dividends
         assert!(x[0] < 100.0);
@@ -275,11 +285,13 @@ mod tests {
 
         let disc = ExactGbmWithDividends::new();
         let mut x = vec![100.0];
-        let z = vec![0.0, 0.0];
+        let z = vec![0.0];
         let mut work = vec![];
 
-        disc.step(&gbm_div, 0.0, 0.01, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        disc.step(&gbm_div, 0., 0.005, &mut x, &z, &mut work)
+            .unwrap();
+        disc.step(&gbm_div, 0.005, 0.005, &mut x, &z, &mut work)
+            .unwrap();
 
         // With zero vol and small dt, should be close to 100 * (1 - 0.02) = 98
         // (plus small drift effect)
@@ -297,11 +309,13 @@ mod tests {
 
         let disc = ExactGbmWithDividends::new();
         let mut x = vec![100.0];
-        let z = vec![0.0, 0.0];
+        let z = vec![0.0];
         let mut work = vec![];
 
-        disc.step(&gbm_div, 0.0, 0.01, &mut x, &z, &mut work)
-            .expect("valid simulation step");
+        disc.step(&gbm_div, 0., 0.005, &mut x, &z, &mut work)
+            .unwrap();
+        disc.step(&gbm_div, 0.005, 0.005, &mut x, &z, &mut work)
+            .unwrap();
 
         // Dividend application should prevent negative spot
         assert!(x[0] >= 0.0);

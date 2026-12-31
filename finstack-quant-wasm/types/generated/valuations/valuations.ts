@@ -21,7 +21,9 @@ export type {
   AssetDynamics,
   AssetPool,
   AssetType,
+  AtHitPayment,
   Attributes,
+  AutocallRow,
   Autocallable,
   AveragingMethod,
   BalloonSpec,
@@ -52,6 +54,7 @@ export type {
   BusinessDayConvention,
   CFKind,
   CalibrationParameter,
+  CalibrationSnapshot,
   CallAssumption,
   CallExercisePolicy,
   CallPut,
@@ -80,7 +83,9 @@ export type {
   CdsDocClause,
   CdsIndex,
   CdsIndexConstituent,
+  CdsIndexSettlement,
   CdsOption,
+  CdsOptionOutcome,
   CdsOptionSpreadModel,
   CdsOptionStrike,
   CdsTranche,
@@ -249,6 +254,8 @@ export type {
   ImMethodology,
   ImParameters,
   IncentiveFeeSpec,
+  IndexEvent,
+  IndexEventCash,
   IndexPricing,
   IndexUnderlyingParams,
   IndexationMethod,
@@ -317,12 +324,14 @@ export type {
   MoneyEstimate,
   Monitoring,
   MonteCarloValuationDetails,
+  MonthlyControls,
   Ndf,
   NdfFixingSource,
   NdfQuoteConvention,
   NotionalExchange,
   OidEirSpec,
   OidPolicy,
+  OpenUnitIntervalF64Wire,
   Opening,
   OptionType,
   OtcMarginSpec,
@@ -340,6 +349,7 @@ export type {
   PathRequest,
   PayReceive,
   PaymentCalculation,
+  PaymentDisposition,
   PaymentType,
   PayoutTiming,
   PeFundWaterfallSpec,
@@ -370,6 +380,7 @@ export type {
   ProceedsSweepRule,
   ProjectedFixing,
   ProtectionLegSpec,
+  ProtectionSettlement,
   ProtectionStartConvention,
   ProtectionWindow,
   PutExercisePolicy,
@@ -379,6 +390,8 @@ export type {
   RangeAccrualTerms,
   RateOptionType,
   RateSpec,
+  RatingFactorRow,
+  RatingFactorTable,
   RealEstateAsset,
   RealEstateFinancing,
   RealEstatePropertyType,
@@ -390,6 +403,7 @@ export type {
   RecoveryCurve,
   RecoveryModelSpec,
   RecoverySpec,
+  RegimeInitialization,
   ReinvestmentAssumptions,
   ReinvestmentCriteria,
   ReinvestmentPeriod,
@@ -413,6 +427,7 @@ export type {
   RoundingConvention,
   RoundingMode,
   RunMetadata,
+  SabrParameterData,
   SabrParameters,
   Sampling,
   ScalarTimeSeries,
@@ -474,12 +489,21 @@ export type {
   TouchType,
   TraceEntry,
   Tranche,
+  TrancheClaim,
+  TrancheClaimKind,
+  TrancheClaims,
   TrancheCopula,
   TrancheCreditEvent,
   TrancheDraw,
+  TrancheLimits,
+  TranchePayment,
   TranchePricingResult,
+  TrancheQuoteBasis,
   TrancheReadvance,
+  TrancheSchedule,
   TrancheSeniority,
+  TrancheSettlement,
+  TrancheSlice,
   TrancheStructure,
   TreeDataset,
   TreeEdge,
@@ -1856,7 +1880,7 @@ export interface CreditModelConfig {
   stochastic_prepay_spec?: _common.StochasticPrepaySpec | null;
   /**
    * Optional stochastic recovery model for `price_stochastic`:
-   * `MarketCorrelated` recoveries move with the systematic factor (and
+   * `LogisticNormal` recoveries move with the systematic factor (and
    * disperse per name), so a path with heavy defaults also recovers
    * less. `None` keeps recoveries constant at the supplied flat recovery.
    */
@@ -2219,8 +2243,8 @@ export interface PeriodDiagnostics {
    */
   wac?: number | null;
   /**
-   * Balance-weighted Moody's rating factor of the performing collateral. `None`
-   * when no performing balance remains.
+   * Dimensionless WARF on positive performing balances. Unavailable without
+   * positive performing par and a selected table covering all those ratings.
    */
   warf?: number | null;
   /**
@@ -3424,8 +3448,7 @@ export interface PoolReport {
   by_obligor: PoolConcentrationEntry[];
   /**
    * Balance per `PoolAsset::rating` wire form. An asset with no rating is in
-   * the null-key row, not in an explicit `"NR"` row, although WARF weights
-   * both with the `NR` factor.
+   * the null-key row, separate from an explicit `"NR"` row.
    */
   by_rating: PoolConcentrationEntry[];
   /**
@@ -3440,12 +3463,9 @@ export interface PoolReport {
    */
   total_balance: _common.Money;
   /**
-   * Moody's weighted-average rating factor, the number the `clo_warf` metric
-   * and `PeriodDiagnostics::warf` report: weighted by balance over the
-   * performing rows only (defaulted and non-positive-balance rows are out of
-   * both numerator and denominator). An unrated asset takes the Moody's table
-   * factor for `NR`. `None` when no performing balance remains; the
-   * `clo_warf` metric, which must return a number, reports `0.0` there.
+   * Dimensionless WARF on positive performing par, using the selected
+   * pool rating-factor snapshot. Unavailable without a selection, a positive
+   * performing balance and complete coverage of its ratings.
    */
   warf?: number | null;
 }
