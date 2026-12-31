@@ -131,7 +131,12 @@ fn test_black_pricing_rejects_for_non_positive_forward() {
     let error = swaption
         .value(&market, as_of)
         .expect_err("invalid Black coordinates");
-    assert!(error.to_string().contains("positive forward and strike"));
+    assert!(
+        error
+            .to_string()
+            .contains("must be finite and strictly positive"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -164,7 +169,9 @@ fn test_black_pricing_rejects_for_non_positive_strike() {
         .value(&market, as_of)
         .expect_err("invalid Black coordinates");
     assert!(
-        error.to_string().contains("positive forward and strike"),
+        error
+            .to_string()
+            .contains("must be finite and strictly positive"),
         "{error}"
     );
 }

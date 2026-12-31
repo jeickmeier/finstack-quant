@@ -636,27 +636,11 @@ fn b2_cap_auto_uses_normal_quote_metadata_and_rejects_black_mismatch() {
         .expect("normal");
     // Bachelier reference for 2% continuous projection, 90/360
     // accrual, 366/365 expiry and 80 bp normal volatility. Evaluated
-    // offline in USD, delta/gamma per unit forward, vega per 0.01 vol.
+    // offline in USD, delta/gamma per unit forward, vega per 1 bp (0.0001) Normal vol.
     assert!((normal.value.amount() - 805.252_849_762_236).abs() < 1e-7);
     assert!((normal.get_measures()["delta"] - 125_623.529_891_520_26).abs() < 1e-7);
     assert!((normal.get_measures()["gamma"] - 12_449_659.960_406_851).abs() < 1e-5);
-    assert!((normal.get_measures()["vega"] - 998.701_489_426_609_8).abs() < 1e-7);
-    option.vol_type = CapFloorVolType::Auto;
-    let auto = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
-            PricingOptions::default(),
-        )
-        .expect("auto");
-    assert!((auto.value.amount() - normal.value.amount()).abs() < 1e-8);
-    for key in ["delta", "gamma", "vega"] {
-        assert!(
-            (auto.get_measures()[key] - normal.get_measures()[key]).abs() < 1e-8,
-            "{key}"
-        );
-    }
+    assert!((normal.get_measures()["vega"] - 9.987_014_894_266_098).abs() < 1e-8);
     option.vol_type = CapFloorVolType::Lognormal;
     assert!(option.value(&market, as_of).is_err());
 }

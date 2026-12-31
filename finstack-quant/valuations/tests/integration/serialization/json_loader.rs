@@ -633,14 +633,12 @@ fn test_basis_swap_defaults_when_optional_fields_omitted() {
     .expect("BasisSwap construction should succeed in test");
     let mut json = serde_json::to_value(InstrumentJson::BasisSwap(swap))
         .expect("BasisSwap JSON serialization should succeed");
-    remove_spec_key(&mut json, "allow_calendar_fallback");
     remove_spec_key(&mut json, "allow_same_curve");
 
     let deserialized: InstrumentJson =
         serde_json::from_value(json).expect("BasisSwap JSON deserialization should succeed");
     match deserialized {
         InstrumentJson::BasisSwap(i) => {
-            assert!(!i.allow_calendar_fallback);
             assert!(!i.allow_same_curve);
             assert_eq!(
                 i.primary_leg.business_day_convention,

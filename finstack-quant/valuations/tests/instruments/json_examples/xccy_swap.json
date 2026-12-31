@@ -1,13 +1,12 @@
 {
   "instrument": {
     "spec": {
-      "allow_calendar_fallback": true,
       "attributes": {},
       "id": "XCCY-USDEUR-5Y",
       "leg1": {
         "leg": {
           "business_day_convention": "modified_following",
-          "calendar_id": null,
+          "calendar_id": "usny",
           "compounding": "simple",
           "day_count": "act_360",
           "discount_curve_id": "USD-OIS",
@@ -35,7 +34,7 @@
       "leg2": {
         "leg": {
           "business_day_convention": "modified_following",
-          "calendar_id": null,
+          "calendar_id": "target2",
           "compounding": "simple",
           "day_count": "act_360",
           "discount_curve_id": "EUR-OIS",

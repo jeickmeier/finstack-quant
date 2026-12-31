@@ -59,20 +59,15 @@ fn retired_fx_keys_are_rejected() {
 }
 
 #[test]
-fn retired_repo_special_security_id_is_rejected() {
+fn retired_repo_special_security_id_and_rate_adjustment_are_rejected() {
     let mut repo = serde_json::to_value(Repo::example().expect("example")).expect("ser");
-    repo["collateral"]["collateral_type"] = json!({"special": {"rate_adjustment_bp": -25.0}});
+    repo["collateral"]["collateral_type"] = json!("special");
     let parsed: Repo = serde_json::from_value(repo.clone()).expect("special collateral parses");
-    assert_eq!(
-        parsed.collateral.collateral_type,
-        CollateralType::Special {
-            rate_adjustment_bp: Some(-25.0)
-        }
-    );
-    // schema-rejection-test
-    repo["collateral"]["collateral_type"]["special"]["security_id"] = json!("ON_THE_RUN_10Y");
-    let err = serde_json::from_value::<Repo>(repo).expect_err("security_id is retired");
-    assert!(err.to_string().contains("security_id"), "{err}");
+    assert_eq!(parsed.collateral.collateral_type, CollateralType::Special);
+    // schema-rejection-test: rate_adjustment_bp is retired per Rec 15 Cl. 1
+    repo["collateral"]["collateral_type"] = json!({"special": {"rate_adjustment_bp": -25.0}});
+    let err = serde_json::from_value::<Repo>(repo).expect_err("rate_adjustment_bp is retired");
+    assert!(err.to_string().contains("special"), "{err}");
 }
 
 #[test]
