@@ -125,8 +125,8 @@ fn bench_taylor_var(c: &mut Criterion) {
             } else {
                 make_history(base, n)
             };
-            let config = VarConfig::var_99()
-                .with_method(VarMethod::TaylorApproximation)
+            let config = VarConfig::new(0.99, VarMethod::TaylorApproximation)
+                .with_taylor_step(0.1)
                 .with_reporting_currency(Currency::USD);
             assert_eq!(config.method, VarMethod::TaylorApproximation);
             assert_eq!(config.reporting_currency, Some(Currency::USD));

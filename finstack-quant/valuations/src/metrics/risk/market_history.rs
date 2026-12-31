@@ -6,23 +6,267 @@ use crate::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
     provider_missing,
 };
-use finstack_quant_core::Result;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
+use finstack_quant_core::{FxHashSet, Result};
 use std::cmp::Ordering;
 use std::sync::Arc;
-
-struct VolPointShift {
-    expiry: f64,
-    strike: f64,
-    amount: f64,
-}
 
 // Coordinates use exact numeric equality: signed zeros coincide, adjacent
 // floating-point values remain distinct, and NaN never matches a grid node.
 fn same_grid_coordinate(left: f64, right: f64) -> bool {
     left.partial_cmp(&right) == Some(Ordering::Equal)
+}
+
+/// Normalize `-0.0` to `+0.0` while preserving exact IEEE-754 identity of all
+/// other finite coordinates.
+pub(crate) fn canonical_f64_bits(value: f64) -> u64 {
+    if value == 0.0 {
+        0.0_f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+fn unordered_fx_pair(base: Currency, quote: Currency) -> (Currency, Currency) {
+    if base <= quote {
+        (base, quote)
+    } else {
+        (quote, base)
+    }
+}
+
+/// Validate optional metadata on a scenario and enforce `as_of` cutoffs when supplied.
+pub(crate) fn validate_scenario_metadata(
+    scenario: &MarketScenario,
+    as_of: Option<Date>,
+) -> Result<()> {
+    if let Some(id) = scenario.id.as_deref()
+        && id.trim().is_empty()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "historical scenario id must not be blank".to_string(),
+        ));
+    }
+    if let Some(phase) = scenario.phase.as_deref()
+        && phase.trim().is_empty()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "historical scenario phase must not be blank".to_string(),
+        ));
+    }
+    if let Some(provenance) = scenario.provenance.as_deref()
+        && provenance.trim().is_empty()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "historical scenario provenance must not be blank".to_string(),
+        ));
+    }
+    match (scenario.interval_start, scenario.interval_end) {
+        (Some(start), Some(end)) => {
+            if start > end {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "historical scenario interval_start ({start}) must be <= interval_end ({end})"
+                )));
+            }
+            if end > scenario.date {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "historical scenario interval_end ({end}) must be <= scenario date ({})",
+                    scenario.date
+                )));
+            }
+            if let Some(cutoff) = as_of
+                && end > cutoff
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "historical scenario interval_end ({end}) exceeds valuation cutoff ({cutoff})"
+                )));
+            }
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            return Err(finstack_quant_core::Error::Validation(
+                "historical scenario interval_start and interval_end must be provided together"
+                    .to_string(),
+            ));
+        }
+        (None, None) => {}
+    }
+    if let Some(cutoff) = as_of
+        && scenario.date > cutoff
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "historical scenario date ({}) exceeds valuation cutoff ({cutoff})",
+            scenario.date
+        )));
+    }
+    Ok(())
+}
+
+/// Validate all shifts in a single scenario: domain bounds, exact rate grids,
+/// no duplicate factor coordinates, and no reciprocal FX pairs.
+pub(crate) fn validate_scenario_shifts(scenario: &MarketScenario) -> Result<()> {
+    let mut seen_discount: FxHashSet<(&CurveId, u64, Vec<u64>)> = FxHashSet::default();
+    let mut seen_forward: FxHashSet<(&CurveId, u64, Vec<u64>)> = FxHashSet::default();
+    let mut seen_credit: FxHashSet<(&CurveId, u64)> = FxHashSet::default();
+    let mut seen_equity: FxHashSet<&str> = FxHashSet::default();
+    let mut seen_fx: FxHashSet<(Currency, Currency)> = FxHashSet::default();
+    let mut seen_vol: FxHashSet<(&CurveId, u64, u64)> = FxHashSet::default();
+
+    for shift in &scenario.shifts {
+        if !shift.shift.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "historical scenario shifts must be finite".to_string(),
+            ));
+        }
+        match &shift.factor {
+            RiskFactorType::DiscountRate {
+                curve_id,
+                tenor_years,
+                grid_years,
+            } => {
+                validate_rate_factor(curve_id, *tenor_years, grid_years, shift.shift)?;
+                let grid_bits: Vec<u64> =
+                    grid_years.iter().copied().map(canonical_f64_bits).collect();
+                if !seen_discount.insert((curve_id, canonical_f64_bits(*tenor_years), grid_bits)) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate historical discount_rate coordinate for '{curve_id}' at tenor {tenor_years}"
+                    )));
+                }
+            }
+            RiskFactorType::ForwardRate {
+                curve_id,
+                tenor_years,
+                grid_years,
+            } => {
+                validate_rate_factor(curve_id, *tenor_years, grid_years, shift.shift)?;
+                let grid_bits: Vec<u64> =
+                    grid_years.iter().copied().map(canonical_f64_bits).collect();
+                if !seen_forward.insert((curve_id, canonical_f64_bits(*tenor_years), grid_bits)) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate historical forward_rate coordinate for '{curve_id}' at tenor {tenor_years}"
+                    )));
+                }
+            }
+            RiskFactorType::CreditSpread {
+                curve_id,
+                tenor_years,
+            } => {
+                if curve_id.as_str().trim().is_empty()
+                    || !tenor_years.is_finite()
+                    || *tenor_years <= 0.0
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "historical credit tenor for '{curve_id}' must be non-blank, finite, and positive"
+                    )));
+                }
+                if !seen_credit.insert((curve_id, canonical_f64_bits(*tenor_years))) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate historical credit_spread coordinate for '{curve_id}' at tenor {tenor_years}"
+                    )));
+                }
+            }
+            RiskFactorType::EquitySpot { ticker } => {
+                if ticker.trim().is_empty() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "equity spot shift requires a non-blank ticker".to_string(),
+                    ));
+                }
+                let factor = 1.0 + shift.shift;
+                if !factor.is_finite() || factor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "historical equity_spot shift for '{ticker}' must leave a positive finite price factor, got {}",
+                        shift.shift
+                    )));
+                }
+                if !seen_equity.insert(ticker.as_str()) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate historical equity_spot coordinate for '{ticker}'"
+                    )));
+                }
+            }
+            RiskFactorType::FxSpot { base, quote } => {
+                if base == quote {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "FX spot shift requires distinct base and quote currencies".to_string(),
+                    ));
+                }
+                let factor = 1.0 + shift.shift;
+                if !factor.is_finite() || factor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "historical fx_spot shift for {base}/{quote} must leave a positive finite rate factor, got {}",
+                        shift.shift
+                    )));
+                }
+                if !seen_fx.insert(unordered_fx_pair(*base, *quote)) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate or reciprocal historical fx_spot pair {base}/{quote}"
+                    )));
+                }
+            }
+            RiskFactorType::ImpliedVol {
+                vol_surface_id,
+                expiry_years,
+                strike,
+            } => {
+                if vol_surface_id.as_str().trim().is_empty()
+                    || !expiry_years.is_finite()
+                    || *expiry_years <= 0.0
+                    || !strike.is_finite()
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "implied volatility shift requires non-blank vol_surface_id, positive finite expiry_years, and finite strike".to_string(),
+                    ));
+                }
+                if !seen_vol.insert((
+                    vol_surface_id,
+                    canonical_f64_bits(*expiry_years),
+                    canonical_f64_bits(*strike),
+                )) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate historical implied_vol coordinate for '{vol_surface_id}' at ({expiry_years}, {strike})"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_rate_factor(
+    curve_id: &CurveId,
+    tenor_years: f64,
+    grid_years: &[f64],
+    shift: f64,
+) -> Result<()> {
+    if curve_id.as_str().trim().is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "historical rate shift requires a non-blank curve_id".to_string(),
+        ));
+    }
+    if grid_years.is_empty() || grid_years.iter().any(|&t| !t.is_finite() || t <= 0.0) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "historical rate grid for '{curve_id}' requires non-empty finite positive coordinates"
+        )));
+    }
+    validate_buckets_strictly_increasing(grid_years)?;
+    if !grid_years
+        .iter()
+        .any(|&t| same_grid_coordinate(t, tenor_years))
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "historical rate tenor {tenor_years} must be an exact grid coordinate for '{curve_id}'"
+        )));
+    }
+    let bp = shift * 10_000.0;
+    if !bp.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "historical rate shock is outside the basis-point range for '{curve_id}'"
+        )));
+    }
+    Ok(())
 }
 
 /// Resolve an exact historical/Taylor volatility grid node and reject flat or
@@ -59,22 +303,29 @@ pub(crate) fn lookup_historical_vol_node(
     Ok(surface.vols()[row * surface.secondary_values().len() + column])
 }
 
+struct VolPointShift {
+    expiry: f64,
+    strike: f64,
+    amount: f64,
+}
+
 /// Apply `scenario` to a base market context.
 ///
 /// Creates a new `MarketContext` with all risk factor shifts applied.
 /// Rate shifts use triangular key-rate bumps. Credit spreads are additive
 /// par-quote changes, replayed together for each hazard curve through the
-/// supplied calibration provider against the shifted dependency market.
+/// supplied calibration provider against the staged non-credit market.
 /// Equity and volatility shifts are multiplicative and additive, respectively.
 /// Volatility coordinates must exactly match source-surface expiry and strike
-/// nodes. Repeated coordinates sum their absolute volatility changes before
-/// application; every other node is unchanged. Off-grid coordinates and
-/// shifts producing negative volatility are rejected rather than mapped or floored.
+/// nodes; every other node is unchanged. Duplicate exact coordinates (across
+/// all factor types) and reciprocal FX pairs are rejected instead of netted or
+/// overwritten. Off-grid coordinates and shifts producing negative volatility
+/// or non-positive spot/FX factors are rejected rather than mapped or floored.
 ///
 /// # Arguments
 ///
 /// * `scenario` - Historical market scenario carrying the effective date, shifts,
-///   and hazard replay policies.
+///   optional metadata, and hazard replay policies.
 /// * `base_market` - Current market state, including the source hazard recipes
 ///   and discount curves needed to verify and replay credit spread quotes.
 /// * `provider` - Quote-recalibration service. Required for a nonzero credit
@@ -83,25 +334,24 @@ pub(crate) fn lookup_historical_vol_node(
 ///
 /// # Errors
 ///
-/// Returns an error for non-finite shifts, invalid credit tenors, missing
-/// dependencies or providers, invalid volatility coordinates or resulting
-/// volatilities, or failed quote recalibration.
+/// Returns an error for invalid scenario metadata, non-finite shifts, duplicate
+/// coordinates or reciprocal FX pairs, non-positive spot/FX factors, invalid
+/// credit tenors, missing dependencies or providers, invalid volatility
+/// coordinates or resulting volatilities, or failed quote recalibration.
 pub fn apply_market_scenario(
     scenario: &MarketScenario,
     base_market: &MarketContext,
     provider: Option<&dyn RecalibrationProvider>,
 ) -> Result<MarketContext> {
+    validate_scenario_metadata(scenario, None)?;
+    validate_scenario_shifts(scenario)?;
+
     let mut bumps: Vec<MarketBump> = Vec::with_capacity(scenario.shifts.len());
 
     let mut vol_shifts_by_surface: Vec<(CurveId, Vec<VolPointShift>)> = Vec::new();
     let mut credit_shifts: Vec<(CurveId, Vec<(f64, f64)>)> = Vec::new();
 
     for shift in &scenario.shifts {
-        if !shift.shift.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "historical scenario shifts must be finite".to_string(),
-            ));
-        }
         let bump = match &shift.factor {
             RiskFactorType::DiscountRate {
                 curve_id,
@@ -123,11 +373,6 @@ pub fn apply_market_scenario(
                 curve_id,
                 tenor_years,
             } => {
-                if !tenor_years.is_finite() || *tenor_years <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "historical credit tenor for '{curve_id}' must be finite and positive"
-                    )));
-                }
                 if shift.shift == 0.0 {
                     continue;
                 }
@@ -170,16 +415,7 @@ pub fn apply_market_scenario(
                     .iter_mut()
                     .find(|(id, _)| id == vol_surface_id)
                 {
-                    Some((_, shifts)) => {
-                        if let Some(existing) = shifts.iter_mut().find(|existing| {
-                            same_grid_coordinate(existing.expiry, *expiry_years)
-                                && same_grid_coordinate(existing.strike, *strike)
-                        }) {
-                            existing.amount += shift.shift;
-                        } else {
-                            shifts.push(point);
-                        }
-                    }
+                    Some((_, shifts)) => shifts.push(point),
                     None => vol_shifts_by_surface.push((vol_surface_id.clone(), vec![point])),
                 }
                 continue;
@@ -238,6 +474,9 @@ pub fn apply_market_scenario(
             _ => None,
         })
         .collect();
+    let mut rebuilt_hazards = Vec::new();
+    let staged_noncredit = (!discount_changes.is_empty() || !credit_shifts.is_empty())
+        .then(|| Arc::new(bumped_market.clone()));
     if !discount_changes.is_empty() {
         let hazards: Vec<_> = base_market
             .curve_ids()
@@ -250,6 +489,9 @@ pub fn apply_market_scenario(
             let provider =
                 provider.ok_or_else(|| provider_missing("historical_hazard_rate_dependency"))?;
             let source_market = Arc::new(base_market.clone());
+            let target_market = staged_noncredit.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Internal("missing staged noncredit market".to_string())
+            })?;
             for hazard in hazards {
                 let discount_curve_id = provider.get_hazard_discount_curve_id(&hazard)?;
                 if !discount_changes.contains(&discount_curve_id) {
@@ -265,14 +507,14 @@ pub fn apply_market_scenario(
                     let rebuilt = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
                         hazard,
                         source_market: Arc::clone(&source_market),
-                        target_market: Arc::new(bumped_market.clone()),
+                        target_market: Arc::clone(target_market),
                         discount_curve_id,
                         doc_clause: None,
                         cds_valuation_convention: None,
                         deal_quote_override: None,
                         action: HazardRecalibrationAction::DependencyMarketReplay,
                     })?;
-                    bumped_market.insert_mut(rebuilt.as_ref().clone())?;
+                    rebuilt_hazards.push(rebuilt);
                 }
             }
         }
@@ -281,21 +523,27 @@ pub fn apply_market_scenario(
     if !credit_shifts.is_empty() {
         let provider = provider.ok_or_else(|| provider_missing("historical_credit_spread"))?;
         let source_market = Arc::new(base_market.clone());
+        let target_market = staged_noncredit.as_ref().ok_or_else(|| {
+            finstack_quant_core::Error::Internal("missing staged noncredit market".to_string())
+        })?;
         for (curve_id, targets) in credit_shifts {
             let hazard = base_market.get_hazard(&curve_id)?;
             let discount_curve_id = provider.get_hazard_discount_curve_id(&hazard)?;
             let rebuilt = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
                 hazard,
                 source_market: Arc::clone(&source_market),
-                target_market: Arc::new(bumped_market.clone()),
+                target_market: Arc::clone(target_market),
                 discount_curve_id,
                 doc_clause: None,
                 cds_valuation_convention: None,
                 deal_quote_override: None,
                 action: HazardRecalibrationAction::SpreadBump(QuoteBump::TenorsBp(targets)),
             })?;
-            bumped_market.insert_mut(rebuilt.as_ref().clone())?;
+            rebuilt_hazards.push(rebuilt);
         }
+    }
+    for rebuilt in rebuilt_hazards {
+        bumped_market.insert_mut(rebuilt.as_ref().clone())?;
     }
     Ok(bumped_market)
 }
@@ -342,7 +590,10 @@ fn bump_curve_id(bump: &MarketBump) -> Option<CurveId> {
 /// Project one table row per risk-factor shift in `history` in scenario and shift order.
 ///
 /// Dates are ISO strings, shifts retain each factor's native units, and
-/// coordinates absent for a factor are nullable. Empty histories keep all columns.
+/// coordinates absent for a factor are nullable. Scenarios with no shifts
+/// (zero-shift identity scenarios) are preserved as a single row with null
+/// factor type and coordinate columns and a `0.0` shift. Empty histories keep
+/// all columns.
 ///
 /// # Arguments
 ///
@@ -352,7 +603,11 @@ pub fn market_history_to_table(
 ) -> Result<finstack_quant_core::table::TableEnvelope> {
     use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
-    let row_count: usize = history.scenarios.iter().map(|s| s.shifts.len()).sum();
+    let row_count: usize = history
+        .scenarios
+        .iter()
+        .map(|s| s.shifts.len().max(1))
+        .sum();
     let mut dates = Vec::with_capacity(row_count);
     let mut factor_types = Vec::with_capacity(row_count);
     let mut curve_ids = Vec::with_capacity(row_count);
@@ -367,6 +622,20 @@ pub fn market_history_to_table(
 
     for scenario in &history.scenarios {
         let date_str = scenario.date.to_string();
+        if scenario.shifts.is_empty() {
+            dates.push(date_str);
+            factor_types.push(None);
+            curve_ids.push(None);
+            tenor_years_col.push(None);
+            tickers.push(None);
+            bases.push(None);
+            quotes.push(None);
+            vol_surface_ids.push(None);
+            expiry_years_col.push(None);
+            strikes.push(None);
+            shifts.push(0.0);
+            continue;
+        }
         for shift in &scenario.shifts {
             dates.push(date_str.clone());
             shifts.push(shift.shift);
@@ -797,9 +1066,15 @@ mod tests {
                 point("VOL", 0.5, 100.0, 0.2),
             ],
         );
-        let shocked = apply_market_scenario(&duplicate, &market, None)?;
-        assert!((shocked.get_surface("VOL")?.vols()[0] - 0.1).abs() < 1e-12);
-        assert_eq!(&shocked.get_surface("VOL")?.vols()[1..], &[0.2; 3]);
+        let duplicate_err = apply_market_scenario(&duplicate, &market, None)
+            .expect_err("duplicate vol coordinates must be rejected instead of netted");
+        assert!(
+            duplicate_err
+                .to_string()
+                .contains("duplicate historical implied_vol"),
+            "unexpected duplicate error: {duplicate_err}"
+        );
+        assert_eq!(market.get_surface("VOL")?.vols(), &[0.2; 4]);
 
         for invalid in [
             point("VOL", 0.6, 100.0, 0.01),
@@ -900,6 +1175,210 @@ mod tests {
         assert_eq!(
             table.get_columns()[5].data,
             TableColumnData::NullableString(vec![None, None, Some("EUR".into()), None])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_coordinates_and_reciprocal_fx_pairs_are_rejected() -> Result<()> {
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+
+        let base_date = date!(2024 - 01 - 01);
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(base_date)
+            .day_count(DayCount::Act365F)
+            .knots(vec![(0.0, 1.0), (5.0, 0.85)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()?;
+        let provider = SimpleFxProvider::new();
+        provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])?;
+        let market = MarketContext::new()
+            .insert(curve)?
+            .insert_price("AAPL", MarketScalar::unitless(100.0)?)
+            .insert_fx(FxMatrix::new(Arc::new(provider), None));
+
+        let dup_rate = MarketScenario::new(
+            base_date,
+            vec![
+                RiskFactorShift {
+                    factor: RiskFactorType::DiscountRate {
+                        curve_id: "USD-OIS".into(),
+                        tenor_years: 5.0,
+                        grid_years: vec![1.0, 5.0, 10.0],
+                    },
+                    shift: 0.001,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::DiscountRate {
+                        curve_id: "USD-OIS".into(),
+                        tenor_years: 5.0,
+                        grid_years: vec![1.0, 5.0, 10.0],
+                    },
+                    shift: -0.001,
+                },
+            ],
+        );
+        assert!(
+            apply_market_scenario(&dup_rate, &market, None)
+                .expect_err("duplicate discount rate coordinate")
+                .to_string()
+                .contains("duplicate historical discount_rate")
+        );
+
+        let distinct_shape = MarketScenario::new(
+            base_date,
+            vec![
+                RiskFactorShift {
+                    factor: RiskFactorType::DiscountRate {
+                        curve_id: "USD-OIS".into(),
+                        tenor_years: 5.0,
+                        grid_years: vec![1.0, 5.0, 10.0],
+                    },
+                    shift: 0.001,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::DiscountRate {
+                        curve_id: "USD-OIS".into(),
+                        tenor_years: 5.0,
+                        grid_years: vec![2.0, 5.0, 15.0],
+                    },
+                    shift: 0.0005,
+                },
+            ],
+        );
+        assert!(apply_market_scenario(&distinct_shape, &market, None).is_ok());
+
+        let dup_credit = MarketScenario::new(
+            base_date,
+            vec![
+                RiskFactorShift {
+                    factor: RiskFactorType::CreditSpread {
+                        curve_id: "ACME".into(),
+                        tenor_years: 5.0,
+                    },
+                    shift: 0.0,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::CreditSpread {
+                        curve_id: "ACME".into(),
+                        tenor_years: 5.0,
+                    },
+                    shift: 0.001,
+                },
+            ],
+        );
+        assert!(
+            apply_market_scenario(&dup_credit, &market, None)
+                .expect_err("duplicate credit spread coordinate")
+                .to_string()
+                .contains("duplicate historical credit_spread")
+        );
+
+        let dup_spot = MarketScenario::new(
+            base_date,
+            vec![
+                RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "AAPL".into(),
+                    },
+                    shift: 0.05,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "AAPL".into(),
+                    },
+                    shift: -0.02,
+                },
+            ],
+        );
+        assert!(
+            apply_market_scenario(&dup_spot, &market, None)
+                .expect_err("duplicate equity spot")
+                .to_string()
+                .contains("duplicate historical equity_spot")
+        );
+
+        let dup_fx = MarketScenario::new(
+            base_date,
+            vec![
+                RiskFactorShift {
+                    factor: RiskFactorType::FxSpot {
+                        base: Currency::EUR,
+                        quote: Currency::USD,
+                    },
+                    shift: 0.02,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::FxSpot {
+                        base: Currency::USD,
+                        quote: Currency::EUR,
+                    },
+                    shift: -0.01,
+                },
+            ],
+        );
+        assert!(
+            apply_market_scenario(&dup_fx, &market, None)
+                .expect_err("reciprocal FX pair")
+                .to_string()
+                .contains("duplicate or reciprocal historical fx_spot pair")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_unshifted_hazard_policy_json_keys_are_rejected() {
+        let json = r#"{
+            "date": "2024-01-02",
+            "shifts": [],
+            "unshifted_hazard_policies": {
+                "ACME": "frozen_intensity",
+                "ACME": "refit_original_quotes"
+            }
+        }"#;
+        let err = serde_json::from_str::<MarketScenario>(json)
+            .expect_err("duplicate unshifted_hazard_policies keys must fail");
+        assert!(
+            err.to_string()
+                .contains("duplicate unshifted_hazard_policies key 'ACME'"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn market_history_to_table_preserves_zero_shift_identity_scenarios() -> Result<()> {
+        use finstack_quant_core::table::TableColumnData;
+
+        let d1 = date!(2024 - 01 - 02);
+        let d2 = date!(2024 - 01 - 03);
+        let history = MarketHistory::new(
+            d2,
+            vec![
+                MarketScenario::new(d1, vec![]),
+                MarketScenario::new(
+                    d2,
+                    vec![RiskFactorShift {
+                        factor: RiskFactorType::EquitySpot {
+                            ticker: "AAPL".into(),
+                        },
+                        shift: 0.05,
+                    }],
+                ),
+            ],
+        );
+        let table = market_history_to_table(&history)?;
+        assert_eq!(
+            table.get_columns()[0].data,
+            TableColumnData::String(vec!["2024-01-02".into(), "2024-01-03".into()])
+        );
+        assert_eq!(
+            table.get_columns()[1].data,
+            TableColumnData::NullableString(vec![None, Some("equity_spot".into())])
+        );
+        assert_eq!(
+            table.get_columns()[10].data,
+            TableColumnData::Float64(vec![0.0, 0.05])
         );
         Ok(())
     }

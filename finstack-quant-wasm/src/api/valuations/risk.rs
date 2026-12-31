@@ -5,10 +5,10 @@
 //! returning the `VarResult` plain object.
 
 use crate::api::core::market_context::load_market;
-use crate::utils::input::{from_js_json, js_opt_string, json_text, opt_from_js_json};
+use crate::utils::input::{from_js_json, js_opt_string, json_text};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_valuations::metrics::risk::MarketHistory;
+use finstack_quant_valuations::metrics::risk::{MarketHistory, VarConfig};
 use wasm_bindgen::prelude::*;
 
 /// Historical VaR and expected shortfall of a list of instruments.
@@ -25,10 +25,10 @@ use wasm_bindgen::prelude::*;
 /// @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
 /// @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
 /// @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.
-/// @param config - Optional `VarConfig` (JSON string or plain object): `confidence_level` (decimal strictly in `(0.5, 1)`), `method` (`"full_revaluation"` or `"taylor_approximation"`) and `reporting_currency` (required for mixed-currency or empty portfolios). Omit for the Rust default: 95%, full revaluation, natural currency.
+/// @param config - Required `VarConfig` (JSON string or plain object): explicit `confidence_level` (decimal strictly in `(0.5, 1)`), explicit `method` (`"full_revaluation"` or `"taylor_approximation"`), optional `reporting_currency` (required for mixed-currency or empty portfolios), required `taylor_step` in `(0, 1]` when `method` is `"taylor_approximation"`, and optional `allow_vol_edge_stencil` opt-in.
 /// @param model - Optional model key applied to every instrument; omit or `"default"` for each instrument's canonical pricing path.
-/// @returns `VarResult` plain object: signed `var` and `expected_shortfall` (`null` for an empty distribution), ascending `pnl_distribution`, `num_scenarios`, `confidence_level`, and `tail_mass`.
-/// @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0.5, 1)`, a non-empty portfolio has no scenarios, or a mixed-currency or empty portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
+/// @returns `VarResult` plain object: signed `var` and `expected_shortfall` (`null` for an empty distribution), ascending `pnl_distribution`, `num_scenarios`, `confidence_level`, `tail_mass`, chronological `scenario_pnls`, and request `provenance`.
+/// @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0.5, 1)`, a required `config` field or `taylor_step` is missing, a scenario violates cutoffs or duplicates a coordinate/FX pair, a non-empty portfolio has no scenarios, or a mixed-currency or empty portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
 #[wasm_bindgen(js_name = calculateVar, unchecked_return_type = "generated.valuations.VarResult")]
 pub fn calculate_var(
     #[wasm_bindgen(
@@ -41,10 +41,8 @@ pub fn calculate_var(
     #[wasm_bindgen(js_name = "historyJson", unchecked_param_type = "JsonInput")]
     history_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.valuations.VarConfig | string | null"
-    )]
-    config: Option<JsValue>,
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.VarConfig | string")]
+    config: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let parsed = finstack_quant_valuations::pricer::parse_boxed_instruments_from_json(&json_text(
@@ -55,7 +53,7 @@ pub fn calculate_var(
     let market = load_market(&market_json, "marketJson")?;
     let history: MarketHistory = from_js_json(&history_json, "historyJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let config = opt_from_js_json(config.as_ref(), "config")?;
+    let config: VarConfig = from_js_json(&config, "config")?;
     let model = js_opt_string(model.as_ref(), "model")?;
     let refs: Vec<_> = parsed.iter().map(|p| p.as_ref()).collect();
     let result = finstack_quant_valuations::pricer::calculate_var(
@@ -63,7 +61,7 @@ pub fn calculate_var(
         &market,
         &history,
         as_of,
-        config,
+        &config,
         model.as_deref(),
         finstack_quant_calibration::recalibration::pricing_options().recalibration_provider,
     )

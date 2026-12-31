@@ -9,23 +9,24 @@ use super::instruments::pricing::PyMarketHistory;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{InstrumentArg, extract_instrument};
-use crate::bindings::json_bridge::{extract_typed_or_serde, opt_py_to_serde};
+use crate::bindings::json_bridge::{extract_typed_or_serde, py_to_serde};
 use crate::errors::core_to_py;
+use finstack_quant_valuations::metrics::risk::VarConfig;
 use finstack_quant_valuations::metrics::risk::var_calculator::VarResult;
 use finstack_quant_valuations::pricer::calculate_var as rust_calculate_var;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "calculate_var")]
 #[pyfunction]
-#[pyo3(signature = (instruments, market, history, as_of, config=None, model=None))]
-#[pyo3(text_signature = "(instruments, market, history, as_of, config=None, model=None)")]
+#[pyo3(signature = (instruments, market, history, as_of, config, model=None))]
+#[pyo3(text_signature = "(instruments, market, history, as_of, config, model=None)")]
 fn calculate_var(
     py: Python<'_>,
     instruments: Vec<Bound<'_, PyAny>>,
     market: PyRef<'_, PyMarketContext>,
     history: &Bound<'_, PyAny>,
     as_of: &Bound<'_, PyAny>,
-    config: Option<&Bound<'_, PyAny>>,
+    config: &Bound<'_, PyAny>,
     model: Option<&str>,
 ) -> PyResult<PyVarResult> {
     let instruments = instruments
@@ -35,7 +36,7 @@ fn calculate_var(
     let history = extract_typed_or_serde(history, "MarketHistory", |history: &PyMarketHistory| {
         history.inner.clone()
     })?;
-    let config = opt_py_to_serde(py, config, "VarConfig")?;
+    let config: VarConfig = py_to_serde(py, config, "VarConfig")?;
     let market = &market.inner;
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
     py.detach(|| {
@@ -49,7 +50,7 @@ fn calculate_var(
             market,
             &history,
             as_of,
-            config,
+            &config,
             model,
             finstack_quant_calibration::recalibration::pricing_options().recalibration_provider,
         )

@@ -245,11 +245,12 @@ def test_calculate_var_typed_equal_envelope() -> None:
         ],
     )
     instruments = [_fixed_bond(), _frn()]
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
     _assert_same(
-        lambda: calculate_var(instruments, _market(), history, AS_OF),
-        lambda: calculate_var([_envelope(i) for i in instruments], _market(), history, AS_OF),
+        lambda: calculate_var(instruments, _market(), history, AS_OF, cfg),
+        lambda: calculate_var([_envelope(i) for i in instruments], _market(), history, AS_OF, cfg),
     )
-    _assert_text_refused(lambda: calculate_var([i.to_json() for i in instruments], _market(), history, AS_OF))
+    _assert_text_refused(lambda: calculate_var([i.to_json() for i in instruments], _market(), history, AS_OF, cfg))
 
 
 def test_structured_credit_metrics_typed_equal_envelope() -> None:

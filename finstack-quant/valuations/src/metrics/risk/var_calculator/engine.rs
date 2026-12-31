@@ -1,12 +1,10 @@
 //! Historical VaR calculation engine implementation.
 
-use std::collections::BTreeMap;
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use super::super::{
-    MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, UnshiftedHazardPolicy,
-    apply_market_scenario, lookup_historical_vol_node,
+    MarketHistory, MarketScenario, RiskFactorType, apply_market_scenario,
+    lookup_historical_vol_node, validate_scenario_metadata, validate_scenario_shifts,
 };
 use crate::instruments::Instrument;
 use crate::pricer::PricingDispatch;
@@ -18,10 +16,69 @@ use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-use finstack_quant_core::types::CurveId;
-use finstack_quant_core::{FxHashMap, Result};
+use finstack_quant_core::{FxHashSet, Result};
 
 use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One scenario's reporting-currency P&L in original chronological input order.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VarScenarioPnl {
+    /// Zero-based position in the supplied `MarketHistory::scenarios`.
+    pub index: usize,
+    /// Optional unique scenario identifier copied from the input scenario.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Historical observation date copied from the input scenario.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub date: Date,
+    /// Signed reporting-currency P&L for this scenario.
+    pub pnl: f64,
+}
+
+/// Request provenance recorded on a [`VarResult`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VarRequestProvenance {
+    /// Valuation date applied consistently to baseline and all scenario repricings.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub as_of: Date,
+    /// Reporting currency in which scenario P&Ls, VaR, and ES are expressed.
+    pub reporting_currency: Currency,
+    /// VaR calculation method executed.
+    pub method: VarMethod,
+    /// Explicit dimensionless Taylor step amplitude when `method` is `TaylorApproximation`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taylor_step: Option<f64>,
+    /// Whether the opt-in cubic Newton forward volatility-edge stencil was permitted.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_vol_edge_stencil: bool,
+}
+
+impl VarRequestProvenance {
+    fn from_config(config: &VarConfig, as_of: Date, reporting_currency: Currency) -> Self {
+        Self {
+            as_of,
+            reporting_currency,
+            method: config.method,
+            taylor_step: config.taylor_step,
+            allow_vol_edge_stencil: config.allow_vol_edge_stencil,
+        }
+    }
+
+    fn validate(&self, confidence_level: f64) -> Result<()> {
+        let mut config = VarConfig::new(confidence_level, self.method);
+        if let Some(step) = self.taylor_step {
+            config = config.with_taylor_step(step);
+        }
+        config = config.with_vol_edge_stencil(self.allow_vol_edge_stencil);
+        config.validate()
+    }
+}
 
 /// VaR calculation results.
 ///
@@ -29,7 +86,8 @@ use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
 /// reporting-currency scenario P&L distribution: R-7 quantile at `p = 1 - c`
 /// for VaR, and the empirical mean of exactly the lowest `p` mass for ES
 /// (see [`VarResult::from_distribution`]). Empty distributions yield `None`
-/// for both tail measures.
+/// for both tail measures. Chronological scenario P&Ls and request provenance
+/// are preserved alongside the ranked view.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[schemars(!try_from, deny_unknown_fields)]
 #[serde(try_from = "RawVarResult")]
@@ -61,6 +119,14 @@ pub struct VarResult {
 
     /// Tail mass `(1 - confidence_level) * num_scenarios` in observation units
     pub tail_mass: f64,
+
+    /// Scenario P&Ls in original chronological input order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenario_pnls: Vec<VarScenarioPnl>,
+
+    /// Request provenance (as-of date, reporting currency, method, stencil controls).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<VarRequestProvenance>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -72,6 +138,10 @@ struct RawVarResult {
     num_scenarios: usize,
     confidence_level: f64,
     tail_mass: f64,
+    #[serde(default)]
+    scenario_pnls: Vec<VarScenarioPnl>,
+    #[serde(default)]
+    provenance: Option<VarRequestProvenance>,
 }
 
 impl TryFrom<RawVarResult> for VarResult {
@@ -92,7 +162,29 @@ impl TryFrom<RawVarResult> for VarResult {
                 "VarResult pnl_distribution must be finite and sorted ascending".to_string(),
             ));
         }
-        let rebuilt = Self::from_distribution(raw.pnl_distribution, raw.confidence_level)?;
+        if let Some(provenance) = &raw.provenance {
+            provenance.validate(raw.confidence_level)?;
+        }
+        let rebuilt = if raw.scenario_pnls.is_empty() {
+            let mut result = Self::from_distribution(raw.pnl_distribution, raw.confidence_level)?;
+            result.provenance = raw.provenance;
+            result
+        } else {
+            let result =
+                Self::from_scenario_pnls(raw.scenario_pnls, raw.confidence_level, raw.provenance)?;
+            let matches_ranked = result.pnl_distribution.len() == raw.pnl_distribution.len()
+                && result
+                    .pnl_distribution
+                    .iter()
+                    .zip(&raw.pnl_distribution)
+                    .all(|(a, b)| a.total_cmp(b).is_eq());
+            if !matches_ranked {
+                return Err(finstack_quant_core::Error::Validation(
+                    "VarResult scenario_pnls do not match sorted pnl_distribution".to_string(),
+                ));
+            }
+            result
+        };
         let carried = (raw.var, raw.expected_shortfall, raw.tail_mass);
         let expected = (rebuilt.var, rebuilt.expected_shortfall, rebuilt.tail_mass);
         if carried != expected {
@@ -121,17 +213,17 @@ impl VarResult {
         )
     }
 
-    /// Create VaR result from P&L distribution.
+    /// Create VaR result from P&L distribution without scenario provenance rows.
     ///
     /// # Arguments
     ///
-    /// * `pnl_distribution` - Unsorted P&L values from historical simulation
-    /// * `confidence_level` - Confidence level in `(0.5, 1)` for VaR/ES calculation
+    /// * `pnl_distribution` - Unsorted P&L values from historical simulation.
+    /// * `confidence_level` - Confidence level strictly in `(0.5, 1)` for VaR/ES calculation.
     pub fn from_distribution(
         mut pnl_distribution: Vec<f64>,
         confidence_level: f64,
     ) -> Result<Self> {
-        VarConfig::new(confidence_level).validate()?;
+        VarConfig::new(confidence_level, VarMethod::FullRevaluation).validate()?;
 
         pnl_distribution.sort_unstable_by(f64::total_cmp);
 
@@ -145,6 +237,8 @@ impl VarResult {
                 num_scenarios,
                 confidence_level,
                 tail_mass: 0.0,
+                scenario_pnls: Vec::new(),
+                provenance: None,
             });
         }
 
@@ -166,83 +260,73 @@ impl VarResult {
             num_scenarios,
             confidence_level,
             tail_mass,
+            scenario_pnls: Vec::new(),
+            provenance: None,
         })
+    }
+
+    /// Create VaR result preserving chronological scenario rows and request provenance.
+    ///
+    /// # Arguments
+    ///
+    /// * `scenario_pnls` - Scenario P&Ls in original input order (`index == 0..len`).
+    /// * `confidence_level` - Confidence level strictly in `(0.5, 1)`.
+    /// * `provenance` - Optional request provenance validated against `confidence_level`.
+    pub fn from_scenario_pnls(
+        scenario_pnls: Vec<VarScenarioPnl>,
+        confidence_level: f64,
+        provenance: Option<VarRequestProvenance>,
+    ) -> Result<Self> {
+        if let Some(prov) = &provenance {
+            prov.validate(confidence_level)?;
+        }
+        let mut seen_ids = FxHashSet::default();
+        let mut distribution = Vec::with_capacity(scenario_pnls.len());
+        for (expected_idx, entry) in scenario_pnls.iter().enumerate() {
+            if entry.index != expected_idx {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "VarResult scenario_pnls index mismatch: expected {expected_idx}, got {}",
+                    entry.index
+                )));
+            }
+            if !entry.pnl.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "VaR P&L distribution contains non-finite values (NaN or inf)".to_string(),
+                ));
+            }
+            if let Some(id) = entry.id.as_deref() {
+                if id.trim().is_empty() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "VarResult scenario id must not be blank".to_string(),
+                    ));
+                }
+                if !seen_ids.insert(id) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "duplicate scenario id '{id}' in VarResult"
+                    )));
+                }
+            }
+            distribution.push(entry.pnl);
+        }
+        let mut result = Self::from_distribution(distribution, confidence_level)?;
+        result.scenario_pnls = scenario_pnls;
+        result.provenance = provenance;
+        Ok(result)
     }
 }
 
-fn validate_history_requests(history: &MarketHistory) -> Result<()> {
+fn validate_history_requests(history: &MarketHistory, as_of: Date) -> Result<()> {
+    let mut seen_ids: FxHashSet<&str> = FxHashSet::default();
     for scenario in &history.scenarios {
-        for shift in &scenario.shifts {
-            if !shift.shift.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "historical scenario shifts must be finite".to_string(),
-                ));
-            }
-            match &shift.factor {
-                RiskFactorType::DiscountRate {
-                    curve_id,
-                    tenor_years,
-                    grid_years,
-                }
-                | RiskFactorType::ForwardRate {
-                    curve_id,
-                    tenor_years,
-                    grid_years,
-                } => {
-                    if curve_id.as_str().trim().is_empty()
-                        || !tenor_years.is_finite()
-                        || *tenor_years <= 0.0
-                        || grid_years.is_empty()
-                    {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "rate shift factor requires non-blank curve_id, positive finite tenor_years, and non-empty grid_years".to_string(),
-                        ));
-                    }
-                }
-                RiskFactorType::CreditSpread {
-                    curve_id,
-                    tenor_years,
-                } => {
-                    if curve_id.as_str().trim().is_empty()
-                        || !tenor_years.is_finite()
-                        || *tenor_years <= 0.0
-                    {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "credit spread shift requires non-blank curve_id and positive finite tenor_years".to_string(),
-                        ));
-                    }
-                }
-                RiskFactorType::EquitySpot { ticker } => {
-                    if ticker.trim().is_empty() {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "equity spot shift requires a non-blank ticker".to_string(),
-                        ));
-                    }
-                }
-                RiskFactorType::FxSpot { base, quote } => {
-                    if base == quote {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "FX spot shift requires distinct base and quote currencies".to_string(),
-                        ));
-                    }
-                }
-                RiskFactorType::ImpliedVol {
-                    vol_surface_id,
-                    expiry_years,
-                    strike,
-                } => {
-                    if vol_surface_id.as_str().trim().is_empty()
-                        || !expiry_years.is_finite()
-                        || *expiry_years <= 0.0
-                        || !strike.is_finite()
-                    {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "implied volatility shift requires non-blank vol_surface_id, positive finite expiry_years, and finite strike".to_string(),
-                        ));
-                    }
-                }
-            }
+        validate_scenario_metadata(scenario, Some(as_of))?;
+        if let Some(id) = scenario.id.as_deref()
+            && !seen_ids.insert(id)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "duplicate historical scenario id '{id}'"
+            )));
         }
+        validate_scenario_shifts(scenario)?;
     }
     Ok(())
 }
@@ -261,11 +345,10 @@ fn validate_history_requests(history: &MarketHistory) -> Result<()> {
 /// * `instruments` - Instrument references to reprice under every scenario.
 /// * `base_market` - Unshocked market context used for baseline valuations and
 ///   as the source market that each scenario perturbs.
-/// * `history` - Ordered market scenarios or return history for the loss
-///   distribution.
+/// * `history` - Ordered market scenarios for the loss distribution.
 /// * `as_of` - Valuation date applied consistently to baseline and scenarios.
-/// * `config` - VaR method, confidence level strictly in `(0.5, 1)`, and
-///   reporting currency controlling the returned risk measures.
+/// * `config` - Explicit VaR method, confidence level strictly in `(0.5, 1)`,
+///   reporting currency, and directional Taylor controls.
 /// * `dispatch` - Pricing path reused for baseline, bumped, and scenario
 ///   valuations. [`PricingDispatch::InstrumentDefault`] uses each instrument's
 ///   canonical default; [`PricingDispatch::Registered`] preserves one explicit
@@ -276,7 +359,8 @@ fn validate_history_requests(history: &MarketHistory) -> Result<()> {
 /// # Returns
 ///
 /// VaR result including signed R-7 VaR, exact fractional empirical ES,
-/// tail mass in observation units, and the full P&L distribution.
+/// tail mass in observation units, the ranked P&L distribution, chronological
+/// scenario P&Ls, and request provenance.
 pub fn calculate_var_with_dispatch(
     instruments: &[&dyn Instrument],
     base_market: &MarketContext,
@@ -296,7 +380,7 @@ pub fn calculate_var_with_dispatch(
             config.method
         )));
     }
-    validate_history_requests(history)?;
+    validate_history_requests(history, as_of)?;
 
     let _span = tracing::debug_span!(
         "historical_var.calculate",
@@ -308,17 +392,24 @@ pub fn calculate_var_with_dispatch(
     .entered();
 
     if instruments.is_empty() {
-        let Some(_reporting_currency) = config.reporting_currency else {
+        let Some(reporting_currency) = config.reporting_currency else {
             return Err(finstack_quant_core::Error::Validation(
                 "Historical VaR requires an explicit reporting currency for an empty portfolio"
                     .to_string(),
             ));
         };
+        let provenance = VarRequestProvenance::from_config(config, as_of, reporting_currency);
         if history.is_empty() {
-            return VarResult::from_distribution(Vec::new(), config.confidence_level);
+            return VarResult::from_scenario_pnls(
+                Vec::new(),
+                config.confidence_level,
+                Some(provenance),
+            );
         }
-        let pnls = aggregate_scenario_pnls_par(history, base_market, as_of, |_| Ok(0.0), provider)?;
-        return VarResult::from_distribution(pnls, config.confidence_level);
+        let pnls =
+            aggregate_scenario_pnls_par(history, base_market, as_of, |_, _| Ok(0.0), provider)?;
+        let rows = build_scenario_rows(history, pnls);
+        return VarResult::from_scenario_pnls(rows, config.confidence_level, Some(provenance));
     }
     if history.is_empty() {
         return Err(finstack_quant_core::Error::Validation(
@@ -352,6 +443,21 @@ pub fn calculate_var_with_dispatch(
     }
 }
 
+fn build_scenario_rows(history: &MarketHistory, pnls: Vec<f64>) -> Vec<VarScenarioPnl> {
+    history
+        .scenarios
+        .iter()
+        .enumerate()
+        .zip(pnls)
+        .map(|((index, scenario), pnl)| VarScenarioPnl {
+            index,
+            id: scenario.id.clone(),
+            date: scenario.date,
+            pnl,
+        })
+        .collect()
+}
+
 pub(super) fn reprice_with_dispatch(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -359,6 +465,176 @@ pub(super) fn reprice_with_dispatch(
     dispatch: &PricingDispatch,
 ) -> Result<Money> {
     dispatch.price_money(instrument, market, as_of, Default::default())
+}
+
+fn reprice_raw_checked(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: Date,
+    dispatch: &PricingDispatch,
+) -> Result<f64> {
+    let raw = dispatch.price_raw(instrument, market, as_of)?;
+    if !raw.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "non-finite raw price {raw} for instrument '{}'",
+            instrument.id()
+        )));
+    }
+    Ok(raw)
+}
+
+fn scaled_scenario(
+    scenario: &MarketScenario,
+    amplitude: f64,
+    as_of: Date,
+) -> Result<MarketScenario> {
+    if !amplitude.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Taylor scenario amplitude must be finite".to_string(),
+        ));
+    }
+    let mut scaled = scenario.clone().at_date(as_of);
+    for shift in &mut scaled.shifts {
+        let value = shift.shift * amplitude;
+        if !value.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "scaled scenario shift must be finite".to_string(),
+            ));
+        }
+        shift.shift = value;
+    }
+    Ok(scaled)
+}
+
+/// Apply an instrument-level FX quote override shock matching `scenario` scaled
+/// by `amplitude`, preserving reciprocal orientation by dividing by the move factor.
+fn apply_fx_quote_overrides(
+    instrument: &dyn Instrument,
+    scenario: &MarketScenario,
+    amplitude: f64,
+    as_of: Date,
+) -> Result<Option<Box<dyn Instrument>>> {
+    let Some((base, quote)) = instrument.fx_exposure() else {
+        return Ok(None);
+    };
+    for shift in &scenario.shifts {
+        let RiskFactorType::FxSpot {
+            base: s_base,
+            quote: s_quote,
+        } = &shift.factor
+        else {
+            continue;
+        };
+        let relative = if (*s_base, *s_quote) == (base, quote) {
+            amplitude * shift.shift
+        } else if (*s_base, *s_quote) == (quote, base) {
+            let factor = 1.0 + amplitude * shift.shift;
+            if !factor.is_finite() || factor <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "FX scenario shift for {s_base}/{s_quote} leaves non-positive rate factor at amplitude {amplitude}"
+                )));
+            }
+            1.0 / factor - 1.0
+        } else {
+            continue;
+        };
+        if !relative.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "oriented FX quote override shift must be finite".to_string(),
+            ));
+        }
+        if relative == 0.0 {
+            return Ok(None);
+        }
+        return Ok(instrument.with_bumped_fx_quote(relative, as_of));
+    }
+    Ok(None)
+}
+
+struct PreparedBook<'a> {
+    instruments: &'a [&'a dyn Instrument],
+    currencies: Vec<Currency>,
+    reporting_currency: Currency,
+    base_amounts: Vec<f64>,
+    as_of: Date,
+    dispatch: &'a PricingDispatch,
+}
+
+impl<'a> PreparedBook<'a> {
+    fn prepare(
+        instruments: &'a [&'a dyn Instrument],
+        base_market: &MarketContext,
+        as_of: Date,
+        requested_currency: Option<Currency>,
+        dispatch: &'a PricingDispatch,
+    ) -> Result<Self> {
+        let base_values_money: Vec<Money> = instruments
+            .iter()
+            .map(|inst| reprice_with_dispatch(*inst, base_market, as_of, dispatch))
+            .collect::<Result<_>>()?;
+        let reporting_currency = resolve_reporting_currency_from_values(
+            &base_values_money,
+            requested_currency,
+            "Historical VaR",
+        )?;
+        let currencies: Vec<Currency> = base_values_money.iter().map(Money::currency).collect();
+        let base_amounts: Vec<f64> = instruments
+            .iter()
+            .zip(&currencies)
+            .map(|(inst, &currency)| {
+                let raw = reprice_raw_checked(*inst, base_market, as_of, dispatch)?;
+                convert_amount_to_reporting(
+                    raw,
+                    currency,
+                    reporting_currency,
+                    base_market,
+                    as_of,
+                    "Historical VaR",
+                )
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            instruments,
+            currencies,
+            reporting_currency,
+            base_amounts,
+            as_of,
+            dispatch,
+        })
+    }
+
+    fn delta_raw_reporting(
+        &self,
+        market: &MarketContext,
+        scenario: &MarketScenario,
+        amplitude: f64,
+    ) -> Result<f64> {
+        let mut acc = NeumaierAccumulator::new();
+        for ((inst, &currency), &base_amount) in self
+            .instruments
+            .iter()
+            .zip(&self.currencies)
+            .zip(&self.base_amounts)
+        {
+            let overridden = if amplitude != 0.0 {
+                apply_fx_quote_overrides(*inst, scenario, amplitude, self.as_of)?
+            } else {
+                None
+            };
+            let active_inst = overridden.as_deref().unwrap_or(*inst);
+            let raw = reprice_raw_checked(active_inst, market, self.as_of, self.dispatch)?;
+            let amount = convert_amount_to_reporting(
+                raw,
+                currency,
+                self.reporting_currency,
+                market,
+                self.as_of,
+                "Historical VaR",
+            )?;
+            acc.add(amount - base_amount)?;
+        }
+        acc.get_total()
+    }
 }
 
 pub(super) fn aggregate_scenario_pnls_par<F>(
@@ -369,12 +645,12 @@ pub(super) fn aggregate_scenario_pnls_par<F>(
     provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
 ) -> Result<Vec<f64>>
 where
-    F: Fn(&MarketContext) -> Result<f64> + Send + Sync,
+    F: Fn(&MarketScenario, &MarketContext) -> Result<f64> + Send + Sync,
 {
-    let map_scenario = |scenario: &super::super::MarketScenario| {
+    let map_scenario = |scenario: &MarketScenario| {
         let scenario = scenario.clone().at_date(as_of);
         let scenario_market = apply_market_scenario(&scenario, base_market, provider.as_deref())?;
-        scenario_pnl(&scenario_market)
+        scenario_pnl(&scenario, &scenario_market)
     };
 
     finstack_quant_core::parallel::try_map_ordered(&history.scenarios, map_scenario)
@@ -396,49 +672,22 @@ pub(super) fn calculate_var_full_revaluation(
     )
     .entered();
 
-    let base_values_money: Vec<Money> = instruments
-        .iter()
-        .map(|inst| reprice_with_dispatch(*inst, base_market, as_of, dispatch))
-        .collect::<Result<_>>()?;
-    let reporting_currency = resolve_reporting_currency_from_values(
-        &base_values_money,
+    let book = PreparedBook::prepare(
+        instruments,
+        base_market,
+        as_of,
         config.reporting_currency,
-        "Historical VaR",
+        dispatch,
     )?;
-    let base_values: Vec<f64> = base_values_money
-        .iter()
-        .map(|value| {
-            convert_amount_to_reporting(
-                value.amount(),
-                value.currency(),
-                reporting_currency,
-                base_market,
-                as_of,
-                "Historical VaR",
-            )
-        })
-        .collect::<Result<_>>()?;
 
-    let scenario_pnl = move |scenario_market: &MarketContext| {
-        let mut acc = NeumaierAccumulator::new();
-        for (inst, base_amount) in instruments.iter().zip(base_values.iter()) {
-            let priced = reprice_with_dispatch(*inst, scenario_market, as_of, dispatch)?;
-            let scenario_amount = convert_amount_to_reporting(
-                priced.amount(),
-                priced.currency(),
-                reporting_currency,
-                scenario_market,
-                as_of,
-                "Historical VaR",
-            )?;
-            acc.add(scenario_amount - base_amount)?;
-        }
-        acc.get_total()
+    let scenario_pnl = |scenario: &MarketScenario, scenario_market: &MarketContext| {
+        book.delta_raw_reporting(scenario_market, scenario, 1.0)
     };
 
     let pnls = aggregate_scenario_pnls_par(history, base_market, as_of, scenario_pnl, provider)?;
-
-    VarResult::from_distribution(pnls, config.confidence_level)
+    let rows = build_scenario_rows(history, pnls);
+    let provenance = VarRequestProvenance::from_config(config, as_of, book.reporting_currency);
+    VarResult::from_scenario_pnls(rows, config.confidence_level, Some(provenance))
 }
 
 pub(super) fn resolve_reporting_currency_from_values(
@@ -495,612 +744,147 @@ pub(super) fn convert_amount_to_reporting(
             FxConversionPolicy::CashflowDate,
         ))?
         .rate;
-    Ok(amount * rate)
+    let converted = amount * rate;
+    if !converted.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context_name} produced non-finite FX-converted amount for {from_currency}->{reporting_currency}"
+        )));
+    }
+    Ok(converted)
 }
 
-/// Pre-resolved instrument market dependencies and FX pairs (including
-/// triangulation legs) used to filter Taylor scenarios without per-scenario
-/// dependency discovery.
-pub(super) struct TaylorInstrumentDeps {
-    deps: crate::instruments::MarketDependencies,
-    single_discount_curve: Option<CurveId>,
-    has_vol_deps: bool,
-    fx_directions: Vec<(Currency, Currency)>,
+/// Unequal-width central second-order directional Taylor approximation at unit
+/// scenario amplitude using actual amplitudes `-c, 0, +a` with `a, c > 0`.
+///
+/// Evaluates `f'(0) + 0.5 * f''(0)` of the quadratic interpolant:
+/// `(c * d+ + a * d-) / (a + c) + (d+ - d-) / (a + c)`.
+pub(super) fn unequal_central_taylor(
+    f0: f64,
+    f_pos: f64,
+    f_neg: f64,
+    a: f64,
+    c: f64,
+) -> Result<f64> {
+    if !a.is_finite() || !c.is_finite() || a <= 0.0 || c <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "central Taylor stencil requires finite positive amplitudes, got a={a}, c={c}"
+        )));
+    }
+    let d_pos = (f_pos - f0) / a;
+    let d_neg = (f0 - f_neg) / c;
+    let span = a + c;
+    let first = (c * d_pos + a * d_neg) / span;
+    let half_second = (d_pos - d_neg) / span;
+    let result = first + half_second;
+    if !d_pos.is_finite()
+        || !d_neg.is_finite()
+        || !first.is_finite()
+        || !half_second.is_finite()
+        || !result.is_finite()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "central directional Taylor evaluation produced a non-finite result".to_string(),
+        ));
+    }
+    Ok(result)
 }
 
-fn history_has_fx_shift(history: &MarketHistory) -> bool {
-    history.iter().any(|scenario| {
-        scenario
-            .shifts
-            .iter()
-            .any(|shift| matches!(shift.factor, RiskFactorType::FxSpot { .. }))
-    })
+/// Irregular cubic Newton forward second-order directional Taylor approximation
+/// at unit scenario amplitude through `0 < e1 < e2 < e3`.
+///
+/// Returns `D01 + (1 - e1) * D012 + (e1 * e2 - e1 - e2) * D0123`, the opening
+/// first derivative plus half the second derivative at `0`.
+pub(super) fn irregular_forward_taylor(
+    f0: f64,
+    f1: f64,
+    f2: f64,
+    f3: f64,
+    e1: f64,
+    e2: f64,
+    e3: f64,
+) -> Result<f64> {
+    if !e1.is_finite() || !e2.is_finite() || !e3.is_finite() || !(0.0 < e1 && e1 < e2 && e2 < e3) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "forward cubic Taylor stencil requires strictly increasing finite positive amplitudes, got ({e1}, {e2}, {e3})"
+        )));
+    }
+    let d01 = (f1 - f0) / e1;
+    let d12 = (f2 - f1) / (e2 - e1);
+    let d23 = (f3 - f2) / (e3 - e2);
+    let d012 = (d12 - d01) / e2;
+    let d123 = (d23 - d12) / (e3 - e1);
+    let d0123 = (d123 - d012) / e3;
+    let result = d01 + (1.0 - e1) * d012 + (e1 * e2 - e1 - e2) * d0123;
+    if !d01.is_finite()
+        || !d12.is_finite()
+        || !d23.is_finite()
+        || !d012.is_finite()
+        || !d123.is_finite()
+        || !d0123.is_finite()
+        || !result.is_finite()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "forward cubic directional Taylor evaluation produced a non-finite result".to_string(),
+        ));
+    }
+    Ok(result)
 }
 
-impl TaylorInstrumentDeps {
-    fn resolve(
-        instrument: &dyn Instrument,
-        currency: Currency,
-        reporting_currency: Currency,
-        has_fx_shift: bool,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<Self> {
-        let deps = instrument.market_dependencies_at(market, as_of)?;
-        let need_fx = has_fx_shift && (currency != reporting_currency || !deps.fx_pairs.is_empty());
-        Self::from_deps(deps, currency, reporting_currency, need_fx, market, as_of)
-    }
-
-    fn from_deps(
-        deps: crate::instruments::MarketDependencies,
-        currency: Currency,
-        reporting_currency: Currency,
-        has_fx_shift: bool,
-        market: &MarketContext,
-        as_of: Date,
-    ) -> Result<Self> {
-        let single_discount_curve = if deps.curves.discount_curves.len() == 1 {
-            deps.curves.discount_curves.iter().next().cloned()
-        } else {
-            None
-        };
-        let has_vol_deps = !deps.volatility_dependencies.is_empty();
-        let mut fx_directions = Vec::new();
-        if has_fx_shift {
-            let queries = deps
-                .fx_pairs
-                .iter()
-                .map(|pair| (pair.base, pair.quote))
-                .chain((currency != reporting_currency).then_some((currency, reporting_currency)));
-            for (base, quote) in queries.filter(|(base, quote)| base != quote) {
-                fx_directions.push((base, quote));
-                let fx = market.fx_required()?;
-                let rate = fx.rate(FxQuery::new(
-                    base,
-                    quote,
-                    as_of,
-                    FxConversionPolicy::CashflowDate,
-                ))?;
-                if rate.triangulated
-                    && let Some(pivot) = fx.config().pivot_currency
-                {
-                    fx_directions.extend([(base, pivot), (pivot, quote)]);
-                }
-            }
-        }
-        Ok(Self {
-            deps,
-            single_discount_curve,
-            has_vol_deps,
-            fx_directions,
-        })
-    }
-
-    #[inline]
-    fn is_relevant(&self, factor: &RiskFactorType) -> bool {
-        match factor {
-            RiskFactorType::DiscountRate { curve_id, .. } => {
-                if let Some(single) = &self.single_discount_curve {
-                    single == curve_id
-                } else {
-                    self.deps.curves.discount_curves.contains(curve_id)
-                }
-            }
-            RiskFactorType::ForwardRate { curve_id, .. } => {
-                self.deps.curves.forward_curves.contains(curve_id)
-            }
-            RiskFactorType::CreditSpread { curve_id, .. } => {
-                self.deps.curves.credit_curves.contains(curve_id)
-            }
-            RiskFactorType::EquitySpot { ticker } => self.deps.market_scalar_ids.contains(ticker),
-            RiskFactorType::ImpliedVol { vol_surface_id, .. } => self
-                .deps
-                .volatility_dependencies
-                .iter()
-                .any(|d| &d.vol_surface_id == vol_surface_id),
-            RiskFactorType::FxSpot { base, quote } => self
-                .fx_directions
-                .iter()
-                .any(|&(from, to)| (from, to) == (*base, *quote) || (from, to) == (*quote, *base)),
-        }
-    }
-
-    fn net_relevant_shifts<'a>(
-        &self,
-        scenario: &'a MarketScenario,
-        net: &mut Vec<(&'a RiskFactorType, f64)>,
-    ) {
-        net.clear();
-        for shift in scenario
-            .shifts
-            .iter()
-            .filter(|shift| self.is_relevant(&shift.factor))
-        {
-            // Only repeated volatility nodes are netted before applying gamma.
-            // Factor equality compares both exact coordinates and the surface ID.
-            if matches!(shift.factor, RiskFactorType::ImpliedVol { .. })
-                && let Some((_, amount)) =
-                    net.iter_mut().find(|(factor, _)| *factor == &shift.factor)
-            {
-                *amount += shift.shift;
-            } else {
-                net.push((&shift.factor, shift.shift));
-            }
-        }
-    }
-}
-
-/// Keep only dependencies of this instrument. FX conversion into the reporting
-/// currency is itself a dependency, even for a fixed local-currency cash claim.
-#[cfg(test)]
-pub(super) fn relevant_taylor_scenario(
-    instrument: &dyn Instrument,
-    currency: Currency,
-    reporting_currency: Currency,
+/// Check whether the negative stencil amplitude `-h` crosses a volatility `>= 0`
+/// boundary (or an invalid spot/FX boundary).
+fn negative_step_needs_vol_edge_stencil(
     scenario: &MarketScenario,
-    market: &MarketContext,
-    as_of: Date,
-) -> Result<MarketScenario> {
-    let has_fx_shift = scenario
-        .shifts
-        .iter()
-        .any(|shift| matches!(shift.factor, RiskFactorType::FxSpot { .. }));
-    let deps = TaylorInstrumentDeps::resolve(
-        instrument,
-        currency,
-        reporting_currency,
-        has_fx_shift,
-        market,
-        as_of,
-    )?;
-    let mut net = Vec::new();
-    deps.net_relevant_shifts(scenario, &mut net);
-    Ok(MarketScenario {
-        shifts: net
-            .into_iter()
-            .map(|(factor, shift)| RiskFactorShift {
-                factor: factor.clone(),
-                shift,
-            })
-            .collect(),
-        ..scenario.clone()
-    })
-}
-
-fn canonical_f64_bits(value: f64) -> u64 {
-    if value == 0.0 {
-        0.0_f64.to_bits()
-    } else {
-        value.to_bits()
-    }
-}
-
-/// Borrow the historical rate grid without allocating a vector of bits per shift.
-/// Use the same bitwise identity as scalar coordinates, normalizing signed zero.
-#[derive(Debug, Clone, Copy)]
-struct TaylorGrid<'a>(&'a [f64]);
-
-impl PartialEq for TaylorGrid<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.iter().copied().map(canonical_f64_bits).eq(other
-            .0
-            .iter()
-            .copied()
-            .map(canonical_f64_bits))
-    }
-}
-
-impl Eq for TaylorGrid<'_> {}
-
-impl Hash for TaylorGrid<'_> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.len().hash(state);
-        for &year in self.0 {
-            canonical_f64_bits(year).hash(state);
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum TaylorFactorKey<'a> {
-    DiscountRate {
-        curve_id: &'a CurveId,
-        tenor_bits: u64,
-        grid: TaylorGrid<'a>,
-        policies: &'a BTreeMap<CurveId, UnshiftedHazardPolicy>,
-    },
-    ForwardRate {
-        curve_id: &'a CurveId,
-        tenor_bits: u64,
-        grid: TaylorGrid<'a>,
-    },
-    CreditSpread {
-        curve_id: &'a CurveId,
-        tenor_bits: u64,
-    },
-    EquitySpot {
-        ticker: &'a str,
-    },
-    FxSpot {
-        base: Currency,
-        quote: Currency,
-    },
-    ImpliedVol {
-        vol_surface_id: &'a CurveId,
-        expiry_bits: u64,
-        strike_bits: u64,
-    },
-}
-
-impl<'a> TaylorFactorKey<'a> {
-    fn from_factor(
-        factor: &'a RiskFactorType,
-        unshifted_hazard_policies: &'a BTreeMap<CurveId, UnshiftedHazardPolicy>,
-    ) -> Self {
-        match factor {
-            RiskFactorType::DiscountRate {
-                curve_id,
-                tenor_years,
-                grid_years,
-            } => Self::DiscountRate {
-                curve_id,
-                tenor_bits: canonical_f64_bits(*tenor_years),
-                grid: TaylorGrid(grid_years),
-                policies: unshifted_hazard_policies,
-            },
-            RiskFactorType::ForwardRate {
-                curve_id,
-                tenor_years,
-                grid_years,
-            } => Self::ForwardRate {
-                curve_id,
-                tenor_bits: canonical_f64_bits(*tenor_years),
-                grid: TaylorGrid(grid_years),
-            },
-            RiskFactorType::CreditSpread {
-                curve_id,
-                tenor_years,
-            } => Self::CreditSpread {
-                curve_id,
-                tenor_bits: canonical_f64_bits(*tenor_years),
-            },
-            RiskFactorType::EquitySpot { ticker } => Self::EquitySpot { ticker },
-            RiskFactorType::FxSpot { base, quote } => Self::FxSpot {
-                base: *base,
-                quote: *quote,
-            },
+    base_market: &MarketContext,
+    h: f64,
+) -> Result<bool> {
+    let mut needs_vol_edge = false;
+    for shift in &scenario.shifts {
+        match &shift.factor {
+            RiskFactorType::EquitySpot { ticker } => {
+                let factor = 1.0 - h * shift.shift;
+                if !factor.is_finite() || factor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Taylor negative step (-{h}) leaves a non-positive equity_spot factor for '{ticker}'"
+                    )));
+                }
+            }
+            RiskFactorType::FxSpot { base, quote } => {
+                let factor = 1.0 - h * shift.shift;
+                if !factor.is_finite() || factor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Taylor negative step (-{h}) leaves a non-positive fx_spot factor for {base}/{quote}"
+                    )));
+                }
+            }
             RiskFactorType::ImpliedVol {
                 vol_surface_id,
                 expiry_years,
                 strike,
-            } => Self::ImpliedVol {
-                vol_surface_id,
-                expiry_bits: canonical_f64_bits(*expiry_years),
-                strike_bits: canonical_f64_bits(*strike),
-            },
-        }
-    }
-}
-
-/// Validate a single Taylor shift against `market` and return the symmetric
-/// bump limit in factor units (`f64::INFINITY` if unbounded below).
-fn validate_taylor_shift_and_limit(
-    factor: &RiskFactorType,
-    shift: f64,
-    market: &MarketContext,
-) -> Result<f64> {
-    if !shift.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "Taylor scenario shifts must be finite".into(),
-        ));
-    }
-    match factor {
-        RiskFactorType::ImpliedVol {
-            vol_surface_id,
-            expiry_years,
-            strike,
-        } => {
-            let surface = market.get_surface(vol_surface_id)?;
-            let vol = lookup_historical_vol_node(
-                surface.as_ref(),
-                vol_surface_id,
-                *expiry_years,
-                *strike,
-                "Taylor",
-            )?;
-            if vol + shift < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Taylor volatility scenario would be negative".into(),
-                ));
+            } => {
+                let surface = base_market.get_surface(vol_surface_id)?;
+                let base_vol = lookup_historical_vol_node(
+                    surface.as_ref(),
+                    vol_surface_id,
+                    *expiry_years,
+                    *strike,
+                    "Taylor",
+                )?;
+                let neg_vol = base_vol - h * shift.shift;
+                if !neg_vol.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Taylor negative step (-{h}) produced non-finite volatility on '{vol_surface_id}'"
+                    )));
+                }
+                if neg_vol < 0.0 {
+                    needs_vol_edge = true;
+                }
             }
-            Ok(vol)
-        }
-        RiskFactorType::EquitySpot { .. } | RiskFactorType::FxSpot { .. } => {
-            if shift <= -1.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Taylor relative-price scenario must leave a positive price".into(),
-                ));
-            }
-            Ok(1.0)
-        }
-        RiskFactorType::DiscountRate { .. }
-        | RiskFactorType::ForwardRate { .. }
-        | RiskFactorType::CreditSpread { .. } => Ok(f64::INFINITY),
-    }
-}
-
-/// Compute first- and second-order finite-difference sensitivities `(delta, gamma)`
-/// for a single risk factor at `base_market`, in reporting currency per unit of shift.
-pub(super) fn compute_factor_sensitivity(
-    factor: &RiskFactorType,
-    symmetric_limit: f64,
-    base_value: f64,
-    mut price_shift: impl FnMut(f64) -> Result<f64>,
-) -> Result<(f64, f64)> {
-    let unit: f64 = match factor {
-        RiskFactorType::DiscountRate { .. }
-        | RiskFactorType::ForwardRate { .. }
-        | RiskFactorType::CreditSpread { .. } => 1e-4,
-        RiskFactorType::EquitySpot { .. }
-        | RiskFactorType::FxSpot { .. }
-        | RiskFactorType::ImpliedVol { .. } => 0.01,
-    };
-
-    if symmetric_limit > 0.0 {
-        let h = unit.min(symmetric_limit * 0.5);
-        let up = price_shift(h)?;
-        let down = price_shift(-h)?;
-        let delta = (up - down) / (2.0 * h);
-        let gamma = (up - 2.0 * base_value + down) / (h * h);
-        Ok((delta, gamma))
-    } else {
-        let h = unit / 3.0;
-        let p1 = price_shift(h)?;
-        let p2 = price_shift(2.0 * h)?;
-        let p3 = price_shift(3.0 * h)?;
-        let delta = (-11.0 * base_value + 18.0 * p1 - 9.0 * p2 + 2.0 * p3) / (6.0 * h);
-        let gamma = (2.0 * base_value - 5.0 * p1 + 4.0 * p2 - p3) / (h * h);
-        Ok((delta, gamma))
-    }
-}
-
-struct FastRateFactorEntry<'a> {
-    tenor_bits: u64,
-    is_discount: bool,
-    policies_empty: bool,
-    curve_id: &'a CurveId,
-    grid: &'a [f64],
-    policies: &'a BTreeMap<CurveId, UnshiftedHazardPolicy>,
-    sensitivity: (f64, f64),
-}
-
-struct TaylorProcessCtx<'a, 'b> {
-    instrument: &'b dyn Instrument,
-    base_market: &'a MarketContext,
-    as_of: Date,
-    dispatch: &'b PricingDispatch,
-    provider: Option<&'b dyn crate::recalibration::RecalibrationProvider>,
-    currency: Currency,
-    reporting_currency: Currency,
-    base_value: f64,
-    fast_rate_cache: Vec<FastRateFactorEntry<'a>>,
-    sensitivities: FxHashMap<TaylorFactorKey<'a>, (f64, f64)>,
-}
-
-#[inline(always)]
-fn entry_matches<'a>(
-    entry: &FastRateFactorEntry<'a>,
-    is_discount: bool,
-    curve_id: &CurveId,
-    tenor_bits: u64,
-    grid: &[f64],
-    policies: &BTreeMap<CurveId, UnshiftedHazardPolicy>,
-) -> bool {
-    entry.tenor_bits == tenor_bits
-        && entry.is_discount == is_discount
-        && ((entry.policies_empty && policies.is_empty()) || entry.policies == policies)
-        && entry.curve_id == curve_id
-        && entry.grid == grid
-}
-
-#[inline]
-fn eval_taylor_factor<'a>(
-    ctx: &mut TaylorProcessCtx<'a, '_>,
-    scenario: &'a MarketScenario,
-    factor: &'a RiskFactorType,
-    dx: f64,
-    hint_idx: usize,
-) -> Result<(f64, f64)> {
-    if dx == 0.0 {
-        validate_taylor_shift_and_limit(factor, dx, ctx.base_market)?;
-        return Ok((0.0, 0.0));
-    }
-    if !dx.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "Taylor scenario shifts must be finite".into(),
-        ));
-    }
-
-    let fast_lookup = match factor {
-        RiskFactorType::DiscountRate {
-            curve_id,
-            tenor_years,
-            grid_years,
-        } => Some((
-            true,
-            curve_id,
-            canonical_f64_bits(*tenor_years),
-            grid_years.as_slice(),
-        )),
-        RiskFactorType::ForwardRate {
-            curve_id,
-            tenor_years,
-            grid_years,
-        } => Some((
-            false,
-            curve_id,
-            canonical_f64_bits(*tenor_years),
-            grid_years.as_slice(),
-        )),
-        _ => None,
-    };
-
-    if let Some((is_discount, curve_id, tenor_bits, grid)) = fast_lookup {
-        if let Some(entry) = ctx.fast_rate_cache.get(hint_idx)
-            && entry_matches(
-                entry,
-                is_discount,
-                curve_id,
-                tenor_bits,
-                grid,
-                &scenario.unshifted_hazard_policies,
-            )
-        {
-            return Ok(entry.sensitivity);
-        }
-        if let Some(entry) = ctx.fast_rate_cache.iter().find(|entry| {
-            entry_matches(
-                entry,
-                is_discount,
-                curve_id,
-                tenor_bits,
-                grid,
-                &scenario.unshifted_hazard_policies,
-            )
-        }) {
-            return Ok(entry.sensitivity);
+            RiskFactorType::DiscountRate { .. }
+            | RiskFactorType::ForwardRate { .. }
+            | RiskFactorType::CreditSpread { .. } => {}
         }
     }
-
-    eval_taylor_factor_cold(ctx, scenario, factor, dx, fast_lookup)
-}
-
-#[cold]
-#[inline(never)]
-fn eval_taylor_factor_cold<'a>(
-    ctx: &mut TaylorProcessCtx<'a, '_>,
-    scenario: &'a MarketScenario,
-    factor: &'a RiskFactorType,
-    dx: f64,
-    fast_lookup: Option<(bool, &'a CurveId, u64, &'a [f64])>,
-) -> Result<(f64, f64)> {
-    let symmetric_limit = validate_taylor_shift_and_limit(factor, dx, ctx.base_market)?;
-    let key = TaylorFactorKey::from_factor(factor, &scenario.unshifted_hazard_policies);
-    if let Some(&cached) = ctx.sensitivities.get(&key) {
-        return Ok(cached);
-    }
-
-    let computed =
-        compute_factor_sensitivity(factor, symmetric_limit, ctx.base_value, |bump_size| {
-            let mut single_factor_scenario = MarketScenario::new(
-                ctx.as_of,
-                vec![RiskFactorShift {
-                    factor: factor.clone(),
-                    shift: bump_size,
-                }],
-            );
-            if matches!(factor, RiskFactorType::DiscountRate { .. }) {
-                single_factor_scenario.unshifted_hazard_policies =
-                    scenario.unshifted_hazard_policies.clone();
-            }
-            let bumped_market =
-                apply_market_scenario(&single_factor_scenario, ctx.base_market, ctx.provider)?;
-            let raw = ctx
-                .dispatch
-                .price_raw(ctx.instrument, &bumped_market, ctx.as_of)?;
-            convert_amount_to_reporting(
-                raw,
-                ctx.currency,
-                ctx.reporting_currency,
-                &bumped_market,
-                ctx.as_of,
-                "Historical VaR",
-            )
-        })?;
-
-    if let Some((is_discount, curve_id, tenor_bits, grid)) = fast_lookup
-        && ctx.fast_rate_cache.len() < 32
-    {
-        ctx.fast_rate_cache.push(FastRateFactorEntry {
-            tenor_bits,
-            is_discount,
-            policies_empty: scenario.unshifted_hazard_policies.is_empty(),
-            curve_id,
-            grid,
-            policies: &scenario.unshifted_hazard_policies,
-            sensitivity: computed,
-        });
-    } else {
-        ctx.sensitivities.insert(key, computed);
-    }
-    Ok(computed)
-}
-
-#[inline]
-fn process_taylor_factor<'a>(
-    ctx: &mut TaylorProcessCtx<'a, '_>,
-    scenario: &'a MarketScenario,
-    factor: &'a RiskFactorType,
-    dx: f64,
-    hint_idx: usize,
-    total: &mut NeumaierAccumulator,
-) -> Result<()> {
-    if dx == 0.0 {
-        validate_taylor_shift_and_limit(factor, dx, ctx.base_market)?;
-        return Ok(());
-    }
-    let (delta, gamma) = eval_taylor_factor(ctx, scenario, factor, dx, hint_idx)?;
-    total.add(delta.mul_add(dx, 0.5 * gamma * dx * dx))
-}
-
-fn admit_taylor_history_vol_shift(
-    factor: &RiskFactorType,
-    shift: f64,
-    market: &MarketContext,
-) -> Result<()> {
-    if !shift.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "Taylor scenario shifts must be finite".into(),
-        ));
-    }
-    if let RiskFactorType::ImpliedVol {
-        vol_surface_id,
-        expiry_years,
-        strike,
-    } = factor
-    {
-        let surface = market.get_surface(vol_surface_id)?;
-        lookup_historical_vol_node(
-            surface.as_ref(),
-            vol_surface_id,
-            *expiry_years,
-            *strike,
-            "Taylor",
-        )?;
-    }
-    Ok(())
-}
-
-fn accumulate_scenario_taylor<'a>(
-    ctx: &mut TaylorProcessCtx<'a, '_>,
-    deps: &TaylorInstrumentDeps,
-    scenario: &'a MarketScenario,
-    net_shifts: &mut Vec<(&'a RiskFactorType, f64)>,
-    acc: &mut NeumaierAccumulator,
-) -> Result<()> {
-    if !deps.has_vol_deps {
-        for (shift_idx, shift) in scenario.shifts.iter().enumerate() {
-            if deps.is_relevant(&shift.factor) {
-                process_taylor_factor(ctx, scenario, &shift.factor, shift.shift, shift_idx, acc)?;
-            }
-        }
-    } else {
-        deps.net_relevant_shifts(scenario, net_shifts);
-        for (shift_idx, &(factor, dx)) in net_shifts.iter().enumerate() {
-            process_taylor_factor(ctx, scenario, factor, dx, shift_idx, acc)?;
-        }
-    }
-    Ok(())
+    Ok(needs_vol_edge)
 }
 
 pub(super) fn calculate_var_taylor(
@@ -1112,139 +896,81 @@ pub(super) fn calculate_var_taylor(
     dispatch: &PricingDispatch,
     provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
 ) -> Result<VarResult> {
-    for scenario in history.iter() {
-        for shift in &scenario.shifts {
-            admit_taylor_history_vol_shift(&shift.factor, shift.shift, base_market)?;
-        }
-    }
-    let has_fx_shift = history_has_fx_shift(history);
+    let h = config.taylor_step.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "VarMethod::TaylorApproximation requires an explicit finite taylor_step in (0, 1]"
+                .to_string(),
+        )
+    })?;
+    let _span = tracing::debug_span!(
+        "historical_var.directional_taylor",
+        instrument_count = instruments.len(),
+        scenario_count = history.len(),
+        taylor_step = h,
+        allow_vol_edge_stencil = config.allow_vol_edge_stencil,
+    )
+    .entered();
 
-    let pnls: Vec<f64> = if instruments.len() == 1 {
-        let instrument = instruments[0];
-        let base_money = reprice_with_dispatch(instrument, base_market, as_of, dispatch)?;
-        let currency = base_money.currency();
-        let reporting_currency = config.reporting_currency.unwrap_or(currency);
-        let base_value = convert_amount_to_reporting(
-            base_money.amount(),
-            currency,
-            reporting_currency,
-            base_market,
-            as_of,
-            "Historical VaR",
-        )?;
+    let book = PreparedBook::prepare(
+        instruments,
+        base_market,
+        as_of,
+        config.reporting_currency,
+        dispatch,
+    )?;
 
-        let deps = TaylorInstrumentDeps::resolve(
-            instrument,
-            currency,
-            reporting_currency,
-            has_fx_shift,
-            base_market,
-            as_of,
-        )?;
+    let map_scenario = |scenario: &MarketScenario| -> Result<f64> {
+        let provider_ref = provider.as_deref();
+        // Stage and validate the literal full joint move (x = 1.0) first, even
+        // though its final price is not consumed by the local Taylor stencil.
+        let full_scenario = scaled_scenario(scenario, 1.0, as_of)?;
+        let _staged_full = apply_market_scenario(&full_scenario, base_market, provider_ref)?;
 
-        let mut ctx = TaylorProcessCtx {
-            instrument,
-            base_market,
-            as_of,
-            dispatch,
-            provider: provider.as_deref(),
-            currency,
-            reporting_currency,
-            base_value,
-            fast_rate_cache: Vec::with_capacity(16),
-            sensitivities: FxHashMap::default(),
-        };
-        let mut net_shifts = Vec::new();
-        let mut pnls = Vec::with_capacity(history.len());
-        for scenario in history.iter() {
-            if !deps.has_vol_deps && scenario.shifts.len() == 1 {
-                let shift = &scenario.shifts[0];
-                if deps.is_relevant(&shift.factor) {
-                    if shift.shift != 0.0 {
-                        let (delta, gamma) =
-                            eval_taylor_factor(&mut ctx, scenario, &shift.factor, shift.shift, 0)?;
-                        pnls.push(
-                            delta.mul_add(shift.shift, 0.5 * gamma * shift.shift * shift.shift),
-                        );
-                    } else {
-                        validate_taylor_shift_and_limit(
-                            &shift.factor,
-                            shift.shift,
-                            ctx.base_market,
-                        )?;
-                        pnls.push(0.0);
-                    }
-                } else {
-                    pnls.push(0.0);
-                }
-                continue;
-            }
-            let mut acc = NeumaierAccumulator::new();
-            accumulate_scenario_taylor(&mut ctx, &deps, scenario, &mut net_shifts, &mut acc)?;
-            pnls.push(acc.get_total()?);
-        }
-        pnls
-    } else {
-        let base_values_money: Vec<Money> = instruments
-            .iter()
-            .map(|instrument| reprice_with_dispatch(*instrument, base_market, as_of, dispatch))
-            .collect::<Result<_>>()?;
-        let reporting_currency = resolve_reporting_currency_from_values(
-            &base_values_money,
-            config.reporting_currency,
-            "Historical VaR",
-        )?;
-        let base_values: Vec<f64> = base_values_money
-            .iter()
-            .map(|value| {
-                convert_amount_to_reporting(
-                    value.amount(),
-                    value.currency(),
-                    reporting_currency,
-                    base_market,
-                    as_of,
-                    "Historical VaR",
-                )
-            })
-            .collect::<Result<_>>()?;
-        let mut scenario_totals: Vec<NeumaierAccumulator> = (0..history.len())
-            .map(|_| NeumaierAccumulator::new())
-            .collect();
-
-        for ((instrument, base_money), &base_value) in
-            instruments.iter().zip(&base_values_money).zip(&base_values)
-        {
-            let currency = base_money.currency();
-            let deps = TaylorInstrumentDeps::resolve(
-                *instrument,
-                currency,
-                reporting_currency,
-                has_fx_shift,
-                base_market,
-                as_of,
-            )?;
-            let mut ctx = TaylorProcessCtx {
-                instrument: *instrument,
-                base_market,
-                as_of,
-                dispatch,
-                provider: provider.as_deref(),
-                currency,
-                reporting_currency,
-                base_value,
-                fast_rate_cache: Vec::with_capacity(16),
-                sensitivities: FxHashMap::default(),
-            };
-            let mut net_shifts = Vec::new();
-            for (total, scenario) in scenario_totals.iter_mut().zip(history.iter()) {
-                accumulate_scenario_taylor(&mut ctx, &deps, scenario, &mut net_shifts, total)?;
-            }
+        if scenario.shifts.iter().all(|s| s.shift == 0.0) {
+            return Ok(0.0);
         }
 
-        scenario_totals
-            .into_iter()
-            .map(|acc| acc.get_total())
-            .collect::<Result<_>>()?
+        let needs_vol_edge = negative_step_needs_vol_edge_stencil(&full_scenario, base_market, h)?;
+
+        if !needs_vol_edge {
+            let pos_scenario = scaled_scenario(scenario, h, as_of)?;
+            let neg_scenario = scaled_scenario(scenario, -h, as_of)?;
+            let pos_market = apply_market_scenario(&pos_scenario, base_market, provider_ref)?;
+            let neg_market = apply_market_scenario(&neg_scenario, base_market, provider_ref)?;
+            let d_pos = book.delta_raw_reporting(&pos_market, scenario, h)?;
+            let d_neg = book.delta_raw_reporting(&neg_market, scenario, -h)?;
+            return unequal_central_taylor(0.0, d_pos, d_neg, h, h);
+        }
+
+        if !config.allow_vol_edge_stencil {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Taylor negative step (-{h}) crosses a volatility >= 0 boundary; \
+                 set allow_vol_edge_stencil=true to opt in to the cubic Newton forward stencil"
+            )));
+        }
+
+        let (e1, e2, e3) = (h / 3.0, 2.0 * h / 3.0, h);
+        if !(0.0 < e1 && e1 < e2 && e2 < e3 && e3 <= 1.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "forward volatility-edge amplitudes are not strictly ordered for taylor_step={h}"
+            )));
+        }
+        // Pre-stage all three positive stencil markets before pricing.
+        let s1 = scaled_scenario(scenario, e1, as_of)?;
+        let s2 = scaled_scenario(scenario, e2, as_of)?;
+        let s3 = scaled_scenario(scenario, e3, as_of)?;
+        let m1 = apply_market_scenario(&s1, base_market, provider_ref)?;
+        let m2 = apply_market_scenario(&s2, base_market, provider_ref)?;
+        let m3 = apply_market_scenario(&s3, base_market, provider_ref)?;
+
+        let d1 = book.delta_raw_reporting(&m1, scenario, e1)?;
+        let d2 = book.delta_raw_reporting(&m2, scenario, e2)?;
+        let d3 = book.delta_raw_reporting(&m3, scenario, e3)?;
+        irregular_forward_taylor(0.0, d1, d2, d3, e1, e2, e3)
     };
-    VarResult::from_distribution(pnls, config.confidence_level)
+
+    let pnls = finstack_quant_core::parallel::try_map_ordered(&history.scenarios, map_scenario)?;
+    let rows = build_scenario_rows(history, pnls);
+    let provenance = VarRequestProvenance::from_config(config, as_of, book.reporting_currency);
+    VarResult::from_scenario_pnls(rows, config.confidence_level, Some(provenance))
 }

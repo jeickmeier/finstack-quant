@@ -45,6 +45,41 @@ pub enum UnshiftedHazardPolicy {
     RefitOriginalQuotes,
 }
 
+fn deserialize_unique_hazard_policies<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<CurveId, UnshiftedHazardPolicy>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct UniqueMapVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for UniqueMapVisitor {
+        type Value = BTreeMap<CurveId, UnshiftedHazardPolicy>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a map of unique hazard curve ids to UnshiftedHazardPolicy values")
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            let mut result = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry::<CurveId, UnshiftedHazardPolicy>()? {
+                if result.contains_key(&key) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate unshifted_hazard_policies key '{key}'"
+                    )));
+                }
+                result.insert(key, value);
+            }
+            Ok(result)
+        }
+    }
+
+    deserializer.deserialize_map(UniqueMapVisitor)
+}
+
 /// Collection of all risk factor shifts for a single historical date.
 ///
 /// Represents a complete market scenario that can be applied to revalue
@@ -55,21 +90,99 @@ pub struct MarketScenario {
     /// Historical date this scenario represents
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
+    /// Optional unique identifier for this scenario within a `MarketHistory`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Optional observation interval start date (must be paired with `interval_end`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub interval_start: Option<Date>,
+    /// Optional observation interval end date (must be paired with `interval_start` and satisfy `<= date` and `<= as_of`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub interval_end: Option<Date>,
+    /// Optional valuation/publication phase label for the observed movement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// Optional provenance label describing the source of the observed movement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<String>,
     /// All risk factor shifts on this date (relative to base date)
     pub shifts: Vec<RiskFactorShift>,
     /// Required treatments for unshifted calibrated hazards whose discount dependencies move.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_unique_hazard_policies"
+    )]
     pub unshifted_hazard_policies: BTreeMap<CurveId, UnshiftedHazardPolicy>,
 }
 
 impl MarketScenario {
     /// Create a new market scenario.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Historical observation date for the scenario (must be `<= as_of`
+    ///   when evaluated in VaR).
+    /// * `shifts` - Risk factor moves applied jointly as part of this scenario.
     pub fn new(date: Date, shifts: Vec<RiskFactorShift>) -> Self {
         Self {
             date,
+            id: None,
+            interval_start: None,
+            interval_end: None,
+            phase: None,
+            provenance: None,
             shifts,
             unshifted_hazard_policies: BTreeMap::new(),
         }
+    }
+
+    /// Attach a unique scenario identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Non-blank scenario identifier unique within its [`MarketHistory`].
+    #[must_use]
+    pub fn with_id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
+    /// Attach observation interval endpoints for this scenario.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Start date of the observed interval (`<= end`).
+    /// * `end` - End date of the observed interval (`<= self.date` and `<= as_of`).
+    #[must_use]
+    pub fn with_interval(mut self, start: Date, end: Date) -> Self {
+        self.interval_start = Some(start);
+        self.interval_end = Some(end);
+        self
+    }
+
+    /// Attach the valuation or publication phase label for this scenario.
+    ///
+    /// # Arguments
+    ///
+    /// * `phase` - Non-blank phase label (for example, `"close_eod"`).
+    #[must_use]
+    pub fn with_phase(mut self, phase: impl Into<String>) -> Self {
+        self.phase = Some(phase.into());
+        self
+    }
+
+    /// Attach movement provenance metadata for this scenario.
+    ///
+    /// # Arguments
+    ///
+    /// * `provenance` - Non-blank description of the source dataset or process.
+    #[must_use]
+    pub fn with_provenance(mut self, provenance: impl Into<String>) -> Self {
+        self.provenance = Some(provenance.into());
+        self
     }
 
     /// Re-date this scenario so its shifts apply as of `date`.

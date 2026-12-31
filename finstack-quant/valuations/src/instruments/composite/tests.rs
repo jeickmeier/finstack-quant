@@ -1416,8 +1416,14 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
         })
         .collect();
     let history = Arc::new(MarketHistory::new(day, scenarios));
+    let var_config = crate::metrics::risk::VarConfig::new(
+        0.95,
+        crate::metrics::risk::VarMethod::FullRevaluation,
+    );
+    let mut book = book;
+    book.metric_pricing_overrides.var_config = Some(var_config.clone());
     let reference =
-        crate::pricer::calculate_var(&[&book], &market, &history, day, None, None, None)?;
+        crate::pricer::calculate_var(&[&book], &market, &history, day, &var_config, None, None)?;
     // P&L is 2 × change in A minus change in B for each observation.
     for (actual, expected) in reference.pnl_distribution.iter().zip([-3.0, -1.0, 2.0]) {
         assert!((actual - expected).abs() < 1e-10);

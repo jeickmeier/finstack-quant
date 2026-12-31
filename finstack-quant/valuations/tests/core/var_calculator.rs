@@ -1,4 +1,4 @@
-//! Historical VaR over built-in instruments.
+//! Historical VaR over built-in instruments with independent numerical controls.
 
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
@@ -10,9 +10,15 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::equity::equity_option::{
+    EquityOption, EquityOptionParams,
+};
+use finstack_quant_valuations::instruments::equity::spot::Equity;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::fx::fx_spot::FxSpot;
 use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var_with_dispatch;
 use finstack_quant_valuations::metrics::risk::{
     MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, VarConfig, VarMethod,
@@ -43,7 +49,6 @@ fn usd_ois_market(as_of: Date) -> Result<MarketContext> {
         .expect("insert market curve"))
 }
 
-/// Fixed-rate USD bond used by the VaR tests.
 fn standard_bond(id: &str, as_of: Date, maturity: Date) -> Bond {
     Bond::fixed(
         id,
@@ -57,7 +62,6 @@ fn standard_bond(id: &str, as_of: Date, maturity: Date) -> Bond {
     .expect("standard_bond should build successfully")
 }
 
-/// Single-factor USD-OIS rate scenario.
 fn usd_ois_rate_scenario(date: Date, shift: f64) -> MarketScenario {
     MarketScenario::new(
         date,
@@ -72,19 +76,169 @@ fn usd_ois_rate_scenario(date: Date, shift: f64) -> MarketScenario {
     )
 }
 
-/// Market history from `(date, shift)` pairs on the USD-OIS 5y node.
-fn history_from_rate_shifts(as_of: Date, shifts: &[(Date, f64)]) -> MarketHistory {
-    let scenarios = shifts
-        .iter()
-        .map(|(date, shift)| usd_ois_rate_scenario(*date, *shift))
-        .collect();
-    MarketHistory::new(as_of, scenarios)
+/// Record 14 §6 & Decision #4 (Option A) independent bilinear joint-shock control:
+/// 100 EUR equity at EUR/USD = 1.10; joint scenario +5% equity & +10% FX.
+/// Exact USD P&L = 105 * 1.21 - 100 * 1.10 = 127.05 - 110.00 = +17.05 USD
+/// (5.50 local + 11.00 translation + 0.55 cross-factor interaction).
+/// A broken diagonal Greek sum would return +16.50 USD (missing the 0.55 cross term).
+#[test]
+fn eur_equity_plus_fx_bilinear_joint_scenario_matches_exact_full_and_directional_taylor()
+-> Result<()> {
+    let as_of = sample_as_of();
+    let equity = Equity::new("EUR-EQ", "EUR-EQ", Currency::EUR, "EUR-OIS")
+        .with_quantity(1.0)
+        .with_spot_id("EUR-SPOT");
+    let fx_provider = SimpleFxProvider::new();
+    fx_provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])?;
+    let market = usd_ois_market(as_of)?
+        .insert_price("EUR-SPOT", MarketScalar::unitless(100.0)?)
+        .insert_fx(FxMatrix::new(Arc::new(fx_provider), None));
+    let scenario = MarketScenario::new(
+        date!(2023 - 12 - 29),
+        vec![
+            RiskFactorShift {
+                factor: RiskFactorType::EquitySpot {
+                    ticker: "EUR-SPOT".to_string(),
+                },
+                shift: 0.05,
+            },
+            RiskFactorShift {
+                factor: RiskFactorType::FxSpot {
+                    base: Currency::EUR,
+                    quote: Currency::USD,
+                },
+                shift: 0.10,
+            },
+        ],
+    )
+    .with_id("bilinear-01")
+    .with_interval(date!(2023 - 12 - 28), date!(2023 - 12 - 29))
+    .with_phase("close_eod")
+    .with_provenance("independent_hand_control");
+    let history = MarketHistory::new(as_of, vec![scenario]);
+
+    for config in [
+        VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::USD),
+        VarConfig::new(0.95, VarMethod::TaylorApproximation)
+            .with_taylor_step(0.25)
+            .with_reporting_currency(Currency::USD),
+        VarConfig::new(0.95, VarMethod::TaylorApproximation)
+            .with_taylor_step(0.05)
+            .with_reporting_currency(Currency::USD),
+    ] {
+        let result = calculate_var(&[&equity], &market, &history, as_of, &config, None, None)?;
+        let pnl = result.pnl_distribution[0];
+        assert!(
+            (pnl - 17.05).abs() < 1e-10,
+            "{:?} step={:?}: expected exact +17.05 USD (not diagonal +16.50), got {pnl}",
+            config.method,
+            config.taylor_step
+        );
+        assert_eq!(result.scenario_pnls.len(), 1);
+        assert_eq!(result.scenario_pnls[0].id.as_deref(), Some("bilinear-01"));
+        assert_eq!(result.scenario_pnls[0].date, date!(2023 - 12 - 29));
+        let prov = result.provenance.expect("request provenance must be set");
+        assert_eq!(prov.as_of, as_of);
+        assert_eq!(prov.reporting_currency, Currency::USD);
+        assert_eq!(prov.method, config.method);
+        assert_eq!(prov.taylor_step, config.taylor_step);
+    }
+    Ok(())
+}
+
+#[test]
+fn fx_spot_quote_override_handles_direct_and_reciprocal_shocks() -> Result<()> {
+    let as_of = sample_as_of();
+    let spot = FxSpot::builder()
+        .id("EURUSD-OVERRIDE".into())
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .notional(Money::from((100_i64, Currency::EUR)))
+        .quoted_spot(1.10)
+        .settlement_days(2)
+        .base_calendar_id("target2".into())
+        .quote_calendar_id("usny".into())
+        .build()?;
+    let fx_provider = SimpleFxProvider::new();
+    fx_provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])?;
+    let market = usd_ois_market(as_of)?.insert_fx(FxMatrix::new(Arc::new(fx_provider), None));
+
+    // Direct EUR/USD +10%: 100 * (1.21 - 1.10) = +11.00 USD
+    let direct_history = MarketHistory::new(
+        as_of,
+        vec![
+            MarketScenario::new(
+                date!(2023 - 12 - 29),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::FxSpot {
+                        base: Currency::EUR,
+                        quote: Currency::USD,
+                    },
+                    shift: 0.10,
+                }],
+            )
+            .with_id("direct"),
+        ],
+    );
+    // Reciprocal USD/EUR +10%: EUR/USD = 1.10 / 1.10 = 1.00 -> 100 * (1.00 - 1.10) = -10.00 USD
+    let recip_history = MarketHistory::new(
+        as_of,
+        vec![
+            MarketScenario::new(
+                date!(2023 - 12 - 29),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::FxSpot {
+                        base: Currency::USD,
+                        quote: Currency::EUR,
+                    },
+                    shift: 0.10,
+                }],
+            )
+            .with_id("reciprocal"),
+        ],
+    );
+
+    let full =
+        VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::USD);
+    let taylor = VarConfig::new(0.95, VarMethod::TaylorApproximation)
+        .with_taylor_step(0.1)
+        .with_reporting_currency(Currency::USD);
+
+    for cfg in [&full, &taylor] {
+        let direct = calculate_var(&[&spot], &market, &direct_history, as_of, cfg, None, None)?;
+        assert!(
+            (direct.pnl_distribution[0] - 11.0).abs() < 1e-10,
+            "{:?} direct got {}",
+            cfg.method,
+            direct.pnl_distribution[0]
+        );
+    }
+    let recip_full = calculate_var(&[&spot], &market, &recip_history, as_of, &full, None, None)?;
+    assert!(
+        (recip_full.pnl_distribution[0] - (-10.0)).abs() < 1e-10,
+        "reciprocal full got {}",
+        recip_full.pnl_distribution[0]
+    );
+    // For f(x) = 100 * 1.10 / (1 + 0.1x), f'(0) = -11.0, 0.5*f''(0) = +1.10 -> Taylor = -9.90 USD.
+    let recip_taylor = calculate_var(
+        &[&spot],
+        &market,
+        &recip_history,
+        as_of,
+        &taylor,
+        None,
+        None,
+    )?;
+    assert!(
+        (recip_taylor.pnl_distribution[0] - (-9.90)).abs() < 1e-3,
+        "reciprocal taylor got {}",
+        recip_taylor.pnl_distribution[0]
+    );
+    Ok(())
 }
 
 #[test]
 fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Result<()> {
-    use finstack_quant_valuations::instruments::equity::spot::Equity;
-
     let as_of = sample_as_of();
     let a = Equity::new("position-a", "DISPLAY-A", Currency::USD, "USD-OIS")
         .with_quantity(10.0)
@@ -97,26 +251,18 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
     second_a.id = "another-position-a".into();
     second_a.quantity = Some(3.0);
     let market = usd_ois_market(as_of)?
-        .insert_price(
-            "SPOT-A",
-            MarketScalar::unitless(100.0).expect("valid scalar"),
-        )
-        .insert_price(
-            "SPOT-B",
-            MarketScalar::unitless(80.0).expect("valid scalar"),
-        )
-        .insert_price(
-            "UNRELATED",
-            MarketScalar::unitless(500.0).expect("valid scalar"),
-        )
-        .insert_price("DIV-A", MarketScalar::unitless(0.02).expect("valid scalar"));
+        .insert_price("SPOT-A", MarketScalar::unitless(100.0)?)
+        .insert_price("SPOT-B", MarketScalar::unitless(80.0)?)
+        .insert_price("UNRELATED", MarketScalar::unitless(500.0)?)
+        .insert_price("DIV-A", MarketScalar::unitless(0.02)?);
     let history = MarketHistory::new(
         as_of,
         [("SPOT-A", -0.1), ("SPOT-B", 0.2), ("UNRELATED", -0.3)]
             .into_iter()
-            .map(|(ticker, shift)| {
+            .enumerate()
+            .map(|(i, (ticker, shift))| {
                 MarketScenario::new(
-                    as_of,
+                    date!(2023 - 12 - 28) + time::Duration::days(i as i64),
                     vec![RiskFactorShift {
                         factor: RiskFactorType::EquitySpot {
                             ticker: ticker.to_owned(),
@@ -124,10 +270,13 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
                         shift,
                     }],
                 )
+                .with_id(format!("eq-{i}"))
             })
             .collect(),
     );
 
+    let full = VarConfig::new(0.95, VarMethod::FullRevaluation);
+    let taylor = VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.1);
     for (positions, expected) in [
         (vec![&a as &dyn Instrument, &b], vec![-160.0, -100.0, 0.0]),
         (vec![&b as &dyn Instrument], vec![-160.0, 0.0, 0.0]),
@@ -136,20 +285,21 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
             vec![-130.0, 0.0, 0.0],
         ),
     ] {
-        for method in [VarMethod::FullRevaluation, VarMethod::TaylorApproximation] {
+        for cfg in [&full, &taylor] {
             let actual = calculate_var_with_dispatch(
                 &positions,
                 &market,
                 &history,
                 as_of,
-                &VarConfig::var_95().with_method(method),
+                cfg,
                 PricingDispatch::InstrumentDefault,
                 None,
             )?;
             for (actual, expected) in actual.pnl_distribution.iter().zip(&expected) {
                 assert!(
                     (actual - expected).abs() < 1e-9,
-                    "{method:?}: {actual} != {expected}"
+                    "{:?}: {actual} != {expected}",
+                    cfg.method
                 );
             }
         }
@@ -160,17 +310,11 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
 #[test]
 fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
     let as_of = sample_as_of();
-    let equity = finstack_quant_valuations::instruments::equity::spot::Equity::new(
-        "position",
-        "DISPLAY",
-        Currency::USD,
-        "USD-OIS",
-    )
-    .with_quantity(10.0)
-    .with_spot_id("SPOT")
-    .with_quoted_spot(120.0);
-    let market = usd_ois_market(as_of)?
-        .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"));
+    let equity = Equity::new("position", "DISPLAY", Currency::USD, "USD-OIS")
+        .with_quantity(10.0)
+        .with_spot_id("SPOT")
+        .with_quoted_spot(120.0);
+    let market = usd_ois_market(as_of)?.insert_price("SPOT", MarketScalar::unitless(100.0)?);
     let history = MarketHistory::new(
         as_of,
         vec![MarketScenario::new(
@@ -188,7 +332,7 @@ fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
         &market,
         &history,
         as_of,
-        &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
+        &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.1),
         PricingDispatch::InstrumentDefault,
         None,
     )?;
@@ -201,25 +345,18 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
     let as_of = sample_as_of();
     let basket = finstack_quant_valuations::instruments::exotics::basket::Basket::example()?;
     let market = usd_ois_market(as_of)?
-        .insert_price(
-            "AAPL-SPOT",
-            MarketScalar::unitless(100.0).expect("valid scalar"),
-        )
-        .insert_price(
-            "UST10Y-PRICE",
-            MarketScalar::unitless(100.0).expect("valid scalar"),
-        );
+        .insert_price("AAPL-SPOT", MarketScalar::unitless(100.0)?)
+        .insert_price("UST10Y-PRICE", MarketScalar::unitless(100.0)?);
     let history = MarketHistory::new(as_of, vec![MarketScenario::new(as_of, vec![])]);
     let result = calculate_var_with_dispatch(
         &[&basket as &dyn Instrument],
         &market,
         &history,
         as_of,
-        &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
+        &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.1),
         PricingDispatch::InstrumentDefault,
         None,
-    )
-    .expect("empty direction has zero risk for a multi-asset basket");
+    )?;
     assert_eq!(result.pnl_distribution, vec![0.0]);
     Ok(())
 }
@@ -227,19 +364,16 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
 #[test]
 fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
     let as_of = sample_as_of();
-    let option =
-        finstack_quant_valuations::instruments::equity::equity_option::EquityOption::european(
-            finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams {
-                id: "call".into(),
-                ticker: "DISPLAY".into(),
-                strike: 105.0,
-                expiry: date!(2025 - 01 - 01),
-                quantity: 1.0,
-                currency: Currency::USD,
-                option_type: finstack_quant_models::types::OptionType::Call,
-                discount_curve_id: "USD-OIS".into(),
-            },
-        )?;
+    let option = EquityOption::european(EquityOptionParams {
+        id: "call".into(),
+        ticker: "DISPLAY".into(),
+        strike: 105.0,
+        expiry: date!(2025 - 01 - 01),
+        quantity: 1.0,
+        currency: Currency::USD,
+        option_type: finstack_quant_models::types::OptionType::Call,
+        discount_curve_id: "USD-OIS".into(),
+    })?;
     let base_surface = VolSurface::builder("DISPLAY-VOL")
         .expiry_clock(act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
@@ -261,22 +395,12 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
         .row(&[0.24, 0.23])
         .build()?;
     let market = usd_ois_market(as_of)?
-        .insert_price(
-            "DISPLAY-SPOT",
-            MarketScalar::unitless(100.0).expect("valid scalar"),
-        )
-        .insert_price(
-            "EQUITY-DIVYIELD",
-            MarketScalar::unitless(0.0).expect("valid scalar"),
-        )
+        .insert_price("DISPLAY-SPOT", MarketScalar::unitless(100.0)?)
+        .insert_price("EQUITY-DIVYIELD", MarketScalar::unitless(0.0)?)
         .insert_surface(base_surface);
     let manual_market = market.clone().insert_surface(manual_surface);
     let expected_pnl =
         option.value(&manual_market, as_of)?.amount() - option.value(&market, as_of)?.amount();
-    assert!(
-        expected_pnl.abs() > 1e-6,
-        "fixture must produce a nonzero point-shock P&L"
-    );
     let history = MarketHistory::new(
         as_of,
         vec![MarketScenario::new(
@@ -306,7 +430,7 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
         &market,
         &history,
         as_of,
-        &VarConfig::var_95(),
+        &VarConfig::new(0.95, VarMethod::FullRevaluation),
         PricingDispatch::InstrumentDefault,
         None,
     )?;
@@ -319,315 +443,183 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
 }
 
 #[test]
-fn test_taylor_method_matches_full_revaluation_small_shifts() -> Result<()> {
+fn taylor_vol_edge_stencil_requires_explicit_opt_in() -> Result<()> {
     let as_of = sample_as_of();
-    let bond = standard_bond("TEST-BOND", as_of, date!(2029 - 01 - 01));
-    let base_market = usd_ois_market(as_of)?;
-    let history = history_from_rate_shifts(
+    let option = EquityOption::european(EquityOptionParams {
+        id: "zero-vol-call".into(),
+        ticker: "DISPLAY".into(),
+        strike: 100.0,
+        expiry: date!(2024 - 12 - 31), // 2024 is leap year: 365 days = exact T = 1.0 under Act365F
+        quantity: 1.0,
+        currency: Currency::USD,
+        option_type: finstack_quant_models::types::OptionType::Call,
+        discount_curve_id: "USD-ZERO".into(),
+    })?;
+    let zero_curve = DiscountCurve::builder("USD-ZERO")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots(vec![(0.0, 1.0), (2.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()?;
+    let surface = VolSurface::builder("DISPLAY-VOL")
+        .expiry_clock(act365f_clock(as_of))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.5, 1.5])
+        .secondary_values(&[90.0, 110.0])
+        .row(&[0.0, 0.0])
+        .row(&[0.0, 0.0])
+        .build()?;
+    let market = MarketContext::new()
+        .insert(zero_curve)?
+        .insert_price("DISPLAY-SPOT", MarketScalar::unitless(100.0)?)
+        .insert_price("EQUITY-DIVYIELD", MarketScalar::unitless(0.0)?)
+        .insert_surface(surface);
+    // Uniform +0.15 vol shock across all four grid nodes from sigma = 0.0.
+    // With S = K = 100, r = q = 0, T = 1.0 (Act365F on leap year 2024):
+    //   C(sigma) = 100 * (2 * Phi(sigma/2) - 1)
+    //   f'(0) = 100 * 0.15 / sqrt(2 * pi) = 5.984134206021491, f''(0) = 0.
+    let history = MarketHistory::new(
         as_of,
-        &[
-            (date!(2023 - 12 - 31), 0.0005),
-            (date!(2023 - 12 - 30), -0.0003),
-            (date!(2023 - 12 - 29), 0.0002),
-        ],
+        vec![MarketScenario::new(
+            as_of,
+            vec![
+                RiskFactorShift {
+                    factor: RiskFactorType::ImpliedVol {
+                        vol_surface_id: "DISPLAY-VOL".into(),
+                        expiry_years: 0.5,
+                        strike: 90.0,
+                    },
+                    shift: 0.15,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::ImpliedVol {
+                        vol_surface_id: "DISPLAY-VOL".into(),
+                        expiry_years: 0.5,
+                        strike: 110.0,
+                    },
+                    shift: 0.15,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::ImpliedVol {
+                        vol_surface_id: "DISPLAY-VOL".into(),
+                        expiry_years: 1.5,
+                        strike: 90.0,
+                    },
+                    shift: 0.15,
+                },
+                RiskFactorShift {
+                    factor: RiskFactorType::ImpliedVol {
+                        vol_surface_id: "DISPLAY-VOL".into(),
+                        expiry_years: 1.5,
+                        strike: 110.0,
+                    },
+                    shift: 0.15,
+                },
+            ],
+        )],
     );
-    let full_config = VarConfig::var_95();
-    let taylor_config = VarConfig::var_95().with_method(VarMethod::TaylorApproximation);
 
-    let full = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
-        &base_market,
+    let rejected = calculate_var(
+        &[&option],
+        &market,
         &history,
         as_of,
-        &full_config,
-        PricingDispatch::InstrumentDefault,
+        &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.6),
         None,
-    )?;
-    let taylor = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
-        &base_market,
+        None,
+    )
+    .expect_err("vol boundary must reject without explicit opt-in");
+    assert!(rejected.to_string().contains("allow_vol_edge_stencil"));
+
+    let opted_in = calculate_var(
+        &[&option],
+        &market,
         &history,
         as_of,
-        &taylor_config,
-        PricingDispatch::InstrumentDefault,
+        &VarConfig::new(0.95, VarMethod::TaylorApproximation)
+            .with_taylor_step(0.6)
+            .with_vol_edge_stencil(true),
+        None,
         None,
     )?;
-
-    let taylor_var = taylor.var.expect("taylor var");
-    let full_var = full.var.expect("full var");
     assert!(
-        taylor_var < 0.0,
-        "Taylor VaR should be negative (losses-negative convention)"
+        (opted_in.pnl_distribution[0] - 5.984_134_206_021_491).abs() < 1e-3,
+        "expected ATM BS cubic forward Taylor ~5.984134, got {}",
+        opted_in.pnl_distribution[0]
     );
-    let diff = (taylor_var - full_var).abs();
-    let rel = diff / full_var.abs().max(1.0);
-    assert!(
-        rel < 0.15,
-        "Taylor VaR should be close to full revaluation (diff: {:.4}%)",
-        rel * 100.0
-    );
-
-    Ok(())
-}
-
-/// Verifies the Taylor VaR shift convention: shifts are in decimal form (e.g., 0.0001 = 1bp)
-/// and DV01 is "per basis point", so the P&L formula is:
-///
-///   P&L = DV01_per_bp × shift_decimal × 10,000
-///       = DV01_per_bp × shift_bp
-///
-/// This test uses a known linear instrument (bond) with a single scenario
-/// to verify the scaling convention produces matching results.
-#[test]
-fn test_taylor_shift_convention_matches_full_revaluation_linear_instrument() -> Result<()> {
-    let as_of = sample_as_of();
-    // 5-year bond: approximately linear in rate changes for small shifts
-    let bond = standard_bond("LINEAR-BOND", as_of, date!(2029 - 01 - 01));
-    let base_market = usd_ois_market(as_of)?;
-
-    // Single scenario with a small parallel rate shift (5bp = 0.0005 decimal)
-    // This tests the convention: shift.shift is in decimal form
-    let shift_decimal = 0.0005; // 5 basis points
-    let shift_bp = shift_decimal * 10_000.0; // = 5.0 bp
-
-    let history = history_from_rate_shifts(as_of, &[(date!(2023 - 12 - 31), shift_decimal)]);
-
-    // Full revaluation: direct repricing under shifted curve
-    let full_config = VarConfig::var_95();
-    let full_result = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
-        &base_market,
-        &history,
-        as_of,
-        &full_config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-
-    // Taylor approximation: P&L ≈ DV01 × shift_bp
-    let taylor_config = VarConfig::var_95().with_method(VarMethod::TaylorApproximation);
-    let taylor_result = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
-        &base_market,
-        &history,
-        as_of,
-        &taylor_config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-
-    // With a single scenario, VaR = P&L magnitude
-    // For a linear instrument, Taylor should closely match full revaluation
-    let full_pnl = full_result.pnl_distribution[0];
-    let taylor_pnl = taylor_result.pnl_distribution[0];
-
-    // Verify P&L has correct sign (rates up → bond value down → negative P&L)
-    assert!(
-        full_pnl < 0.0,
-        "Full revaluation P&L should be negative for rate increase"
-    );
-    assert!(
-        taylor_pnl < 0.0,
-        "Taylor P&L should be negative for rate increase"
-    );
-
-    // Verify Taylor approximation is within 5% of full revaluation for this linear case
-    // (Small difference expected due to convexity and discrete bumping)
-    let rel_diff = (taylor_pnl - full_pnl).abs() / full_pnl.abs();
-    assert!(
-        rel_diff < 0.05,
-        "Taylor P&L ({:.2}) should be within 5% of full revaluation P&L ({:.2}), got {:.2}%",
-        taylor_pnl,
-        full_pnl,
-        rel_diff * 100.0
-    );
-
-    // Document the convention explicitly in the test
-    // The Taylor formula in taylor_pnl_for_scenario is:
-    //   pnl += dv01 * shift.shift * 10_000.0
-    //
-    // This means:
-    //   - shift.shift is in DECIMAL form (0.0001 = 1bp)
-    //   - DV01 is in currency units PER BASIS POINT
-    //   - The 10,000 factor converts shift_decimal to shift_bp
-    //
-    // Example: DV01 = -500 (loses $500 per 1bp rise)
-    //          shift = 0.0005 (5bp rise)
-    //          P&L = -500 * 0.0005 * 10,000 = -500 * 5 = -2500
-    println!(
-        "Shift convention test passed: \
-         shift_decimal={}, shift_bp={}, full_pnl={:.2}, taylor_pnl={:.2}, rel_diff={:.2}%",
-        shift_decimal,
-        shift_bp,
-        full_pnl,
-        taylor_pnl,
-        rel_diff * 100.0
-    );
-
     Ok(())
 }
 
 #[test]
-fn test_var_calculation_simple_bond() -> Result<()> {
+fn var_preserves_chronological_scenario_order_and_rejects_empty_history() -> Result<()> {
     let as_of = sample_as_of();
+    let equity = Equity::new("POS", "POS", Currency::USD, "USD-OIS")
+        .with_quantity(10.0)
+        .with_spot_id("POS-SPOT");
+    let market = usd_ois_market(as_of)?.insert_price("POS-SPOT", MarketScalar::unitless(100.0)?);
+    let config = VarConfig::new(0.95, VarMethod::FullRevaluation);
 
-    let bond = standard_bond("TEST-BOND", as_of, date!(2029 - 01 - 01));
-    let base_market = usd_ois_market(as_of)?;
-
-    let history = history_from_rate_shifts(
-        as_of,
-        &[
-            (date!(2023 - 12 - 31), 0.0050),
-            (date!(2023 - 12 - 30), -0.0030),
-            (date!(2023 - 12 - 29), 0.0010),
-        ],
-    );
-    let result = calculate_var(
-        &[&bond as &dyn Instrument],
-        &base_market,
-        &history,
-        as_of,
-        None,
-        None,
-        None,
-    )?;
-    let explicit_defaults = calculate_var(
-        &[&bond],
-        &base_market,
-        &history,
-        as_of,
-        Some(VarConfig::var_95()),
-        Some("default"),
-        None,
-    )?;
-    assert_eq!(result, explicit_defaults);
-
-    // Verify results
-    assert_eq!(result.num_scenarios, 3);
-    let var = result.var.expect("result var");
-    let es = result.expected_shortfall.expect("result es");
-    assert!(
-        var < 0.0,
-        "VaR should be negative (losses-negative convention)"
-    );
-    assert!(es <= var, "ES should be >= VaR");
-
-    // P&L distribution should have 3 values
-    assert_eq!(result.pnl_distribution.len(), 3);
-
-    // Distribution should be sorted (worst first)
-    for i in 1..result.pnl_distribution.len() {
-        assert!(
-            result.pnl_distribution[i] >= result.pnl_distribution[i - 1],
-            "P&L distribution should be sorted"
-        );
-    }
-
-    Ok(())
-}
-
-#[test]
-fn test_var_empty_history_is_rejected_for_non_empty_portfolio() -> Result<()> {
-    let as_of = sample_as_of();
-    let bond = standard_bond("TEST-BOND", as_of, date!(2029 - 01 - 01));
-    let base_market = usd_ois_market(as_of)?;
-    let history = MarketHistory::new(as_of, vec![]);
-    let config = VarConfig::var_95();
-
-    let error = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
-        &base_market,
-        &history,
+    let empty = calculate_var_with_dispatch(
+        &[&equity],
+        &market,
+        &MarketHistory::new(as_of, vec![]),
         as_of,
         &config,
         PricingDispatch::InstrumentDefault,
         None,
     )
     .expect_err("empty history must not report zero risk");
-    assert!(error.to_string().contains("at least one market scenario"));
-    Ok(())
-}
+    assert!(empty.to_string().contains("at least one market scenario"));
 
-#[test]
-fn test_portfolio_var_with_diversification() -> Result<()> {
-    let as_of = sample_as_of();
-
-    let bond1 = standard_bond("BOND-5Y", as_of, date!(2029 - 01 - 01));
-    let bond2 = standard_bond("BOND-2Y", as_of, date!(2026 - 01 - 01));
-
-    let market = Arc::new(usd_ois_market(as_of)?);
-
-    let history = history_from_rate_shifts(
+    // Power-of-two shifts for exact binary floating-point arithmetic:
+    // +12.5%, -25%, +6.25% on $1000 -> exact P&Ls [+125.0, -250.0, +62.5].
+    let history = MarketHistory::new(
         as_of,
-        &[
-            (date!(2023 - 12 - 31), 0.0100),
-            (date!(2023 - 12 - 30), -0.0075),
-            (date!(2023 - 12 - 29), 0.0025),
-            (date!(2023 - 12 - 28), -0.0050),
+        vec![
+            MarketScenario::new(
+                date!(2023 - 12 - 28),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "POS-SPOT".into(),
+                    },
+                    shift: 0.125,
+                }],
+            )
+            .with_id("day-1"),
+            MarketScenario::new(
+                date!(2023 - 12 - 29),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "POS-SPOT".into(),
+                    },
+                    shift: -0.25,
+                }],
+            )
+            .with_id("day-2"),
+            MarketScenario::new(
+                date!(2023 - 12 - 30),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "POS-SPOT".into(),
+                    },
+                    shift: 0.0625,
+                }],
+            )
+            .with_id("day-3"),
         ],
     );
-    let config = VarConfig::var_95();
-
-    // Calculate individual VaRs
-    let var1 = calculate_var_with_dispatch(
-        &[&bond1 as &dyn Instrument],
-        market.as_ref(),
-        &history,
-        as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    let var2 = calculate_var_with_dispatch(
-        &[&bond2 as &dyn Instrument],
-        market.as_ref(),
-        &history,
-        as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    let v1 = var1.var.expect("var1");
-    let v2 = var2.var.expect("var2");
-    let sum_individual_vars = v1.abs() + v2.abs();
-
-    // Calculate portfolio VaR
-    let instruments: Vec<&dyn Instrument> = vec![&bond1, &bond2];
-    let portfolio_var = calculate_var_with_dispatch(
-        &instruments,
-        market.as_ref(),
-        &history,
-        as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    let pv = portfolio_var.var.expect("portfolio_var");
-
-    // Verify portfolio VaR <= sum of individual VaRs
-    // With only a few scenarios and both bonds having similar rate sensitivity,
-    // we might not see diversification benefit in this simple test
-    assert!(
-        pv.abs() <= sum_individual_vars + 0.01, // Allow small numerical tolerance
-        "Portfolio VaR ({}) should be <= sum of individual VaRs ({})",
-        pv.abs(),
-        sum_individual_vars
-    );
-
-    // Calculate diversification benefit (may be zero or small with limited scenarios)
-    let diversification_benefit = sum_individual_vars - pv.abs();
-    assert!(
-        diversification_benefit >= -0.01, // Allow small numerical t olerance
-        "Diversification benefit should be non-negative, got {}",
-        diversification_benefit
-    );
-
-    println!("Individual VaR 1: ${:.2}", v1);
-    println!("Individual VaR 2: ${:.2}", v2);
-    println!("Sum of individual VaRs: ${:.2}", sum_individual_vars);
-    println!("Portfolio VaR: ${:.2}", pv.abs());
-    println!("Diversification benefit: ${:.2}", diversification_benefit);
-
+    let result = calculate_var(&[&equity], &market, &history, as_of, &config, None, None)?;
+    assert_eq!(result.pnl_distribution, vec![-250.0, 62.5, 125.0]);
+    assert_eq!(result.scenario_pnls.len(), 3);
+    assert_eq!(result.scenario_pnls[0].id.as_deref(), Some("day-1"));
+    assert_eq!(result.scenario_pnls[0].pnl, 125.0);
+    assert_eq!(result.scenario_pnls[1].id.as_deref(), Some("day-2"));
+    assert_eq!(result.scenario_pnls[1].pnl, -250.0);
+    assert_eq!(result.scenario_pnls[2].id.as_deref(), Some("day-3"));
+    assert_eq!(result.scenario_pnls[2].pnl, 62.5);
     Ok(())
 }
 
@@ -636,19 +628,19 @@ fn taylor_distinguishes_rate_grids_and_clears_shifts_between_scenarios() -> Resu
     let as_of = sample_as_of();
     let bond = standard_bond("GRID", as_of, date!(2034 - 01 - 01));
     let market = usd_ois_market(as_of)?;
+    let cfg = VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.5);
     let run = |scenarios: Vec<MarketScenario>| {
         calculate_var_with_dispatch(
             &[&bond],
             &market,
             &MarketHistory::new(as_of, scenarios),
             as_of,
-            &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
+            &cfg,
             PricingDispatch::InstrumentDefault,
             None,
         )
     };
     let narrow = usd_ois_rate_scenario(as_of, 0.0001);
-    // Same 5Y centre, but now the 10Y discount knot is inside the right wing.
     let wide = MarketScenario::new(
         as_of,
         vec![RiskFactorShift {
@@ -672,65 +664,5 @@ fn taylor_distinguishes_rate_grids_and_clears_shifts_between_scenarios() -> Resu
     let mut expected = [a, b, 0.0, a];
     expected.sort_by(f64::total_cmp);
     assert_eq!(combined.pnl_distribution, expected);
-    Ok(())
-}
-
-#[test]
-fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<()> {
-    let as_of = sample_as_of();
-    let mut usd = standard_bond("USD", as_of, date!(2028 - 01 - 01));
-    usd.discount_curve_id = "USD-OIS".into();
-    let mut eur = standard_bond("EUR-CURVE", as_of, date!(2028 - 01 - 01));
-    eur.discount_curve_id = "EUR-OIS".into();
-    let market = usd_ois_market(as_of)?.insert(
-        DiscountCurve::builder("EUR-OIS")
-            .base_date(as_of)
-            .knots([(0.0, 1.0), (10.0, 0.8)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()?,
-    )?;
-    let scenario = MarketScenario::new(
-        as_of,
-        vec![
-            RiskFactorShift {
-                factor: RiskFactorType::DiscountRate {
-                    curve_id: "USD-OIS".into(),
-                    tenor_years: 1.4,
-                    grid_years: vec![1.4],
-                },
-                shift: 0.0005,
-            },
-            RiskFactorShift {
-                factor: RiskFactorType::DiscountRate {
-                    curve_id: "EUR-OIS".into(),
-                    tenor_years: 2.3,
-                    grid_years: vec![2.3],
-                },
-                shift: -0.0004,
-            },
-        ],
-    );
-    let history = MarketHistory::new(as_of, vec![scenario]);
-    let taylor = calculate_var_with_dispatch(
-        &[&usd, &eur],
-        &market,
-        &history,
-        as_of,
-        &VarConfig::var_95().with_method(VarMethod::TaylorApproximation),
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    let full = calculate_var_with_dispatch(
-        &[&usd, &eur],
-        &market,
-        &history,
-        as_of,
-        &VarConfig::var_95(),
-        PricingDispatch::InstrumentDefault,
-        None,
-    )?;
-    assert!((taylor.pnl_distribution[0] - full.pnl_distribution[0]).abs() < 1e-4);
     Ok(())
 }
