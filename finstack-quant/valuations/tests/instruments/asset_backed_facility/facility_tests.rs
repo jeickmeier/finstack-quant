@@ -521,9 +521,12 @@ fn an_amortization_event_starts_the_term_out_clock() {
         .diagnostics
         .early_amortization_date
         .expect("the excess-spread event fires");
+    // Rec 13: min_excess_spread_3m integrates three completed calendar months,
+    // so on a quarterly facility the first completed quarter satisfies the window
+    // and the event fires on the second payment date (2024-07-01).
     assert!(
-        event >= d(2025, 1, 1) && event < d(2025, 2, 1),
-        "fourth payment date: {event}"
+        event >= d(2024, 7, 1) && event < d(2024, 8, 1),
+        "second payment date after 3 completed calendar months: {event}"
     );
     let repaid_on = projection
         .facility

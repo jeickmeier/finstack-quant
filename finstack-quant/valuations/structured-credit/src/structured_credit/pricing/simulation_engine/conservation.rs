@@ -166,14 +166,19 @@ pub(super) fn recycle_reinvestment_principal(
     )
 }
 
-/// Book a reinvestment purchase as a synthetic first-lien bullet row with the
-/// deal's `ReinvestmentAssumptions` instead of cloning the surviving pool.
+/// Book a reinvestment purchase under the deal's explicit
+/// `ReinvestmentAssumptions`, maturing `maturity_months` after `payment_date`
+/// (capped at the notes' legal final), accruing ACT/360 at the index plus
+/// spread (floored at `all_in_floor_bp`) or at the spread as a fixed coupon,
+/// and bought at `price_fraction` of par.
 ///
-/// The row `REINVEST-{n}` matures `maturity_months` after `payment_date`,
-/// capped at the notes' legal final, accrues ACT/360 at the index plus spread
-/// (floored at `all_in_floor_bp`) or at the spread as a fixed coupon, and is
-/// bought at `price_fraction` of par. A purchase whose current yield is below
-/// `min_yield` is ineligible and leaves the cash in the principal account.
+/// When surviving eligible assets carry `(obligor_id, industry)` group
+/// identities, the purchase is distributed pro rata across those surviving
+/// groups (keeping the explicit `ReinvestmentAssumptions` coupon, maturity,
+/// and price) so synthetic `REINVEST-*` rows never escape concentration
+/// limits (`VALUATIONS-STRUCTURED-CREDIT-19` §2). A purchase whose current
+/// yield is below `min_yield` is ineligible and leaves the cash in the
+/// principal account.
 fn purchase_replacement_collateral(
     state: &mut SimulationState,
     recyclable: Money,
@@ -233,34 +238,100 @@ fn purchase_replacement_collateral(
     if coupon / price_fraction < min_yield {
         return Ok(Money::from((0_i64, state.currency)));
     }
-    let par = Money::from_model_value(
-        par_acquired_at_price(recyclable.amount(), price_fraction),
-        state.currency,
-    )?;
-    let purchases = state
+    let total_par = par_acquired_at_price(recyclable.amount(), price_fraction);
+
+    // Collect deterministic surviving `(obligor_id, industry)` weights so
+    // replacement rows inherit the pool's concentration identities instead of
+    // escaping obligor/industry limits as `None`.
+    let mut group_weights: std::collections::BTreeMap<(Option<String>, Option<String>), f64> =
+        std::collections::BTreeMap::new();
+    let mut total_weight = 0.0_f64;
+    let mut has_group_identity = false;
+    {
+        let pool_assets = &state.pool.assets;
+        for (i, asset) in pool_assets.iter().enumerate() {
+            if i >= state.pool_state.len() {
+                break;
+            }
+            if state.pool_state.defaulted[i] || state.pool_state.maturities[i] <= payment_date {
+                continue;
+            }
+            let bal = state.pool_state.balances[i];
+            if bal <= 0.0 {
+                continue;
+            }
+            if asset.obligor_id.is_some() || asset.industry.is_some() {
+                has_group_identity = true;
+            }
+            let key = (asset.obligor_id.clone(), asset.industry.clone());
+            *group_weights.entry(key).or_insert(0.0) += bal;
+            total_weight += bal;
+        }
+    }
+
+    let slices: Vec<(Option<String>, Option<String>, f64)> = if has_group_identity
+        && total_weight > 0.0
+    {
+        group_weights
+            .into_iter()
+            .map(|((obligor_id, industry), weight)| (obligor_id, industry, weight / total_weight))
+            .collect()
+    } else {
+        vec![(None, None, 1.0)]
+    };
+
+    let mut purchases = state
         .pool_state
         .ids
         .iter()
         .filter(|id| id.starts_with("REINVEST-"))
         .count();
-    let id = format!("REINVEST-{}", purchases + 1);
-    let mut asset = match floating {
-        Some((index, reset_lag_days)) => PoolAsset::floating_rate_loan(
-            id,
-            par,
-            index.clone(),
-            assumptions.spread_bp,
-            maturity,
-            DayCount::Act360,
-            reset_lag_days,
-        ),
-        None => PoolAsset::fixed_rate_bond(id, par, spread, maturity, DayCount::Act360),
-    };
-    asset.asset_type = AssetType::FirstLienLoan {};
-    asset.purchase_price = Some(recyclable);
-    asset.acquisition_date = Some(payment_date);
-    state.pool_state.push_asset(&asset, all_in_floor);
-    state.pool.to_mut().assets.push(asset);
+    let mut par_remaining = total_par;
+    let mut cash_remaining = recyclable.amount();
+    let slice_count = slices.len();
+    for (idx, (obligor_id, industry, share)) in slices.into_iter().enumerate() {
+        let is_last = idx + 1 == slice_count;
+        let slice_par = if is_last {
+            par_remaining
+        } else {
+            let p = total_par * share;
+            par_remaining -= p;
+            p
+        };
+        let slice_cash = if is_last {
+            cash_remaining
+        } else {
+            let c = recyclable.amount() * share;
+            cash_remaining -= c;
+            c
+        };
+        if slice_par <= 0.0 {
+            continue;
+        }
+        let par = Money::from_model_value(slice_par, state.currency)?;
+        let cost = Money::from_model_value(slice_cash, state.currency)?;
+        purchases += 1;
+        let id = format!("REINVEST-{purchases}");
+        let mut asset = match floating {
+            Some((index, reset_lag_days)) => PoolAsset::floating_rate_loan(
+                id,
+                par,
+                index.clone(),
+                assumptions.spread_bp,
+                maturity,
+                DayCount::Act360,
+                reset_lag_days,
+            ),
+            None => PoolAsset::fixed_rate_bond(id, par, spread, maturity, DayCount::Act360),
+        };
+        asset.asset_type = AssetType::FirstLienLoan {};
+        asset.obligor_id = obligor_id;
+        asset.industry = industry;
+        asset.purchase_price = Some(cost);
+        asset.acquisition_date = Some(payment_date);
+        state.pool_state.push_asset(&asset, all_in_floor);
+        state.pool.to_mut().assets.push(asset);
+    }
     Ok(recyclable)
 }
 
@@ -271,4 +342,110 @@ fn purchase_replacement_collateral(
 #[inline]
 pub(super) fn par_acquired_at_price(cash: f64, price_fraction: f64) -> f64 {
     cash / price_fraction
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structured_credit::types::TrancheStructure;
+    use crate::structured_credit::types::borrowing_base::{
+        AdvanceRate, BorrowingBaseRules, ConcentrationLimit, ConcentrationScope, EligibilityRule,
+        LiveCollateral,
+    };
+    use crate::structured_credit::{AssetPool, DealType, StructuredCredit};
+    use finstack_quant_core::currency::Currency;
+    use time::macros::date;
+
+    #[test]
+    fn reinvested_collateral_preserves_obligor_and_respects_concentration_cap() {
+        let mut deal = StructuredCredit::example().expect("deal");
+        let close = date!(2024 - 01 - 01);
+        let mat = date!(2030 - 01 - 01);
+        let mut pool = AssetPool::new("P", DealType::Clo, Currency::USD);
+        for (id, amt, obl, ind) in [
+            ("L0", 30_000_000.0, "OBL-0", "software"),
+            ("L1", 20_000_000.0, "OBL-1", "software"),
+            ("L2", 20_000_000.0, "OBL-2", "software"),
+            ("L3", 15_000_000.0, "OBL-3", "services"),
+            ("L4", 15_000_000.0, "OBL-4", "services"),
+        ] {
+            let mut a = PoolAsset::fixed_rate_bond(
+                id,
+                Money::new(amt, Currency::USD).expect("money"),
+                0.08,
+                mat,
+                DayCount::Act360,
+            );
+            a.asset_type = AssetType::FirstLienLoan {};
+            a.obligor_id = Some(obl.to_string());
+            a.industry = Some(ind.to_string());
+            pool.assets.push(a);
+        }
+        deal.pool = pool;
+        let tranches: TrancheStructure = deal.tranches.clone();
+        let mut state =
+            super::super::state::SimulationState::new(&deal.pool, &tranches, close, close, 12)
+                .expect("state");
+        let market = MarketContext::new();
+        let assumptions = ReinvestmentAssumptions {
+            spread_bp: 800.0,
+            price_pct: 100.0,
+            maturity_months: 60,
+            forward_curve_id: None,
+            reset_lag_days: None,
+            all_in_floor_bp: None,
+        };
+        let spent = purchase_replacement_collateral(
+            &mut state,
+            Money::new(12_000_000.0, Currency::USD).expect("money"),
+            1.0,
+            0.0,
+            date!(2024 - 04 - 01),
+            &market,
+            &assumptions,
+        )
+        .expect("reinvest");
+        assert!((spent.amount() - 12_000_000.0).abs() < 1e-6);
+
+        // Five REINVEST-* slices inherit OBL-0..OBL-4 and software/services.
+        let reinvest: Vec<&PoolAsset> = state
+            .pool
+            .assets
+            .iter()
+            .filter(|a| a.id.starts_with("REINVEST-"))
+            .collect();
+        assert_eq!(reinvest.len(), 5);
+        assert!(
+            reinvest
+                .iter()
+                .all(|a| a.obligor_id.is_some() && a.industry.is_some())
+        );
+
+        // Borrowing base with 20% obligor cap and 80% advance rate:
+        // total 112M -> cap 22.4M -> OBL-0 (33.6M) trimmed by 11.2M -> eligible 100.8M -> base 80.64M.
+        let rules = BorrowingBaseRules {
+            advance_rates: vec![AdvanceRate {
+                asset_class: "first_lien_loan".to_string(),
+                rate: 0.8,
+                eligibility: EligibilityRule::default(),
+            }],
+            concentration_limits: vec![ConcentrationLimit {
+                scope: ConcentrationScope::Obligor,
+                max_pct: 20.0,
+            }],
+        };
+        let unresolved_npl = vec![false; state.pool_state.len()];
+        let live = LiveCollateral {
+            delinquent: &state.pool_state.delinquent,
+            unresolved_npl: &unresolved_npl,
+        };
+        let report = rules
+            .evaluate_live(&state.pool, Some(&state.pool_state.balances), Some(live))
+            .expect("borrowing base");
+        assert!(
+            (report.borrowing_base.amount() - 80_640_000.0).abs() < 1e-6,
+            "base={} expected 80_640_000.0",
+            report.borrowing_base.amount()
+        );
+    }
 }
