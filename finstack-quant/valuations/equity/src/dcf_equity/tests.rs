@@ -742,12 +742,12 @@ fn diluted_shares_treasury_stock_method() {
         DilutionSecurity {
             name: "ITM Options".into(),
             quantity: 20.0,
-            exercise_price: 5.0, // well in-the-money
+            exercise_price: Money::from((5_i64, Currency::USD)), // well in-the-money
         },
         DilutionSecurity {
             name: "OTM Warrants".into(),
             quantity: 10.0,
-            exercise_price: 999.0, // far out-of-money
+            exercise_price: Money::from((999_i64, Currency::USD)), // far out-of-money
         },
     ];
 
@@ -784,7 +784,7 @@ fn large_warrant_issue_solves_piecewise_equity_equation() {
     dcf.dilution_securities = vec![DilutionSecurity {
         name: "Warrants".into(),
         quantity: 1000.0,
-        exercise_price: 5.0,
+        exercise_price: Money::from((5_i64, Currency::USD)),
     }];
     let shares = dcf.diluted_shares(1000.0).expect("diluted shares");
     assert!((shares - 183.33333333333333).abs() < 3e-11);
@@ -792,12 +792,12 @@ fn large_warrant_issue_solves_piecewise_equity_equation() {
     dcf.dilution_securities.push(DilutionSecurity {
         name: "RSUs".into(),
         quantity: 20.0,
-        exercise_price: 0.0,
+        exercise_price: Money::from((0_i64, Currency::USD)),
     });
     dcf.dilution_securities.push(DilutionSecurity {
         name: "OTM".into(),
         quantity: 1e6,
-        exercise_price: 100.0,
+        exercise_price: Money::from((100_i64, Currency::USD)),
     });
     let shares = dcf.diluted_shares(1000.0).expect("multiple classes");
     // 120 fully vested shares and 1,000 in-the-money warrants at USD 5.
@@ -860,7 +860,7 @@ fn serde_roundtrip_full_dcf() {
     dcf.dilution_securities = vec![DilutionSecurity {
         name: "Options".into(),
         quantity: 50_000.0,
-        exercise_price: 10.0,
+        exercise_price: Money::from((10_i64, Currency::USD)),
     }];
     dcf.valuation_discounts = Some(ValuationDiscounts {
         dlom: Some(0.25),

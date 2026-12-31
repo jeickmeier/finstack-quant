@@ -110,7 +110,9 @@ impl MetricCalculator for ImpliedVolCalculator {
             .instrument_pricing_overrides
             .market_quotes
             .required_quoted_premium()?;
-        option.implied_vol(&context.curves, context.as_of, target_price)
+        let controls =
+            finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)?;
+        option.implied_vol(&context.curves, context.as_of, target_price, &controls)
     }
 }
 

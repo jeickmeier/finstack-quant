@@ -41,11 +41,10 @@ pub struct EquityFuture {
     /// Optional continuous dividend-yield scalar in decimal annual units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub div_yield_id: Option<PriceId>,
-    /// Optional discrete dividends `(ex_date, amount)` in index points.
+    /// Optional explicit discrete dividend events in `underlying_currency` index points.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
-    pub discrete_dividends: Vec<(Date, f64)>,
+    pub discrete_dividends: Vec<finstack_quant_core::market_data::dividends::DividendEvent>,
     /// Equity volatility surface (decimal vol per square-root year). Required
     /// with `quanto`, where it drives the quanto drift.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,10 +95,21 @@ impl EquityFuture {
                 "EquityFuture underlying_ticker must not be empty".to_string(),
             ));
         }
-        for (date, amount) in &self.discrete_dividends {
-            if !amount.is_finite() || *amount <= 0.0 || *date > self.terms.settlement_date {
+        crate::underlying::validate_dividend_events(
+            &self.discrete_dividends,
+            self.underlying_currency,
+            &format!("EquityFuture '{}'", self.id),
+        )?;
+        for event in &self.discrete_dividends {
+            if event.get_amount().amount() <= 0.0
+                || event.get_ex_date() > self.terms.settlement_date
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "EquityFuture dividend ({date}, {amount}) must be positive, finite, and no later than settlement"
+                    "EquityFuture dividend '{}' ({}, {}) must be positive and no later than settlement {}",
+                    event.get_event_id(),
+                    event.get_ex_date(),
+                    event.get_amount().amount(),
+                    self.terms.settlement_date
                 )));
             }
         }
@@ -226,18 +236,18 @@ impl EquityFuture {
                 DayCountContext::default(),
             )?
             .max(0.0);
-        let (forward, spot_derivative) = if self.discrete_dividends.is_empty() {
-            let carry = (-self.dividend_yield(market)? * t).exp() / df;
-            (spot * carry, carry)
-        } else {
-            let mut pv_dividends = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-            for (date, amount) in &self.discrete_dividends {
-                if *date > as_of {
-                    pv_dividends.add(amount * discount.df_between_dates(as_of, *date)?)?;
-                }
+        let q_factor = (-self.dividend_yield(market)? * t).exp();
+        let mut pv_dividends = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for event in &self.discrete_dividends {
+            if event.get_ex_date() > as_of && event.get_ex_date() <= self.terms.settlement_date {
+                pv_dividends.add(
+                    event.get_amount().amount()
+                        * discount.df_between_dates(as_of, event.get_pay_date())?,
+                )?;
             }
-            ((spot - pv_dividends.get_total()?) / df, 1.0 / df)
-        };
+        }
+        let forward = (spot * q_factor - pv_dividends.get_total()?) / df;
+        let spot_derivative = q_factor / df;
         if !forward.is_finite() || forward <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "EquityFuture '{}' domestic forward must be finite and positive after dividends, got {forward}",
@@ -460,37 +470,55 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityFuture {
 
     fn theta_observed_state(
         &self,
-        market: &MarketContext,
-        as_of: Date,
-        rolled_date: Date,
+        _market: &MarketContext,
+        _as_of: Date,
+        _rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if as_of > self.terms.last_trading_date
-            || rolled_date <= self.terms.last_trading_date
-            || rolled_date > self.terms.settlement_date
-        {
-            return Ok(None);
-        }
-        let mark = if let Some(q) = self.terms.quoted_price {
-            q
-        } else {
-            let ltd_market = market.condition_from(as_of, self.terms.last_trading_date)?;
-            self.fair_price(&ltd_market, self.terms.last_trading_date)?
-        };
-        let mut observed = self.clone();
-        observed.terms.settlement_price = Some(mark);
-        Ok(Some(Box::new(observed)))
+        Ok(None)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    EquityFuture,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for EquityFuture {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(Money::new(
+            self.terms.contracts * self.terms.multiplier * self.terms.entry_price,
+            self.terms.currency,
+        )?))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        let repr = if self.terms.settlement_price.is_some() {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+        };
+        let mut flows = Vec::new();
+        if as_of <= self.terms.settlement_date {
+            let npv = self.npv_raw(curves, as_of)?;
+            if npv != 0.0 {
+                flows.push((
+                    self.terms.settlement_date,
+                    Money::from_model_value(npv, self.terms.currency)?,
+                ));
+            }
+        }
+        finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(repr),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -703,7 +731,19 @@ mod tests {
             )
             .discount_curve_id(CurveId::new("USD-OIS"))
             .spot_id(PriceId::new("SPX-SPOT"))
-            .discrete_dividends(vec![(date!(2026 - 06 - 01), 110.0)])
+            .discrete_dividends(vec![
+                finstack_quant_core::market_data::dividends::DividendEvent::new(
+                    "div-0",
+                    date!(2026 - 06 - 01),
+                    date!(2026 - 06 - 01),
+                    finstack_quant_core::money::Money::new(
+                        110.0,
+                        finstack_quant_core::currency::Currency::USD,
+                    )
+                    .expect("div money"),
+                )
+                .expect("div event"),
+            ])
             .attributes(Attributes::new())
             .build()
             .expect("future");

@@ -109,6 +109,10 @@ pub struct VolatilityIndexFuture {
     pub terms: ListedFutureTerms,
     /// Volatility index forward curve identifier.
     pub vol_index_curve_id: CurveId,
+    /// Optional cash payment date (e.g., Cboe VX T+1 payable date separated from SOQ `settlement_date`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -166,6 +170,14 @@ impl VolatilityIndexFuture {
     /// Validate listed terms and the positive-price domain of an index level.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.terms.validate()?;
+        if let Some(payment_date) = self.payment_date
+            && payment_date < self.terms.settlement_date
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "VolatilityIndexFuture '{}' payment_date ({payment_date}) must be on or after settlement_date ({})",
+                self.id, self.terms.settlement_date
+            )));
+        }
         for (name, value) in [
             ("entry_price", Some(self.terms.entry_price)),
             ("quoted_price", self.terms.quoted_price),
@@ -311,27 +323,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
 
     fn theta_observed_state(
         &self,
-        market: &MarketContext,
-        as_of: Date,
-        rolled_date: Date,
+        _market: &MarketContext,
+        _as_of: Date,
+        _rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        // A price recorded after trading ends is known from then on.
-        let recorded = self.terms.settlement_price.is_some()
-            && (as_of > self.terms.last_trading_date
-                || rolled_date <= self.terms.last_trading_date);
-        if recorded
-            || as_of >= self.terms.settlement_date
-            || rolled_date < self.terms.settlement_date
-        {
-            return Ok(None);
-        }
-        let mark = self.mark_price(market, as_of)?;
-        let mut observed = self.clone();
-        observed.terms.settlement_price = Some(mark);
-        Ok(Some(Box::new(observed)))
+        Ok(None)
     }
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
@@ -353,15 +352,27 @@ impl finstack_quant_cashflows::CashflowScheduleSource for VolatilityIndexFuture 
 
     fn raw_cashflow_schedule(
         &self,
-        _curves: &MarketContext,
-        _as_of: Date,
+        curves: &MarketContext,
+        as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            Vec::new(),
+        let pay_date = self.payment_date.unwrap_or(self.terms.settlement_date);
+        let repr = if self.terms.settlement_price.is_some() {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+        };
+        let mut flows = Vec::new();
+        if as_of <= pay_date {
+            let npv = self.npv_raw(curves, as_of)?;
+            if npv != 0.0 {
+                flows.push((pay_date, Money::from_model_value(npv, self.terms.currency)?));
+            }
+        }
+        finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
             None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
-            ),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(repr),
         )
     }
 }

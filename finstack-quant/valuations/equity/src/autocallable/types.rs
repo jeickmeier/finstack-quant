@@ -395,16 +395,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
     /// * `_model` - Selected pricing model. This observation rule uses the instrument's lifecycle terms.
     fn theta_observed_state(
         &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
-        rolled_date: Date,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+        _rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        Ok(self.held_over(market, as_of, rolled_date)?.map(|held| {
-            Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
-        }))
+        // Do not synthesize unrecorded fixing observations from held spot.
+        Ok(None)
     }
 
     fn period_cash_override(
@@ -421,7 +420,48 @@ impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for Autocallable {}
+impl finstack_quant_cashflows::CashflowScheduleSource for Autocallable {
+    fn notional(&self) -> finstack_quant_core::Result<Option<finstack_quant_core::money::Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        let mut flows = Vec::new();
+        if as_of <= self.expiry {
+            use finstack_quant_core::market_data::traits::Discounting;
+            use finstack_quant_valuations_core::instruments::Instrument;
+            let pv = self.base_value(curves, as_of)?;
+            if pv.amount() != 0.0 {
+                let disc = curves.get_discount(self.discount_curve_id.as_str())?;
+                let df = disc.as_ref().df_between_dates(as_of, self.expiry)?;
+                let expected = if df > 0.0 {
+                    pv.amount() / df
+                } else {
+                    pv.amount()
+                };
+                flows.push((
+                    self.expiry,
+                    finstack_quant_core::money::Money::from_model_value(
+                        expected,
+                        self.notional.currency(),
+                    )?,
+                ));
+            }
+        }
+        finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
+        )
+    }
+}
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]

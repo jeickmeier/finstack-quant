@@ -54,6 +54,12 @@ pub struct CompositeHistoryRow {
     pub exposures: CompositeExposureReport,
     /// Primitive quantity deltas emitted by a close-of-period rebalance.
     pub rebalance_trades: Vec<CompositeTrade>,
+    /// Portfolio mark immediately before close-of-period rebalance trades.
+    pub pre_trade_value: Money,
+    /// Portfolio mark immediately after close-of-period rebalance trades.
+    pub post_trade_value: Money,
+    /// External financing transfer required at the close (`post_trade_value - pre_trade_value`).
+    pub financing_transfer: Money,
 }
 
 /// Export composite observation rows as a column-ordered history table.
@@ -148,6 +154,30 @@ pub fn history_to_table(rows: &[CompositeHistoryRow]) -> Result<TableEnvelope> {
             TableColumn::new(
                 "rebalance_trade_count",
                 TableColumnData::NullableInt64(trade_counts),
+            ),
+            TableColumn::new(
+                "pre_trade_value",
+                TableColumnData::NullableFloat64(
+                    rows.iter()
+                        .map(|row| Some(row.pre_trade_value.amount()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "post_trade_value",
+                TableColumnData::NullableFloat64(
+                    rows.iter()
+                        .map(|row| Some(row.post_trade_value.amount()))
+                        .collect(),
+                ),
+            ),
+            TableColumn::new(
+                "financing_transfer",
+                TableColumnData::NullableFloat64(
+                    rows.iter()
+                        .map(|row| Some(row.financing_transfer.amount()))
+                        .collect(),
+                ),
             ),
         ],
         Default::default(),
@@ -316,6 +346,13 @@ fn history_with_warmup(
                 .amount();
         }
 
+        let pre_trade_value = value;
+        let post_trade_value =
+            Money::from_model_value(financed_close_value, initial.spec.reporting_currency)?;
+        let financing_transfer = Money::from_model_value(
+            financed_close_value - value.amount(),
+            initial.spec.reporting_currency,
+        )?;
         rows.push(CompositeHistoryRow {
             date: observation.date,
             value,
@@ -327,6 +364,9 @@ fn history_with_warmup(
             next_state_effective_date,
             exposures,
             rebalance_trades,
+            pre_trade_value,
+            post_trade_value,
+            financing_transfer,
         });
         previous_value = Some(financed_close_value);
         previous_date = Some(observation.date);

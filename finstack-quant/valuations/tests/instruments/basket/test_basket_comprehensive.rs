@@ -63,17 +63,11 @@ fn minimal_market_context() -> MarketContext {
 /// Create a market context with equity prices
 fn equity_market_context() -> MarketContext {
     minimal_market_context()
-        .insert_price("AAPL", MarketScalar::unitless(150.0).expect("valid scalar"))
-        .insert_price("MSFT", MarketScalar::unitless(300.0).expect("valid scalar"))
-        .insert_price(
-            "GOOGL",
-            MarketScalar::unitless(2800.0).expect("valid scalar"),
-        )
-        .insert_price(
-            "AMZN",
-            MarketScalar::unitless(3200.0).expect("valid scalar"),
-        )
-        .insert_price("CASH", MarketScalar::unitless(1.0).expect("valid scalar"))
+        .insert_price("AAPL", MarketScalar::price(usd(150.0)))
+        .insert_price("MSFT", MarketScalar::price(usd(300.0)))
+        .insert_price("GOOGL", MarketScalar::price(usd(2800.0)))
+        .insert_price("AMZN", MarketScalar::price(usd(3200.0)))
+        .insert_price("CASH", MarketScalar::price(usd(1.0)))
 }
 
 /// Create a market context with multi-currency FX
@@ -101,7 +95,7 @@ fn unit_value(
     as_of: Date,
 ) -> finstack_quant_core::Result<Money> {
     let mut unit = basket.clone();
-    unit.notional = Money::new(1.0, basket.reporting_currency)?;
+    unit.unit_count = 1.0;
     unit.value(context, as_of)
 }
 
@@ -116,8 +110,9 @@ fn simple_equity_basket() -> Basket {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.6,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.6,
+                ),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
@@ -126,15 +121,15 @@ fn simple_equity_basket() -> Basket {
                     price_id: "MSFT".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.4,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.4,
+                ),
                 ticker: Some("MSFT".to_string()),
             },
         ])
-        .expense_ratio(0.001)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -157,14 +152,15 @@ fn test_basket_creation_with_minimal_fields() {
                 price_id: "CASH".into(),
                 asset_type: BasketAssetType::Cash,
             },
-            weight: 1.0,
-            units: None,
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    1.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -175,7 +171,7 @@ fn test_basket_creation_with_minimal_fields() {
 
     // Assert
     assert_eq!(basket.id.as_str(), "TEST_BASKET");
-    assert_eq!(basket.expense_ratio, 0.0);
+    assert_eq!(basket.unit_count, 1_000_000.0);
     assert_eq!(basket.reporting_currency, Currency::USD);
     assert_eq!(basket.constituents.len(), 1);
 }
@@ -186,8 +182,7 @@ fn test_basket_builder_pattern() {
     let basket = Basket::builder()
         .id("BUILDER_BASKET".into())
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
-        .expense_ratio(0.0025)
+        .unit_count(1_000_000.0)
         .expense(BasketExpense::None)
         .pricing_config(BasketPricingConfig::default())
         .constituents(vec![BasketConstituent {
@@ -196,8 +191,10 @@ fn test_basket_builder_pattern() {
                 price_id: "TEST".into(),
                 asset_type: BasketAssetType::Equity,
             },
-            weight: 1.0,
-            units: None,
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    1.0,
+                ),
             ticker: None,
         }])
         .build()
@@ -205,7 +202,7 @@ fn test_basket_builder_pattern() {
 
     // Assert
     assert_eq!(basket.id.as_str(), "BUILDER_BASKET");
-    assert_eq!(basket.expense_ratio, 0.0025);
+    assert_eq!(basket.unit_count, 1_000_000.0);
 }
 
 #[test]
@@ -227,8 +224,10 @@ fn test_basket_validation_valid_weights() {
 fn test_basket_validation_invalid_weights_sum() {
     // Arrange
     let mut basket = simple_equity_basket();
-    basket.constituents[0].weight = 0.8;
-    basket.constituents[1].weight = 0.3; // Sum = 1.1
+    basket.constituents[0].sizing =
+        finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(0.8);
+    basket.constituents[1].sizing =
+        finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(0.3); // Sum = 1.1
 
     // Act: weight totals may represent leverage or partial investment.
     let result = basket.validate();
@@ -246,10 +245,9 @@ fn test_basket_validation_empty_constituents() {
     let result = Basket::builder()
         .id("EMPTY_BASKET".into())
         .constituents(vec![])
-        .expense_ratio(0.001)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -298,8 +296,7 @@ fn test_custom_pricing_config() {
     let basket = Basket::builder()
         .id("TEST".into())
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
-        .expense_ratio(0.001)
+        .unit_count(1_000_000.0)
         .expense(BasketExpense::None)
         .pricing_config(config)
         .constituents(vec![BasketConstituent {
@@ -308,8 +305,10 @@ fn test_custom_pricing_config() {
                 price_id: "TEST".into(),
                 asset_type: BasketAssetType::Equity,
             },
-            weight: 1.0,
-            units: None,
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    1.0,
+                ),
             ticker: None,
         }])
         .build()
@@ -335,8 +334,9 @@ fn test_pricing_with_explicit_units() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(10.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
                 ticker: None,
             },
             BasketConstituent {
@@ -345,15 +345,15 @@ fn test_pricing_with_explicit_units() {
                     price_id: "MSFT".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(5.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    5.0,
+                ),
                 ticker: None,
             },
         ])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -380,7 +380,7 @@ fn test_pricing_with_explicit_units() {
 #[test]
 fn basket_deducts_elected_accrued_expense_once() {
     let mut basket = simple_equity_basket();
-    basket.expense_ratio = 0.02;
+    assert!(basket.validate().is_ok());
     let market = equity_market_context();
     let as_of = date(2025, 1, 1);
     assert_eq!(unit_value(&basket, &market, as_of).unwrap().amount(), 210.0);
@@ -393,7 +393,7 @@ fn basket_deducts_elected_accrued_expense_once() {
     basket.expense = BasketExpense::Accrued { amount: usd(-0.75) };
     assert!(basket.validate().is_err());
     basket.expense = BasketExpense::None;
-    basket.expense_ratio = -0.01;
+    basket.unit_count = f64::NAN;
     assert!(basket.validate().is_err());
 }
 
@@ -410,14 +410,15 @@ fn test_fx_conversion_eur_to_usd() {
                 price_id: "EUR_EQUITY".into(),
                 asset_type: BasketAssetType::Equity,
             },
-            weight: 0.0,
-            units: Some(10.0),
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -451,8 +452,9 @@ fn test_fx_conversion_multiple_currencies() {
                     price_id: "EUR_EQUITY".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(5.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    5.0,
+                ),
                 ticker: None,
             },
             BasketConstituent {
@@ -461,8 +463,9 @@ fn test_fx_conversion_multiple_currencies() {
                     price_id: "GBP_EQUITY".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(10.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
                 ticker: None,
             },
             BasketConstituent {
@@ -471,15 +474,15 @@ fn test_fx_conversion_multiple_currencies() {
                     price_id: "USD_EQUITY".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(2.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    2.0,
+                ),
                 ticker: None,
             },
         ])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -512,14 +515,15 @@ fn test_fx_conversion_error_without_fx_provider() {
                 price_id: "EUR_EQUITY".into(),
                 asset_type: BasketAssetType::Equity,
             },
-            weight: 0.0,
-            units: Some(10.0),
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -561,8 +565,9 @@ fn test_mixed_units_and_weights() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(10.0), // Explicit units
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ), // Explicit units
                 ticker: None,
             },
             BasketConstituent {
@@ -571,15 +576,15 @@ fn test_mixed_units_and_weights() {
                     price_id: "MSFT".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.5, // Weight-based
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.5,
+                ), // Weight-based
                 ticker: None,
             },
         ])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -625,14 +630,15 @@ fn test_constituent_reference_with_bond_instrument() {
         .constituents(vec![BasketConstituent {
             id: "CORP_BOND".to_string(),
             reference: ConstituentReference::Instrument(Box::new(InstrumentJson::Bond(bond))),
-            weight: 0.0,
-            units: Some(10.0),
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -668,8 +674,9 @@ fn test_basket_with_multiple_asset_types() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.4,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.4,
+                ),
                 ticker: None,
             },
             BasketConstituent {
@@ -678,8 +685,9 @@ fn test_basket_with_multiple_asset_types() {
                     price_id: "BOND_AAA".into(),
                     asset_type: BasketAssetType::Bond,
                 },
-                weight: 0.3,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.3,
+                ),
                 ticker: None,
             },
             BasketConstituent {
@@ -688,15 +696,15 @@ fn test_basket_with_multiple_asset_types() {
                     price_id: "CASH".into(),
                     asset_type: BasketAssetType::Cash,
                 },
-                weight: 0.3,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.3,
+                ),
                 ticker: None,
             },
         ])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -785,14 +793,15 @@ fn test_single_constituent_basket() {
                 price_id: "AAPL".into(),
                 asset_type: BasketAssetType::Equity,
             },
-            weight: 1.0,
-            units: None,
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    1.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -817,14 +826,15 @@ fn test_unitless_scalar_defaults_to_basket_currency() {
                 price_id: "UNITLESS_PRICE".into(),
                 asset_type: BasketAssetType::Equity,
             },
-            weight: 0.0,
-            units: Some(10.0),
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -832,10 +842,8 @@ fn test_unitless_scalar_defaults_to_basket_currency() {
         .pricing_config(BasketPricingConfig::default())
         .build()
         .unwrap();
-    let context = minimal_market_context().insert_price(
-        "UNITLESS_PRICE",
-        MarketScalar::unitless(50.0).expect("valid scalar"),
-    );
+    let context =
+        minimal_market_context().insert_price("UNITLESS_PRICE", MarketScalar::price(usd(50.0)));
     let as_of = date(2025, 1, 1);
 
     // Act
@@ -860,7 +868,7 @@ fn test_basket_serialization_roundtrip() {
 
     // Assert
     assert_eq!(basket.id, deserialized.id);
-    assert_eq!(basket.expense_ratio, deserialized.expense_ratio);
+    assert_eq!(basket.unit_count, deserialized.unit_count);
     assert_eq!(basket.reporting_currency, deserialized.reporting_currency);
     assert_eq!(basket.constituents.len(), deserialized.constituents.len());
 }
@@ -911,22 +919,23 @@ fn test_basket_with_mixed_constituents_serialization() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.5,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.5,
+                ),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
                 id: "INSTRUMENT_BOND".to_string(),
                 reference: ConstituentReference::Instrument(Box::new(InstrumentJson::Bond(bond))),
-                weight: 0.0,
-                units: Some(10.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
                 ticker: Some("CORP".to_string()),
             },
         ])
-        .expense_ratio(0.001)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -941,7 +950,7 @@ fn test_basket_with_mixed_constituents_serialization() {
 
     // Assert
     assert_eq!(basket.id, deserialized.id);
-    assert_eq!(basket.expense_ratio, deserialized.expense_ratio);
+    assert_eq!(basket.unit_count, deserialized.unit_count);
     assert_eq!(basket.reporting_currency, deserialized.reporting_currency);
     assert_eq!(basket.constituents.len(), deserialized.constituents.len());
     assert_eq!(basket.constituents.len(), 2);
@@ -1041,14 +1050,15 @@ fn test_basket_envelope_roundtrip_with_instruments() {
         .constituents(vec![BasketConstituent {
             id: "BOND_CONSTITUENT".to_string(),
             reference: ConstituentReference::Instrument(Box::new(InstrumentJson::Bond(bond))),
-            weight: 0.0,
-            units: Some(5.0),
+            sizing:
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    5.0,
+                ),
             ticker: None,
         }])
-        .expense_ratio(0.001)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1071,7 +1081,7 @@ fn test_basket_envelope_roundtrip_with_instruments() {
     match deserialized.instrument {
         InstrumentJson::Basket(b) => {
             assert_eq!(b.id, basket.id);
-            assert_eq!(b.expense_ratio, basket.expense_ratio);
+            assert_eq!(b.unit_count, basket.unit_count);
             assert_eq!(b.constituents.len(), 1);
         }
         _ => panic!("Expected Basket variant"),
@@ -1094,8 +1104,9 @@ fn test_full_pricing_workflow_units_based() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(50.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    50.0,
+                ),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
@@ -1104,15 +1115,15 @@ fn test_full_pricing_workflow_units_based() {
                     price_id: "MSFT".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(30.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    30.0,
+                ),
                 ticker: Some("MSFT".to_string()),
             },
         ])
-        .expense_ratio(0.01)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1145,8 +1156,9 @@ fn test_real_world_etf_scenario() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.25,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.25,
+                ),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
@@ -1155,8 +1167,9 @@ fn test_real_world_etf_scenario() {
                     price_id: "MSFT".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.25,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.25,
+                ),
                 ticker: Some("MSFT".to_string()),
             },
             BasketConstituent {
@@ -1165,8 +1178,9 @@ fn test_real_world_etf_scenario() {
                     price_id: "GOOGL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.25,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.25,
+                ),
                 ticker: Some("GOOGL".to_string()),
             },
             BasketConstituent {
@@ -1175,8 +1189,9 @@ fn test_real_world_etf_scenario() {
                     price_id: "AMZN".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.20,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.20,
+                ),
                 ticker: Some("AMZN".to_string()),
             },
             BasketConstituent {
@@ -1185,15 +1200,15 @@ fn test_real_world_etf_scenario() {
                     price_id: "CASH".into(),
                     asset_type: BasketAssetType::Cash,
                 },
-                weight: 0.05,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    0.05,
+                ),
                 ticker: None,
             },
         ])
-        .expense_ratio(0.0009)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1_000_000.0))
+        .unit_count(1_000_000.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1217,8 +1232,7 @@ fn test_real_world_etf_scenario() {
 #[test]
 fn production_risk_basket_weights_are_currency_per_bp() {
     let mut basket = simple_equity_basket();
-    basket.notional = usd(100.0);
-    basket.expense_ratio = 0.0;
+    basket.unit_count = 100.0;
     // Display tickers may repeat; the source IDs must retain each exposure.
     for constituent in &mut basket.constituents {
         constituent.ticker = Some("DUPLICATE".into());
@@ -1268,8 +1282,9 @@ fn basket_mark_shock_is_pv_change_per_one_percent_move() {
                     price_id: "AAPL".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(10.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    10.0,
+                ),
                 ticker: None,
             },
             BasketConstituent {
@@ -1278,15 +1293,15 @@ fn basket_mark_shock_is_pv_change_per_one_percent_move() {
                     price_id: "MSFT".into(),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.0,
-                units: Some(5.0),
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Units(
+                    5.0,
+                ),
                 ticker: None,
             },
         ])
-        .expense_ratio(0.0)
         .expense(BasketExpense::None)
         .reporting_currency(Currency::USD)
-        .notional(usd(1.0))
+        .unit_count(1.0)
         .instrument_pricing_overrides(Default::default())
         .metric_pricing_overrides(Default::default())
         .scenario_pricing_overrides(Default::default())
@@ -1338,10 +1353,12 @@ fn basket_rejects_retired_currency_key() {
 fn weight_reallocation_preserves_partial_and_leveraged_budgets() {
     for weights in [[0.3, 0.2], [1.2, 0.8], [-0.3, 0.2]] {
         let mut basket = simple_equity_basket();
-        basket.expense_ratio = 0.0;
-        basket.notional = usd(100.0);
+        basket.unit_count = 100.0;
         for (c, weight) in basket.constituents.iter_mut().zip(weights) {
-            c.weight = weight;
+            c.sizing =
+                finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    weight,
+                );
             c.reference = ConstituentReference::MarketData {
                 price_id: "AAPL".into(),
                 asset_type: BasketAssetType::Equity,
@@ -1378,7 +1395,7 @@ fn weight_reallocation_preserves_partial_and_leveraged_budgets() {
 #[test]
 fn repeated_tickers_do_not_merge_distinct_marks_or_charge_unaccrued_expenses() {
     let mut basket = simple_equity_basket();
-    basket.notional = usd(1.0);
+    basket.unit_count = 1.0;
     for leg in &mut basket.constituents {
         leg.ticker = Some("SHARED".into());
     }
@@ -1407,7 +1424,8 @@ fn repeated_tickers_do_not_merge_distinct_marks_or_charge_unaccrued_expenses() {
 fn a_single_weight_has_no_funding_leg() {
     let mut basket = simple_equity_basket();
     basket.constituents.truncate(1);
-    basket.constituents[0].weight = 1.0;
+    basket.constituents[0].sizing =
+        finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(1.0);
     let error = basket
         .price_with_metrics(
             &equity_market_context(),

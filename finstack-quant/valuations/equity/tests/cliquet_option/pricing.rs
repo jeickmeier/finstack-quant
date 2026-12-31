@@ -83,6 +83,11 @@ fn live_option() -> CliquetOption {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(100_000)
+                .with_mc_seed_scenario("base"),
+        )
         .attributes(Attributes::new())
         .build()
         .expect("cliquet option")
@@ -364,6 +369,11 @@ fn cliquet_rejects_non_monotone_total_variance_surface() {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(100_000)
+                .with_mc_seed_scenario("base"),
+        )
         .attributes(Attributes::new())
         .build()
         .expect("non-monotone cliquet");
@@ -544,6 +554,11 @@ fn cliquet_t0_strike_setting_contributes_no_period() {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(100_000)
+                .with_mc_seed_scenario("base"),
+        )
         .attributes(Attributes::new())
         .build()
         .expect("with-t0 cliquet");
@@ -566,6 +581,11 @@ fn cliquet_t0_strike_setting_contributes_no_period() {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(100_000)
+                .with_mc_seed_scenario("base"),
+        )
         .attributes(Attributes::new())
         .build()
         .expect("without-t0 cliquet");

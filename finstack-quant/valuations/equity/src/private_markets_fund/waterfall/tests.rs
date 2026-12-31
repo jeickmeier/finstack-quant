@@ -648,6 +648,7 @@ fn clawback_preserves_early_return_dates_with_every_holdback() {
             let spec = PeFundWaterfallSpec {
                 clawback: Some(ClawbackSpec {
                     holdback_decimal: Some(holdback),
+                    ..Default::default()
                 }),
                 tranches: smallvec::smallvec![
                     PeFundWaterfallTranche::ReturnOfCapital,
@@ -703,6 +704,7 @@ fn clawback_reconciles_later_capital_and_releases_escrow_to_lp() {
                 let spec = PeFundWaterfallSpec {
                     clawback: Some(ClawbackSpec {
                         holdback_decimal: Some(holdback),
+                        ..Default::default()
                     }),
                     tranches: smallvec::smallvec![
                         PeFundWaterfallTranche::ReturnOfCapital,
@@ -823,6 +825,7 @@ fn clawback_preserves_dated_partial_capital_and_catchup_modes() {
             let mut reconciled = plain.clone();
             reconciled.clawback = Some(ClawbackSpec {
                 holdback_decimal: Some(holdback),
+                ..Default::default()
             });
             let ledger = EquityWaterfallEngine::new(&reconciled)
                 .run(&events)
@@ -845,6 +848,7 @@ fn american_deal_carry_is_reconciled_against_whole_fund_capital() {
             style: WaterfallStyle::American,
             clawback: Some(ClawbackSpec {
                 holdback_decimal: Some(0.5),
+                ..Default::default()
             }),
             tranches: smallvec::smallvec![
                 PeFundWaterfallTranche::ReturnOfCapital,
@@ -895,6 +899,7 @@ fn american_deal_carry_is_reconciled_against_whole_fund_capital() {
 fn clawback_fund_end_overdistribution() {
     let claw = ClawbackSpec {
         holdback_decimal: None,
+        ..Default::default()
     };
 
     let spec = {
@@ -949,6 +954,7 @@ fn clawback_no_catchup_does_not_over_release() {
     // catch-up-aware replay releases only (50 − pref) × 0.2.
     let claw = ClawbackSpec {
         holdback_decimal: Some(1.0), // all carry held back until settlement
+        ..Default::default()
     };
 
     let spec = {
@@ -1051,6 +1057,7 @@ fn clawback_partial_catchup_does_not_over_release() {
     // profit × promote-share figure the old settlement formula used.
     let claw = ClawbackSpec {
         holdback_decimal: Some(1.0),
+        ..Default::default()
     };
 
     let spec = {
@@ -1114,6 +1121,7 @@ fn clawback_partial_catchup_does_not_over_release() {
 fn clawback_settles_on_the_last_event_date() {
     let claw = ClawbackSpec {
         holdback_decimal: Some(0.1),
+        ..Default::default()
     };
 
     let spec = {
@@ -1273,6 +1281,7 @@ fn out_of_range_holdback_pct_rejected_at_build() {
             let spec = PeFundWaterfallSpec {
                 clawback: Some(ClawbackSpec {
                     holdback_decimal: Some(bad),
+                    ..Default::default()
                 }),
                 tranches: smallvec::smallvec![
                     PeFundWaterfallTranche::ReturnOfCapital,

@@ -24,6 +24,9 @@ pub enum FundEventKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FundEvent {
+    /// Optional stable event identifier (unique across the fund when supplied).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
     /// Date of the event
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
@@ -40,6 +43,7 @@ impl FundEvent {
     /// Create a capital contribution event.
     pub fn contribution(date: Date, amount: Money) -> Self {
         Self {
+            event_id: None,
             date,
             amount,
             kind: FundEventKind::Contribution,
@@ -50,6 +54,7 @@ impl FundEvent {
     /// Create a distribution event.
     pub fn distribution(date: Date, amount: Money) -> Self {
         Self {
+            event_id: None,
             date,
             amount,
             kind: FundEventKind::Distribution,
@@ -60,11 +65,22 @@ impl FundEvent {
     /// Create a proceeds event with deal ID.
     pub fn proceeds(date: Date, amount: Money, deal_id: impl Into<String>) -> Self {
         Self {
+            event_id: None,
             date,
             amount,
             kind: FundEventKind::Proceeds,
             deal_id: Some(deal_id.into()),
         }
+    }
+
+    /// Attach a stable event identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `event_id` - Non-empty identifier unique within the fund event stream.
+    pub fn with_event_id(mut self, event_id: impl Into<String>) -> Self {
+        self.event_id = Some(event_id.into());
+        self
     }
 
     /// Set the deal ID for American-style waterfalls.
@@ -81,6 +97,9 @@ pub struct AllocationRow {
     /// Date of allocation
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
+    /// Source event identifier when provided on the allocated fund event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<Arc<str>>,
     /// Deal ID for American-style waterfalls
     pub deal_id: Option<Arc<str>>,
     /// PeFundWaterfallTranche name/description
@@ -89,6 +108,8 @@ pub struct AllocationRow {
     pub to_lp: Money,
     /// Amount allocated to GP
     pub to_gp: Money,
+    /// Cumulative cash held in escrow after this allocation row.
+    pub escrow_balance: Money,
     /// LP unreturned capital balance after allocation
     pub lp_unreturned: Money,
     /// GP cumulative carry after allocation

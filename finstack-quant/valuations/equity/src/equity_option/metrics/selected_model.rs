@@ -394,10 +394,21 @@ mod tests {
         );
 
         option.expiry = date!(2025 - 01 - 02);
-        let last_day = theta(&option);
+        let err = crate::EQUITY
+            .pricers()
+            .price_with_metrics(
+                &option,
+                ModelKey::HestonFourier,
+                &market,
+                date!(2025 - 01 - 01),
+                &[MetricId::Theta],
+                PricingOptions::default(),
+            )
+            .expect_err("roll reaching expiry without recorded exercise must not synthesize one");
         assert!(
-            (last_day - (-0.41719434477352546)).abs() < 1e-6,
-            "last live day {last_day}"
+            err.to_string()
+                .contains("requires an exercise/expiry observation"),
+            "unexpected error: {err}"
         );
     }
 

@@ -6,8 +6,8 @@ use super::reporting::{
 };
 use super::spec::CompositeSpec;
 use super::spec_support::{
-    CompositeLegSpec, CompositeMarketObservation, CompositeState, MIN_ABS_INPUT, RebalanceRule,
-    WeightingMethod, convert_amount, validate_history,
+    CompositeLegSpec, CompositeMarketObservation, CompositeState, RebalanceRule, WeightingMethod,
+    convert_amount, validate_history,
 };
 use crate::instruments::MarketDependencies;
 use crate::instruments::json_loader::InstrumentJson;
@@ -408,7 +408,7 @@ impl CompositeInstrument {
                     self.spec.id
                 )));
             }
-            if !state.quantity.is_finite() || state.quantity.abs() <= MIN_ABS_INPUT {
+            if !state.quantity.is_finite() || state.quantity == 0.0 {
                 return Err(Error::Validation(format!(
                     "composite state quantity for '{}' must be finite and non-zero",
                     state.instrument_id
@@ -522,7 +522,7 @@ impl CompositeInstrument {
         let mut trades = Vec::with_capacity(deltas.len());
         for (id, (leg, delta)) in deltas {
             let quantity_delta = delta.get_total()?;
-            if quantity_delta.abs() > MIN_ABS_INPUT {
+            if quantity_delta != 0.0 {
                 trades.push(CompositeTrade {
                     instrument_id: InstrumentId::new(id),
                     instrument_type: leg.type_tag().to_string(),
@@ -1403,9 +1403,20 @@ impl CompositeInstrument {
         let mut total = NeumaierAccumulator::new();
         for (leg, resolved) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
             let instrument = leg.instrument.as_dyn_instrument();
-            let (amount, currency) = registry
-                .price_raw_with_currency(instrument, instrument.default_model(), market, as_of)
-                .map_err(Error::from)?;
+            let (amount, currency) = if let Some(nested) =
+                instrument.as_any().downcast_ref::<CompositeInstrument>()
+                && nested.scenario_pricing_overrides.is_empty()
+                && nested.instrument_pricing_overrides.is_empty()
+            {
+                (
+                    nested.base_value_raw_impl(market, as_of)?,
+                    nested.spec.reporting_currency,
+                )
+            } else {
+                registry
+                    .price_raw_with_currency(instrument, instrument.default_model(), market, as_of)
+                    .map_err(Error::from)?
+            };
             let converted = convert_amount(
                 market,
                 amount,

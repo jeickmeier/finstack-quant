@@ -424,6 +424,7 @@ fn test_waterfall_spec_serde_stability() {
             style: WaterfallStyle::European,
             clawback: Some(ClawbackSpec {
                 holdback_decimal: Some(0.1),
+                ..Default::default()
             }),
             tranches: smallvec::smallvec![
                 PeFundWaterfallTranche::ReturnOfCapital,

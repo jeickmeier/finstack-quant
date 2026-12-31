@@ -109,6 +109,7 @@ impl TestOptionBuilder {
             option_type: self.option_type,
             exercise_style: self.exercise_style,
             expiry: self.expiry,
+            payment_date: None,
             quantity: self.notional_amount,
             currency: self.currency,
             day_count: self.day_count,

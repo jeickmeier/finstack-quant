@@ -90,6 +90,7 @@ fn retired_decimal_pct_keys_are_rejected() {
 
     let clawback = ClawbackSpec {
         holdback_decimal: Some(0.2),
+        ..Default::default()
     };
     assert_rejects(&clawback, "holdback_decimal", "holdback_pct");
 

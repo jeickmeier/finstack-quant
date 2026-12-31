@@ -104,6 +104,7 @@ fn full_waterfall_with_clawback() -> PeFundWaterfallSpec {
         ],
         clawback: Some(ClawbackSpec {
             holdback_decimal: Some(0.20),
+            ..Default::default()
         }),
         ..Default::default()
     };

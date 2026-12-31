@@ -208,9 +208,15 @@ fn cash_exercise_remains_until_payment() {
     assert!((pv - 1999.17825105587).abs() < 1e-9);
 
     let after_settlement = date(2025, 6, 24);
+    assert!(
+        compute_pv(&option, &market, after_settlement).is_err(),
+        "past-due exercised option without discharge proof must error"
+    );
+    option.exercise =
+        Some(EquityOptionExercise::new(expiry, 120.0, settlement, true).with_discharged(true));
     assert_eq!(
         compute_pv(&option, &market, after_settlement)
-            .expect("settled option")
+            .expect("discharged settled option")
             .amount(),
         0.0
     );
@@ -240,7 +246,19 @@ fn american_discrete_dividend_preserves_pre_exercise_spot() {
     let expiry = date(2026, 1, 2);
     let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
     american.strike = 50.0;
-    american.discrete_dividends = vec![(date(2025, 2, 3), 20.0)];
+    american.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 2, 3),
+            date(2025, 2, 3),
+            finstack_quant_core::money::Money::new(
+                20.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     american.validate().expect("valid discrete-dividend option");
     let mut european = american.clone();
     european.exercise_style = ExerciseStyle::European;
@@ -335,7 +353,19 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
     let expiry = date(2026, 1, 1); // ~1y
     let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
     // A sizeable dividend mid-life makes ∂S*/∂r materially non-zero.
-    opt.discrete_dividends = vec![(date(2025, 7, 1), 8.0)];
+    opt.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 7, 1),
+            date(2025, 7, 1),
+            finstack_quant_core::money::Money::new(
+                8.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
 
     let base_rate = 0.04;
     let analytic = compute_greeks(&opt, &market(as_of, 100.0, 0.20, base_rate, 0.0), as_of)
@@ -465,7 +495,19 @@ fn dated_bermudan_keeps_the_day_after_a_dividend_distinct() {
     let mut trade = option(date(2026, 1, 1), OptionType::Call, ExerciseStyle::Bermudan);
     trade.quantity = 1.0;
     trade.strike = 99.0;
-    trade.discrete_dividends = vec![(as_of + time::Duration::days(181), 3.0)];
+    trade.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            as_of + time::Duration::days(181),
+            as_of + time::Duration::days(181),
+            finstack_quant_core::money::Money::new(
+                3.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     trade.exercise_dates = Some(vec![as_of + time::Duration::days(182)]);
     let curves = market(as_of, 100.0, 0.2, 0.0, 0.0);
     let price = compute_pv(&trade, &curves, as_of)
@@ -691,7 +733,19 @@ fn equity_surface_requires_dated_calibration_positive_source_time_and_pathwise_c
             .expect_err("intermediate exercise clock");
         assert!(error.to_string().contains("matching"), "{error}");
     }
-    call.discrete_dividends = vec![(date(2025, 7, 5), 1.0)];
+    call.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 7, 5),
+            date(2025, 7, 5),
+            finstack_quant_core::money::Money::new(
+                1.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     let error = call
         .value(&curves, as_of)
         .expect_err("dividend before expiry");
@@ -866,8 +920,23 @@ fn tree_greeks_match_quantlib_leisen_reimer_references() {
     ] {
         let mut opt = option(expiry, OptionType::Put, style);
         opt.exercise_dates = exercise_dates;
-        opt.discrete_dividends = vec![(next, 1.0)];
+        opt.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                next,
+                next,
+                finstack_quant_core::money::Money::new(
+                    1.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         opt.instrument_pricing_overrides.model_config.tree_steps = Some(51);
+        opt.metric_pricing_overrides.bump_config.spot_bump_decimal = Some(0.01);
+        opt.metric_pricing_overrides.bump_config.vol_bump_decimal = Some(0.01);
+        opt.metric_pricing_overrides.bump_config.rate_bump_bp = Some(100.0);
         // Central spot widths USD 1 and 2, vega per vol point, rho per
         // bp from 1% rate shocks and one day of theta on the ex-date.
         let expected = [
@@ -885,9 +954,26 @@ fn tree_greeks_match_quantlib_leisen_reimer_references() {
         };
         let all = price_menu(&ids);
         for (id, reference) in expected {
-            let single = price_menu(std::slice::from_ref(&id));
-            let measured = all.metric(id.clone()).expect("Greek in menu");
-            assert_eq!(single.metric(id.clone()), Some(measured));
+            let mut single_opt = opt.clone();
+            if id == MetricId::Gamma {
+                // QuantLib reference uses a USD 2 (2%) central width for gamma.
+                single_opt
+                    .metric_pricing_overrides
+                    .bump_config
+                    .spot_bump_decimal = Some(0.02);
+            }
+            let single = single_opt
+                .price_with_metrics(
+                    &curves,
+                    as_of,
+                    std::slice::from_ref(&id),
+                    PricingOptions::default(),
+                )
+                .expect("tree metric");
+            let measured = single.metric(id.clone()).expect("Greek in menu");
+            if id != MetricId::Gamma {
+                assert_eq!(all.metric(id.clone()), Some(measured));
+            }
             assert!(
                 (measured - reference).abs() < 1e-7,
                 "{style:?} {id}: {measured} vs {reference}"
@@ -928,11 +1014,52 @@ fn american_dividend_theta_is_steady_across_valuation_dates() {
         ),
     ] {
         let mut opt = option(expiry, side, ExerciseStyle::American);
+        opt.metric_pricing_overrides.bump_config.spot_bump_decimal = Some(0.02);
         opt.discrete_dividends = vec![
-            (date(2025, 2, 18), 0.6),
-            (date(2025, 5, 20), 0.6),
-            (date(2025, 8, 19), 0.6),
-            (date(2025, 11, 18), 0.6),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 2, 18),
+                date(2025, 2, 18),
+                finstack_quant_core::money::Money::new(
+                    0.6,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-1",
+                date(2025, 5, 20),
+                date(2025, 5, 20),
+                finstack_quant_core::money::Money::new(
+                    0.6,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-2",
+                date(2025, 8, 19),
+                date(2025, 8, 19),
+                finstack_quant_core::money::Money::new(
+                    0.6,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-3",
+                date(2025, 11, 18),
+                date(2025, 11, 18),
+                finstack_quant_core::money::Money::new(
+                    0.6,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
         ];
         for (day, expected) in (2..).zip(thetas) {
             let as_of = date(2025, 1, day);
@@ -971,7 +1098,20 @@ fn american_gamma_holds_when_the_dividend_is_halfway_to_expiry() {
         (OptionType::Call, 92.0, 0.20, 471.278, 2.170_640),
     ] {
         let mut opt = option(expiry, side, ExerciseStyle::American);
-        opt.discrete_dividends = vec![(date(2025, 7, 6), 2.0)];
+        opt.metric_pricing_overrides.bump_config.spot_bump_decimal = Some(0.02);
+        opt.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 7, 6),
+                date(2025, 7, 6),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         let result = opt
             .price_with_metrics(
                 &market(as_of, spot, vol, 0.04, 0.0),
@@ -997,7 +1137,19 @@ fn bermudan_put_prices_on_an_even_event_grid() {
     let expiry = date(2026, 1, 2);
     let mut opt = option(expiry, OptionType::Put, ExerciseStyle::Bermudan);
     opt.exercise_dates = Some(vec![date(2025, 4, 7), date(2025, 10, 4), expiry]);
-    opt.discrete_dividends = vec![(date(2025, 7, 6), 2.0)];
+    opt.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 7, 6),
+            date(2025, 7, 6),
+            finstack_quant_core::money::Money::new(
+                2.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     let pv = compute_pv(&opt, &market(as_of, 100.0, 0.25, 0.04, 0.0), as_of)
         .expect("Bermudan put")
         .amount();
@@ -1073,7 +1225,19 @@ fn exercised_thirty360_month_end_greeks_are_finite() {
     opt.day_count = DayCount::Thirty360;
     opt.settlement = SettlementType::Physical;
     opt.quantity = 10.0;
-    opt.discrete_dividends = vec![(jan_31, 1.5)];
+    opt.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            jan_31,
+            jan_31,
+            finstack_quant_core::money::Money::new(
+                1.5,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     opt.exercise = Some(EquityOptionExercise::new(as_of, 110.0, feb_15, true));
     let g = compute_greeks(&opt, &curves, as_of).expect("exercised 30/360 div greeks");
     assert!(g.delta.is_finite());

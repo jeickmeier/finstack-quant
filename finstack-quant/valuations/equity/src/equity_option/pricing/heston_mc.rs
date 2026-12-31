@@ -10,7 +10,6 @@ use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
@@ -67,28 +66,34 @@ impl EquityOptionHestonMcPricer {
         inputs: EquityOptionInputs,
     ) -> finstack_quant_core::Result<MoneyEstimate> {
         let (spot, r, q, t) = (inputs.spot, inputs.r, inputs.q, inputs.t_vol);
-        let time_grid = PathDependentPricerConfig {
-            steps_per_year: self.steps_per_year,
-            min_steps: 10,
-            ..PathDependentPricerConfig {
-                chunk_size: 1000,
-                ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
-            }
-        }
-        .build_time_grid(t, &[])?;
+        let model_cfg = &inst.instrument_pricing_overrides.model_config;
+        let num_paths = model_cfg.mc_paths.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Heston MC requires explicit model_config.mc_paths".into(),
+            )
+        })?;
+        let scenario = model_cfg.mc_seed_scenario.as_deref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Heston MC requires explicit model_config.mc_seed_scenario".into(),
+            )
+        })?;
+        let seed = finstack_quant_models::monte_carlo::seed::derive_seed(&inst.id, scenario);
+        let steps = (t * self.steps_per_year).ceil().max(1.0) as usize;
+        let time_grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(t, steps)?;
+        let _ = (num_paths, seed);
 
         price_heston_mc(
             market,
             HestonMcRequest {
                 instrument_id: &inst.id,
                 underlying: &inst.underlying_ticker,
-                settlement_date: inst.expiry,
-                model_config: &inst.instrument_pricing_overrides.model_config,
+                settlement_date: inputs.payment_date,
+                model_config: model_cfg,
                 default_num_paths: None,
                 spot,
                 r,
                 q,
-                discount_factor: (-r * t).exp(),
+                discount_factor: inputs.payment_df,
                 currency: inst.currency,
                 time_grid,
                 drift_schedule: None,
@@ -215,7 +220,19 @@ mod tests {
     fn rejects_future_discrete_dividend() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2025, 12, 31));
-        inst.discrete_dividends = vec![(date(2025, 6, 15), 2.0)];
+        inst.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 6, 15),
+                date(2025, 6, 15),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = EquityOptionHestonMcPricer::new()
             .price_internal(&inst, &market(as_of), as_of)
@@ -234,7 +251,23 @@ mod tests {
     fn past_discrete_dividend_does_not_trigger_rejection() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2025, 12, 31));
-        inst.discrete_dividends = vec![(date(2024, 6, 15), 2.0)];
+        inst.instrument_pricing_overrides.model_config.mc_paths = Some(10_000);
+        inst.instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
+        inst.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2024, 6, 15),
+                date(2024, 6, 15),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         let error = EquityOptionHestonMcPricer::new()
             .price_internal(&inst, &market(as_of), as_of)
             .expect_err("the past dividend must allow parameter resolution");

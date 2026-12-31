@@ -174,6 +174,7 @@ impl EquityOptionPdePricer {
         let q = inputs.q;
         let sigma = inputs.sigma;
         let t = inputs.t_vol;
+        let payment_scale = inputs.payment_scale();
 
         let is_call = matches!(inst.option_type, OptionType::Call);
 
@@ -181,6 +182,11 @@ impl EquityOptionPdePricer {
         let wrap = |err| {
             PricingError::from_core(err, PricingErrorContext::from_instrument(inst).model(model))
         };
+        if american && inputs.payment_date != inst.expiry {
+            return Err(wrap(finstack_quant_core::Error::Validation(
+                "American 1D PDE does not support a separate payment_date after expiry".into(),
+            )));
+        }
         if !(t > 0. && t.is_finite() && spot > 0. && spot.is_finite()) {
             return Err(wrap(finstack_quant_core::Error::Validation(
                 "live PDE needs positive finite spot and model horizon".into(),
@@ -237,15 +243,17 @@ impl EquityOptionPdePricer {
                 is_call,
                 matches!(inst.exercise_style, ExerciseStyle::American),
             );
-            return Money::from_model_value(check(price)? * inst.quantity, inst.currency)
-                .map(PdeOutcome::Known)
-                .map_err(|error| {
-                    PricingError::from_core(
-                        error,
-                        PricingErrorContext::from_instrument(inst)
-                            .model(ModelKey::PdeCrankNicolson1D),
-                    )
-                });
+            return Money::from_model_value(
+                check(price)? * payment_scale * inst.quantity,
+                inst.currency,
+            )
+            .map(PdeOutcome::Known)
+            .map_err(|error| {
+                PricingError::from_core(
+                    error,
+                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
+                )
+            });
         }
 
         // Grid: span both ln(spot) and ln(strike), including deterministic
@@ -338,8 +346,8 @@ impl EquityOptionPdePricer {
             premium
         })?;
         Ok(PdeOutcome::Solved(SolvedGrid {
-            premium,
-            parity_spot,
+            premium: premium * payment_scale,
+            parity_spot: parity_spot * payment_scale,
             solution,
             spot,
             quantity: inst.quantity,

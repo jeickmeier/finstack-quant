@@ -280,6 +280,10 @@ fn composite_capture_stops_export_on_a_failed_first_leg() -> Result<()> {
     let autocallable = |id: &str| -> Result<_> {
         let mut note = Autocallable::example()?;
         note.id = id.into();
+        note.instrument_pricing_overrides.model_config.mc_paths = Some(10_000);
+        note.instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
         Ok(CompositeLegSpec::new(
             id,
             InstrumentJson::Autocallable(note),

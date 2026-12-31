@@ -381,14 +381,14 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
             .constituents(vec![BasketConstituent {
                 id: "BOND".to_string(),
                 reference: ConstituentReference::Instrument(Box::new(InstrumentJson::Bond(bond))),
-                weight: 1.0,
-                units: None,
+                sizing: finstack_quant_valuations::instruments::exotics::basket::ConstituentSizing::Weight(
+                    1.0,
+                ),
                 ticker: None,
             }])
-            .expense_ratio(0.0)
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
-            .notional(Money::from((1_i64, Currency::USD)))
+            .unit_count(1.0)
             .attributes(Default::default())
             .pricing_config(BasketPricingConfig::default())
             .build()

@@ -49,5 +49,5 @@ pub(crate) mod types;
 // Builder is generated via derive on `Basket`.
 pub use types::{
     Basket, BasketAssetType, BasketBuilder, BasketConstituent, BasketExpense, BasketPricingConfig,
-    ConstituentReference,
+    ConstituentReference, ConstituentSizing,
 };

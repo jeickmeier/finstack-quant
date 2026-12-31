@@ -52,7 +52,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonF
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
-        let (spot, r, q, t) = match stochastic_vol_inputs(
+        let (spot, r, q, t, payment_scale) = match stochastic_vol_inputs(
             equity_option,
             market,
             as_of,
@@ -68,7 +68,13 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonF
                     ),
                 );
             }
-            ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
+            ModelInputs::Live(inputs) => (
+                inputs.spot,
+                inputs.r,
+                inputs.q,
+                inputs.t_vol,
+                inputs.payment_scale(),
+            ),
         };
 
         let err_ctx = finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
@@ -122,7 +128,8 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonF
         };
         let price = params
             .price_european(&contract, controls)
-            .map_err(|error| PricingError::from_core(error, err_ctx))?;
+            .map_err(|error| PricingError::from_core(error, err_ctx))?
+            * payment_scale;
 
         let pv = Money::from_model_value(price * equity_option.quantity, equity_option.currency)
             .map_err(|error| {
@@ -234,7 +241,19 @@ mod tests {
     fn rough_heston_fourier_rejects_future_discrete_dividend() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2026, 1, 1));
-        inst.discrete_dividends = vec![(date(2025, 7, 1), 2.0)];
+        inst.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 7, 1),
+                date(2025, 7, 1),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = EquityOptionRoughHestonFourierPricer
             .price_dyn(&inst, &market(as_of), as_of)

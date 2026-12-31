@@ -30,6 +30,7 @@ fn create_test_option(expiry: Date, strike: f64, option_type: OptionType) -> Equ
         option_type,
         exercise_style: ExerciseStyle::European,
         expiry,
+        payment_date: None,
         quantity: 100.0,
         currency: Currency::USD,
         day_count: DayCount::Act365F,

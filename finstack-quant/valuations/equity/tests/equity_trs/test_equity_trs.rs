@@ -206,9 +206,39 @@ fn test_equity_trs_discrete_dividends_preserve_small_amounts_after_large_amounts
     trs.financing_leg.discount_curve_id = CurveId::new("DISC");
     trs.underlying.div_yield_id = None;
     trs.discrete_dividends = vec![
-        (d(2025, 1, 10), 1e16),
-        (d(2025, 1, 11), 1.0),
-        (d(2025, 1, 12), 1.0),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            d(2025, 1, 10),
+            d(2025, 1, 10),
+            finstack_quant_core::money::Money::new(
+                1e16,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-1",
+            d(2025, 1, 11),
+            d(2025, 1, 11),
+            finstack_quant_core::money::Money::new(
+                1.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-2",
+            d(2025, 1, 12),
+            d(2025, 1, 12),
+            finstack_quant_core::money::Money::new(
+                1.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
     ];
 
     // Act

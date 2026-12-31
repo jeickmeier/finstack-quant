@@ -40,6 +40,17 @@ pub struct EquityTotalReturnFuture {
     pub spread_bp_id: PriceId,
     /// Day-count basis used to convert the annualized spread into index points.
     pub spread_day_count: DayCount,
+    /// Optional holiday calendar ID used to adjust spread-clock endpoints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread_calendar_id: Option<String>,
+    /// Business-day convention applied when adjusting spread-clock endpoints.
+    #[builder(default = finstack_quant_core::dates::BusinessDayConvention::Following)]
+    #[serde(default = "default_spread_bdc")]
+    pub spread_business_day_convention: finstack_quant_core::dates::BusinessDayConvention,
+    /// Settlement lag in calendar/business days added to the valuation endpoint of the spread clock.
+    #[builder(default)]
+    #[serde(default)]
+    pub spread_settlement_lag_days: i64,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -68,6 +79,10 @@ pub struct EquityTotalReturnFuture {
     #[builder(default)]
     #[serde(default)]
     pub attributes: Attributes,
+}
+
+fn default_spread_bdc() -> finstack_quant_core::dates::BusinessDayConvention {
+    finstack_quant_core::dates::BusinessDayConvention::Following
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(EquityTotalReturnFuture);
@@ -176,14 +191,34 @@ impl EquityTotalReturnFuture {
         let funding = self.point_scalar(market, &self.accrued_funding_id, "accrued funding")?;
         let spread_basis_points =
             Self::unitless_scalar(market, &self.spread_bp_id, "spread basis points")?;
-        let year_fraction = self
-            .spread_day_count
-            .year_fraction(
-                as_of,
+        let (clock_start, clock_end) = if let Some(cal_id) = &self.spread_calendar_id {
+            let cal = finstack_quant_core::dates::calendar_by_id_strict(cal_id)?;
+            let start = finstack_quant_core::dates::adjust(
+                as_of + time::Duration::days(self.spread_settlement_lag_days),
+                self.spread_business_day_convention,
+                cal,
+            )?;
+            let end = finstack_quant_core::dates::adjust(
                 self.terms.settlement_date,
+                self.spread_business_day_convention,
+                cal,
+            )?;
+            (start, end)
+        } else {
+            (
+                as_of + time::Duration::days(self.spread_settlement_lag_days),
+                self.terms.settlement_date,
+            )
+        };
+        let year_fraction = if clock_end <= clock_start {
+            0.0
+        } else {
+            self.spread_day_count.year_fraction(
+                clock_start,
+                clock_end,
                 DayCountContext::default(),
             )?
-            .max(0.0);
+        };
         let spread_decimal = spread_basis_points * 1.0e-4;
         Ok(TrfProjection {
             price: spot + distributions - funding + spot * spread_decimal * year_fraction,
@@ -313,37 +348,55 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
 
     fn theta_observed_state(
         &self,
-        market: &MarketContext,
-        as_of: Date,
-        rolled_date: Date,
+        _market: &MarketContext,
+        _as_of: Date,
+        _rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if as_of > self.terms.last_trading_date
-            || rolled_date <= self.terms.last_trading_date
-            || rolled_date > self.terms.settlement_date
-        {
-            return Ok(None);
-        }
-        let mark = if let Some(q) = self.terms.quoted_price {
-            q
-        } else {
-            let ltd_market = market.condition_from(as_of, self.terms.last_trading_date)?;
-            self.fair_price(&ltd_market, self.terms.last_trading_date)?
-        };
-        let mut observed = self.clone();
-        observed.terms.settlement_price = Some(mark);
-        Ok(Some(Box::new(observed)))
+        Ok(None)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    EquityTotalReturnFuture,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for EquityTotalReturnFuture {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(Money::new(
+            self.terms.contracts * self.terms.multiplier * self.terms.entry_price,
+            self.terms.currency,
+        )?))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        let repr = if self.terms.settlement_price.is_some() {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+        };
+        let mut flows = Vec::new();
+        if as_of <= self.terms.settlement_date {
+            let npv = self.npv_raw(curves, as_of)?;
+            if npv != 0.0 {
+                flows.push((
+                    self.terms.settlement_date,
+                    Money::from_model_value(npv, self.terms.currency)?,
+                ));
+            }
+        }
+        finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(repr),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {

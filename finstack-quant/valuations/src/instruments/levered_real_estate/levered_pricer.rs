@@ -180,10 +180,9 @@ pub(crate) fn equity_cashflows(
             if !cf.get_kind().is_cash_settlement() {
                 continue;
             }
-            // Exit-date principal movements (notional, amortization, prepayments,
-            // revolver draws/repayments) settle through `payoff_at(exit)`, which
-            // reads the opening balance strictly before `exit`.
-            if cf.get_date() == exit && cf.get_kind().is_principal_like() {
+            // Exit-date cashflows (principal balance, accrued interest, fees,
+            // breakage) settle through `payoff_at(exit)` to avoid double counting.
+            if cf.get_date() == exit {
                 continue;
             }
             *flows.entry(cf.get_date()).or_insert(0.0) += -cf.get_amount().amount();
@@ -210,12 +209,16 @@ pub(crate) fn financing_payoff_at_exit(
     Money::new(payoff_at(&schedules, exit, inst.currency)?, inst.currency)
 }
 
-/// Total absolute outstanding of `schedules` just before `exit`.
+/// Total contractual exit payoff across `schedules`: opening principal just
+/// before `exit` plus exit-date accrued interest, prepayment premiums, breakage
+/// and fees (excluding principal movements already accounted for by
+/// `outstanding_before`).
 fn payoff_at(
     schedules: &[finstack_quant_cashflows::builder::CashFlowSchedule],
     exit: Date,
     currency: Currency,
 ) -> finstack_quant_core::Result<f64> {
+    use finstack_quant_core::cashflow::CFKind;
     let mut payoff_amt = 0.0;
     for sched in schedules {
         let out_path = sched.outstanding_by_date()?;
@@ -236,6 +239,30 @@ fn payoff_at(
             });
         }
         payoff_amt += payoff.amount().abs();
+        for cf in sched.get_flows() {
+            if cf.get_date() != exit || !cf.get_kind().is_cash_settlement() {
+                continue;
+            }
+            if matches!(
+                cf.get_kind(),
+                CFKind::Notional
+                    | CFKind::Amortization
+                    | CFKind::PrePayment
+                    | CFKind::RevolvingDraw
+                    | CFKind::RevolvingRepayment
+            ) {
+                continue;
+            }
+            if cf.get_amount().currency() != currency {
+                return Err(Error::CurrencyMismatch {
+                    expected: currency,
+                    actual: cf.get_amount().currency(),
+                });
+            }
+            if cf.get_amount().amount() > 0.0 {
+                payoff_amt += cf.get_amount().amount();
+            }
+        }
     }
     Ok(payoff_amt)
 }

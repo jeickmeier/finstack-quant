@@ -110,23 +110,35 @@ fn min_dscr(
         if d > exit {
             break;
         }
+        if d <= prev {
+            return Err(Error::Validation(format!(
+                "{metric_name}: NOI schedule must be strictly increasing after as_of for complete period alignment (got {d} <= {prev})"
+            )));
+        }
         let mut debt_service = 0.0;
         for sched in &schedules {
-            debt_service += sched
-                .get_flows()
-                .iter()
-                .filter(|cf| cf.get_date() > prev && cf.get_date() <= d)
-                // Lender outflows (e.g., funding legs, revolver draws) are
-                // borrower receipts, never debt service.
-                .filter(|cf| cf.get_amount().amount() > 0.0)
-                .filter(|cf| is_scheduled_debt_service(cf.get_kind(), interest_only))
-                .map(|cf| cf.get_amount().amount())
-                .sum::<f64>();
+            for cf in sched.get_flows() {
+                if cf.get_date() <= prev || cf.get_date() > d || cf.get_amount().amount() <= 0.0 {
+                    continue;
+                }
+                // Maturity balloon principal is separated from scheduled debt service.
+                if cf.get_date() == exit
+                    && cf.get_kind() == finstack_quant_core::cashflow::CFKind::Amortization
+                {
+                    continue;
+                }
+                if is_scheduled_debt_service(cf.get_kind(), interest_only) {
+                    debt_service += cf.get_amount().amount();
+                }
+            }
         }
 
-        if debt_service > 0.0 {
-            min_dscr = min_dscr.min(noi_amt / debt_service);
+        if debt_service <= 0.0 {
+            return Err(Error::Validation(format!(
+                "{metric_name}: missing qualifying scheduled debt service in period ({prev}, {d}]"
+            )));
         }
+        min_dscr = min_dscr.min(noi_amt / debt_service);
         prev = d;
     }
 
@@ -182,16 +194,13 @@ impl MetricCalculator for LoanToValueAtOrigination {
 
         let schedules =
             levered_pricer::financing_schedules_supported(inst, &context.curves, context.as_of)?;
-        // Origination draw = lender outflows (negative Notional/RevolvingDraw)
-        // on the first draw date on/after as_of, per financing instrument.
-        // Matching only flows dated exactly at as_of would silently return 0
-        // LTV whenever funding settles after the valuation date.
+        // Origination draw = documented acquisition advances dated on as_of.
         let mut drawn = 0.0;
         for sched in &schedules {
-            let draws: Vec<_> = sched
+            drawn += sched
                 .get_flows()
                 .iter()
-                .filter(|cf| cf.get_date() >= context.as_of)
+                .filter(|cf| cf.get_date() == context.as_of)
                 .filter(|cf| {
                     matches!(
                         cf.get_kind(),
@@ -199,18 +208,12 @@ impl MetricCalculator for LoanToValueAtOrigination {
                             | finstack_quant_core::cashflow::CFKind::RevolvingDraw
                     ) && cf.get_amount().amount() < 0.0
                 })
-                .collect();
-            if let Some(first_date) = draws.iter().map(|cf| cf.get_date()).min() {
-                drawn += draws
-                    .iter()
-                    .filter(|cf| cf.get_date() == first_date)
-                    .map(|cf| -cf.get_amount().amount())
-                    .sum::<f64>();
-            }
+                .map(|cf| -cf.get_amount().amount())
+                .sum::<f64>();
         }
         if drawn <= 0.0 {
             return Err(Error::Validation(
-                "LoanToValueAtOrigination: no financing draw found on/after as_of".into(),
+                "LoanToValueAtOrigination: no documented acquisition advance found on as_of".into(),
             ));
         }
 

@@ -58,6 +58,31 @@ pub enum ConstituentReference {
     },
 }
 
+/// Mutually exclusive per-basket-unit sizing mode for a constituent.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum ConstituentSizing {
+    /// Coefficient / fractional weight per basket unit (e.g., 0.6).
+    Weight(f64),
+    /// Physical unit count per basket unit (e.g., 10.0 shares).
+    Units(f64),
+}
+
+impl ConstituentSizing {
+    /// Numeric multiplier contributed by this constituent per basket unit.
+    pub fn amount(self) -> f64 {
+        match self {
+            Self::Weight(w) => w,
+            Self::Units(u) => u,
+        }
+    }
+}
+
 /// Individual constituent in a basket
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -66,10 +91,8 @@ pub struct BasketConstituent {
     pub id: String,
     /// Reference to the underlying asset
     pub reference: ConstituentReference,
-    /// Weight in the basket (as a fraction, e.g., 0.05 = 5%)
-    pub weight: f64,
-    /// Number of units for physical replication (optional)
-    pub units: Option<f64>,
+    /// Mutually exclusive sizing mode (`weight` or `units`) per basket unit.
+    pub sizing: ConstituentSizing,
     /// Optional ticker symbol for reporting
     pub ticker: Option<String>,
 }
@@ -122,21 +145,15 @@ pub struct Basket {
     pub id: InstrumentId,
     /// Basket constituents (the actual holdings)
     pub constituents: Vec<BasketConstituent>,
-    /// Annual expense-ratio disclosure in decimal units (0.0025 is 0.25%).
-    pub expense_ratio: f64,
     /// Explicit accrued expense election at the valuation cut.
     pub expense: BasketExpense,
     /// Reporting currency of the basket: NAV and PV are stated in it and every
     /// constituent in another currency is FX-converted into it.
     pub reporting_currency: Currency,
-    /// Position size as a number of basket units, carried in the reporting
-    /// currency.
+    /// Position size as an explicit dimensionless count of basket units.
     ///
-    /// PV is `NAV per basket unit × notional.amount()`, so the amount is a
-    /// unit count, not a cash amount to invest: a notional of USD 1,000,000
-    /// on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
-    /// currency must equal `reporting_currency`.
-    pub notional: Money,
+    /// PV is `NAV per basket unit × unit_count` in `reporting_currency`.
+    pub unit_count: f64,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -184,8 +201,7 @@ impl Basket {
                     price_id: PriceId::new("AAPL-SPOT"),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.6,
-                units: None,
+                sizing: ConstituentSizing::Weight(0.6),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
@@ -194,18 +210,16 @@ impl Basket {
                     price_id: PriceId::new("UST10Y-PRICE"),
                     asset_type: BasketAssetType::Bond,
                 },
-                weight: 0.4,
-                units: None,
+                sizing: ConstituentSizing::Weight(0.4),
                 ticker: Some("UST10Y".to_string()),
             },
         ];
         Basket::builder()
             .id(InstrumentId::new("BASKET-60-40"))
             .constituents(constituents)
-            .expense_ratio(0.0025)
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
-            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .unit_count(1_000_000.0)
             .attributes(Attributes::new())
             .pricing_config(BasketPricingConfig::default())
             .build()
@@ -231,21 +245,15 @@ impl Basket {
             validation::require_with(seen_ids.insert(constituent.id.as_str()), || {
                 format!("duplicate basket constituent id '{}'", constituent.id)
             })?;
-            validation::require_with(
-                constituent.weight.is_finite() && constituent.units.is_none_or(f64::is_finite),
-                || "basket constituent weights and units must be finite".to_string(),
-            )?;
+            validation::require_with(constituent.sizing.amount().is_finite(), || {
+                "basket constituent sizing value must be finite".to_string()
+            })?;
             if let ConstituentReference::Instrument(instrument) = &constituent.reference {
                 instrument.validate_for_pricing()?;
             }
         }
-        validation::require_with(
-            self.expense_ratio.is_finite() && self.expense_ratio >= 0.0,
-            || "basket expense_ratio must be finite and nonnegative".to_string(),
-        )?;
-
-        validation::require_with(self.notional.currency() == self.reporting_currency, || {
-            "basket notional currency must match basket reporting_currency".to_string()
+        validation::require_with(self.unit_count.is_finite(), || {
+            "basket unit_count must be finite".to_string()
         })?;
 
         if let BasketExpense::Accrued { amount } = self.expense {
@@ -292,10 +300,10 @@ impl Instrument for Basket {
 
     fn base_value(&self, curves: &MarketContext, as_of: Date) -> Result<Money> {
         self.validate()?;
-        // Scale NAV-per-unit by explicit basket notional for portfolio PV.
+        // Scale NAV-per-unit by explicit basket unit_count for portfolio PV.
         let nav_per_unit = super::pricer::nav(self, curves, as_of)?;
-        let scaled = nav_per_unit.amount() * self.notional.amount();
-        Money::from_model_value(scaled, self.notional.currency())
+        let scaled = nav_per_unit.amount() * self.unit_count;
+        Money::from_model_value(scaled, self.reporting_currency)
     }
 
     /// An all-market basket has no intermediate coupon or rate reset.
@@ -312,11 +320,8 @@ impl Instrument for Basket {
             .iter()
             .filter_map(|constituent| match &constituent.reference {
                 ConstituentReference::Instrument(instrument) => {
-                    let units = constituent.units.unwrap_or(constituent.weight);
-                    Some((
-                        instrument.as_dyn_instrument(),
-                        units * self.notional.amount(),
-                    ))
+                    let units = constituent.sizing.amount();
+                    Some((instrument.as_dyn_instrument(), units * self.unit_count))
                 }
                 ConstituentReference::MarketData { .. } => None,
             })
@@ -337,10 +342,9 @@ mod tests {
         let basket = Basket {
             id: InstrumentId::new("TEST_BASKET"),
             constituents: vec![],
-            expense_ratio: 0.001,
             expense: BasketExpense::None,
             reporting_currency: Currency::USD,
-            notional: Money::from((1_000_000_i64, Currency::USD)),
+            unit_count: 1_000_000.0,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -349,7 +353,7 @@ mod tests {
         };
 
         assert_eq!(basket.id.as_str(), "TEST_BASKET");
-        assert_eq!(basket.expense_ratio, 0.001);
+        assert_eq!(basket.unit_count, 1_000_000.0);
     }
 
     #[test]
@@ -363,8 +367,7 @@ mod tests {
                         price_id: "AAPL".to_string().into(),
                         asset_type: BasketAssetType::Equity,
                     },
-                    weight: 0.6,
-                    units: None,
+                    sizing: ConstituentSizing::Weight(0.6),
                     ticker: Some("AAPL".to_string()),
                 },
                 BasketConstituent {
@@ -373,15 +376,13 @@ mod tests {
                         price_id: "MSFT".to_string().into(),
                         asset_type: BasketAssetType::Equity,
                     },
-                    weight: 0.4,
-                    units: None,
+                    sizing: ConstituentSizing::Weight(0.4),
                     ticker: Some("MSFT".to_string()),
                 },
             ],
-            expense_ratio: 0.001,
             expense: BasketExpense::None,
             reporting_currency: Currency::USD,
-            notional: Money::from((1_000_000_i64, Currency::USD)),
+            unit_count: 1_000_000.0,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -392,14 +393,14 @@ mod tests {
         // Fully invested, partially invested, and levered baskets are valid.
         assert!(basket.validate().is_ok());
 
-        basket.constituents[0].weight = 0.8;
+        basket.constituents[0].sizing = ConstituentSizing::Weight(0.8);
         assert!(basket.validate().is_ok());
 
-        basket.constituents[0].weight = 1.2;
+        basket.constituents[0].sizing = ConstituentSizing::Weight(1.2);
         assert!(basket.validate().is_ok());
 
         // Non-finite allocations cannot produce a meaningful value.
-        basket.constituents[0].weight = f64::NAN;
+        basket.constituents[0].sizing = ConstituentSizing::Weight(f64::NAN);
         assert!(basket.validate().is_err());
     }
 
@@ -424,8 +425,7 @@ mod tests {
                     .with_quantity(1.0)
                     .with_quoted_spot(spot),
             ))),
-            weight: 0.0,
-            units: Some(units),
+            sizing: ConstituentSizing::Units(units),
             ticker: None,
         }
     }
@@ -464,16 +464,16 @@ mod tests {
     #[test]
     fn basket_values_current_constituents_after_edit_replace_reorder_and_resize() {
         let mut basket = Basket::example().expect("example");
-        basket.expense_ratio = 0.0;
-        basket.notional = Money::from((1_i64, Currency::USD));
+        basket.unit_count = 1.0;
         basket.constituents = vec![
             quoted_equity_constituent("FIRST", 100.0, 2.0),
             quoted_equity_constituent("SECOND", 80.0, 1.0),
         ];
         let market = MarketContext::new().insert_price(
             "REPLACEMENT-SPOT",
-            finstack_quant_core::market_data::scalars::MarketScalar::unitless(50.0)
-                .expect("valid scalar"),
+            finstack_quant_core::market_data::scalars::MarketScalar::price(
+                Money::new(50.0, Currency::USD).expect("valid money"),
+            ),
         );
         assert_current_definition(&basket, &market, 280.0);
 

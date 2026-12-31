@@ -27,8 +27,8 @@ impl MetricCalculator for BasketMarkShockCalculator {
             }
             let contribution = shocked
                 .checked_sub(mark)?
-                .checked_mul_f64(constituent.units.unwrap_or(constituent.weight))?
-                .checked_mul_f64(basket.notional.amount())?;
+                .checked_mul_f64(constituent.sizing.amount())?
+                .checked_mul_f64(basket.unit_count)?;
             let key = match &constituent.reference {
                 ConstituentReference::MarketData { price_id, .. } => {
                     ("price", price_id.to_string())
@@ -66,11 +66,11 @@ mod tests {
             MarketContext::new()
                 .insert_price(
                     "AAPL-SPOT",
-                    MarketScalar::unitless(185.0).expect("valid scalar"),
+                    MarketScalar::price(Money::new(185.0, Currency::USD).expect("valid money")),
                 )
                 .insert_price(
                     "UST10Y-PRICE",
-                    MarketScalar::unitless(98.5).expect("valid scalar"),
+                    MarketScalar::price(Money::new(98.5, Currency::USD).expect("valid money")),
                 ),
         );
         let as_of = time::macros::date!(2025 - 01 - 01);

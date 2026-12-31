@@ -9,7 +9,6 @@ use super::{ModelInputs, stochastic_vol_inputs};
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
@@ -54,7 +53,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
-        let (spot, r, q, t) = match stochastic_vol_inputs(
+        let (spot, r, q, t, payment_date, payment_df) = match stochastic_vol_inputs(
             equity_option,
             market,
             as_of,
@@ -70,7 +69,14 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                     ),
                 );
             }
-            ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
+            ModelInputs::Live(inputs) => (
+                inputs.spot,
+                inputs.r,
+                inputs.q,
+                inputs.t_vol,
+                inputs.payment_date,
+                inputs.payment_df,
+            ),
         };
 
         let err_ctx = finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
@@ -139,16 +145,13 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             num_paths, time_grid, parallel, paired,
         );
         config.seed = Some(seed_val);
-        config.settlement_date = Some(equity_option.expiry);
+        config.settlement_date = Some(payment_date);
         let engine = finstack_quant_models::monte_carlo::engine::McEngine::new(
             config.with_process(&process),
         );
 
         let ccy = equity_option.currency;
-        let discount_factor = market
-            .get_discount(equity_option.discount_curve_id.as_str())
-            .and_then(|curve| curve.df_between_dates(as_of, equity_option.expiry))
-            .map_err(to_pricing_error)?;
+        let discount_factor = payment_df;
         let initial_state = [spot, s.v0];
         let rng =
             finstack_quant_models::monte_carlo::rng::philox::PhiloxRng::with_stream(seed_val, 0);
@@ -260,7 +263,19 @@ mod tests {
     fn rejects_future_discrete_dividend() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2025, 12, 31));
-        inst.discrete_dividends = vec![(date(2025, 6, 15), 2.0)];
+        inst.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 6, 15),
+                date(2025, 6, 15),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = EquityOptionRoughHestonMcPricer
             .price_dyn(&inst, &market(as_of), as_of)
@@ -277,7 +292,19 @@ mod tests {
     fn past_discrete_dividend_does_not_trigger_rejection() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2025, 12, 31));
-        inst.discrete_dividends = vec![(date(2024, 6, 15), 2.0)];
+        inst.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2024, 6, 15),
+                date(2024, 6, 15),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         let error = EquityOptionRoughHestonMcPricer
             .price_dyn(&inst, &market(as_of), as_of)
             .expect_err("the past dividend must allow parameter resolution");

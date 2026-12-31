@@ -90,10 +90,16 @@ impl MetricCalculator for UnleveredCashOnCashFirst {
         }
 
         let flows = pricer::unlevered_flows(asset, context.as_of)?;
-        let first = flows
+        let (first_date, first) = flows
             .first()
-            .map(|(_, a)| *a)
+            .copied()
             .ok_or_else(|| Error::Validation("UnleveredCashOnCashFirst: missing flows".into()))?;
+        let elapsed = pricer::year_fraction(asset, context.as_of, first_date)?;
+        if first_date <= context.as_of || elapsed < 1.0 - 1e-3 {
+            return Err(Error::Validation(format!(
+                "UnleveredCashOnCashFirst requires a complete annual initial period (elapsed={elapsed:.6}y)"
+            )));
+        }
 
         Ok(first / denom)
     }

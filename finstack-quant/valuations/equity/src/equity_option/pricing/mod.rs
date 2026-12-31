@@ -27,8 +27,8 @@ pub(crate) use black::{
 pub(crate) use heston_fourier::EquityOptionHestonFourierPricer;
 pub(crate) use heston_mc::EquityOptionHestonMcPricer;
 pub(crate) use inputs::{
-    ModelInputs, collect_inputs, has_future_discrete_dividends, model_error, model_inputs,
-    stochastic_vol_inputs,
+    ModelInputs, collect_base_inputs_for_iv, collect_inputs, has_future_discrete_dividends,
+    model_error, model_inputs, stochastic_vol_inputs,
 };
 pub(crate) use pde::{EquityOptionPdePricer, PdeGreeks};
 pub(crate) use pde2d::EquityOptionHestonPdePricer;

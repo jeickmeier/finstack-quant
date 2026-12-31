@@ -107,3 +107,44 @@ pub(crate) fn equity_vol_dependencies(
     }
     deps
 }
+
+/// Validate an ordered sequence of explicit cash dividend events for one
+/// security currency: unique event IDs, ascending `(ex_date, event_id)` order,
+/// and exact currency match.
+///
+/// # Arguments
+///
+/// * `events` - Candidate cash dividend events.
+/// * `expected_currency` - Currency required on every event.
+/// * `context` - Instrument identifier/label included in validation errors.
+pub(crate) fn validate_dividend_events(
+    events: &[finstack_quant_core::market_data::dividends::DividendEvent],
+    expected_currency: Currency,
+    context: &str,
+) -> finstack_quant_core::Result<()> {
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut previous = None;
+    for event in events {
+        if event.get_amount().currency() != expected_currency {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: expected_currency,
+                actual: event.get_amount().currency(),
+            });
+        }
+        let amount = event.get_amount().amount();
+        if !amount.is_finite() || amount < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} dividend '{}' amount must be finite and non-negative, got {amount}",
+                event.get_event_id()
+            )));
+        }
+        let key = (event.get_ex_date(), event.get_event_id());
+        if !seen_ids.insert(event.get_event_id()) || previous.is_some_and(|prior| prior >= key) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} dividend events require unique IDs and ascending (ex_date, event_id) order"
+            )));
+        }
+        previous = Some(key);
+    }
+    Ok(())
+}

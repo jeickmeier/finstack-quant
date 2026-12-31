@@ -319,22 +319,21 @@ pub fn sale_proceeds_at(
                 "terminal_cap_rate must be positive".into(),
             ));
         }
-        let terminal_noi_n = future_noi_flows(asset, as_of)?
-            .iter()
-            .copied()
-            .rfind(|(date, _)| *date <= horizon)
-            .map(|(_, amount)| amount)
-            .ok_or_else(|| {
-                Error::Validation("No NOI on/before horizon for terminal value".into())
-            })?;
-        let growth = asset.terminal_growth_rate.unwrap_or(0.0);
-        if !(-1.0..=0.20).contains(&growth) {
-            return Err(Error::Validation(format!(
-                "terminal_growth_rate must be in [-100%, 20%], got {growth}"
-            )));
+        let terminal_noi = asset.terminal_noi.ok_or_else(|| {
+            Error::Validation(
+                "terminal_cap_rate requires explicit post-exit annual terminal_noi".into(),
+            )
+        })?;
+        if terminal_noi.currency() != asset.currency {
+            return Err(Error::CurrencyMismatch {
+                expected: asset.currency,
+                actual: terminal_noi.currency(),
+            });
         }
-        let terminal_noi_n1 = terminal_noi_n * (1.0 + growth);
-        terminal_noi_n1 / cap_rate
+        if !terminal_noi.amount().is_finite() {
+            return Err(Error::Validation("terminal_noi must be finite".into()));
+        }
+        terminal_noi.amount() / cap_rate
     } else {
         return Ok(None);
     };
@@ -377,7 +376,7 @@ pub(crate) fn terminal_sale_proceeds(
     sale_proceeds_at(asset, as_of, horizon_date(asset, as_of)?)
 }
 
-fn year_fraction(
+pub(crate) fn year_fraction(
     asset: &RealEstateAsset,
     start: Date,
     end: Date,
@@ -415,6 +414,7 @@ mod tests {
             .noi_schedule(vec![(noi1, 100.0), (noi2, 100.0)])
             .discount_rate_opt(Some(0.10))
             .terminal_cap_rate_opt(Some(0.08))
+            .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
             .day_count(DayCount::Act365F)
             .attributes(Default::default())
             .build()?;
