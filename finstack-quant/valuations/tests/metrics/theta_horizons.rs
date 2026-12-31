@@ -243,7 +243,10 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
     // explicitly. The independent finite-theta survey still prices every one.
     const UNMODELED: &str = "unsupported cashflow schedule for unmodeled payoff";
     const SCHEDULE_ERRORS: &[(&str, &str)] = &[
-        ("asian_option", UNMODELED),
+        (
+            "asian_option",
+            "AsianOption complete contractual cashflow schedule is unavailable while future fixings remain",
+        ),
         ("autocallable", UNMODELED),
         (
             "barrier_option",
@@ -251,17 +254,32 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         ),
         ("basket", UNMODELED),
         ("bermudan_swaption", UNMODELED),
-        ("callable_range_accrual", UNMODELED),
+        (
+            "callable_range_accrual",
+            "CallableRangeAccrual complete contractual cashflow schedule is unavailable while coupons and call decisions are contingent",
+        ),
         ("cap_floor", UNMODELED),
         ("cds_option", UNMODELED),
         ("cliquet_option", UNMODELED),
         ("cms_option", UNMODELED),
         ("cms_spread_option", UNMODELED),
-        ("commodity_asian_option", UNMODELED),
+        (
+            "commodity_asian_option",
+            "CommodityAsianOption complete contractual cashflow schedule is unavailable while future fixings remain",
+        ),
         ("commodity_future_option", UNMODELED),
-        ("commodity_spot_option", UNMODELED),
-        ("commodity_spread_option", UNMODELED),
-        ("commodity_swaption", UNMODELED),
+        (
+            "commodity_spot_option",
+            "CommoditySpotOption complete contractual cashflow schedule is unavailable before expiry exercise",
+        ),
+        (
+            "commodity_spread_option",
+            "CommoditySpreadOption complete contractual cashflow schedule is unavailable before expiry fixing",
+        ),
+        (
+            "commodity_swaption",
+            "CommoditySwaption complete contractual cashflow schedule is unavailable before expiry exercise",
+        ),
         ("composite", UNMODELED),
         ("equity_future_option", UNMODELED),
         ("equity_option", UNMODELED),
@@ -274,19 +292,37 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "FxDigitalOption complete contractual cashflow schedule is unavailable before expiry fixing",
         ),
         ("fx_future_option", UNMODELED),
-        ("fx_option", UNMODELED),
+        (
+            "fx_option",
+            "FxOption complete contractual cashflow schedule is unavailable before expiry",
+        ),
         (
             "fx_touch_option",
             "FxTouchOption cashflow schedule requires a recorded at-hit or confirmed expiry settlement",
         ),
         ("inflation_cap_floor", UNMODELED),
         ("interest_rate_future_option", UNMODELED),
-        ("lookback_option", UNMODELED),
-        ("quanto_option", UNMODELED),
-        ("range_accrual", UNMODELED),
-        ("snowball", UNMODELED),
+        (
+            "lookback_option",
+            "LookbackOption complete contractual cashflow schedule is unavailable before expiry fixing",
+        ),
+        (
+            "quanto_option",
+            "QuantoOption complete contractual cashflow schedule is unavailable before expiry fixing",
+        ),
+        (
+            "range_accrual",
+            "RangeAccrual complete contractual cashflow schedule is unavailable while future observations remain",
+        ),
+        (
+            "snowball",
+            "Snowball complete contractual cashflow schedule is unavailable while future coupons are contingent",
+        ),
         ("swaption", UNMODELED),
-        ("tarn", UNMODELED),
+        (
+            "tarn",
+            "TARN complete contractual cashflow schedule is unavailable while future coupons and redemption are contingent",
+        ),
         ("volatility_index_future_option", UNMODELED),
         ("agency_tba", "has no standalone cashflow schedule"),
         (

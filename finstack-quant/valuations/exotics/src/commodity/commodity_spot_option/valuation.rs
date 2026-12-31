@@ -378,4 +378,97 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
     }
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {
+    fn raw_cashflow_schedule(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
+        self.validate()?;
+        let empty = || {
+            CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            )
+        };
+        if let Some(exercise) = self.exercise.filter(|event| event.date <= as_of) {
+            if !exercise.exercised || as_of > exercise.settlement_date {
+                return empty();
+            }
+            if self.settlement == SettlementType::Physical {
+                return Err(finstack_quant_core::Error::Validation(
+                    "CommoditySpotOption physical exercise cannot be represented as a cash-only schedule"
+                        .into(),
+                ));
+            }
+            let cash = Money::from_model_value(
+                self.intrinsic_value(exercise.spot) * self.quantity * self.multiplier,
+                self.underlying.currency,
+            )?;
+            if cash.amount() == 0.0 {
+                return empty();
+            }
+            return CashFlowSchedule::from_flows(
+                vec![
+                    CashFlowParams::new(
+                        exercise.settlement_date,
+                        None,
+                        cash,
+                        CFKind::DerivativeSettlement,
+                        0.0,
+                        None,
+                    )
+                    .build()?,
+                ],
+                None,
+                CashFlowMeta::new(CashflowRepresentation::Contractual),
+            );
+        }
+        if as_of > self.expiry {
+            return Err(finstack_quant_core::Error::Validation(
+                "CommoditySpotOption requires recorded expiry observation after expiry".into(),
+            ));
+        }
+        if as_of < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(
+                "CommoditySpotOption complete contractual cashflow schedule is unavailable before expiry exercise"
+                    .into(),
+            ));
+        }
+        let spot = self.expiry_price(market, as_of)?;
+        let cash = Money::from_model_value(
+            self.intrinsic_value(spot) * self.quantity * self.multiplier,
+            self.underlying.currency,
+        )?;
+        if cash.amount() == 0.0 {
+            return empty();
+        }
+        if self.settlement == SettlementType::Physical {
+            return Err(finstack_quant_core::Error::Validation(
+                "CommoditySpotOption physical exercise cannot be represented as a cash-only schedule"
+                    .into(),
+            ));
+        }
+        CashFlowSchedule::from_flows(
+            vec![
+                CashFlowParams::new(
+                    self.expiry,
+                    None,
+                    cash,
+                    CFKind::DerivativeSettlement,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            ],
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Contractual),
+        )
+    }
+}

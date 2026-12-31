@@ -258,7 +258,30 @@ impl finstack_quant_valuations_core::instruments::Instrument for Tarn {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for Tarn {}
+impl finstack_quant_cashflows::CashflowScheduleSource for Tarn {
+    fn raw_cashflow_schedule(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+
+        self.validate()?;
+        if self.payment_dates.last().is_some_and(|&due| as_of >= due) {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "TARN complete contractual cashflow schedule is unavailable while future coupons and redemption are contingent"
+                .into(),
+        ))
+    }
+}
 
 #[cfg(test)]
 mod tests {

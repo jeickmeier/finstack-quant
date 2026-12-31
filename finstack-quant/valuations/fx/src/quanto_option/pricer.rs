@@ -139,17 +139,18 @@ pub(super) fn payoff_scale(inst: &QuantoOption) -> finstack_quant_core::Result<f
     // pricing call cost ~3-4x for vanna/volga which call `value()` 4x.
     match (inst.quantity, inst.payoff_fx_rate) {
         (Some(quantity), Some(fx_rate)) => Ok(quantity * fx_rate),
-        (None, None) => Ok(inst.notional.amount() / inst.strike),
         _ => Err(finstack_quant_core::Error::Validation(
-            "QuantoOption requires both quantity and payoff_fx_rate when either is supplied"
-                .to_string(),
+            "QuantoOption requires explicit positive quantity and payoff_fx_rate".to_string(),
         )),
     }
 }
 
 /// Expiry value: the foreign-currency intrinsic converted at the contractual
 /// fixed FX rate via [`payoff_scale`].
-fn quanto_intrinsic(quanto: &QuantoOption, spot: f64) -> finstack_quant_core::Result<Money> {
+pub(super) fn quanto_intrinsic(
+    quanto: &QuantoOption,
+    spot: f64,
+) -> finstack_quant_core::Result<Money> {
     let scale = payoff_scale(quanto)?;
     let strike = quanto.strike;
     let intrinsic_unit = match quanto.option_type {
@@ -278,6 +279,8 @@ mod tests {
             .option_type(finstack_quant_models::types::OptionType::Call)
             .expiry(expiry)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .quantity_opt(Some(4_000.0))
+            .payoff_fx_rate_opt(Some(1.0 / 140.0))
             .base_currency(Currency::JPY)
             .quote_currency(Currency::USD)
             .correlation(-0.2)
@@ -378,6 +381,8 @@ mod tests {
             .option_type(finstack_quant_models::types::OptionType::Call)
             .expiry(expiry)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .quantity_opt(Some(4_000.0))
+            .payoff_fx_rate_opt(Some(1.0 / 140.0))
             .base_currency(Currency::JPY)
             .quote_currency(Currency::USD)
             .correlation(-0.2)
@@ -493,6 +498,8 @@ mod tests {
             .option_type(finstack_quant_models::types::OptionType::Call)
             .expiry(expiry)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .quantity_opt(Some(10_000.0))
+            .payoff_fx_rate_opt(Some(1.0))
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .correlation(-0.5)
@@ -567,6 +574,8 @@ mod tests {
             .option_type(finstack_quant_models::types::OptionType::Call)
             .expiry(expiry)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .quantity_opt(Some(10_000.0))
+            .payoff_fx_rate_opt(Some(1.0))
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .correlation(-0.5)

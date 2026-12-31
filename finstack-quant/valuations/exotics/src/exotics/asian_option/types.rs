@@ -339,7 +339,71 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {
+    fn raw_cashflow_schedule(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_models::closed_form::{AsianPriceParams, asian_option_price};
+
+        self.validate_structure()?;
+        if as_of > self.expiry {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        self.validate_past_fixings(as_of)?;
+        if self.fixing_dates.iter().any(|&date| date > as_of) {
+            return Err(finstack_quant_core::Error::Validation(
+                "AsianOption complete contractual cashflow schedule is unavailable while future fixings remain"
+                    .into(),
+            ));
+        }
+        let unit = asian_option_price(&AsianPriceParams {
+            strike: self.strike,
+            option_type: self.option_type,
+            averaging: self.averaging_method,
+            volatility: 0.0,
+            payment_time: 0.0,
+            payment_df: 1.0,
+            observed_fixings: super::pricer::schedule::observed_fixings(&self.past_fixings, as_of),
+            projected_fixings: Vec::new(),
+        })?;
+        let cash = finstack_quant_core::money::Money::from_model_value(
+            unit * self.quantity,
+            self.currency,
+        )?;
+        if cash.amount() == 0.0 {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        CashFlowSchedule::from_flows(
+            vec![
+                CashFlowParams::new(
+                    self.expiry,
+                    None,
+                    cash,
+                    CFKind::DerivativeSettlement,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            ],
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Contractual),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {

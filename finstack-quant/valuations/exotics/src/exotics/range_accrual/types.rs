@@ -788,7 +788,67 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for RangeAccrual {}
+impl finstack_quant_cashflows::CashflowScheduleSource for RangeAccrual {
+    fn raw_cashflow_schedule(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
+
+        self.validate()?;
+        let final_date = self.last_payment_date(market, as_of)?.unwrap_or(as_of);
+        if !PaymentDisposition::payable(self.payment_status, final_date, as_of)? {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        if self
+            .terms
+            .observation_dates
+            .iter()
+            .any(|&date| date > as_of)
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "RangeAccrual complete contractual cashflow schedule is unavailable while future observations remain"
+                    .into(),
+            ));
+        }
+        let coupon = self.terms.fixed_coupon("RangeAccrual", &self.id)?;
+        if coupon.amount() == 0.0 {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        let rate = self.terms.coupon_rate
+            * self.terms.past_observations_in_range.unwrap_or(0) as f64
+            / self.terms.observation_dates.len() as f64;
+        let accrual_fraction = self.terms.accrual_year_fraction()?;
+        CashFlowSchedule::from_flows(
+            vec![
+                CashFlowParams::new(
+                    final_date,
+                    None,
+                    coupon,
+                    CFKind::Floating,
+                    accrual_fraction,
+                    Some(rate),
+                )
+                .build()?,
+            ],
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Contractual),
+        )
+    }
+}
 
 #[cfg(test)]
 mod audit_regression_tests {

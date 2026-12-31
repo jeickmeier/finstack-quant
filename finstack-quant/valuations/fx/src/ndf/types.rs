@@ -363,8 +363,6 @@ pub struct NdfTradeDateParams {
 }
 
 impl Ndf {
-    const MIN_POSITIVE_RATE: f64 = 1.0e-12;
-
     /// Create a canonical example NDF for testing and documentation.
     ///
     /// Returns a 3-month USD/CNY NDF with realistic parameters.
@@ -576,12 +574,25 @@ impl Ndf {
 
     #[inline]
     pub(super) fn validate_rate(name: &str, rate: f64) -> Result<()> {
-        if !rate.is_finite() || rate <= Self::MIN_POSITIVE_RATE {
+        if !rate.is_finite() || rate <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "NDF invalid {name}: {rate}. Must be finite and > {}",
-                Self::MIN_POSITIVE_RATE
+                "NDF invalid {name}: {rate}. Must be finite and > 0"
             )));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod rate_validation_tests {
+    use super::*;
+
+    #[test]
+    fn validate_rate_accepts_tiny_positive_and_rejects_non_positive() {
+        assert!(Ndf::validate_rate("contract_rate", 1e-15).is_ok());
+        assert!(Ndf::validate_rate("contract_rate", 0.0).is_err());
+        assert!(Ndf::validate_rate("contract_rate", -1e-12).is_err());
+        assert!(Ndf::validate_rate("contract_rate", f64::NAN).is_err());
+        assert!(Ndf::validate_rate("contract_rate", f64::INFINITY).is_err());
     }
 }
