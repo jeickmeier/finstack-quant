@@ -18,18 +18,20 @@ mod usd_strip;
 
 use cds::{RECOVERY, convention};
 use credit_plans::{
-    FORWARD, TENORS, base_correlation_plan, cds_step, credit_vol_10x21, credit_vol_plan,
-    isolate_last, ois_step, smile, spreads, strikes, years,
+    FORWARD, SABR_CONTROLS, TENORS, base_correlation_plan, cds_step, credit_vol_10x21,
+    credit_vol_plan, isolate_last, ois_step, smile, spreads, strikes, years,
 };
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::api::schema::CalibrationEnvelope;
 use finstack_quant_calibration::quotes::{CdsQuote, CdsUpfrontBasis, MarketQuote, QuoteId};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_models::volatility::sabr::SabrCalibrator;
+use finstack_quant_models::volatility::VolatilityConvention;
+use finstack_quant_models::volatility::sabr::{
+    SabrCalibrationRequest, SabrCalibrator, SabrFitMode,
+};
 use finstack_quant_valuations_core::market::conventions::ids::CdsDocClause;
 use finstack_quant_valuations_core::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
@@ -210,24 +212,31 @@ fn bench_credit_vol(c: &mut Criterion) {
     let strikes = strikes();
     let vols = strikes.map(|strike| {
         smile(0.3, 1.0)
-            .implied_vol(FORWARD, strike, 2.0, VolQuoteType::BlackLognormal)
+            .implied_vol(FORWARD, strike, 2.0, VolatilityConvention::Lognormal)
             .expect("quoted volatility")
     });
-    for (label, pinned) in [("free", false), ("pinned", true)] {
-        let calibrator = SabrCalibrator::new().with_atm_pinning(pinned);
+    let pinned = SabrFitMode::Pinned {
+        alpha_bracket: [1e-10, 1.0],
+        alpha_tolerance: 1e-15,
+        max_updates: 150,
+        quote_tolerance: 1e-12,
+    };
+    for (label, mode) in [("free", SabrFitMode::Free), ("pinned", pinned)] {
+        let calibrator = SabrCalibrator::new(SABR_CONTROLS).expect("fit controls");
+        let request = SabrCalibrationRequest {
+            forward: FORWARD,
+            strikes: strikes.to_vec(),
+            market_vols: vols.to_vec(),
+            time_to_expiry: 2.0,
+            beta: 1.0,
+            convention: VolatilityConvention::Lognormal,
+            shift: None,
+            mode,
+            max_abs_quote_error: 1e-4,
+            companion_quotes: vec![],
+        };
         c.bench_function(&format!("credit_vol/{label}_21"), |b| {
-            b.iter(|| {
-                calibrator
-                    .calibrate(
-                        black_box(FORWARD),
-                        black_box(&strikes),
-                        black_box(&vols),
-                        black_box(2.0),
-                        black_box(1.0),
-                        VolQuoteType::BlackLognormal,
-                    )
-                    .expect("fit")
-            })
+            b.iter(|| calibrator.calibrate(black_box(&request)).expect("fit"))
         });
     }
 }
@@ -249,7 +258,7 @@ fn bench_sabr_formula(c: &mut Criterion) {
                                 black_box(FORWARD),
                                 black_box(strike),
                                 black_box(2.0),
-                                finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+                                VolatilityConvention::Lognormal,
                             )
                             .expect("valid vol"),
                     );
@@ -264,8 +273,13 @@ criterion_group!(
     bench_hazard_bootstrap,
     bench_hazard_variants,
     bench_hazard_bucket_batches,
-    bench_base_correlation_bootstrap,
     bench_credit_vol,
     bench_sabr_formula
 );
-criterion_main!(benches);
+criterion_group! {
+    // One fit takes tens of seconds.
+    name = correlation;
+    config = Criterion::default().sample_size(10);
+    targets = bench_base_correlation_bootstrap
+}
+criterion_main!(benches, correlation);

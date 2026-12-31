@@ -23,15 +23,13 @@ use cds_replay::{
 };
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
-use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, CreditIndexData};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
+use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
     CdsIndex, CdsIndexParams, CdsIndexSettlement, IndexPricing,
@@ -40,7 +38,8 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
     CdsOption, CdsOptionStrike, ProtectionStartConvention,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-    CdsTranche, CdsTrancheParams, CdsTranchePricer,
+    CdsTranche, CdsTrancheParams, CdsTranchePricer, TrancheSchedule, TrancheSettlement,
+    TrancheTerms,
 };
 use finstack_quant_valuations::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations::metrics::MetricId;
@@ -79,7 +78,10 @@ fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
         .expect("CDS option");
     let cases: [(&str, &[MetricId]); 3] = [
         ("cds_option_greeks_10_knots/delta", &[MetricId::Delta]),
-        ("cds_option_greeks_10_knots/gamma", &[MetricId::Gamma]),
+        (
+            "cds_option_greeks_10_knots/spread_gamma",
+            &[MetricId::SpreadGamma],
+        ),
         (
             "cds_option_all_greeks_10_knots/all_greeks_sequential",
             &[
@@ -196,7 +198,7 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
     )
     .expect("valid benchmark parameters");
     index.settlement = Some(CdsIndexSettlement {
-        as_of: start,
+        as_of: AS_OF,
         events: vec![],
         earned: vec![],
     });
@@ -287,14 +289,13 @@ fn create_tranche() -> CdsTranche {
     CdsTranche::new(
         "CDX_IG42_3_7_5",
         &tranche_params,
-        finstack_quant_valuations_credit::cds_tranche::TrancheSchedule::Quarterly {
-            first_accrual_day: time::macros::date!(2024 - 12 - 20),
+        TrancheSchedule::Quarterly {
+            first_accrual_day: date!(2024 - 12 - 20),
             calendar_id: "weekends_only".into(),
         },
-        finstack_quant_valuations_credit::cds_tranche::TrancheTerms {
-            first_covered_day: time::macros::date!(2024 - 12 - 20),
-            settlement: finstack_quant_valuations_credit::cds_tranche::TrancheSettlement::same_day(
-            ),
+        TrancheTerms {
+            first_covered_day: date!(2024 - 12 - 20),
+            settlement: TrancheSettlement::same_day(),
         },
         "USD-OIS",
         "CDX.NA.IG.42",
@@ -331,6 +332,13 @@ fn create_tranche_market() -> MarketContext {
         .homogeneous(125, RECOVERY)
         .index_credit_curve(market.get_hazard("CDX.NA.IG.42").expect("index hazard"))
         .base_correlation_curve(Arc::new(correlations))
+        .numeric_tranche(
+            42,
+            1,
+            date!(2029 - 12 - 31),
+            AS_OF,
+            CopulaSpec::Gaussian.fingerprint().expect("Gaussian copula"),
+        )
         .build()
         .expect("credit index");
     market
@@ -365,7 +373,7 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
     group.bench_function("all_metrics", |b| {
         let market = create_tranche_market();
         let tranche = create_tranche();
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         b.iter(|| {
             let cs01 = tranche
                 .price_with_metrics(

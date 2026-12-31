@@ -11,8 +11,10 @@
 mod ratings;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_models::credit::migration::{GeneratorMatrix, MigrationSimulator, project};
-use ratings::{HORIZON, RECORDED_PATHS, build_generator};
+use finstack_quant_models::credit::migration::{
+    FitMode, GeneratorMatrix, MigrationSimulator, project,
+};
+use ratings::{HORIZON, RECORDED_PATHS, WORK_BUDGET, build_generator};
 use std::hint::black_box;
 
 /// Rating states of the grouped, letter and notched scales, default included.
@@ -39,7 +41,7 @@ fn benchmark_migration(c: &mut Criterion) {
                 // A middle rating moves both ways.
                 let initial = (n - 1) / 2;
                 let paths = sim
-                    .simulate(initial, RECORDED_PATHS, 42)
+                    .simulate(initial, RECORDED_PATHS, 42, 0, WORK_BUDGET)
                     .expect("valid simulation");
                 assert_eq!(paths.len(), RECORDED_PATHS);
                 for path in paths.iter() {
@@ -49,8 +51,14 @@ fn benchmark_migration(c: &mut Criterion) {
                 }
                 b.iter(|| {
                     black_box(
-                        sim.simulate(black_box(initial), black_box(RECORDED_PATHS), black_box(42))
-                            .expect("benchmark uses a valid initial state"),
+                        sim.simulate(
+                            black_box(initial),
+                            black_box(RECORDED_PATHS),
+                            black_box(42),
+                            0,
+                            WORK_BUDGET,
+                        )
+                        .expect("benchmark uses a valid initial state"),
                     )
                 });
             },
@@ -59,13 +67,13 @@ fn benchmark_migration(c: &mut Criterion) {
         // Each initial state receives PATHS_PER_STATE paths, including default.
         group.throughput(Throughput::Elements((n * PATHS_PER_STATE) as u64));
         group.bench_with_input(
-            BenchmarkId::new("empirical_matrix_500_paths_per_state", n),
+            BenchmarkId::new("simulated_transition_matrix_500_paths_per_state", n),
             &n,
             |b, &n| {
                 let sim =
                     MigrationSimulator::new(build_generator(n), HORIZON).expect("valid simulator");
                 let matrix = sim
-                    .empirical_matrix(PATHS_PER_STATE, 7)
+                    .simulated_transition_matrix(PATHS_PER_STATE, 7, 0, WORK_BUDGET)
                     .expect("valid matrix");
                 assert_eq!(matrix.n_states(), n);
                 assert_eq!(matrix.horizon(), HORIZON);
@@ -78,7 +86,7 @@ fn benchmark_migration(c: &mut Criterion) {
                             black_box(PATHS_PER_STATE),
                             black_box(7),
                             0,
-                            1000000,
+                            WORK_BUDGET,
                         )
                         .expect("benchmark uses a positive path count"),
                     )
@@ -97,8 +105,13 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
         gen_group.bench_with_input(BenchmarkId::new("one_notch_moves", n), &n, |b, &n| {
             let gen_true = build_generator(n);
             let p1 = project(&gen_true, 1.0).expect("valid 1y transition projection");
-            let extracted = GeneratorMatrix::from_transition_matrix(&p1, Some(1e-6))
-                .expect("valid generator extraction");
+            let extracted = GeneratorMatrix::from_transition_matrix(
+                &p1,
+                FitMode::DiagonalAdjustment,
+                1e-6,
+                1e-6,
+            )
+            .expect("valid generator extraction");
             assert_eq!(extracted.n_states(), n);
             require_square(&p1.to_rows(), n);
             require_square(&extracted.to_rows(), n);
@@ -107,7 +120,7 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
                 black_box(
                     GeneratorMatrix::from_transition_matrix(
                         black_box(&p1),
-                        finstack_quant_models::credit::migration::FitMode::DiagonalAdjustment,
+                        FitMode::DiagonalAdjustment,
                         black_box(1e-6),
                         black_box(1e-6),
                     )

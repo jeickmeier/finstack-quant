@@ -21,7 +21,9 @@ use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::commodity::commodity_swap::CommoditySwap;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
+    CdsIndex, CdsIndexSettlement,
+};
 use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use finstack_quant_valuations::instruments::fixed_income::bond;
 use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::AgencyMbsPassthrough;

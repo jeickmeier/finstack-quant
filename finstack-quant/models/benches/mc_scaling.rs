@@ -44,10 +44,8 @@ fn scaling_european_paths(c: &mut Criterion) {
             let process = gbm();
             let payoff = european_call(52);
             let df = discount();
-            let pricer = EuropeanPricer::new(n)
-                .expect("at least two estimators")
-                .with_seed(SEED)
-                .with_parallel(false);
+            let pricer =
+                EuropeanPricer::new(n, SEED, false, false).expect("at least two estimators");
             // The pricer consumes its grid, so building it is timed.
             let price = || {
                 pricer
@@ -198,15 +196,14 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
             &num_steps,
             |b, &n| {
                 let times: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
-                let dt = 1.0 / n as f64;
                 let process = RoughHestonProcess::new(
                     RoughHestonParams::new(
                         0.03,
-                        0.,
-                        HurstExponent::new(0.1).unwrap(),
-                        HestonParams::new(0.04, 2., 0.04, 0.3, -0.7).unwrap(),
+                        0.0,
+                        HurstExponent::new(0.1).expect("valid Hurst exponent"),
+                        HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid Heston"),
                     )
-                    .unwrap(),
+                    .expect("valid rough Heston"),
                 );
                 let scheme = RoughHestonHybrid::new(&times, &process).expect("valid rough scheme");
                 let z = [0.5_f64, -0.3, 0.2];
@@ -230,7 +227,7 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                     x
                 };
                 path(&mut work);
-                assert_eq!(work[n], n as f64);
+                assert_eq!(work.len(), n);
                 b.iter(|| black_box(path(&mut work)));
             },
         );
@@ -261,7 +258,7 @@ fn lmm_params(num_forwards: usize) -> LmmParams {
 }
 
 fn bench_lmm_case(b: &mut criterion::Bencher<'_>, forwards: usize, steps: usize) {
-    let process = LmmProcess::new(lmm_params(forwards));
+    let process = LmmProcess::new(lmm_params(forwards)).expect("valid LMM");
     let scheme = LmmPredictorCorrector::new();
     let grid = TimeGrid::uniform(2.0, steps).expect("two-year LMM grid");
     process
@@ -339,7 +336,7 @@ fn scaling_lmm_controls(c: &mut Criterion) {
                 ];
             }
             params.validate().expect("valid LMM parameters");
-            let process = LmmProcess::new(params);
+            let process = LmmProcess::new(params).expect("valid LMM");
             let scheme = LmmPredictorCorrector::new();
             let grid = TimeGrid::uniform(2.0, 8).expect("two-year LMM grid");
             process
@@ -446,7 +443,10 @@ fn multi_gbm(num_assets: usize) -> MultiGbmProcess {
             }
         })
         .collect();
-    MultiGbmProcess::new(params, Some(corr)).expect("valid multi-GBM")
+    MultiGbmProcess::new(params, Some(corr), Some(0.0))
+        .expect("valid multi-GBM")
+        .with_spot_alias(0)
+        .expect("first asset is the payoff spot")
 }
 
 fn scaling_multi_gbm_assets(c: &mut Criterion) {
@@ -489,20 +489,24 @@ fn scaling_volterra_steps(c: &mut Criterion) {
     for &n in &[64_usize, 128, 256] {
         group.throughput(Throughput::Elements((n * (n + 1) / 2) as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let generator = RiemannLiouvilleVolterra::new(1.0, n, 0.1).expect("valid Volterra");
-            assert_eq!(generator.num_steps(), n);
-            assert_eq!(generator.normals_per_step(), 2);
+            let generator = RiemannLiouvilleVolterra::new(
+                &TimeGrid::uniform(1.0, n).expect("one-year grid"),
+                HurstExponent::new(0.1).expect("valid Hurst exponent"),
+            )
+            .expect("valid Volterra");
             let mut normals = vec![0.0; 2 * n];
             philox()
                 .fill_std_normals(&mut normals)
                 .expect("normal draws");
-            let mut out = vec![0.0; n];
-            generator.generate(&normals, &mut out);
-            assert!(out.iter().all(|value| value.is_finite()));
+            let levels = generator.generate(&normals).expect("Volterra levels");
+            assert_eq!(levels.len(), n + 1);
+            assert!(levels.iter().all(|value| value.is_finite()));
             b.iter(|| {
-                generator.generate(black_box(&normals), &mut out);
-                assert!(out[n - 1].is_finite());
-                black_box(&out);
+                black_box(
+                    generator
+                        .generate(black_box(&normals))
+                        .expect("bench: Volterra levels"),
+                )
             });
         });
     }

@@ -21,12 +21,14 @@ use finstack_quant_core::market_data::context::{
     CreditCompositionState, CreditIndexState, CurveState, MarketContext,
 };
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::market_data::term_structures::{BaseCorrelationCurve, HazardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_models::correlation::CopulaSpec;
-use finstack_quant_models::volatility::sabr::SabrParameters;
-use finstack_quant_valuations_credit::CdsDateRegime;
+use finstack_quant_models::volatility::VolatilityConvention;
+use finstack_quant_models::volatility::sabr::{SabrFitControls, SabrFitMode, SabrParameters};
+use finstack_quant_valuations_credit::cds_tranche::{
+    TrancheSchedule, TrancheSettlement, TrancheTerms,
+};
 use time::macros::date;
 
 pub(super) const TENORS: [u32; 5] = [1, 3, 5, 7, 10];
@@ -112,6 +114,14 @@ fn tranche_quotes() -> Vec<MarketQuote> {
             fit_tolerance: 0.001,
             upfront_basis: CdsUpfrontBasis::ActualCash,
             settlement_date: date!(2026 - 05 - 13),
+            schedule: TrancheSchedule::Quarterly {
+                first_accrual_day: date!(2026 - 03 - 20),
+                calendar_id: "nyse".into(),
+            },
+            terms: TrancheTerms {
+                first_covered_day: date!(2026 - 03 - 20),
+                settlement: TrancheSettlement::same_day(),
+            },
             credit_events: vec![],
             coupon_bp: 100.0,
             convention: convention(),
@@ -133,7 +143,6 @@ pub(super) fn base_correlation_plan() -> CalibrationEnvelope {
         discount_curve_id: "USD-OIS".into(),
         currency: Currency::USD,
         notional: 1.0,
-        date_regime: CdsDateRegime::Standard,
     });
     let mut envelope = plan(
         "index_base_correlation",
@@ -191,8 +200,16 @@ pub(super) fn strikes() -> [f64; 21] {
     std::array::from_fn(|i| (50 + 5 * i) as f64 / 10_000.0)
 }
 
+pub(super) const SABR_CONTROLS: SabrFitControls = SabrFitControls {
+    residual_tolerance: 1e-12,
+    step_tolerance: 1e-12,
+    max_iterations: 2000,
+    nu_bounds: [0.001, 2.0],
+    rho_bounds: [-0.99, 0.99],
+};
+
 pub(super) fn smile(alpha: f64, beta: f64) -> SabrParameters {
-    SabrParameters::new(alpha, beta, 0.5, -0.25).expect("SABR parameters")
+    SabrParameters::new(alpha, beta, 0.5, -0.25, None).expect("SABR parameters")
 }
 
 /// One lognormal smile per expiry, with a level that rises by half a point each
@@ -215,7 +232,7 @@ pub(super) fn credit_vol_plan(days: &[i64], strikes: &[f64]) -> CalibrationEnvel
                     forward,
                     strike,
                     days as f64 / 365.0,
-                    VolQuoteType::BlackLognormal,
+                    VolatilityConvention::Lognormal,
                 )
                 .expect("quoted volatility");
             quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
@@ -228,6 +245,8 @@ pub(super) fn credit_vol_plan(days: &[i64], strikes: &[f64]) -> CalibrationEnvel
         }
     }
     let surface = StepParams::VolSurface(VolSurfaceParams {
+        sabr_controls: SABR_CONTROLS,
+        sabr_mode: SabrFitMode::Free,
         vol_surface_id: "CDX-NA-IG-46-CDSO-VOL".into(),
         base_date: AS_OF,
         underlying_ticker: "CDX-NA-IG-46".into(),

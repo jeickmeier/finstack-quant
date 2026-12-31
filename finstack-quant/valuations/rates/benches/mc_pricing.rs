@@ -12,9 +12,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::resolve_hw1f_params;
 use finstack_quant_valuations_core::pricer::Pricer;
 use finstack_quant_valuations_rates::swaption::BermudanSwaptionLmmPricer;
 use finstack_quant_valuations_rates::swaption::{

@@ -193,7 +193,7 @@ in about half a minute with QuantLib and NumPy.
 | `model` | Cases | Reference | Tolerance |
 |---------|-------|-----------|-----------|
 | `hull_white_cap_floor` | 1 | Black formula on bond ratios, 80 quarterly periods, stepped volatility | 1e-12 abs |
-| `richard_roll_expected_smm` | 1 | Gauss-Hermite over the rate factor, 60 months | 1e-11 abs |
+| `refinancing_burnout_expected_smm` | 1 | Gauss-Hermite over the prepayment factor at zero refinancing incentive, 60 months | 1e-11 abs |
 | `variance_gamma` | 2 | Black-Scholes averaged over the gamma clock, `nu` = 1e-4 | 1e-8 abs |
 | `implicit_heat_step` | 2 | Exact decay of the first sine mode, 50 and 200 nodes | 1e-12 abs |
 | `lattice_bond` | 1 | Discount factors of the input curve | 1e-5 abs |
@@ -201,6 +201,11 @@ in about half a minute with QuantLib and NumPy.
 | `cir_call` | 1 | Noncentral chi-square law | four standard errors |
 | `autocallable`, `credit_line_call`, `cheyette_rough_call`, `hull_white_callable` | 4 | NumPy simulation | four standard errors |
 | `migration` | 2 | Matrix exponential, 5 and 10 states | five standard errors plus five paths per cell |
+
+`hull_white_callable` pays 100 on the call date, or 100 at 3.25 years with no call.
+Its reference uses a quadratic call policy, as the test does. Backward induction with
+the optimal policy (128 Gauss-Hermite nodes, linear interpolation on 14,001 centred
+rates from -0.21 to 0.21) gives 90.605943, about 0.002 below it.
 
 The bands come from the reference samples or the exact law and were fixed before
 the engine ran. The engine's own standard error plays no part, so a wrong error

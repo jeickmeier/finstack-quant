@@ -7,6 +7,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CreditRating;
+use finstack_quant_models::credit::{CalibrationSnapshot, RatingFactorRow, RatingFactorTable};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, DealType, PoolAsset, StandardDealParams, StructuredCredit, Tranche, TrancheStructure,
@@ -26,9 +27,55 @@ fn closing_date() -> Date {
     date!(2024 - 01 - 01)
 }
 
+/// Rating factors for WARF, from AAA to CCC-.
+fn rating_factors() -> RatingFactorTable {
+    use CreditRating::*;
+    let rows = [
+        (AAA, 1.0),
+        (AAPlus, 10.0),
+        (AA, 20.0),
+        (AAMinus, 40.0),
+        (APlus, 70.0),
+        (A, 120.0),
+        (AMinus, 180.0),
+        (BBBPlus, 260.0),
+        (BBB, 360.0),
+        (BBBMinus, 610.0),
+        (BBPlus, 940.0),
+        (BB, 1_350.0),
+        (BBMinus, 1_766.0),
+        (BPlus, 2_220.0),
+        (B, 2_720.0),
+        (BMinus, 3_490.0),
+        (CCCPlus, 4_770.0),
+        (CCC, 6_500.0),
+        (CCCMinus, 8_070.0),
+    ]
+    .map(|(rating, factor)| RatingFactorRow {
+        source_symbol: rating.to_string(),
+        rating,
+        factor,
+    });
+    let snapshot = CalibrationSnapshot {
+        id: "bench".into(),
+        version: "1".into(),
+        source: "Illustrative factors".into(),
+        effective_date: date!(2020 - 01 - 01),
+        applicability: "Synthetic pools".into(),
+    };
+    RatingFactorTable::new(
+        snapshot,
+        "Ordered factors".into(),
+        "dimensionless".into(),
+        rows.to_vec(),
+    )
+    .expect("rating factors")
+}
+
 // Helper to create a pool with a specified number of assets
 fn create_pool(deal_type: DealType, num_assets: usize) -> AssetPool {
-    let mut pool = AssetPool::new("POOL", deal_type, Currency::USD);
+    let mut pool =
+        AssetPool::new("POOL", deal_type, Currency::USD).with_rating_factor_table(rating_factors());
     let asset_balance = match num_assets {
         10 => 1_000_000.0,
         20 => 500_000.0,

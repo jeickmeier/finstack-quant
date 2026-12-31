@@ -266,8 +266,9 @@ fn rate_risk_by_key_depends_on_whether_the_hazard_curve_is_refitted() {
 /// The option worksheet integrates the clean exercise payment over a lognormal
 /// spread with 128 Gauss-Legendre points, adds front-end losses and solves the
 /// mean spread to the forward clean value. Delta is the hedge ratio for one basis
-/// point, gamma its change from -5 to +5, vega one volatility point and theta one
-/// day of variance.
+/// point, vega one volatility point and theta one day of variance. Spread gamma is
+/// the second difference of 144,817.58058623, 148,736.56810924 and 152,688.20371892
+/// at -1, 0 and +1 bp, over the squared decimal move.
 #[test]
 fn option_greeks_match_a_worksheet_that_refits_the_par_spreads() {
     let surface = VolSurface::flat(
@@ -298,7 +299,7 @@ fn option_greeks_match_a_worksheet_that_refits_the_par_spreads() {
             AS_OF,
             &[
                 MetricId::Delta,
-                MetricId::Gamma,
+                MetricId::SpreadGamma,
                 MetricId::Vega,
                 MetricId::Theta,
             ],
@@ -307,10 +308,11 @@ fn option_greeks_match_a_worksheet_that_refits_the_par_spreads() {
         .unwrap();
     let value = result.value.amount();
     assert!((value - 148_736.56864786).abs() < 1.0, "value {value}");
-    // Quadrature and US holidays allow 0.1 dollar on vega and theta.
+    // Quadrature and US holidays allow 0.1 dollar on vega and theta. An error of 0.10
+    // dollar in each price, weighted 1, 2 and 1, allows 4e7 on spread gamma.
     for (name, expected, tolerance) in [
         ("delta", 0.975991785966, 1e-5),
-        ("gamma", 0.090275900464, 1e-5),
+        ("spread_gamma", 3_264_808_667.77, 4e7),
         ("vega", 785.646347875, 0.1),
         ("theta", -65.502754988, 0.1),
     ] {

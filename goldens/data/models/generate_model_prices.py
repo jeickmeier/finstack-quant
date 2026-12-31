@@ -104,19 +104,21 @@ def cap_floor_strip() -> Case:
 
 def expected_prepayment() -> Case:
     """Mean monthly prepayment rate by loan age when the refinancing incentive is zero."""
-    base_cpr, shock = 0.06, 0.4 * 0.20
+    base_cpr, log_loading = 0.06, 0.08
     nodes, weights = np.polynomial.hermite_e.hermegauss(60)
     weights = weights / weights.sum()
     rates = []
     for month in range(1, 61):
-        annual = np.minimum(base_cpr * min(month / 30, 1.0) * np.exp(shock * nodes), 1.0)
+        annual = np.minimum(base_cpr * min(month / 30, 1.0) * np.exp(log_loading * nodes), 1.0)
         rates.append(float(weights @ -np.expm1(np.log1p(-annual) / 12)))
     return {
-        "model": "richard_roll_expected_smm",
+        "model": "refinancing_burnout_expected_smm",
         "base_cpr": base_cpr,
         "refi_sensitivity": 2.0,
+        "refi_slope": 20.0,
         "pool_coupon": 0.055,
         "burnout_rate": 0.15,
+        "log_loading": log_loading,
         "expected": rates,
         "tolerance": 1e-11,
     }
@@ -345,9 +347,9 @@ def cheyette_call(rng: np.random.Generator) -> Case:
 def hull_white_callable(rng: np.random.Generator) -> Case:
     """Issuer option to redeem early on any of twelve quarters under Hull-White rates.
 
-    The issuer pays 100 on the date it calls. If it never calls, it pays an amount
-    worth 100 today. Rates and their integral are drawn jointly without step error,
-    in antithetic pairs. A quadratic in the rate decides each call.
+    The issuer pays 100 on the date it calls, or 100 one quarter after the last call
+    date if it never calls. Rates and their integral are drawn jointly without step
+    error, in antithetic pairs. A quadratic in the rate decides each call.
     """
     kappa, vol, rate, step, dates, groups = 0.05, 0.015, 0.03, 0.25, 12, 20_000
     decay = math.exp(-kappa * step)
@@ -359,8 +361,8 @@ def hull_white_callable(rng: np.random.Generator) -> Case:
     residual = math.sqrt(var_integral - slope**2)
 
     def paths(count: int) -> tuple[np.ndarray, np.ndarray]:
-        """Short rate and discount factor on each call date, one antithetic half after the other."""
-        half = rng.standard_normal((dates, 2, count))
+        """Short rate and discount factor on each payment date, one antithetic half after the other."""
+        half = rng.standard_normal((dates + 1, 2, count))
         shocks = np.concatenate([half, -half], axis=2)
         state, integral = np.zeros(2 * count), np.zeros(2 * count)
         rates, factors = [], []
@@ -378,15 +380,15 @@ def hull_white_callable(rng: np.random.Generator) -> Case:
         return np.stack([np.ones_like(scaled), scaled, scaled**2], axis=1)
 
     rates, factors = paths(100_000)
-    present = np.full(rates.shape[1], 100.0)
+    present = 100 * factors[-1]
     policy = []
-    for r, factor in zip(rates[::-1], factors[::-1], strict=True):
+    for r, factor in zip(rates[-2::-1], factors[-2::-1], strict=True):
         fit = np.linalg.lstsq(design(r), present / factor, rcond=None)[0]
         present = np.where(design(r) @ fit > 100, 100 * factor, present)
         policy.append(fit)
     rates, factors = paths(400_000)
-    present = np.full(rates.shape[1], 100.0)
-    for r, factor, fit in zip(rates[::-1], factors[::-1], policy, strict=True):
+    present = 100 * factors[-1]
+    for r, factor, fit in zip(rates[-2::-1], factors[-2::-1], policy, strict=True):
         present = np.where(design(r) @ fit > 100, 100 * factor, present)
     pairs = present.reshape(2, -1).mean(axis=0)
     return {
@@ -413,7 +415,7 @@ def migration(states: int) -> Case:
             generator[i, i + 1] = 0.05 + 0.01 * i
         # Default intensity doubles with each step down the scale.
         generator[i, -1] += 0.0004 * 2.0 ** (i * 8 / (states - 1))
-        generator[i, i] = -generator[i].sum()
+        generator[i, i] = -math.fsum(generator[i])
     # Scaling and squaring of the exponential series.
     step = generator * horizon / 2**10
     term = np.eye(states)
@@ -509,9 +511,7 @@ def variance_strip(count: int) -> Case:
     return {
         "model": "variance_replication",
         "svi": {"a": a, "b": b, "rho": rho, "m": m, "sigma": sigma},
-        "spot": 100.0,
         "forward": forward,
-        "rate": rate,
         "expiry": expiry,
         "strikes": strikes.tolist(),
         "expected": 2 / expiry * (strip + wing(low) + wing(high)),

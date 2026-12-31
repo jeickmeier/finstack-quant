@@ -226,14 +226,15 @@ fn bench_cds_option_implied_vol(c: &mut Criterion) {
         let option = create_cds_option(OptionType::Call, 6, 5);
         let target_price = option
             .value(&market, as_of)
-            .expect("CDS option target price")
-            .amount();
+            .expect("CDS option target price");
+        let premium_tolerance = Money::new(0.01, Currency::USD).expect("one USD cent");
         b.iter(|| {
             option
                 .implied_vol(
                     black_box(&market),
                     black_box(as_of),
                     black_box(target_price),
+                    black_box(premium_tolerance),
                     black_box(Some(0.25)),
                 )
                 .expect("CDS option implied volatility")

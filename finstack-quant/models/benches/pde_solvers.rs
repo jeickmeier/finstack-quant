@@ -1,8 +1,8 @@
 //! Benchmarks for 1D and 2D finite-difference PDE solvers.
 //!
 //! Covers:
-//! - 1D Black-Scholes European pricing (`Solver1D` with Damped Crank-Nicolson smoothing)
-//! - 1D Black-Scholes American Put pricing (`Solver1D` projected Richardson layers)
+//! - 1D Black-Scholes European pricing (`Solver1D` with damped Crank-Nicolson steps)
+//! - 1D Black-Scholes American put pricing (`Solver1D` projection with Richardson extrapolation)
 //! - 2D Heston ADI pricing (`Solver2D` with `McsStepper::with_damping`)
 //! - 1D implicit Thomas step kernel (`ThetaStepper::implicit(1).step`)
 //!
@@ -14,6 +14,7 @@ use finstack_quant_models::pde::{
     BlackScholesPde, BoundaryCondition, Grid1D, Grid2D, HestonPde, McsStepper, PdeProblem1D,
     Solver1D, Solver2D, ThetaStepper,
 };
+use finstack_quant_models::volatility::heston::HestonParams;
 use std::hint::black_box;
 
 /// Log of the spot and strike, 100. Heston prices range from 5 to 1,000.
@@ -161,10 +162,8 @@ fn bench_pde_2d_heston_adi(c: &mut Criterion) {
                 let v0 = 0.04_f64;
 
                 let pde = HestonPde::new(
-                    finstack_quant_models::volatility::heston::HestonParams::new(
-                        v0, kappa, theta_v, vol_of_vol, rho,
-                    )
-                    .expect("valid Heston parameters"),
+                    HestonParams::new(v0, kappa, theta_v, vol_of_vol, rho)
+                        .expect("valid Heston parameters"),
                     r,
                     q,
                     strike,

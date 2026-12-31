@@ -46,11 +46,11 @@ pub(crate) fn qe_heston() -> QeHeston {
 }
 
 pub(crate) fn european_call(num_steps: usize) -> European {
-    European::new(OptionType::Call, STRIKE, 1.0, num_steps)
+    European::new(OptionType::Call, STRIKE, 1.0, num_steps).expect("valid payoff")
 }
 
 pub(crate) fn philox() -> PhiloxRng {
-    PhiloxRng::new(SEED)
+    PhiloxRng::with_stream(SEED, 0)
 }
 
 /// Serial one-year engine without antithetic paths or capture.

@@ -9,7 +9,7 @@ use finstack_quant_models::monte_carlo::simulate::{
 pub(crate) fn gbm_5000x100() -> PathSimulationSpec {
     PathSimulationSpec {
         process: ProcessSpec::Gbm(GbmParams::new(0.05, 0.02, 0.20).expect("valid GBM")),
-        scheme: SchemeSpec::Default,
+        scheme: SchemeSpec::Exact,
         initial_state: vec![100.0],
         time_grid: TimeGridSpec::Uniform {
             expiry: 1.0,
@@ -18,6 +18,6 @@ pub(crate) fn gbm_5000x100() -> PathSimulationSpec {
         num_paths: 5_000,
         seed: 42,
         antithetic: false,
-        fbm: None,
+        use_parallel: false,
     }
 }

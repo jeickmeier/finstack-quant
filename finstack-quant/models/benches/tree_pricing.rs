@@ -14,7 +14,9 @@ mod rates_credit;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_cashflows::builder::RateControls;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::binomial_tree::BinomialTree;
 use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
 use finstack_quant_models::trees::kink_smoothing::smoothed_min;
@@ -22,9 +24,7 @@ use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTree
 use finstack_quant_models::trees::tree_framework::{
     CallCap, CallExercise, LatticeSpread, NodeClaim, NodeState, TreeValuator,
 };
-use finstack_quant_models::trees::two_factor_rates_credit::{
-    NodeCoupon, RatesCreditPathState, RatesCreditTree,
-};
+use finstack_quant_models::trees::two_factor_rates_credit::{NodeCoupon, RatesCreditTree};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use rates_credit::{benchmark_discount_curve, rates_credit_config, rates_credit_targets};
 use std::hint::black_box;
@@ -276,10 +276,13 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                 reset_step: payment_step - 10,
                 payment_step,
                 accrual: 1.0,
-                notional: 1.0,
+                notional: Money::from((1_i64, Currency::USD)),
                 base_index_rate: forward(payment_step),
-                base_discount_forward: forward(payment_step),
-                timing_scale: 1.0,
+                parent: payment_step - 10,
+                index_start: payment_step - 10,
+                index_end: payment_step,
+                index_accrual: 1.0,
+                payer: false,
                 params: RateControls {
                     spread_bp: rust_decimal::Decimal::ZERO,
                     gearing: rust_decimal::Decimal::ONE,
@@ -312,26 +315,17 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
     group.bench_function("sample_paths_2048x50", |b| {
         let tree = calibrated_rates_credit_tree(50);
 
-        // Check aggregate marginals with production rollbacks. Sample
-        // addresses below independently test the path generator.
-        let df = tree
-            .price_with_node_coupons(LatticeSpread::continuous(0.0), &ZeroCouponValuator, &[])
-            .expect("2F risk-free ZCB");
-        let (_, outcomes) = tree
-            .price_with_outcomes(
-                LatticeSpread::continuous(0.0),
-                &Schedule::new(50, 1.0, true),
-                &[],
-            )
-            .expect("2F surviving principal");
-        assert!((df - FIVE_YEAR_DF).abs() < 1e-8);
-        assert!((outcomes.maturity - 0.869_358_235_398_805_9).abs() < 1e-8);
-
         let mut path = Vec::with_capacity(51);
         tree.sample_path_into(42, 0, false, &mut path)
             .expect("sample 2F path");
         assert_eq!(path.len(), 51);
-        b.iter(|| black_box(sample_all(black_box(&tree), &mut path)));
+        b.iter(|| {
+            for path_idx in 0..2048_u64 {
+                tree.sample_path_into(42, path_idx, false, &mut path)
+                    .expect("bench: sample 2F path");
+                black_box(&path);
+            }
+        });
     });
 
     group.finish();

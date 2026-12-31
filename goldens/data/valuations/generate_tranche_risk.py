@@ -5,7 +5,9 @@ Run from the repository root::
     uv run --no-sync python -m goldens.data.valuations.generate_tranche_risk
 
 The pool is 125 equal names. Given the common factor, the number of defaults is
-binomial. The script imports nothing from the engine.
+binomial. Losses settle at each daily close. Premium for a day accrues on the balance
+left by the close before it, as CREDIT-18 in ``docs/decisions/financial`` sets out. The
+script imports nothing from the engine.
 """
 
 from __future__ import annotations
@@ -44,9 +46,7 @@ KEY_TENORS = {
 NODES, WEIGHTS = np.polynomial.legendre.leggauss(400)
 FACTOR = 10.0 * NODES
 MASS = 10.0 * WEIGHTS * np.exp(-0.5 * FACTOR**2) / math.sqrt(2 * math.pi)
-LOG_CHOOSE = np.array([
-    math.lgamma(NAMES + 1) - math.lgamma(k + 1) - math.lgamma(NAMES - k + 1) for k in range(NAMES + 1)
-])
+# Pool loss after each number of defaults.
 LOSS = np.arange(NAMES + 1) * (1 - RECOVERY) / NAMES
 
 
@@ -131,62 +131,74 @@ def cumulative_hazard(knots: list[tuple[float, float]], t: float) -> float:
     return total
 
 
-def mean_default_fraction(hazard: float) -> float:
-    """Mean default time within a period, as a share of it, given default in the period.
+def capped_loss(cap: float, default_probability: np.ndarray, correlation: float, names: int) -> np.ndarray:
+    """Expected loss of the live names below a cap, for each default probability.
 
-    This follows the tranche pricer's stated convention: the period's average
-    intensity applies throughout it. Integrating over an intensity step inside a
-    period instead moves the 3-7% tranche by USD 152 on USD 10m.
+    The loss falls short of the cap only for the few default counts below it, so the sum
+    runs over those counts.
     """
-    return 1 / hazard - 1 / math.expm1(hazard)
-
-
-def equity_loss(detachment: float, default_probability: float, correlation: float) -> float:
-    """Expected pool loss below a detachment point."""
-    threshold = NORMAL.inv_cdf(default_probability)
-    conditional = np.array([
-        0.5 * math.erfc(-(threshold - math.sqrt(correlation) * z) / math.sqrt(2 * (1 - correlation))) for z in FACTOR
-    ])
-    conditional = np.clip(conditional, 1e-300, 1 - 1e-16)
-    counts = np.arange(NAMES + 1)
-    log_mass = LOG_CHOOSE + np.outer(np.log(conditional), counts) + np.outer(np.log1p(-conditional), NAMES - counts)
-    return float(MASS @ (np.exp(log_mass) @ np.minimum(LOSS, detachment)))
+    if cap == 0:
+        return np.zeros_like(default_probability)
+    threshold = np.array([NORMAL.inv_cdf(p) for p in default_probability])
+    argument = (threshold[:, None] - math.sqrt(correlation) * FACTOR) / math.sqrt(2 * (1 - correlation))
+    conditional = 0.5 * np.vectorize(math.erfc)(-argument)
+    log_default = np.log(np.clip(conditional, 1e-300, None))
+    log_survival = np.log1p(-np.clip(conditional, None, 1 - 1e-16))
+    expected = np.full_like(threshold, cap)
+    for count in np.flatnonzero(cap > LOSS):
+        log_choose = math.lgamma(names + 1) - math.lgamma(count + 1) - math.lgamma(names - count + 1)
+        probability = np.exp(log_choose + count * log_default + (names - count) * log_survival)
+        expected -= (cap - LOSS[count]) * (probability @ MASS)
+    return expected
 
 
 def periods(maturity: date) -> list[tuple[date, date, date]]:
-    """Quarterly accruals from roll date to roll date, paid on the next weekday."""
+    """First accrual day, day after the last one, and payment day of each quarterly coupon.
+
+    Periods roll on the 20th or the next weekday. The last one includes the maturity.
+    """
     rolls = [date(2024, 12, 20)]
     rolls += [date(year, month, 20) for year in range(2025, maturity.year + 1) for month in (3, 6, 9, 12)]
-    dates = [day for day in rolls if day < maturity] + [maturity]
-    rows = []
-    for start, end in itertools.pairwise(dates):
-        payment = end
-        while payment.weekday() >= 5:
-            payment += timedelta(days=1)
-        rows.append((start, end, payment))
-    return rows
+    dates = [weekday(day) for day in rolls if day < maturity]
+    rows = [(start, end, end) for start, end in itertools.pairwise(dates)]
+    return [*rows, (dates[-1], maturity + timedelta(days=1), weekday(maturity))]
 
 
-def cashflows(tranche: Tranche, correlation: float) -> list[tuple[date, float]]:
+def weekday(day: date) -> date:
+    """The day itself, or the Monday after a weekend."""
+    return day + timedelta(days=7 - day.weekday() if day.weekday() >= 5 else 0)
+
+
+Flows = list[tuple[date, float]]
+
+
+def legs(tranche: Tranche, correlation: float, names: int = NAMES) -> tuple[Flows, Flows]:
+    """Expected losses and running premium per unit of notional and of coupon, by date.
+
+    With fewer names than the pool had, the others defaulted at the valuation date for a
+    loss below the attachment point.
+    """
+    closes = [AS_OF + timedelta(days=d) for d in range(1, (tranche.maturity - AS_OF).days + 1)]
+    probability = np.array([-math.expm1(-cumulative_hazard(tranche.hazard_knots, years(day))) for day in closes])
+    settled = LOSS[NAMES - names]
+    above = capped_loss(tranche.detach - settled, probability, correlation, names)
+    below = capped_loss(max(tranche.attach - settled, 0.0), probability, correlation, names)
+    # Share of the tranche lost by each close. Nothing is lost through the valuation date.
+    losses = [0.0, *((above - below) / (tranche.detach - tranche.attach))]
+    protection = [(day, losses[i + 1] - losses[i]) for i, day in enumerate(closes)]
+    premium = []
+    for start, end, payment in periods(tranche.maturity):
+        opening = ((start + timedelta(days=d) - AS_OF).days - 1 for d in range((end - start).days))
+        balance = math.fsum(1 - losses[max(i, 0)] for i in opening)
+        premium.append((payment, balance / 360))
+    return protection, premium
+
+
+def cashflows(tranche: Tranche, correlation: float, names: int = NAMES) -> Flows:
     """Expected dated flows per unit of notional: running coupon and losses."""
     sign = 1.0 if tranche.seller else -1.0
-    flows = []
-    eroded = 0.0
-    for start, end, payment in periods(tranche.maturity):
-        begin = max(start, AS_OF)
-        hazard = cumulative_hazard(tranche.hazard_knots, years(end))
-        probability = 1 - math.exp(-hazard)
-        above = equity_loss(tranche.detach, probability, correlation)
-        below = equity_loss(tranche.attach, probability, correlation) if tranche.attach else 0.0
-        loss = (above - below) / (tranche.detach - tranche.attach)
-        fraction = mean_default_fraction(hazard - cumulative_hazard(tranche.hazard_knots, years(begin)))
-        accrual = (end - start).days / 360 * (1 - eroded)
-        unpaid = (1 - fraction) * (end - begin).days / 360 * (loss - eroded)
-        paid_on = begin + timedelta(days=round(fraction * (end - begin).days))
-        flows.append((payment, sign * COUPON * (accrual - unpaid)))
-        flows.append((paid_on, -sign * (loss - eroded)))
-        eroded = loss
-    return flows
+    protection, premium = legs(tranche, correlation, names)
+    return [(day, -sign * loss) for day, loss in protection] + [(day, sign * COUPON * part) for day, part in premium]
 
 
 def triangle(t: float, tenor: str | None) -> float:
@@ -197,7 +209,7 @@ def triangle(t: float, tenor: str | None) -> float:
     return float(np.interp(t, grid, [float(node == KEY_TENORS[tenor]) for node in grid]))
 
 
-def value(tranche: Tranche, flows: list[tuple[date, float]], move: float = 0.0, tenor: str | None = None) -> float:
+def value(tranche: Tranche, flows: Flows, move: float = 0.0, tenor: str | None = None) -> float:
     """Present value after a move of the continuous zero rate."""
     return NOTIONAL * math.fsum(
         amount * discount(tranche, day) * math.exp(-move * years(day) * triangle(years(day), tenor))
@@ -205,7 +217,7 @@ def value(tranche: Tranche, flows: list[tuple[date, float]], move: float = 0.0, 
     )
 
 
-def rate_risk(tranche: Tranche, flows: list[tuple[date, float]], tenor: str | None = None) -> float:
+def rate_risk(tranche: Tranche, flows: Flows, tenor: str | None = None) -> float:
     """Half the difference between the values after a move up and down."""
     return (value(tranche, flows, RATE_MOVE, tenor) - value(tranche, flows, -RATE_MOVE, tenor)) / 2
 
@@ -251,7 +263,7 @@ def main() -> None:
                 "version": f"NumPy {np.__version__}",
             },
             "generated": {
-                "at": "2026-12-30",
+                "at": "2026-12-31",
                 "by": "generate_tranche_risk.py",
                 "command": "uv run --no-sync python -m goldens.data.valuations.generate_tranche_risk",
             },

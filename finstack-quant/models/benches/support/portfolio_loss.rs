@@ -12,7 +12,7 @@ pub(crate) fn build_portfolio_exposures() -> Vec<CreditExposure> {
             id: format!("name_{i:03}"),
             notional: 1_000_000.0 + (i % 5) as f64 * 250_000.0,
             default_probability: 0.01 + 0.0006 * i as f64,
-            lgd: 0.60,
+            lgd: Some(0.60),
             factor_loadings: vec![0.45, 0.25],
         })
         .collect()

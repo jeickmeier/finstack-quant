@@ -1,17 +1,20 @@
 //! Rating scales of 5, 10 and 22 states, and their migration intensities.
 
+use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_models::credit::migration::{GeneratorMatrix, RatingScale};
 
 /// Years that a path covers.
 pub(crate) const HORIZON: f64 = 5.0;
 /// Paths of the cases that keep every path.
 pub(crate) const RECORDED_PATHS: usize = 1000;
+/// Limit on path starts plus holding-time draws of one simulation.
+pub(crate) const WORK_BUDGET: u64 = 1_000_000;
 
 fn rating_scale(n: usize) -> RatingScale {
     match n {
         5 => {
             let labels = ["A", "BBB", "BB", "B", "D"].map(str::to_owned);
-            RatingScale::custom(labels.into(), None).expect("valid scale")
+            RatingScale::custom(labels.into(), Some("D")).expect("valid scale")
         }
         10 => RatingScale::standard(),
         22 => RatingScale::notched(),
@@ -34,9 +37,12 @@ pub(crate) fn build_generator(n: usize) -> GeneratorMatrix {
         if from < worst {
             moves.push((from + 1, 0.08 + 0.07 * weakness));
         }
+        // The diagonal must equal the compensated sum of its row exactly.
+        moves.sort_unstable_by_key(|&(to, _)| to);
+        let exit = neumaier_sum(moves.iter().map(|&(_, intensity)| intensity)).expect("finite row");
+        data[from * n + from] = -exit;
         for (to, intensity) in moves {
             data[from * n + to] = intensity;
-            data[from * n + from] -= intensity;
         }
     }
     GeneratorMatrix::new(rating_scale(n), &data).expect("valid generator")

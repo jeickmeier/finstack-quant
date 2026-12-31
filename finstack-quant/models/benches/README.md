@@ -16,7 +16,7 @@ The Criterion targets register 210 cases:
 | `mc_extended` | 24 | Serial and parallel pricing, path-dependent payoffs, further processes, LRM and common-random-number Greeks, path simulation and capture, Cholesky fractional noise | 2,000 to 40,000 paths, 500 for the rough models; 10-knot curves |
 | `mc_hot_paths` | 21 | Full serial European, LSMC, Heston and Hull-White prices, least squares, rough-Heston steps, Sobol and Brownian-bridge Asian prices | 1,000 to 20,000 paths; 4,096 and 16,384 Sobol points |
 | `mc_scaling` | 37 | Path, step, asset, regression and LMM forward axes; raw forward simulation; a displaced Black call | 1,000 to 40,000 paths; 50 to 256 steps; 10, 20 and 40 forwards; 2, 5 and 10 assets |
-| `migration_matrix` | 12 | Recorded rating paths, empirical matrices, generator extraction, matrix-exponential projection | Scales of 5, 10 and 22 ratings |
+| `migration_matrix` | 12 | Recorded rating paths, simulated transition matrices, generator extraction, matrix-exponential projection | Scales of 5, 10 and 22 ratings |
 | `pde_solvers` | 9 | 1D Black-Scholes European and American solves, 2D Heston ADI, one implicit Thomas step | 100x100 and 200x200; 51x25x50 and 101x41x100; 100, 200 and 400 points |
 | `tree_pricing` | 15 | Leisen-Reimer American put; Hull-White, Ho-Lee, BDT and Black-Karasinski calibration with a callable bond; two-factor rates-credit calibration, pricing and sampling | 201, 501 and 1,001 binomial steps; 50 to 200 steps on 10-knot curves |
 | `volatility_models` | 23 | SABR smiles and fits, SVI fits, Black and Bachelier implied volatility, local volatility extraction and calibration, rough Heston Fourier, surface arbitrage checks, FX delta surfaces, variance replication | 10, 25 and 50 strikes a smile; surfaces of 5x10, 10x25 and 12x50 |
@@ -46,7 +46,10 @@ the setup of other cases.
   not estimate a price. They exclude the grid, the kernel and random numbers, and
   include resetting the state and work arrays.
 - `scaling_volterra_steps` and `mc_cholesky_fbm` draw their normals once, before
-  timing.
+  timing, and include allocating the generated path.
+- `mc_processes/{rough_bergomi,cheyette_rough}_10_knots` time `simulate_paths`, which
+  keeps every state. They price no payoff.
+- `sabr_calibration` includes copying the quotes into the request, which owns them.
 - `hw1f_trinomial_calibrate_and_price` and `short_rate_tree` time calibration and
   pricing together. In `rates_credit_2f_tree` only the `calibrate_*` cases time
   calibration.
@@ -62,9 +65,9 @@ Volterra steps cost a triangular number of history terms. At eight steps over tw
 years, 10, 20 and 40 LMM forwards take 68, 148 and 308 live forward-steps.
 
 Monte Carlo cases use seed 42 and run serially, unless the name says `parallel` or
-the case measures the parallel engine. `migration/empirical_matrix_*` uses seed 7.
-LSMC pairs antithetic paths, so each estimator simulates two paths. Sobol points are
-dependent; sixteen scrambled replicates, not the points, are the independent samples.
+the case measures the parallel engine. `migration/simulated_transition_matrix_*` uses
+seed 7. LSMC pairs antithetic paths, so each estimator simulates two paths. Sobol points
+are dependent; sixteen scrambled replicates, not the points, are the independent samples.
 
 Products that use these engines are timed in the
 [valuations benches](../../valuations/benches/README.md).

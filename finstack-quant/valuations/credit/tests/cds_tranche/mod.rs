@@ -4,6 +4,7 @@
 //! - `helpers`: Shared test fixtures and utilities
 //! - `params_tests`: Copula and tranche parameter validation
 //! - `pool_loss`: Finite homogeneous pool loss without a tranche
+//! - `student_t_price`: Four-name Student-t price against an independent integral
 //! - `pricing_tests`: Core pricing functionality (PV, legs, schedules)
 //! - `risk_metrics_tests`: Risk sensitivities (CS01, correlation delta, JTD)
 //! - `expected_loss_tests`: Expected loss calculations (homogeneous & heterogeneous)
@@ -13,3 +14,4 @@
 
 mod params_tests;
 mod pool_loss;
+mod student_t_price;

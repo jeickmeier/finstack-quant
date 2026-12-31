@@ -141,7 +141,8 @@ Settled on 2026-12-30, after slice 4:
 
 6. The credit CS01 bench discounts on a ten-knot curve.
 7. The tranche pricer keeps one average default intensity per period. The tranche
-   goldens use the same convention.
+   goldens use the same convention. Replaced on 2026-12-31: `master` now settles
+   losses at each daily close, and the goldens follow it.
 
 Made during slice 6, on 2026-12-31:
 

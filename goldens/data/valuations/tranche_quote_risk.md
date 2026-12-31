@@ -1,9 +1,11 @@
-# Daily settlement worksheet for the CDX 3–7% benchmark
+# Daily settlement worksheet for the calibrated CDX 3–7% tranche
 
-This independent calculation covers the `cds_tranche_cs01/cs01` and
-`cds_tranche_all_metrics/all_metrics` cases in
-[credit_cs01_pricing.rs](../credit_cs01_pricing.rs) at
-`c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3`. The earlier worksheet used
+This independent calculation covers the case in `tranche_quote_risk.json`,
+which [tranche_quote_risk.rs](../../rust/tests/valuations/tranche_quote_risk.rs)
+compares with the engine. [generate_tranche_quote_risk.py](generate_tranche_quote_risk.py)
+writes that file from the same equations and agrees with every digit below. Two
+benchmark cases held these values until `c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3`.
+The earlier worksheet used
 one conditional mean default time per period. Under
 [CREDIT-17](../../../../docs/decisions/financial/models-and-valuations-credit/17-tranche-loss-distribution.md),
 [CREDIT-18](../../../../docs/decisions/financial/models-and-valuations-credit/18-tranche-projection.md)
@@ -13,7 +15,7 @@ each date has its own opening premium balance and closing protection payment.
 ## Results
 
 All amounts are signed from the protection seller's perspective. The absolute
-comparison limits are those of the existing benchmark. Round only the displayed
+comparison limits are those of the earlier benchmark. Round only the displayed
 values, after evaluating the differences and quotient.
 
 | Measure | Reference | Unit | Strict absolute limit |

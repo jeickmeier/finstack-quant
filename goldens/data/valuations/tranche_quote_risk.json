@@ -1,0 +1,95 @@
+{
+ "meta": {
+  "suite_id": "tranche_quote_risk",
+  "description": "Value and risk of an index tranche on a hazard curve fitted to CDS quotes",
+  "reference_source": {
+   "name": "Daily CDS bootstrap and conditional binomial pool",
+   "version": "NumPy 2.5.5, QuantLib 1.44.1"
+  },
+  "generated": {
+   "at": "2026-12-31",
+   "by": "generate_tranche_quote_risk.py",
+   "command": "uv run --no-sync python -m goldens.data.valuations.generate_tranche_quote_risk"
+  },
+  "status": "certified",
+  "schema_version": 1,
+  "extra": {
+   "tolerance": {
+    "pv": 1.0,
+    "cs01": 0.25,
+    "correlation_delta": 0.25,
+    "jump_to_default": 0.25,
+    "par_spread": 0.001
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "cdx_ig_3_7_from_quotes",
+   "as_of": "2025-01-01",
+   "maturity": "2029-12-31",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 3.0,
+   "detach_pct": 7.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "correlation": 0.25,
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.95
+    ],
+    [
+     3.0,
+     0.87
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     7.0,
+     0.7
+    ],
+    [
+     10.0,
+     0.6
+    ]
+   ],
+   "quotes": [
+    {
+     "days": 365,
+     "spread_bp": 60.0
+    },
+    {
+     "days": 1095,
+     "spread_bp": 75.0
+    },
+    {
+     "days": 1825,
+     "spread_bp": 90.0
+    },
+    {
+     "days": 2555,
+     "spread_bp": 110.0
+    },
+    {
+     "days": 3650,
+     "spread_bp": 130.0
+    }
+   ],
+   "expected": {
+    "pv": -807904.8502791221,
+    "cs01": -37571.70689690765,
+    "correlation_delta": 19617.92795889586,
+    "jump_to_default": -320177.7817888947,
+    "par_spread": 702.6058323781493
+   }
+  }
+ ]
+}

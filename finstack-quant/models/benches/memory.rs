@@ -49,8 +49,14 @@ fn main() {
                 .expect("valid simulator")
         },
         |sim| {
-            sim.simulate((22 - 1) / 2, ratings::RECORDED_PATHS, 42)
-                .expect("valid initial state")
+            sim.simulate(
+                (22 - 1) / 2,
+                ratings::RECORDED_PATHS,
+                42,
+                0,
+                ratings::WORK_BUDGET,
+            )
+            .expect("valid initial state")
         },
     );
     memory::report(

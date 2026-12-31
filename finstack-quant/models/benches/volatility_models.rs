@@ -30,12 +30,15 @@ use finstack_quant_models::volatility::rough_heston::{
     RoughHestonControls, RoughHestonFourierParams,
 };
 use finstack_quant_models::volatility::sabr::{
-    SabrCalibrationRequest, SabrFitControls, SabrFitMode,
+    SabrCalibrationRequest, SabrCalibrator, SabrFitControls, SabrFitMode, SabrParameters, SabrSmile,
 };
-use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters, SabrSmile};
-use finstack_quant_models::volatility::svi::{SviParams, calibrate_svi};
-use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
-use finstack_quant_models::volatility::{get_fx_delta_vol, materialize_fx_delta_surface};
+use finstack_quant_models::volatility::svi::{SviFitControls, SviParams, calibrate_svi};
+use finstack_quant_models::volatility::variance_replication::{
+    VarianceWings, carr_madan_forward_variance,
+};
+use finstack_quant_models::volatility::{
+    VolBoundary, VolatilityConvention, get_fx_delta_vol, materialize_fx_delta_surface,
+};
 use std::hint::black_box;
 
 fn linspace(lo: f64, hi: f64, n: usize) -> Vec<f64> {
@@ -95,8 +98,8 @@ fn ssvi(expiries: &[f64], strikes: &[f64], forwards: &[f64]) -> VolSurface {
 }
 
 fn sabr_smile() -> SabrSmile {
-    let params = SabrParameters::new(0.035, 0.5, 0.40, -0.25).expect("valid SABR");
-    SabrSmile::new(params, 0.04, 2.0, VolQuoteType::BlackLognormal)
+    let params = SabrParameters::new(0.035, 0.5, 0.40, -0.25, None).expect("valid SABR");
+    SabrSmile::new(params, 0.04, 2.0, VolatilityConvention::Lognormal).expect("valid smile")
 }
 
 fn svi_smile() -> SviParams {
@@ -177,40 +180,37 @@ fn bench_sabr_calibration(c: &mut Criterion) {
             let beta = 0.5_f64;
             let strikes = linspace(0.020, 0.065, n);
             let market_vols = sabr_smile().generate_smile(&strikes).expect("SABR quotes");
-            let calibrator = SabrCalibrator::new();
+            let calibrator = SabrCalibrator::new(SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2_000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            })
+            .expect("fit controls");
+            // The request owns its quotes, so copying them is timed.
+            let request = |strikes: &[f64], market_vols: &[f64]| SabrCalibrationRequest {
+                forward,
+                strikes: strikes.to_vec(),
+                market_vols: market_vols.to_vec(),
+                time_to_expiry: expiry,
+                beta,
+                convention: VolatilityConvention::Lognormal,
+                shift: None,
+                mode: SabrFitMode::Free,
+                max_abs_quote_error: 1e-4,
+                companion_quotes: vec![],
+            };
 
             let fit = calibrator
-                .calibrate(
-                    forward,
-                    strikes: strikes.to_vec(),
-                    market_vols: market_vols.to_vec(),
-                    time_to_expiry: expiry,
-                    beta,
-                    convention: finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-                    shift: None,
-                    mode: SabrFitMode::Free,
-                    max_abs_quote_error: 1e-4,
-                    companion_quotes: vec![],
-                })
+                .calibrate(&request(&strikes, &market_vols))
                 .expect("SABR calibration");
             assert_eq!(fit.quote_errors.len(), n);
 
             b.iter(|| {
                 black_box(
                     calibrator
-                        .calibrate(&SabrCalibrationRequest {
-                            forward: black_box(forward),
-                            strikes: black_box(&strikes).to_vec(),
-                            market_vols: black_box(&market_vols).to_vec(),
-                            time_to_expiry: black_box(expiry),
-                            beta: black_box(beta),
-                            convention:
-                                finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-                            shift: None,
-                            mode: SabrFitMode::Free,
-                            max_abs_quote_error: 1e-4,
-                            companion_quotes: vec![],
-                        })
+                        .calibrate(&request(black_box(&strikes), black_box(&market_vols)))
                         .expect("bench: SABR calibration"),
                 )
             });
@@ -238,6 +238,14 @@ fn bench_svi_calibration(c: &mut Criterion) {
                         .expect("SVI quote")
                 })
                 .collect();
+            let controls = SviFitControls {
+                seed: SviParams::new(0.04, 0.1, 0.0, 0.0, 0.1).expect("interior seed"),
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 300,
+                density_points: vec![-2.0, -1.0, -0.5, -0.3, -0.1, 0.0, 0.1, 0.3, 0.5, 1.0, 2.0],
+                density_tolerance: 1e-10,
+            };
 
             b.iter(|| {
                 black_box(
@@ -247,7 +255,7 @@ fn bench_svi_calibration(c: &mut Criterion) {
                         black_box(forward),
                         black_box(expiry),
                         1e-3,
-                        &fit_controls,
+                        &controls,
                     )
                     .expect("bench: SVI calibration"),
                 )
@@ -360,9 +368,14 @@ fn bench_local_vol_extract(c: &mut Criterion) {
             let forwards = forwards(expiries, 0.03);
             let surface = ssvi(expiries, &strikes, &forwards);
 
-            let local_vols =
-                LocalVolSurface::from_implied_vol(&surface, &forwards, ImpliedWingPolicy::Flat)
-                    .expect("local vol extract");
+            let local_vols = LocalVolSurface::from_implied_vol(
+                &surface,
+                &forwards,
+                ImpliedWingPolicy::Flat,
+                None,
+                None,
+            )
+            .expect("local vol extract");
             assert_eq!(local_vols.grid_shape(), (expiries.len(), num_strikes));
             assert_eq!(local_vols.kind(), LocalVolGridKind::Pointwise);
 
@@ -372,6 +385,8 @@ fn bench_local_vol_extract(c: &mut Criterion) {
                         black_box(&surface),
                         black_box(&forwards),
                         ImpliedWingPolicy::Flat,
+                        None,
+                        None,
                     )
                     .expect("bench: local vol extract"),
                 )
@@ -553,22 +568,10 @@ fn bench_variance_replication(c: &mut Criterion) {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &n, |b, &n| {
             let t = 1.0_f64;
-            let forward = spot * ((r - q) * t).exp();
+            let forward = 100.0 * (0.03 * t).exp();
             let strikes = linspace(40.0, 220.0, n);
             let svi = svi_smile();
-            let bs_fn = |k: f64, v: f64, opt: OptionType| {
-                bs_price(&finstack_quant_models::types::OptionMarketParams {
-                    spot,
-                    strike: k,
-                    rate: r,
-                    dividend_yield: q,
-                    volatility: v,
-                    time_to_expiry: t,
-                    option_type: opt,
-                })
-            };
-
-            let svi_vol = |expiry: f64, k: f64| {
+            let svi_vol = |k: f64| {
                 let moneyness = finstack_quant_core::math::stable_positive_log_ratio(k, forward)?;
                 svi.implied_vol(moneyness, t)
             };

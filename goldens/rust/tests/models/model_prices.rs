@@ -11,25 +11,24 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::fractional::HurstExponent;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::math::stable_positive_log_ratio;
-use finstack_quant_core::math::stats::mean;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
-use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::credit::migration::{GeneratorMatrix, MigrationSimulator, RatingScale};
-use finstack_quant_models::credit::pool::StochasticPrepaySpec;
+use finstack_quant_models::credit::pool::{MonthlyControls, StochasticPrepaySpec};
 use finstack_quant_models::fourier::cos::{CosConfig, vg_cos_price};
+use finstack_quant_models::monte_carlo::discretization::cheyette_rough::CheyetteRoughFrozenAmplitude;
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
 use finstack_quant_models::monte_carlo::discretization::exact::ExactGbm;
 use finstack_quant_models::monte_carlo::discretization::qe_cir::QeCir;
 use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use finstack_quant_models::monte_carlo::payoff::autocallable::{
-    AutocallableParams, AutocallablePayoff, FinalPayoffType,
+    AutocallObservation, AutocallableParams, AutocallablePayoff, FinalPayoffType, TriggerConvention,
 };
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
 use finstack_quant_models::monte_carlo::process::cheyette_rough::{
-    BaseVolatility, CheyetteRoughVolParams,
+    BaseVolatility, CheyetteRoughVolParams, CheyetteRoughVolProcess,
 };
 use finstack_quant_models::monte_carlo::process::cir::{CirParams, CirProcess};
 use finstack_quant_models::monte_carlo::process::credit_line::{
@@ -39,9 +38,6 @@ use finstack_quant_models::monte_carlo::process::credit_line::{
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-use finstack_quant_models::monte_carlo::simulate::{
-    PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
-};
 use finstack_quant_models::monte_carlo::traits::{
     Discretization, PathState, Payoff, StochasticProcess,
 };
@@ -49,15 +45,17 @@ use finstack_quant_models::pde::{BoundaryCondition, Grid1D, PdeProblem1D, ThetaS
 use finstack_quant_models::rates::clock::ModelDiscountCurve;
 use finstack_quant_models::rates::hull_white::{HullWhiteParams, hw1f_cap_floor_price};
 use finstack_quant_models::rates::hw1f::{
-    ExerciseBoundaryPayoff, FittedHullWhite, Hw1fLsmcPricer, Hw1fMcConfig, ShortRateBasis,
+    ExerciseBoundaryPayoff, FittedHullWhite, Hw1fLsmcPricer, Hw1fSampling, ShortRateBasis,
 };
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
 use finstack_quant_models::trees::tree_framework::{
     LatticeSpread, NodeClaim, NodeState, TreeValuator,
 };
-use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
+use finstack_quant_models::types::{OptionContractParams, OptionType};
 use finstack_quant_models::volatility::svi::SviParams;
-use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
+use finstack_quant_models::volatility::variance_replication::{
+    VarianceWings, carr_madan_forward_variance,
+};
 use serde::Deserialize;
 use std::sync::Arc;
 use time::macros::date;
@@ -68,7 +66,7 @@ const SEED: u64 = 42;
 #[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
 enum Case {
     HullWhiteCapFloor(CapFloor),
-    RichardRollExpectedSmm(Prepayment),
+    RefinancingBurnoutExpectedSmm(Prepayment),
     VarianceGamma(VarianceGamma),
     Autocallable(Autocallable),
     CirCall(CirCall),
@@ -154,30 +152,47 @@ fn hull_white_cap_and_floor_strips_match_black_on_bond_ratios() {
 struct Prepayment {
     base_cpr: f64,
     refi_sensitivity: f64,
+    refi_slope: f64,
     pool_coupon: f64,
     burnout_rate: f64,
+    log_loading: f64,
     expected: Vec<f64>,
     tolerance: f64,
 }
 
 #[test]
-fn richard_roll_expected_rates_match_gauss_hermite() {
+fn refinancing_burnout_expected_rates_match_gauss_hermite() {
     for case in cases(1, |c| match c {
-        Case::RichardRollExpectedSmm(c) => Some(c),
+        Case::RefinancingBurnoutExpectedSmm(c) => Some(c),
         _ => None,
     }) {
-        let model = StochasticPrepaySpec::richard_roll(
-            case.base_cpr,
-            case.refi_sensitivity,
-            case.pool_coupon,
-            case.burnout_rate,
-        )
+        let controls = MonthlyControls {
+            cutoff: 10.0,
+            tail_budget: 1e-20,
+            order: 16,
+            tolerance: 1e-12,
+            max_depth: 24,
+            max_evaluations: 20_000,
+        };
+        let model = StochasticPrepaySpec::RefinancingBurnout {
+            base_cpr: case.base_cpr,
+            refi_sensitivity: case.refi_sensitivity,
+            refi_slope: case.refi_slope,
+            pool_coupon: case.pool_coupon,
+            burnout_rate: case.burnout_rate,
+            initial_burnout: 1.0,
+            baseline_controls: Some(controls),
+            log_loading: case.log_loading,
+        }
         .build()
         .expect("prepayment specification")
         .expect("stochastic model");
         assert_eq!(case.expected.len(), 60);
         for (month, expected) in (1..).zip(case.expected) {
-            let rate = model.expected_smm(month).expect("expected rate");
+            let rate = model
+                .expected_smm(month, Some(controls))
+                .expect("expected rate")
+                .rate;
             assert_within(rate, expected, case.tolerance, &format!("month {month}"));
         }
     }
@@ -246,7 +261,7 @@ fn simulated_price<P: StochasticProcess>(
         antithetic: false,
     })
     .price(McPricingInputs {
-        rng: &PhiloxRng::new(SEED),
+        rng: &PhiloxRng::with_stream(SEED, 0),
         process,
         disc,
         initial_state,
@@ -289,15 +304,21 @@ fn autocallable_matches_numpy_paths() {
         let count = case.observation_times.len();
         let grid = TimeGrid::uniform(3.0, count).expect("quarterly grid");
         let payoff = AutocallablePayoff::new(AutocallableParams {
+            trigger_convention: TriggerConvention::Binary,
             observation_dates: case.observation_times,
-            autocall_barriers: vec![case.autocall_barrier; count],
-            coupon_barriers: vec![case.coupon_barrier; count],
-            coupons: vec![case.coupon; count],
+            observations: vec![
+                AutocallObservation {
+                    call: Some(case.autocall_barrier),
+                    coupon: Some((case.coupon_barrier, case.coupon)),
+                };
+                count
+            ],
             memory_coupons: true,
-            final_barrier: case.final_barrier,
-            final_payoff_type: FinalPayoffType::KnockInPut { strike_ratio: 1.0 },
-            cap_level: 1.5,
-            notional: case.notional,
+            final_payoff_type: FinalPayoffType::KnockInPut {
+                strike_ratio: 1.0,
+                final_barrier: case.final_barrier,
+            },
+            notional: Money::new(case.notional, Currency::USD).expect("notional"),
             initial_spot: case.spot,
             payment_df_ratios: case.payment_df_ratios,
         })
@@ -348,7 +369,9 @@ fn cir_call_matches_the_noncentral_chi_square_law() {
             &process,
             &QeCir::new(),
             &[case.initial],
-            &European::new(OptionType::Call, case.strike, 1.0, case.steps),
+            // The process publishes its square-root state as the short rate.
+            &European::on_short_rate(OptionType::Call, case.strike, 1.0, case.steps)
+                .expect("call terms"),
             case.discount_factor,
         );
         assert_within(price, case.expected, case.tolerance, "CIR call");
@@ -405,14 +428,17 @@ fn credit_line_utilization_call_matches_fine_step_numpy_paths() {
         .expect("spread parameters");
         let params = CreditLineProcessParams::new(utilization, rate, spread)
             .with_correlation(case.correlation);
-        let initial_state = params.initial_state(case.initial_utilization);
+        let initial_state = params
+            .initial_state(case.initial_utilization)
+            .expect("initial state");
         let price = simulated_price(
             TimeGrid::uniform(1.0, case.steps).expect("grid"),
             case.paths,
             &CreditLineProcess::new(params),
             &CreditLineDiscretization::new(Some(&case.correlation)).expect("scheme"),
             &initial_state,
-            &European::new(OptionType::Call, case.strike, 1.0, case.steps),
+            &European::on_utilization(OptionType::Call, case.strike, 1.0, case.steps)
+                .expect("call terms"),
             case.discount_factor,
         );
         assert_within(price, case.expected, case.tolerance, "utilization call");
@@ -450,30 +476,19 @@ fn cheyette_rough_volatility_call_matches_exact_volterra_paths() {
             &[(0.0, case.forward_rate)],
         )
         .expect("Cheyette parameters");
-        let forward_rate = params.phi(1.0);
-        let paths = simulate_paths(&PathSimulationSpec {
-            process: ProcessSpec::CheyetteRough(params),
-            scheme: SchemeSpec::default(),
-            initial_state: vec![0.0, 0.0],
-            time_grid: TimeGridSpec::Uniform {
-                expiry: 1.0,
-                num_steps: case.steps,
-            },
-            num_paths: case.paths,
-            seed: SEED,
-            antithetic: false,
-            fbm: None,
-        })
-        .expect("simulated paths");
-        // The first state is the rate less the initial forward curve.
-        let values: Vec<f64> = paths
-            .terminal_values(0)
-            .expect("terminal states")
-            .expect("simulated states")
-            .into_iter()
-            .map(|x| OptionType::Call.intrinsic(forward_rate + x, case.strike))
-            .collect();
-        let price = mean(&values).expect("finite").expect("samples");
+        let process = CheyetteRoughVolProcess::new(params);
+        let grid = TimeGrid::uniform(1.0, case.steps).expect("grid");
+        let scheme = CheyetteRoughFrozenAmplitude::new(&process, &grid).expect("scheme");
+        let price = simulated_price(
+            grid,
+            case.paths,
+            &process,
+            &scheme,
+            &[0.0, 0.0],
+            &European::on_short_rate(OptionType::Call, case.strike, 1.0, case.steps)
+                .expect("call terms"),
+            1.0,
+        );
         assert_within(price, case.expected, case.tolerance, "short-rate call");
     }
 }
@@ -499,11 +514,11 @@ fn simulated_rating_frequencies_match_the_matrix_exponential() {
             .map(|i| format!("R{i}"))
             .chain(["D".to_string()])
             .collect();
-        let scale = RatingScale::custom(labels, None).expect("rating scale");
+        let scale = RatingScale::custom(labels, Some("D")).expect("rating scale");
         let generator = GeneratorMatrix::new(scale, &case.generator).expect("generator");
         let rows = MigrationSimulator::new(generator, case.horizon)
             .expect("simulator")
-            .empirical_matrix(case.paths, SEED)
+            .simulated_transition_matrix(case.paths, SEED, 0, 10_000_000)
             .expect("empirical matrix")
             .to_rows();
         assert_eq!(rows.len(), case.states);
@@ -671,9 +686,7 @@ struct Svi {
 #[serde(deny_unknown_fields)]
 struct VarianceStrip {
     svi: Svi,
-    spot: f64,
     forward: f64,
-    rate: f64,
     expiry: f64,
     strikes: Vec<f64>,
     expected: f64,
@@ -697,24 +710,17 @@ fn variance_replication_matches_erfc_premiums_on_a_skewed_smile() {
         let variance = carr_madan_forward_variance(
             &case.strikes,
             case.forward,
-            case.rate,
             case.expiry,
-            |expiry, strike| {
-                smile.implied_vol(stable_positive_log_ratio(strike, case.forward)?, expiry)
-            },
-            |strike, volatility, option_type| {
-                bs_price(&OptionMarketParams {
-                    spot: case.spot,
-                    strike,
-                    rate: case.rate,
-                    dividend_yield: 0.0,
-                    volatility,
-                    time_to_expiry: case.expiry,
-                    option_type,
-                })
+            VarianceWings::FlatBlack,
+            |strike| {
+                smile.implied_vol(
+                    stable_positive_log_ratio(strike, case.forward)?,
+                    case.expiry,
+                )
             },
         )
-        .expect("replicated variance");
+        .expect("replicated variance")
+        .variance;
         assert_within(
             variance,
             case.expected,
@@ -738,10 +744,11 @@ struct Callable {
     tolerance: f64,
 }
 
-/// A fixed amount in account units, or the same amount paid on a call date.
+/// A fixed amount paid on the call date, or at the last event with no call.
 #[derive(Clone)]
 struct FixedAmount {
     amount: f64,
+    last_event: usize,
     basis: ShortRateBasis,
 }
 
@@ -750,14 +757,27 @@ impl Payoff for FixedAmount {
         Ok(())
     }
 
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(self.amount, currency)
+    fn value(&self, _currency: Currency) -> finstack_quant_core::Result<Money> {
+        Err(finstack_quant_core::Error::Validation(
+            "the pricer settles the scheduled cash".into(),
+        ))
     }
 
     fn reset(&mut self) {}
 }
 
 impl ExerciseBoundaryPayoff for FixedAmount {
+    fn scheduled_cash(
+        &self,
+        event_idx: usize,
+        _log_bank: f64,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<Money>> {
+        (event_idx == self.last_event)
+            .then(|| Money::new(self.amount, currency))
+            .transpose()
+    }
+
     fn intrinsic_at(
         &self,
         _exercise_idx: usize,
@@ -799,13 +819,10 @@ fn an_issuer_call_on_twelve_dates_matches_numpy_regression() {
             sampling_times: Vec::new(),
             event_times: dates(case.calls + 1),
             exercise_times: dates(case.calls),
-            config: Hw1fMcConfig {
+            config: Hw1fSampling {
                 num_paths: case.groups,
                 seed: SEED,
                 antithetic: true,
-                min_steps_between_events: 4,
-                basis_degree: 2,
-                oos_lsmc: false,
             },
             currency: Currency::USD,
         };
@@ -813,6 +830,7 @@ fn an_issuer_call_on_twelve_dates_matches_numpy_regression() {
             .price(
                 || FixedAmount {
                     amount: case.amount,
+                    last_event: case.calls,
                     basis: ShortRateBasis::new(2).expect("quadratic basis"),
                 },
                 None,

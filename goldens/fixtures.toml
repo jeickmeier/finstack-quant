@@ -516,6 +516,12 @@ files = [
     "goldens/data/valuations/tranche_risk.json",
 ]
 
+[external_generator.tranche_quote_risk]
+script = "goldens/data/valuations/generate_tranche_quote_risk.py"
+files = [
+    "goldens/data/valuations/tranche_quote_risk.json",
+]
+
 [external_generator.mortgage_pool]
 script = "goldens/data/valuations/generate_mortgage_pool.py"
 files = [

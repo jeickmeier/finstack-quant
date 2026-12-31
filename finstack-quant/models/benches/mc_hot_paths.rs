@@ -48,12 +48,9 @@ fn bench_european_pricer(c: &mut Criterion) {
     group.throughput(Throughput::Elements(num_paths as u64));
     group.bench_with_input(BenchmarkId::new("paths", num_paths), &num_paths, |b, &n| {
         let process = GbmProcess::new(GbmParams::new(0.05, 0.02, 0.20).expect("valid GBM"));
-        let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
+        let payoff = European::new(OptionType::Call, 100.0, 1.0, 252).expect("valid payoff");
         let df = (-0.05_f64).exp();
-        let pricer = EuropeanPricer::new(n)
-            .expect("positive path count")
-            .with_seed(42)
-            .with_parallel(false);
+        let pricer = EuropeanPricer::new(n, 42, false, false).expect("positive path count");
         // The pricer consumes its grid and builds its engine inside `price`,
         // so both are timed.
         let price = || {
@@ -275,15 +272,14 @@ fn bench_rough_heston_step(c: &mut Criterion) {
         ));
         group.bench_with_input(BenchmarkId::new("steps", num_steps), &num_steps, |b, &n| {
             let times: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
-            let dt = 1.0 / n as f64;
             let process = RoughHestonProcess::new(
                 RoughHestonParams::new(
                     0.03,
-                    0.,
-                    HurstExponent::new(0.1).unwrap(),
-                    HestonParams::new(0.04, 2., 0.04, 0.3, -0.7).unwrap(),
+                    0.0,
+                    HurstExponent::new(0.1).expect("valid Hurst exponent"),
+                    HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7).expect("valid Heston"),
                 )
-                .unwrap(),
+                .expect("valid rough Heston"),
             );
             let scheme = RoughHestonHybrid::new(&times, &process).expect("valid scheme");
             let mut work = vec![0.0; scheme.work_size(&process)];
@@ -301,7 +297,7 @@ fn bench_rough_heston_step(c: &mut Criterion) {
             let checked = path(&mut work);
             assert!(checked.iter().all(|value| value.is_finite()));
             assert!(work.iter().all(|value| value.is_finite()));
-            assert_eq!(work[n], n as f64);
+            assert_eq!(work.len(), n);
             b.iter(|| black_box(path(&mut work)));
         });
     }
@@ -317,8 +313,9 @@ fn bench_hw1f_pricer(c: &mut Criterion) {
                 HullWhite1FParams::new(0.1, 0.01, 0.03).expect("valid Hull-White parameters"),
             );
             let disc = ExactHullWhite1F::new();
-            let payoff = European::new(OptionType::Call, 0.03, 1.0, 252);
-            let rng = PhiloxRng::new(42);
+            let payoff =
+                European::on_short_rate(OptionType::Call, 0.03, 1.0, 252).expect("valid payoff");
+            let rng = PhiloxRng::with_stream(42, 0);
             let engine = McEngine::new(serial_config(n, 252));
             let df = (-0.03_f64).exp();
             let price = || {

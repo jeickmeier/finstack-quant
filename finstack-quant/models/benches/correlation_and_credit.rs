@@ -24,12 +24,12 @@ use finstack_quant_models::credit::lgd::{
     CollateralPiece, WorkoutCollateralType, WorkoutCosts, WorkoutLgd,
 };
 use finstack_quant_models::credit::pool::{
-    PerNameCopulaDefault, StochasticDefault, StochasticDefaultSpec, StochasticPrepaySpec,
-    StochasticPrepayment,
+    MonthlyControls, PerNameCopulaDefault, StochasticDefault, StochasticDefaultSpec,
+    StochasticPrepaySpec, StochasticPrepayment,
 };
 use finstack_quant_models::credit::{
     AssetDynamics, CreditState, CreditStateInput, EquityComparisonParams, MertonBarrierType,
-    MertonModel, ToggleExerciseModel,
+    MertonEquityControls, MertonModel, ToggleExerciseModel,
 };
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
@@ -40,9 +40,19 @@ use portfolio_loss::{
 use std::hint::black_box;
 
 fn require_every_path(result: &PortfolioLossResult) {
-    assert_eq!(result.losses.len(), PORTFOLIO_PATHS);
-    assert!(result.var.is_finite() && result.expected_shortfall.is_finite());
+    assert_eq!(result.get_losses().len(), PORTFOLIO_PATHS);
+    assert!(result.get_var().is_finite() && result.get_expected_shortfall().is_finite());
 }
+
+/// Quadrature of the expected monthly prepayment rates.
+const MONTHLY_CONTROLS: MonthlyControls = MonthlyControls {
+    cutoff: 10.0,
+    tail_budget: 1e-20,
+    order: 16,
+    tolerance: 1e-12,
+    max_depth: 24,
+    max_evaluations: 20_000,
+};
 
 /// Default probabilities from 1% to 11%, and the pairwise correlation.
 fn copula_pds_fixture() -> (Vec<f64>, f64) {
@@ -245,8 +255,8 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
         for exposure in &mut exposures {
             exposure.lgd = None;
         }
-        let recovery =
-            RecoverySpec::logistic_normal(0.4, 1.0416666666666667, 0.40).expect("valid recovery");
+        let recovery = RecoverySpec::logistic_normal(0.4, 1.041_666_666_666_666_7, 0.40)
+            .expect("valid recovery");
         let cfg = PortfolioLossConfig {
             num_paths: PORTFOLIO_PATHS,
             seed: SEED,
@@ -298,7 +308,7 @@ fn bench_merton_credit(c: &mut Criterion) {
                         0.04,
                         0.01,
                         1.0,
-                        finstack_quant_models::credit::MertonEquityControls {
+                        MertonEquityControls {
                             max_iterations: 100,
                             value_rel_tol: 1e-11,
                             vol_rel_tol: 1e-11,
@@ -351,13 +361,13 @@ fn bench_merton_credit(c: &mut Criterion) {
             75.0,
             0.04,
             0.01,
-            finstack_quant_models::credit::MertonBarrierType::Terminal,
-            finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
         )
         .expect("valid Merton model");
 
         let paths = model
-            .simulate_paths(2_000, 52, 1.0, SEED, true)
+            .simulate_paths(2_000, 52, 1.0, SEED, 0, true)
             .expect("Merton simulate");
         assert_eq!(paths.num_paths, 2_000);
         assert_eq!(paths.num_steps, 52);
@@ -392,16 +402,16 @@ fn bench_credit_pool(c: &mut Criterion) {
             let sim = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.25)
                 .expect("valid PerNameCopulaDefault");
             let pds: Vec<f64> = (0..names).map(|i| 0.001 + 0.00004 * i as f64).collect();
-            let mut factor_rng = PhiloxRng::new(100);
+            let mut factor_rng = PhiloxRng::with_stream(100, 0);
             let z_factors: Vec<f64> = (0..60)
                 .map(|_| factor_rng.next_std_normal().expect("valid normal"))
                 .collect();
 
             let run_once = |zs: &[f64]| {
-                let mut rng = PhiloxRng::new(SEED);
+                let mut rng = PhiloxRng::with_stream(SEED, 0);
                 let mut out = Vec::with_capacity(names);
                 let mut events = Vec::with_capacity(60 * names);
-                let mut residuals = PhiloxRng::new(38);
+                let mut residuals = PhiloxRng::with_stream(38, 0);
                 for &z in zs {
                     sim.simulate_period(
                         z,
@@ -446,13 +456,21 @@ fn bench_credit_pool(c: &mut Criterion) {
         b.iter(|| black_box(eval(black_box(&draws))));
     });
 
-    group.bench_function("richard_roll_prepay_60m", |b| {
-        let model: Box<dyn StochasticPrepayment> =
-            StochasticPrepaySpec::richard_roll(0.06, 2.0, 0.055, 0.15)
-                .build()
-                .expect("valid prepayment spec")
-                .expect("stochastic prepayment model");
-        let mut rng = PhiloxRng::new(SEED);
+    group.bench_function("refinancing_burnout_prepay_60m", |b| {
+        let model: Box<dyn StochasticPrepayment> = StochasticPrepaySpec::RefinancingBurnout {
+            base_cpr: 0.06,
+            refi_sensitivity: 2.0,
+            pool_coupon: 0.055,
+            burnout_rate: 0.15,
+            refi_slope: 20.0,
+            initial_burnout: 1.0,
+            baseline_controls: Some(MONTHLY_CONTROLS),
+            log_loading: 0.08,
+        }
+        .build()
+        .expect("valid prepayment spec")
+        .expect("stochastic prepayment model");
+        let mut rng = PhiloxRng::with_stream(SEED, 0);
         let scenarios: Vec<(f64, f64)> = (0..6_000)
             .map(|_| {
                 let z = rng.next_std_normal().expect("valid normal");
@@ -463,17 +481,7 @@ fn bench_credit_pool(c: &mut Criterion) {
         let expected_smms: Vec<f64> = (1..=60)
             .map(|m| {
                 model
-                    .expected_smm(
-                        m,
-                        Some(finstack_quant_models::credit::pool::MonthlyControls {
-                            cutoff: 10.0,
-                            tail_budget: 1e-20,
-                            order: 16,
-                            tolerance: 1e-12,
-                            max_depth: 24,
-                            max_evaluations: 20_000,
-                        }),
-                    )
+                    .expected_smm(m, Some(MONTHLY_CONTROLS))
                     .expect("expected SMM")
                     .rate
             })
@@ -482,7 +490,7 @@ fn bench_credit_pool(c: &mut Criterion) {
         let eval = |sc: &[(f64, f64)]| {
             let mut events = Vec::with_capacity(sc.len());
             for path in sc.as_chunks::<60>().0 {
-                let mut state = model.initial_state(0, 0.5);
+                let mut state = model.initial_state(0, None).expect("initial state");
                 let mut burnout = 1.0_f64;
                 for (idx, &(z, rate)) in path.iter().enumerate() {
                     let month = (idx + 1) as u32;

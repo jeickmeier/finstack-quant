@@ -5,11 +5,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use finstack_quant_cashflows::builder::{ScheduleParams, ScheduleParamsInput};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, GridMode, StubKind, Tenor,
-};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
@@ -18,15 +15,19 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
-use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
+use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-    CdsTranche, CdsTrancheParams, CdsTranchePricer,
+    CdsTranche, CdsTrancheParams, CdsTranchePricer, TrancheSchedule, TrancheSettlement,
+    TrancheTerms,
 };
 use finstack_quant_valuations::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations::metrics::MetricId;
 use serde::Deserialize;
+use time::macros::date;
 
-const INDEX: &str = "CDX.NA.IG.42";
+pub(super) const INDEX: &str = "CDX.NA.IG.42";
+const SERIES: u16 = 42;
+const START: Date = date!(2024 - 12 - 20);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,14 +54,11 @@ struct Case {
 
 impl Case {
     fn market(&self) -> MarketContext {
-        let discount = DiscountCurve::builder("USD-OIS")
-            .base_date(self.as_of)
-            .day_count(DayCount::Act365F)
-            .interp(self.discount_interpolation)
-            .extrapolation(ExtrapolationPolicy::Extend)
-            .knots(self.discount_knots.iter().copied())
-            .build()
-            .expect("discount curve");
+        let discount = discount_curve(
+            self.as_of,
+            self.discount_interpolation,
+            &self.discount_knots,
+        );
         let hazard = HazardCurve::builder(INDEX)
             .base_date(self.as_of)
             .day_count(DayCount::Act365F)
@@ -68,6 +66,57 @@ impl Case {
             .knots(self.hazard_knots.iter().copied())
             .build()
             .expect("hazard curve");
+        let pool = Pool {
+            names: self.names,
+            recovery: self.recovery,
+            correlation: self.correlation,
+        };
+        pool.market(self.maturity, discount, hazard)
+    }
+
+    fn tranche(&self) -> CdsTranche {
+        Contract {
+            id: &self.id,
+            attach_pct: self.attach_pct,
+            detach_pct: self.detach_pct,
+            coupon_bp: self.coupon_bp,
+            notional: self.notional,
+            maturity: self.maturity,
+            side: self.side,
+        }
+        .tranche()
+    }
+}
+
+pub(super) fn discount_curve(
+    as_of: Date,
+    interpolation: InterpStyle,
+    knots: &[(f64, f64)],
+) -> DiscountCurve {
+    DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(interpolation)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(knots.iter().copied())
+        .build()
+        .expect("discount curve")
+}
+
+/// Equal names with one hazard curve and a flat base correlation.
+pub(super) struct Pool {
+    pub(super) names: u16,
+    pub(super) recovery: f64,
+    pub(super) correlation: f64,
+}
+
+impl Pool {
+    pub(super) fn market(
+        &self,
+        maturity: Date,
+        discount: DiscountCurve,
+        hazard: HazardCurve,
+    ) -> MarketContext {
         let correlation = BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
             .knots([3.0, 7.0, 10.0, 15.0, 30.0].map(|k| (k, self.correlation)))
             .build()
@@ -76,6 +125,13 @@ impl Case {
             .homogeneous(self.names, self.recovery)
             .index_credit_curve(Arc::new(hazard.clone()))
             .base_correlation_curve(Arc::new(correlation))
+            .numeric_tranche(
+                SERIES,
+                1,
+                maturity,
+                discount.base_date(),
+                CopulaSpec::Gaussian.fingerprint().expect("Gaussian law"),
+            )
             .build()
             .expect("credit index");
         MarketContext::new()
@@ -85,11 +141,24 @@ impl Case {
             .and_then(|m| m.insert_credit_index(INDEX, index))
             .expect("market")
     }
+}
 
-    fn tranche(&self) -> CdsTranche {
+/// Terms of one index tranche.
+pub(super) struct Contract<'a> {
+    pub(super) id: &'a str,
+    pub(super) attach_pct: f64,
+    pub(super) detach_pct: f64,
+    pub(super) coupon_bp: f64,
+    pub(super) notional: f64,
+    pub(super) maturity: Date,
+    pub(super) side: PayReceive,
+}
+
+impl Contract<'_> {
+    pub(super) fn tranche(&self) -> CdsTranche {
         let terms = CdsTrancheParams::gaussian(
             INDEX,
-            42,
+            SERIES,
             self.attach_pct,
             self.detach_pct,
             Money::new(self.notional, Currency::USD).expect("notional"),
@@ -97,22 +166,17 @@ impl Case {
             self.coupon_bp,
         )
         .expect("tranche terms");
-        let schedule = ScheduleParams::new(ScheduleParamsInput {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some("weekends_only".into()),
-            stub: StubKind::ShortFront,
-            grid: GridMode::Natural,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-        })
-        .expect("schedule terms");
         CdsTranche::new(
-            self.id.as_str(),
+            self.id,
             &terms,
-            &schedule,
-            CdsDateRegime::Standard,
+            TrancheSchedule::Quarterly {
+                first_accrual_day: START,
+                calendar_id: "weekends_only".into(),
+            },
+            TrancheTerms {
+                first_covered_day: START,
+                settlement: TrancheSettlement::same_day(),
+            },
             "USD-OIS",
             INDEX,
             self.side,
@@ -166,7 +230,7 @@ fn tranche_value_correlation_delta_and_rate_risk_match_a_pool_model() {
             let id = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", tenor]);
             check(id.as_str(), measures[&id], *expected, tolerance("dv01"));
         }
-        let delta = CdsTranchePricer::new()
+        let delta = CdsTranchePricer::gaussian()
             .calculate_correlation_delta(&tranche, &market, case.as_of)
             .expect("correlation delta");
         check(

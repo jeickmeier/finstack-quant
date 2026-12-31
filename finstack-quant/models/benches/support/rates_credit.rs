@@ -47,7 +47,10 @@ fn benchmark_hazard_curve() -> HazardCurve {
 pub(crate) fn rates_credit_targets(steps: usize) -> RatesCreditCalibrationTargets {
     let discount = benchmark_discount_curve();
     let hazard = benchmark_hazard_curve();
-    let times: Vec<f64> = (0..=steps).map(|i| 5.0 * i as f64 / steps as f64).collect();
+    // The calibration accepts only these exact coordinates of an even grid.
+    let times: Vec<f64> = (0..=steps)
+        .map(|i| 5.0 * (i as f64 / steps as f64))
+        .collect();
     RatesCreditCalibrationTargets {
         discount_factors: times
             .iter()
@@ -71,8 +74,9 @@ pub(crate) fn rates_credit_config(steps: usize) -> RatesCreditConfig {
         steps,
         rate_vol: 0.012,
         hazard_vol: 0.015,
-        correlation: 0.30,
+        correlation: Some(0.30),
         rate_mean_reversion: 0.05,
         hazard_mean_reversion: 0.05,
+        ..RatesCreditConfig::default()
     }
 }

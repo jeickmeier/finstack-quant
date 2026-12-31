@@ -244,6 +244,8 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
                 option.instrument_pricing_overrides =
                     InstrumentPricingOverrides::default().with_mc_paths(2_500);
                 option.monitoring = monitoring.clone();
+                option.monitoring_start_date =
+                    matches!(monitoring, Monitoring::Continuous).then_some(as_of);
                 let registry = exotics_pricer_registry();
                 let key = PricerKey::new(InstrumentType::BarrierOption, model);
                 let pricer = registry.get_pricer(key).expect("barrier model available");

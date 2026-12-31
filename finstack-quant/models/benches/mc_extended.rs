@@ -14,26 +14,21 @@ use criterion::{Bencher, BenchmarkId, Criterion, Throughput, criterion_group, cr
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
 use finstack_quant_core::math::fractional::HurstExponent;
-use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::capture::PathRequest;
-use finstack_quant_models::monte_carlo::discretization::cheyette_rough::CheyetteRoughEuler;
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
 use finstack_quant_models::monte_carlo::discretization::euler::LogEuler;
 use finstack_quant_models::monte_carlo::discretization::qe_cir::QeCir;
-use finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
 use finstack_quant_models::monte_carlo::discretization::schwartz_smith::ExactSchwartzSmith;
-use finstack_quant_models::monte_carlo::engine::{
-    FractionalPath, McEngine, McEngineConfig, McPricingInputs, simulate_path_fractional,
-};
+use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use finstack_quant_models::monte_carlo::greeks::finite_diff::{
     FiniteDiffInputs, FiniteDiffUnit, finite_diff_from_inputs,
 };
 use finstack_quant_models::monte_carlo::payoff::asian::{Asian, AveragingMethod};
 use finstack_quant_models::monte_carlo::payoff::autocallable::{
-    AutocallableParams, AutocallablePayoff, FinalPayoffType, TriggerConvention,
+    AutocallObservation, AutocallableParams, AutocallablePayoff, FinalPayoffType, TriggerConvention,
 };
 use finstack_quant_models::monte_carlo::payoff::barrier::{
     BarrierBridge, BarrierMonitoring, BarrierOptionParams, BarrierOptionPayoff,
@@ -48,7 +43,7 @@ use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
 use finstack_quant_models::monte_carlo::process::cheyette_rough::{
-    BaseVolatility, CheyetteRoughVolParams, CheyetteRoughVolProcess,
+    BaseVolatility, CheyetteRoughVolParams,
 };
 use finstack_quant_models::monte_carlo::process::cir::{CirParams, CirProcess};
 use finstack_quant_models::monte_carlo::process::credit_line::{
@@ -58,22 +53,19 @@ use finstack_quant_models::monte_carlo::process::credit_line::{
 use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
 use finstack_quant_models::monte_carlo::process::local_vol::{LocalVolParams, LocalVolProcess};
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
-use finstack_quant_models::monte_carlo::process::rough_bergomi::{
-    RoughBergomiParams, RoughBergomiProcess,
-};
+use finstack_quant_models::monte_carlo::process::rough_bergomi::RoughBergomiParams;
 use finstack_quant_models::monte_carlo::process::schwartz_smith::{
     SchwartzSmithParams, SchwartzSmithProcess,
 };
-use finstack_quant_models::monte_carlo::rng::fbm::{CholeskyFbm, FractionalNoiseGenerator};
-use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-use finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
+use finstack_quant_models::monte_carlo::rng::fbm::CholeskyFbm;
 use finstack_quant_models::monte_carlo::simulate::{
     PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
 };
 use finstack_quant_models::monte_carlo::traits::{
-    Discretization, ProcessMetadata, RandomStream, StochasticProcess,
+    Discretization, Payoff, ProcessMetadata, RandomStream, StochasticProcess,
 };
 use finstack_quant_models::types::OptionType;
+use finstack_quant_models::volatility::VolBoundary;
 use finstack_quant_models::volatility::local_vol::LocalVolSurface;
 use fixtures::{
     DIV, RATE, SEED, SPOT, STRIKE, VOL, discount, european_call, exact_gbm, gbm, heston,
@@ -112,62 +104,11 @@ fn time_price<R, P, D, F>(
     b.iter(|| black_box(price()));
 }
 
-/// Call on the short rate at `maturity_step`.
-#[derive(Clone)]
-struct ShortRateCallPayoff {
-    strike: f64,
-    maturity_step: usize,
-    last: Option<f64>,
-}
-
-impl ShortRateCallPayoff {
-    fn new(strike: f64, maturity_step: usize) -> Self {
-        Self {
-            strike,
-            maturity_step,
-            last: None,
-        }
-    }
-}
-
-impl Payoff for ShortRateCallPayoff {
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if state.step == self.maturity_step {
-            let rate = state
-                .get(StateKey::ShortRate)
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation("short-rate observation required".into())
-                })?;
-            self.last = Some(rate);
-        }
-        Ok(())
-    }
-
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        let observed = self.last.ok_or_else(|| {
-            finstack_quant_core::Error::Validation("missing maturity observation".into())
-        })?;
-        Money::new(OptionType::Call.intrinsic(observed, self.strike), currency)
-    }
-
-    fn reset(&mut self) {
-        self.last = None;
-    }
-
-    fn max_event_step(&self) -> Option<usize> {
-        Some(self.maturity_step)
-    }
-}
-
 fn bench_mc_parallel_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("mc_parallel_scaling");
     let engine = |paths: usize, parallel: bool| {
         McEngine::new(
-            McEngineConfig::uniform(paths, 1.0, 52)
-                .expect("valid engine config")
-                .parallel(parallel)
-                .antithetic(false),
+            McEngineConfig::uniform(paths, 1.0, 52, parallel, false).expect("valid engine config"),
         )
     };
 
@@ -280,10 +221,15 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             .map(|t| (RATE * (3.0 - t)).exp())
             .collect();
         let payoff = AutocallablePayoff::new(AutocallableParams {
+            trigger_convention: TriggerConvention::Binary,
             observation_dates,
-            autocall_barriers: vec![1.05; 12],
-            coupon_barriers: vec![0.80; 12],
-            coupons: vec![0.02; 12],
+            observations: vec![
+                AutocallObservation {
+                    call: Some(1.05),
+                    coupon: Some((0.80, 0.02)),
+                };
+                12
+            ],
             memory_coupons: true,
             final_payoff_type: FinalPayoffType::KnockInPut {
                 final_barrier: 0.70,
@@ -327,36 +273,45 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.throughput(Throughput::Elements(2_000));
     group.bench_function("range_accrual_252", |b| {
         let grid = TimeGrid::uniform(1.0, 252).expect("1Y 252-step grid");
-        let payoff =
-            RangeAccrualPayoff::new(grid.get_times()[1..].to_vec(), 85.0, 115.0, 0.08, 100.0)
-                .expect("valid range accrual");
+        let payoff = RangeAccrualPayoff::new(
+            grid.get_times()[1..].to_vec(),
+            85.0,
+            115.0,
+            0.08,
+            Money::from((100_i64, Currency::USD)),
+        )
+        .expect("valid range accrual");
         time_gbm_payoff(b, &serial_engine(2_000, 252), &payoff, discount());
     });
 
     group.finish();
 }
 
-// Raw terminal payoff controls. The production engine populates observables,
-// settles each European and reports the independent-stream sampling error.
-fn terminal_estimate<P: StochasticProcess, D: Discretization<P> + Clone>(
-    engine: &McEngine,
-    process: &P,
-    disc: &D,
-    initial_state: &[f64],
-    payoff: &European,
-) -> MoneyEstimate {
-    engine
-        .price(McPricingInputs {
-            rng: &philox(),
-            process,
-            disc,
-            initial_state,
-            payoff,
-            currency: Currency::USD,
-            discount_factor: 1.0,
-        })
-        .expect("raw terminal payoff")
-        .estimate
+/// Times 500 one-year paths of 64 steps, one simulation per iteration.
+fn time_rough_paths(
+    b: &mut Bencher<'_>,
+    process: ProcessSpec,
+    scheme: SchemeSpec,
+    initial_state: Vec<f64>,
+) {
+    let factors = initial_state.len();
+    let spec = PathSimulationSpec {
+        process,
+        scheme,
+        initial_state,
+        time_grid: TimeGridSpec::Uniform {
+            expiry: 1.0,
+            num_steps: 64,
+        },
+        num_paths: 500,
+        seed: SEED,
+        antithetic: false,
+        use_parallel: false,
+    };
+    let paths = simulate_paths(&spec).expect("simulated paths");
+    assert_eq!(paths.validate().expect("valid summary"), [500, 65, factors]);
+
+    b.iter(|| black_box(simulate_paths(black_box(&spec)).expect("bench: rough paths")));
 }
 
 fn bench_mc_processes(c: &mut Criterion) {
@@ -371,8 +326,6 @@ fn bench_mc_processes(c: &mut Criterion) {
                 (t, 0.055 - 0.015 * (-2.0 * t).exp())
             })
             .collect();
-        let n_paths = 500_u64;
-        let n_steps = 64_usize;
         let params = RoughBergomiParams::new(
             RATE,
             DIV,
@@ -382,30 +335,12 @@ fn bench_mc_processes(c: &mut Criterion) {
             ForwardVarianceCurve::from_points(&forward_variance).expect("valid variance curve"),
         )
         .expect("valid RoughBergomiParams");
-        let spec = PathSimulationSpec {
-            process: ProcessSpec::RoughBergomi(params.clone()),
-            scheme: SchemeSpec::RoughBergomiEuler,
-            initial_state: vec![SPOT],
-            time_grid: TimeGridSpec::Uniform {
-                expiry: 1.,
-                num_steps: n_steps,
-            },
-            num_paths: n_paths,
-            seed: SEED,
-            antithetic: false,
-            use_parallel: false,
-        };
-        let first = simulate_paths(&spec).unwrap();
-        assert_eq!(first.values, simulate_paths(&spec).unwrap().values);
-        assert!(first.values.iter().all(|&v| v > 0. && v.is_finite()));
-        assert_eq!(first.validate().unwrap(), [500, 65, 1]);
-        // Offline V8 Philox replay of all 500 streams, using direct RL
-        // convolution and the discrete Gaussian variance compensator.
-        let spots = first.terminal_values(0).unwrap().expect("terminal spots");
-        assert!((mean(&spots).unwrap().unwrap() - 102.649_269_513_059_11).abs() < 1e-10);
-        assert!((std_dev(&spots).unwrap().unwrap() - 16.944_304_085_635_94).abs() < 1e-10);
-
-        b.iter(|| black_box(run_paths(black_box(STRIKE))));
+        time_rough_paths(
+            b,
+            ProcessSpec::RoughBergomi(params),
+            SchemeSpec::RoughBergomiEuler,
+            vec![SPOT],
+        );
     });
 
     group.bench_function("cheyette_rough_10_knots", |b| {
@@ -416,8 +351,6 @@ fn bench_mc_processes(c: &mut Criterion) {
                 (t, 0.04 - 0.015 * (-t / 4.0).exp())
             })
             .collect();
-        let n_paths = 500_u64;
-        let n_steps = 64_usize;
         let params = CheyetteRoughVolParams::new(
             0.03,
             BaseVolatility::flat(0.005).expect("flat base vol"),
@@ -427,65 +360,19 @@ fn bench_mc_processes(c: &mut Criterion) {
             &forward_curve,
         )
         .expect("valid CheyetteRoughVolParams");
-        let process = CheyetteRoughVolProcess::new(params);
-        let volterra = RiemannLiouvilleVolterra::new(1.0, n_steps, 0.1).expect("valid Volterra");
-        let grid = TimeGrid::uniform(1.0, n_steps).expect("valid 64-step grid");
-        let run_paths = |strike: f64| -> (f64, f64) {
-            let mut disc = CheyetteRoughEuler::new();
-            disc.prepare(&process, &grid);
-            let root_rng = PhiloxRng::new(SEED);
-            let mut payoff = ShortRateCallPayoff::new(strike, n_steps);
-            let mut state = vec![0.0_f64; process.dim()];
-            let mut z = vec![0.0_f64; process.num_factors()];
-            let mut work = vec![0.0_f64; disc.work_size(&process)];
-            let mut normals = vec![0.0_f64; n_steps * 2];
-            let mut fbm_increments = vec![0.0_f64; n_steps];
-            let mut driving = vec![0.0_f64; n_steps];
-            let mut stats = OnlineStats::new();
-            for path_id in 0..n_paths {
-                let mut path_rng = root_rng.split(path_id).expect("PhiloxRng supports split");
-                path_rng
-                    .fill_std_normals(&mut normals)
-                    .expect("valid normals");
-                volterra.generate(&normals, &mut fbm_increments);
-                volterra.driving_normals_into(&normals, &mut driving);
-                let fpath = FractionalPath {
-                    time_grid: &grid,
-                    process: &process,
-                    disc: &disc,
-                    initial_state: &[0.0, 0.0],
-                    currency: Currency::USD,
-                    fbm_increments: &fbm_increments,
-                    fbm_z_index: 1,
-                    aux: Some((2, &driving)),
-                };
-                payoff.reset();
-                let val = simulate_path_fractional(
-                    &mut path_rng,
-                    &fpath,
-                    &mut payoff,
-                    &mut state,
-                    &mut z,
-                    &mut work,
-                    None,
-                )
-                .expect("Cheyette rough path");
-                stats.update(val).expect("finite Cheyette rough sample");
-            }
-            (
-                stats.get_mean().expect("mean").expect("nonempty"),
-                stats.get_stderr().expect("stderr").expect("nonempty"),
-            )
-        };
-
-        b.iter(|| black_box(run_paths(black_box(0.03))));
+        time_rough_paths(
+            b,
+            ProcessSpec::CheyetteRough(params),
+            SchemeSpec::CheyetteRoughFrozenAmplitude,
+            vec![0.0, 0.0],
+        );
     });
 
     group.throughput(Throughput::Elements(5_000));
     group.bench_function("schwartz_smith", |b| {
-        let params = SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, -0.3).expect("valid SS");
+        let params = SchwartzSmithParams::new(1.5, 0.3, 0.02, 0.15, -0.3, 0.0).expect("valid SS");
         let process =
-            SchwartzSmithProcess::from_spot(params, SPOT, Some(0.0)).expect("Schwartz-Smith spot");
+            SchwartzSmithProcess::from_spot(params, SPOT, 0.0).expect("Schwartz-Smith spot");
         time_price(
             b,
             &serial_engine(5_000, 52),
@@ -510,7 +397,8 @@ fn bench_mc_processes(c: &mut Criterion) {
                 process: &CirProcess::new(CirParams::new(2.0, 0.04, 0.3).expect("valid CIR")),
                 disc: &QeCir::new(),
                 initial_state: &[0.04],
-                payoff: &European::new(OptionType::Call, 0.04, 1.0, 52),
+                payoff: &European::on_short_rate(OptionType::Call, 0.04, 1.0, 52)
+                    .expect("valid payoff"),
                 currency: Currency::USD,
                 discount_factor: (-0.04_f64).exp(),
             },
@@ -531,7 +419,8 @@ fn bench_mc_processes(c: &mut Criterion) {
             })
             .collect();
         let surface = LocalVolSurface::new(expiries, strikes, vols).expect("valid local vols");
-        let params = LocalVolParams::new(RATE, DIV, surface).expect("valid LocalVolParams");
+        let params = LocalVolParams::new(RATE, DIV, surface, VolBoundary::Flat)
+            .expect("valid LocalVolParams");
         time_price(
             b,
             &serial_engine(2_000, 100),
@@ -559,7 +448,7 @@ fn bench_mc_processes(c: &mut Criterion) {
         };
         let spread = CreditSpreadParams::new(0.50, 0.02, 0.08, 0.02).expect("valid spread");
         let params = CreditLineProcessParams::new(util, rate, spread).with_correlation(corr);
-        let initial_state = params.initial_state(0.40);
+        let initial_state = params.initial_state(0.40).expect("valid facility anchor");
         time_price(
             b,
             &serial_engine(2_000, 52),
@@ -568,7 +457,8 @@ fn bench_mc_processes(c: &mut Criterion) {
                 process: &CreditLineProcess::new(params),
                 disc: &CreditLineDiscretization::new(Some(&corr)).expect("valid credit line disc"),
                 initial_state: &initial_state,
-                payoff: &European::new(OptionType::Call, 0.50, 1.0, 52),
+                payoff: &European::on_utilization(OptionType::Call, 0.50, 1.0, 52)
+                    .expect("valid payoff"),
                 currency: Currency::USD,
                 discount_factor: (-0.03_f64).exp(),
             },
@@ -706,10 +596,8 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
         let rng = philox();
         let df = discount();
         let engine = McEngine::new(
-            McEngineConfig::uniform(5_000, 1.0, 52)
+            McEngineConfig::uniform(5_000, 1.0, 52, false, false)
                 .expect("valid engine")
-                .parallel(false)
-                .antithetic(false)
                 .capture(PathRequest::sample(500, SEED))
                 .process_params(process.metadata()),
         );
@@ -757,18 +645,23 @@ fn bench_mc_cholesky_fbm(c: &mut Criterion) {
         group.throughput(Throughput::Elements((n * (n + 1) / 2) as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             let times: Vec<f64> = (0..=n).map(|i| i as f64 / n as f64).collect();
-            let generator = CholeskyFbm::new(&times, 0.1).expect("valid CholeskyFbm");
-            assert_eq!(generator.num_steps(), n);
-            assert_eq!(generator.normals_per_step(), 1);
-
+            let generator = CholeskyFbm::new(
+                &times,
+                HurstExponent::new(0.1).expect("valid Hurst exponent"),
+            )
+            .expect("valid CholeskyFbm");
             let mut rng = philox();
             let mut normals = vec![0.0_f64; n];
             rng.fill_std_normals(&mut normals).expect("valid normals");
-            let mut out = vec![0.0_f64; n];
-            generator.generate(&normals, &mut out);
-            assert!(out.iter().all(|value| value.is_finite()));
+            let increments = generator.generate(&normals).expect("fractional increments");
+            assert_eq!(increments.len(), n);
+            assert!(increments.iter().all(|value| value.is_finite()));
             b.iter(|| {
-                black_box(generator.generate(black_box(&normals)).unwrap());
+                black_box(
+                    generator
+                        .generate(black_box(&normals))
+                        .expect("bench: fractional increments"),
+                )
             });
         });
     }

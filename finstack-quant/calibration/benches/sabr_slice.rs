@@ -16,8 +16,8 @@ use finstack_quant_calibration::quotes::{MarketQuote, QuoteId, VolQuote};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::surfaces::VolQuoteType;
-use finstack_quant_models::volatility::sabr::SabrParameters;
+use finstack_quant_models::volatility::VolatilityConvention;
+use finstack_quant_models::volatility::sabr::{SabrFitControls, SabrFitMode, SabrParameters};
 use plan::{calibrate, plan};
 use prior::discount_curve;
 use std::hint::black_box;
@@ -30,7 +30,7 @@ const EXPIRY_DAYS: [i32; 4] = [91, 182, 365, 730];
 fn bench_sabr_slice(c: &mut Criterion) {
     let discount = discount_curve(BASE_DATE);
     // About 20% at the money, with higher volatility at low strikes.
-    let smile = SabrParameters::new(2.0, 0.5, 0.6, -0.5).expect("smile parameters");
+    let smile = SabrParameters::new(2.0, 0.5, 0.6, -0.5, None).expect("smile parameters");
     let years = EXPIRY_DAYS.map(|days| f64::from(days) / 365.0);
 
     let mut group = c.benchmark_group("sabr_slice_calibration");
@@ -49,12 +49,20 @@ fn bench_sabr_slice(c: &mut Criterion) {
                     expiry,
                     strike,
                     vol: smile
-                        .implied_vol(forward, strike, t, VolQuoteType::BlackLognormal)
+                        .implied_vol(forward, strike, t, VolatilityConvention::Lognormal)
                         .expect("quoted volatility"),
                 }));
             }
         }
         let step = StepParams::VolSurface(VolSurfaceParams {
+            sabr_controls: SabrFitControls {
+                residual_tolerance: 1e-12,
+                step_tolerance: 1e-12,
+                max_iterations: 2000,
+                nu_bounds: [0.001, 2.0],
+                rho_bounds: [-0.99, 0.99],
+            },
+            sabr_mode: SabrFitMode::Free,
             vol_surface_id: "SPY-VOL".into(),
             base_date: BASE_DATE,
             underlying_ticker: "SPY".into(),

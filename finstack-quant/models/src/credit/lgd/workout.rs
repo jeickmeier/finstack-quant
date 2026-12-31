@@ -742,7 +742,7 @@ mod tests {
     fn recovery_above_the_exposure_is_capped_before_costs_and_discounting() {
         let model = WorkoutLgd::builder()
             .collateral(
-                CollateralPiece::new(WorkoutCollateralType::Cash, 130.7, 0.0)
+                CollateralPiece::new(1, WorkoutCollateralType::Cash, 130.7, 0.0)
                     .expect("valid collateral"),
             )
             .workout_years(2.5)

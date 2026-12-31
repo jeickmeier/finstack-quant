@@ -16,6 +16,8 @@ mod pool_loss;
 mod quantlib_parity;
 #[path = "valuations/rate_risk.rs"]
 mod rate_risk;
+#[path = "valuations/tranche_quote_risk.rs"]
+mod tranche_quote_risk;
 #[path = "valuations/tranche_risk.rs"]
 mod tranche_risk;
 #[path = "valuations/variance_strips.rs"]

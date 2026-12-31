@@ -23,7 +23,7 @@ use finstack_quant_valuations_core::metrics::{
 };
 use finstack_quant_valuations_credit::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer, TrancheCopula, TrancheCreditEvent,
-    TrancheSchedule, TrancheSettlement, TrancheTerms,
+    TrancheLimits, TrancheSchedule, TrancheSettlement, TrancheTerms,
 };
 use std::hint::black_box;
 use std::sync::Arc;
@@ -626,7 +626,7 @@ fn bench_cds_tranche_correlation_delta(c: &mut Criterion) {
     group.bench_function("correlation_delta", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         b.iter(|| {
             pricer
                 .calculate_correlation_delta(&tranche, black_box(&market), black_box(as_of))
@@ -644,7 +644,7 @@ fn bench_cds_tranche_jump_to_default(c: &mut Criterion) {
     group.bench_function("jump_to_default", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         b.iter(|| {
             pricer
                 .calculate_jump_to_default(&tranche, black_box(&market), black_box(as_of))
@@ -662,7 +662,7 @@ fn bench_cds_tranche_par_spread(c: &mut Criterion) {
     group.bench_function("par_spread", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::new();
+        let pricer = CdsTranchePricer::gaussian();
         b.iter(|| {
             pricer
                 .calculate_par_spread(&tranche, black_box(&market), black_box(as_of))
@@ -675,6 +675,8 @@ fn bench_cds_tranche_par_spread(c: &mut Criterion) {
 
 fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_student_t_npv");
+    // One price takes up to a minute.
+    group.sample_size(10);
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     group.bench_function("junior_mezz_3_7_df48", |b| {
         let market = create_market();
@@ -692,6 +694,8 @@ fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
 
 fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_heterogeneous");
+    // One price takes up to a minute.
+    group.sample_size(10);
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
     for pool_size in [10, 16, 17, 18, 50, 125] {
@@ -716,7 +720,7 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
             |b, &pool_size| {
                 let market = create_market_with_issuers(pool_size);
                 let tranche = create_tranche(3.0, 7.0, 5);
-                let pricer = CdsTranchePricer::new();
+                let pricer = CdsTranchePricer::gaussian();
                 b.iter(|| {
                     pricer
                         .calculate_correlation_delta(
@@ -739,11 +743,16 @@ struct PoolCase {
     detach_pct: f64,
     coupon_bp: f64,
     copula: CopulaSpec,
+    /// Raises the work limits of a case that needs more than the defaults.
+    limits: fn(&mut TrancheLimits),
 }
 
-/// Pools that differ in size, concentration, recovery and hazard level.
+/// Pools that differ in size, concentration, recovery and hazard level. The
+/// `_extended` cases need more work than the default limits allow.
 fn bench_cds_tranche_pools(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_p5_controls");
+    // One price takes up to a minute.
+    group.sample_size(10);
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let cases = [
         PoolCase {
@@ -753,6 +762,7 @@ fn bench_cds_tranche_pools(c: &mut Criterion) {
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
+            limits: |_| {},
         },
         PoolCase {
             name: "gaussian_concentrated_50_3_7",
@@ -761,6 +771,7 @@ fn bench_cds_tranche_pools(c: &mut Criterion) {
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
+            limits: |_| {},
         },
         PoolCase {
             name: "gaussian_recovery_dispersion_50_3_7",
@@ -769,14 +780,16 @@ fn bench_cds_tranche_pools(c: &mut Criterion) {
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
+            limits: |_| {},
         },
         PoolCase {
-            name: "gaussian_equal_exposure_125_40_80",
+            name: "gaussian_equal_exposure_125_40_80_extended",
             market: create_high_hazard_equal_market,
             attach_pct: 40.0,
             detach_pct: 80.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
+            limits: |limits| limits.max_state_visits = 200_000_000_000,
         },
         PoolCase {
             name: "gaussian_homogeneous_125_40_80",
@@ -785,6 +798,7 @@ fn bench_cds_tranche_pools(c: &mut Criterion) {
             detach_pct: 80.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
+            limits: |_| {},
         },
         PoolCase {
             name: "gaussian_homogeneous_125_60_100",
@@ -793,20 +807,22 @@ fn bench_cds_tranche_pools(c: &mut Criterion) {
             detach_pct: 100.0,
             coupon_bp: 25.0,
             copula: CopulaSpec::Gaussian,
+            limits: |_| {},
         },
         PoolCase {
-            name: "student_t_equal_exposure_4_3_7_df48",
+            name: "student_t_equal_exposure_4_3_7_df48_extended",
             market: || create_market_with_issuers(4),
             attach_pct: 3.0,
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::student_t(48.0).expect("Student-t copula"),
+            limits: |limits| limits.max_factor_evaluations = 300_000_000,
         },
     ];
     for case in cases {
         group.bench_function(case.name, |b| {
             let market = (case.market)();
-            let tranche = tranche_case(
+            let mut tranche = tranche_case(
                 case.attach_pct,
                 case.detach_pct,
                 5,
@@ -814,6 +830,7 @@ fn bench_cds_tranche_pools(c: &mut Criterion) {
                 case.copula.clone(),
                 vec![],
             );
+            (case.limits)(&mut tranche.settlement.limits);
             let pricer = CdsTranchePricer::with_copula(case.copula.clone()).expect("pool pricer");
             b.iter(|| {
                 pricer
