@@ -223,8 +223,12 @@ with the check they served.
   2026-12-30 rejects nine positions of the shared book, because their payoff has no
   modeled schedule. The bench now uses a book whose positions all have one.
 - `portfolio_workflows` ran one replay of 40 positions over 250 snapshots for more
-  than ten minutes, even in a `--test` run. Slice 5 gives the replay a realistic
-  size that runs in seconds.
+  than ten minutes, even in a `--test` run. Three convertible bonds took about 90% of
+  each attribution step. The replay now leaves them out and covers 20 and 60 days.
+  `portfolio_attribution` still times them.
+- The rows for the mixed portfolio book are covered piece by piece: each instrument
+  type and each aggregation rule has a test. No test holds the totals of the 250 and
+  3,000-position books any more.
 - The portfolio book wrote its base-correlation detachments as fractions, but the
   curve reads percent. Every tranche silently priced at the last correlation. The
   FX benches had an inverted USD/CNY quote. Both are corrected, and neither had a
@@ -251,10 +255,10 @@ with the check they served.
   and CDS option risk measures under quote replay, an OIS factor with a payment
   lag, and a zero equilibrium residual. Each has one now. Where another test than
   the named one held a check, the row names it as well.
-- Slice 5 compared its 178 covered rows. Seven gaps showed: a one-sided strike grid
+- Slice 5 compared its 178 covered rows. Eight gaps showed: a one-sided strike grid
   and a missing equity close, a missing FX fixing series, swaptions on sloped curves,
-  the yield of a monthly par bond, SIMM rates curvature on two curves, and a par CDS
-  shock through a hierarchy. Each has a test now. Nine rows named the wrong or a
+  the yield of a monthly par bond, SIMM rates curvature on two curves, a par CDS
+  shock through a hierarchy, and a variance settlement in the portfolio cash ladder. Each has a test now. Nine rows named the wrong or a
   weaker test and are corrected below. The nested composite value was marked as a pin
   but a test already held it.
 - The usual causes were a looser bound, a smaller input that misses a branch, and
@@ -1172,7 +1176,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | portfolio_attribution.rs | 65, 70, 75 | deposit P&L and carry | Covered | `test_attribution_carry_theta`, `test_attribution_parallel_rates_shift` |
 | portfolio_attribution.rs | 85–86 | EUR deposit FX translation and total P&L | Covered | `test_attribution_fx_translation`, `test_attribution_metrics_based_fx_translation` |
 | portfolio_attribution.rs | 62–63 | position count and valid result | Stays | |
-| portfolio_cashflows.rs | 59–62 | settled variance swap cash, date, kind | Covered | `fixed_equity_settlement_retains_discount_risk_only`, `fixed_cash_preserves_currency_side_and_observation_authority` |
+| portfolio_cashflows.rs | 59–62 | settled variance swap cash, date, kind | Covered | `aggregate_full_cashflows_carries_a_fixed_unpaid_variance_settlement`, `fixed_equity_settlement_retains_discount_risk_only`, `fixed_cash_preserves_currency_side_and_observation_authority` |
 | portfolio_cashflows.rs | 76–77, 119 | EUR deposit interest and principal | Covered | `aggregate_full_cashflows_preserves_kinds_and_position_detail`, `cross_currency_conversion_uses_fx_matrix` |
 | portfolio_cashflows.rs | 120–121 | EUR cash converted at the covered-parity forward | Covered | `collapse_converts_1y_eur_flow_with_cip_forward`, `collapse_uses_explicit_discount_curve_ids` |
 | portfolio_cashflows.rs | 126–127 | collapse keeps cash-flow kinds | Covered | `full_cashflows_collapse_to_base_by_date_kind_preserves_cfkind` |
