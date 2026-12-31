@@ -1,6 +1,7 @@
 # Institutional, active and quantitative portfolio management roadmap
 
-31 December 2026 · **Proposed** · Implementation and qualification open
+31 December 2026 · **Proposed** · Implementation and qualification open ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 Synthesizes the remaining quantitative gaps from five reference texts across
 `portfolio`, `factor`, `econ`, `features`, `analytics`, `core`, and the Python
@@ -33,6 +34,14 @@ qualification are separate milestones; track delivery outside these dated
 plans.
 
 ## Relationship to existing roadmaps
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), these
+phases execute in **Waves 2–3** after
+[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) and
+[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) (so `econ`
+slices target post-split family crates). **`PM1.1`** (`clarabel` conic kernel)
+is the workspace-wide critical-path unblocker for `PM1.2`–`PM1.4`, `PM3.1`,
+`PM4.4`, `PM4.6` (boxed mode), `BT2`, and `G5.5`.
 
 These four phases complement — and do not duplicate — the
 [practitioner credit roadmap (Group 5)](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md)
@@ -210,5 +219,5 @@ financial ADR before implementing each slice.
 | PM4.3 | Endowment spending rules & corpus simulation (`simulate_spending`) | Review gate 5 | `portfolio` | Yale hybrid Year-1 spending pin and seeded real-corpus quantiles |
 | PM4.4 | Surplus/ALM optimization & TPA capital competition (`surplus_optimize`, `tpa_evaluate_allocation`) | PM1.1, Review gate 5 | `portfolio` | Surplus variance/vol pin and reference-portfolio active-risk decomposition |
 | PM4.5 | Whole-balance-sheet liquidity & collateral stress (`balance_sheet_liquidity`) | PM4.2, Review gate 5 | `portfolio` | Stressed LCR and surplus-headroom pin integrating `margin` + haircuts |
-| PM4.6 | FX overlay & optimal currency hedge ratio (`fx_hedge_ratio`) | Review gate 5 | `portfolio` | Single-currency MV hedge ratio pin ($h_{\text{MV}}^* = 0.550000$) |
+| PM4.6 | FX overlay & optimal currency hedge ratio (`fx_hedge_ratio`) | PM1.1 (boxed mode), Review gate 5 | `portfolio` | Single-currency MV hedge ratio pin ($h_{\text{MV}}^* = 0.550000$) |
 | PM4.7 | Dynamic rebalancing engine & denominator effect (`simulate_rebalancing`) | PM4.2, PM4.4, Review gate 5 | `portfolio` | Corridor trigger, illiquid lockup drift and bonus-vs-cost attribution |

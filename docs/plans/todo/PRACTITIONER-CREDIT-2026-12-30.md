@@ -1,6 +1,7 @@
 # Consolidated practitioner and credit-methodology roadmap
 
-30 December 2026 · **Proposed** · Implementation and qualification open
+30 December 2026 · **Proposed** · Implementation and qualification open ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 | Group | Specification and implementation plan | Owning crates | Sources synthesized | First deliverable |
 | --- | --- | --- | --- | --- |
@@ -29,6 +30,22 @@ as follows:
 | `M2.1` `corporate.json` and `fin.*` metrics | `G1.3`, `G1.4`, `G1.5` | Adds Penman, Sloan, Novy-Marx and corporate-credit `fin.*` ratios |
 | `M3.4` `market_concentration` (HHI) | `G4.1` and `G4.5` | Shares HHI conventions with log-HHI diversity and CMBS inverse-HHI |
 | `M3.4` `power_law` (CSN tail fitting) | `G5.5` `pot_gpd_fit` | Pairs continuous Pareto power-law MLE with Peaks-Over-Threshold GPD EVT |
+
+Other sibling roadmaps coordinated in the
+[master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md):
+
+- [STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md):
+  coordinate `G4.1` with `S0.3` (`pool/analytics.rs`), `G4.2` with `S4.2`
+  (`metrics/scenario.rs`), `G4.3` as an optional input to `S3.2`/`S4.1`, and
+  `G4.4`–`G4.5` with `S3.3` (CMBS and shared `RealEstatePropertyType`).
+- [PORTFOLIO-MANAGEMENT-2026-12-31.md](PORTFOLIO-MANAGEMENT-2026-12-31.md):
+  `G5.1` unblocks `PM2.2`, while `PM1.1` unblocks `G5.5` (`FractionalKelly`).
+- [CREDIT-INVESTOR-HANDBOOK-2026-12-31.md](CREDIT-INVESTOR-HANDBOOK-2026-12-31.md):
+  `G3.4` (`reorg_plan`) unblocks `C3.2`, and `G3.5` complements `C5`.
+- [CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) and
+  [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md): `G5.1`
+  targets `core/math`; `G5.2`, `G5.4`, and `G5.5` target post-split `econ/*`
+  family crates.
 
 ## Strict non-proprietary methodology policy
 
@@ -197,9 +214,9 @@ financial ADR before implementing each slice.
 | --- | --- | --- | --- | --- |
 | G1.1 | `unlever_beta`, `relever_beta`, `synthetic_cost_of_debt`, `implied_erp`, `country_risk_premium` | Review gate 1 | `statements-analytics` | Hamada, CRP and Gordon implied-ERP pins |
 | G1.2 | `distress_adjusted_dcf`, `OptionValueDilution`, `sotp_valuation` | G1.1, `M1.1` | `valuations/equity`, `statements-analytics` | Blended distress EV, fair-value SBC and SOTP bridge pins |
-| G1.3 | Penman reformulation `fin.*` metrics, `residual_income_valuation`, `abnormal_earnings_growth_valuation`, `reverse_residual_income` | Review gate 1 | `statements`, `statements-analytics` | Exact `ROE = RNOA + FLEV(RNOA - NBC)`, EBO and AEG pins |
-| G1.4 | Beneish M, Montier C, Piotroski F, Sloan accruals, Novy-Marx gross profitability, `epv_reproduction_check` | Review gate 1 | `models`, `statements`, `statements-analytics` | Exact M8/M5, F-score, accruals and Greenwald EPV pins |
-| G1.5 | `StatementAdjustmentPack` (leases, pensions, hybrids, CSM, proportional JV) and corporate credit `fin.*` ratios | Review gate 1 | `statements` | Multi-statement bridge reconciliation and `rcf_*`/`rota` pins |
+| G1.3 | Penman reformulation `fin.*` metrics, `residual_income_valuation`, `abnormal_earnings_growth_valuation`, `reverse_residual_income` | Review gate 1, `M2.1` | `statements`, `statements-analytics` | Exact `ROE = RNOA + FLEV(RNOA - NBC)`, EBO and AEG pins |
+| G1.4 | Beneish M, Montier C, Piotroski F, Sloan accruals, Novy-Marx gross profitability, `epv_reproduction_check` | Review gate 1, `M2.1` | `models`, `statements`, `statements-analytics` | Exact M8/M5, F-score, accruals and Greenwald EPV pins |
+| G1.5 | `StatementAdjustmentPack` (leases, pensions, hybrids, CSM, proportional JV) and corporate credit `fin.*` ratios | Review gate 1, `M2.1` | `statements` | Multi-statement bridge reconciliation and `rcf_*`/`rota` pins |
 | G2.1 | `BandMode::LinearInterpolated`, open-ended outer bounds and extreme clamps on `FactorScoring::Metric` | Review gate 2 | `statements-analytics` | Exact midpoint/boundary/clamp interpolation pins |
 | G2.2 | `FactorOverride` conditional/sign-flip rules and `MissingWeightPolicy::{WithinGroup, Global}` | G2.1 | `statements-analytics` | Raw `value` preservation and within-group vs. global pins |
 | G2.3 | Template `variants`, `RatingConstraint::{Ceiling, Floor}`, indicative ranges, `execute_periods`, `scorecard_stress_delta` | G2.2 | `statements-analytics` | Variant routing, ceiling cap and stress-delta notch pins |
@@ -210,16 +227,16 @@ financial ADR before implementing each slice.
 | G3.3 | `scorecard_instrument_notching` bridge from `ScorecardReport` and `RecoveryWaterfallReport` | G2.3 | `statements-analytics` | Tranche recovery-band offset and cap pins |
 | G3.4 | `reorg_plan` (post-reorg equity, rights offering, backstop, MIP) and `recovery_waterfall_with_lme` | Review gate 3 | `statements-analytics`, `models` | Exact dilution ownership shares and post-LME delta pins |
 | G3.5 | `credit_cycle_diagnostics` (distressed ratio, OAS decomposition) and `aggregate_exceedance_curve` | Review gate 3 | `models`, `statements-analytics` | Exact EDL/LRP split and discrete AEP convolution pins |
-| G4.1 | `risk_weighted_diversity` (log-HHI `pDiv`/`sDiv`, effective tenor, rating multipliers) | Review gate 4 | `valuations/structured-credit` | Exact log-HHI, tenor and multiplier haircut pins |
-| G4.2 | `tranche_rating_scenario_grid` (timing × rate vectors, EL vs. TL, EL cushion) | G4.1 | `valuations/structured-credit` | Exact mean/worst EL, WAL-interpolated TL and passing grade |
+| G4.1 | `risk_weighted_diversity` (log-HHI `pDiv`/`sDiv`, effective tenor, rating multipliers) | Review gate 4 (coordinate with `S0.3`, `M3.4`) | `valuations/structured-credit` | Exact log-HHI, tenor and multiplier haircut pins |
+| G4.2 | `tranche_rating_scenario_grid` (timing × rate vectors, EL vs. TL, EL cushion) | G4.1 (coordinate with `S4.2`) | `valuations/structured-credit` | Exact mean/worst EL, WAL-interpolated TL and passing grade |
 | G4.3 | `synthesize_stress_pool` deterministic covenant-compliant worst-case pool builder | G4.1 | `valuations/structured-credit` | All covenant constraints satisfied and reproducible output |
 | G4.4 | `add_cre_underwriting_metrics` / `cre_underwriting_summary` (UW NCF, value, LTV, DY, Term/Maturity DSCR) | Review gate 4 | `statements-analytics` | Exact direct-cap, floating-cap Term DSCR and balloon DSCR |
-| G4.5 | `cmbs_proceeds_sizing` (LTV grid, adjustments, DSCR curtailment, pooling CE credit) | G4.4 | `valuations/structured-credit` | SASB adjustment stack and 2-loan pooling CE pins |
+| G4.5 | `cmbs_proceeds_sizing` (LTV grid, adjustments, DSCR curtailment, pooling CE credit) | G4.4 (coordinate with `S3.3`) | `valuations/structured-credit` | SASB adjustment stack and 2-loan pooling CE pins |
 | G5.1 | `denoise_covariance`, `detone_covariance` and `AllocationScheme::{HierarchicalRiskParity, HierarchicalEqualRiskContribution}` | Review gate 5 | `core`, `portfolio` | MP upper-edge pin, trace preservation and 3-asset HRP pin |
 | G5.2 | `cpcv_folds`, `probability_of_backtest_overfitting`, `triple_barrier_labels`, `meta_label` | Review gate 5 | `econ`, `features` | `C(6,2)=15` splits / 5 paths, PBO logit and barrier tie pins |
 | G5.3 | `fundamental_law_diagnostics`, `black_litterman`, `entropy_pooling` | Review gate 5 | `portfolio` | Active Share, 1D closed-form BL and 2-state EP pins |
 | G5.4 | `cma_expected_returns` and `macro_quadrant_attribution` | Review gate 5 | `portfolio`, `econ` | Exact equity/credit/rates component sums and quadrant stats |
-| G5.5 | `AllocationScheme::FractionalKelly`, `pot_gpd_fit`, `evt_tail_risk` | Review gate 5, `M3.4` | `portfolio`, `econ`, `analytics` | Diagonal 2-asset Kelly and closed-form GPD VaR/ES pins |
+| G5.5 | `AllocationScheme::FractionalKelly`, `pot_gpd_fit`, `evt_tail_risk` | Review gate 5, `M3.4`, `PM1.1` | `portfolio`, `econ`, `analytics` | Diagonal 2-asset Kelly and closed-form GPD VaR/ES pins |
 | G5.6 | `delta_hedge_pnl_sim` and `variance_risk_premium` | Review gate 5 | `valuations/equity`, `analytics` | Seeded hedge-slippage summary and exact IV² − RV² VRP pins |
 
 ## Common acceptance criteria for every public slice

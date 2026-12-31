@@ -1,6 +1,13 @@
 # Pairs, baskets and mean reversion · Deferred extensions
 
-29 December 2026 · **Deferred** · [Methodology and existing coverage](../../../finstack-quant/econ/PAIRS_AND_BASKETS.md)
+29 December 2026 · **Deferred** · [Methodology and existing coverage](../../../finstack-quant/econ/PAIRS_AND_BASKETS.md) ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+[Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md)
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), these
+deferred items slot into **Wave 5** after
+[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md)
+(`econ/markets`) and `portfolio/src/allocation/engine.rs` (`G5.1`/`G5.5`).
 
 These six items are proposals. Review each open financial choice before
 implementation. The first three address portfolio construction and decision

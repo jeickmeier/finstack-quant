@@ -1,6 +1,7 @@
 # The Credit Investor's Handbook: leveraged credit, covenant capacity and distressed analytics
 
-31 December 2026 · **Proposed** · Implementation and qualification open
+31 December 2026 · **Proposed** · Implementation and qualification open ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 Synthesizes the remaining quantitative gaps from Michael A. Gatto, *The Credit
 Investor's Handbook: Leveraged Loans, High Yield Bonds, and Distressed Debt*
@@ -22,6 +23,11 @@ qualification are separate milestones; track delivery outside these dated
 plans.
 
 ## Relationship to existing roadmaps
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), `C1.1`–`C1.2`
+run in **Wave 2** alongside `M2.1`, while `C1.3`, `C2`–`C4`, and `C5` run in
+**Wave 3** (`C5` targets post-split `econ/*` family crates after
+[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md)).
 
 These five slices complement — and do not duplicate — the
 [Mauboussin roadmap](MAUBOUSSIN-2026-12-30.md) and the

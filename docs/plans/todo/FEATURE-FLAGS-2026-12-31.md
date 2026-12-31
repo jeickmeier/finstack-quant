@@ -8,6 +8,9 @@ with how finance practitioners use Finstack Quant. It does not change engine
 code. Implementation happens in the four slices below, starting with the
 umbrella crate and keeping leaf domain crates feature-free.
 
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+[Core crate split plan](CORE-CRATE-SPLIT-2026-12-31.md) ·
+[Econ crate split plan](ECON-CRATE-SPLIT-2026-12-31.md) ·
 [Architecture](../../../ARCHITECTURE.md) ·
 [Code standards](../../../.agents/rules/rust/code-standards.md) ·
 [Build feature alignment test](../../../scripts/tests/test_build_feature_alignment.py)
@@ -58,6 +61,24 @@ Non-test Rust LOC under `finstack-quant/` (excluding `tests/` and `benches/`):
 | Calibration | `calibration` | 40,457 |
 | Margin & regulatory capital | `margin` | 35,007 |
 | Cashflows | `cashflows` | 21,586 |
+
+## Relationship to sibling plans
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), this plan
+runs in **Wave 1** after
+[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) (Slices 1–4)
+and alongside [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md)
+(coordinate Slices 3–4 here with optional per-family `econ` features in Econ
+Split Slice 5). Two planned Wave 2 manifest additions must follow these
+assembly-boundary gating rules:
+
+- **`finstack-quant-backtest`**
+  ([BACKTESTING-ENGINE-2026-12-31.md](BACKTESTING-ENGINE-2026-12-31.md)) joins
+  the umbrella and WASM profiles without adding feature flags to leaf crates.
+- **`valuations/structured-credit` → `finstack-quant-covenants`**
+  ([STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md)
+  `S1.3`) is cycle-free because `covenants` depends only on
+  `finstack-quant-core-base` and `finstack-quant-core-math`.
 
 ## Design rules and explicit non-goals
 

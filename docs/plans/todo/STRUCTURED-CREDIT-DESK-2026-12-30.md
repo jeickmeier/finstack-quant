@@ -1,6 +1,7 @@
 # Structured credit structuring and trading desk roadmap
 
-30 December 2026 · **Proposed** · Implementation and qualification open
+30 December 2026 · **Proposed** · Implementation and qualification open ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 | Section | Specification and implementation plan | Owning crates | First deliverable |
 | --- | --- | --- | --- |
@@ -33,6 +34,7 @@ extension points align as follows:
 | [VALUATIONS-STRUCTURED-CREDIT-02](../../decisions/financial/valuations-structured-credit/02-pool-normalization-and-statistics.md) (#5, #6) | `S0.3`, `S1.5` | Reconciles effective obligor labeling, identified-par fraction and genuine pari-passu loss bands |
 | [VALUATIONS-STRUCTURED-CREDIT-12](../../decisions/financial/valuations-structured-credit/12-coverage-and-cures.md) (#3) | `S0.2` | Reconciles lowest-market-value Excess-CCC allocation and single-lowest carrying value without double-haircutting |
 | [VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md) (#1, #4, #6) | `S0.1`, `S2.2` | Reconciles zero-drawn commitments, removal of the 1.0 draw threshold, and intra-period commitment fees inside the waterfall |
+| [SHAPLEY-2026-12-30-CHANGES.md](SHAPLEY-2026-12-30-CHANGES.md) (`C7`) | `S0`–`S4` | Downstream consumer: `C7` (stochastic/structured-credit Shapley attribution in `pricing_methods.rs` with CRN) runs in Wave 4 after this roadmap stabilizes |
 
 ## Strict non-proprietary methodology policy
 
@@ -190,6 +192,13 @@ owning financial ADR before implementing each slice.
 
 ## Delivery sequence
 
+> **Wave sequencing** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
+> **`S2.5`** (`margin`) is independent of `S0`–`S4` and runs in **Wave 1**.
+> **`S4.2`** sits on the critical path ahead of `S3.2`, `S4.1`, and `S4.3` (and
+> shares `metrics/scenario.rs` with `G4.2`), so pull it forward into **Wave 2**
+> right after `S0`. Keep the waterfall core (`spec.rs`, `execute.rs`,
+> `evaluator.rs`, `simulation_engine/*`) on one serialized lane.
+
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |
 | `S0.1` | ABF commitment fee inside waterfall, intra-period split, `drawn == 0`, remove `1.0` threshold | Review gate 1 | `valuations/structured-credit` | Waterfall fee deduction and 15d/15d split pins |
@@ -200,20 +209,20 @@ owning financial ADR before implementing each slice.
 | `S1.3` | `TriggerThreshold` time-varying schedules and permanent/curable memory | Review gate 2 | `valuations/structured-credit`, `covenants` | Month 18 breach / month 24 pass schedule pin |
 | `S1.4` | `NamedAccountSpec` ledger and `FeeCapSpec` rollover / fee deferral | `S1.1` | `valuations/structured-credit` | Cash conservation and 80k/50k/30k cap rollover pin |
 | `S1.5` | `TrancheKind::NotionalIo`, `pari_passu_group` and split-interest tiers | Review gate 2 | `valuations/structured-credit` | Class X `312,500` and pari-passu `15M`/`10M` pins |
-| `S1.6` | `ArdSpec` step-up/hyper-amortization and `CoverageTestType::{Dscr, DebtYield}` | `S1.5` | `valuations/structured-credit` | Post-ARD sweep and DSCR/DY trigger pins |
+| `S1.6` | `ArdSpec` step-up/hyper-amortization and `CoverageTestType::{Dscr, DebtYield}` | `S1.5`, `S1.2` | `valuations/structured-credit` | Post-ARD sweep and DSCR/DY trigger pins |
 | `S2.1` | `FundCollateralAsset`, umbrella `PrivateMarketsFund` bridge, NAV LTV sweep, PIK toggle, NAV shocks | `S1.2`, `S1.4`, Review gate 3 | `valuations/structured-credit`, `valuations`, `scenarios` | 50% sweep (`21.578947%` LTV) and `7.5M` cure pin |
 | `S2.2` | Multi-tranche ABF, attribute-matrix AR, MTM/VAE margin calls, ramp/takeout, scenarios wiring | `S0.1`, `S1.2`, `S1.4` | `valuations/structured-credit`, `scenarios` | Lowest-AR `34.80M` vs. highest-AR `31.40M` BB pins |
 | `S2.3` | Whole-loan `BorrowerProfile`, `ArmTerms`, stratification, compression, behavioral prepay, forward-flow, bid-tape pricing | Review gate 3 | `valuations/structured-credit` | Exact recon and `98.148148%` target-yield bid pin |
-| `S2.4` | `SyntheticSecuritization` bespoke SRT/CRT deal (SES, pro-rata/seq triggers, CLN) | Review gate 3 | `valuations/structured-credit` | Homogeneous limit matches `CdsTranche` loss pin |
-| `S2.5` | Basel `SEC-IRBA`, `SEC-SA`, `SEC-ERBA` and `srt_capital_relief` | Review gate 3 | `margin` | `K_SSFA = 0.3489437058`, RW `436.179632%` pin |
+| `S2.4` | `SyntheticSecuritization` bespoke SRT/CRT deal (SES, pro-rata/seq triggers, CLN) | `S1.3`, Review gate 3 | `valuations/structured-credit` | Homogeneous limit matches `CdsTranche` loss pin |
+| `S2.5` | Basel `SEC-IRBA`, `SEC-SA`, `SEC-ERBA` and `srt_capital_relief` | Review gate 3 (independent of `S0`–`S4`) | `margin` | `K_SSFA = 0.3489437058`, RW `436.179632%` pin |
 | `S3.1` | `DealHedge` (`CapFloor`, `XccySwap`), multi-currency collateral and hedged foreign tranches | Review gate 4 | `valuations/structured-credit`, `valuations/rates` | Cap `187,500` payoff and FX-hedged OC pins |
-| `S3.2` | CLO CQTs, post-reinvest trading, `RefiResetSpec`, endogenous OAS call, long-dated rules, unified `InstrumentCollateral` | `S0.3`, `S1.1`, `S4.2` | `valuations/structured-credit` | CQT rejection, partial refi and endogenous call pins |
+| `S3.2` | CLO CQTs, post-reinvest trading, `RefiResetSpec`, endogenous OAS call, long-dated rules, unified `InstrumentCollateral` | `S0.2`, `S0.3`, `S1.1`, `S1.3`, `S4.2`, Review gate 4 (optional `G4.3` input) | `valuations/structured-credit` | CQT rejection, partial refi and endogenous call pins |
 | `S3.3` | `PropertyBalloonModel`, umbrella `RealEstateAsset` bridge, `SplitLoanSpec`/rakes, `Defeasance` | Review gate 4 | `valuations/structured-credit`, `valuations` | `42.0M` max refi, `18.0M` shortfall, `5.0%` severity pin |
-| `S3.4` | `YsoaSpec`, `ReserveTarget::TriggerStepped`, time-varying `CardPortfolioSpec` curves | `S1.3` | `valuations/structured-credit` | YSOA `833.036668` / adjusted pool `9,166.963332` pin |
+| `S3.4` | `YsoaSpec`, `ReserveTarget::TriggerStepped`, time-varying `CardPortfolioSpec` curves | `S1.2`, `S1.3`, Review gate 4 | `valuations/structured-credit` | YSOA `833.036668` / adjusted pool `9,166.963332` pin |
 | `S4.1` | `size_capital_structure` top-down sizing and arbitrage optimizer | `S1.5`, `S4.2`, Review gate 5 | `valuations/structured-credit` | All constraints met on final sized deal |
 | `S4.2` | Parallel single-pass `deal_scenario_matrix`, parallel `tranche_oas`, spread-to-price, I/G-spread | Review gate 5 | `valuations/structured-credit` | `parallel ≡ serial` and `99.44963867` bullet pin |
 | `S4.3` | Generalized `tranche_breakeven` (axes, target events, non-monotone guard) | `S4.2` | `valuations/structured-credit` | Curve-multiplier and interest-shortfall pins |
-| `S4.4` | Shared-deal portfolio cache, cross-book look-through JTD, `BasisDv01` curve-pair shock | Review gate 5 | `portfolio`, `valuations/structured-credit` | Single-pass cache hit and `3.5M` loss JTD attribution |
+| `S4.4` | Shared-deal portfolio cache, cross-book look-through JTD, `BasisDv01` curve-pair shock | Review gate 5 | `portfolio`, `valuations/core`, `valuations/structured-credit` | Single-pass cache hit and `3.5M` loss JTD attribution |
 | `S4.5` | `TrusteeSnapshot` reconciliation and `AssetPool::from_table` / `to_table` Arrow tape I/O | Review gate 5 | `valuations/structured-credit` | Exact round-trip and factor/OC variance check |
 
 ## Common acceptance criteria for every public slice

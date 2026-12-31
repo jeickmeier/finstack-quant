@@ -8,6 +8,8 @@ seven usage-based family crates, and a thin umbrella crate — mirroring the
 structure of `finstack-quant/valuations/`. It does not change engine code or
 manifests.
 
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+[Core crate split plan](CORE-CRATE-SPLIT-2026-12-31.md) ·
 [Architecture](../../../ARCHITECTURE.md) ·
 [Econ validation plan](ECON-2026-12-31-VALIDATION.md) ·
 [Feature flags plan](FEATURE-FLAGS-2026-12-31.md) ·
@@ -30,12 +32,23 @@ Compiling it as a single crate creates two recurring costs:
 
 ### Relationship to sibling plans
 
-- **Prerequisite:** [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md)
-  Slice 2 deletes 9,015 LOC of non-econometrics modules (`archive`,
-  `citations`, `datasets`, `generators`, `expectations`, and
-  `numerics::matrix_diagnostics`) along with `hdf5-pure`, `flate2`, `toml`, and
-  `tempfile`. Execute this split *after* that slice so dead modules are never
-  migrated.
+- **Prerequisites (Wave 0 and Wave 0→1 sync):**
+  - [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) Slice 2
+    deletes 9,015 LOC of non-econometrics modules (`archive`, `citations`,
+    `datasets`, `generators`, `expectations`, and `numerics::matrix_diagnostics`)
+    along with `hdf5-pure`, `flate2`, `toml`, and `tempfile`. Execute this split
+    *after* that slice so dead modules are never migrated.
+  - [CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) Slices 1–5
+    split `core` and promote `econ/src/optimize.rs` and `econ/src/scale.rs`
+    into `finstack-quant-core-math`. Execute this split *after* Core Slice 5 so
+    `econ/core` omits those two files and `econ/*` crates depend directly on
+    `finstack-quant-core-base` and `finstack-quant-core-math`.
+- **Downstream (Wave 2+):**
+  [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) Slices 4–8 and
+  all new `econ` feature plans (`M3`, `C5`, `G5`, `PM2`/`PM4`, `SHAPLEY`
+  `P1`–`P6`, `FINANCIAL-NETWORKS`, `PAIRS-AND-BASKETS`, and
+  `AI-CONTROLLABILITY` S4) execute after this split against the new family
+  crates.
 - **Companion:** [FEATURE-FLAGS-2026-12-31.md](FEATURE-FLAGS-2026-12-31.md)
   defines assembly-boundary Cargo features. Splitting `econ/` delivers
   incremental Rust compilation immediately and allows optional per-family Cargo
@@ -53,7 +66,7 @@ LOC counts are non-test Rust lines measured before the Slice 2 deletions.
 
 | Package / path | Approx. LOC | Modules | Practitioner use | Workspace and notable third-party deps |
 | --- | ---: | --- | --- | --- |
-| `finstack-quant-econ-core` (`econ/core`) | ~1.5k | `checks`, `scale`, `optimize`, `calendar`, plus extracted helpers (`HacKernel`, `long_run_sum`, `exact_period_pairs`, `critical_value`, `negligible_residual`, `require_score_overlap`, `default_level`, `default_replications`) | Shared numerical guards, scaling, optimization, calendars, and HAC/bootstrap primitives | `finstack-quant-core`, `nalgebra`, `libm`, `serde`, `schemars` |
+| `finstack-quant-econ-core` (`econ/core`) | ~0.6k | `checks`, `calendar`, plus extracted helpers (`HacKernel`, `long_run_sum`, `exact_period_pairs`, `critical_value`, `negligible_residual`, `require_score_overlap`, `default_level`, `default_replications`) — `optimize` and `scale` live in `finstack-quant-core-math` per Core Split Slice 5 | Shared numerical guards, calendars, and HAC/bootstrap primitives | `finstack-quant-core-base`, `finstack-quant-core-math`, `nalgebra`, `libm`, `serde`, `schemars` |
 | `finstack-quant-econ-io` (`econ/io`) | 8,776 | `macro_econ` (20 files) | Supply-chain and sector risk analysts: Leontief IO, multi-regional tables, global value chains, sparse IO, footprints, network equilibrium, Bellman DP, CSV/XLSX/ZIP IO readers | `econ-core`, `calamine`, `zip`, `csv`, `sha2` (**isolates spreadsheet/archive/CSV IO deps**) |
 | `finstack-quant-econ-empirical` (`econ/empirical`) | 29,886 | `regression`, `resistant`, `regularization`, `model_search`, `numerics` (`bounded_regression`), `sandwich`, `custom`, `systems`, `causal`, `instruments`, `moments`, `adoption`, `smooth`, `choice`, `panel_choice`, `limited`, `panel`, `static_panel`, `dynamic_panel`, `system_gmm`, `panel_errors`, `panel_var`, `comparisons`, `joint`, `preparation` (25 mods) | Applied/quant researchers and financial analysts: OLS/HAC/wild cluster, panel FE/RE/dynamic panels, IV/LIML/GMM, DiD/RD, discrete choice/count/censored, quantile/Huber/penalized regression, sample preparation | `econ-core`, `clarabel`, native `rayon` |
 | `finstack-quant-econ-time-series` (`econ/time-series`) | 32,334 | `series`, `seasonal_arima`, `seasonal`, `fractional`, `filters`, `frequency`, `roots`, `persistence`, `bubbles`, `panel_roots`, `cointegration`, `coint`, `correction`, `equilibrium`, `distributed`, `panel_ardl`, `reduced`, `identification`, `shocks`, `svarma`, `projection`, `projections` (22 mods) | Macro strategists and quant researchers: ARIMA/SARIMA/ARFIMA, X-11/X-13 seasonal adjustment, filters and spectral analysis, unit roots/bubbles/persistence, cointegration/VECM/ARDL, VAR/SVAR/SVARMA, shock identification, local and structural projections | `econ-core`, `econ-empirical` |
@@ -138,15 +151,19 @@ Complete Slice 2 of
 [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) (deletes
 `archive`, `citations`, `datasets`, `generators`, `expectations`, and
 `numerics::matrix_diagnostics`, plus `hdf5-pure`, `flate2`, `toml`, and
-`tempfile`).
+`tempfile`) and Slices 1–5 of
+[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) (promotes
+`optimize` and `scale` to `finstack-quant-core-math`).
 
 ### Slice 1 · Extract `econ/core` and `econ/io`
 
 **Create and edit**
 
 - Create `finstack-quant/econ/core` (`finstack-quant-econ-core`) with `checks`,
-  `scale`, `optimize`, `calendar`, and the extracted helpers listed in
-  [Dependency DAG and cross-module seams](#dependency-dag-and-cross-module-seams).
+  `calendar`, and the extracted helpers listed in
+  [Dependency DAG and cross-module seams](#dependency-dag-and-cross-module-seams)
+  (using `finstack-quant-core-base` and `finstack-quant-core-math`, with
+  `optimize` and `scale` already promoted by Core Split Slice 5).
 - Create `finstack-quant/econ/io` (`finstack-quant-econ-io`) by moving
   `econ/src/macro_econ/` and isolating `calamine`, `zip`, `csv`, and `sha2`
   (leaving `csv` on the umbrella only for `reporting`).

@@ -11,6 +11,8 @@ complexity is required.
 
 Cross-references:
 - Workspace crate map and dependency direction: [`ARCHITECTURE.md`](../../../ARCHITECTURE.md)
+- Master execution order: [`MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md`](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
+- Assembly-boundary feature gating: [`FEATURE-FLAGS-2026-12-31.md`](FEATURE-FLAGS-2026-12-31.md)
 - Monetary, FX, rounding, and determinism contracts: [`INVARIANTS.md`](../../../INVARIANTS.md)
 - Companion return-panel simulator & PM attribution plan:
   [`PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md`](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md)
@@ -56,6 +58,11 @@ a user should graduate to NautilusTrader (see
 ---
 
 ## Crate placement and reuse map
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), **`BT1`**
+runs in **Wave 2** (after `FEATURE-FLAGS` sets assembly-boundary gating rules),
+and **`BT2` → `BT3`** run in **Wave 3** once `PM1.1`/`PM1.2` convex optimizers
+are available for `Size::Optimize`.
 
 Propose a new top-level crate **`finstack-quant/backtest`** (package
 `finstack-quant-backtest`), re-exported as `finstack_quant::backtest`, Python
@@ -410,7 +417,9 @@ explicit inputs, production code only, exact independently derived outputs.
 
 - Add `finstack-quant/backtest` to root `Cargo.toml` (`members` and
   `default-members`), umbrella `finstack-quant/Cargo.toml` / `src/lib.rs`, and
-  `ARCHITECTURE.md`.
+  `ARCHITECTURE.md`, gated under the assembly-boundary Cargo features from
+  [`FEATURE-FLAGS-2026-12-31.md`](FEATURE-FLAGS-2026-12-31.md) without adding
+  features to leaf domain crates.
 - Register all new wire structs in `finstack-quant/backtest/src/bin/gen_schemas.rs`;
   run `mise run gen-write && mise run gen-check`.
 - Update [`finstack-quant-py/parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml),

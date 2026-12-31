@@ -1,6 +1,7 @@
 # Library-level AI controllability
 
-31 December 2026 · **Proposed** · Rust, Python and WASM library surfaces
+31 December 2026 · **Proposed** · Rust, Python and WASM library surfaces ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 This plan strengthens `finstack-quant` so AI agents can control the library
 reliably directly through its Rust, Python, and WASM APIs and JSON contracts.
@@ -42,6 +43,17 @@ is approved and implemented.
 | Summaries & receipts | [`content_hash`](../../../finstack-quant/core/src/canonical/digest.rs) (`c2` SHA-256) is exposed on calibration envelopes and financial model specs. [`ValuationProvenance`](../../../finstack-quant/valuations/core/src/results/provenance.rs) records model, date, dependencies, and bumps. | Large results (`ValuationResult`, `PortfolioResult`, `CashFlowSchedule`, `CalibrationResult`, `StatementResult`) lack compact summary views, and provenance/hashing is not exposed through a uniform receipt contract across domains. |
 
 ## Delivery order and architectural rules
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), **S1–S3**
+run in **Wave 1** after
+[CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) (targeting
+final `core/base`, `core/schema`, and `core/market-data` paths) to unblock
+[AI-SKILLS-2026-12-31.md](AI-SKILLS-2026-12-31.md) `E2`/`K1`/`K2`. **S4**
+(`econ` named metrics) follows
+[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md); **S5–S6** run
+in **Wave 3** alongside stabilizing domain results; **S7** may start after
+`S1` + `S3` with a final refresh in **Wave 5** once new domains (including
+`backtest`) land.
 
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |

@@ -15,6 +15,8 @@ MacroEconometricModels.jl 2.1.0, a Julia package. That package only supplied the
 list of methods. This plan makes no Julia comparisons and does not count an
 existing one as evidence.
 
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+[Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md) ·
 [Scope inventory](../complete/ECON-2026-12-13-COVERAGE.csv) ·
 [Evidence by inventory row](../../../finstack-quant/econ/tests/reference/INVENTORY.md) ·
 [Latest replay](../../../finstack-quant/econ/tests/reference/2026-12-30-replay.md) ·
@@ -60,6 +62,14 @@ closes that gap.
    [fields the parity plan lists](../complete/ECON-2026-12-13-PARITY.md#what-the-inventory-measures).
 
 ## Slice 1 · Delete the Julia tooling
+
+> **Wave placement** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
+> **Slices 1–3** run in **Wave 0** *before*
+> [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) so dead code
+> and Julia tooling are deleted before splitting. **Slices 4–6** run in **Wave 2**
+> *after* the split so `coverage.json` records final `econ/*` crate paths once
+> and stabilizes estimators (`exuber`, DCC, regimes) for `FINANCIAL-NETWORKS`
+> and `SHAPLEY` `P6`. **Slices 7–8** close in **Wave 4**.
 
 Nothing later in this plan uses Julia. Remove it first, so that no new work is
 built around it.

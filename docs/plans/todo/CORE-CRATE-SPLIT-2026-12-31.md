@@ -8,6 +8,7 @@ behind a thin umbrella — mirroring `finstack-quant/valuations/` — isolating
 runtime `jsonschema` validation, and promoting two shared numerical primitives
 from `econ` into `core/math`. It does not change engine code or manifests.
 
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
 [Architecture](../../../ARCHITECTURE.md) ·
 [Code standards](../../../.agents/rules/rust/code-standards.md) ·
 [Feature flags plan](FEATURE-FLAGS-2026-12-31.md) ·
@@ -154,6 +155,14 @@ Five verified code seams make this DAG strictly acyclic:
   in `econ/core` per [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md).
 
 ## Delivery slices
+
+In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), Slices 1–4
+run in **Wave 0** alongside
+[ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) Slices 1–3.
+**Slice 5 acts as the Wave 0→1 sync bridge:** execute it right after
+`ECON-2026-12-31-VALIDATION.md` Slice 2 and *before*
+[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) Slice 1 so
+`econ/src/{optimize,scale}.rs` move once directly into `core/math`.
 
 ### Slice 1 · Extract `core/base` and `core/math`
 
