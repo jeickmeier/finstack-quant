@@ -28,6 +28,7 @@ use finstack_quant_cashflows::builder::{icma_grid_from_dates, icma_year_fraction
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::traits::Discounting;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// The yield clock a carry decomposition accretes along.
@@ -226,6 +227,10 @@ impl MetricCalculator for CarryDecompositionCalculator {
     fn dependencies(&self) -> &[MetricId] {
         static DEPS: &[MetricId] = &[MetricId::Ytm];
         DEPS
+    }
+
+    fn optional_dependencies<'a>(&'a self, _context: &MetricContext) -> Cow<'a, [MetricId]> {
+        Cow::Borrowed(self.dependencies())
     }
 }
 
