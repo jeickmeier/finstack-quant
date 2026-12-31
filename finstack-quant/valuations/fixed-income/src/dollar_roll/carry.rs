@@ -340,6 +340,36 @@ mod tests {
     }
 
     #[test]
+    fn surviving_face_financing_rate_runs_with_explicit_carry_curve() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+        use finstack_quant_core::types::CurveId;
+        use time::macros::date;
+
+        let as_of = date!(2026 - 03 - 01);
+        let mut roll = DollarRoll::example().expect("roll");
+        roll.front_settlement_date = Some(date!(2026 - 03 - 11));
+        roll.back_settlement_date = Some(date!(2026 - 04 - 11));
+        let carry_curve = DiscountCurve::builder("USD-REPO")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (2.0, 0.92)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        let market = MarketContext::new().insert(carry_curve).expect("market");
+        let res = surviving_face_financing_rate(&roll, &market, &CurveId::new("USD-REPO"))
+            .expect("surviving face carry");
+        assert_eq!(res.roll_days, 31);
+        assert!(res.principal_paydown > 0.0);
+        assert!(res.implied_rate.is_finite());
+        assert!(res.implied_rate < 0.0, "positive drop yields negative rate");
+    }
+
+    #[test]
     fn test_break_even_drop() {
         // The hand-solved back price for 4% financing includes the
         // paydown's pull to par at the new price.

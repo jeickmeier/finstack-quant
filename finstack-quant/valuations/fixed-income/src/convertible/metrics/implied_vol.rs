@@ -384,4 +384,44 @@ mod tests {
             .expect_err("oas must error at maturity");
         assert!(oas_err.to_string().contains("maturity"), "{oas_err}");
     }
+
+    #[test]
+    fn iv_controls_validate_rejects_bad_bounds() {
+        let mut bad = super::IvControls::default();
+        bad.lower_init = bad.upper;
+        assert!(bad.validate().is_err());
+
+        bad = super::IvControls::default();
+        bad.max_iters = 0;
+        assert!(bad.validate().is_err());
+
+        bad = super::IvControls::default();
+        bad.residual_tol = 0.0;
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn resolved_settlement_emits_derivative_settlement_not_notional() {
+        let mut bond = make_bond_with_quote(1_000.0, 100.0);
+        let exercise = Date::from_calendar_date(2025, Month::June, 2).expect("date");
+        let delivery = Date::from_calendar_date(2025, Month::June, 5).expect("date");
+        bond.resolved_settlement = Some(crate::convertible::ConvertibleSettlement {
+            exercise_date: exercise,
+            delivery_date: delivery,
+            shares: 0.0,
+            cash: Money::from((1_025_i64, Currency::USD)),
+            recovery_basis: Money::from((1_000_i64, Currency::USD)),
+        });
+        let sched = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
+            &bond,
+            &make_market(exercise),
+            exercise,
+        )
+        .expect("settlement schedule");
+        assert_eq!(sched.get_flows().len(), 1);
+        assert_eq!(
+            sched.get_flows()[0].get_kind(),
+            finstack_quant_core::cashflow::CFKind::DerivativeSettlement
+        );
+    }
 }

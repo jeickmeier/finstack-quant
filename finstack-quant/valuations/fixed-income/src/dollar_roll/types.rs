@@ -400,20 +400,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
     > {
         use crate::mbs_passthrough::metrics::duration::rate_risk_pool;
         let front_generic = crate::tba::pricer::create_assumed_pool(&self.front_leg()?)?;
-        let back_generic = crate::tba::pricer::create_assumed_pool(&self.back_leg()?)?;
-        let front_spec = rate_risk_pool(&front_generic, base, bumped, as_of)?.prepayment_spec;
-        let back_spec = rate_risk_pool(&back_generic, base, bumped, as_of)?.prepayment_spec;
         let mut rebuilt = self.clone();
-        rebuilt.prepayment_spec = Some(front_spec);
-        // Back leg carries its own prepayment shift if it differs from front.
-        // Note: DollarRoll stores one `prepayment_spec` field; when the two legs
-        // diverge under a rate shock, validate/surface via per-leg pricing.
-        if back_spec != *rebuilt.prepayment_spec.as_ref().unwrap_or(&back_spec) {
-            tracing::debug!(
-                instrument_id = %self.id,
-                "DollarRoll legs experienced distinct prepayment shifts under rate shock"
-            );
-        }
+        rebuilt.prepayment_spec =
+            Some(rate_risk_pool(&front_generic, base, bumped, as_of)?.prepayment_spec);
         Ok(Some(Box::new(rebuilt)))
     }
 

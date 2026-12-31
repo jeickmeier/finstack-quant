@@ -709,8 +709,9 @@ impl InflationLinkedBond {
         let target_dirty = (clean_price / 100.0 * self.notional.amount())
             + self.real_accrued_from(&schedule, as_of)?;
 
-        let (f_first, full_offsets) = self.real_semi_annual_offsets(&flows)?;
-        let price_fn = |y: f64| -> f64 {
+        let (f_first, full_offsets) =
+            self.validate_and_semi_annual_offsets(convention, &schedule, as_of, &flows)?;
+        let price_fn = |y: f64| -> Result<f64> {
             let mut sum = 0.0;
             for ((_, t, amt), k) in flows.iter().zip(&full_offsets) {
                 if *t <= 0.0 {
@@ -720,44 +721,71 @@ impl InflationLinkedBond {
                     RealYieldConvention::TipsAuction => {
                         let base1 = 1.0 + y * f_first / 2.0;
                         let base2 = 1.0 + y / 2.0;
-                        if base1 <= 0.0 || base2 <= 0.0 {
-                            return f64::NAN;
+                        if !base1.is_finite() || base1 <= 0.0 || !base2.is_finite() || base2 <= 0.0
+                        {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "TIPS auction yield {y} leaves compounding domain (1+yf/2={base1}, 1+y/2={base2})"
+                            )));
                         }
                         1.0 / (base1 * base2.powf(*k))
                     }
                     RealYieldConvention::UkDmo3Month => {
                         let base = 1.0 + y / 2.0;
-                        if base <= 0.0 {
-                            return f64::NAN;
+                        if !base.is_finite() || base <= 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "UK DMO 3-month yield {y} leaves compounding domain (1+y/2={base})"
+                            )));
                         }
                         base.powf(-(f_first + *k))
                     }
                     RealYieldConvention::FrenchCnoAnnual => {
                         let base = 1.0 + y;
-                        if base <= 0.0 {
-                            return f64::NAN;
+                        if !base.is_finite() || base <= 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "French CNO annual yield {y} leaves compounding domain (1+y={base})"
+                            )));
                         }
                         base.powf(-*t)
                     }
                     RealYieldConvention::Street => {
-                        let m = self.frequency.payments_per_year().unwrap_or(2.0);
+                        let m = self.frequency.payments_per_year()?;
                         let base = 1.0 + y / m;
-                        if base <= 0.0 {
-                            return f64::NAN;
+                        if !base.is_finite() || base <= 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "Street yield {y} leaves compounding domain (1+y/m={base})"
+                            )));
                         }
                         base.powf(-m * *t)
                     }
                 };
                 sum += amt.amount() * df;
             }
-            sum
+            if !sum.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "non-finite real bond price at yield {y}"
+                )));
+            }
+            Ok(sum)
         };
 
         let solver = BrentSolver::new(1e-12, 200)?;
         let lo = -0.50;
         let hi = 1.00;
-        let y = solver.solve_in_bracket(|r| Ok(price_fn(r) - target_dirty), lo, hi)?;
-        let residual = (price_fn(y) - target_dirty).abs();
+        let f_lo = price_fn(lo)? - target_dirty;
+        let f_hi = price_fn(hi)? - target_dirty;
+        if f_lo.abs() <= 1e-10 * self.notional.amount().max(1.0) {
+            return Ok(lo);
+        }
+        if f_hi.abs() <= 1e-10 * self.notional.amount().max(1.0) {
+            return Ok(hi);
+        }
+        if f_lo.signum() == f_hi.signum() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real yield ({convention:?}) quote is not bracketed in [{lo}, {hi}]; dirty residuals are {f_lo} and {f_hi}"
+            )));
+        }
+        let y = solver.solve_in_bracket(|r| Ok(price_fn(r)? - target_dirty), lo, hi)?;
+        let residual = (price_fn(y)? - target_dirty).abs();
         let tol = 1e-6 * self.notional.amount().max(1.0);
         if !residual.is_finite() || residual > tol {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -783,7 +811,8 @@ impl InflationLinkedBond {
         let y = self.real_yield_with_convention(clean, as_of, convention)?;
         let schedule = self.real_cashflow_schedule()?;
         let flows = self.real_flow_times(&schedule, as_of)?;
-        let (f_first, full_offsets) = self.real_semi_annual_offsets(&flows)?;
+        let (f_first, full_offsets) =
+            self.validate_and_semi_annual_offsets(convention, &schedule, as_of, &flows)?;
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         let mut weighted = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for ((_, t, amt), k) in flows.iter().zip(&full_offsets) {
@@ -826,28 +855,62 @@ impl InflationLinkedBond {
         Ok(weighted.get_total()? / p0)
     }
 
-    /// Extract the remaining first semiannual fraction `f` and subsequent full-period
-    /// offsets `k` from positive-time flows ordered by date.
-    fn real_semi_annual_offsets(&self, flows: &[(Date, f64, Money)]) -> Result<(f64, Vec<f64>)> {
-        let first_date = flows
+    /// Validate convention preconditions and extract exact ICMA `Act/Act`
+    /// fractional first period `f = r / s` plus integer subsequent full-period
+    /// offsets `k >= 0` (Rec 05 §2).
+    fn validate_and_semi_annual_offsets(
+        &self,
+        convention: RealYieldConvention,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        as_of: Date,
+        flows: &[(Date, f64, Money)],
+    ) -> Result<(f64, Vec<f64>)> {
+        use crate::bond::pricing::quote_conversions::IcmaClock;
+
+        match convention {
+            RealYieldConvention::TipsAuction => {
+                if self.frequency != Tenor::semi_annual() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "TIPS auction real yield requires semi-annual frequency, got {}",
+                        self.frequency
+                    )));
+                }
+            }
+            RealYieldConvention::UkDmo3Month => {
+                if self.frequency != Tenor::semi_annual() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "UK DMO 3-month real yield requires semi-annual frequency, got {}",
+                        self.frequency
+                    )));
+                }
+                if self.lag != InflationLag::months(3) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "UK DMO 3-month real yield requires a 3-month lag, got {:?}",
+                        self.lag
+                    )));
+                }
+            }
+            RealYieldConvention::FrenchCnoAnnual | RealYieldConvention::Street => {
+                return Ok((0.0, vec![0.0; flows.len()]));
+            }
+        }
+
+        let raw_flows = Self::real_flows_from(schedule, as_of);
+        let icma_times = IcmaClock::new(self.period_params())?.flow_times(&raw_flows, as_of)?;
+        let first_icma_t = icma_times
             .iter()
             .filter(|(_, t, _)| *t > 0.0)
-            .map(|(d, _, _)| *d)
-            .min()
-            .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
-        let first_t = flows
-            .iter()
-            .find(|(d, t, _)| *d == first_date && *t > 0.0)
             .map(|(_, t, _)| *t)
+            .min_by(|a, b| a.total_cmp(b))
             .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
-        let f_first = first_t * 2.0;
-        let offsets = flows
+        let f_first = first_icma_t * 2.0;
+        let offsets = icma_times
             .iter()
             .map(|(_, t, _)| {
                 if *t <= 0.0 {
                     0.0
                 } else {
-                    ((*t - first_t) * 2.0).max(0.0)
+                    ((*t - first_icma_t) * 2.0).round().max(0.0)
                 }
             })
             .collect();

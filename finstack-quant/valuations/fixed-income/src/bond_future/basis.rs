@@ -373,7 +373,22 @@ pub fn delivery_invoice(
     .amount();
     let delivery_accrued = bond_accrued * (delivered_face / bond.notional.amount());
     let clean_invoice_raw = (delivered_face / 100.0) * invoice_mark * cf;
-    let clean_invoice_rounded = (clean_invoice_raw * 100.0 + 0.5).floor() / 100.0;
+    let clean_invoice_rounded = {
+        use rust_decimal::prelude::ToPrimitive;
+        use rust_decimal::{Decimal, RoundingStrategy};
+        let dec = Decimal::try_from(clean_invoice_raw).map_err(|_| {
+            Error::Validation(format!(
+                "clean_invoice_raw ({clean_invoice_raw}) cannot be represented as Decimal"
+            ))
+        })?;
+        dec.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+            .to_f64()
+            .ok_or_else(|| {
+                Error::Validation(format!(
+                    "rounded clean invoice ({dec}) cannot be represented as f64"
+                ))
+            })?
+    };
     let total_invoice = clean_invoice_rounded + delivery_accrued;
     let sign = match future.terms.position {
         finstack_quant_valuations_core::instruments::Position::Long => 1.0,
@@ -610,5 +625,18 @@ mod tests {
         assert!((inv.clean_invoice_rounded - 97_097.63).abs() < 1e-9);
         assert_eq!(inv.holder_cash_flow, -inv.total_invoice);
         assert_eq!(inv.holder_security_face, 100_000.0);
+
+        // Exact half-cent tie in binary64 (35.855 -> 35.86 half-up, not 35.85).
+        let tie = delivery_invoice(
+            &future,
+            "TEST-NOTE",
+            35.855 / 0.9633,
+            100.0,
+            date!(2025 - 03 - 15),
+            &MarketContext::new(),
+            date!(2025 - 03 - 01),
+        )
+        .expect("half-cent tie");
+        assert_eq!(tie.clean_invoice_rounded, 35.86);
     }
 }

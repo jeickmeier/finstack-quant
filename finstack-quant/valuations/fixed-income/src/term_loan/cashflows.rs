@@ -413,33 +413,57 @@ fn build_schedule(
         plan = plan.with_funded_installments()?;
     }
     let schedule = plan.project_as_of(market, as_of)?;
-    // Reject contractual cash sweeps that exceed the live pre-sweep balance
-    // rather than silently capping them (Rec 07).
+    // Reject contractual cash sweeps whose combined requested amount on a date
+    // exceeds the actual emitted prepayment (covers both same-date amortization
+    // reducing available balance and multiple sweeps sharing a date; Rec 07).
     if let Some(cov) = &loan.covenants {
+        let mut requested_by_date = BTreeMap::<Date, f64>::new();
         for sweep in &cov.cash_sweeps {
             if sweep.amount.amount() > 0.0 && sweep.date <= effective_maturity {
-                let actual_prepay: f64 = schedule
-                    .get_flows()
-                    .iter()
-                    .filter(|cf| {
-                        cf.get_date() == sweep.date
-                            && cf.get_kind() == finstack_quant_core::cashflow::CFKind::PrePayment
-                    })
-                    .map(|cf| cf.get_amount().amount())
-                    .sum();
-                let pre_day = sweep.date.previous_day().unwrap_or(sweep.date);
-                let pre_bal = schedule.outstanding_at_dates(&[pre_day])?[0].amount();
-                if sweep.amount.amount() > pre_bal + 1e-6
-                    && actual_prepay + 1e-6 < sweep.amount.amount()
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Term loan '{}': cash sweep of {} on {} exceeds live balance {} (over-repaying sweeps are rejected)",
-                        loan.id,
-                        sweep.amount.amount(),
-                        sweep.date,
-                        pre_bal
-                    )));
+                *requested_by_date.entry(sweep.date).or_insert(0.0) += sweep.amount.amount();
+            }
+        }
+        for (sweep_date, total_requested) in requested_by_date {
+            let actual_prepay: f64 = schedule
+                .get_flows()
+                .iter()
+                .filter(|cf| {
+                    cf.get_date() == sweep_date
+                        && cf.get_kind() == finstack_quant_core::cashflow::CFKind::PrePayment
+                })
+                .map(|cf| cf.get_amount().amount())
+                .sum();
+            let scheduled_amort_shortfall = match &loan.amortization {
+                AmortizationSpec::CustomPrincipal { items }
+                | AmortizationSpec::Sculpted { items } => {
+                    let expected: f64 = items
+                        .iter()
+                        .filter(|(d, a)| *d == sweep_date && a.amount() > 0.0)
+                        .map(|(_, a)| a.amount())
+                        .sum();
+                    if expected > 0.0 {
+                        let actual_amort: f64 = schedule
+                            .get_flows()
+                            .iter()
+                            .filter(|cf| {
+                                cf.get_date() == sweep_date
+                                    && cf.get_kind()
+                                        == finstack_quant_core::cashflow::CFKind::Amortization
+                            })
+                            .map(|cf| cf.get_amount().amount())
+                            .sum();
+                        actual_amort + 1e-6 < expected
+                    } else {
+                        false
+                    }
                 }
+                _ => false,
+            };
+            if actual_prepay + 1e-6 < total_requested || scheduled_amort_shortfall {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Term loan '{}': cash sweep(s) totaling {total_requested} on {sweep_date} exceed live available balance (only {actual_prepay} prepaid; over-repaying sweeps are rejected)",
+                    loan.id
+                )));
             }
         }
     }
@@ -741,5 +765,88 @@ mod tests {
         let expected_second = 1_260.273_972_602_739_8;
         assert!((fees[0].get_amount().amount() - expected_first).abs() < 1e-8);
         assert!((fees[1].get_amount().amount() - expected_second).abs() < 1e-8);
+    }
+
+    #[test]
+    fn over_repaying_sweeps_reject_same_date_amort_and_duplicates() {
+        use super::super::spec::{CashSweepEvent, TermLoanCovenantEvents};
+
+        // Case A: scheduled amort (400k) + sweep (700k) sharing one date > 1M live balance.
+        let mut loan = TermLoan::example().expect("example");
+        loan.notional_limit = Money::from((1_000_000_i64, Currency::USD));
+        loan.issue_date = date!(2025 - 01 - 01);
+        loan.maturity = date!(2027 - 01 - 01);
+        loan.business_day_convention = BusinessDayConvention::Unadjusted;
+        let sweep_date = date!(2026 - 01 - 01);
+        loan.amortization = AmortizationSpec::CustomPrincipal {
+            items: vec![(sweep_date, Money::from((400_000_i64, Currency::USD)))],
+        };
+        loan.covenants = Some(TermLoanCovenantEvents {
+            cash_sweeps: vec![CashSweepEvent {
+                date: sweep_date,
+                amount: Money::from((700_000_i64, Currency::USD)),
+            }],
+            ..Default::default()
+        });
+        let err = generate_cashflows(&loan, &MarketContext::new(), loan.issue_date)
+            .expect_err("amort + sweep exceeding live balance must error");
+        assert!(
+            err.to_string().contains("exceed live available balance"),
+            "{err}"
+        );
+
+        // Case B: two sweeps of 600k sharing the same date > 1M live balance.
+        loan.amortization = AmortizationSpec::None;
+        loan.covenants = Some(TermLoanCovenantEvents {
+            cash_sweeps: vec![
+                CashSweepEvent {
+                    date: sweep_date,
+                    amount: Money::from((600_000_i64, Currency::USD)),
+                },
+                CashSweepEvent {
+                    date: sweep_date,
+                    amount: Money::from((600_000_i64, Currency::USD)),
+                },
+            ],
+            ..Default::default()
+        });
+        let err = generate_cashflows(&loan, &MarketContext::new(), loan.issue_date)
+            .expect_err("duplicate same-date sweeps exceeding balance must error");
+        assert!(
+            err.to_string().contains("exceed live available balance"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn ddtl_custom_principal_cannot_exceed_cumulative_draws() {
+        let mut loan = TermLoan::example().expect("example");
+        loan.issue_date = date!(2025 - 01 - 01);
+        loan.maturity = date!(2027 - 01 - 01);
+        loan.notional_limit = Money::from((1_000_000_i64, Currency::USD));
+        loan.ddtl = Some(DdtlSpec {
+            commitment: Money::from((1_000_000_i64, Currency::USD)),
+            availability_start: date!(2025 - 01 - 01),
+            availability_end: date!(2026 - 12 - 31),
+            draws: vec![DrawEvent {
+                date: date!(2025 - 06 - 01),
+                amount: Money::from((300_000_i64, Currency::USD)),
+            }],
+            commitment_steps: vec![],
+            usage_fee_bp: Decimal::ZERO,
+            commitment_fee_bp: Decimal::ZERO,
+            fee_base: CommitmentFeeBase::Undrawn,
+            oid_policy: None,
+        });
+        loan.amortization = AmortizationSpec::CustomPrincipal {
+            items: vec![(
+                date!(2025 - 09 - 01),
+                Money::from((500_000_i64, Currency::USD)),
+            )],
+        };
+        let err = loan
+            .validate()
+            .expect_err("DDTL amortization exceeding cumulative draws must fail validate()");
+        assert!(err.to_string().contains("exceed funded principal"), "{err}");
     }
 }

@@ -1036,3 +1036,79 @@ fn icma_real_yield_times_follow_the_contractual_roll_day() -> Result<()> {
     }
     Ok(())
 }
+
+/// Independent 50-digit Python Decimal pins for Rec 05 §2-§4 real-yield
+/// conventions, analytic durations, validation guards, and bond breakeven.
+#[test]
+fn real_yield_conventions_and_breakeven_vs_bond() -> Result<()> {
+    use super::types::RealYieldConvention;
+    use crate::bond::Bond;
+    use finstack_quant_core::types::Rate;
+    use rust_decimal::Decimal;
+
+    let as_of = d(2025, Month::January, 15);
+    let maturity = d(2030, Month::January, 15);
+    let mut tips = InflationLinkedBond::example()?;
+    tips.issue_date = as_of;
+    tips.maturity = maturity;
+    tips.real_coupon = Decimal::new(4, 2);
+    tips.frequency = Tenor::semi_annual();
+    tips.day_count = DayCount::ActActIsma;
+    tips.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
+
+    let y_tips = tips.real_yield_with_convention(100.0, as_of, RealYieldConvention::TipsAuction)?;
+    let d_tips = tips.real_duration_with_convention(as_of, RealYieldConvention::TipsAuction)?;
+    assert!((y_tips - 0.04).abs() < 1e-10, "y_tips={y_tips}");
+    assert!(
+        (d_tips - 4.491_292_503_121_118).abs() < 1e-9,
+        "d_tips={d_tips}"
+    );
+
+    let mut uk8 = tips.clone();
+    uk8.indexation_method = IndexationMethod::Uk;
+    uk8.lag = InflationLag::months(8);
+    assert!(
+        uk8.real_yield_with_convention(100.0, as_of, RealYieldConvention::UkDmo3Month)
+            .is_err()
+    );
+
+    let mut fr = tips.clone();
+    fr.frequency = Tenor::annual();
+    fr.day_count = DayCount::ActActIsma;
+    assert!(
+        fr.real_yield_with_convention(100.0, as_of, RealYieldConvention::TipsAuction)
+            .is_err()
+    );
+    let y_fr = fr.real_yield_with_convention(100.0, as_of, RealYieldConvention::FrenchCnoAnnual)?;
+    let d_fr = fr.real_duration_with_convention(as_of, RealYieldConvention::FrenchCnoAnnual)?;
+    assert!((y_fr - 0.04).abs() < 1e-10, "y_fr={y_fr}");
+    assert!((d_fr - 4.451_822_331_016_206).abs() < 1e-9, "d_fr={d_fr}");
+
+    let mut nom_bond = Bond::with_convention(
+        "UST-5Y-6PCT",
+        Money::from((1_000_000_i64, Currency::USD)),
+        Rate::from_percent(6.0)?,
+        as_of,
+        maturity,
+        crate::BondConvention::UsTreasury,
+        "USD-OIS",
+    )?;
+    nom_bond.settlement_convention = None;
+    let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, 0.70)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()?;
+    let bei = tips.breakeven_inflation_vs_bond(
+        &nom_bond,
+        100.0,
+        &MarketContext::new().insert(disc)?,
+        as_of,
+    )?;
+    assert!((bei - 0.019_703_960_015_379).abs() < 1e-9, "bei={bei}");
+    Ok(())
+}

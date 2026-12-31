@@ -113,3 +113,80 @@ impl MetricCalculator for TermLoanJumpToDefaultCalculator {
         Ok(recovery * recoverable_par + h_surviving - context.base_value.amount())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+    use std::sync::Arc;
+    use time::macros::date;
+
+    #[test]
+    fn term_loan_jtd_includes_same_day_coupon_and_due_par() {
+        let mut loan = TermLoan::example().expect("example");
+        loan.credit_curve_id = Some("HAZ".into());
+        loan.issue_date = date!(2024 - 03 - 01);
+        loan.maturity = date!(2026 - 03 - 01);
+        loan.frequency = finstack_quant_core::dates::Tenor::quarterly();
+        loan.notional_limit = Money::from((1_000_000_i64, Currency::USD));
+        // 10% of original principal on quarterly dates: after 3 prior quarters
+        // (700k left), Saturday 2025-03-01 drops 100k from interest-bearing balance
+        // (600k funded) and pays Monday 2025-03-03 (100k unpaid_due_par).
+        loan.amortization =
+            finstack_quant_cashflows::builder::AmortizationSpec::PercentOfOriginalPerPeriod {
+                fraction: rust_decimal::Decimal::new(10, 2),
+            };
+        loan.business_day_convention = finstack_quant_core::dates::BusinessDayConvention::Following;
+        loan.calendar_id = Some("weekends_only".into());
+        let as_of = date!(2025 - 03 - 01);
+        let disc = DiscountCurve::builder(loan.discount_curve_id.clone())
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (5.0, 0.80)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let haz = HazardCurve::builder("HAZ")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.40)
+            .knots([(0.01, 0.02), (5.0, 0.02)])
+            .build()
+            .expect("haz");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert(haz)
+            .expect("haz");
+        let base = Money::from((950_000_i64, Currency::USD));
+        let mut ctx = MetricContext::new(
+            Arc::new(loan.clone()),
+            Arc::new(market),
+            as_of,
+            base,
+            MetricContext::default_config(),
+        );
+        let jtd = TermLoanJumpToDefaultCalculator
+            .calculate(&mut ctx)
+            .expect("jtd");
+        let sched = crate::term_loan::cashflows::generate_cashflows(&loan, &ctx.curves, as_of)
+            .expect("sched");
+        let unpaid_par = crate::balance_path::principal_due_unpaid(&sched, as_of);
+        assert!(
+            (unpaid_par - 100_000.0).abs() < 1e-6,
+            "expected 100k unpaid due par on 2025-03-01, got {unpaid_par}"
+        );
+        // Recovery covers 600k funded + 100k unpaid_due_par = 700k -> 0.40 * 700k = 280k.
+        assert!(
+            (jtd - (0.40 * 700_000.0 - 950_000.0)).abs() < 1e-6,
+            "jtd={jtd}"
+        );
+    }
+}

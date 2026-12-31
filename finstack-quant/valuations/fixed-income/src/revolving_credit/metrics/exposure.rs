@@ -178,3 +178,86 @@ impl MetricCalculator for JumpToDefaultCalculator {
         Ok(recovery * drawn + (recovery - 1.0) * draw_at_default - context.base_value.amount())
     }
 }
+
+#[cfg(test)]
+mod stochastic_tests {
+    use super::*;
+    use crate::revolving_credit::{
+        CreditSpreadProcessSpec, DrawRepaySpec, McConfig, StochasticUtilizationSpec,
+        UtilizationProcess,
+    };
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+    use std::sync::Arc;
+    use time::macros::date;
+
+    #[test]
+    fn stochastic_revolver_jtd_and_recovery01_succeed() {
+        let as_of = date!(2025 - 01 - 01);
+        let mut facility = RevolvingCredit::example().expect("example");
+        facility.issue_date = as_of;
+        facility.maturity = date!(2026 - 01 - 01);
+        facility.commitment = Money::from((10_000_000_i64, Currency::USD));
+        facility.drawn = Money::from((4_000_000_i64, Currency::USD));
+        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        };
+        facility.credit_curve_id = None;
+        facility.recovery_rate = 0.40;
+        facility.leq = 0.50;
+        facility.instrument_pricing_overrides.model_config.mc_paths = Some(16);
+        facility
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("test".into());
+        facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
+            utilization_process: UtilizationProcess::MeanReverting {
+                theta: 0.4,
+                kappa: 1.0,
+                sigma: 0.0,
+                spread_sensitivity: 0.0,
+            },
+            mc_config: Some(McConfig {
+                correlation_matrix: None,
+                credit_spread_process: CreditSpreadProcessSpec::Constant(0.02),
+                interest_rate_process: None,
+                util_credit_corr: None,
+            }),
+        }));
+        let disc = DiscountCurve::builder(facility.discount_curve_id.clone())
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (3.0, 0.88)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let market = MarketContext::new().insert(disc).expect("market");
+        let base = facility.value(&market, as_of).expect("base");
+        let mut ctx = MetricContext::new(
+            Arc::new(facility),
+            Arc::new(market),
+            as_of,
+            base,
+            MetricContext::default_config(),
+        );
+        // Immediate default: 0.40 * 4M + (0.40 - 1.0) * (0.50 * 6M) = 1.6M - 1.8M = -0.2M
+        let jtd = JumpToDefaultCalculator.calculate(&mut ctx).expect("jtd");
+        assert!(
+            (jtd - (-200_000.0 - base.amount())).abs() < 1e-6,
+            "jtd={jtd}"
+        );
+        let r01 = Recovery01Calculator
+            .calculate(&mut ctx)
+            .expect("recovery01");
+        assert!(
+            r01.is_finite() && r01 > 0.0,
+            "higher recovery raises PV: {r01}"
+        );
+    }
+}

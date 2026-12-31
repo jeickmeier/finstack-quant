@@ -149,14 +149,14 @@ mod tests {
     use std::sync::Arc;
 
     use crate::convertible::ConvertibleBond;
-    use crate::convertible::pricing::{ConvertibleModel, price_convertible_bond_with_model};
+    use crate::convertible::pricing::ConvertibleModel;
     use crate::{AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment};
     use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -265,55 +265,66 @@ mod tests {
         assert!(err.to_string().contains("credit_curve_id"), "{err}");
     }
 
+    /// Independent closed-form TF pin (zero circularity, ADR 0039):
+    /// 1-year zero-coupon deep-OTM convertible (spot=0.001, ratio=10 -> parity 0.01),
+    /// flat continuous r = -ln(0.96) over 365/365 ACT/365F days, recovery R = 0.40,
+    /// hazard h = 0.035 -> spread = h*(1-R) = 0.021.
+    /// Closed-form TF dirty price = 1000 * exp(-(r + 0.021)*1.0) = 940.050205986681
+    /// (clean = 94.005020598668%).
     #[test]
-    fn implied_hazard_spread_recovers_input_hazard() {
+    fn implied_hazard_spread_recovers_closed_form_zero_coupon_hazard() {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
-        let target_h = 0.035;
-        let recovery = 0.40;
+        let maturity = Date::from_calendar_date(2026, Month::June, 2).expect("valid date");
         let mut bond = make_bond_without_credit_curve();
-        bond.credit_curve_id = Some("ISSUER-HZD".into());
-        bond.recovery_rate = Some(recovery);
+        bond.issue_date = as_of;
+        bond.maturity = maturity;
+        bond.recovery_rate = Some(0.40);
+        bond.cashflow_spec = crate::bond::CashflowSpec::Fixed(FixedCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate: rust_decimal::Decimal::ZERO,
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::annual(),
+                    day_count: DayCount::Act365F,
+                    business_day_convention: BusinessDayConvention::Unadjusted,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::None,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("schedule"),
+        });
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(94.005_020_598_668);
 
         let discount_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (10.0, 0.90)])
-            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .knots([(0.0, 1.0), (1.0, 0.96)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .day_count(DayCount::Act365F)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve");
-        let hazard = HazardCurve::builder("ISSUER-HZD")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .recovery_rate(recovery)
-            .knots([(0.01, target_h), (10.0, target_h)])
-            .build()
-            .expect("hazard");
         let market = finstack_quant_core::market_data::context::MarketContext::new()
             .insert(discount_curve)
             .expect("disc")
-            .insert(hazard)
-            .expect("hazard")
-            .insert_price("AAPL", MarketScalar::unitless(50.0).expect("spot"))
+            .insert_price("AAPL", MarketScalar::unitless(0.001).expect("spot"))
             .insert_price("AAPL-VOL", MarketScalar::unitless(0.25).expect("vol"))
             .insert_price("AAPL-DIVYIELD", MarketScalar::unitless(0.0).expect("div"));
 
-        let model = ConvertibleModel::TsiveriotisFernandes;
-        let dirty = price_convertible_bond_with_model(&bond, &market, as_of, model)
-            .expect("price")
-            .amount();
-        let accrued =
-            crate::convertible::pricing::calculate_accrued_interest(&bond, &market, as_of)
-                .expect("accrued");
-        bond.instrument_pricing_overrides
-            .market_quotes
-            .quoted_clean_price_pct = Some((dirty - accrued) / bond.notional.amount() * 100.0);
-
-        let solved = super::implied_hazard_spread(&bond, &market, as_of, model)
-            .expect("implied hazard spread");
+        let solved = super::implied_hazard_spread(
+            &bond,
+            &market,
+            as_of,
+            ConvertibleModel::TsiveriotisFernandes,
+        )
+        .expect("implied hazard spread");
         assert!(
-            (solved - target_h).abs() < 1e-7,
-            "solved={solved}, expected={target_h}"
+            (solved - 0.035).abs() < 1e-6,
+            "solved={solved}, expected=0.035"
         );
     }
 }

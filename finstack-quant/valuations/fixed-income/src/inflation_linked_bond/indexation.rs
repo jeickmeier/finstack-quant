@@ -306,7 +306,11 @@ impl InflationLinkedBond {
             return Ok(forward.max(1.0));
         }
 
-        // Compute the known (observed) contribution in ratio units for shifted mixed-anchor floors.
+        // Per Rec 04 §6: when the already-observed anchor contribution guarantees
+        // protection cannot pay (known_part >= 1.0), the floor increment is zero
+        // with no volatility lookup. Otherwise use the aggregate Black-76 ratio
+        // approximation F + BlackPut(F, 1.0, sigma, expiry) — never mix an
+        // aggregate K=1.0 vol with a shifted single-anchor strike.
         let known_part = match (reference.first, reference.second) {
             (InflationAnchor::Observed(obs), Some((InflationAnchor::Projected(_), weight))) => {
                 (1.0 - weight) * obs.value / self.base_cpi
@@ -319,8 +323,6 @@ impl InflationLinkedBond {
         if known_part >= 1.0 {
             return Ok(forward);
         }
-        let uncertain_mean = forward - known_part;
-        let effective_strike = 1.0 - known_part;
 
         let id = self.floor_vol_surface_id.as_ref().ok_or_else(|| Error::Validation(
             format!("InflationLinkedBond '{}' requires floor_vol_surface_id for unpublished protected CPI on {date}", self.id)))?;
@@ -346,8 +348,8 @@ impl InflationLinkedBond {
         )?;
         let sigma = finstack_quant_models::volatility::get_surface_vol(&surface, expiry, 1.0)?;
         let floor = finstack_quant_models::closed_form::black76_price(
-            uncertain_mean,
-            effective_strike,
+            forward,
+            1.0,
             sigma,
             expiry,
             finstack_quant_models::types::OptionType::Put,
@@ -403,5 +405,120 @@ mod rec04_tests {
             round_index_ratio_for_issue(IndexationMethod::Tips, tips_lag, 154.65 / ref_base)
                 .expect("tips ratio");
         assert_eq!(ratio, 1.000_11);
+    }
+
+    #[test]
+    fn jgbi_end_to_end_and_known_part_ge_one_skips_vol_lookup() {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::scalars::{
+            InflationExpectedRelease, InflationIndex, InflationObservation, InflationSeries,
+        };
+        use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+        use finstack_quant_core::money::Money;
+        use rust_decimal::Decimal;
+
+        let series = InflationSeries::new("JP-CPI", "base=2020", false, Currency::JPY, "first");
+        let obs = |m: time::Month, val: f64| InflationObservation {
+            reference_month: Date::from_calendar_date(2025, m, 1).expect("date"),
+            value: val,
+            available_on: Date::from_calendar_date(2025, m, 20).expect("pub"),
+        };
+        let index = InflationIndex::new(
+            "JP-CPI",
+            vec![
+                obs(time::Month::January, 100.0),
+                obs(time::Month::February, 102.0),
+                obs(time::Month::March, 106.0),
+            ],
+            series.clone(),
+            date!(2025 - 04 - 01),
+        )
+        .expect("index");
+        let market = MarketContext::new().insert_inflation_index(index);
+        let bond = InflationLinkedBond::builder()
+            .id("JGBI-TEST".into())
+            .notional(Money::from((100_000_i64, Currency::JPY)))
+            .real_coupon(Decimal::new(1, 3))
+            .frequency(finstack_quant_core::dates::Tenor::semi_annual())
+            .day_count(DayCount::Act365F)
+            .issue_date(date!(2024 - 03 - 10))
+            .maturity(date!(2034 - 03 - 10))
+            .base_cpi(100.0)
+            .base_date(date!(2024 - 03 - 10))
+            .indexation_method(IndexationMethod::Japanese)
+            .lag(InflationLag::months(3))
+            .deflation_protection(super::super::types::DeflationProtection::MaturityOnly)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
+            .stub(finstack_quant_core::dates::StubKind::None)
+            .discount_curve_id("JPY-OIS".into())
+            .inflation_index_id("JP-CPI".into())
+            .inflation_series(series)
+            .build()
+            .expect("bond");
+
+        assert_eq!(
+            bond.rounded_index_ratio_from_market(date!(2025 - 05 - 09), &market)
+                .expect("May 9"),
+            1.019_33
+        );
+        assert_eq!(
+            bond.rounded_index_ratio_from_market(date!(2025 - 05 - 10), &market)
+                .expect("May 10"),
+            1.02
+        );
+        assert_eq!(
+            bond.rounded_index_ratio_from_market(date!(2025 - 05 - 11), &market)
+                .expect("May 11"),
+            1.021_29
+        );
+
+        // Mixed anchor where known_part >= 1.0 skips vol lookup (floor_vol_surface_id is None).
+        let us_series = InflationSeries::new("US-CPI", "base=100", false, Currency::USD, "first");
+        let us_index = InflationIndex::new(
+            "US-CPI",
+            vec![InflationObservation {
+                reference_month: date!(2025 - 01 - 01),
+                value: 200.0,
+                available_on: date!(2025 - 02 - 15),
+            }],
+            us_series.clone(),
+            date!(2025 - 02 - 20),
+        )
+        .expect("us_index")
+        .with_expected_releases(vec![InflationExpectedRelease {
+            reference_month: date!(2025 - 02 - 01),
+            expected_release: date!(2025 - 03 - 15),
+            known_on: date!(2025 - 02 - 01),
+        }])
+        .expect("rel");
+        let infl_curve =
+            finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI")
+                .series(us_series.clone())
+                .base_date(date!(2025 - 01 - 01))
+                .day_count(DayCount::Act365F)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(ExtrapolationPolicy::Flat)
+                .knots([(0.0, 200.0), (1.0, 204.0)])
+                .build()
+                .expect("infl_curve");
+        let us_market = MarketContext::new()
+            .insert_inflation_index(us_index)
+            .insert(infl_curve)
+            .expect("curve");
+        let mut tips = InflationLinkedBond::example().expect("tips");
+        tips.floor_vol_surface_id = None;
+        tips.base_cpi = 100.0;
+        tips.inflation_series = us_series;
+        // On 2025-04-16: weight = 15/30 = 0.5; known_part = 0.5 * 200 / 100 = 1.0 >= 1.0.
+        let ratio = tips
+            .payment_index_ratio(
+                date!(2025 - 04 - 16),
+                &us_market,
+                date!(2025 - 02 - 20),
+                true,
+            )
+            .expect("known_part >= 1.0 must skip vol lookup");
+        assert!(ratio > 1.0, "ratio={ratio}");
     }
 }

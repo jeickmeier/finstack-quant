@@ -140,6 +140,25 @@ mod production_mortgage_audit {
             "{actual} versus {expected}"
         );
     }
+
+    #[test]
+    fn specialness_rejects_missing_repo_curve_id() {
+        let as_of = date!(2026 - 03 - 01);
+        let mut roll = crate::dollar_roll::DollarRoll::example().expect("roll");
+        roll.repo_curve_id = None;
+        let market = MarketContext::new();
+        let mut context = MetricContext::new(
+            Arc::new(roll),
+            Arc::new(market),
+            as_of,
+            Money::from((0_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        let err = RollSpecialnessCalculator
+            .calculate(&mut context)
+            .expect_err("missing repo_curve_id must error (no discount fallback)");
+        assert!(err.to_string().contains("repo_curve_id"), "{err}");
+    }
 }
 
 /// Prepayment-aware DV01 for the mortgage forwards and CMOs.

@@ -586,7 +586,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BondFuture {
         _market: &finstack_quant_core::market_data::context::MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let _ = finstack_quant_valuations_core::instruments::Instrument::validate_invariants(self);
         Err(finstack_quant_core::Error::Validation(
             "BondFuture physical delivery cannot be represented as a standalone cashflow schedule; use bond_future::delivery_invoice"
                 .to_string(),
