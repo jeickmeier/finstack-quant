@@ -176,10 +176,21 @@ fn check_case(reference: &Reference) -> Value {
         assert_eq!(path.path_id, id);
         let last = path.events.last().expect("exercise or expiration");
         if exercise_step == 0 {
-            assert_eq!(last.kind, "expire");
+            assert_eq!(
+                last.kind,
+                "expire",
+                "path {id} expected expiration at step {}, got {} at step {}",
+                f.indices.last().expect("expiry index"),
+                last.kind,
+                last.step
+            );
             assert_eq!(last.step, *f.indices.last().expect("expiry index"));
         } else {
-            assert_eq!(last.kind, "exercise");
+            assert_eq!(
+                last.kind, "exercise",
+                "path {id} expected exercise at step {exercise_step}, got {} at step {}; PV {} vs {expected_pv}; events: {:#?}",
+                last.kind, last.step, path.pv, path.events
+            );
             assert_eq!(last.step, exercise_step);
         }
         let error = (path.pv - expected_pv).abs();

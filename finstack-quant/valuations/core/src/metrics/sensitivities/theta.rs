@@ -64,9 +64,11 @@
 //! volatilities, including the FX quote at the opening ATM forward.
 //!
 //! Autocallables and cliquets under term GBM hold the opening quote grid
-//! fixed in time to expiry. The selected surface's clock moves with the
-//! valuation date, retaining its day count and calendar. A scalar volatility
-//! override continues to use the model clock without reading a surface.
+//! fixed at its calendar expiries. Date-aligned expiry coordinates move with
+//! the valuation date, retaining the clock's day count and calendar; numeric
+//! nodes that do not identify a calendar date retain their coordinates. A
+//! scalar volatility override continues to use the model clock without
+//! reading a surface.
 //!
 //! A European swaption backed by a dated SABR cube holds the admitted opening
 //! quote at its contractual expiry and tenor, preserving the cube's original
@@ -231,13 +233,123 @@ pub fn rolled_value(
                     clock.get_day_count(),
                     clock.get_context().clone(),
                 )?;
-                market
-                    .to_mut()
-                    .insert_surface_mut(surface.as_ref().clone().with_expiry_clock(next));
+                let rolled_surface = roll_vol_surface(surface, clock, next, rolled_date)?;
+                market.to_mut().insert_surface_mut(rolled_surface);
             }
         }
     }
     price(held, &market, rolled_date)
+}
+
+fn roll_vol_surface(
+    surface: &finstack_quant_core::market_data::surfaces::VolSurface,
+    opening_clock: &finstack_quant_core::dates::VolatilityClock,
+    next_clock: finstack_quant_core::dates::VolatilityClock,
+    rolled_date: Date,
+) -> Result<finstack_quant_core::market_data::surfaces::VolSurface> {
+    use finstack_quant_core::market_data::surfaces::VolSurface;
+
+    if surface.is_flat() {
+        return Ok(surface.clone().with_expiry_clock(next_clock));
+    }
+
+    let (_, secondary_count) = surface.grid_shape();
+    let retained_rows: Vec<(usize, f64)> = surface
+        .expiries()
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(row, expiry)| {
+            let remaining = match source_expiry_date(opening_clock, expiry)? {
+                Some(date) => next_clock.expiry_time(date)?,
+                None => expiry,
+            };
+            Ok((row, remaining))
+        })
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|(_, remaining)| *remaining > 0.0)
+        .collect();
+    if retained_rows.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "volatility surface '{}' has no unexpired quotes after rolling to {rolled_date}",
+            surface.id()
+        )));
+    }
+
+    let expiries: Vec<f64> = retained_rows.iter().map(|(_, expiry)| *expiry).collect();
+    let mut builder = VolSurface::builder(surface.id().as_str())
+        .expiries(&expiries)
+        .secondary_values(surface.secondary_values())
+        .secondary_axis(surface.secondary_axis())
+        .quote_type(surface.quote_type())
+        .interpolation_mode(surface.interpolation_mode())
+        .expiry_clock(next_clock);
+    if let Some(displacements) = surface.displacements() {
+        let rows: Vec<f64> = retained_rows
+            .iter()
+            .map(|(row, _)| displacements[*row])
+            .collect();
+        builder = builder.displacements(&rows);
+    }
+    for (row, _) in &retained_rows {
+        let start = row * secondary_count;
+        builder = builder.row(&surface.vols()[start..start + secondary_count]);
+    }
+    builder.build()
+}
+
+fn source_expiry_date(
+    clock: &finstack_quant_core::dates::VolatilityClock,
+    source_time: f64,
+) -> Result<Option<Date>> {
+    let reference = clock.get_reference_date();
+    let mut lower = 0_i64;
+    let mut upper = (source_time * 400.0).ceil() as i64 + 400;
+
+    while clock.expiry_time(
+        reference
+            .checked_add(time::Duration::days(upper))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "volatility expiry is outside the supported calendar range".into(),
+                )
+            })?,
+    )? < source_time
+    {
+        upper = upper.checked_mul(2).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "volatility expiry is outside the supported calendar range".into(),
+            )
+        })?;
+    }
+
+    while lower < upper {
+        let middle = lower + (upper - lower) / 2;
+        let date = reference
+            .checked_add(time::Duration::days(middle))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "volatility expiry is outside the supported calendar range".into(),
+                )
+            })?;
+        if clock.expiry_time(date)? < source_time {
+            lower = middle + 1;
+        } else {
+            upper = middle;
+        }
+    }
+
+    let date = reference
+        .checked_add(time::Duration::days(lower))
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "volatility expiry is outside the supported calendar range".into(),
+            )
+        })?;
+    let date_time = clock.expiry_time(date)?;
+    let tolerance = 1e-12 * source_time.abs().max(1.0);
+    Ok(((date_time - source_time).abs() <= tolerance).then_some(date))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -356,6 +468,10 @@ impl crate::metrics::MetricCalculator for GenericThetaAny {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
     use time::Month;
     use time::macros::date;
 
@@ -460,5 +576,52 @@ mod tests {
 
         let theta_date_1w = calculate_theta_date(base, tenor("1W"), Some(expiry)).expect("roll 1W");
         assert_eq!(theta_date_1w, expiry);
+    }
+
+    #[test]
+    fn theta_roll_rebases_term_surface_and_drops_expired_pillars() {
+        let as_of = date!(2026 - 04 - 30);
+        let rolled_date = date!(2026 - 05 - 01);
+        let clock = VolatilityClock::new(as_of, DayCount::Act365F, DayCountContextState::default())
+            .expect("valid opening clock");
+        let next_clock = VolatilityClock::new(
+            rolled_date,
+            DayCount::Act365F,
+            DayCountContextState::default(),
+        )
+        .expect("valid rolled clock");
+        let surface = VolSurface::builder("EQ-VOL")
+            .expiries(&[0.0027397260273972603, 0.2493150684931507, 0.25, 1.0])
+            .secondary_values(&[90.0, 100.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.1, 0.11])
+            .row(&[0.2, 0.21])
+            .row(&[0.25, 0.26])
+            .row(&[0.3, 0.31])
+            .expiry_clock(clock.clone())
+            .build()
+            .expect("valid opening surface");
+
+        let rolled = roll_vol_surface(&surface, &clock, next_clock, rolled_date)
+            .expect("future expiries remain available");
+
+        assert_eq!(
+            rolled.expiries().len(),
+            3,
+            "the opening-day expiry should be removed"
+        );
+        assert!((rolled.expiries()[0] - 0.2465753424657534).abs() <= 1e-15);
+        assert_eq!(rolled.expiries()[1], 0.25);
+        assert!((rolled.expiries()[2] - 0.9972602739726028).abs() <= 1e-15);
+        assert_eq!(rolled.vols(), &[0.2, 0.21, 0.25, 0.26, 0.3, 0.31]);
+        assert_eq!(
+            rolled
+                .expiry_clock()
+                .expect("rolled surface clock")
+                .get_reference_date(),
+            rolled_date
+        );
     }
 }
