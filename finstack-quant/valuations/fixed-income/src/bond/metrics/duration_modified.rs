@@ -41,13 +41,12 @@ impl MetricCalculator for ModifiedDurationCalculator {
             };
             let simple_denom = 1.0 + basis.yield_rate * w;
             let periodic_base = 1.0 + basis.yield_rate / frequency;
-            if simple_denom <= 0.0 || periodic_base <= 0.0 {
+            if simple_denom <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(
                     "Modified duration requires positive Moosmüller denominators".into(),
                 ));
             }
             let u = 1.0 / simple_denom;
-            let v = 1.0 / periodic_base;
             let mut d_price = finstack_quant_core::math::summation::NeumaierAccumulator::new();
             let mut k: u32 = 0;
             let mut prev_date = None;
@@ -60,12 +59,17 @@ impl MetricCalculator for ModifiedDurationCalculator {
                     prev_date = Some(date);
                 }
                 let p = f64::from(k.saturating_sub(1));
-                let df = if p <= 0.0 {
-                    u
+                let (df, tail_term) = if p <= 0.0 {
+                    (u, 0.0)
                 } else {
-                    u * periodic_base.powf(-p)
+                    if periodic_base <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Modified duration requires positive Moosmüller denominators".into(),
+                        ));
+                    }
+                    (u * periodic_base.powf(-p), (p / frequency) / periodic_base)
                 };
-                d_price.add(amount.amount() * df * (w * u + (p / frequency) * v))?;
+                d_price.add(amount.amount() * df * (w * u + tail_term))?;
             }
             return Ok(d_price.get_total()? / basis.price);
         }

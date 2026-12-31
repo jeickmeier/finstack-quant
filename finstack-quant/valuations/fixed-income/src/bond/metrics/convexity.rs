@@ -151,4 +151,95 @@ mod tests {
             .expect("convexity result");
         assert!(*result.get_measures().get("convexity").expect("convexity") > 0.0);
     }
+
+    #[test]
+    fn moosmuller_single_and_multi_period_duration_and_convexity() {
+        use super::ConvexityCalculator;
+        use crate::bond::metrics::YieldRiskBasis;
+        use crate::bond::pricing::quote_conversions::YieldCompounding;
+        use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+        use std::sync::Arc;
+
+        let as_of = date!(2025 - 01 - 01);
+        let d1 = date!(2025 - 04 - 01);
+        let d2 = date!(2025 - 10 - 01);
+        let bond = Bond::fixed(
+            "MOOS-TEST",
+            Money::from((100_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.06).expect("rate"),
+            as_of,
+            date!(2026 - 01 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .expect("bond");
+        let curves = Arc::new(MarketContext::new());
+
+        // Single-period: y = 0.06, m = 2, w = 0.25, CF = 102.
+        // P = 100.49261083743843, D_mod = 0.246305418719212, C = 0.121332718580893.
+        let mut ctx1 = MetricContext::new(
+            Arc::new(bond.clone()),
+            Arc::clone(&curves),
+            as_of,
+            Money::new(100.492_610_837_438_43, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        ctx1.computed.insert(MetricId::Ytm, 0.06);
+        ctx1.computed.insert(MetricId::DurationMac, 0.25);
+        ctx1.set_ext(YieldRiskBasis {
+            price: 100.492_610_837_438_43,
+            yield_rate: 0.06,
+            compounding: YieldCompounding::Moosmuller,
+            timed: Arc::new(vec![(d1, 0.25, Money::from((102_i64, Currency::USD)))]),
+        });
+        let dmod1 = super::super::duration_modified::ModifiedDurationCalculator
+            .calculate(&mut ctx1)
+            .expect("single-period Moosmuller D_mod");
+        let conv1 = ConvexityCalculator
+            .calculate(&mut ctx1)
+            .expect("single-period Moosmuller convexity");
+        assert!(
+            (dmod1 - 0.246_305_418_719_212).abs() < 1e-12,
+            "dmod1={dmod1}"
+        );
+        assert!(
+            (conv1 - 0.121_332_718_580_893).abs() < 1e-12,
+            "conv1={conv1}"
+        );
+
+        // Multi-period: y = 0.06, m = 2, w = 0.25, CFs = [(d1, 3), (d2, 103)].
+        // P = 101.47783251231529, D_mod = 0.717603373286089, C = 0.811070028339678.
+        let mut ctx2 = MetricContext::new(
+            Arc::new(bond),
+            curves,
+            as_of,
+            Money::new(101.477_832_512_315_29, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        ctx2.computed.insert(MetricId::Ytm, 0.06);
+        ctx2.computed.insert(MetricId::DurationMac, 0.74);
+        ctx2.set_ext(YieldRiskBasis {
+            price: 101.477_832_512_315_29,
+            yield_rate: 0.06,
+            compounding: YieldCompounding::Moosmuller,
+            timed: Arc::new(vec![
+                (d1, 0.25, Money::from((3_i64, Currency::USD))),
+                (d2, 0.75, Money::from((103_i64, Currency::USD))),
+            ]),
+        });
+        let dmod2 = super::super::duration_modified::ModifiedDurationCalculator
+            .calculate(&mut ctx2)
+            .expect("multi-period Moosmuller D_mod");
+        let conv2 = ConvexityCalculator
+            .calculate(&mut ctx2)
+            .expect("multi-period Moosmuller convexity");
+        assert!(
+            (dmod2 - 0.717_603_373_286_089).abs() < 1e-12,
+            "dmod2={dmod2}"
+        );
+        assert!(
+            (conv2 - 0.811_070_028_339_678).abs() < 1e-12,
+            "conv2={conv2}"
+        );
+    }
 }

@@ -54,7 +54,6 @@ impl ReturnFloorTemplate {
     pub(super) fn redemption(
         self,
         date: Date,
-        _outstanding: f64,
         cumulative_cash: f64,
         cumulative_target_pv: f64,
         accrued: f64,

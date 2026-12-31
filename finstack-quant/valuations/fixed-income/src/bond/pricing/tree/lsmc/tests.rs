@@ -2282,11 +2282,11 @@ fn return_floor_subtracts_partial_accrual_before_adding_it_once() {
         day_count: DayCount::Act365F,
     };
     let clean = floor
-        .redemption(time::macros::date!(2025 - 07 - 01), 100.0, 50.0, 0.0, 10.0)
+        .redemption(time::macros::date!(2025 - 07 - 01), 50.0, 0.0, 10.0)
         .expect("floor redemption");
     assert_eq!(clean, 140.0);
     let without_accrual = floor
-        .redemption(time::macros::date!(2025 - 07 - 01), 100.0, 50.0, 0.0, 0.0)
+        .redemption(time::macros::date!(2025 - 07 - 01), 50.0, 0.0, 0.0)
         .unwrap();
     assert_eq!(without_accrual, 150.0);
 }

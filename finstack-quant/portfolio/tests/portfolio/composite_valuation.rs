@@ -179,9 +179,23 @@ pub(super) fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
     )
     .expect("fixed bullet");
     if quoted {
+        use finstack_quant_valuations::instruments::fixed_income::bond::{
+            CallPut, CallPutSchedule,
+        };
         bond.instrument_pricing_overrides = bond
             .instrument_pricing_overrides
-            .with_quoted_clean_price_pct(100.0);
+            .with_quoted_clean_price_pct(100.0)
+            .with_hw1f_sigma(0.01)
+            .with_hw1f_mean_reversion(0.03);
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: date!(2027 - 01 - 01),
+                end: date!(2027 - 01 - 01),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: vec![],
+        });
     }
     composite(
         "MIXED",

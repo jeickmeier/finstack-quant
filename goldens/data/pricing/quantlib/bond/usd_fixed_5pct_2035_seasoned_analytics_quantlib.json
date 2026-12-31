@@ -1,10 +1,10 @@
 {
   "expected": {
     "accrued": 1.097222222222216,
-    "convexity": 0.5841590192420552,
+    "convexity": 58.41590192420552,
     "duration_mac": 7.118965615365199,
     "duration_mod": 6.936866795639229,
-    "dv01": -0.06891584470723251,
+    "yield_dv01": -0.06891584470723251,
     "ytm": 0.052501749014538766
   },
   "instrument": {
@@ -120,7 +120,7 @@
       "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
     },
     "convexity": {
-      "abs": 1e-08,
+      "abs": 1e-06,
       "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
     },
     "duration_mac": {
@@ -131,7 +131,7 @@
       "abs": 1e-08,
       "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
     },
-    "dv01": {
+    "yield_dv01": {
       "abs": 1e-08,
       "tolerance_reason": "QuantLib BondFunctions and Finstack solve and differentiate the same street yield on the same cashflows; tolerance permits only the yield solvers' residual."
     },

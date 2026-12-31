@@ -398,7 +398,6 @@ impl ReplayTemplate {
                         })?
                         .redemption(
                             entry.date,
-                            outstanding,
                             cumulative_distribution_cash,
                             cumulative_distribution_target_pv,
                             accrued,

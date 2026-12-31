@@ -453,4 +453,28 @@ mod tests {
         assert!((make_whole - maturity).abs() < 1e-12);
         assert!(make_whole - fixed_strike > 0.25);
     }
+
+    #[test]
+    fn moic_and_moic_to_worst_use_signed_net_intermediate_flows() {
+        let t0 = date!(2025 - 01 - 01);
+        let mid = date!(2025 - 07 - 01);
+        let mat = date!(2026 - 01 - 01);
+        let flows = vec![
+            (mid, Money::new(-10.0, Currency::USD).expect("money")),
+            (mat, Money::new(120.0, Currency::USD).expect("money")),
+        ];
+        // Signed net: (-10 + 120) / 100 = 1.10 (NOT 1.20 from clamping negative flow).
+        let moic = held_to_maturity_moic(&flows, t0, 100.0);
+        assert!((moic - 1.10).abs() < 1e-12, "got {moic}");
+
+        // To-worst path ending at `mid` with redemption 100 includes the -10 flow: 0.90.
+        let mut worst = moic;
+        let coupons_to_mid: f64 = flows
+            .iter()
+            .filter(|(d, _)| *d > t0 && *d <= mid)
+            .map(|(_, m)| m.amount())
+            .sum();
+        worst = worst.min((coupons_to_mid + 100.0) / 100.0);
+        assert!((worst - 0.90).abs() < 1e-12, "got {worst}");
+    }
 }

@@ -714,27 +714,36 @@ fn overnight_period_growth(
     let mut factor = 1.0_f64;
     let mut obs = start;
     while obs < end {
-        let next = if cal.is_business_day(obs)? {
-            obs.add_business_days(1, cal)?
+        let fixing_date = if cal.is_business_day(obs)? {
+            obs
         } else {
-            // Find the next business day after a holiday/weekend start.
-            obs.add_business_days(1, cal)?
+            // Non-business start dates use the preceding good business day's fixing.
+            obs.add_business_days(-1, cal)?
         };
+        let next = obs.add_business_days(1, cal)?;
         let eff_end = next.min(end);
         let weight = (eff_end - obs).whole_days() as f64 / basis;
         let rate = match seasoned {
-            Some((market, as_of, index)) if obs < as_of => {
+            Some((market, as_of, index)) if fixing_date < as_of => {
                 let fixing_id =
                     finstack_quant_core::market_data::fixings::fixing_series_id(index.as_str());
                 let fixings = market.get_series(&fixing_id).map_err(|_| {
                     finstack_quant_core::Error::Validation(format!(
                         "Seasoned overnight asset swap requires historical fixing series '{}' for value date {}",
-                        fixing_id, obs
+                        fixing_id, fixing_date
                     ))
                 })?;
-                fixings.get_value_exact(obs)?
+                fixings.get_value_exact(fixing_date)?
             }
-            _ => finstack_quant_cashflows::builder::project_overnight_rate(fwd, obs, next, basis)?,
+            _ => {
+                let fixing_next = fixing_date.add_business_days(1, cal)?;
+                finstack_quant_cashflows::builder::project_overnight_rate(
+                    fwd,
+                    fixing_date,
+                    fixing_next,
+                    basis,
+                )?
+            }
         };
         let step_factor = 1.0 + rate * weight;
         if !step_factor.is_finite() || step_factor <= 0.0 {
@@ -798,7 +807,40 @@ pub(crate) fn build_asset_swap_terms(
         } else {
             bond.notional.amount()
         };
+        if !settlement_face.is_finite() || settlement_face <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "asset swap spreads require positive principal outstanding at settlement for bond '{}', got {settlement_face}",
+                bond.id.as_str()
+            )));
+        }
+        // Separate contractual intermediate principal repayments (`d < exit_date`)
+        // from coupon/premium cash so amortizing notionals and pro-rata market
+        // ASW principal exchanges remain exact.
+        let mut intermediate_by_date = std::collections::BTreeMap::<Date, f64>::new();
+        for flow in schedule.get_flows() {
+            let amount = flow.get_amount().amount();
+            if flow.get_date() > settlement
+                && flow.get_date() < exit_date
+                && flow.get_kind().is_principal_like()
+                && amount > 0.0
+            {
+                *intermediate_by_date.entry(flow.get_date()).or_default() += amount;
+            }
+        }
+        let mut repayments = Vec::new();
+        let mut intermediate_repaid =
+            finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for (&d, &amt) in &intermediate_by_date {
+            repayments.push((d, amt));
+            intermediate_repaid.add(amt)?;
+        }
+        let remaining_principal = (settlement_face - intermediate_repaid.get_total()?).max(0.0);
+        if remaining_principal > 0.0 {
+            repayments.push((exit_date, remaining_principal));
+        }
+
         let mut c_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        let mut remaining_to_strip = intermediate_by_date;
         let mut final_amt = 0.0_f64;
         for (d, m) in flows {
             if *d <= settlement {
@@ -807,31 +849,36 @@ pub(crate) fn build_asset_swap_terms(
             if *d == exit_date {
                 final_amt += m.amount();
             } else {
-                c_pv.add(m.amount() * disc.df_on_date(*d)? / df_settlement)?;
+                let mut cash_amt = m.amount();
+                if let Some(prin_left) = remaining_to_strip.get_mut(d)
+                    && *prin_left > 0.0
+                {
+                    let strip = cash_amt.min(*prin_left);
+                    cash_amt -= strip;
+                    *prin_left -= strip;
+                }
+                if cash_amt != 0.0 {
+                    c_pv.add(cash_amt * disc.df_on_date(*d)? / df_settlement)?;
+                }
             }
         }
-        // Separate contractual coupon vs redemption at `exit_date` using the
-        // schedule's coupon rows when present.
-        let exit_coupon: f64 = schedule
-            .get_flows()
-            .iter()
-            .filter(|f| {
-                f.get_date() == exit_date
-                    && f.get_kind().is_coupon()
-                    && ex_coupon
-                        .map(|r| r.is_detached(f.get_date(), settlement))
-                        .transpose()
-                        .ok()
-                        .flatten()
-                        != Some(true)
-            })
-            .map(|f| f.get_amount().amount())
-            .sum();
-        let redemption_amt = final_amt - exit_coupon;
-        c_pv.add(exit_coupon * disc.df_on_date(exit_date)? / df_settlement)?;
+        // Check ex-coupon detachment errors cleanly (never swallow errors).
+        for f in schedule.get_flows() {
+            if f.get_date() == exit_date
+                && f.get_kind().is_coupon()
+                && let Some(rule) = ex_coupon
+            {
+                let _ = rule.is_detached(f.get_date(), settlement)?;
+            }
+        }
+        // Any excess above par principal retired at `exit_date` (coupon, call
+        // premium, or inter-coupon accrued) stays in `c_pv` rather than scaling
+        // with `(1 - P / N_0)` in pro-rata market ASW.
+        let exit_non_principal = final_amt - remaining_principal;
+        c_pv.add(exit_non_principal * disc.df_on_date(exit_date)? / df_settlement)?;
         let principal = AswPrincipalSchedule {
             settlement_face,
-            repayments: vec![(exit_date, redemption_amt)],
+            repayments,
         };
         (principal, c_pv.get_total()?, exit_date)
     } else {
@@ -1015,9 +1062,7 @@ pub(crate) fn settlement_asw_components(
 ) -> finstack_quant_core::Result<(f64, f64, f64)> {
     let terms = build_asset_swap_terms(bond, market, settlement, as_of, None, None, None)?;
     let n0 = terms.settlement_face;
-    let df_mat = terms.principal_pv / n0;
-    // Per-unit coupon PV net of `(A_pv / N_0 - df_mat)` matches bullet tests.
-    let _ = df_mat;
+    // Per-unit coupon PV net of amortizing principal exchange adjustment.
     Ok((
         terms.coupon_pv / n0,
         terms.float_pv / n0,
@@ -1357,6 +1402,113 @@ mod tests {
         assert!(
             (coupon_pv - expected_coupon_pv).abs() < 1e-12,
             "coupon_pv ({coupon_pv}) must match pure coupon PV ({expected_coupon_pv}) because df_maturity uses adjusted_end"
+        );
+    }
+
+    #[test]
+    fn overnight_period_growth_handles_weekend_start_using_preceding_business_day() {
+        // Saturday 2025-01-04 -> Monday 2025-01-06 (2 calendar days, Act/365F).
+        // Flat log-linear forward curve with pseudo-DF = exp(-0.0365 * t) so every
+        // 1-business-day step projects ~0.0365 simple daily rate; growth over 2 days
+        // must be 2/365 * rate (NOT 3/365 and NOT failing on weekend fixing date).
+        let base = date!(2025 - 01 - 02);
+        let sat = date!(2025 - 01 - 04);
+        let mon = date!(2025 - 01 - 06);
+        let fwd = ForwardCurve::builder("GBP-SONIA-OIS")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 1.0 / 1.04)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("fwd");
+        let growth = overnight_period_growth(&fwd, sat, mon, DayCount::Act365F, "gblo", None)
+            .expect("weekend start must resolve preceding business day");
+        // Preceding good business day is Friday 2025-01-03; 1-business-day span
+        // [Fri, Mon) = 3 days at (1.04^(3/365) - 1) / (3/365). Over 2 days [Sat, Mon):
+        let expected = ((1.04_f64.powf(3.0 / 365.0) - 1.0) / 3.0) * 2.0;
+        assert!(
+            (growth - expected).abs() < 1e-12,
+            "growth={growth}, expected={expected}"
+        );
+    }
+
+    #[test]
+    fn workout_exit_separates_intermediate_principal_and_call_premium_from_par_redemption() {
+        use finstack_quant_cashflows::builder::AmortizationSpec;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::BusinessDayConvention;
+        use finstack_quant_core::money::Money;
+
+        let as_of = date!(2025 - 01 - 01);
+        let mid = date!(2026 - 01 - 01);
+        let exit = date!(2027 - 01 - 01);
+        let maturity = date!(2028 - 01 - 01);
+        let mut fixed = crate::bond::CashflowSpec::fixed(0.06, Tenor::annual(), DayCount::Act365F)
+            .expect("spec");
+        if let crate::bond::CashflowSpec::Fixed(spec) = &mut fixed {
+            spec.schedule
+                .update(|input| {
+                    input.business_day_convention = BusinessDayConvention::Unadjusted;
+                    input.stub = StubKind::None;
+                    input.calendar_id = Some("weekends_only".into());
+                })
+                .expect("schedule");
+        }
+        let mut bond = Bond::builder()
+            .id("ASW-WORKOUT-AMORT".into())
+            .notional(Money::from((100_i64, Currency::USD)))
+            .issue_date(as_of)
+            .maturity(maturity)
+            .cashflow_spec(crate::bond::CashflowSpec::amortizing(
+                fixed,
+                AmortizationSpec::LinearTo {
+                    final_notional: Money::new(25.0, Currency::USD).expect("money"),
+                },
+            ))
+            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+                std::num::NonZeroU32::MIN,
+            ))
+            .discount_curve_id("DISC".into())
+            .build()
+            .expect("bond");
+        bond.settlement_convention = None;
+        let disc = DiscountCurve::builder("DISC")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 0.96), (2.0, 0.92), (3.0, 0.88)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let market = MarketContext::new().insert(disc).expect("market");
+        // Intermediate amort at 2026-01-01 = 25, coupon = 6 (total 31).
+        // Workout exit at 2027-01-01 retires remaining par 75 + coupon 4.5 + call premium 2 = 81.5.
+        let workout_flows = vec![
+            (mid, Money::new(31.0, Currency::USD).expect("money")),
+            (exit, Money::new(81.5, Currency::USD).expect("money")),
+        ];
+        let terms = build_asset_swap_terms(
+            &bond,
+            &market,
+            as_of,
+            as_of,
+            None,
+            None,
+            Some((exit, &workout_flows)),
+        )
+        .expect("workout ASW terms");
+        let expected_principal_pv = 25.0 * 0.96 + 75.0 * 0.92;
+        let expected_coupon_pv = 6.0 * 0.96 + (4.5 + 2.0) * 0.92;
+        assert!(
+            (terms.principal_pv - expected_principal_pv).abs() < 1e-10,
+            "principal_pv={}, expected={expected_principal_pv}",
+            terms.principal_pv
+        );
+        assert!(
+            (terms.coupon_pv - expected_coupon_pv).abs() < 1e-10,
+            "coupon_pv={}, expected={expected_coupon_pv}",
+            terms.coupon_pv
         );
     }
 }

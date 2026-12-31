@@ -677,7 +677,6 @@ fn forward_asw_helpers_admit_amortizing_and_refuse_pik() {
 fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
     use finstack_quant_cashflows::builder::AmortizationSpec;
     use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
-    use finstack_quant_core::types::Rate;
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_fixed_income::BondQuoteInput;
     use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes;
@@ -714,7 +713,6 @@ fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
         .expect("amortizing bond");
     bond.settlement_convention = None;
     bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-1Y".into());
-    let _ = Rate::from_decimal(0.06).expect("rate");
 
     let disc = DiscountCurve::builder("DISC")
         .base_date(as_of)

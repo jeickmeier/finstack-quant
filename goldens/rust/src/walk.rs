@@ -324,8 +324,11 @@ fn validate_required_pricing_risk_metrics(fixture: &GoldenFixture) -> Result<(),
         return Err("rates pricing fixtures must assert dv01".to_string());
     }
 
-    if domain.starts_with("fixed_income.") && !has_expected_metric(fixture, "dv01") {
-        return Err("fixed-income pricing fixtures must assert dv01".to_string());
+    if domain.starts_with("fixed_income.")
+        && !has_expected_metric(fixture, "dv01")
+        && !has_expected_metric(fixture, "yield_dv01")
+    {
+        return Err("fixed-income pricing fixtures must assert dv01 or yield_dv01".to_string());
     }
 
     if domain.starts_with("credit.") {
