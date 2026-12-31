@@ -28,7 +28,7 @@ pub(super) fn allocate_realized_loss(
     pay_date: Date,
 ) -> Result<()> {
     let write_down_at_default = matches!(
-        instrument.effective_loss_allocation(),
+        instrument.effective_loss_allocation()?,
         crate::structured_credit::LossAllocationPolicy::WriteDown
     );
 

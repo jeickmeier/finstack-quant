@@ -41,7 +41,8 @@ impl MetricCalculator for Recovery01Calculator {
         let recovery_up = bumped(RECOVERY_BUMP)?;
         let recovery_down = bumped(-RECOVERY_BUMP)?;
 
-        let achieved_bump = effective_recovery(&recovery_up) - effective_recovery(&recovery_down);
+        let achieved_bump = effective_recovery(&recovery_up, &instrument.credit_model.default_spec)
+            - effective_recovery(&recovery_down, &instrument.credit_model.default_spec);
 
         let mut inst_up = instrument.clone();
         inst_up.credit_model.recovery_spec = recovery_up;
@@ -70,15 +71,34 @@ impl MetricCalculator for Recovery01Calculator {
 }
 
 /// Recovery rate a bumped spec actually applies: the flat `rate`, or one
-/// minus the normalized severity-vector average weighted by positive entries.
-fn effective_recovery(spec: &finstack_quant_cashflows::builder::RecoveryModelSpec) -> f64 {
+/// minus the default-mass-weighted severity vector average when a monthly
+/// severity vector is configured. Falls back to equal weighting only when the
+/// default spec yields zero weight across the severity horizon.
+fn effective_recovery(
+    spec: &finstack_quant_cashflows::builder::RecoveryModelSpec,
+    default_spec: &finstack_quant_cashflows::builder::DefaultModelSpec,
+) -> f64 {
     match spec.curve() {
         finstack_quant_cashflows::builder::RecoveryCurve::Vector {
             severity_by_month: severities,
             ..
         } => {
             if severities.is_empty() {
-                0.0
+                return 0.0;
+            }
+            let mut weighted_sev = 0.0_f64;
+            let mut total_weight = 0.0_f64;
+            let mut survival = 1.0_f64;
+            for (idx, &severity) in severities.iter().enumerate() {
+                let month = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+                let hazard = default_spec.mdr(month, None).unwrap_or(0.0).max(0.0);
+                let weight = survival * hazard;
+                weighted_sev += weight * severity;
+                total_weight += weight;
+                survival *= (1.0 - hazard).max(0.0);
+            }
+            if total_weight > 0.0 {
+                1.0 - weighted_sev / total_weight
             } else {
                 1.0 - severities.iter().sum::<f64>() / severities.len() as f64
             }

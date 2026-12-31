@@ -399,7 +399,16 @@ fn test_reinvestment_end_reconciles_pool_outstanding() {
         end: reinvest_end,
         is_active: true,
         amortizing_tranches: Vec::new(),
-        assumptions: None,
+        assumptions: Some(
+            finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 700.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            },
+        ),
         criteria: ReinvestmentCriteria::default(),
     });
 
@@ -490,7 +499,16 @@ fn test_reinvestment_vs_no_reinvestment_produces_consistent_results() {
         end: reinvest_end,
         is_active: true,
         amortizing_tranches: Vec::new(),
-        assumptions: None,
+        assumptions: Some(
+            finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 700.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            },
+        ),
         criteria: ReinvestmentCriteria::default(),
     });
 

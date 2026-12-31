@@ -1728,7 +1728,16 @@ mod early_amortization_tests {
             end: revolving_end(),
             is_active: true,
             amortizing_tranches: Vec::new(),
-            assumptions: None,
+            assumptions: Some(
+                finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentAssumptions {
+                    spread_bp: 1000.0,
+                    price_pct: 100.0,
+                    maturity_months: 120,
+                    forward_curve_id: None,
+                    reset_lag_days: None,
+                    all_in_floor_bp: None,
+                },
+            ),
             criteria: ReinvestmentCriteria::default(),
         });
         let tranches = TrancheStructure::new(vec![

@@ -285,8 +285,10 @@ fn stochastic_helper_methods_toggle_flags() {
 // Deterministic credit inputs give identical paths. Discount the same
 // schedule at the base mark and apply the declared -10% scenario offline.
 // USD 1e-8 covers accrual and summation rounding across the loans and recovery tail.
-const ABS_MARK: f64 = 1_082_860.615_269_827;
-const ABS_DOWN_TEN: f64 = 974_574.553_742_844_3;
+// Live recovery tail delta from 58-digit Python Decimal projection (Rec 14,
+// no $100 pool cleanup threshold): -0.486_187_210_962 USD on 1M pool.
+const ABS_MARK: f64 = 1_082_860.129_082_616;
+const ABS_DOWN_TEN: f64 = 974_574.116_174_354_4;
 
 #[test]
 fn price_with_metrics_returns_base_value_when_no_metrics_or_hedges() {
@@ -377,8 +379,8 @@ fn tranche_and_stochastic_pricing_apply_scenario_price_shock_once() {
     assert!((baseline_tranche - ABS_MARK).abs() < 1e-8);
     assert!((shocked_tranche - ABS_DOWN_TEN).abs() < 1e-8);
     for (result, expected, clean) in [
-        (&baseline_stochastic, ABS_MARK, 108.286_061_526_982_69),
-        (&shocked_stochastic, ABS_DOWN_TEN, 97.457_455_374_284_42),
+        (&baseline_stochastic, ABS_MARK, 108.286_012_908_261_6),
+        (&shocked_stochastic, ABS_DOWN_TEN, 97.457_411_617_435_44),
     ] {
         assert!((result.npv.amount() - expected).abs() < 1e-8);
         assert_eq!(result.clean_price, None);

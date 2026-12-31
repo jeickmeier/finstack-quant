@@ -777,7 +777,7 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     state.collect_diagnostics = collect_diagnostics;
     state.valuation_date = as_of;
     state.incentive_fee = instrument.fees.as_ref().and_then(|fees| fees.incentive_fee);
-    state.loss_recognition = instrument.effective_loss_recognition();
+    state.loss_recognition = instrument.effective_loss_recognition()?;
     state.reserve_covers_principal_at_final = instrument
         .waterfall_rules
         .as_ref()

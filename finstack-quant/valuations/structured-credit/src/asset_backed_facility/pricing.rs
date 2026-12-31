@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::types::{AmortizationEvent, AssetBackedFacility};
 use crate::structured_credit::{
     CallAssumption, CoverageRules, CoverageTestSpec, EarlyAmortizationSpec, LossAllocationPolicy,
-    Metadata, ReinvestmentCriteria, ReinvestmentPeriod, SimulationDiagnostics, StructuredCredit,
-    Tranche, TrancheCashflows, TrancheStructure, WaterfallRules,
+    LossRecognition, Metadata, ReinvestmentAssumptions, ReinvestmentCriteria, ReinvestmentPeriod,
+    SimulationDiagnostics, StructuredCredit, Tranche, TrancheCashflows, TrancheStructure,
+    WaterfallRules,
 };
 use crate::structured_credit::{TrancheDraw, TrancheReadvance};
 use finstack_quant_cashflows::CashflowProvider;
@@ -146,12 +147,38 @@ impl AssetBackedFacility {
         pool.reinvestment_period = if pool.instruments.is_some() {
             None
         } else {
+            let total_bal = pool.total_balance()?.amount();
+            let weighted_rate = if total_bal > 0.0 {
+                pool.assets
+                    .iter()
+                    .map(|a| a.balance.amount() * a.rate)
+                    .sum::<f64>()
+                    / total_bal
+                    + pool
+                        .rep_lines
+                        .as_deref()
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(|r| r.balance.amount() * r.rate)
+                        .sum::<f64>()
+                        / total_bal
+            } else {
+                0.0
+            };
+            let maturity_months = self.closing_date.months_until(self.maturity)?.max(1);
             Some(ReinvestmentPeriod {
                 end: self.effective_revolving_end(),
                 is_active: true,
                 criteria: ReinvestmentCriteria::default(),
                 amortizing_tranches: Vec::new(),
-                assumptions: None,
+                assumptions: Some(ReinvestmentAssumptions {
+                    spread_bp: weighted_rate * BASIS_POINTS_PER_UNIT,
+                    price_pct: 100.0,
+                    maturity_months,
+                    forward_curve_id: None,
+                    reset_lag_days: None,
+                    all_in_floor_bp: None,
+                }),
             })
         };
 
@@ -207,6 +234,7 @@ impl AssetBackedFacility {
                 ..CoverageRules::default()
             })
             .loss_allocation(LossAllocationPolicy::ParPreserving)
+            .loss_recognition(LossRecognition::AtDefault)
             .principal_covers_senior_interest(true);
         if let Some(calendar) = &self.calendar_id {
             builder = builder.calendar_id(calendar.clone());

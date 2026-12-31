@@ -217,12 +217,83 @@ def abs_cmbs_metrics() -> dict[str, object]:
     }
 
 
+def cmo_pac_support_3m_deal() -> dict[str, object]:
+    """Independent 3-month explicit-collateral Agency CMO PAC/Support deal reference.
+
+    Collateral: 100,000 face, 4.5% WAC, 25bp servicing, 25bp guarantee (4.0% net),
+    3-month WAM, 0 loan age at issue (2024-01-01), 0% PSA (pure level-pay) on
+    monthly payment dates (2024-02-26, 2024-03-25, 2024-04-25; 2024-02-25 is Sunday).
+    Structure: PAC 60,000 @ 3.5% (priority 1) with dated targets [25,000, 25,000, 10,000],
+    Support 40,000 @ 4.0% (priority 2).
+    """
+    as_of = date(2024, 1, 1)
+    pay_dates = [date(2024, 2, 26), date(2024, 3, 25), date(2024, 4, 25)]
+    pac_targets = [D(25_000), D(25_000), D(10_000)]
+
+    wac_m = D("0.045") / D(12)
+    bal = D(100_000)
+    pac_bal = D(60_000)
+    sup_bal = D(40_000)
+    rate_flat = D("0.04")
+
+    pac_flows: list[dict[str, object]] = []
+    sup_flows: list[dict[str, object]] = []
+    pac_pv = D(0)
+    sup_pv = D(0)
+    for m, (pay, target) in enumerate(zip(pay_dates, pac_targets, strict=True), start=1):
+        rem = 3 - m + 1
+        pmt = bal * wac_m / (D(1) - (D(1) + wac_m) ** (-rem))
+        sched_prin = min(bal, pmt - bal * wac_m)
+        bal -= sched_prin
+
+        pac_int = pac_bal * D("0.035") / D(12)
+        sup_int = sup_bal * D("0.040") / D(12)
+        pac_prin = min(pac_bal, target, sched_prin)
+        rem_prin = sched_prin - pac_prin
+        sup_prin = min(sup_bal, rem_prin)
+        rem_prin -= sup_prin
+        # Excess principal after support is retired sweeps back to PAC
+        if rem_prin > 0:
+            extra_pac = min(pac_bal - pac_prin, rem_prin)
+            pac_prin += extra_pac
+        pac_bal -= pac_prin
+        sup_bal -= sup_prin
+
+        df = (-rate_flat * act365f(as_of, pay)).exp()
+        pac_pv += (pac_int + pac_prin) * df
+        sup_pv += (sup_int + sup_prin) * df
+        pac_flows.append({
+            "date": pay.isoformat(),
+            "interest": float(pac_int),
+            "principal": float(pac_prin),
+            "ending_balance": float(pac_bal),
+        })
+        sup_flows.append({
+            "date": pay.isoformat(),
+            "interest": float(sup_int),
+            "principal": float(sup_prin),
+            "ending_balance": float(sup_bal),
+        })
+
+    return {
+        "description": "3-month explicit-collateral Agency CMO PAC/Support deal (100k pool @ 4.5% WAC / 4.0% net, 0% PSA, flat 4% Act/365F).",
+        "as_of": as_of.isoformat(),
+        "flat_rate": float(rate_flat),
+        "pac_targets": [{"date": d.isoformat(), "principal": float(t)} for d, t in zip(pay_dates, pac_targets, strict=True)],
+        "pac_pv": float(pac_pv),
+        "support_pv": float(sup_pv),
+        "pac_flows": pac_flows,
+        "support_flows": sup_flows,
+    }
+
+
 def main() -> None:
     """Write independent reference JSON."""
     payload = {
         "source": "58-digit Python Decimal independent reference, from goldens/data/valuations/generate_structured_credit_refs.py.",
         "cmo_sequential_single_period": cmo_sequential_single_period(),
         "cmo_pac_support_single_period": cmo_pac_support_single_period(),
+        "cmo_pac_support_3m_deal": cmo_pac_support_3m_deal(),
         "cmo_semiannual_zspread_act365f": cmo_semiannual_zspread_act365f(),
         "clo_writedown_opening_entitlement": clo_writedown_opening_entitlement(),
         "abs_cmbs_metrics": abs_cmbs_metrics(),

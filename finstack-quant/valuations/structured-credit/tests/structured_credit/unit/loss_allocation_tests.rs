@@ -123,34 +123,22 @@ fn clo(policy: Option<LossAllocationPolicy>) -> (StructuredCredit, Date) {
 }
 
 #[test]
-fn policy_defaults_follow_the_deal_type() {
-    assert_eq!(
-        LossAllocationPolicy::default_for(DealType::Clo),
-        LossAllocationPolicy::ParPreserving
-    );
-    assert_eq!(
-        LossAllocationPolicy::default_for(DealType::Abs),
-        LossAllocationPolicy::ParPreserving
-    );
-    assert_eq!(
-        LossAllocationPolicy::default_for(DealType::Rmbs),
-        LossAllocationPolicy::WriteDown
-    );
-    assert_eq!(
-        LossAllocationPolicy::default_for(DealType::Cmbs),
-        LossAllocationPolicy::WriteDown
-    );
+fn missing_loss_policy_or_recognition_is_rejected() {
     let (deal, _) = clo(None);
-    assert_eq!(
-        deal.effective_loss_allocation(),
-        LossAllocationPolicy::ParPreserving,
-        "a CLO with no explicit policy is par-preserving"
+    assert!(
+        deal.effective_loss_allocation().is_err(),
+        "explicit loss_allocation is required (family defaults removed)"
+    );
+    let (deal_rec, _) = rmbs(None);
+    assert!(
+        deal_rec.effective_loss_recognition().is_err(),
+        "explicit loss_recognition is required (family defaults removed)"
     );
 }
 
 #[test]
 fn clo_notes_keep_par_and_their_coupon_until_legal_final() {
-    let (deal, as_of) = clo(None);
+    let (deal, as_of) = clo(Some(LossAllocationPolicy::ParPreserving));
     let market = market(as_of);
     let results = deal
         .run_simulation(&market, as_of)
@@ -201,7 +189,7 @@ fn clo_notes_keep_par_and_their_coupon_until_legal_final() {
 
 #[test]
 fn residual_is_paid_only_after_the_junior_note_coupon() {
-    let (deal, as_of) = clo(None);
+    let (deal, as_of) = clo(Some(LossAllocationPolicy::ParPreserving));
     let market = market(as_of);
     let results = deal
         .run_simulation(&market, as_of)
@@ -240,15 +228,16 @@ fn write_down_policy_allocates_losses_at_default() {
     // The 15th quarterly default exhausts USD 10m of first-loss capital.
     assert_eq!(d_note.writedown_flows[0].0, d(2027, 10, 1));
     assert!((d_note.writedown_flows[0].1.amount() - 498_909.072_618_729).abs() < 1e-6);
-    let (par_preserving, _) = clo(None);
+    let (par_preserving, _) = clo(Some(LossAllocationPolicy::ParPreserving));
     let pp = par_preserving
         .run_simulation(&market, as_of)
         .map(|run| run.tranches)
         .expect("simulation");
-    // Independent ACT/360 coupons on USD 5m at par over 2,922 days
-    // and on D's declining balance at 5% annual CDR with 60% severity.
+    // Independent unadjusted ACT/360 coupons on USD 5m at par over 2,922 days
+    // and on D's opening pre-writedown balance per period (Decision #15 Option A)
+    // at 5% annual CDR with 60% severity (58-digit Python Decimal).
     assert!((pp["D"].total_interest.amount() - 4_870_000.0).abs() < 1e-6);
-    assert!((d_note.total_interest.amount() - 2_702_008.697_629_28).abs() < 1e-6);
+    assert!((d_note.total_interest.amount() - 2_854_340.522_465_303).abs() < 1e-6);
 }
 
 /// Two-class RMBS on a 100M bullet pool at 6%: A 90M / M 10M, CDR 3%,
@@ -332,11 +321,11 @@ fn rmbs(recognition: Option<LossRecognition>) -> (StructuredCredit, Date) {
 /// so the step-down passes and the mezzanine shares in principal.
 #[test]
 fn at_liquidation_books_the_loss_when_the_claim_settles() {
-    let (deal, as_of) = rmbs(None);
+    let (deal, as_of) = rmbs(Some(LossRecognition::AtLiquidation));
     assert_eq!(
-        deal.effective_loss_recognition(),
+        deal.effective_loss_recognition()
+            .expect("explicit recognition"),
         LossRecognition::AtLiquidation,
-        "RMBS defaults to at-liquidation recognition"
     );
     let market = market(as_of);
     let at_liquidation = deal
@@ -361,9 +350,10 @@ fn at_liquidation_books_the_loss_when_the_claim_settles() {
 
     // Full coupon on the undiminished 10M balance until the first settlement:
     // 10M × 7% × 29/360 for the February 2024 accrual (Act/360 notes).
-    // At-default recognition has already reduced M by USD 303,820.25.
+    // At-default recognition uses period-2 opening pre-writedown balance
+    // (Decision #15 Option A): 10M less period-1 loss, 58-digit Python Decimal.
     assert!((at_liquidation["M"].interest_flows[1].1.amount() - 56_388.888_888_889).abs() < 1e-6);
-    assert!((at_default["M"].interest_flows[1].1.amount() - 54_675.680_283_042).abs() < 1e-6);
+    assert!((at_default["M"].interest_flows[1].1.amount() - 55_531.197_441_207).abs() < 1e-6);
 
     // With the settled-loss trigger M shares the March 2027 recovery.
     assert_eq!(at_liquidation["M"].principal_flows[0].0, d(2027, 3, 1));

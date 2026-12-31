@@ -13,7 +13,14 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
+use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_goldens::data_path;
+use finstack_quant_valuations::instruments::fixed_income::cmo::{
+    AgencyCmo, CmoTranche, CmoTrancheType, CmoWaterfall, PacCollar, PacPayment, PacSchedule,
+};
+use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::{
+    AgencyMbsPassthrough, AgencyProgram, PoolType,
+};
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
     AssetPool, AssetType, DealType, DelinquencyModel, LossAllocationPolicy, LossRecognition,
     PoolAsset, StandardDealParams, StructuredCredit, Tranche, TrancheStructure,
@@ -27,9 +34,33 @@ use time::macros::date;
 
 #[derive(Deserialize)]
 struct Refs {
+    cmo_pac_support_3m_deal: CmoPacDealRef,
     cmo_semiannual_zspread_act365f: ZSpreadRef,
     clo_writedown_opening_entitlement: CloEntitlementRef,
     abs_cmbs_metrics: AbsCmbsRef,
+}
+
+#[derive(Deserialize)]
+struct PacTargetRef {
+    date: Date,
+    principal: f64,
+}
+
+#[derive(Deserialize)]
+struct CmoTrancheFlowRef {
+    interest: f64,
+    principal: f64,
+}
+
+#[derive(Deserialize)]
+struct CmoPacDealRef {
+    as_of: Date,
+    flat_rate: f64,
+    pac_targets: Vec<PacTargetRef>,
+    pac_pv: f64,
+    support_pv: f64,
+    pac_flows: Vec<CmoTrancheFlowRef>,
+    support_flows: Vec<CmoTrancheFlowRef>,
 }
 
 #[derive(Deserialize)]
@@ -325,4 +356,125 @@ fn abs_charge_off_and_cmbs_dscr_match_independent_references() {
         .price_with_metrics(&market, as_of, &[MetricId::CmbsDscr], Default::default())
         .expect("cmbs metrics");
     assert!((cmbs_res.get_measures()["cmbs_dscr"] - refs.cmbs.dscr).abs() < 1e-12);
+}
+
+#[test]
+fn agency_cmo_pac_support_deal_matches_independent_reference() {
+    let refs = load_refs().cmo_pac_support_3m_deal;
+    let as_of = refs.as_of;
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::flat("USD-OIS", as_of, refs.flat_rate, DayCount::Act365F)
+                .expect("curve"),
+        )
+        .expect("market");
+    let pool = AgencyMbsPassthrough::builder()
+        .id(InstrumentId::new("FN-3M-POOL"))
+        .pool_id("FN3M".into())
+        .agency(AgencyProgram::Fnma)
+        .pool_type(PoolType::Generic)
+        .original_face(usd(100_000.0))
+        .current_face(usd(100_000.0))
+        .wac(0.045)
+        .coupon(0.04)
+        .servicing_fee_bp(25.0)
+        .guarantee_fee_bp(25.0)
+        .wam_months(3)
+        .issue_date(as_of)
+        .issue_loan_age_months(0)
+        .maturity(date!(2024 - 04 - 01))
+        .prepayment_spec(PrepaymentModelSpec::psa(0.0).expect("0% PSA"))
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .day_count(DayCount::Thirty360)
+        .build()
+        .expect("pool");
+    let schedule = PacSchedule {
+        payments: refs
+            .pac_targets
+            .iter()
+            .map(|t| PacPayment {
+                date: t.date,
+                principal: t.principal,
+            })
+            .collect(),
+        collar: PacCollar::standard(),
+    };
+    let pac = CmoTranche {
+        id: "PAC".to_string(),
+        tranche_type: CmoTrancheType::Pac,
+        original_face: usd(60_000.0),
+        current_face: usd(60_000.0),
+        coupon: 0.035,
+        priority: 1,
+        pac_schedule: Some(schedule),
+    };
+    let support = CmoTranche {
+        id: "SUP".to_string(),
+        tranche_type: CmoTrancheType::Support,
+        original_face: usd(40_000.0),
+        current_face: usd(40_000.0),
+        coupon: 0.04,
+        priority: 2,
+        pac_schedule: None,
+    };
+    let make_cmo = |ref_id: &str| {
+        AgencyCmo::builder()
+            .id(InstrumentId::new(format!("FNR-PAC-{ref_id}")))
+            .deal_name("FNR 2024-PAC".into())
+            .agency(AgencyProgram::Fnma)
+            .issue_date(as_of)
+            .waterfall(CmoWaterfall::new(vec![pac.clone(), support.clone()]))
+            .reference_tranche_id(ref_id.to_string())
+            .collateral(Box::new(pool.clone()))
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect("cmo")
+    };
+
+    let pac_cmo = make_cmo("PAC");
+    let sup_cmo = make_cmo("SUP");
+    let pac_pv = pac_cmo.value(&market, as_of).expect("pac pv").amount();
+    let sup_pv = sup_cmo.value(&market, as_of).expect("sup pv").amount();
+    assert!(
+        (pac_pv - refs.pac_pv).abs() < 1e-6,
+        "PAC PV {pac_pv} vs {}",
+        refs.pac_pv
+    );
+    assert!(
+        (sup_pv - refs.support_pv).abs() < 1e-6,
+        "Support PV {sup_pv} vs {}",
+        refs.support_pv
+    );
+
+    // Check individual total cashflows against independent Decimal principal+interest
+    let pac_total_ref: f64 = refs
+        .pac_flows
+        .iter()
+        .map(|f| f.interest + f.principal)
+        .sum();
+    let sup_total_ref: f64 = refs
+        .support_flows
+        .iter()
+        .map(|f| f.interest + f.principal)
+        .sum();
+    let pac_zero_pv = pac_cmo
+        .value(
+            &MarketContext::new()
+                .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("c"))
+                .expect("m"),
+            as_of,
+        )
+        .expect("pac zero pv")
+        .amount();
+    let sup_zero_pv = sup_cmo
+        .value(
+            &MarketContext::new()
+                .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("c"))
+                .expect("m"),
+            as_of,
+        )
+        .expect("sup zero pv")
+        .amount();
+    assert!((pac_zero_pv - pac_total_ref).abs() < 1e-6);
+    assert!((sup_zero_pv - sup_total_ref).abs() < 1e-6);
 }

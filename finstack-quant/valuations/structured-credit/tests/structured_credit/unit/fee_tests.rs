@@ -364,7 +364,16 @@ fn incentive_fee_shares_principal_proceeds_above_the_hurdle() {
             is_active: true,
             criteria: Default::default(),
             amortizing_tranches: Vec::new(),
-            assumptions: None,
+            assumptions: Some(
+                finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentAssumptions {
+                    spread_bp: 800.0,
+                    price_pct: 100.0,
+                    maturity_months: 120,
+                    forward_curve_id: None,
+                    reset_lag_days: None,
+                    all_in_floor_bp: None,
+                },
+            ),
         },
     );
     let run = revolving

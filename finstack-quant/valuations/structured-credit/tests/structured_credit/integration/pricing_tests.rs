@@ -110,13 +110,13 @@ fn flat_discount_curve(rate: f64, base: Date) -> DiscountCurve {
     .expect("discount curve")
 }
 
-// Offline CPython projection with QuantLib 1.43 NYSE Following dates,
+// Offline 58-digit Python Decimal projection with NYSE Following dates,
 // 3.5% ACT/360 on opening note par and 4% ACT/365F continuous discounting.
 // ABS assumes monthly 1.5% ABS speed from month 12, 2% CDR and 45%
-// recovery after 12 months. At 2025-01-01 the first full December
-// coupon accrues to the holder. The USD 1e-6 bound covers float aggregation.
-const ABS_PV: f64 = 7_783_791.214_595_392;
-const ABS_CLEAN: f64 = 7_759_680.103_484_281;
+// recovery after 12 months, running live waterfall periods through the
+// recovery tail (no $100 cleanup threshold, Rec 14).
+const ABS_PV: f64 = 7_783_778.910_527_535;
+const ABS_CLEAN: f64 = 7_759_667.799_416_424;
 const ABS_ACCRUED: f64 = 24_111.111_111_111_11;
 
 // Basic Pricing Tests
@@ -183,7 +183,7 @@ fn test_structured_credit_dirty_price() {
     // Assert
     let result = result.expect("Structured credit clean/dirty pricing should succeed");
     assert!((result.get_measures()["dirty_price"] - ABS_PV).abs() < 1e-6);
-    assert!((result.get_measures()["dirty_price_pct"] - 97.297_390_182_442_4).abs() < 1e-10);
+    assert!((result.get_measures()["dirty_price_pct"] - 97.297_236_381_594_19).abs() < 1e-10);
 }
 
 #[test]
@@ -354,23 +354,21 @@ fn test_structured_credit_full_metric_suite() {
         14,
         "13 metrics plus the deal's CS01 component"
     );
-    // Same offline projection on quarterly dates with 20% CPR, 2% CDR
-    // and 60% recovery after 12 months. Bisection at the dirty par target
-    // gives the annual yield and quarterly spread. WAL weights principal
-    // only. Allow 0.01 bp for the yield solver, USD 1e-6 for values and
-    // 1e-10 for remaining rates, durations and life in years.
+    // Same offline 58-digit Python Decimal projection on quarterly dates with
+    // 20% CPR, 2% CDR, 60% recovery after 12 months, and live recovery tail
+    // (no $100 cleanup threshold, Rec 14).
     for (key, expected, tolerance) in [
         ("accrued", 71_555.555_555_555_55, 1e-6),
-        ("dirty_price", 7_844_055.047_250_233, 1e-6),
-        ("clean_price", 7_772_499.491_694_677, 1e-6),
-        ("wal", 2.375_577_641_785_521_4, 1e-10),
-        ("duration_mac", 2.228_855_237_628_971, 1e-10),
-        ("duration_mod", 2.228_513_575_581_769_3, 1e-10),
-        ("z_spread", -0.012_866_953_320_012_5, 1e-10),
-        ("cs01", -1_805.586_443_356_543, 1e-6),
-        ("cs01::TEST_CLO", -1_805.586_443_356_543, 1e-6),
-        ("spread_duration", 2.236_974_559_524_376_6, 1e-10),
-        ("ytm", 0.027_615_168_056_664_644, 1e-6),
+        ("dirty_price", 7_843_798.770_566_287, 1e-6),
+        ("clean_price", 7_772_243.215_010_732, 1e-6),
+        ("wal", 2.374_607_167_268_633, 1e-10),
+        ("duration_mac", 2.229_599_984_984_774, 1e-10),
+        ("duration_mod", 2.229_257_981_898_227, 1e-10),
+        ("z_spread", -0.012_877_176_935_16, 1e-10),
+        ("cs01", -1_806.239_269_858_347, 1e-6),
+        ("cs01::TEST_CLO", -1_806.239_269_858_347, 1e-6),
+        ("spread_duration", 2.237_783_358_395_066, 1e-10),
+        ("ytm", 0.027_604_733_458_754, 1e-6),
         ("wam", 3.626_712_328_767_123_2, 1e-10),
         ("cpr", 0.20, 1e-10),
         ("cdr", 0.02, 1e-10),
@@ -419,12 +417,12 @@ fn test_prepayment01_default01_nonzero_for_curve_specs() {
         )
         .expect("curve-spec sensitivity metrics should compute");
 
-    // Independent monthly Decimal schedule starting in seasoning month
-    // 12, with 9% CPR and 0.6% CDR plateaus from month 30. The one-bp
-    // shifts apply to the plateau rates, with cancellation at USD 7.85m.
-    assert!((result.value.amount() - 7_852_235.443_165_211).abs() < 1e-8);
-    assert!((result.get_measures()["prepayment01"] - 26.023_947_363_557).abs() < 1e-8);
-    assert!((result.get_measures()["default01"] - (-1_035.174_985_664_969)).abs() < 1e-8);
+    // Independent 58-digit Python Decimal schedule starting in seasoning month
+    // 12, with 9% CPR and 0.6% CDR plateaus from month 30 and live recovery tail
+    // (no $100 cleanup threshold, Rec 14).
+    assert!((result.value.amount() - 7_852_225.025_109_591).abs() < 1e-8);
+    assert!((result.get_measures()["prepayment01"] - 26.027_171_550_975).abs() < 1e-8);
+    assert!((result.get_measures()["default01"] - (-1_035.346_121_864_79)).abs() < 1e-8);
 }
 
 #[test]
@@ -491,28 +489,30 @@ fn test_scenario_price_shock_scales_structured_credit_pv_and_dollar_risk_once() 
     // 4% discounting on NYSE payment dates through 2030-01-02.
     // USD tolerances cover cancellation in central differences of USD 7m
     // PVs. The sensitivity checks retain the 1e-10 relative bound.
-    assert!((baseline_result.value.amount() - 7_648_159.908_057_906).abs() < 1e-8);
-    assert!((shocked_result.value.amount() - 6_883_343.917_252_115).abs() < 1e-8);
+    // Independent 58-digit Python Decimal projection with live recovery tail
+    // (no $100 cleanup threshold, Rec 14).
+    assert!((baseline_result.value.amount() - 7_648_128.474_682_803).abs() < 1e-8);
+    assert!((shocked_result.value.amount() - 6_883_315.627_214_523).abs() < 1e-8);
     let checks = [
         (
             MetricId::Prepayment01,
-            69.578_707_308_768,
-            62.620_836_577_891,
+            69.589_807_620_262,
+            62.630_826_858_236,
         ),
         (
             MetricId::Default01,
-            -1_288.243_314_890_839,
-            -1_159.418_983_401_755,
+            -1_288.391_299_269_071,
+            -1_159.552_169_342_164,
         ),
         (
             MetricId::Recovery01,
-            4_418.132_744_331_064,
-            3_976.319_469_897_957,
+            4_417.346_909_953_491,
+            3_975.612_218_958_142,
         ),
         (
             MetricId::Severity01,
-            -4_418.132_744_331_064,
-            -3_976.319_469_897_957,
+            -4_417.346_909_953_491,
+            -3_975.612_218_958_142,
         ),
     ];
     for (metric, base, stressed) in checks {
@@ -631,7 +631,7 @@ fn test_structured_credit_registry_wal_matches_cashflow_wal() {
     // after 12 months, NYSE following dates. Once the pool pays off in
     // January 2029, pending recoveries settle at their own release dates.
     // Act/365F years, allowing only floating-point summation noise.
-    let expected = 2.128_623_491_147_644;
+    let expected = 2.128_670_299_919_182;
     let actual = valuation.get_measures()["wal"];
 
     assert!(
@@ -794,20 +794,20 @@ fn test_sensitivity01_in_native_units() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("sensitivity metrics should compute");
-    // USD per bp of CPR and USD per percentage point of recovery.
-    assert!((result.value.amount() - 7_648_159.908_057_906).abs() < 1e-8);
+    // USD per bp of CPR and USD per percentage point of recovery (live recovery tail, Rec 14).
+    assert!((result.value.amount() - 7_648_128.474_682_803).abs() < 1e-8);
     assert!(
-        (result.get_measures()[MetricId::Prepayment01.as_str()] - 69.578_707_308_768).abs() < 1e-8
+        (result.get_measures()[MetricId::Prepayment01.as_str()] - 69.589_807_620_262).abs() < 1e-8
     );
     assert!(
-        (result.get_measures()[MetricId::Recovery01.as_str()] - 4_418.132_744_331_064).abs() < 1e-8
+        (result.get_measures()[MetricId::Recovery01.as_str()] - 4_417.346_909_953_491).abs() < 1e-8
     );
 
     let mut higher_cpr = sc.clone();
     higher_cpr.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.062).expect("valid model");
     let pv = higher_cpr.value(&market, test_date()).expect("6.2% CPR");
-    assert!((pv.amount() - 7_649_549.345_016_298).abs() < 1e-8);
+    assert!((pv.amount() - 7_649_518.133_094_146).abs() < 1e-8);
 
     sc.credit_model.recovery_spec = finstack_quant_cashflows::builder::RecoveryModelSpec::constant(
         0.45,
@@ -815,5 +815,5 @@ fn test_sensitivity01_in_native_units() {
     )
     .expect("valid recovery");
     let pv = sc.value(&market, test_date()).expect("45% recovery");
-    assert!((pv.amount() - 7_670_250.571_779_561).abs() < 1e-8);
+    assert!((pv.amount() - 7_670_215.209_232_571).abs() < 1e-8);
 }

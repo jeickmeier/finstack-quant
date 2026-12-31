@@ -166,9 +166,11 @@ mod tests {
         let spread = calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");
         assert!(spread.abs() < 1e-8, "spread {spread}");
         // The same cash at discounted clean prices, bisected on a spread that
-        // compounds semiannually over the 30/360 clock. The continuous spreads
-        // would be 44.76 bp and 136.50 bp.
-        for (clean_pct, expected) in [(95.0, 0.004_581_277_236_041), (92.0, 0.014_003_338_366_917)]
+        // compounds semiannually over the discount curve's ACT/365F clock
+        // (Decision #17 Option A, 2026-12-22 semiannual compounding).
+        // Independently verified with 58-digit Python Decimal bisection
+        // (scratch/verify_sc_refs.py).
+        for (clean_pct, expected) in [(95.0, 0.004_579_702_726_465), (92.0, 0.013_998_557_479_335)]
         {
             let spread =
                 calculate_tranche_zspread(&cmo, clean_pct, &market, as_of).expect("zspread");

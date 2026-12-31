@@ -103,16 +103,18 @@ fn test_structured_credit_bucketed_dv01_computed() {
         )
         .expect("bucketed DV01");
     assert_eq!(result.metric_series(&MetricId::BucketedDv01).len(), 11);
-    assert!((result.value.amount() - 4_859_306.628_070_747).abs() < 1e-6);
-    assert!((result.get_measures()["bucketed_dv01"] - (-1_015.640_217_717_325_3)).abs() < 1e-6);
+    // Independent 58-digit Python Decimal projection with live recovery tail
+    // (no $100 pool cleanup threshold, Rec 14).
+    assert!((result.value.amount() - 4_859_296.365_062_223).abs() < 1e-6);
+    assert!((result.get_measures()["bucketed_dv01"] - (-1_015.661_403_617_969)).abs() < 1e-6);
     for (tenor, expected) in [
-        ("3m", -8.963_127_948_938_903),
-        ("6m", -25.743_862_525_587_45),
-        ("1y", -100.984_096_151_202_01),
-        ("2y", -214.407_309_889_078_25),
-        ("3y", -476.754_909_598_678_86),
-        ("5y", -188.786_371_894_769_08),
-        ("7y", -0.000_539_709_070_717_516_5),
+        ("3m", -8.963_127_948_939),
+        ("6m", -25.743_862_525_587),
+        ("1y", -100.984_096_151_202),
+        ("2y", -214.407_309_889_078),
+        ("3y", -476.705_863_787_448),
+        ("5y", -188.856_603_606_643),
+        ("7y", -0.000_539_709_071),
         ("10y", 0.0),
         ("15y", 0.0),
         ("20y", 0.0),
@@ -138,20 +140,22 @@ fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
         )
         .expect("credit sensitivity at model value");
     assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 11);
+    // Independent 58-digit Python Decimal projection with live recovery tail
+    // (Rec 14) and covering upper-bound cash-band CS01 allocation (Rec 21).
     for key in ["cs01", "cs01::TEST_ABS", "bucketed_cs01"] {
         assert!(
-            (result.get_measures()[key] - (-995.364_597_097_519)).abs() < 1e-6,
+            (result.get_measures()[key] - (-995.385_353_179)).abs() < 1e-6,
             "{key}"
         );
     }
     for (tenor, expected) in [
-        ("3m", -8.785_317_110_520),
-        ("6m", -25.232_713_363_821),
-        ("1y", -98.976_022_674_234),
-        ("2y", -210.135_316_916_797),
-        ("3y", -467.226_160_253_447),
-        ("5y", -185.008_537_899_300),
-        ("7y", -0.000_528_879_401),
+        ("3m", -5.093_280_137),
+        ("6m", -12.233_810_681),
+        ("1y", -35.901_466_303),
+        ("2y", -161.956_398_128),
+        ("3y", -247.736_993_533),
+        ("5y", -532.270_363_415),
+        ("7y", -0.193_040_981),
         ("10y", 0.0),
         ("15y", 0.0),
         ("20y", 0.0),

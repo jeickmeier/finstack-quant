@@ -41,6 +41,67 @@
       "support_ending_balance": 40000.0
     }
   },
+  "cmo_pac_support_3m_deal": {
+    "description": "3-month explicit-collateral Agency CMO PAC/Support deal (100k pool @ 4.5% WAC / 4.0% net, 0% PSA, flat 4% Act/365F).",
+    "as_of": "2024-01-01",
+    "flat_rate": 0.04,
+    "pac_targets": [
+      {
+        "date": "2024-02-26",
+        "principal": 25000.0
+      },
+      {
+        "date": "2024-03-25",
+        "principal": 25000.0
+      },
+      {
+        "date": "2024-04-25",
+        "principal": 10000.0
+      }
+    ],
+    "pac_pv": 59796.60624604025,
+    "support_pv": 39894.36920935926,
+    "pac_flows": [
+      {
+        "date": "2024-02-26",
+        "interest": 175.0,
+        "principal": 25000.0,
+        "ending_balance": 35000.0
+      },
+      {
+        "date": "2024-03-25",
+        "interest": 102.08333333333333,
+        "principal": 25000.0,
+        "ending_balance": 10000.0
+      },
+      {
+        "date": "2024-04-25",
+        "interest": 29.166666666666668,
+        "principal": 10000.0,
+        "ending_balance": 0.0
+      }
+    ],
+    "support_flows": [
+      {
+        "date": "2024-02-26",
+        "interest": 133.33333333333334,
+        "principal": 8208.645248128252,
+        "ending_balance": 31791.35475187175
+      },
+      {
+        "date": "2024-03-25",
+        "interest": 105.97118250623916,
+        "principal": 8333.177667808734,
+        "ending_balance": 23458.177084063016
+      },
+      {
+        "date": "2024-04-25",
+        "interest": 78.19392361354339,
+        "principal": 23458.177084063016,
+        "ending_balance": 0.0
+      }
+    ]
+  },
   "cmo_semiannual_zspread_act365f": {
     "description": "3-flow cash stream on flat 4% continuous ACT/365F curve, semiannual Z-spread (Decision #17 Option A).",
     "as_of": "2024-01-15",

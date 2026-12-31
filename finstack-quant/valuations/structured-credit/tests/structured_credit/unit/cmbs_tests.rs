@@ -326,13 +326,13 @@ fn yield_maintenance_premium_is_the_lost_coupon_over_the_remaining_term() {
     let without = periods(&control);
     let with = periods(&penalised);
     // Same 20% CPR ledger, with a 3% coupon shortfall from February 1,
-    // 2024 through January 1, 2029 at Act/365.25 on the prepaid amount.
+    // 2024 through January 1, 2029 at Act/365F (1,796 days) on the prepaid amount.
     assert_eq!(with[0].payment_date, d(2024, 2, 1));
     assert!((without[0].pool_balance.amount() - 9_815_765.298_737_517).abs() < 1e-6);
     assert!((without[0].interest_collections.amount() - 66_666.666_666_666_67).abs() < 1e-6);
     let collected = with[0].interest_collections.amount();
     assert!(
-        (collected - 93_844.122_392_943_48).abs() < 1e-6,
+        (collected - 93_862.737_088_646_35).abs() < 1e-6,
         "{collected}"
     );
 }
