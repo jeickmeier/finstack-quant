@@ -174,8 +174,8 @@ impl SwaptionHullWhitePricer {
         // mandatory grid date so the exercise decision lands exactly on a
         // grid point.
         let config = HullWhiteTreeConfig::new(
-            hw_params.kappa,
-            hw_params.sigma,
+            hw_params.kappa(),
+            hw_params.get_sigma(0.0)?,
             swaption
                 .instrument_pricing_overrides
                 .model_config
@@ -423,14 +423,13 @@ mod tests {
 
     /// Builds a single-curve swaption priced over a flat discount curve.
     fn example_single_curve() -> (finstack_quant_core::dates::Date, Swaption, MarketContext) {
-        use finstack_quant_core::market_data::scalars::MarketScalar;
-        use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
 
         let as_of = date(2025, 1, 1);
         let mut swaption = Swaption::example().expect("example");
         swaption.underlying_float_leg.forward_curve_id =
             swaption.underlying_fixed_leg.discount_curve_id.clone();
-        let (kappa_key, sigma_key) = hw1f_scalar_keys(swaption.get_discount_curve_id().as_str());
         let market = MarketContext::new()
             .insert(flat_discount_with_tenor(
                 swaption.get_discount_curve_id().as_str(),
@@ -438,25 +437,24 @@ mod tests {
                 0.03,
                 10.0,
             ))
-            .expect("insert market curve");
-        let market = market
-            .insert_price(
-                &kappa_key,
-                MarketScalar::unitless(0.05).expect("valid scalar"),
-            )
-            .insert_price(
-                &sigma_key,
-                MarketScalar::unitless(0.01).expect("valid scalar"),
-            );
+            .expect("insert market curve")
+            .insert_swaption_hw1f(SwaptionHullWhiteModel {
+                curve_id: swaption.get_discount_curve_id().clone(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                kappa: 0.05,
+                sigma: 0.01,
+            })
+            .expect("scoped hw1f");
         (as_of, swaption, market)
     }
 
-    /// When the `MarketContext` carries a fitted `{curve}_HW1F_*` pair, the
-    /// pricer must consume it: changing that complete pair changes PV.
+    /// When the `MarketContext` carries a fitted `SwaptionHullWhiteModel`, the
+    /// pricer must consume it: changing that block changes PV.
     #[test]
     fn hw_swaption_uses_calibrated_market_scalars() {
-        use finstack_quant_core::market_data::scalars::MarketScalar;
-        use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
 
         let (as_of, swaption, baseline_market) = example_single_curve();
         let baseline_pv = SwaptionHullWhitePricer::default()
@@ -465,17 +463,16 @@ mod tests {
             .value
             .amount();
 
-        let (kappa_key, sigma_key) = hw1f_scalar_keys(swaption.get_discount_curve_id().as_str());
         // Fitted sigma deliberately far from the baseline 0.01.
         let calibrated_market = baseline_market
-            .insert_price(
-                &kappa_key,
-                MarketScalar::unitless(0.10).expect("valid scalar"),
-            )
-            .insert_price(
-                &sigma_key,
-                MarketScalar::unitless(0.025).expect("valid scalar"),
-            );
+            .insert_swaption_hw1f(SwaptionHullWhiteModel {
+                curve_id: swaption.get_discount_curve_id().clone(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                kappa: 0.10,
+                sigma: 0.025,
+            })
+            .expect("scoped hw1f");
 
         let calibrated_pv = SwaptionHullWhitePricer::default()
             .price_internal(&swaption, &calibrated_market, as_of)
@@ -550,20 +547,19 @@ mod tests {
     /// Explicit `instrument_pricing_overrides.model_config` κ/σ win over calibrated market scalars.
     #[test]
     fn hw_swaption_overrides_win_over_market_scalars() {
-        use finstack_quant_core::market_data::scalars::MarketScalar;
-        use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
 
         let (as_of, mut swaption, market) = example_single_curve();
-        let (kappa_key, sigma_key) = hw1f_scalar_keys(swaption.get_discount_curve_id().as_str());
         let market = market
-            .insert_price(
-                &kappa_key,
-                MarketScalar::unitless(0.10).expect("valid scalar"),
-            )
-            .insert_price(
-                &sigma_key,
-                MarketScalar::unitless(0.025).expect("valid scalar"),
-            );
+            .insert_swaption_hw1f(SwaptionHullWhiteModel {
+                curve_id: swaption.get_discount_curve_id().clone(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                kappa: 0.10,
+                sigma: 0.025,
+            })
+            .expect("scoped hw1f");
 
         // PV with market scalars only.
         let market_pv = SwaptionHullWhitePricer::default()

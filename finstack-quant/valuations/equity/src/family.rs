@@ -48,8 +48,9 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         crate::vol_index_future::VolatilityIndexFuture
     );
 
-    // Equity options: closed-form, Fourier, PDE and Monte Carlo engines.
-    registry.register(crate::equity_option::pricing::SimpleEquityOptionBlackPricer)?;
+    // Equity options: closed-form, tree, Fourier, PDE and Monte Carlo engines.
+    registry.register(crate::equity_option::pricing::SimpleEquityOptionBlackScholesPricer)?;
+    registry.register(crate::equity_option::pricing::EquityOptionTreePricer)?;
     registry.register(crate::equity_option::pricing::EquityOptionHestonFourierPricer)?;
     registry.register(crate::equity_option::pricing::EquityOptionPdePricer::default())?;
     registry.register(crate::equity_option::pricing::EquityOptionHestonPdePricer::default())?;

@@ -746,6 +746,11 @@ fn coincident_model_times_preserve_all_asian_fixings() {
                 vec![as_of, date(2025, 1, 30), expiry],
             );
             option.day_count = DayCount::ThirtyE360;
+            option
+                .instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation =
+                finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
             option.past_fixings = vec![(as_of, 90.0)];
             let actual = crate::EXOTICS
                 .pricers()
@@ -867,7 +872,17 @@ fn coincident_asian_times_retain_each_dated_forward() {
             95.0,
             vec![as_of, earlier, expiry],
         );
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
         option.day_count = DayCount::ThirtyE360;
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
         option.past_fixings = vec![(as_of, 90.0)];
         let actual = crate::EXOTICS
             .pricers()
@@ -895,26 +910,22 @@ fn heston_asian_preserves_coincident_dates_and_dated_forwards() {
     let expiry = date(2025, 1, 31);
     let earlier = date(2025, 1, 30);
     let curves = market(as_of, 100.0, 0.0, 0.05, 0.0)
-        .insert_price(
-            "HESTON_KAPPA",
-            MarketScalar::unitless(2.0).expect("valid scalar"),
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0: 1e-20,
+                        kappa: 2.0,
+                        theta: 1e-20,
+                        vol_of_vol: 1e-12,
+                        rho: 0.0,
+                    },
+            },
         )
-        .insert_price(
-            "HESTON_THETA",
-            MarketScalar::unitless(1e-20).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_SIGMA_V",
-            MarketScalar::unitless(1e-12).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_RHO",
-            MarketScalar::unitless(0.0).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_V0",
-            MarketScalar::unitless(1e-20).expect("valid scalar"),
-        );
+        .expect("Heston block");
     let pricer = crate::exotics::asian_option::heston_mc_pricer::AsianOptionHestonMcPricer::new();
     // Dated 29- and 30-day forwards at 5%, observed 90, payment on day 30.
     for (averaging, expected) in [
@@ -928,7 +939,17 @@ fn heston_asian_preserves_coincident_dates_and_dated_forwards() {
             95.0,
             vec![as_of, earlier, expiry],
         );
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
         option.day_count = DayCount::ThirtyE360;
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
         option.past_fixings = vec![(as_of, 90.0)];
         let actual = pricer
             .price_dyn(&option, &curves, as_of)
@@ -956,6 +977,11 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
         vec![as_of, first, expiry],
     );
     option.day_count = DayCount::ThirtyE360;
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     option.past_fixings = vec![(as_of, 90.0)];
     let curves = market(as_of, 100.0, sigma, 0.04, 0.0);
     // Joint normal log average with both model times at 29/360
@@ -1371,6 +1397,11 @@ fn arithmetic_uses_dated_carry_on_both_sides_of_the_support_boundary_and_in_mc()
         110.0,
         vec![first, expiry],
     );
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     let check = |inst: &AsianOption, expected: f64| {
         let analytic = inst.value(&curves, as_of).expect("analytic").amount();
         let mc = AsianOptionMcPricer::new()

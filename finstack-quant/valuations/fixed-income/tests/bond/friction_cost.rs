@@ -172,6 +172,8 @@ fn callable_bond_tree_prices_are_bit_pinned() {
         .instrument_pricing_overrides
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    hw_bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(ShortRateTreeModel::HullWhite);
     for mut bond in [bdt_bond, hw_bond] {
         bond.instrument_pricing_overrides
             .model_config

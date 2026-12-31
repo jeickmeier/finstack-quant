@@ -1,10 +1,12 @@
-//! Shared rough-Heston market scalar lookup.
+//! Shared scoped rough-Heston parameter lookup.
 //!
-//! Both `RoughHestonFourier` and `MonteCarloRoughHeston` pricers source the
-//! same required `ROUGH_HESTON_*` market scalars through this module.
+//! Both `RoughHestonFourier` and `MonteCarloRoughHeston` pricers source their
+//! coherent parameter block keyed by `(RoughHeston, underlying)` from
+//! `MarketContext`.
 
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations_core::instruments::pricing::market_inputs::get_unitless_scalar_strict;
+use finstack_quant_core::market_data::context::{
+    MarketContext, StochasticVolModelKind, StochasticVolParameters,
+};
 
 /// Bundle of rough-Heston parameters resolved from a market context.
 #[derive(Debug, Clone, Copy)]
@@ -24,18 +26,43 @@ pub struct RoughHestonScalars {
 }
 
 impl RoughHestonScalars {
-    /// Resolve every required `ROUGH_HESTON_*` scalar from the market.
+    /// Resolve the scoped rough-Heston parameter block for `underlying`.
     ///
-    /// Missing or non-unitless values are rejected so model calibration cannot
-    /// silently fall back to representative parameters.
-    pub fn from_market_strict(market: &MarketContext) -> finstack_quant_core::Result<Self> {
+    /// # Arguments
+    ///
+    /// * `market` - Market context holding scoped stochastic-volatility blocks.
+    /// * `underlying` - Underlying identifier scoping the rough-Heston block.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` when no rough-Heston block is installed
+    /// for `underlying`.
+    pub fn from_market_strict(
+        market: &MarketContext,
+        underlying: &str,
+    ) -> finstack_quant_core::Result<Self> {
+        let model =
+            market.get_stochastic_vol_model(StochasticVolModelKind::RoughHeston, underlying)?;
+        let StochasticVolParameters::RoughHeston {
+            v0,
+            kappa,
+            theta,
+            vol_of_vol,
+            rho,
+            hurst,
+        } = model.parameters
+        else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "stochastic volatility block for '{underlying}' is not rough Heston"
+            )));
+        };
         Ok(Self {
-            v0: get_unitless_scalar_strict(market, "ROUGH_HESTON_V0", "rough Heston")?,
-            kappa: get_unitless_scalar_strict(market, "ROUGH_HESTON_KAPPA", "rough Heston")?,
-            theta: get_unitless_scalar_strict(market, "ROUGH_HESTON_THETA", "rough Heston")?,
-            vol_of_vol: get_unitless_scalar_strict(market, "ROUGH_HESTON_SIGMA_V", "rough Heston")?,
-            rho: get_unitless_scalar_strict(market, "ROUGH_HESTON_RHO", "rough Heston")?,
-            hurst: get_unitless_scalar_strict(market, "ROUGH_HESTON_HURST", "rough Heston")?,
+            v0,
+            kappa,
+            theta,
+            vol_of_vol,
+            rho,
+            hurst,
         })
     }
 }
@@ -43,54 +70,59 @@ impl RoughHestonScalars {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::StochasticVolModel;
+    use time::macros::date;
 
     #[test]
-    fn from_market_strict_errors_when_any_scalar_is_missing() {
-        let market = MarketContext::new();
-        let err = RoughHestonScalars::from_market_strict(&market)
-            .expect_err("strict resolver must reject missing rough-Heston scalars");
+    fn from_market_strict_errors_when_scoped_block_is_missing() {
+        let err = RoughHestonScalars::from_market_strict(&MarketContext::new(), "SPX")
+            .expect_err("strict resolver must reject missing rough-Heston block");
         let msg = err.to_string();
         assert!(
-            msg.contains("ROUGH_HESTON_V0") && msg.contains("rough Heston"),
+            msg.contains("rough_heston") && msg.contains("SPX"),
             "unexpected error message: {msg}"
         );
     }
 
     #[test]
-    fn from_market_strict_succeeds_when_full_config_present() {
+    fn from_market_strict_isolates_distinct_underliers() {
+        let as_of = date!(2025 - 01 - 01);
         let market = MarketContext::new()
-            .insert_price(
-                "ROUGH_HESTON_V0",
-                MarketScalar::unitless(0.05).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_KAPPA",
-                MarketScalar::unitless(1.5).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_THETA",
-                MarketScalar::unitless(0.06).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_SIGMA_V",
-                MarketScalar::unitless(0.4).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_RHO",
-                MarketScalar::unitless(-0.5).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_HURST",
-                MarketScalar::unitless(0.08).expect("valid scalar"),
-            );
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::RoughHeston {
+                    v0: 0.05,
+                    kappa: 1.5,
+                    theta: 0.06,
+                    vol_of_vol: 0.4,
+                    rho: -0.5,
+                    hurst: 0.08,
+                },
+            })
+            .expect("SPX block")
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "NDX".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::RoughHeston {
+                    v0: 0.08,
+                    kappa: 2.0,
+                    theta: 0.09,
+                    vol_of_vol: 0.5,
+                    rho: -0.7,
+                    hurst: 0.12,
+                },
+            })
+            .expect("NDX block");
 
-        let s = RoughHestonScalars::from_market_strict(&market).expect("strict config");
-        assert_eq!(s.v0, 0.05);
-        assert_eq!(s.kappa, 1.5);
-        assert_eq!(s.theta, 0.06);
-        assert_eq!(s.vol_of_vol, 0.4);
-        assert_eq!(s.rho, -0.5);
-        assert_eq!(s.hurst, 0.08);
+        let spx = RoughHestonScalars::from_market_strict(&market, "SPX").expect("SPX");
+        let ndx = RoughHestonScalars::from_market_strict(&market, "NDX").expect("NDX");
+        assert_eq!(spx.v0, 0.05);
+        assert_eq!(spx.hurst, 0.08);
+        assert_eq!(ndx.v0, 0.08);
+        assert_eq!(ndx.hurst, 0.12);
     }
 }

@@ -81,6 +81,8 @@ fn with_short_rate_model(mut loan: Bond) -> Bond {
         finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
             .with_hw1f_mean_reversion(0.03)
             .with_hw1f_sigma(0.01);
+    loan.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     loan
 }
 

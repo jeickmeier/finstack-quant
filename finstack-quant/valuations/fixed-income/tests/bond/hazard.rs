@@ -17,6 +17,8 @@ fn explicit_registry_model_matrix_preserves_rates_and_credit_boundaries() {
     let exercise = Date::from_calendar_date(2027, Month::January, 1).expect("valid exercise date");
     let bullet = build_test_bond(issue, maturity);
     let mut callable = bullet.clone();
+    callable.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: exercise,
@@ -27,23 +29,21 @@ fn explicit_registry_model_matrix_preserves_rates_and_credit_boundaries() {
         puts: Vec::new(),
     });
 
-    // The rates-only tree reads its Hull-White pair from the pre-fitted
-    // market scalars, leaving the joint model's overrides deterministic.
-    let (kappa_key, sigma_key) =
-        finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
+    // The rates-only tree reads its Hull-White pair from the scoped
+    // SwaptionHullWhiteModel block, leaving the joint model's overrides deterministic.
     let discount_only = MarketContext::new()
         .insert(build_flat_discount(issue))
         .expect("insert market curve")
-        .insert_price(
-            kappa_key.as_str(),
-            finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.03)
-                .expect("valid scalar"),
+        .insert_swaption_hw1f(
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: issue,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                kappa: 0.03,
+                sigma: 0.01,
+            },
         )
-        .insert_price(
-            sigma_key.as_str(),
-            finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.01)
-                .expect("valid scalar"),
-        );
+        .expect("scoped hw1f");
     let credit_market = MarketContext::new()
         .insert(build_flat_discount(issue))
         .expect("insert market curve")
@@ -157,6 +157,8 @@ fn explicit_rates_credit_registry_values_calls_puts_and_raw_path() {
     bullet.instrument_pricing_overrides.model_config.tree_steps = Some(20);
 
     let mut callable = bullet.clone();
+    callable.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: exercise,

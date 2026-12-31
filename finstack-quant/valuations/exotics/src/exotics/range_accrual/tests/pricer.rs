@@ -101,7 +101,11 @@ fn same_day_range_coupon_needs_evidence_and_history_until_discharged() {
 #[test]
 fn analytic_range_accrual_payment_date_changes_discounting_only() {
     let as_of = date(2024, 1, 1);
-    let base = RangeAccrual::example().expect("example");
+    let mut base = RangeAccrual::example().expect("example");
+    base.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     let mut delayed = base.clone();
     delayed.terms.payment_date = Some(date(2025, 12, 31));
 
@@ -182,6 +186,10 @@ fn spot_and_volatility_greeks_match_fixed_strike_references_in_native_units() {
     let mut inst = RangeAccrual::example().expect("range accrual");
     inst.terms.lower_bound = 0.92;
     inst.terms.upper_bound = 1.15;
+    inst.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     inst.metric_pricing_overrides.bump_config.spot_bump_decimal = Some(0.0075);
     inst.metric_pricing_overrides.bump_config.vol_bump_decimal = Some(0.005);
     let result = inst
@@ -244,7 +252,11 @@ fn paid_range_accrual_has_zero_value_without_live_market_inputs() {
 #[test]
 fn configured_dividend_yield_must_exist_and_be_unitless() {
     let as_of = date(2024, 1, 1);
-    let inst = RangeAccrual::example().expect("example");
+    let mut inst = RangeAccrual::example().expect("example");
+    inst.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     let base_market = market(as_of);
     let no_div_market = MarketContext::new()
         .insert(
@@ -500,7 +512,7 @@ fn deterministic_range_boundaries_are_inclusive_without_changing_stochastic_smil
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.5, 1.0])
+        .expiries(&[0.25, 1.0])
         .secondary_values(&[90.0, 100.0, 110.0])
         .row(&[0.0, 0.0, 0.0])
         .row(&[0.0, 0.0, 0.0])
@@ -539,6 +551,10 @@ fn deterministic_range_boundaries_are_inclusive_without_changing_stochastic_smil
         .expect("surface");
     inst.terms.lower_bound = 100.0;
     inst.terms.upper_bound = 110.0;
+    inst.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     let smile_price = compute_pv(&inst, &curves.clone().insert_surface(smile), as_of)
         .expect("smile price")
         .amount();

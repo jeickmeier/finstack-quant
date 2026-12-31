@@ -319,6 +319,8 @@ mod tests {
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03)
             .with_quoted_oas(0.002);
+        bond.instrument_pricing_overrides.model_config.tree_model =
+            Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
         let market = MarketContext::new()
             .insert(
                 finstack_quant_core::market_data::term_structures::DiscountCurve::flat(

@@ -329,6 +329,8 @@ fn quote_engine_ytw_input_uses_callable_workout_inverse() {
         finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2027 - 01 - 15),
@@ -403,6 +405,8 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
         }],
         puts: Vec::new(),
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     bond.instrument_pricing_overrides
         .model_config

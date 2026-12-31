@@ -17,7 +17,6 @@
 
 use super::helpers::*;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_valuations_core::instruments::PricingOptions;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use time::macros::date;
@@ -26,7 +25,7 @@ use time::macros::date;
 // volatility, zero dividends and a continuous 3% rate over 366 ACT/365F days.
 const BS_CALL: f64 = 942.813643969816;
 
-/// Inject the five required `HESTON_*` scalars onto a flat-vol market.
+/// Inject a scoped Heston `StochasticVolModel` block onto a flat-vol market.
 fn with_heston_scalars(
     market: MarketContext,
     kappa: f64,
@@ -36,26 +35,22 @@ fn with_heston_scalars(
     v0: f64,
 ) -> MarketContext {
     market
-        .insert_price(
-            "HESTON_KAPPA",
-            MarketScalar::unitless(kappa).expect("valid scalar"),
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "AAPL".into(),
+                base_date: date!(2024 - 01 - 01),
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0,
+                        kappa,
+                        theta,
+                        vol_of_vol,
+                        rho,
+                    },
+            },
         )
-        .insert_price(
-            "HESTON_THETA",
-            MarketScalar::unitless(theta).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_SIGMA_V",
-            MarketScalar::unitless(vol_of_vol).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_RHO",
-            MarketScalar::unitless(rho).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_V0",
-            MarketScalar::unitless(v0).expect("valid scalar"),
-        )
+        .expect("Heston block")
 }
 
 /// Price an ATM-ish call through `model`, returning the PV in account currency.
@@ -246,14 +241,14 @@ fn heston_fourier_is_deterministic() {
     );
 }
 
-/// Missing `HESTON_*` scalars must hard-error rather than silently fall back to
+/// Missing Heston parameter block must hard-error rather than silently fall back to
 /// representative defaults.
 #[test]
 fn heston_fourier_missing_scalars_error() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
 
-    // Standard market WITHOUT any HESTON_* scalars.
+    // Standard market WITHOUT any Heston parameter block.
     let market = build_standard_market(as_of, 100.0, 0.20, 0.0, 0.0);
     let call = create_call(as_of, expiry, 100.0);
 
@@ -269,12 +264,12 @@ fn heston_fourier_missing_scalars_error() {
         );
     assert!(
         result.is_err(),
-        "Heston Fourier must error when HESTON_* scalars are missing"
+        "Heston Fourier must error when the scoped Heston block is missing"
     );
     let msg = result.unwrap_err().to_string();
     assert!(
-        msg.contains("HESTON_"),
-        "error should name a missing HESTON_* scalar, got: {msg}"
+        msg.contains("heston") && msg.contains("AAPL"),
+        "error should name missing heston block, got: {msg}"
     );
 }
 
@@ -344,7 +339,7 @@ fn pde_adi2d_matches_heston_fourier() {
 
 // Rough Heston (semi-analytical Fourier)
 
-/// Inject the six required `ROUGH_HESTON_*` scalars onto a flat-vol market.
+/// Inject a scoped rough Heston `StochasticVolModel` block onto a flat-vol market.
 fn with_rough_heston_scalars(
     market: MarketContext,
     hurst: f64,
@@ -355,30 +350,23 @@ fn with_rough_heston_scalars(
     v0: f64,
 ) -> MarketContext {
     market
-        .insert_price(
-            "ROUGH_HESTON_HURST",
-            MarketScalar::unitless(hurst).expect("valid scalar"),
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "AAPL".into(),
+                base_date: date!(2024 - 01 - 01),
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::RoughHeston {
+                        v0,
+                        kappa,
+                        theta,
+                        vol_of_vol,
+                        rho,
+                        hurst,
+                    },
+            },
         )
-        .insert_price(
-            "ROUGH_HESTON_KAPPA",
-            MarketScalar::unitless(kappa).expect("valid scalar"),
-        )
-        .insert_price(
-            "ROUGH_HESTON_THETA",
-            MarketScalar::unitless(theta).expect("valid scalar"),
-        )
-        .insert_price(
-            "ROUGH_HESTON_SIGMA_V",
-            MarketScalar::unitless(vol_of_vol).expect("valid scalar"),
-        )
-        .insert_price(
-            "ROUGH_HESTON_RHO",
-            MarketScalar::unitless(rho).expect("valid scalar"),
-        )
-        .insert_price(
-            "ROUGH_HESTON_V0",
-            MarketScalar::unitless(v0).expect("valid scalar"),
-        )
+        .expect("rough Heston block")
 }
 
 /// PRICER-LAYER collapse test: with vol-of-vol `σ_v → 0` and `v0 = θ = σ²`,
@@ -386,7 +374,7 @@ fn with_rough_heston_scalars(
 /// converge to closed-form Black-Scholes — through the full registry path
 /// (scalar sourcing, spot/strike/discount/notional wiring), not just the core
 /// math layer where this limit is already tested. A transposition among the
-/// `ROUGH_HESTON_{KAPPA,THETA,SIGMA_V,RHO}` scalars in the pricer wiring
+/// scoped `StochasticVolParameters::RoughHeston` block in the pricer wiring
 /// (κ=1.8 vs θ=0.04 vs σ_v≈0 vs ρ=−0.6 are all distinct) breaks the collapse
 /// and fails this test. (A `v0`↔`θ` swap is invisible here since both equal
 /// σ² by construction of the limit; the Hurst exponent is inert at σ_v = 0.)
@@ -513,7 +501,7 @@ fn rough_heston_mc_atm_is_positive_and_sane() {
     in_range(pv, 200.0, 1800.0, "rough Heston MC ATM call PV range");
 }
 
-/// Missing `ROUGH_HESTON_*` scalars must hard-error.
+/// Missing rough Heston parameter block must hard-error.
 #[test]
 fn rough_heston_fourier_missing_scalars_error() {
     let as_of = date!(2024 - 01 - 01);
@@ -534,11 +522,11 @@ fn rough_heston_fourier_missing_scalars_error() {
         );
     assert!(
         result.is_err(),
-        "rough Heston Fourier must error when ROUGH_HESTON_* scalars are missing"
+        "rough Heston Fourier must error when the scoped rough Heston block is missing"
     );
     let msg = result.unwrap_err().to_string();
     assert!(
-        msg.contains("ROUGH_HESTON_"),
-        "error should name a missing ROUGH_HESTON_* scalar, got: {msg}"
+        msg.contains("rough_heston") && msg.contains("AAPL"),
+        "error should name missing rough_heston block, got: {msg}"
     );
 }

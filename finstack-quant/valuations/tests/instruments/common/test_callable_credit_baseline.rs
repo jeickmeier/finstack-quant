@@ -395,7 +395,9 @@ fn hazard_inputs_without_a_credit_curve_fail_validation() {
             "default registry error must name the inert field and missing curve: {default_registry_message}"
         );
 
-        // The rates-only tree needs the complete Hull-White pair.
+        // The rates-only tree needs an explicit model and the complete Hull-White pair.
+        bond.instrument_pricing_overrides.model_config.tree_model =
+            Some(finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
         bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
         bond.instrument_pricing_overrides
             .model_config

@@ -11,61 +11,89 @@ use finstack_quant_models::monte_carlo::process::gbm::DriftSchedule;
 use finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df;
 use finstack_quant_valuations_core::instruments::pricing_overrides::MarketQuoteOverrides;
 
-/// Build a curve-consistent cumulative drift schedule for `GbmProcess::with_drift_schedule`.
+/// Build a curve-consistent cumulative drift schedule from dated relative
+/// discount factors `D(as_of, d_i)`.
 ///
-/// Uses `disc_curve` directly at each stored simulation knot,
-/// rescaling so the terminal cumulative rate equals `r * t`
-/// for consistency with date-based discounting.
+/// Steps across every civil date from `as_of` through `expiry`, maps each date
+/// onto `model_day_count`, and accumulates adjacent interval carry
+/// `log(D_{i-1} / D_i) - q * (t_i - t_{i-1})`. Removes additive curve-time
+/// sampling, terminal-rate rescaling, and near-zero fallbacks.
 ///
 /// # Arguments
 ///
-/// * `disc_curve` - Discount curve providing term-structure shape between `as_of` and `as_of + t`.
-/// * `as_of` - Valuation date anchoring step `t_k = 0`.
-/// * `r` - Effective continuously-compounded terminal risk-free rate consistent with `df(t)`.
-/// * `q` - Continuous dividend yield / foreign carry rate.
-/// * `grid` - Actual model knots in years from `as_of` through expiry.
+/// * `disc_curve` - Discount curve evaluated strictly via dated relative factors `df_between_dates`.
+/// * `as_of` - Valuation date anchoring `t_0 = 0, D_0 = 1`.
+/// * `expiry` - Last underlying fixing date covered by the schedule.
+/// * `model_day_count` - Day-count convention mapping civil dates to model time `t_i`.
+/// * `q` - Continuous dividend yield / foreign carry rate on `model_day_count`.
+/// * `grid` - Simulation time grid verified to lie within `[0, t(expiry)]`.
 ///
 /// # Errors
 ///
-/// Returns an error if curve evaluation fails, `df(as_of)` is non-positive/non-finite,
-/// or the resulting [`DriftSchedule`] fails validation.
+/// Returns an error if `expiry <= as_of`, `q` is non-finite, distinct civil
+/// dates collapse onto the same model time, any dated discount factor is
+/// non-positive/non-finite, `grid` extends beyond `t(expiry)`, or the
+/// resulting [`DriftSchedule`] fails validation.
 pub(crate) fn build_gbm_drift_schedule(
     disc_curve: &DiscountCurve,
     as_of: Date,
-    r: f64,
+    expiry: Date,
+    model_day_count: DayCount,
     q: f64,
     grid: &finstack_quant_core::math::time_grid::TimeGrid,
 ) -> Result<DriftSchedule> {
-    let t = grid.get_t_max();
-    let as_of_curve_time = disc_curve.day_count().signed_year_fraction(
-        disc_curve.base_date(),
-        as_of,
-        DayCountContext::default(),
-    )?;
-    let as_of_df = disc_curve.df(as_of_curve_time)?;
-    if !as_of_df.is_finite() || as_of_df <= 0.0 {
+    if expiry <= as_of {
         return Err(Error::Validation(format!(
-            "GBM drift schedule: invalid discount factor at as_of {as_of}: {as_of_df}"
+            "GBM drift schedule requires expiry {expiry} after as_of {as_of}"
         )));
     }
-    let terminal_rate_cum = -(disc_curve.df(as_of_curve_time + t)? / as_of_df).ln();
-    let scale = if terminal_rate_cum.abs() > 1e-12 {
-        (r * t) / terminal_rate_cum
-    } else {
-        1.0
-    };
-
-    let times = grid.get_times();
-    let mut cumulative = Vec::with_capacity(times.len());
-    for &tk in times {
-        let rate_cum = if tk > 0.0 {
-            -(disc_curve.df(as_of_curve_time + tk)? / as_of_df).ln() * scale
-        } else {
-            0.0
-        };
-        cumulative.push(rate_cum - q * tk);
+    if !q.is_finite() {
+        return Err(Error::Validation(format!(
+            "GBM drift schedule dividend yield must be finite, got {q}"
+        )));
     }
-    DriftSchedule::new(times.to_vec(), cumulative)
+
+    let mut times = vec![0.0_f64];
+    let mut cumulative = vec![0.0_f64];
+    let mut prev_t = 0.0_f64;
+    let mut prev_ln_df = 0.0_f64;
+    let mut acc = 0.0_f64;
+    let mut date = as_of;
+    let ctx = DayCountContext::default();
+
+    while date < expiry {
+        date = date
+            .next_day()
+            .ok_or_else(|| Error::Validation("GBM drift schedule date overflow".into()))?;
+        let t_i = model_day_count.year_fraction(as_of, date, ctx)?;
+        if !t_i.is_finite() || t_i <= prev_t {
+            return Err(Error::Validation(format!(
+                "GBM drift schedule: distinct carry date {date} collapses onto model time {prev_t}"
+            )));
+        }
+        let df_i = disc_curve.df_between_dates(as_of, date)?;
+        if !df_i.is_finite() || df_i <= 0.0 {
+            return Err(Error::Validation(format!(
+                "GBM drift schedule: invalid discount factor at {date}: {df_i}"
+            )));
+        }
+        let ln_df_i = df_i.ln();
+        let step_carry = (prev_ln_df - ln_df_i) - q * (t_i - prev_t);
+        if !step_carry.is_finite() {
+            return Err(Error::Validation(format!(
+                "GBM drift schedule: non-finite interval carry at {date}"
+            )));
+        }
+        acc += step_carry;
+        times.push(t_i);
+        cumulative.push(acc);
+        prev_t = t_i;
+        prev_ln_df = ln_df_i;
+    }
+
+    let schedule = DriftSchedule::new(times, cumulative)?;
+    schedule.cumulative(grid.get_t_max())?;
+    Ok(schedule)
 }
 
 /// Black-Scholes inputs with discount factor (DF-first approach).
@@ -129,6 +157,9 @@ pub(crate) struct BsMarketInputSpec<'a> {
     pub div_yield_id: Option<&'a PriceId>,
     pub currency: Currency,
     pub market_quotes: &'a MarketQuoteOverrides,
+    /// Boundary extrapolation policy when querying the volatility surface.
+    pub vol_surface_extrapolation:
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation,
     /// Explicit volatility lookup strike; `None` falls back to the resolved positive spot.
     pub vol_strike: Option<f64>,
 }
@@ -164,6 +195,8 @@ pub(crate) fn collect_bs_inputs(
         spec.vol_surface_id.as_str(),
         t,
         vol_strike,
+        spec.vol_surface_extrapolation,
+        Some((as_of, spec.expiry)),
     )?;
     Ok(BlackScholesInputsDf {
         spot,
@@ -176,7 +209,53 @@ pub(crate) fn collect_bs_inputs(
 
 #[cfg(test)]
 mod tests {
-    use super::BlackScholesInputsDf;
+    use super::{BlackScholesInputsDf, build_gbm_drift_schedule};
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::math::time_grid::TimeGrid;
+    use time::macros::date;
+
+    #[test]
+    fn dated_gbm_drift_schedule_matches_record_02_act360_vs_act365f_example() {
+        // Record 02 independent review example:
+        // Curve on ACT/360, GBM model on ACT/365F, 365-day expiry, spot 100, q = 0.
+        // On curve clock: U = 365/360, C(u) = 0.04 * (u/U) * (1 - u/U), D(u) = exp(-C(u)).
+        let as_of = date!(2025 - 01 - 01);
+        let expiry = date!(2026 - 01 - 01);
+        let u_max = 365.0_f64 / 360.0_f64;
+        let knots: Vec<(f64, f64)> = (0..=365)
+            .map(|d| {
+                let u = d as f64 / 360.0;
+                let frac = u / u_max;
+                let c = 0.04 * frac * (1.0 - frac);
+                (u, (-c).exp())
+            })
+            .collect();
+        let curve = DiscountCurve::builder("USD-ACT360")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .knots(knots)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .build()
+            .expect("hump curve");
+        let grid = TimeGrid::uniform(1.0, 365).expect("daily ACT/365F grid");
+
+        let schedule =
+            build_gbm_drift_schedule(&curve, as_of, expiry, DayCount::Act365F, 0.0, &grid)
+                .expect("dated GBM drift schedule");
+
+        let t_182 = 182.0_f64 / 365.0_f64;
+        let expected_spot_182 = 100.0 * schedule.cumulative(t_182).expect("cum 182").exp();
+        assert!(
+            (expected_spot_182 - 101.005_009_126_88).abs() < 1e-8,
+            "got {expected_spot_182}, expected 101.00500912688"
+        );
+        // Dated terminal carry is zero (NOT flattened at day 182).
+        let terminal_cum = schedule.cumulative(1.0).expect("cum 365");
+        assert!(terminal_cum.abs() < 1e-12, "terminal_cum={terminal_cum}");
+    }
 
     #[test]
     fn black_scholes_inputs_df_r_eff_consistency() {

@@ -250,11 +250,22 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
         ] {
             group.bench_function(format!("{monitoring_name}/{model_name}"), |b| {
                 let market = create_mc_market(as_of)
-                    .insert_price("HESTON_KAPPA", MarketScalar::unitless(2.0).expect("valid scalar"))
-                    .insert_price("HESTON_THETA", MarketScalar::unitless(0.0625).expect("valid scalar"))
-                    .insert_price("HESTON_SIGMA_V", MarketScalar::unitless(0.3).expect("valid scalar"))
-                    .insert_price("HESTON_RHO", MarketScalar::unitless(-0.5).expect("valid scalar"))
-                    .insert_price("HESTON_V0", MarketScalar::unitless(0.0625).expect("valid scalar"));
+                    .insert_stochastic_vol_model(
+                        finstack_quant_core::market_data::context::StochasticVolModel {
+                            underlying: "SPX".into(),
+                            base_date: as_of,
+                            day_count: DayCount::Act365F,
+                            parameters:
+                                finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                                    v0: 0.0625,
+                                    kappa: 2.0,
+                                    theta: 0.0625,
+                                    vol_of_vol: 0.3,
+                                    rho: -0.5,
+                                },
+                        },
+                    )
+                    .expect("Heston block");
                 let mut option = BarrierOption::example().unwrap();
                 option.expiry = as_of + time::Duration::days(365);
                 option.strike = 100.0;

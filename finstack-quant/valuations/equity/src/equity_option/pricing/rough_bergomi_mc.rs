@@ -31,14 +31,9 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 /// V_t = xi_0(t) * exp(eta * W_H(t) - 0.5 * eta^2 * Var_grid(W_H(t)))
 /// ```
 ///
-/// Model parameters are read from market scalars (all required — no
-/// defaults):
-///
-/// | Scalar Key | Description |
-/// |---|---|
-/// | `ROUGH_BERGOMI_ETA` | Vol-of-vol scaling |
-/// | `ROUGH_BERGOMI_HURST` | Hurst exponent |
-/// | `ROUGH_BERGOMI_RHO` | Spot-vol correlation |
+/// Model parameters are read from the scoped
+/// [`StochasticVolParameters::RoughBergomi`](finstack_quant_core::market_data::context::StochasticVolParameters::RoughBergomi)
+/// block keyed by `(RoughBergomi, underlying_ticker)` in `MarketContext`.
 ///
 /// The forward variance curve ξ₀(t) is built from the ATM-forward implied
 /// vol term structure of the option's vol surface (total-variance
@@ -62,17 +57,25 @@ pub(crate) struct RoughBergomiScalars {
 }
 
 impl RoughBergomiScalars {
-    /// Read rough-Bergomi scalars from the market, erroring when any
-    /// `ROUGH_BERGOMI_*` scalar is missing or is not unitless. No numerical
-    /// validation is done here; downstream constructors
-    /// (`RoughBergomiParams::new`, `HurstExponent::new`) enforce invariants.
-    pub(crate) fn from_market_strict(market: &MarketContext) -> finstack_quant_core::Result<Self> {
-        use finstack_quant_valuations_core::instruments::pricing::market_inputs::get_unitless_scalar_strict;
-        Ok(Self {
-            eta: get_unitless_scalar_strict(market, "ROUGH_BERGOMI_ETA", "rough Bergomi")?,
-            hurst: get_unitless_scalar_strict(market, "ROUGH_BERGOMI_HURST", "rough Bergomi")?,
-            rho: get_unitless_scalar_strict(market, "ROUGH_BERGOMI_RHO", "rough Bergomi")?,
-        })
+    /// Read the scoped rough-Bergomi parameter block for `underlying` from the
+    /// market. No numerical validation is done beyond block admission;
+    /// downstream constructors (`RoughBergomiParams::new`, `HurstExponent::new`)
+    /// enforce model invariants.
+    pub(crate) fn from_market_strict(
+        market: &MarketContext,
+        underlying: &str,
+    ) -> finstack_quant_core::Result<Self> {
+        use finstack_quant_core::market_data::context::{
+            StochasticVolModelKind, StochasticVolParameters,
+        };
+        let model =
+            market.get_stochastic_vol_model(StochasticVolModelKind::RoughBergomi, underlying)?;
+        let StochasticVolParameters::RoughBergomi { eta, hurst, rho } = model.parameters else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "stochastic volatility block for '{underlying}' is not rough Bergomi"
+            )));
+        };
+        Ok(Self { eta, hurst, rho })
     }
 }
 
@@ -232,11 +235,15 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
         )
         .model(finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughBergomi);
 
-        // Fetch rBergomi parameters — all required, no silent defaults.
+        // Fetch scoped rBergomi parameters — all required, no silent defaults.
         let RoughBergomiScalars { eta, hurst, rho } =
-            RoughBergomiScalars::from_market_strict(market).map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
+            RoughBergomiScalars::from_market_strict(market, &equity_option.underlying_ticker)
+                .map_err(|e| {
+                    finstack_quant_valuations_core::pricer::PricingError::from_core(
+                        e,
+                        err_ctx.clone(),
+                    )
+                })?;
 
         // Build ξ₀(t) from the ATM-forward implied vol term structure.
         let xi =
@@ -610,18 +617,20 @@ mod variance_strip_tests {
                 "EQUITY-DIVYIELD",
                 MarketScalar::unitless(0.0).expect("valid scalar"),
             )
-            .insert_price(
-                "ROUGH_BERGOMI_ETA",
-                MarketScalar::unitless(1e-10).expect("valid scalar"),
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::RoughBergomi {
+                            eta: 1e-10,
+                            hurst: 0.1,
+                            rho: 0.0,
+                        },
+                },
             )
-            .insert_price(
-                "ROUGH_BERGOMI_HURST",
-                MarketScalar::unitless(0.1).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_BERGOMI_RHO",
-                MarketScalar::unitless(0.0).expect("valid scalar"),
-            );
+            .expect("rough Bergomi block");
         // Independent ATM Black integral with exact .25 split and
         // total variance .10 on both refined grids.
         let discrete_price = 12.563293883710816;
@@ -691,18 +700,20 @@ mod variance_strip_tests {
                 "EQUITY-DIVYIELD",
                 MarketScalar::unitless(0.0).expect("valid scalar"),
             )
-            .insert_price(
-                "ROUGH_BERGOMI_ETA",
-                MarketScalar::unitless(0.5).expect("valid scalar"),
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::RoughBergomi {
+                            eta: 0.5,
+                            hurst: 0.1,
+                            rho: -0.7,
+                        },
+                },
             )
-            .insert_price(
-                "ROUGH_BERGOMI_HURST",
-                MarketScalar::unitless(0.1).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_BERGOMI_RHO",
-                MarketScalar::unitless(-0.7).expect("valid scalar"),
-            );
+            .expect("rough Bergomi block");
         (market, option)
     }
 
@@ -854,11 +865,25 @@ mod variance_strip_tests {
 
     #[test]
     fn positive_leverage_requires_inactive_variance_or_zero_eta() {
-        use finstack_quant_core::market_data::scalars::MarketScalar;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::{
+            StochasticVolModel, StochasticVolParameters,
+        };
         use finstack_quant_valuations_core::pricer::Pricer;
         let (market, mut option) = rough_market_and_option();
         configure(&mut option, 32, 1);
-        let market = market.insert_price("ROUGH_BERGOMI_RHO", MarketScalar::unitless(1.).unwrap());
+        let market = market
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: STRIP_DATE,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::RoughBergomi {
+                    eta: 0.5,
+                    hurst: 0.1,
+                    rho: 0.5,
+                },
+            })
+            .expect("valid positive-rho block");
         option
             .instrument_pricing_overrides
             .market_quotes
@@ -872,8 +897,18 @@ mod variance_strip_tests {
                 .to_string()
                 .contains("nonpositive")
         );
-        let deterministic =
-            market.insert_price("ROUGH_BERGOMI_ETA", MarketScalar::unitless(0.).unwrap());
+        let deterministic = market
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: STRIP_DATE,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::RoughBergomi {
+                    eta: 0.0,
+                    hurst: 0.1,
+                    rho: 0.5,
+                },
+            })
+            .expect("valid deterministic block");
         assert!(price(&deterministic).is_ok());
     }
 

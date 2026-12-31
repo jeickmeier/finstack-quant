@@ -108,11 +108,15 @@ fn test_callable_exercise_coupon_always_paid() {
         )
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_hw1f_sigma(0.01)
-                .with_hw1f_mean_reversion(0.03),
-        )
+        .instrument_pricing_overrides({
+            let mut overrides =
+                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                    .with_hw1f_sigma(0.01)
+                    .with_hw1f_mean_reversion(0.03);
+            overrides.model_config.tree_model =
+                Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+            overrides
+        })
         .call_put_opt(Some(call_schedule))
         .attributes(Default::default())
         .build()
@@ -182,11 +186,15 @@ fn test_putable_bond_worth_more() {
         )
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
-        .instrument_pricing_overrides(
-            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_hw1f_sigma(0.01)
-                .with_hw1f_mean_reversion(0.03),
-        )
+        .instrument_pricing_overrides({
+            let mut overrides =
+                finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                    .with_hw1f_sigma(0.01)
+                    .with_hw1f_mean_reversion(0.03);
+            overrides.model_config.tree_model =
+                Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+            overrides
+        })
         .call_put_opt(Some(put_schedule))
         .attributes(Default::default())
         .build()

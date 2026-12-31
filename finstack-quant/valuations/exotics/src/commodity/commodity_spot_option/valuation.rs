@@ -358,6 +358,10 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
                 self.vol_surface_id.as_str(),
                 t,
                 self.strike,
+                self.instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
+                Some((as_of, self.expiry)),
             )?;
         let df = market
             .get_discount(self.discount_curve_id.as_str())?

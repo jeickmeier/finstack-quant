@@ -199,7 +199,7 @@ pub(crate) enum VolScenarios<I> {
     Central {
         half_width: f64,
         up: VolScenario<I>,
-        down: VolScenario<I>,
+        down: Box<VolScenario<I>>,
     },
     /// Forward `+step` scenario used when symmetric down-bumping would hit zero vol.
     Forward { step: f64, up: VolScenario<I> },
@@ -251,7 +251,7 @@ where
     Ok(VolScenarios::Central {
         half_width,
         up,
-        down,
+        down: Box::new(down),
     })
 }
 
@@ -354,8 +354,9 @@ where
         VolScenarios::Central {
             half_width,
             up: (up, mkt_up),
-            down: (dn, mkt_dn),
+            down,
         } => {
+            let (dn, mkt_dn) = *down;
             let pv_up = up.value(&mkt_up, as_of)?.amount();
             let pv_dn = dn.value(&mkt_dn, as_of)?.amount();
             Ok(Some(
@@ -407,8 +408,9 @@ where
         VolScenarios::Central {
             half_width,
             up: (up, mkt_up),
-            down: (dn, mkt_dn),
+            down,
         } => {
+            let (dn, mkt_dn) = *down;
             let d_up = delta_in_scenario(&up, &mkt_up, spot)?;
             let d_dn = delta_in_scenario(&dn, &mkt_dn, spot)?;
             Ok(Some(central_diff_by_width(
@@ -453,8 +455,9 @@ where
         VolScenarios::Central {
             half_width,
             up: (up, mkt_up),
-            down: (dn, mkt_dn),
+            down,
         } => {
+            let (dn, mkt_dn) = *down;
             let pv_up = up.value(&mkt_up, as_of)?.amount();
             let pv_dn = dn.value(&mkt_dn, as_of)?.amount();
             let width = half_width * VOL_POINTS_PER_ABSOLUTE_VOL;

@@ -108,7 +108,8 @@ impl LookbackOptionMcPricer {
             crate::exotics::bs_gbm::build_gbm_drift_schedule(
                 disc_curve.as_ref(),
                 as_of,
-                r,
+                inst.expiry,
+                inst.day_count,
                 q,
                 &time_grid,
             )?,
@@ -476,6 +477,10 @@ fn collect_lookback_inputs(
             div_yield_id: inst.div_yield_id.as_ref(),
             currency: inst.currency,
             market_quotes: &inst.instrument_pricing_overrides.market_quotes,
+            vol_surface_extrapolation: inst
+                .instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
             vol_strike: inst.strike,
         },
     )?;

@@ -15,7 +15,6 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, StubKind, Tenor,
 };
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
@@ -23,7 +22,6 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCu
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
-use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
@@ -408,10 +406,17 @@ fn bench_swaption_greeks(c: &mut Criterion) {
 fn bench_swaption_metric_reuse(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_metric_reuse");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let (kappa, sigma) = hw1f_scalar_keys("USD-OIS");
     let market = create_market()
-        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
-        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"));
+        .insert_swaption_hw1f(
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                kappa: 0.03,
+                sigma: 0.01,
+            },
+        )
+        .expect("HW1F model block");
     let european = create_swaption(18, 5);
     let maturity = as_of.add_months(60).unwrap();
     let bermudan = BermudanSwaption::new(BermudanSwaptionParams {

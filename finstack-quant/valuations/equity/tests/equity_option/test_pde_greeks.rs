@@ -10,7 +10,6 @@
 use super::helpers::*;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_valuations_core::instruments::PricingOptions;
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -176,20 +175,23 @@ fn american_pde_delta_and_gamma_match_a_converged_tree() {
 }
 
 fn heston_market(spot: f64, [v0, kappa, theta, sigma_v, rho]: [f64; 5]) -> MarketContext {
-    [
-        ("HESTON_V0", v0),
-        ("HESTON_KAPPA", kappa),
-        ("HESTON_THETA", theta),
-        ("HESTON_SIGMA_V", sigma_v),
-        ("HESTON_RHO", rho),
-    ]
-    .into_iter()
-    .fold(
-        build_standard_market(AS_OF, spot, 0.2, 0.04, 0.015),
-        |market, (id, value)| {
-            market.insert_price(id, MarketScalar::unitless(value).expect("valid scalar"))
-        },
-    )
+    build_standard_market(AS_OF, spot, 0.2, 0.04, 0.015)
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "AAPL".into(),
+                base_date: AS_OF,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0,
+                        kappa,
+                        theta,
+                        vol_of_vol: sigma_v,
+                        rho,
+                    },
+            },
+        )
+        .expect("Heston block")
 }
 
 /// Strike 100, rate 4%, dividend yield 1.5%. Spot at and on each side of the

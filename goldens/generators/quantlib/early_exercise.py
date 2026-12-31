@@ -2,7 +2,7 @@
 
 Two kinds of fixture cover Finstack's two early-exercise engines.
 
-The ``black76`` model routes American and Bermudan exercise to a Leisen-Reimer
+The ``tree`` model routes American and Bermudan exercise to a Leisen-Reimer
 tree with a 201-step target. Finstack places each exercise date exactly on a
 node: it takes the least odd step count at or above the target for which every
 date falls on the grid (``aligned_lr_nodes``). Its fixtures compare with
@@ -215,7 +215,7 @@ def _tree_fixture(
         product=product,
         name=name,
         description=description,
-        model="black76",
+        model="tree",
         option_type=option_type,
         rate=rate,
         dividend_yield=q,

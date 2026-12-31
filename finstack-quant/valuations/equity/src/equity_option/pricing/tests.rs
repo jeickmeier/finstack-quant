@@ -95,29 +95,42 @@ fn equity_option_default_equals_black76_for_pv_and_raw() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("default equity-option price");
-    let black76 = registry
+    let black_scholes = registry
         .price_with_metrics(
             &option,
-            ModelKey::Black76,
+            ModelKey::BlackScholes,
             &market,
             as_of,
             &[],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("Black76 equity-option price");
+        .expect("BlackScholes equity-option price");
     let default_raw = option
         .value_raw(&market, as_of)
         .expect("default equity-option raw price");
-    let black76_raw = registry
-        .price_raw(&option, ModelKey::Black76, &market, as_of)
-        .expect("Black76 equity-option raw price");
+    let black_scholes_raw = registry
+        .price_raw(&option, ModelKey::BlackScholes, &market, as_of)
+        .expect("BlackScholes equity-option raw price");
 
-    assert_eq!(default.value, black76.value);
-    assert_eq!(default_raw, black76_raw);
+    assert_eq!(default.value, black_scholes.value);
+    assert_eq!(default_raw, black_scholes_raw);
+    assert!(
+        registry
+            .price_with_metrics(
+                &option,
+                ModelKey::Black76,
+                &market,
+                as_of,
+                &[],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .is_err(),
+        "EquityOption Black76 alias must be retired"
+    );
 }
 
 #[test]
-fn capture_black76_embedded_equity_tree_reconciles_unit_pv() {
+fn capture_tree_embedded_equity_tree_reconciles_unit_pv() {
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow};
     use finstack_quant_valuations_core::instruments::PricingOptions;
     use finstack_quant_valuations_core::metrics::MetricId;
@@ -130,13 +143,13 @@ fn capture_black76_embedded_equity_tree_reconciles_unit_pv() {
         registry
             .price_with_metrics(
                 &option,
-                ModelKey::Black76,
+                ModelKey::Tree,
                 &market,
                 as_of,
                 &[MetricId::Delta],
                 options,
             )
-            .expect("Black76 early exercise")
+            .expect("Tree early exercise")
     };
     let ordinary = price(PricingOptions::default());
     black::TREE_PRICES.with(|n| n.set(0));
@@ -597,7 +610,7 @@ fn horizon_holds_opening_quote_while_direct_valuation_requires_current_calibrati
             .pricers()
             .price_with_metrics(
                 trade,
-                ModelKey::Black76,
+                ModelKey::BlackScholes,
                 &curves,
                 as_of,
                 &metrics,
@@ -1066,4 +1079,82 @@ fn exercised_thirty360_month_end_greeks_are_finite() {
     assert!(g.delta.is_finite());
     assert!(g.rho.is_finite());
     assert!(g.theta.is_finite());
+}
+
+#[test]
+fn equity_option_dispatch_enforces_black_scholes_and_tree_with_lattice_method() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::LatticeMethod;
+
+    let as_of = date(2025, 1, 1);
+    let expiry = date(2026, 1, 1);
+    let curves = market(as_of, 100.0, 0.20, 0.05, 0.0);
+    let registry = crate::EQUITY.pricers();
+
+    let euro = option(expiry, OptionType::Put, ExerciseStyle::European);
+    assert_eq!(euro.default_model(), ModelKey::BlackScholes);
+    assert!(
+        registry
+            .price_with_metrics(
+                &euro,
+                ModelKey::Black76,
+                &curves,
+                as_of,
+                &[],
+                PricingOptions::default()
+            )
+            .is_err()
+    );
+    assert!(
+        registry
+            .price_with_metrics(
+                &euro,
+                ModelKey::Tree,
+                &curves,
+                as_of,
+                &[],
+                PricingOptions::default()
+            )
+            .is_err()
+    );
+
+    let mut amer_lr = option(expiry, OptionType::Put, ExerciseStyle::American);
+    assert_eq!(amer_lr.default_model(), ModelKey::Tree);
+    assert!(
+        registry
+            .price_with_metrics(
+                &amer_lr,
+                ModelKey::BlackScholes,
+                &curves,
+                as_of,
+                &[],
+                PricingOptions::default()
+            )
+            .is_err()
+    );
+    amer_lr.instrument_pricing_overrides.model_config.tree_steps = Some(201);
+    amer_lr
+        .instrument_pricing_overrides
+        .model_config
+        .lattice_method = Some(LatticeMethod::LeisenReimer);
+    let mut amer_crr = amer_lr.clone();
+    amer_crr
+        .instrument_pricing_overrides
+        .model_config
+        .lattice_method = Some(LatticeMethod::Crr);
+
+    let lr_pv = registry
+        .price_raw(&amer_lr, ModelKey::Tree, &curves, as_of)
+        .expect("LR tree");
+    let crr_pv = registry
+        .price_raw(&amer_crr, ModelKey::Tree, &curves, as_of)
+        .expect("CRR tree");
+    assert_ne!(
+        lr_pv.to_bits(),
+        crr_pv.to_bits(),
+        "explicit CRR and Leisen-Reimer selections must produce distinct finite-step prices"
+    );
+    // Quantity is 100.0; Broadie-Detemple reference envelope around ~609.0 for 1Y ATM American put (r=5%, sigma=20%).
+    assert!((lr_pv - 609.0).abs() < 2.0, "lr_pv={lr_pv}");
+    assert!((crr_pv - 609.0).abs() < 2.0, "crr_pv={crr_pv}");
 }

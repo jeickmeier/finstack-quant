@@ -188,7 +188,7 @@ fn bench_option_pv(c: &mut Criterion) {
                 let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
                 let option = create_call_option(*months);
                 assert_eq!(option.exercise_style, ExerciseStyle::European);
-                assert_eq!(option.default_model(), ModelKey::Black76);
+                assert_eq!(option.default_model(), ModelKey::BlackScholes);
                 assert!(option.expiry > as_of);
                 support::bench(
                     b,
@@ -219,7 +219,7 @@ fn bench_option_greeks(c: &mut Criterion) {
                 let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
                 let option = create_call_option(*months);
                 assert_eq!(option.exercise_style, ExerciseStyle::European);
-                assert_eq!(option.default_model(), ModelKey::Black76);
+                assert_eq!(option.default_model(), ModelKey::BlackScholes);
                 assert!(option.expiry > as_of);
                 support::bench(
                     b,
@@ -307,7 +307,7 @@ fn bench_option_bucketed_vega(c: &mut Criterion) {
         let option = create_call_option(12);
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         assert_eq!(option.exercise_style, ExerciseStyle::European);
-        assert_eq!(option.default_model(), ModelKey::Black76);
+        assert_eq!(option.default_model(), ModelKey::BlackScholes);
         assert_eq!(
             market.get_surface("EQUITY-VOL").unwrap().grid_shape(),
             (4, 5)

@@ -409,6 +409,10 @@ impl CommoditySpotOption {
                 self.vol_surface_id.as_str(),
                 t,
                 self.strike,
+                self.instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
+                Some((as_of, self.expiry)),
             )?;
 
         let forward = self.forward_price(market, as_of)?;

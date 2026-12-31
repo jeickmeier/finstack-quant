@@ -9,8 +9,7 @@ use finstack_quant_models::trees::tree_framework::CallRate;
 
 /// Short-rate lattice used by the rates-only bond tree.
 ///
-/// Selected by `instrument_pricing_overrides.model_config.tree_model`; when the
-/// field is absent the bond tree uses Hull-White.
+/// Selected explicitly by `instrument_pricing_overrides.model_config.tree_model`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -18,7 +17,7 @@ use finstack_quant_models::trees::tree_framework::CallRate;
 pub enum ShortRateTreeModel {
     /// Hull-White one-factor (normal short rate) with `(κ, σ)` from
     /// `model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the
-    /// pre-fitted market scalars.
+    /// pre-fitted market parameter block.
     HullWhite,
     /// Black-Derman-Toy (lognormal short rate) with volatility
     /// `model_config.bdt_sigma`.
@@ -26,6 +25,22 @@ pub enum ShortRateTreeModel {
     /// Black-Karasinski (mean-reverting lognormal short rate) with `(κ, σ)`
     /// from `model_config.bk_mean_reversion` / `model_config.bk_sigma`.
     BlackKarasinski,
+}
+
+/// Binomial lattice construction for American and Bermudan equity options.
+///
+/// Selected by `instrument_pricing_overrides.model_config.lattice_method` when
+/// pricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum LatticeMethod {
+    /// Leisen–Reimer binomial lattice (Peizer–Pratt inversion on odd step
+    /// counts and exact binomial inversion on even step counts).
+    LeisenReimer,
+    /// Cox–Ross–Rubinstein symmetric log-step binomial lattice.
+    Crr,
 }
 
 /// Policy for evaluating volatility surfaces outside their calibrated grid.
@@ -209,9 +224,14 @@ pub struct ModelConfig {
     /// Volatility surface extrapolation policy when `implied_volatility` is not set.
     pub vol_surface_extrapolation: VolSurfaceExtrapolation,
     /// Short-rate lattice for the rates-only bond tree (`hull_white`,
-    /// `black_derman_toy` or `black_karasinski`). `None` selects Hull-White.
+    /// `black_derman_toy` or `black_karasinski`). Required explicitly for the
+    /// rates-only bond tree.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_model: Option<ShortRateTreeModel>,
+    /// Binomial lattice construction for American and Bermudan equity options
+    /// (`leisen_reimer` or `crr`). Defaults to `leisen_reimer` when omitted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lattice_method: Option<LatticeMethod>,
     /// Tree step count; dated equity, commodity and convertible lattices treat this as the minimum target for exact event alignment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_steps: Option<usize>,

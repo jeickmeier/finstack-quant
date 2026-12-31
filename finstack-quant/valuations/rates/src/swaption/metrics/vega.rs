@@ -67,7 +67,8 @@ impl MetricCalculator for HwSigmaVegaCalculator {
             "swaption sigma vega",
             &context.curves,
         )?;
-        let h = HW_SIGMA_BUMP.min(params.sigma * 0.5);
+        let sigma = params.get_sigma(0.0)?;
+        let h = HW_SIGMA_BUMP.min(sigma * 0.5);
         if h <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "hw_sigma_vega requires positive sigma".into(),
@@ -78,9 +79,8 @@ impl MetricCalculator for HwSigmaVegaCalculator {
             bumped
                 .instrument_pricing_overrides
                 .model_config
-                .hw1f_mean_reversion = Some(params.kappa);
-            bumped.instrument_pricing_overrides.model_config.hw1f_sigma =
-                Some(params.sigma + shift);
+                .hw1f_mean_reversion = Some(params.kappa());
+            bumped.instrument_pricing_overrides.model_config.hw1f_sigma = Some(sigma + shift);
             context.reprice_instrument_raw(&bumped, &context.curves, context.as_of)
         })
     }

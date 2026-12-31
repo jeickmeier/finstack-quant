@@ -237,7 +237,10 @@ impl EquityOptionHestonPdePricer {
             strike: inst.strike,
             option_type: inst.option_type,
         };
-        let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(market)
+        let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(
+            market,
+            &inst.underlying_ticker,
+        )
             .map_err(|error| PricingError::from_core(error, context))?;
         Ok(UnitProblem::Live(contract, params))
     }
@@ -573,18 +576,24 @@ mod tests {
     }
 
     fn variance_market(v0: f64) -> MarketContext {
-        let mut market = market(date(2025, 1, 1));
-        for (name, value) in [
-            ("HESTON_KAPPA", 2.0),
-            ("HESTON_THETA", 0.04),
-            ("HESTON_SIGMA_V", 0.3),
-            ("HESTON_RHO", -0.7),
-            ("HESTON_V0", v0),
-        ] {
-            market =
-                market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
-        }
-        market
+        let as_of = date(2025, 1, 1);
+        market(as_of)
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                            v0,
+                            kappa: 2.0,
+                            theta: 0.04,
+                            vol_of_vol: 0.3,
+                            rho: -0.7,
+                        },
+                },
+            )
+            .expect("Heston block")
     }
 
     #[test]
@@ -658,21 +667,30 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("curve");
-        let mut market = MarketContext::new()
+        let market = MarketContext::new()
             .insert(curve)
-            .expect("insert market curve");
-        for (name, value) in [
-            ("SPX-SPOT", 5000.0),
-            ("SPX-DIVYIELD", 0.015),
-            ("HESTON_KAPPA", 1.5),
-            ("HESTON_THETA", 0.05),
-            ("HESTON_SIGMA_V", 0.5),
-            ("HESTON_RHO", -0.7),
-            ("HESTON_V0", 0.04),
-        ] {
-            market =
-                market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
-        }
+            .expect("insert market curve")
+            .insert_price("SPX-SPOT", MarketScalar::unitless(5000.0).expect("spot"))
+            .insert_price(
+                "SPX-DIVYIELD",
+                MarketScalar::unitless(0.015).expect("div yield"),
+            )
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                            v0: 0.04,
+                            kappa: 1.5,
+                            theta: 0.05,
+                            vol_of_vol: 0.5,
+                            rho: -0.7,
+                        },
+                },
+            )
+            .expect("Heston block");
         let mut inst = option(date(2027, 4, 30));
         inst.strike = 5000.0;
         inst.div_yield_id = Some("SPX-DIVYIELD".into());
@@ -754,10 +772,23 @@ mod tests {
             (0.0001, 0.6, 7.036563021522993),
             (2.0, 0.3, 36.59056835416767),
         ] {
-            let market = variance_market(v0).insert_price(
-                "HESTON_SIGMA_V",
-                MarketScalar::unitless(sigma).expect("valid scalar"),
-            );
+            let market = variance_market(v0)
+                .insert_stochastic_vol_model(
+                    finstack_quant_core::market_data::context::StochasticVolModel {
+                        underlying: "SPX".into(),
+                        base_date: as_of,
+                        day_count: DayCount::Act365F,
+                        parameters:
+                            finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                                v0,
+                                kappa: 2.0,
+                                theta: 0.04,
+                                vol_of_vol: sigma,
+                                rho: -0.7,
+                            },
+                    },
+                )
+                .expect("Heston block");
             let evaluate = |nx, nv, nt| {
                 EquityOptionHestonPdePricer {
                     space_points_x: nx,

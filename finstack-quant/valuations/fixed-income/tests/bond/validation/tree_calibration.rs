@@ -140,6 +140,11 @@ fn test_callable_bond_tree_pricing_reasonable() {
     callable_bond
         .instrument_pricing_overrides
         .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    callable_bond
+        .instrument_pricing_overrides
+        .model_config
         .hw1f_sigma = Some(0.01);
     callable_bond
         .instrument_pricing_overrides
@@ -200,6 +205,11 @@ fn test_tree_convergence_with_steps() {
             price_pct_of_par: 102.0,
             make_whole: None,
         });
+    callable_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     callable_bond
         .instrument_pricing_overrides
         .model_config
@@ -268,6 +278,11 @@ fn test_putable_bond_tree_pricing_reasonable() {
             price_pct_of_par: 98.0,
             make_whole: None,
         });
+    putable_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     putable_bond
         .instrument_pricing_overrides
         .model_config

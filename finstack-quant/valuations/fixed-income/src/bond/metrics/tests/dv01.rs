@@ -314,6 +314,8 @@ fn callable_schedule_reuse_preserves_the_tree_and_rebuilds_for_new_markets() {
         .instrument_pricing_overrides
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     let market = market();
     let shifted = market
         .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())

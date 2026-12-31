@@ -325,14 +325,16 @@ impl BermudanSwaptionPricer {
         swaption: &BermudanSwaption,
         market: &MarketContext,
     ) -> std::result::Result<HullWhiteCalibrationParams, PricingError> {
-        resolve_hw1f_params(
+        let params = resolve_hw1f_params(
             swaption.get_discount_curve_id().as_str(),
             &swaption.instrument_pricing_overrides.model_config,
             None,
             &format!("BermudanSwaption {}", swaption.id),
             market,
         )
-        .map_err(PricingError::from)
+        .map_err(PricingError::from)?;
+        HullWhiteCalibrationParams::new(params.kappa(), params.get_sigma(0.0)?)
+            .map_err(PricingError::from)
     }
 
     /// Price using Hull-White tree.
@@ -369,15 +371,17 @@ impl BermudanSwaptionPricer {
             let resolved = resolve_hw1f_params(
                 swaption.get_discount_curve_id().as_str(),
                 &swaption.instrument_pricing_overrides.model_config,
-                Some(HullWhiteCalibrationParams::new(
-                    cached_config.kappa,
-                    cached_config.get_sigma()?,
-                )?),
+                Some(
+                    finstack_quant_models::rates::hull_white::HullWhiteParams::constant(
+                        cached_config.kappa,
+                        cached_config.get_sigma()?,
+                    )?,
+                ),
                 &format!("BermudanSwaption {}", swaption.id),
                 market,
             )?;
-            if resolved.kappa.to_bits() != cached_config.kappa.to_bits()
-                || resolved.sigma.to_bits() != cached_config.get_sigma()?.to_bits()
+            if resolved.kappa().to_bits() != cached_config.kappa.to_bits()
+                || resolved.get_sigma(0.0)?.to_bits() != cached_config.get_sigma()?.to_bits()
                 || swaption
                     .instrument_pricing_overrides
                     .model_config
@@ -640,7 +644,10 @@ impl Pricer for BermudanSwaptionPricer {
         let fallback = cached
             .map(|model| {
                 let cfg = model.tree.config();
-                HullWhiteCalibrationParams::new(cfg.kappa, cfg.get_sigma()?)
+                finstack_quant_models::rates::hull_white::HullWhiteParams::constant(
+                    cfg.kappa,
+                    cfg.get_sigma()?,
+                )
             })
             .transpose()?;
         let params = resolve_hw1f_params(
@@ -655,8 +662,8 @@ impl Pricer for BermudanSwaptionPricer {
             |model| model.tree.config().steps,
         );
         let config = &mut swaption.instrument_pricing_overrides.model_config;
-        config.hw1f_mean_reversion = Some(params.kappa);
-        config.hw1f_sigma = Some(params.sigma);
+        config.hw1f_mean_reversion = Some(params.kappa());
+        config.hw1f_sigma = Some(params.get_sigma(0.0)?);
         config.tree_steps = Some(steps);
         if metrics.contains(&exercise_metric) {
             if self.method != BermudanPricingMethod::HullWhiteTree {
@@ -672,7 +679,7 @@ impl Pricer for BermudanSwaptionPricer {
                 model
             } else {
                 fresh = PreparedHullWhiteModel::prepare(
-                    params,
+                    HullWhiteCalibrationParams::new(params.kappa(), params.get_sigma(0.0)?)?,
                     steps,
                     disc.as_ref(),
                     context.as_of,

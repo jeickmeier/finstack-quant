@@ -17,7 +17,7 @@ use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
+use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
@@ -357,10 +357,17 @@ fn bench_bond_yield_dv01(c: &mut Criterion) {
 }
 
 fn tree_market() -> MarketContext {
-    let (kappa, sigma) = finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
     create_market()
-        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
-        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"))
+        .insert_swaption_hw1f(
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: time::macros::date!(2025 - 01 - 01),
+                day_count: DayCount::Act365F,
+                kappa: 0.03,
+                sigma: 0.01,
+            },
+        )
+        .expect("HW1F model block")
 }
 
 fn create_callable_bond(maturity_years: i32) -> Bond {

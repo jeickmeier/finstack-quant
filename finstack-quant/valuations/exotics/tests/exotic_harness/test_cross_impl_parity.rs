@@ -162,26 +162,22 @@ mod gbm_barrier {
                 "SPX-DIV",
                 MarketScalar::unitless(DIV_YIELD).expect("valid scalar"),
             )
-            .insert_price(
-                "HESTON_V0",
-                MarketScalar::unitless(variance).expect("valid scalar"),
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                            v0: variance,
+                            kappa: 2.0,
+                            theta: variance,
+                            vol_of_vol: 1.0e-8,
+                            rho: 0.0,
+                        },
+                },
             )
-            .insert_price(
-                "HESTON_THETA",
-                MarketScalar::unitless(variance).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_SIGMA_V",
-                MarketScalar::unitless(1.0e-8).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_RHO",
-                MarketScalar::unitless(0.0).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_KAPPA",
-                MarketScalar::unitless(2.0).expect("valid scalar"),
-            )
+            .expect("Heston block")
     }
 
     /// A genuinely-active down-and-out call: barrier `85` sits below the `100`
@@ -236,15 +232,29 @@ mod gbm_barrier {
             .instrument_pricing_overrides
             .model_config
             .mc_antithetic = Some(true);
-        let mut market = market(as_of);
-        for (name, value) in [
-            ("SPX-DIV", RATE),
-            ("HESTON_V0", 0.0),
-            ("HESTON_KAPPA", 73.0),
-            ("HESTON_SIGMA_V", 0.0),
-        ] {
-            market = market.insert_price(name, MarketScalar::unitless(value).unwrap());
-        }
+        option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
+        let market = market(as_of)
+            .insert_price("SPX-DIV", MarketScalar::unitless(RATE).unwrap())
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                            v0: 0.0,
+                            kappa: 73.0,
+                            theta: VOL * VOL,
+                            vol_of_vol: 0.0,
+                            rho: 0.0,
+                        },
+                },
+            )
+            .expect("Heston block");
         let registry = finstack_quant_valuations_exotics::EXOTICS.pricers();
         let result = registry
             .get_pricer(PricerKey::new(
@@ -292,6 +302,15 @@ mod gbm_barrier {
             .amount();
 
         // --- Heston barrier MC, degenerate (ModelKey::MonteCarloHeston) ---------
+        let mut heston_option = option;
+        heston_option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_paths = Some(100_000);
+        heston_option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("base".into());
         let heston_pricer = registry
             .get_pricer(PricerKey::new(
                 InstrumentType::BarrierOption,
@@ -299,7 +318,7 @@ mod gbm_barrier {
             ))
             .expect("Heston barrier pricer is registered");
         let heston_result = heston_pricer
-            .price_dyn(&option, &market, as_of)
+            .price_dyn(&heston_option, &market, as_of)
             .expect("Heston barrier MC price");
         let heston_pv = heston_result.value.amount();
         // The Heston barrier pricer publishes its MC standard error as a custom

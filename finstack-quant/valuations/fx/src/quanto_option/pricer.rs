@@ -78,6 +78,10 @@ pub(super) fn collect_quanto_inputs(
             inst.vol_surface_id.as_str(),
             t,
             inst.strike,
+            inst.instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
+            Some((as_of, inst.expiry)),
         )?;
 
     // The quanto drift adjustment uses ATM-forward FX vol, so absolute-strike
@@ -289,6 +293,12 @@ mod tests {
             .build()
             .expect("quanto");
 
+        let mut quanto = quanto;
+        quanto
+            .instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
         let (QuantoPriceParams { time: t, .. }, r_dom, r_for) =
             collect_quanto_inputs(&quanto, &market, as_of).expect("inputs");
 

@@ -14,7 +14,7 @@ use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPri
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
-    DEFAULT_HESTON_MC_PATHS, DEFAULT_HESTON_STEPS_PER_YEAR, HestonMcRequest, price_heston_mc,
+    HestonMcRequest, price_heston_mc,
 };
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics;
 use finstack_quant_valuations_core::pricer::{
@@ -25,19 +25,19 @@ use finstack_quant_valuations_core::results::ValuationResult;
 /// Equity option Heston Monte Carlo pricer.
 ///
 /// Prices European equity options under the Heston stochastic volatility model
-/// using QE discretization. Heston parameters are sourced from required market
-/// scalars (`HESTON_KAPPA`, `HESTON_THETA`, etc.).
+/// using QE discretization. Heston parameters are sourced from the scoped
+/// [`StochasticVolParameters::Heston`](finstack_quant_core::market_data::context::StochasticVolParameters::Heston)
+/// block keyed by `(Heston, underlying_ticker)` in `MarketContext`.
 pub(crate) struct EquityOptionHestonMcPricer {
-    num_paths: usize,
     steps_per_year: f64,
 }
 
 impl EquityOptionHestonMcPricer {
-    /// Create a new Heston MC pricer with default configuration.
+    /// Create a new Heston MC pricer requiring explicit `mc_paths` and
+    /// `mc_seed_scenario` on the instrument's `model_config`.
     pub(crate) fn new() -> Self {
         Self {
-            num_paths: DEFAULT_HESTON_MC_PATHS,
-            steps_per_year: DEFAULT_HESTON_STEPS_PER_YEAR,
+            steps_per_year: 252.0,
         }
     }
 
@@ -81,9 +81,10 @@ impl EquityOptionHestonMcPricer {
             market,
             HestonMcRequest {
                 instrument_id: &inst.id,
+                underlying: &inst.underlying_ticker,
                 settlement_date: inst.expiry,
                 model_config: &inst.instrument_pricing_overrides.model_config,
-                default_num_paths: self.num_paths,
+                default_num_paths: None,
                 spot,
                 r,
                 q,
@@ -126,7 +127,6 @@ impl Pricer for EquityOptionHestonMcPricer {
         fields(
             inst_id = %instrument.id(),
             as_of = %as_of,
-            num_paths = self.num_paths,
         ),
         err,
     )]
@@ -239,7 +239,7 @@ mod tests {
             .price_internal(&inst, &market(as_of), as_of)
             .expect_err("the past dividend must allow parameter resolution");
         assert!(
-            error.to_string().contains("HESTON_KAPPA"),
+            error.to_string().contains("heston") && error.to_string().contains("SPX"),
             "unexpected error {error}"
         );
     }

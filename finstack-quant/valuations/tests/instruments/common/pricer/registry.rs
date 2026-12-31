@@ -327,15 +327,21 @@ fn removed_option_discounting_aliases_return_unknown_pricer() {
     let market = MarketContext::new();
     let as_of = date!(2025 - 01 - 01);
 
-    for (instrument, expected_type) in [
+    for (instrument, expected_type, expected_model) in [
         (
             &equity_option as &dyn Instrument,
             InstrumentType::EquityOption,
+            ModelKey::BlackScholes,
         ),
-        (&swaption as &dyn Instrument, InstrumentType::Swaption),
+        (
+            &swaption as &dyn Instrument,
+            InstrumentType::Swaption,
+            ModelKey::Black76,
+        ),
         (
             &commodity_spot_option as &dyn Instrument,
             InstrumentType::CommoditySpotOption,
+            ModelKey::Black76,
         ),
     ] {
         let error = registry
@@ -347,7 +353,7 @@ fn removed_option_discounting_aliases_return_unknown_pricer() {
                 &[],
                 Default::default(),
             )
-            .expect_err("removed Discounting alias must not route to a Black-76 kernel");
+            .expect_err("removed Discounting alias must not route to a vanilla option kernel");
 
         match error {
             PricingError::UnknownPricer {
@@ -355,7 +361,7 @@ fn removed_option_discounting_aliases_return_unknown_pricer() {
                 available_models,
             } => {
                 assert_eq!(key, PricerKey::new(expected_type, ModelKey::Discounting));
-                assert!(available_models.contains(&ModelKey::Black76));
+                assert!(available_models.contains(&expected_model));
                 assert!(!available_models.contains(&ModelKey::Discounting));
             }
             other => panic!("Expected UnknownPricer, got {other:?}"),

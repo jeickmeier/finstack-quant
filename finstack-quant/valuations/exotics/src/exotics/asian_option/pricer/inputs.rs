@@ -128,6 +128,10 @@ pub(super) fn live_inputs(
             div_yield_id: inst.div_yield_id.as_ref(),
             currency: inst.currency,
             market_quotes: &inst.instrument_pricing_overrides.market_quotes,
+            vol_surface_extrapolation: inst
+                .instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
             vol_strike: Some(inst.strike),
         },
     )?;

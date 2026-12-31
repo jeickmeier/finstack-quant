@@ -336,6 +336,11 @@ fn test_oas_metric_uses_bond_tree_pricing_overrides() {
     base_bond
         .instrument_pricing_overrides
         .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    base_bond
+        .instrument_pricing_overrides
+        .model_config
         .hw1f_sigma = Some(0.01);
     base_bond
         .instrument_pricing_overrides
@@ -368,12 +373,22 @@ fn test_oas_metric_uses_bond_tree_pricing_overrides() {
         .with_quoted_clean_price_pct(99.0)
         .with_hw1f_sigma(0.001)
         .with_hw1f_mean_reversion(0.03);
+    low_vol_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
 
     let mut high_vol_bond = base_bond;
     high_vol_bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_quoted_clean_price_pct(99.0)
         .with_hw1f_sigma(0.05)
         .with_hw1f_mean_reversion(0.03);
+    high_vol_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
 
     let low = low_vol_bond
         .price_with_metrics(
@@ -433,6 +448,8 @@ fn test_oas_metric_uses_tree_discount_curve_override() {
         .with_quoted_clean_price_pct(99.0)
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides
         .model_config
         .tree_discount_curve_id = Some("USD-TREE".into());
@@ -517,6 +534,8 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
         .with_quoted_clean_price_pct(103.0)
         .with_hw1f_sigma(0.02)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides
         .model_config
         .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
@@ -679,6 +698,8 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
         .with_quoted_oas(0.003)
         .with_hw1f_sigma(0.02)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides
         .model_config
         .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
@@ -1700,6 +1721,8 @@ fn callable_i_spread_uses_par_rate_to_workout_and_round_trips() {
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2027 - 01 - 15),

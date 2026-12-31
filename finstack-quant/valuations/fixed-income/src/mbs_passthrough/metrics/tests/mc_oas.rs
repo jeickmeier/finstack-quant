@@ -314,7 +314,7 @@ fn mc_oas_is_semiannual_unless_the_pool_says_otherwise() {
     let mut mbs = create_test_mbs();
     mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     let model = &mut mbs.instrument_pricing_overrides.model_config;
-    model.mc_paths = Some(1);
+    model.mc_paths = Some(2);
     model.hw1f_mean_reversion = Some(0.05);
     model.hw1f_sigma = Some(0.0);
     let monthly = Compounding::MONTHLY;

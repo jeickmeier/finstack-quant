@@ -105,15 +105,18 @@ pub fn observation_dates(
     dates
 }
 
+/// Minimum number of independent Monte Carlo estimators admitted by the shared resolver.
+pub const MIN_MC_PATHS: usize = 2;
+
 /// Hard ceiling on the number of MC paths a single pricer call may allocate.
-pub const MAX_MC_PATHS: usize = 5_000_000;
+pub const MAX_MC_PATHS: usize = 10_000_000;
 
 /// Resolve the effective Monte Carlo path count for a pricer call.
 ///
-/// - If `override_paths` is `Some(0)`, returns a validation error matching
-///   `ModelConfig::validate`.
-/// - If `override_paths` is `Some(n)` with `0 < n <= MAX_MC_PATHS`, returns `n`.
-/// - If `override_paths` is `None`, returns `default` (subject to `<= MAX_MC_PATHS`).
+/// Enforces the inclusive `2..=10_000_000` domain on both explicit overrides
+/// and caller-supplied defaults:
+/// - If `override_paths` is `Some(n)`, validates `n` in `MIN_MC_PATHS..=MAX_MC_PATHS`.
+/// - If `override_paths` is `None`, validates `default` in `MIN_MC_PATHS..=MAX_MC_PATHS`.
 ///
 /// # Arguments
 ///
@@ -122,22 +125,19 @@ pub const MAX_MC_PATHS: usize = 5_000_000;
 ///
 /// # Errors
 ///
-/// Returns `Validation` when an explicit override is `0` or the resolved count
-/// exceeds the workspace cap.
+/// Returns `Validation` when the resolved count is below `MIN_MC_PATHS` or
+/// exceeds `MAX_MC_PATHS`.
 #[inline]
 pub fn resolve_mc_paths(
     override_paths: Option<usize>,
     default: usize,
 ) -> finstack_quant_core::Result<usize> {
-    let n = match override_paths {
-        Some(0) => {
-            return Err(finstack_quant_core::Error::Validation(
-                "Monte Carlo path count must be positive (got 0)".to_string(),
-            ));
-        }
-        Some(n) => n,
-        None => default,
-    };
+    let n = override_paths.unwrap_or(default);
+    if n < MIN_MC_PATHS {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Monte Carlo path count must be in {MIN_MC_PATHS}..={MAX_MC_PATHS} (got {n})"
+        )));
+    }
     if n > MAX_MC_PATHS {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Monte Carlo path count {n} exceeds workspace cap MAX_MC_PATHS = {MAX_MC_PATHS}; \
@@ -439,9 +439,15 @@ mod tests {
     }
 
     #[test]
-    fn resolve_mc_paths_rejects_zero_override() {
-        let err = resolve_mc_paths(Some(0), 50_000).expect_err("zero override must error");
-        assert!(err.to_string().contains("positive"), "{err}");
+    fn resolve_mc_paths_rejects_zero_and_one_and_zero_default() {
+        for (override_paths, default) in
+            [(Some(0), 50_000), (Some(1), 50_000), (None, 0), (None, 1)]
+        {
+            let err = resolve_mc_paths(override_paths, default)
+                .expect_err("out-of-domain count must error");
+            assert!(err.to_string().contains("2..=10000000"), "{err}");
+        }
+        assert_eq!(resolve_mc_paths(Some(2), 50_000).expect("min bound"), 2);
     }
 
     #[test]

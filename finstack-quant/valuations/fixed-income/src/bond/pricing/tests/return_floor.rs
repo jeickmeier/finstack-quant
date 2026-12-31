@@ -435,6 +435,8 @@ fn base_value_hook_prices_floored_bond_via_tree() {
         finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03);
+    floored.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     let price_floored = floored.base_value(&market, as_of).unwrap();
     assert!(
         price_floored.amount() > 0.0,

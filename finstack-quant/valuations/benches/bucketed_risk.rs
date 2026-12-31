@@ -13,7 +13,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
-    MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
@@ -368,7 +368,6 @@ fn validate_rate_risk(result: &ValuationResult, metrics: &[MetricId], curves: &[
 
 fn bench_bond_schedule_reuse(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_schedule_reuse");
-    let (kappa, sigma) = finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
     // Supply the contractual T-2 fixing for the first floating coupon.
     let fixing = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
@@ -380,8 +379,16 @@ fn bench_bond_schedule_reuse(c: &mut Criterion) {
     .expect("historical floating coupon fixing");
     let market = create_ir_market()
         .insert_series(fixing)
-        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
-        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"));
+        .insert_swaption_hw1f(
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: time::macros::date!(2025 - 01 - 02),
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                kappa: 0.03,
+                sigma: 0.01,
+            },
+        )
+        .expect("HW1F model block");
     let fixed = create_bond(5);
     let as_of = fixed.issue_date;
     let mut floating = Bond::example_floating().expect("floating bond");

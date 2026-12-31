@@ -60,6 +60,8 @@ fn create_callable_bond() -> Bond {
         price_pct_of_par: 102.0,
         make_whole: None,
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -80,6 +82,8 @@ fn create_make_whole_callable_bond() -> Bond {
             spread_bp: 25.0,
         }),
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -159,6 +163,8 @@ fn oas_metric_round_trip(bond: &Bond, oas_bp: f64) -> f64 {
 #[test]
 fn oas_metric_round_trips_a_tree_price_for_plain_and_callable_bonds() {
     let mut plain = create_test_bond();
+    plain.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     plain.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     plain
         .instrument_pricing_overrides
@@ -299,6 +305,8 @@ fn test_bond_valuator_street_call_redemption_includes_accrued_interest() {
         price_pct_of_par: 100.0,
         make_whole: None,
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -526,6 +534,8 @@ fn bdt_tree_accepts_more_than_one_thousand_steps() {
 fn bare_callable_bond() -> Bond {
     let mut bond = create_callable_bond();
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default();
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond
 }
 
@@ -614,29 +624,29 @@ fn bond_tree_requires_short_rate_sigma() {
 }
 
 #[test]
-fn bond_tree_reads_hw1f_parameters_from_market_scalars() {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
+fn bond_tree_reads_hw1f_parameters_from_scoped_market_block() {
+    use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
 
-    let bond = bare_callable_bond();
-    let (kappa_key, sigma_key) =
-        finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
-    let market = create_test_market_context()
-        .insert_price(
-            kappa_key.as_str(),
-            MarketScalar::unitless(0.05).expect("valid scalar"),
-        )
-        .insert_price(
-            sigma_key.as_str(),
-            MarketScalar::unitless(0.01).expect("valid scalar"),
-        );
+    let mut bond = bare_callable_bond();
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
+    let market = create_test_market_context()
+        .insert_swaption_hw1f(SwaptionHullWhiteModel {
+            curve_id: "USD-OIS".into(),
+            base_date: as_of,
+            day_count: finstack_quant_core::dates::DayCount::Act365F,
+            kappa: 0.05,
+            sigma: 0.01,
+        })
+        .expect("scoped hw1f");
     let pv = bond
         .price_for_model_raw(
             finstack_quant_valuations_core::pricer::ModelKey::Tree,
             &market,
             as_of,
         )
-        .expect("tree price from pre-fitted market scalars");
+        .expect("tree price from scoped market block");
     assert_hw_callable(&bond, &market, pv);
 }
 
@@ -705,6 +715,8 @@ fn risk_free_callable_frn(maturity: Date) -> Bond {
         }],
         puts: Vec::new(),
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond
 }
 

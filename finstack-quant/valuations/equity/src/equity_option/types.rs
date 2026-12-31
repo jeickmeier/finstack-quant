@@ -738,7 +738,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
     );
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::Black76
+        match self.exercise_style {
+            ExerciseStyle::European => {
+                finstack_quant_valuations_core::pricer::ModelKey::BlackScholes
+            }
+            ExerciseStyle::American | ExerciseStyle::Bermudan => {
+                finstack_quant_valuations_core::pricer::ModelKey::Tree
+            }
+        }
     }
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
@@ -841,7 +848,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
             let quotes = &mut held.instrument_pricing_overrides.market_quotes;
             let hold_volatility = hold.volatility
                 && quotes.implied_volatility.is_none()
-                && matches!(model, ModelKey::Black76 | ModelKey::PdeCrankNicolson1D);
+                && matches!(model, ModelKey::BlackScholes | ModelKey::PdeCrankNicolson1D);
             let forget_exercise = hold.observations && self.exercise.is_some();
             if !hold_volatility && !forget_exercise {
                 return Ok(None);

@@ -83,6 +83,8 @@ fn callable_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
         price_pct_of_par: 100.0,
         make_whole: None,
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -195,6 +197,8 @@ fn effective_duration_uses_single_valuation_date() {
         price_pct_of_par: 100.0,
         make_whole: None,
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -244,6 +248,8 @@ fn effective_duration_uses_single_valuation_date_oas_quote() {
         price_pct_of_par: 100.0,
         make_whole: None,
     });
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -261,6 +267,8 @@ fn quoted_oas_risk_does_not_preprice_after_the_final_cashflow() {
         .expect("valid valuation date");
     let maturity = as_of + time::Duration::days(1);
     let mut overrides = InstrumentPricingOverrides::default().with_quoted_oas(0.005);
+    overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     overrides.model_config.hw1f_sigma = Some(0.01);
     overrides.model_config.hw1f_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(0.01);

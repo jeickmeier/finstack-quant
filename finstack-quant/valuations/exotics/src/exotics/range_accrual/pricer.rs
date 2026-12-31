@@ -239,6 +239,10 @@ impl RangeAccrualMcPricer {
             inst.terms.vol_surface_id.as_str(),
             t,
             initial_spot,
+            inst.instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
+            Some((as_of, last_fixing)),
         )?;
 
         // Match the asset's dated forward at every observation. The payment
@@ -461,6 +465,10 @@ pub(crate) fn compute_pv(
             inst.terms.vol_surface_id.as_str(),
             t_obs,
             initial_spot,
+            inst.instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
+            Some((as_of, date)),
         )?;
         let adjustment = quanto_yield(inst, market, as_of, date, t_obs, sigma)?;
         let forward = initial_spot * asset_growth(inst, market, as_of, date, adjustment)?;
@@ -507,6 +515,10 @@ pub(crate) fn compute_pv(
                 inst.terms.vol_surface_id.as_str(),
                 t_obs,
                 k,
+                inst.instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
+                Some((as_of, date)),
             )?;
             black76_price(forward, k, vol, t_obs, OptionType::Call)
         };

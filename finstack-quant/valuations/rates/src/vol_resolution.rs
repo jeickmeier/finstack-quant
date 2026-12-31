@@ -98,17 +98,14 @@ impl ResolvedVolatility {
             VolatilityConvention::Lognormal => 0.0,
             VolatilityConvention::ShiftedLognormal { shift } => shift,
         };
-        let (forward, strike) = (forward + shift, strike + shift);
-        if !shift.is_finite()
-            || !forward.is_finite()
-            || !strike.is_finite()
-            || forward <= 0.0
-            || strike <= 0.0
-        {
-            return Err(Error::Validation(format!(
-                "Black pricing requires positive forward and strike after displacement {shift}: forward={forward}, strike={strike}"
-            )));
-        }
+        let forward =
+            finstack_quant_valuations_core::instruments::pricing::volatility::checked_displaced_coordinate(
+                forward, shift, "forward",
+            )?;
+        let strike =
+            finstack_quant_valuations_core::instruments::pricing::volatility::checked_displaced_coordinate(
+                strike, shift, "strike",
+            )?;
         Ok((forward, strike))
     }
 }

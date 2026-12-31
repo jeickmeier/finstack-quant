@@ -394,6 +394,10 @@ pub enum ModelKey {
     ///
     /// Used for: caps, floors, swaptions, FX options, commodity options.
     Black76 = 3,
+    /// Black-Scholes-Merton spot option model.
+    ///
+    /// Used for: European equity options.
+    BlackScholes = 8,
     /// Hull-White one-factor short rate model.
     ///
     /// Used for: callable bonds with OAS, Bermudan swaptions.
@@ -550,6 +554,7 @@ impl_key_strings!(
     Discounting => "discounting",
     Tree => "tree",
     Black76 => "black76",
+    BlackScholes => "black_scholes",
     HullWhite1F => "hull_white_1f",
     HazardRate => "hazard_rate",
     RatesCredit => "rates_credit",
@@ -598,12 +603,12 @@ impl_key_strings!(
 /// // Create key for bond discounting
 /// let key = PricerKey::new(InstrumentType::Bond, ModelKey::Discounting);
 ///
-/// // Create key for equity option Black-76
-/// let key = PricerKey::new(InstrumentType::EquityOption, ModelKey::Black76);
+/// // Create key for equity option Black-Scholes
+/// let key = PricerKey::new(InstrumentType::EquityOption, ModelKey::BlackScholes);
 ///
 /// // Keys are hashable for registry lookup
 /// assert_eq!(key.instrument, InstrumentType::EquityOption);
-/// assert_eq!(key.model, ModelKey::Black76);
+/// assert_eq!(key.model, ModelKey::BlackScholes);
 /// ```
 #[repr(C)]
 #[derive(
@@ -762,6 +767,10 @@ mod tests {
         );
         assert_eq!(parse_model_key("tree").expect("ok"), ModelKey::Tree);
         assert_eq!(parse_model_key("black76").expect("ok"), ModelKey::Black76);
+        assert_eq!(
+            parse_model_key("black_scholes").expect("ok"),
+            ModelKey::BlackScholes
+        );
         assert_eq!(
             parse_model_key("hull_white_1f").expect("ok"),
             ModelKey::HullWhite1F

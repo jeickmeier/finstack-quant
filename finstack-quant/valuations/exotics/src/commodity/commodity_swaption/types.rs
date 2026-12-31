@@ -440,6 +440,10 @@ impl CommoditySwaption {
                 self.vol_surface_id.as_str(),
                 time,
                 self.fixed_price,
+                self.instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
+                Some((as_of, self.expiry)),
             )?
         } else {
             0.0

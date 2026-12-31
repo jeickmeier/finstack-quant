@@ -22,7 +22,8 @@
         "id": "SPX-HESTON-DOWN-OUT-CALL-1Y-MONTE-CARLO-QUANTLIB",
         "instrument_pricing_overrides": {
           "model_config": {
-            "mc_paths": 50000
+            "mc_paths": 50000,
+            "mc_seed_scenario": "base"
           }
         },
         "monitoring": {
@@ -72,21 +73,6 @@
       "hierarchy": null,
       "inflation_indices": [],
       "prices": {
-        "HESTON_KAPPA": {
-          "unitless": 1.5
-        },
-        "HESTON_RHO": {
-          "unitless": -0.7
-        },
-        "HESTON_SIGMA_V": {
-          "unitless": 0.5
-        },
-        "HESTON_THETA": {
-          "unitless": 0.05
-        },
-        "HESTON_V0": {
-          "unitless": 0.04
-        },
         "SPX-DIVYIELD": {
           "unitless": 0.01
         },
@@ -99,6 +85,21 @@
       },
       "schema_version": 1,
       "series": [],
+      "stochastic_vol_models": [
+        {
+          "base_date": "2026-04-30",
+          "day_count": "act_365f",
+          "parameters": {
+            "kappa": 1.5,
+            "rho": -0.7,
+            "theta": 0.05,
+            "type": "heston",
+            "v0": 0.04,
+            "vol_of_vol": 0.5
+          },
+          "underlying": "SPX"
+        }
+      ],
       "surfaces": [
         {
           "expiries": [

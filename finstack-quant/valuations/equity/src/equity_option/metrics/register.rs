@@ -91,7 +91,7 @@ impl MetricCalculator for EquitySecondOrderGreek {
         if option.exercise_style == ExerciseStyle::European
             && context
                 .pricing_model()
-                .is_none_or(|m| m == ModelKey::Black76)
+                .is_none_or(|m| m == ModelKey::BlackScholes)
         {
             let bumps = bump_config::resolve_greek_bumps(context)?;
             let inst = std::sync::Arc::clone(&context.instrument);

@@ -381,10 +381,7 @@ fn hull_white_dependency_outputs_use_canonical_parameter_keys()
         "base_date": "2025-01-02",
         "fit_tolerance": 1e-4
     }))?;
-    assert_eq!(
-        swaption_params.io().writes,
-        ["USD-OIS_HW1F_KAPPA", "USD-OIS_HW1F_SIGMA"]
-    );
+    assert_eq!(swaption_params.io().writes, ["swaption_hw1f/USD-OIS"]);
 
     for mode in ["scalar", "piecewise"] {
         let params: StepParams = serde_json::from_value(serde_json::json!({
