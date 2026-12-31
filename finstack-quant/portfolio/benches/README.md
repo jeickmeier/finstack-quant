@@ -1,195 +1,117 @@
-# Portfolio benchmarks
+# finstack-quant-portfolio benchmarks
 
-Criterion benchmarks for the maintained portfolio hot paths: valuation,
-selective repricing, cashflows, metrics, attribution, scenario/replay
-workflows, sensitivity engines, Rayon thresholds, materialization, book
-rollup, reporting analytics, margin aggregation, and LP optimization.
+Criterion suites for `finstack-quant-portfolio`. The [manifest](../Cargo.toml)
+declares eleven targets with `harness = false` and turns off automatic benchmark
+discovery, so a new file needs a `[[bench]]` entry.
 
-The suite is manifest-driven (`autobenches = false` in
-[`../Cargo.toml`](../Cargo.toml)), so a new file under `benches/` does not
-expand benchmark runtime unless a matching `[[bench]]` entry is added.
+By default the targets register 271 cases:
 
-## Layout
+| Target | Cases | Measures | Sizes |
+| --- | ---: | --- | --- |
+| `portfolio_valuation` | 92 | Full valuation, entity and multi-currency totals, dependency queries, selective repricing, shared lots, each product class and risk menu by itself | Books of 63 to 3,000 positions |
+| `portfolio_metrics` | 9 | `aggregate_metrics`, valuation with aggregation, table export | 63 to 3,000 positions |
+| `portfolio_cashflows` | 4 | Full cashflow ladder, collapse to the base currency | 54, 55 and 231 positions |
+| `portfolio_attribution` | 10 | Parallel, metrics-based, waterfall and Taylor P&L attribution | 40, 120 and 250 positions |
+| `portfolio_workflows` | 10 | `scenario_pnl` one by one and in a batch, `replay_portfolio` | 1, 10 and 100 scenarios; 20, 60 and 250 daily snapshots |
+| `portfolio_analytics` | 51 | Book rollup, primitive exposure, Brinson, Campisi, grid and factor attribution, excess return, linked returns | 64 to 3,000 positions; 126 and 252 days |
+| `portfolio_margin` | 4 | Margin aggregation, SIMM curvature by expiry | 256 and 1,024 term repos; 16 and 64 factors |
+| `portfolio_optimization` | 66 | `optimize` on a bond book, each step of a capital allocation | 32 and 64 bonds; 1 to 8 strategies |
+| `sensitivity_simulation` | 18 | P&L profiles and factor sensitivities by repricing, factor stress, factor-model analysis, variance decomposition | 256 and 1,024 positions; 1, 24 and 64 factors |
+| `parallel_thresholds` | 3 | Historical position risk report | 400, 500 and 600 positions by 4,000 scenarios |
+| `materialization` | 4 | `Portfolio::from_materialization` cold and warm, `validate_materialization` | 5,000 positions |
 
-| File | Registered bench? | Contents |
-|------|-------------------|----------|
-| `portfolio_valuation.rs` | yes | Full valuation, entity/multicurrency aggregation, filtering, PV scaling, dependency queries, selective-repricing shapes, `revalue_affected` |
-| `portfolio_cashflows.rs` | yes | `aggregate_full_cashflows` ladder (63 / 64 / 250; 3,000 with `FINSTACK_PORTFOLIO_BENCH_XL`) plus `collapse_to_base_by_date_kind` |
-| `portfolio_metrics.rs` | yes | `aggregate_metrics` scaling (63 / 64 / 250 / 3,000), distinct qualified CS01 keys (250 / 3,000), combined valuation, and table export |
-| `portfolio_attribution.rs` | yes | Parallel, metrics-based, and method-owned attribution controls |
-| `portfolio_workflows.rs` | yes | `scenario_pnl` base-valuation reuse and `replay_portfolio` |
-| `portfolio_analytics.rs` | yes | Book rollup, primitive exposure, Brinson / Campisi / grid / factor-Brinson / excess-return |
-| `portfolio_margin.rs` | yes | `margin::portfolio_margin` over 256 / 1,024 mocked-marginable positions |
-| `portfolio_optimization.rs` | yes | `optimization::optimize` on 32 / 64-bond books |
-| `sensitivity_simulation.rs` | yes | Full-repricing grids, delta-based sensitivities, `FactorModel::analyze` / `factor_stress`, parametric and Monte Carlo decomposition |
-| `parallel_thresholds.rs` | yes | Historical position risk report (tail decomposition and stress attribution) at 400 / 500 / 600 positions |
-| `materialization.rs` | yes | `Portfolio::from_materialization` / `validate_materialization` plus absolute latency gates |
-| `bench_common.rs` | no | Shared fixture builders, pulled in with `#[path = "bench_common.rs"] mod bench_common;` |
-| `materialization_fixtures.rs`, `materialization_gate.rs` | no | Fixture builders and percentile/gate logic used only by `materialization.rs` |
-| `support/rates.rs` | no | IRS fixture helper |
-| `support/validity.rs` | no | Untimed output assertions for valuation and metrics benchmarks |
+List a target's case names with `cargo bench -p finstack-quant-portfolio --bench <target> -- --list`.
 
 ## Run
 
-```bash
-mise run rust-bench                                   # whole workspace, reduced timing
-cargo bench -p finstack-quant-portfolio               # this crate, full Criterion timing
-cargo bench -p finstack-quant-portfolio --bench portfolio_valuation
-cargo bench -p finstack-quant-portfolio -- --quick
-cargo bench -p finstack-quant-portfolio -- --save-baseline my_baseline
-cargo bench -p finstack-quant-portfolio -- --baseline my_baseline
-```
-
-`mise run rust-bench` overrides Criterion sample size and timing via
-`FQ_BENCH_SAMPLE_SIZE`, `FQ_BENCH_WARM_UP_TIME`, `FQ_BENCH_MEASUREMENT_TIME`,
-and `FQ_BENCH_NRESAMPLES`.
-
-## Default matrix and opt-in extensions
-
-The default matrix keeps the large workflows bounded. The shared market supplies
-synthetic published CPI history separately from its projection curve. Its TIPS
-use an unlagged, linearly interpolated index; inflation swaps elect their own
-three-month lag and step interpolation.
-
-- `portfolio_valuation` PV scaling: 63 / 64 / 250 / 3,000 positions. The 63/64
-  pair tracks the former parallel threshold. The current automatic pricing
-  threshold counts distinct instruments that need a new price.
-- `portfolio_selective_repricing_3000` compares a full PV control with
-  repricing 3,000 deposits after no change, discount curve shifts affecting
-  3% / 25% / 50% / 100% of positions, or an EUR/USD move from 1.10 to 1.15
-  that changes only the 1,500 EUR conversions. `dirty_03pct_dv01` includes
-  DV01 on the 3% curve shift. Before timing, each selective case verifies
-  the exact affected indices and which PVs moved from the prior, then checks
-  native and base PVs, FX rates, metrics and totals against a full reprice.
-- `portfolio_shared_lots_250` prices 50 instruments held in different quantities
-  across five funds, both in full and after an AAPL spot move from $150 to $155.
-  The control reprices each lot with its own copy of the instrument.
-- `portfolio_affected_positions_3000` measures dependency lookup separately
-  from pricing. The equity book has one spot per position, interleaved dividend
-  groups and a shared discount curve. Each query checks the exact ordered rows.
-- `portfolio_metrics_qualified` injects one unit of synthetic CS01 per instrument
-  after a successful PV valuation. It measures aggregation across distinct keys,
-  including quantity scaling and FX conversion. It does not time credit pricing.
-- `portfolio_book_rollup` covers both the entire hierarchy and one desk from
-  a 3,000-position valuation. The grid attribution cases cover 20 occupied
-  cell/sector pairs in a 10 × 20 grid and all 220 pairs in an 11 × 20 grid.
-- `portfolio_attribution`: 40 / 120 / 250 positions (40 / 120 for the
-  method-owned controls).
-- `portfolio_workflows` scenario P&L: 120 positions, 1 / 10 / 100 scenarios.
-- `portfolio_workflows` replay: 40-position book, 20 and 250 snapshots.
-
-Two environment flags widen it:
-
-```bash
-FINSTACK_PORTFOLIO_BENCH_FULL=1 \
-FINSTACK_PORTFOLIO_BENCH_XL=1 \
-cargo bench -p finstack-quant-portfolio
-```
-
-- `FINSTACK_PORTFOLIO_BENCH_FULL=1` (read by `portfolio_workflows.rs`) adds the
-  3,000-position scenario-P&L case and the 300-position replay book.
-- `FINSTACK_PORTFOLIO_BENCH_XL=1` (read by `portfolio_valuation.rs`) adds the
-  25,000-position PV control, which materially increases Criterion setup and
-  measurement time.
-
-`bench_common::create_institutional_portfolio` builds the multi-entity fixture
-used by most groups: deposits, bonds, interest-rate swaps, inflation-linked
-bonds and inflation swaps, convertibles, repos, swaptions, equities and equity
-options, variance swaps, FX spot and options, CDS, CDS options, CDS tranches,
-and structured credit (CLO). Read
-`bench_common.rs` for the exact composition before quoting a number from these
-benchmarks.
-
-`portfolio_valuation` and `portfolio_metrics` require successful canonical
-pricing, including their PV-only controls. The standard-risk cases request the
-standard menu (`dv01` where supported) with `strict_risk = true`. Each selected
-case has an untimed preflight checking position counts, finite PVs and requested
-metrics, currencies, `risk_metrics_complete`, and the absence of `risk_error`
-and `degraded_positions`. Valuation rejects non-finite measures before
-aggregation. Table exports check their expected row counts. Errors remain
-fatal during measured calls, so PV-only fallback cannot produce a successful
-risk timing. Fixture construction and preflight occur only inside selected
-Criterion cases and remain outside the measured operation.
-
-The `portfolio_metric_enrichment` group prices the same 16 deposits with
-`strict_risk = false`. The `complete_dv01` case requires a nonzero DV01 at
-every position. The `withheld_no_history` case adds historical VaR without
-the required history. It checks that every position reports the failed VaR
-and withheld DV01 and retains its independently measured canonical mark.
-
-## Valuation trace
-
-The `valuation_trace` group in `portfolio_valuation` measures the 250-position
-book, the same book with the two tranches moved apart, the other 248 positions,
-standalone product groups and targeted risk menus. It also times aggregation
-on a precomputed result. The checks in [trace.rs](support/trace.rs) require
-17 product types, 164 deposits, 247 DV01-bearing positions and the same marks
-and measures after reordering. The full and subset timings use different
-amounts of concurrency. Their differences measure elapsed time for those
-workloads and cannot be added to obtain CPU shares.
-
-The bond and tranche cases exercise two grids. The unsuffixed bucketed cases
-use 11 tenors ending at 10Y. The `_default` cases use the standard grid
-through 30Y. The market has explicit positive 30Y factors so the whole
-triangular shock is defined. Before timing, each qualified key is checked
-against two independent PV-only valuations at ±1 bp. A test in the core
-discount curve suite separately covers invalid linear extrapolation.
-
-`portfolio_selective_evidence` compares reused results with fresh portfolio
-valuation after a linked curve change, a grid change or no change.
-`portfolio_metric_enrichment` separates normal DV01 from an intentionally
-withheld risk batch. The latter checks that the original base mark survives.
-
 ```sh
-RAYON_NUM_THREADS=4 mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/' --test
-RAYON_NUM_THREADS=4 mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/' --save-baseline trace-t4
-# Repeat against the candidate using the same compiler, profile and fixtures.
-RAYON_NUM_THREADS=4 mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/' --baseline trace-t4
+mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation
+mise run rust-bench-crate -- finstack-quant-portfolio portfolio_valuation --filter '^valuation_trace/'
+mise run rust-bench-crate -- finstack-quant-portfolio portfolio_metrics --test
 ```
 
-Repeat with one worker and a distinct baseline name for the serial comparison.
+Two environment variables add large cases that take long to set up and measure:
 
-## Materialization bench
+| Variable | Adds |
+| --- | --- |
+| `FINSTACK_PORTFOLIO_BENCH_FULL=1` | `portfolio_workflows`: scenario P&L on 3,000 positions and replay of a 300-position book |
+| `FINSTACK_PORTFOLIO_BENCH_XL=1` | `portfolio_valuation`: 25,000 positions; `portfolio_cashflows`: a book built with 3,000 |
 
-`materialization.rs` is not a pure Criterion bench: before the Criterion groups
-run, it takes p95 acceptance samples and **asserts** that cold fixture A stays
-under a 1,000 ms hard gate (`COLD_HARD_LIMIT_MILLIS` in
-`materialization_gate.rs`, alongside the 500 ms cold and 250 ms warm
-engineering targets). Fixture A is 5,000 unique instrument artifacts over 5,000
-positions; fixture B is 5,000 positions sharing 50 artifacts, which is the
-cache-hit case.
+## Inputs and checks
 
-Environment variables it reads:
+Every input is built in code and a bench reads no file. `bench_common.rs` holds the
+market and the mixed book that six targets share. About 30% of the book is
+deposits, bonds, swaps, equities, equity options and CDS in equal numbers. Two or
+three positions of every other class follow: repos, FX spot and options, swaptions,
+CDS options and tranches, variance swaps, inflation-linked bonds and swaps, CLOs and
+convertibles. USD deposits fill the rest. Read the file before you quote a number.
+
+Some targets leave out classes that their call does not support:
+
+- `portfolio_cashflows` leaves out options, which have no cashflow schedule. Its
+  ids give the number of positions that remain.
+- `portfolio_attribution` and `portfolio_workflows` leave out credit, except in
+  `portfolio_scenario_pnl_scale`. Spread risk needs a hazard curve with par quotes,
+  and the one in the shared market has none.
+- `metrics_attribution` in the replay group also leaves out the three convertibles.
+  They take about 90% of an attribution step.
+
+What a bench asserts before timing is that the case is set up as intended: a call
+succeeds, a requested metric is present, a position is or is not degraded. It does
+not check results. Those checks are in the crate's tests and in
+[`goldens/`](../../../goldens/README.md) (see
+[ADR 0051](../../../docs/decisions/project/0051-goldens-harness.md)).
+
+## What the cases compare
+
+- **Scheduling:** `portfolio_simple_pv` prices 15, 16 and 17 deposits, on both sides
+  of the size at which pricing runs in parallel. The threshold counts distinct
+  instruments that need a new price.
+- **Selective repricing:** `portfolio_selective_repricing_3000_10_knots` reprices
+  3,000 deposits after a curve shift that affects 3%, 25%, 50% or 100% of them, after
+  an EUR/USD move, and after no change. `full_control` prices all of them.
+- **Dependency lookup:** `portfolio_affected_positions_3000` times the lookup alone,
+  on equities with a spot each, eight dividend yields and one curve.
+- **Shared lots:** `portfolio_shared_lots_250` holds the same 50 instruments in five
+  funds, priced in full and after an equity move.
+- **Withheld risk:** `portfolio_metric_enrichment_10_knots` prices 16 deposits with
+  DV01, and with a historical VaR request that fails and withholds the DV01.
+- **Qualified keys:** `portfolio_metrics_qualified` aggregates one spread risk key
+  for each bond of a book. Pricing is outside the timed loop.
+
+`valuation_trace` splits the 250-position book by product class and by risk menu. Each
+subset runs with a different amount of concurrency, so the differences are not shares
+of CPU time. The bucketed cases use 11 tenors up to 10 years, and the `_default` cases
+use the standard grid up to 30 years. To compare serial and parallel times, run the
+group with `RAYON_NUM_THREADS=1` and with a higher count, and save a baseline under a
+different name for each.
+
+## Materialization
+
+`materialization` also takes p95 samples before its Criterion groups, and fails if
+cold fixture A takes 1,000 ms or more. The limits are in `materialization_gate.rs`.
+Fixture A has 5,000 instruments in 5,000 positions. Fixture B has 50 instruments in
+5,000 positions, so most lookups hit the cache.
 
 | Variable | Effect |
-|----------|--------|
-| `FQ_MATERIALIZATION_P95_SAMPLES` | Acceptance sample count (minimum 100 unless smoke mode) |
-| `FQ_MATERIALIZATION_SMOKE=1` | Permit a sample count below the acceptance minimum |
-| `FQ_MATERIALIZATION_RAW_OUTPUT` | Write raw per-sample timings and phase counters to this JSON path |
-| `FQ_MATERIALIZATION_CRITERION_DIR` | Criterion output directory (default `target/materialization-criterion/criterion`) |
+| --- | --- |
+| `FQ_MATERIALIZATION_P95_SAMPLES` | Number of p95 samples, at least 100 unless in smoke mode |
+| `FQ_MATERIALIZATION_SMOKE=1` | Allows fewer samples |
+| `FQ_MATERIALIZATION_RAW_OUTPUT` | Writes the raw samples and phase counters to this JSON path |
+| `FQ_MATERIALIZATION_CRITERION_DIR` | Criterion output directory, by default `target/materialization-criterion/criterion` |
 
-The release workflow drives it through mise rather than by hand:
-
-```bash
-scripts/benchmarks/materialization_bench.sh fixtures        # regenerate deterministic fixtures
-scripts/benchmarks/materialization_bench.sh rust-compare    # compare against the checked-in baseline
-scripts/benchmarks/materialization_bench.sh rust-baseline   # re-establish the baseline (guarded)
-scripts/benchmarks/materialization_bench.sh doc-check       # verify tracked digests and baselines
+```sh
+scripts/benchmarks/materialization_bench.sh fixtures        # write the fixtures
+scripts/benchmarks/materialization_bench.sh rust-compare    # compare with the recorded baseline
+scripts/benchmarks/materialization_bench.sh rust-baseline   # record a new baseline
+scripts/benchmarks/materialization_bench.sh doc-check       # check the recorded digests
 ```
 
-The tracked record lives in
-[`benchmarks/MATERIALIZATION_BENCHMARKS.md`](../../../benchmarks/MATERIALIZATION_BENCHMARKS.md).
+[`benchmarks/MATERIALIZATION_BENCHMARKS.md`](../../../benchmarks/MATERIALIZATION_BENCHMARKS.md)
+holds the recorded results. Changing `materialization_fixtures.rs` changes its digests.
 
-## Results
+## Timings
 
-HTML reports: `target/criterion/<group>/report/index.html`.
-
-```bash
-open target/criterion/portfolio_pv_scaling/report/index.html
-```
-
-`materialization` is the exception — it writes to
-`target/materialization-criterion/criterion` unless
-`FQ_MATERIALIZATION_CRITERION_DIR` says otherwise.
-
-Release builds only; timings vary by hardware. Use `--quick` while iterating.
+Apart from materialization, the repository holds no timings of these targets.
+Criterion writes them to `target/criterion/`. Use `--save-baseline <name>` and
+`--baseline <name>` to compare two revisions.

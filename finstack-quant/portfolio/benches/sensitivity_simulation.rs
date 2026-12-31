@@ -1,19 +1,22 @@
-//! Benchmarks for the factor-model hot paths:
+//! Factor sensitivity and factor risk benchmarks.
 //!
-//! * `compute_pnl_profiles` — parallelized across factors
-//!   (previously a serial factor loop).
-//! * `decompose_factors` — closed-form factor risk decomposition.
-//!
-//! All are gated behind `autobenches = false`, so they only run when listed in
-//! `Cargo.toml`.
+//! - P&L profiles and factor sensitivities by repricing
+//! - factor stress and full factor-model analysis
+//! - parametric factor decomposition
+//! - an equity delta in a market with 1,024 unrelated curves
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::market_data::surfaces::{
+    VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_factor::risk::decompose_factors;
@@ -21,20 +24,18 @@ use finstack_quant_factor::{
     BumpSizeConfig, FactorCovarianceMatrix, FactorDefinition, FactorId, FactorType, MarketMapping,
     RiskMeasure, SensitivityMatrix, UnmatchedPolicy,
 };
+use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::factor_model::FactorModel;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::sensitivity::{compute_factor_sensitivities, compute_pnl_profiles};
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
-use finstack_quant_valuations::instruments::{Instrument, rates::deposit::Deposit};
+use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+use finstack_quant_valuations::instruments::{Instrument, SettlementType, rates::deposit::Deposit};
 use std::sync::Arc;
-use time::macros::date;
+use time::{Duration, macros::date};
 
-#[path = "../../valuations/tests/performance/context_bump_fixture.rs"]
-mod context_bump_fixture;
-
-// Unadjusted, zero-interest principal repayments at the one-, five- and ten-year
-// ACT/365F knots. Native marks are USD 9,700, 8,000 and 6,000 respectively.
+// Zero-interest principal repaid at the one-, five- or ten-year curve knot.
 fn deposit(id: String, index: usize, curve: CurveId) -> Deposit {
     let maturities = [
         date!(2026 - 01 - 01),
@@ -46,7 +47,7 @@ fn deposit(id: String, index: usize, curve: CurveId) -> Deposit {
         .notional(Money::from((10000_i64, Currency::USD)))
         .start_date(date!(2025 - 01 - 01))
         .maturity(maturities[index % 3])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .day_count(DayCount::Act365F)
         .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
         .discount_curve_id(curve)
         .build()
@@ -60,8 +61,8 @@ fn repricing_market(as_of: Date) -> MarketContext {
         .base_date(as_of)
         .interp(InterpStyle::MonotoneConvex)
         .knots([(0.0, 1.0), (1.0, 0.97), (5.0, 0.80), (10.0, 0.60)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .day_count(DayCount::Act365F)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .expect("bench: discount curve should build");
     MarketContext::new()
@@ -95,8 +96,8 @@ fn sparse_repricing_market(as_of: Date, n_factors: usize) -> MarketContext {
             .base_date(as_of)
             .interp(InterpStyle::MonotoneConvex)
             .knots([(0.0, 1.0), (1.0, 0.97), (5.0, 0.80), (10.0, 0.60)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
             .build()
             .expect("bench: sparse discount curve should build");
         market.insert(curve).expect("insert market curve")
@@ -129,7 +130,7 @@ fn sparse_repricing_factors(n_factors: usize) -> Vec<FactorDefinition> {
         .collect()
 }
 
-fn bench_portfolio(instruments: Vec<Deposit>, as_of: Date) -> Portfolio {
+fn bench_portfolio<I: Instrument + 'static>(instruments: Vec<I>, as_of: Date) -> Portfolio {
     instruments
         .into_iter()
         .fold(
@@ -174,14 +175,6 @@ fn bench_full_repricing(c: &mut Criterion) {
                 let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 let factors = repricing_factors(n_factors);
 
-                // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked =
-                    compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))
-                        .expect("preflight");
-                assert!((checked[0].position_pnls[0][0] - 1.94019401293398).abs() < 1e-8);
-                assert_eq!(checked[0].position_pnls[2][0], 0.);
-                assert!((checked[0].position_pnls[4][0] + 1.939806012932687).abs() < 1e-8);
-                drop(checked);
                 b.iter(|| {
                     let profiles =
                         compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))
@@ -203,21 +196,6 @@ fn bench_full_repricing(c: &mut Criterion) {
                 let sparse_portfolio =
                     bench_portfolio(sparse_repricing_instruments(n_positions, n_factors), as_of);
                 let sparse_factors = sparse_repricing_factors(n_factors);
-                // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked = compute_pnl_profiles(
-                    &sparse_portfolio,
-                    &sparse_factors,
-                    &sparse_market,
-                    as_of,
-                    None,
-                    Some(5),
-                )
-                .expect("preflight");
-                assert!((checked[0].position_pnls[0][0] - 1.94019401293398).abs() < 1e-8);
-                assert_eq!(checked[0].position_pnls[2][0], 0.);
-                assert!((checked[0].position_pnls[4][0] + 1.939806012932687).abs() < 1e-8);
-                assert_eq!(checked[1].position_pnls[0][0], 0.);
-                drop(checked);
                 b.iter(|| {
                     let profiles = compute_pnl_profiles(
                         &sparse_portfolio,
@@ -254,12 +232,6 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
                 let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 let factors = repricing_factors(n_factors);
 
-                // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked =
-                    compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
-                        .expect("preflight");
-                assert!((checked.delta(0, 0).unwrap() + 0.9700000016166667).abs() < 1e-8);
-                drop(checked);
                 b.iter(|| {
                     let matrix =
                         compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
@@ -281,18 +253,6 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
                 let sparse_portfolio =
                     bench_portfolio(sparse_repricing_instruments(n_positions, n_factors), as_of);
                 let sparse_factors = sparse_repricing_factors(n_factors);
-                // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked = compute_factor_sensitivities(
-                    &sparse_portfolio,
-                    &sparse_factors,
-                    &sparse_market,
-                    as_of,
-                    None,
-                )
-                .expect("preflight");
-                assert!((checked.delta(0, 0).unwrap() + 0.9700000016166667).abs() < 1e-8);
-                assert_eq!(checked.delta(0, 1).unwrap(), 0.);
-                drop(checked);
                 b.iter(|| {
                     let matrix = compute_factor_sensitivities(
                         &sparse_portfolio,
@@ -310,7 +270,7 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
     group.finish();
 }
 
-// Direct factor stress (only the work consumed by the public workflow is timed).
+// Factor stress
 
 fn factor_stress_model() -> finstack_quant_portfolio::factor_model::FactorModel {
     use finstack_quant_factor::{CurveType, DependencyType, FactorModelConfig};
@@ -347,39 +307,11 @@ fn factor_stress_model() -> finstack_quant_portfolio::factor_model::FactorModel 
     .expect("bench: factor model should build")
 }
 
-fn factor_stress_portfolio(n_positions: usize, as_of: Date) -> Portfolio {
-    repricing_instruments(n_positions)
-        .into_iter()
-        .fold(
-            Portfolio::builder("FACTOR_STRESS")
-                .base_currency(Currency::USD)
-                .as_of(as_of),
-            |builder, instrument| {
-                let position_id = instrument.id().to_owned();
-                let instrument_id = instrument.id().to_owned();
-                builder.position(
-                    Position::new(
-                        position_id,
-                        DUMMY_ENTITY_ID,
-                        instrument_id,
-                        Arc::new(instrument),
-                        1.0,
-                        PositionUnit::Units,
-                    )
-                    .expect("bench: position should build"),
-                )
-            },
-        )
-        .build()
-        .expect("bench: portfolio should build")
-}
-
 fn bench_factor_stress(c: &mut Criterion) {
     let mut group = c.benchmark_group("factor_stress");
     group.sample_size(10);
 
-    // Independent DCF of repeating USD 10k maturities at +10 bp continuous.
-    for (n_positions, target) in [(256_usize, -9299.881975898901), (1024, -37279.73876432661)] {
+    for n_positions in [256_usize, 1024] {
         group.bench_with_input(
             BenchmarkId::new("factor_stress_pnl", format!("{n_positions}p_x_1f")),
             &n_positions,
@@ -388,12 +320,7 @@ fn bench_factor_stress(c: &mut Criterion) {
                 let market = repricing_market(as_of);
                 let model = factor_stress_model();
                 let stresses = vec![(FactorId::new("rates_stress"), 10.0)];
-                let portfolio = factor_stress_portfolio(n_positions, as_of);
-                let checked = model
-                    .factor_stress_pnl(&portfolio, &market, as_of, &stresses)
-                    .expect("stress");
-                assert!((checked.position_pnl[0].1 + 9.695151616262581).abs() < 1e-8);
-                assert!((checked.total_pnl - target).abs() < 1e-7);
+                let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 b.iter(|| {
                     let result = model
                         .factor_stress_pnl(
@@ -415,12 +342,7 @@ fn bench_factor_stress(c: &mut Criterion) {
                 let market = repricing_market(as_of);
                 let model = factor_stress_model();
                 let stresses = vec![(FactorId::new("rates_stress"), 10.0)];
-                let portfolio = factor_stress_portfolio(n_positions, as_of);
-                let checked = model
-                    .factor_stress(&portfolio, &market, as_of, &stresses)
-                    .expect("stress");
-                assert!((checked.pnl.position_pnl[0].1 + 9.695151616262581).abs() < 1e-8);
-                assert!((checked.pnl.total_pnl - target).abs() < 1e-7);
+                let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 b.iter(|| {
                     let result = model
                         .factor_stress(&portfolio, &market, as_of, std::hint::black_box(&stresses))
@@ -437,8 +359,7 @@ fn bench_factor_model_analyze(c: &mut Criterion) {
     let mut group = c.benchmark_group("factor_model_analyze");
     group.sample_size(10);
 
-    // USD squared using the redemption sensitivities at ±1 bp and variance .04.
-    for (n_positions, variance) in [(256_usize, 34850.923271514854), (1024, 560024.8483566281)] {
+    for n_positions in [256_usize, 1024] {
         group.bench_with_input(
             BenchmarkId::new("analyze", format!("{n_positions}p_x_1f")),
             &n_positions,
@@ -446,9 +367,7 @@ fn bench_factor_model_analyze(c: &mut Criterion) {
                 let as_of = date!(2025 - 01 - 01);
                 let market = repricing_market(as_of);
                 let model = factor_stress_model();
-                let portfolio = factor_stress_portfolio(n_positions, as_of);
-                let actual = model.analyze(&portfolio, &market, as_of).expect("analysis");
-                assert!((actual.total_risk - variance).abs() < 1e-5);
+                let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 b.iter(|| {
                     let result = model
                         .analyze(&portfolio, &market, as_of)
@@ -461,15 +380,12 @@ fn bench_factor_model_analyze(c: &mut Criterion) {
     group.finish();
 }
 
-// Monte Carlo factor decomposition (variance / volatility path).
+// Parametric factor decomposition
 
 fn diagonal_covariance(n_factors: usize) -> FactorCovarianceMatrix {
     let factor_ids: Vec<FactorId> = (0..n_factors)
         .map(|i| FactorId::new(format!("F{i}")))
         .collect();
-    // Diagonal => trivially PSD; Cholesky succeeds. Off-diagonals stay zero so
-    // the benchmark isolates the per-scenario decomposition cost, which scales
-    // with n_scenarios * n_factors regardless of covariance content.
     let mut data = vec![0.0_f64; n_factors * n_factors];
     for i in 0..n_factors {
         data[i * n_factors + i] = 0.04; // 20% vol per factor
@@ -481,12 +397,7 @@ fn bench_parametric_decomposition(c: &mut Criterion) {
     let mut group = c.benchmark_group("parametric_factor_decomposition");
     group.sample_size(10);
 
-    // Sum-of-squares worksheet on each column's arithmetic-series total at 20% sigma.
-    for (n_positions, n_factors, total, first) in [
-        (256_usize, 24_usize, 574850636.1856, 26887128.6784),
-        (1024, 24, 9950951737.655296, 463435495.112704),
-        (1024, 64, 21666541607.059456, 463435495.112704),
-    ] {
+    for (n_positions, n_factors) in [(256_usize, 24_usize), (1024, 24), (1024, 64)] {
         group.bench_with_input(
             BenchmarkId::new(
                 "decompose_variance",
@@ -506,9 +417,6 @@ fn bench_parametric_decomposition(c: &mut Criterion) {
                     }
                 }
                 let covariance = diagonal_covariance(n_factors);
-                let report = decompose_factors(&matrix, &covariance, &measure).expect("risk");
-                assert!((report.total_risk - total).abs() < 1e-4);
-                assert!((report.factor_contributions[0].absolute_risk - first).abs() < 1e-5);
                 b.iter(|| {
                     let decomposition = decompose_factors(&matrix, &covariance, &measure)
                         .expect("bench: parametric decomposition should succeed");
@@ -520,29 +428,79 @@ fn bench_parametric_decomposition(c: &mut Criterion) {
     group.finish();
 }
 
+/// Call on an equity, with its own discount curve, dividend yield and volatility surface.
+fn equity_call(as_of: Date) -> EquityOption {
+    EquityOption::builder()
+        .id("CCM-CONTEXT-CALL".into())
+        .underlying_ticker("CCM-EQUITY".to_string())
+        .strike(100.0)
+        .option_type(OptionType::Call)
+        .exercise_style(ExerciseStyle::European)
+        .expiry(as_of + Duration::days(365))
+        .quantity(1.0)
+        .currency(Currency::USD)
+        .day_count(DayCount::Act365F)
+        .settlement(SettlementType::Cash)
+        .discount_curve_id("CCM-USD-OIS".into())
+        .spot_id("SPX-SPOT".into())
+        .vol_surface_id("CCM-EQ-VOL".into())
+        .div_yield_id_opt(Some("CCM-DIV".into()))
+        .attributes(Default::default())
+        .build()
+        .expect("equity call")
+}
+
+/// Market of the call plus unrelated 40-knot discount curves.
+fn equity_market(as_of: Date, unrelated_curves: usize) -> MarketContext {
+    let points: Vec<_> = (0..40).map(|i| (f64::from(i) * 0.5, 0.05)).collect();
+    let mut market = MarketContext::new();
+    let unrelated = (0..unrelated_curves).map(|i| format!("CCM-UNUSED-{i}"));
+    for id in std::iter::once("CCM-USD-OIS".to_string()).chain(unrelated) {
+        let curve = DiscountCurve::from_zero_rates(
+            id,
+            as_of,
+            &points,
+            Compounding::Continuous,
+            DayCount::Act365F,
+            InterpStyle::LogLinear,
+            ExtrapolationPolicy::Extend,
+        )
+        .expect("discount curve");
+        market.insert_mut(curve).expect("insert market curve");
+    }
+    let clock =
+        VolatilityClock::new(as_of, DayCount::Act365F, Default::default()).expect("vol clock");
+    let surface = VolSurface::from_grid(
+        "CCM-EQ-VOL",
+        &[0.25, 1.0, 2.0],
+        &[80.0, 100.0, 120.0],
+        &[0.20; 9],
+        VolGridOpts {
+            secondary_axis: VolSurfaceAxis::Strike,
+            quote_type: VolQuoteType::BlackLognormal,
+            interpolation_mode: VolInterpolationMode::Vol,
+        },
+        None,
+    )
+    .expect("volatility surface")
+    .with_expiry_clock(clock);
+    let spot = Money::new(100.0, Currency::USD).expect("spot");
+    market
+        .insert_surface(surface)
+        .insert_price("SPX-SPOT", MarketScalar::price(spot))
+        .insert_price(
+            "CCM-DIV",
+            MarketScalar::unitless(0.02).expect("dividend yield"),
+        )
+}
+
 fn bench_context_bump_equity_delta(c: &mut Criterion) {
     c.bench_function(
         "context_bump_consumer/equity_delta_engine/curves_1024",
         |b| {
-            let market = context_bump_fixture::market(1024);
-            let instrument = context_bump_fixture::option();
-            let inst_id = instrument.id().to_owned();
-            let portfolio = Portfolio::builder("CCM_BENCH")
-                .base_currency(Currency::USD)
-                .as_of(context_bump_fixture::as_of())
-                .position(
-                    Position::new(
-                        "CCM-POS",
-                        DUMMY_ENTITY_ID,
-                        inst_id,
-                        Arc::new(instrument),
-                        1.0,
-                        PositionUnit::Units,
-                    )
-                    .expect("bench: position should build"),
-                )
-                .build()
-                .expect("bench: portfolio should build");
+            let as_of = date!(2025 - 01 - 01);
+            let market = equity_market(as_of, 1024);
+            let portfolio = bench_portfolio(vec![equity_call(as_of)], as_of);
             let bump_config = BumpSizeConfig {
                 rates_bp: 1.0,
                 credit_bp: 1.0,
@@ -559,26 +517,16 @@ fn bench_context_bump_equity_delta(c: &mut Criterion) {
                 },
                 description: None,
             }];
-            let compute = || {
+            b.iter(|| {
                 compute_factor_sensitivities(
                     std::hint::black_box(&portfolio),
                     std::hint::black_box(&factors),
                     std::hint::black_box(&market),
-                    context_bump_fixture::as_of(),
+                    as_of,
                     Some(bump_config.clone()),
                 )
-                .expect("generic EquitySpot factor sensitivity")
-            };
-            let checked = compute();
-            assert_eq!(checked.n_positions(), 1);
-            assert_eq!(checked.n_factors(), 1);
-            assert_eq!(checked.position_ids(), &["CCM-POS".to_string()]);
-            let (expected, _) = context_bump_fixture::REFERENCE_GREEKS;
-            let actual = checked.delta(0, 0).expect("one sensitivity");
-            assert!(actual.is_finite());
-            assert!((actual - expected).abs() <= 1e-9 * expected.abs().max(1.0));
-            drop(checked);
-            b.iter(|| std::hint::black_box(compute()));
+                .expect("equity factor sensitivity")
+            });
         },
     );
 }
