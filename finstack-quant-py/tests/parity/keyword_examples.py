@@ -260,11 +260,16 @@ def _instruments(calls: _Calls) -> None:
     cds_option = ins.CdsOption.example()
     calls(cds_option.to_builder().outcome, {"status": "expired"}).build()
     calls(cds_option.implied_vol, cds_market, day, Money(175_000, "USD"), Money(0.01, "USD"), 0.30)
-    for option, market, day in [
-        (ins.EquityOption.example(), fx._equity_market(), "2024-01-15"),
-        (ins.FxOption.example(), fx._fx_market(), "2025-01-15"),
-    ]:
-        calls(option.implied_vol, market, day, ins.price_instrument(option, market, day).price)
+    equity_opt, equity_market, equity_day = ins.EquityOption.example(), fx._equity_market(), "2024-01-15"
+    calls(
+        equity_opt.implied_vol,
+        equity_market,
+        equity_day,
+        ins.price_instrument(equity_opt, equity_market, equity_day).price,
+        {"max_vol": 5.0, "vol_tol": 1e-12, "price_abs_tol": 1e-8, "price_rel_tol": 1e-10, "max_iterations": 100},
+    )
+    fx_opt, fx_market, fx_day = ins.FxOption.example(), fx._fx_market(), "2025-01-15"
+    calls(fx_opt.implied_vol, fx_market, fx_day, ins.price_instrument(fx_opt, fx_market, fx_day).price)
     calls(ins.EquityOption.example().option_market_params, fx._equity_market(), "2024-01-15")
 
     def config() -> Any:
@@ -304,6 +309,45 @@ def _instruments(calls: _Calls) -> None:
         }
     }
     calls(ins.tranche_discount_margin, floating, "CLONOTES-A", sc._market(), "2024-01-01", 100.0)
+    import json
+    from pathlib import Path
+
+    rates_market = MarketContext.from_json(
+        (Path(__file__).parents[3] / "finstack-quant/valuations/tests/instruments/pricing-market.json").read_text()
+    )
+    iv_controls = {
+        "max_vol": 5.0,
+        "vol_tol": 1e-12,
+        "price_abs_tol": 1e-8,
+        "price_rel_tol": 1e-10,
+        "max_iterations": 100,
+    }
+    caplet_doc = json.loads(ins.CapFloor.example().to_json())
+    caplet_doc["instrument"]["spec"].update(rate_option_type="caplet", start_date="2024-06-28", maturity="2024-09-28")
+    caplet = ins.CapFloor.from_json(json.dumps(caplet_doc))
+    calls(
+        caplet.implied_vol,
+        rates_market,
+        "2023-12-28",
+        ins.price_instrument(caplet, rates_market, "2023-12-28").value,
+        iv_controls,
+    )
+    swaption = ins.Swaption.example()
+    calls(
+        swaption.implied_vol,
+        rates_market,
+        "2023-12-28",
+        ins.price_instrument(swaption, rates_market, "2023-12-28").value,
+        iv_controls,
+    )
+    from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule
+
+    loan = ins.TermLoan.example()
+    empty_schedule = CashFlowSchedule.from_flows([], None, CashFlowMeta.from_json('{"representation": "projected"}'))
+    calls(loan.oid_schedule, empty_schedule)
+    calls(loan.prepayment_price, empty_schedule, rates_market, "2025-01-15", "ordinary")
+    rc_oid = ins.RevolvingCredit.example().oid_schedule()
+    calls(rc_oid.roll, Money(100_000.0, "USD"), "2025-01-01", "2025-04-01")
 
 
 _TABLES = ("to_arrow", "to_pandas", "to_polars", "to_pyarrow")

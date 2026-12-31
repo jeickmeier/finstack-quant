@@ -218,7 +218,7 @@ class PrepaymentSensitivityPlots(_ObjectPlots):
     def __call__(
         self,
         *,
-        metric: Literal["wal", "duration_mod", "convexity", "pv"] = "wal",
+        metric: Literal["wal", "effective_duration", "effective_convexity", "pv"] = "wal",
         label: str | None = None,
         ax: Axes | None = None,
     ) -> Axes:
@@ -227,8 +227,8 @@ class PrepaymentSensitivityPlots(_ObjectPlots):
         Parameters
         ----------
         metric : str
-            "wal" (default) for weighted average life in years, "duration_mod" for
-            agency MBS effective duration in years, "convexity" for reported effective
+            "wal" (default) for weighted average life in years, "effective_duration" for
+            agency MBS effective duration in years, "effective_convexity" for reported effective
             convexity or "pv" for instrument value in the result currency.
         label : str or None
             Name of the scenario series. Defaults to the instrument ID.
@@ -281,12 +281,12 @@ class PrepaymentSensitivityPlots(_ObjectPlots):
         instrument, as_of, currency = identities.pop()
         labels = {
             "wal": "Weighted average life (years)",
-            "duration_mod": "Effective duration (years)",
-            "convexity": "Effective convexity",
+            "effective_duration": "Effective duration (years)",
+            "effective_convexity": "Effective convexity",
             "pv": f"Present value ({currency})",
         }
         if metric not in labels:
-            raise ValueError("Choose wal, duration_mod, convexity or pv.")
+            raise ValueError("Choose wal, effective_duration, effective_convexity or pv.")
         speeds = sorted(results)
         values = [results[s].price if metric == "pv" else results[s][metric] for s in speeds]
         ax = _axes(ax, title=f"{labels[metric]} vs. CPR · {as_of}", xlabel="Annual CPR", ylabel=labels[metric])

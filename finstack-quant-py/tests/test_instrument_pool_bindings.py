@@ -106,6 +106,8 @@ def pool_deal(
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
         .default_spec(DefaultModelSpec.constant_cdr(0.0))
         .recovery_spec(RecoveryModelSpec.constant(0.6, 12))
+        .loss_recognition("at_default")
+        .loss_allocation("par_preserving")
         .correlation_structure({"structure": "flat", "asset_correlation": 0.20})
         .build()
     )
@@ -224,7 +226,8 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert result.npv.amount == pytest.approx(54_408_127.271626286, abs=1e-6, rel=0)
     assert result.pv_confidence_interval[0] <= result.npv.amount <= result.pv_confidence_interval[1]
     assert 0.0 < result.es_confidence < 1.0
-    assert result.dirty_price is not None and result.dirty_price > 0.0
+    assert result.dirty_price is not None
+    assert result.dirty_price > 0.0
     assert result.expected_loss.amount >= 0.0
     assert result.unexpected_loss.amount >= 0.0
     assert result.expected_shortfall.amount >= 0.0

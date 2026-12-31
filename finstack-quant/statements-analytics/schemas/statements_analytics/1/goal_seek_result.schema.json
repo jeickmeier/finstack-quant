@@ -598,6 +598,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging."
         },
         "call_put": {
@@ -754,8 +755,7 @@
         "maturity",
         "cashflow_spec",
         "quote_compounding",
-        "discount_curve_id",
-        "attributes"
+        "discount_curve_id"
       ],
       "type": "object"
     },
@@ -904,21 +904,6 @@
         }
       ]
     },
-    "BondRiskBasis": {
-      "description": "Risk calculation basis for callable/putable bonds.\n\nSelects whether analytical risk metrics (duration, convexity, DV01) evaluate\nthe maturity/workout cashflow path under quoted yields or reprice the embedded\noption via the callable OAS/tree model.",
-      "oneOf": [
-        {
-          "const": "bullet_discountable",
-          "description": "Use maturity/workout cashflows under the quoted-yield convention.\n\nThis matches Bloomberg YAS \"Workout\" risk fields and is the default for\npublic bond risk metrics.",
-          "type": "string"
-        },
-        {
-          "const": "callable_oas",
-          "description": "Use callable/putable option model repricing under the bond's OAS/tree configuration.",
-          "type": "string"
-        }
-      ]
-    },
     "BootstrapParams": {
       "additionalProperties": false,
       "description": "Parameters of [`ForecastSpec::Bootstrap`].",
@@ -1046,7 +1031,12 @@
         },
         {
           "const": "ytm",
-          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).",
+          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).\n\nRepresents a move in an instrument's quoted YTM. For a direct parallel\ncontinuous zero-rate shift across the selected discount and forward\ncurves, use [`Self::ParallelZeroRate`].",
+          "type": "string"
+        },
+        {
+          "const": "parallel_zero_rate",
+          "description": "Direct parallel continuous zero-rate breakeven on the exact selected\ndiscount and forward curve scope, in **basis points** (sensitivity: DV01).",
           "type": "string"
         },
         {
@@ -1105,11 +1095,6 @@
       "additionalProperties": false,
       "description": "Bump sizes for finite-difference sensitivity calculations.",
       "properties": {
-        "adaptive_bumps": {
-          "default": false,
-          "description": "Enable adaptive bump sizes based on volatility and moneyness.\n\nWhen true, bump sizes are scaled based on:\n- Volatility level (higher vol → larger bumps)\n- Time to expiry (longer dated → larger bumps)\n- Moneyness (deep ITM/OTM → smaller bumps)\n\nDefault: false (use fixed bump sizes)",
-          "type": "boolean"
-        },
         "credit_spread_bump_bp": {
           "description": "Custom credit spread bump size override (in basis points, e.g., 1.0 for 1bp).\n\nUsed by CS01 calculations that bump par spreads / hazard calibration quotes.",
           "format": "double",
@@ -1448,6 +1433,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "business_day_convention": {
@@ -1578,8 +1564,7 @@
         },
         "vol_type": {
           "$ref": "#/$defs/CapFloorVolType",
-          "default": "auto",
-          "description": "Volatility type convention (lognormal/Black or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices.\n\n- `Auto` (default): follow source convention and displacement metadata.\n- `Lognormal` requires unshifted Black quotes.\n- `ShiftedLognormal` requires the exact configured displacement and\n  positive shifted forward and strike.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors."
+          "description": "Volatility type convention (lognormal/Black, shifted-lognormal, or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices. No implicit `Auto` default is inferred (Rec 05).\n\n- `Lognormal` requires unshifted Black quotes.\n- `ShiftedLognormal` requires the exact configured displacement and\n  positive shifted forward and strike.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors."
         }
       },
       "required": [
@@ -1594,7 +1579,7 @@
         "discount_curve_id",
         "forward_curve_id",
         "vol_surface_id",
-        "attributes"
+        "vol_type"
       ],
       "type": "object"
     },
@@ -1614,11 +1599,6 @@
         {
           "const": "normal",
           "description": "Normal (Bachelier) volatility - absolute rate terms.\n\nVolatility is quoted in the same units as rates (e.g., 0.0050 for 50bp).\nRequired for negative rate environments.",
-          "type": "string"
-        },
-        {
-          "const": "auto",
-          "description": "Follow the volatility source's own convention metadata.\n\nThe surface's quote type (and displacement, if any) selects Black,\nshifted Black or Bachelier for each caplet/floorlet; no quote is\nconverted between conventions. A source without convention metadata\nis rejected. A lognormal quote requires a positive (shifted) forward\nand strike and returns an error otherwise; it is not repriced with a\nnormal model. An explicit convention must match the active source.",
           "type": "string"
         }
       ]
@@ -2036,26 +2016,16 @@
       "type": "object"
     },
     "CashSettlementMethod": {
-      "description": "Cash settlement annuity method for cash-settled swaptions.\n\nThe trade confirmation or ISDA settlement matrix determines the method.\nModern EUR cash-settled swaptions use collateralized cash price; legacy\ntrades may retain par-yield or ISDA par-par terms.",
+      "description": "Cash settlement annuity method for cash-settled swaptions.\n\nThe trade confirmation or ISDA settlement matrix determines the method.\nModern EUR cash-settled swaptions use collateralized cash price; legacy\ntrades may retain par-yield terms.",
       "oneOf": [
         {
           "const": "collateralized_cash_price",
-          "description": "Collateralized cash price using the actual collateral-discounted swap\nannuity.\n\nThis is the current EUR market standard under the ISDA settlement\nmatrix. The exercise payoff is the collateralized NPV of the underlying\nswap, equivalently `A_collateral × max(±(S-K), 0)`.",
+          "description": "Collateralized cash price using the actual collateral-discounted swap\nannuity.\n\nThis is the current EUR market standard under the ISDA settlement\nmatrix. The exercise payoff is the collateralized NPV of the underlying\nswap, equivalently `A_collateral × max(±(S-K), 0)`.\n\nCallers must pass the settlement method explicitly.",
           "type": "string"
         },
         {
           "const": "par_yield",
           "description": "Legacy par-yield-curve cash settlement.\n\nThe cash annuity is reconstructed from the forward swap rate as a flat\ndiscount yield:\n\n```text\nA = (1 - (1 + S/m)^(-N)) / S\n```",
-          "type": "string"
-        },
-        {
-          "const": "isda_par_par",
-          "description": "Legacy ISDA par-par settlement using the actual fixed-leg annuity.\n\nRetained for confirmations that explicitly name this settlement method;\ndo not use it as a universal modern cash-settlement default.",
-          "type": "string"
-        },
-        {
-          "const": "zero_coupon",
-          "description": "Zero-coupon settlement discounting one payment to swap maturity.",
           "type": "string"
         }
       ]
@@ -2254,9 +2224,30 @@
             "cleared": {
               "additionalProperties": false,
               "properties": {
+                "account_id": {
+                  "description": "Optional clearing account identifier (e.g., house vs segregated client).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "ccp": {
                   "description": "CCP identifier (e.g., \"LCH\", \"CME\", \"ICE\", \"JSCC\")",
                   "type": "string"
+                },
+                "clearing_member_id": {
+                  "description": "Optional clearing member identifier scoping the cleared account.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "service_id": {
+                  "description": "Optional CCP clearing service identifier (e.g., SwapClear, CDSClear).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -2675,6 +2666,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "call_put": {
@@ -2812,8 +2804,7 @@
         "conversion",
         "spot_id",
         "vol_surface_id",
-        "cashflow_spec",
-        "attributes"
+        "cashflow_spec"
       ],
       "type": "object"
     },
@@ -7121,6 +7112,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "fixed_leg": {
@@ -7172,8 +7164,7 @@
         "notional",
         "side",
         "fixed_leg",
-        "float_leg",
-        "attributes"
+        "float_leg"
       ],
       "type": "object"
     },
@@ -7211,6 +7202,21 @@
             "pct_of_par"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "LatticeMethod": {
+      "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
+      "oneOf": [
+        {
+          "const": "leisen_reimer",
+          "description": "Leisen–Reimer binomial lattice (Peizer–Pratt inversion on odd step\ncounts and exact binomial inversion on even step counts).",
+          "type": "string"
+        },
+        {
+          "const": "crr",
+          "description": "Cox–Ross–Rubinstein symmetric log-step binomial lattice.",
+          "type": "string"
         }
       ]
     },
@@ -8076,17 +8082,6 @@
       "additionalProperties": false,
       "description": "Metric-time overrides derived from an instrument's pricing metadata.",
       "properties": {
-        "bond_risk_basis": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BondRiskBasis"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Basis used for bond duration, convexity, and DV01-style risk metrics."
-        },
         "breakeven_config": {
           "anyOf": [
             {
@@ -8101,6 +8096,17 @@
         "bump_config": {
           "$ref": "#/$defs/BumpConfig",
           "description": "Bump sizes for finite-difference sensitivities."
+        },
+        "carry_funding_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -8295,6 +8301,17 @@
             "null"
           ]
         },
+        "lattice_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LatticeMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Binomial lattice construction for American and Bermudan equity options\n(`leisen_reimer` or `crr`). Defaults to `leisen_reimer` when omitted."
+        },
         "lmm_base_vol": {
           "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
           "format": "double",
@@ -8420,7 +8437,7 @@
               "type": "null"
             }
           ],
-          "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). `None` selects Hull-White."
+          "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). Required explicitly for the\nrates-only bond tree."
         },
         "tree_node_budget": {
           "description": "Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.",
@@ -8653,8 +8670,8 @@
       "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects).",
       "properties": {
         "include_fees": {
-          "default": true,
-          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to true because these fees are typically part of the effective yield.",
+          "default": false,
+          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to `false` (explicit opt-in per Rec 06).",
           "type": "boolean"
         }
       },
@@ -8763,6 +8780,13 @@
         "clearing_status": {
           "$ref": "#/$defs/ClearingStatus",
           "description": "Clearing status: bilateral or cleared through CCP"
+        },
+        "counterparty_id": {
+          "description": "Explicit counterparty identifier for bilateral netting sets.\n\nRequired by [`finstack_quant_valuations_core::margin::netting_set_id_from_spec`]\nfor bilateral trades so the agreement `csa.id` is never substituted for\nthe counterparty legal entity.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "csa": {
           "$ref": "#/$defs/CsaSpec",
@@ -10266,6 +10290,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "borrowing_base": {
@@ -10400,7 +10425,7 @@
             }
           ],
           "default": null,
-          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`oid_eir_amortization` metrics. `None` (the default) reports with fees\nincluded, the same as `Some(OidEirSpec::default())`."
+          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`effective_interest_adjustment` metrics. `None` (the default) reports with fees\nincluded, the same as `Some(OidEirSpec::default())`."
         },
         "overadvance_policy": {
           "$ref": "#/$defs/OveradvancePolicy",
@@ -10491,8 +10516,7 @@
         "fees",
         "draw_repay_spec",
         "discount_curve_id",
-        "recovery_rate",
-        "attributes"
+        "recovery_rate"
       ],
       "type": "object"
     },
@@ -11078,11 +11102,11 @@
       ]
     },
     "ShortRateTreeModel": {
-      "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected by `instrument_pricing_overrides.model_config.tree_model`; when the\nfield is absent the bond tree uses Hull-White.",
+      "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected explicitly by `instrument_pricing_overrides.model_config.tree_model`.",
       "oneOf": [
         {
           "const": "hull_white",
-          "description": "Hull-White one-factor (normal short rate) with `(κ, σ)` from\n`model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the\npre-fitted market scalars.",
+          "description": "Hull-White one-factor (normal short rate) with `(κ, σ)` from\n`model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the\npre-fitted market parameter block.",
           "type": "string"
         },
         {
@@ -11392,11 +11416,12 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "cash_settlement_method": {
           "$ref": "#/$defs/CashSettlementMethod",
-          "description": "Cash settlement annuity method (only used when settlement = Cash).\n\n- `CollateralizedCashPrice` (default): Actual collateral-discounted fixed-leg annuity\n- `ParYield`: Legacy flat-yield cash annuity\n- `IsdaParPar`: Legacy par-par annuity from the discount curve\n- `ZeroCoupon`: Single discount to swap maturity"
+          "description": "Cash settlement annuity method (only used when settlement = Cash).\n\n- `CollateralizedCashPrice`: Actual collateral-discounted fixed-leg annuity\n- `ParYield`: Flat-yield cash annuity"
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
@@ -11468,8 +11493,7 @@
         "vol_model",
         "vol_surface_id",
         "underlying_fixed_leg",
-        "underlying_float_leg",
-        "attributes"
+        "underlying_float_leg"
       ],
       "type": "object"
     },
@@ -11551,6 +11575,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for tagging and scenarios"
         },
         "business_day_convention": {
@@ -11582,6 +11607,7 @@
         },
         "coupon_type": {
           "$ref": "#/$defs/CouponType",
+          "default": "cash",
           "description": "Coupon split type (Cash/PIK/Split)"
         },
         "covenants": {
@@ -11735,9 +11761,7 @@
         "day_count",
         "yield_basis",
         "discount_curve_id",
-        "amortization",
-        "coupon_type",
-        "attributes"
+        "amortization"
       ],
       "type": "object"
     },
@@ -12186,16 +12210,18 @@
     },
     "VarConfig": {
       "additionalProperties": false,
-      "description": "Configuration for VaR calculation.\n\nControls statistical properties such as confidence level and pricing method.\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
+      "description": "Configuration for VaR calculation.\n\nRequires explicit `confidence_level` and `method` (no silent defaults).\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
       "properties": {
+        "allow_vol_edge_stencil": {
+          "description": "Opt-in flag allowing the cubic Newton forward volatility-edge stencil\nat amplitudes `h/3, 2h/3, h` when the negative Taylor step lies outside\na volatility `>= 0` boundary and all three positive amplitudes qualify.",
+          "type": "boolean"
+        },
         "confidence_level": {
           "$ref": "#/$defs/TailConfidenceF64Wire",
-          "default": 0.95,
           "description": "Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
         },
         "method": {
           "$ref": "#/$defs/VarMethod",
-          "default": "full_revaluation",
           "description": "VaR calculation method"
         },
         "reporting_currency": {
@@ -12207,10 +12233,21 @@
               "type": "null"
             }
           ],
-          "default": null,
           "description": "Optional reporting currency for portfolio aggregation.\n\nWhen omitted, same-currency portfolios use their natural currency.\nMixed-currency portfolios must set this explicitly."
+        },
+        "taylor_step": {
+          "description": "Explicit dimensionless step amplitude `0 < h <= 1` for\n[`VarMethod::TaylorApproximation`] along each joint scenario vector.\n\nRequired when `method` is [`VarMethod::TaylorApproximation`]. No\nautomatic normalizing scale or boundary shrinking is applied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
+      "required": [
+        "confidence_level",
+        "method"
+      ],
       "type": "object"
     },
     "VarMethod": {
@@ -12223,7 +12260,7 @@
         },
         {
           "const": "taylor_approximation",
-          "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. At zero volatility a\nsecond-order forward stencil replaces the central stencil.",
+          "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. When explicitly opted in\nvia [`VarConfig::allow_vol_edge_stencil`], an irregular cubic Newton\nforward stencil replaces the central stencil on a volatility boundary.",
           "type": "string"
         }
       ]

@@ -276,7 +276,7 @@
           "discount_curve_id": "D",
           "forward_curve_id": "D",
           "vol_surface_id": "USD-CAPFLOOR-VOL",
-          "vol_type": "auto",
+          "vol_type": "lognormal",
           "vol_shift": 0.0,
           "attributes": {},
           "index_id": "USD-SOFR-3M"

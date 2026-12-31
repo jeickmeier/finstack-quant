@@ -1087,15 +1087,36 @@
         },
         {
           "additionalProperties": false,
-          "description": "A cleared netting set scoped by CCP membership.",
+          "description": "A cleared netting set scoped by CCP membership and optional\nmember/account/service partitions.",
           "properties": {
+            "account_id": {
+              "description": "Account identifier (e.g. house vs segregated client account).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "ccp_id": {
               "description": "CCP identifier (also used as the counterparty id)",
               "type": "string"
             },
+            "clearing_member_id": {
+              "description": "Clearing member identifier scoping the cleared netting set.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "kind": {
               "const": "cleared",
               "type": "string"
+            },
+            "service_id": {
+              "description": "Clearing service identifier (e.g. SwapClear, CDSClear).",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

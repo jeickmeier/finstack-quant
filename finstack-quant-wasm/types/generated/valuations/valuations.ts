@@ -44,7 +44,6 @@ export type {
   Bond,
   BondFuture,
   BondQuoteInput,
-  BondRiskBasis,
   BorrowingBaseRules,
   BoundsType,
   BreakevenConfig,
@@ -129,6 +128,7 @@ export type {
   ConcentrationLimit,
   ConcentrationScope,
   ConstituentReference,
+  ConstituentSizing,
   ControlledAccumulationSpec,
   ConversionEvent,
   ConversionPolicy,
@@ -179,6 +179,7 @@ export type {
   DiscountedCashFlow,
   DistributionSummary,
   DividendAdjustment,
+  DividendEvent,
   DollarRoll,
   DrawEvent,
   DrawRepayEvent,
@@ -278,6 +279,7 @@ export type {
   InterestRateProcessSpec,
   InterestRateSwap,
   IssuePrice,
+  LatticeMethod,
   LcEvent,
   LetterOfCreditSpec,
   LevelPaymentResetPolicy,
@@ -408,6 +410,7 @@ export type {
   ReinvestmentCriteria,
   ReinvestmentPeriod,
   RepLine,
+  ReplicationSupport,
   Repo,
   RepoDayCountWire,
   ReserveAccountSpec,
@@ -800,7 +803,9 @@ export interface BondBreakevenRow {
    */
   horizon: _common.Tenor;
   /**
-   * Signed starting-date price change per basis point of the selected risk factor.
+   * Signed price change per basis point used by the breakeven calculation:
+   * the matched horizon slope `m_H` when linear mode uses one, otherwise
+   * the starting-date sensitivity of the selected risk factor.
    */
   sensitivity: number;
 }
@@ -1039,9 +1044,9 @@ export interface BondWorkoutRow {
    */
   i_spread?: number | null;
   /**
-   * Whether this is the worst exit, the one the `ytw` metric selects. At most
-   * one row is marked; none is when no exit has a yield and each pays at least
-   * the price at once.
+   * Whether this is a worst issuer-controlled exit matching the `ytw` metric.
+   * Every issuer-controlled exit sharing the exact minimum yield is marked;
+   * none is when no exit has a yield and each pays at least the price at once.
    */
   is_worst: boolean;
   /**
@@ -1169,6 +1174,27 @@ export interface CapFloorParams {
   vol_surface_id: _common.Id;
 }
 /**
+ * Exact `Money` reconciliation of an exported total against its pricing target.
+ */
+export interface CashflowReconciliation {
+  /**
+   * Non-negative tolerance bound applied in the reporting currency.
+   */
+  applied_bound: _common.Money;
+  /**
+   * Target price in the reporting currency.
+   */
+  reference: _common.Money;
+  /**
+   * Exact signed difference `total - reference`.
+   */
+  signed_residual: _common.Money;
+  /**
+   * Sum of attributed row and recovery PVs in the reporting currency.
+   */
+  total: _common.Money;
+}
+/**
  * Single-row enriched cashflow view.
  */
 export interface CashflowRow {
@@ -1224,9 +1250,9 @@ export interface CashflowRow {
   discount_curve_id: _common.Id;
   /**
    * `df(as_of, date)`.
-   * One for excluded rows and cash due on the valuation date.
+   * `None` for excluded rows; `Some(1.0)` for cash due on the valuation date.
    */
-  discount_factor: number;
+  discount_factor?: number | null;
   /**
    * Producer-supplied pool balance at the end of an agency MBS period.
    */
@@ -1296,9 +1322,9 @@ export interface CashflowRow {
   survival_probability?: number | null;
   /**
    * Year fraction from `as_of` to `date` under the discount curve's day count.
-   * Zero for excluded rows with no discount horizon.
+   * `None` for excluded rows with no discount horizon.
    */
-  year_fraction: number;
+  year_fraction?: number | null;
 }
 /**
  * Market conventions of one CDS currency and documentation clause.
@@ -1562,6 +1588,10 @@ export interface CompositeHistoryRow {
    */
   exposures: _common.CompositeExposureReport;
   /**
+   * External financing transfer required at the close (`post_trade_value - pre_trade_value`).
+   */
+  financing_transfer: _common.Money;
+  /**
    * Effective date of quantities held into this close.
    */
   held_state_effective_date: _common.DateWire;
@@ -1578,6 +1608,14 @@ export interface CompositeHistoryRow {
    * zero on the first row.
    */
   pnl: _common.Money;
+  /**
+   * Portfolio mark immediately after close-of-period rebalance trades.
+   */
+  post_trade_value: _common.Money;
+  /**
+   * Portfolio mark immediately before close-of-period rebalance trades.
+   */
+  pre_trade_value: _common.Money;
   /**
    * Primitive quantity deltas emitted by a close-of-period rebalance.
    */
@@ -2783,6 +2821,11 @@ export interface InflationSwapConventions {
  */
 export interface InstrumentCashflowEnvelope {
   /**
+   * Exact `Money` reconciliation of the scenario-adjusted decomposition against
+   * the scenario-adjusted price.
+   */
+  adjusted_reconciliation?: CashflowReconciliation | null;
+  /**
    * Valuation date.
    */
   as_of: _common.DateWire;
@@ -2817,10 +2860,8 @@ export interface InstrumentCashflowEnvelope {
    */
   opening?: _common.Opening | null;
   /**
-   * `true` when `total_pv` agrees with the instrument's canonical
-   * `base_value` (`Instrument::value`) within rounding tolerance. The
-   * exporter returns an error instead of emitting a non-reconciling
-   * envelope, so every successful response carries `true`.
+   * `true` when both unadjusted and adjusted totals agree with canonical
+   * pricing. The exporter and restore validator reject non-reconciling envelopes.
    */
   reconciles_with_base_value: boolean;
   /**
@@ -2840,6 +2881,11 @@ export interface InstrumentCashflowEnvelope {
    * Total reporting-currency PV of promised cash and model recovery.
    */
   total_pv: number;
+  /**
+   * Exact `Money` reconciliation of the unadjusted decomposition against the
+   * unshocked base price before applying any scenario multiplier.
+   */
+  unadjusted_reconciliation?: CashflowReconciliation | null;
 }
 /**
  * A model recovery PV attributed to defaults in the interval ending on `date`.
@@ -2975,6 +3021,26 @@ export interface MarketScenario {
    * Historical date this scenario represents
    */
   date: _common.DateWire;
+  /**
+   * Optional unique identifier for this scenario within a `MarketHistory`.
+   */
+  id?: string | null;
+  /**
+   * Optional observation interval end date (must be paired with `interval_start` and satisfy `<= date` and `<= as_of`).
+   */
+  interval_end?: _common.DateWire | null;
+  /**
+   * Optional observation interval start date (must be paired with `interval_end`).
+   */
+  interval_start?: _common.DateWire | null;
+  /**
+   * Optional valuation/publication phase label for the observed movement.
+   */
+  phase?: string | null;
+  /**
+   * Optional provenance label describing the source of the observed movement.
+   */
+  provenance?: string | null;
   /**
    * All risk factor shifts on this date (relative to base date)
    */
@@ -3162,10 +3228,6 @@ export interface MetricMetadata {
  */
 export interface MetricPricingOverridesPatch {
   /**
-   * Basis used for bond duration, convexity, and DV01-style risk metrics.
-   */
-  bond_risk_basis?: _common.BondRiskBasis | null;
-  /**
    * Breakeven configuration: which parameter to solve for and solve mode.
    */
   breakeven_config?: _common.BreakevenConfig | null;
@@ -3173,6 +3235,12 @@ export interface MetricPricingOverridesPatch {
    * Bump sizes for finite-difference sensitivities.
    */
   bump_config?: _common.BumpConfig;
+  /**
+   * Explicit signed opening funding amount `B` used by carry decomposition
+   * (`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding
+   * cost); never inferred from `base_value` or repo-curve presence.
+   */
+  carry_funding_amount?: _common.Money | null;
   /**
    * Day basis for the per-day analytic option theta (`calendar_365` or
    * `trading_252`). `None` uses calendar-day theta (annual theta / 365).
@@ -3208,7 +3276,7 @@ export interface NdfTradeDateParams {
    */
   business_day_convention: _common.BusinessDayConvention;
   /**
-   * Contract forward rate, base currency per unit of settlement currency.
+   * Contract forward rate expressed in `quote_convention` units.
    */
   contract_rate: number;
   /**
@@ -3233,6 +3301,10 @@ export interface NdfTradeDateParams {
    * maturity month; month and year tenors only.
    */
   preserve_business_eom: boolean;
+  /**
+   * Explicit quote orientation for `contract_rate` and subsequent fixings.
+   */
+  quote_convention: _common.NdfQuoteConvention;
   /**
    * Settlement-currency holiday calendar id.
    */
@@ -3322,9 +3394,10 @@ export interface OasResult {
    */
   oas: number;
   /**
-   * Monte-Carlo standard error of the mean price (% of current balance).
+   * Monte-Carlo standard error of the mean price (% of current balance), or
+   * `None` when not estimated (deterministic single-path run or zero notional).
    */
-  price_std_error: number;
+  price_std_error?: number | null;
   [k: string]: unknown;
 }
 /**
@@ -3621,6 +3694,18 @@ export interface RateIndexConventions {
    */
   fixing_calendar_id: string;
   /**
+   * Whether the underlying term benchmark preserves business month-end rolls.
+   */
+  index_business_eom: boolean;
+  /**
+   * Calendar of the underlying term benchmark deposit (falls back to `market_calendar_id` in cashflows when omitted).
+   */
+  index_calendar_id?: string | null;
+  /**
+   * Spot settlement lag of the underlying term benchmark deposit (business days).
+   */
+  index_settlement_days?: number | null;
+  /**
    * Index category (Overnight vs Term).
    */
   kind: RateIndexKind;
@@ -3640,6 +3725,14 @@ export interface RateIndexConventions {
    * Methodology for compounding overnight rates (OIS only).
    */
   ois_compounding?: _common.FloatingLegCompounding | null;
+  /**
+   * Calendar governing benchmark publication dates (falls back to `market_calendar_id` in cashflows when omitted).
+   */
+  publication_calendar_id?: string | null;
+  /**
+   * Business-day lag between observation value date and publication date.
+   */
+  publication_lag_days: number;
   /**
    * Whether a spot-start month/year tenor preserves the last business day of the month.
    */
@@ -4044,6 +4137,31 @@ export interface TrancheSolveFieldUnits {
   oas: MetricFieldUnit[];
 }
 /**
+ * Request provenance recorded on a [`VarResult`].
+ */
+export interface VarRequestProvenance {
+  /**
+   * Whether the opt-in cubic Newton forward volatility-edge stencil was permitted.
+   */
+  allow_vol_edge_stencil?: boolean;
+  /**
+   * Valuation date applied consistently to baseline and all scenario repricings.
+   */
+  as_of: _common.DateWire;
+  /**
+   * VaR calculation method executed.
+   */
+  method: _common.VarMethod;
+  /**
+   * Reporting currency in which scenario P&Ls, VaR, and ES are expressed.
+   */
+  reporting_currency: _common.Currency;
+  /**
+   * Explicit dimensionless Taylor step amplitude when `method` is `TaylorApproximation`.
+   */
+  taylor_step?: number | null;
+}
+/**
  * Historical-simulation portfolio VaR, expected shortfall and P&L distribution.
  */
 export interface VarResult {
@@ -4069,6 +4187,14 @@ export interface VarResult {
    */
   pnl_distribution: number[];
   /**
+   * Request provenance (as-of date, reporting currency, method, stencil controls).
+   */
+  provenance?: VarRequestProvenance | null;
+  /**
+   * Scenario P&Ls in original chronological input order.
+   */
+  scenario_pnls?: VarScenarioPnl[];
+  /**
    * Tail mass `(1 - confidence_level) * num_scenarios` in observation units
    */
   tail_mass: number;
@@ -4081,6 +4207,27 @@ export interface VarResult {
    * distributions.
    */
   var?: number | null;
+}
+/**
+ * One scenario's reporting-currency P&L in original chronological input order.
+ */
+export interface VarScenarioPnl {
+  /**
+   * Historical observation date copied from the input scenario.
+   */
+  date: _common.DateWire;
+  /**
+   * Optional unique scenario identifier copied from the input scenario.
+   */
+  id?: string | null;
+  /**
+   * Zero-based position in the supplied `MarketHistory::scenarios`.
+   */
+  index: number;
+  /**
+   * Signed reporting-currency P&L for this scenario.
+   */
+  pnl: number;
 }
 /**
  * Market conventions of one cross-currency swap pair.

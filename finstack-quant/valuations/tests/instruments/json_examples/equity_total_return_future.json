@@ -7,7 +7,9 @@
       "id": "EUREX-TESX-DEC27",
       "spot_id": "SX5E-CLOSE",
       "spread_bp_id": "TESX-SPREAD-BPS",
+      "spread_business_day_convention": "following",
       "spread_day_count": "act_360",
+      "spread_settlement_lag_days": 0,
       "terms": {
         "contracts": 100.0,
         "currency": "EUR",

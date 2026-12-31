@@ -180,13 +180,13 @@ test('active volatility overrides separate scalar Greeks from source-node vega',
   const spec = fixture.instrument.instrument.spec;
   spec.exercise_style = 'european';
   spec.strike = 120;
-  const price = () =>
+  const price = (requested = ['vega', 'vanna', 'volga', 'bucketed_vega']) =>
     valuations.instruments.priceInstrument(
       JSON.stringify(fixture.instrument),
       JSON.stringify(fixture.market),
       fixture.as_of,
-      'black76',
-      ['vega', 'vanna', 'volga', 'bucketed_vega']
+      'black_scholes',
+      requested
     );
   // Independent one-year Black-Scholes put with 5% rates and 2% dividend
   // yield. Vega per vol point, centered vanna and volga at 1% spot and 1 vol point.
@@ -202,13 +202,15 @@ test('active volatility overrides separate scalar Greeks from source-node vega',
   spec.instrument_pricing_overrides = { market_quotes: { implied_volatility: 0.2 } };
   for (const removeSurface of [false, true]) {
     if (removeSurface) fixture.market.surfaces = [];
-    const result = price();
+    const result = price(['vega', 'vanna', 'volga']);
     for (const [metric, value] of Object.entries(expected)) {
       assert.ok(Math.abs(result.measures[metric] - value) < 1e-10, metric);
     }
-    assert.equal(result.measures.bucketed_vega, 0);
-    assert.ok(Math.abs(result.measures.bucketed_vega_residual - expected.vega) < 1e-10);
-    assert.equal(result.measures.bucketed_vega_residual, result.measures.vega);
+    assert.ok(!('bucketed_vega_residual' in result.measures));
+    assert.throws(
+      () => price(['bucketed_vega']),
+      (error) => error.kind === 'validation' && /not applicable/.test(error.message)
+    );
   }
 });
 
@@ -280,10 +282,16 @@ test('metric fixing requirement preserves validation', () => {
   Object.assign(instrument.instrument.spec, {
     fixing_dates: ['2025-01-03'],
     payment_dates: ['2025-04-03'],
+    replication_support: { lower: 0.000001, upper: 0.2 },
     metric_pricing_overrides: { theta_period: { count: 2, unit: 'days' } },
   });
+  const market = structuredClone(fixtures.market);
+  const surface = market.surfaces[0];
+  surface.expiries = [0.001, ...surface.expiries];
+  const ncols = surface.secondary_values.length;
+  surface.vols_row_major = Array(surface.expiries.length * ncols).fill(0);
   assert.throws(
-    () => price(instrument, fixtures.market, 'static_replication', ['theta']),
+    () => price(instrument, market, 'static_replication', ['theta']),
     (error) => {
       assert.equal(error.kind, 'validation');
       assert.match(error.message, /fixing/i);
@@ -354,6 +362,7 @@ for (const [strike, expected] of [
   test(`CMS zero-vol replication matches discounted intrinsic at strike ${strike}`, () => {
     const instrument = structuredClone(fixtures.cms);
     instrument.instrument.spec.strike = strike;
+    instrument.instrument.spec.replication_support = { lower: 0.000001, upper: 0.2 };
     const market = structuredClone(fixtures.market);
     market.surfaces[0].vols_row_major.fill(0);
     const analytic = price(instrument, market, 'black76');
@@ -378,7 +387,14 @@ test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot',
     strike: 99,
     exercise_style: 'bermudan',
     exercise_dates: ['2025-07-02'],
-    discrete_dividends: [['2025-07-01', 3]],
+    discrete_dividends: [
+      {
+        event_id: 'div-1',
+        ex_date: '2025-07-01',
+        pay_date: '2025-07-01',
+        amount: { amount: '3', currency: 'USD' },
+      },
+    ],
     instrument_pricing_overrides: { model_config: { tree_steps: 201, tree_node_budget: 67161 } },
   });
   fixture.market.curves[0].knot_points = [
@@ -391,7 +407,7 @@ test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot',
       JSON.stringify(fixture.instrument),
       JSON.stringify(fixture.market),
       fixture.as_of,
-      'black76',
+      'tree',
       []
     );
   assert.ok(Math.abs(Number(price().value.amount) - 6.846724486800689) < 1e-9);
@@ -461,7 +477,7 @@ test('zero normal volatility preserves price and rejects live cash Greeks', () =
   const market = readFileSync(new URL(`${base}pricing-market.json`, import.meta.url), 'utf8');
   for (const [kind, model] of [
     ['swaption', 'normal'],
-    ['cap_floor', 'black76'],
+    ['cap_floor', 'normal'],
   ]) {
     const trade = JSON.parse(
       readFileSync(new URL(`${base}json_examples/${kind}.json`, import.meta.url))
@@ -549,9 +565,9 @@ test('mortgage pool duration and DV01 have market signs', () => {
     JSON.stringify(fixture.market),
     fixture.as_of,
     'discounting',
-    ['duration_mod', 'dv01']
+    ['effective_duration', 'dv01']
   );
-  assert.ok(mbs.measures.duration_mod > 0);
+  assert.ok(mbs.measures.effective_duration > 0);
   assert.ok(mbs.measures.dv01 < 0);
 });
 
@@ -614,6 +630,8 @@ test('representative structured collateral preserves PV and rejects duplicates',
       )
     )
   );
+  fixture.instrument.instrument.spec.loss_recognition = 'at_liquidation';
+  fixture.instrument.instrument.spec.loss_allocation = 'par_preserving';
   const pool = fixture.instrument.instrument.spec.pool;
   const value = () =>
     valuations.instruments.priceInstrument(
@@ -655,6 +673,8 @@ test('predefaulted collateral pays its outstanding recovery once', () => {
       )
     )
   );
+  fixture.instrument.instrument.spec.loss_recognition = 'at_liquidation';
+  fixture.instrument.instrument.spec.loss_allocation = 'par_preserving';
   Object.assign(fixture.instrument.instrument.spec.pool.assets[0], {
     defaulted: true,
     default_date: fixture.as_of,
@@ -684,6 +704,8 @@ test('credit enhancement uses current debt, collateral and funded reserves', () 
     )
   );
   const spec = fixture.instrument.instrument.spec;
+  spec.loss_recognition = 'at_liquidation';
+  fixture.instrument.instrument.spec.loss_allocation = 'par_preserving';
   spec.tranches.tranches[0].current_balance.amount = '80000000';
   spec.pool.reserve_account.amount = '20000000';
   const result = valuations.instruments.priceInstrument(

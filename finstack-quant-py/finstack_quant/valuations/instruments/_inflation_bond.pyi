@@ -423,7 +423,7 @@ class InflationLinkedBond(_FactoryOnly):
         Returns
         -------
         str
-            Indexation convention: tips, canadian, uk or french.
+            Indexation convention: tips, canadian, uk, french or japanese.
 
         Notes
         -----
@@ -798,7 +798,7 @@ class InflationLinkedBondBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str
-            Indexation convention: tips, canadian, uk or french.
+            Indexation convention: tips, canadian, uk, french or japanese.
 
         Returns
         -------

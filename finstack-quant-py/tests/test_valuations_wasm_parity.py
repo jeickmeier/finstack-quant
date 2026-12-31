@@ -253,6 +253,14 @@ def _default_risk_case() -> dict[str, Any]:
     }
     specs = {name: json.loads(example.to_json()) for name, example in examples.items()}
     specs["RevolvingCredit"]["instrument"]["spec"]["rate"] = {"fixed": {"rate": "0.05"}}
+    specs["TermLoan"]["instrument"]["spec"]["instrument_pricing_overrides"] = {
+        "model_config": {
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.0,
+            "hazard_mean_reversion": 0.0,
+            "hazard_sigma": 0.0,
+        }
+    }
     # Recovery01 holds the par quotes and recalibrates, so the hazard curve has
     # to carry them: a directly built curve is an error.
     envelope = json.loads(
@@ -485,7 +493,12 @@ def build_cases() -> dict[str, Any]:
         "greeks": ins.standard_option_greeks(option, equity_market, "2024-01-15"),
         "delta": _metric(option, equity_market, "2024-01-15", "delta"),
         # Independent 20% QuantLib BlackCalculator premium, 31% initial surface.
-        "implied_vol": option.implied_vol(cef_cases._equity_market(vol=0.31), "2024-01-15", 32_309.871346251657),
+        "implied_vol": option.implied_vol(
+            cef_cases._equity_market(vol=0.31),
+            "2024-01-15",
+            32_309.871346251657,
+            {"max_vol": 5.0, "vol_tol": 1e-12, "price_abs_tol": 1e-8, "price_rel_tol": 1e-10, "max_iterations": 100},
+        ),
         "european": european.to_json(),
     }
     convertible_market = cef_cases._equity_market()

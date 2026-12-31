@@ -518,7 +518,7 @@ class EndogenousHazardSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import EndogenousHazardSpec
-        >>> EndogenousHazardSpec.tabular([2.0, 6.0], [0.01, 0.05]).hazard_at_leverage(4.0)
+        >>> round(EndogenousHazardSpec.tabular([2.0, 6.0], [0.01, 0.05]).hazard_at_leverage(4.0), 12)
         0.03
         >>> EndogenousHazardSpec.tabular([2.0], [0.01]).hazard_at_leverage(8.0)
         0.01

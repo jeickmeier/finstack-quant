@@ -343,21 +343,6 @@ class Basket(_FactoryOnly):
         ...
 
     @property
-    def expense_ratio(self) -> float:
-        """Read the contract's expense ratio.
-
-        Returns
-        -------
-        float
-            Total expense ratio (as decimal, e.g., 0.0025 = 0.25%) The annual ratio is a disclosure. The expense election supplies the accrued cash.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def expense(self) -> dict[str, object]:
         """Read the accrued operating expense election at the valuation cut.
 
@@ -390,15 +375,15 @@ class Basket(_FactoryOnly):
         ...
 
     @property
-    def notional(self) -> Money:
-        """Read the contract's notional.
+    def unit_count(self) -> float:
+        """Read the contract's unit count.
 
         Returns
         -------
-        Money
-            Position size as a number of basket units in the reporting
-            currency: PV is the NAV per basket unit times this amount, so
-            USD 1,000,000 on a 150.40-per-unit basket is worth USD 150.4m.
+        float
+            Position size as an explicit dimensionless count of basket units.
+            PV is the NAV per basket unit times ``unit_count`` in
+            ``reporting_currency``.
 
         Notes
         -----
@@ -490,26 +475,6 @@ class BasketBuilder(_FactoryOnly):
         """
         ...
 
-    def expense_ratio(self, value: float) -> BasketBuilder:
-        """Set the contract's expense ratio.
-
-        Parameters
-        ----------
-        value : float
-            Total expense ratio (as decimal, e.g., 0.0025 = 0.25%) The annual ratio is a disclosure. The expense election supplies the accrued cash.
-
-        Returns
-        -------
-        BasketBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
     def expense(self, value: BasketExpense) -> BasketBuilder:
         """Set the explicit operating expense to apply at the valuation cut.
 
@@ -551,15 +516,13 @@ class BasketBuilder(_FactoryOnly):
         """
         ...
 
-    def notional(self, value: Money) -> BasketBuilder:
-        """Set the contract's notional.
+    def unit_count(self, value: float) -> BasketBuilder:
+        """Set the contract's unit count.
 
         Parameters
         ----------
-        value : Money
-            Position size as a number of basket units, in the basket's
-            reporting currency. PV is the NAV per basket unit times this
-            amount; it is a unit count, not a cash amount to invest.
+        value : float
+            Position size as an explicit dimensionless count of basket units.
 
         Returns
         -------

@@ -234,13 +234,14 @@ function loanMeasures(face, coupon, fee) {
     notional_limit: { amount: face, currency: 'USD' },
     rate: { fixed: { rate: coupon } },
     upfront_fee: { amount: { amount: fee, currency: 'USD' } },
+    oid_eir: { include_fees: true },
   });
   return valuations.instruments.priceInstrument(
     JSON.stringify(loan),
     marketJson(),
     '2024-01-01',
     'discounting',
-    ['oid_eir_rate', 'oid_eir_amortization']
+    ['oid_eir_rate', 'effective_interest_adjustment']
   ).measures;
 }
 
@@ -249,9 +250,9 @@ test('effective interest uses net funding and dated carrying amounts', () => {
   // 184 ACT/365F days. USD tolerances propagate the 1e-12 log-root budget.
   const m = loanMeasures('1000000', '0.04', '20000');
   close(m.oid_eir_rate, 0.061786388820620215, 1e-12);
-  close(m.oid_eir_amortization, 20000, 1e-6);
-  close(m['oid_eir_amortization::2024-07-01'], 9793.456312223128, 1e-6);
-  close(m['oid_eir_amortization::2025-01-01'], 10206.543687776872, 1e-6);
+  close(m.effective_interest_adjustment, 20000, 1e-6);
+  close(m['effective_interest_adjustment::2024-07-01'], 9793.456312223128, 1e-6);
+  close(m['effective_interest_adjustment::2025-01-01'], 10206.543687776872, 1e-6);
   close(m['oid_eir_carrying_value::2024-07-01'], 989793.4563122231, 1e-6);
   close(m['oid_eir_carrying_value::2025-01-01'], 0, 1e-6);
 });
@@ -261,9 +262,9 @@ test('tiny discount keeps both interest income rows', () => {
   // step below USD 2^20. Decimal(120) powers use the 182/366 and 184/366 spans.
   const m = loanMeasures('1048576', '0', '0.00000000011641532182693481');
   close(m.oid_eir_rate, 1.1071896283830114e-16, 4e-31);
-  close(m.oid_eir_amortization, 1.1641532182693481e-10, 4e-25);
-  close(m['oid_eir_amortization::2024-07-01'], 5.788958626366704e-11, 2e-25);
-  close(m['oid_eir_amortization::2025-01-01'], 5.852573556326778e-11, 2e-25);
+  close(m.effective_interest_adjustment, 1.1641532182693481e-10, 4e-25);
+  close(m['effective_interest_adjustment::2024-07-01'], 5.788958626366704e-11, 2e-25);
+  close(m['effective_interest_adjustment::2025-01-01'], 5.852573556326778e-11, 2e-25);
   assert.equal(m['oid_eir_carrying_value::2024-07-01'], 1048575.9999999999);
   assert.equal(m['oid_eir_carrying_value::2025-01-01'], 0);
 });

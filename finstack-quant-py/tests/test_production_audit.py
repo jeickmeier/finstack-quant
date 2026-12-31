@@ -65,7 +65,7 @@ def test_american_put_iv_recovers_a_small_premium_without_an_underflowed_trial()
         "model_config": {"tree_steps": 201},
     }
     market = MarketContext.from_json(json.dumps(f["market"]))
-    pv = price_instrument(f["instrument"], market, f["as_of"], "black76", []).value.amount
+    pv = price_instrument(f["instrument"], market, f["as_of"], "tree", []).value.amount
     # QuantLib 1.43 BinomialVanillaEngine("lr", 201) on these inputs.
     # The USD tolerance covers floating-point differences in the rollback.
     premium = 0.000506481399202174
@@ -74,8 +74,8 @@ def test_american_put_iv_recovers_a_small_premium_without_an_underflowed_trial()
     f["market"]["surfaces"][0]["vols_row_major"] = [0.31] * 9
     market = MarketContext.from_json(json.dumps(f["market"]))
     spec["instrument_pricing_overrides"]["market_quotes"] = {"quoted_premium": premium}
-    result = price_instrument(f["instrument"], market, f["as_of"], "black76", ["implied_vol"])
-    assert result.get_metric("implied_vol") == pytest.approx(0.2, abs=1e-8)
+    with pytest.raises(ValueError, match="equity implied_vol requires a live European Black-Scholes option"):
+        price_instrument(f["instrument"], market, f["as_of"], "tree", ["implied_vol"])
 
 
 def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
@@ -86,7 +86,14 @@ def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
         strike=99,
         exercise_style="bermudan",
         exercise_dates=["2025-07-02"],
-        discrete_dividends=[["2025-07-01", 3]],
+        discrete_dividends=[
+            {
+                "event_id": "div-1",
+                "ex_date": "2025-07-01",
+                "pay_date": "2025-07-01",
+                "amount": {"amount": "3.0", "currency": "USD"},
+            }
+        ],
     )
     controls = {"tree_steps": 201, "tree_node_budget": 67_161}
     spec["instrument_pricing_overrides"] = {"model_config": controls}
@@ -128,7 +135,7 @@ def test_one_day_rough_heston_premium_requires_resolved_tail() -> None:
     assert premium == pytest.approx(0.2088157, abs=1e-4)
 
 
-@pytest.mark.parametrize(("kind", "model"), [("swaption", "normal"), ("cap_floor", "black76")])
+@pytest.mark.parametrize(("kind", "model"), [("swaption", "normal"), ("cap_floor", "normal")])
 def test_zero_normal_volatility_preserves_price_and_rejects_live_cash_greeks(kind: str, model: str) -> None:
     base = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/instruments"
     market = MarketContext.from_json((base / "pricing-market.json").read_text())
@@ -204,6 +211,8 @@ def test_structured_credit_inactive_reinvestment_matches_no_reinvestment() -> No
         ).read_text()
     )
     spec = fixture["instrument"]["instrument"]["spec"]
+    spec["loss_recognition"] = "at_liquidation"
+    spec["loss_allocation"] = "par_preserving"
     spec["prepayment_spec"] = {"cpr": 0.36, "curve": "constant"}
     spec["default_spec"] = {"cdr": 0.0, "curve": "constant"}
     market = MarketContext.from_json(json.dumps(fixture["market"]))
@@ -227,6 +236,8 @@ def test_structured_credit_predefaulted_collateral_pays_recovery_once() -> None:
             / "finstack-quant/valuations/tests/fixtures/production_structured_credit.json"
         ).read_text()
     )
+    fixture["instrument"]["instrument"]["spec"]["loss_recognition"] = "at_liquidation"
+    fixture["instrument"]["instrument"]["spec"]["loss_allocation"] = "par_preserving"
     asset = fixture["instrument"]["instrument"]["spec"]["pool"]["assets"][0]
     asset.update(
         defaulted=True, default_date=fixture["as_of"], recovery_amount={"amount": "70000000", "currency": "USD"}
@@ -253,13 +264,13 @@ def test_active_volatility_override_separates_scalar_and_node_risk() -> None:
     spec["strike"] = 120.0
     metrics = ["vega", "vanna", "volga", "bucketed_vega"]
 
-    def price() -> ValuationResult:
+    def price(requested: list[str] | None = None) -> ValuationResult:
         return price_instrument(
             fixture["instrument"],
             MarketContext.from_json(json.dumps(fixture["market"])),
             fixture["as_of"],
-            "black76",
-            metrics,
+            "black_scholes",
+            metrics if requested is None else requested,
         )
 
     reference = price()
@@ -267,13 +278,13 @@ def test_active_volatility_override_separates_scalar_and_node_risk() -> None:
     for remove_surface in [False, True]:
         if remove_surface:
             fixture["market"]["surfaces"] = []
-        result = price()
+        result = price(["vega", "vanna", "volga"])
         for metric in ["vega", "vanna", "volga"]:
             assert abs(reference.get_metric(metric)) > 1e-8
             assert result.get_metric(metric) == pytest.approx(reference.get_metric(metric), abs=1e-10)
-        assert result.get_metric("bucketed_vega") == 0.0
-        assert result.get_metric("bucketed_vega_residual") == result.get_metric("vega")
-        assert result.metric_units()["bucketed_vega_residual"] == "currency"
+        assert "bucketed_vega_residual" not in result.metrics
+        with pytest.raises(ValueError, match="not applicable"):
+            price(["bucketed_vega"])
 
 
 def test_fx_pinned_fixing_precedes_global_quote_in_either_orientation() -> None:
@@ -433,8 +444,8 @@ def test_mortgage_pool_duration_and_dv01_have_market_signs() -> None:
 
     market = MarketContext.from_json(json.dumps(fixture["market"]))
 
-    mbs = price_instrument(fixture["mbs"], market, fixture["as_of"], "discounting", ["duration_mod", "dv01"])
-    assert mbs.get_metric("duration_mod") > 0
+    mbs = price_instrument(fixture["mbs"], market, fixture["as_of"], "discounting", ["effective_duration", "dv01"])
+    assert mbs.get_metric("effective_duration") > 0
     assert mbs.get_metric("dv01") < 0
 
 
@@ -482,6 +493,8 @@ def test_structured_credit_representative_collateral_preserves_pv() -> None:
             / "finstack-quant/valuations/tests/fixtures/production_structured_credit.json"
         ).read_text()
     )
+    fixture["instrument"]["instrument"]["spec"]["loss_recognition"] = "at_liquidation"
+    fixture["instrument"]["instrument"]["spec"]["loss_allocation"] = "par_preserving"
     pool = fixture["instrument"]["instrument"]["spec"]["pool"]
     market = MarketContext.from_json(json.dumps(fixture["market"]))
 
@@ -520,6 +533,8 @@ def test_structured_credit_enhancement_includes_current_collateral_and_reserve()
         ).read_text()
     )
     spec = fixture["instrument"]["instrument"]["spec"]
+    spec["loss_recognition"] = "at_liquidation"
+    spec["loss_allocation"] = "par_preserving"
     spec["tranches"]["tranches"][0]["current_balance"]["amount"] = "80000000"
     spec["pool"]["reserve_account"]["amount"] = "20000000"
     result = price_instrument(

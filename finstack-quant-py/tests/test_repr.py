@@ -95,7 +95,7 @@ def test_serde_repr_formats_scalar_fields() -> None:
     assert 'id="core"' in text
     assert 'fixed_weight="0.75"' in text
     assert "risk_budget" not in text
-    assert "allow_calendar_fallback=False" in repr(BasisSwap.example())
+    assert "allow_same_curve=False" in repr(BasisSwap.example())
 
 
 def test_serde_repr_caps_fields_after_id() -> None:

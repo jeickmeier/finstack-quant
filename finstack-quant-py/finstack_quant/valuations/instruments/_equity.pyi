@@ -13,6 +13,7 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.models import OptionMarketParams
 from finstack_quant.reporting.accessors import EquityOptionPlots
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.models import IvControls
 from finstack_quant._wire.valuations import (
     EquityOptionParams,
     InstrumentPricingOverrides,
@@ -402,6 +403,7 @@ class EquityOption(_FactoryOnly):
         market: MarketContext,
         as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
         target_price: float,
+        controls: IvControls,
     ) -> float:
         """
         Recover decimal volatility with the configured exercise engine,
@@ -419,6 +421,9 @@ class EquityOption(_FactoryOnly):
             Observed option premium: finite total trade PV in the option
             currency, including the signed contract multiplier (non-negative
             for long positions, non-positive for short positions).
+        controls : IvControls
+            Root-finder controls (``max_vol``, ``vol_tol``, ``price_abs_tol``,
+            ``price_rel_tol``, and ``max_iterations``).
 
         Returns
         -------
@@ -523,6 +528,21 @@ class EquityOption(_FactoryOnly):
         """
         ...
     @property
+    def payment_date(self) -> datetime.date | None:
+        """
+        Optional cash settlement payment date; defaults to ``expiry`` when ``None``.
+
+        Returns
+        -------
+        datetime.date | None
+            Settlement payment date, or ``None`` to settle on ``expiry``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def quantity(self) -> float:
         """
         Number of underlying units; PV and Greeks scale linearly with it.
@@ -586,7 +606,7 @@ class EquityOption(_FactoryOnly):
     @property
     def exercise(self) -> dict[str, object] | None:
         """
-        Observed exercise state (``date``, ``spot``, ``settlement_date``, ``exercised``).
+        Observed exercise state (``date``, ``spot``, ``settlement_date``, ``exercised``, ``discharged``).
 
         Returns
         -------
@@ -659,14 +679,14 @@ class EquityOption(_FactoryOnly):
         """
         ...
     @property
-    def discrete_dividends(self) -> list[tuple[datetime.date, float]]:
+    def discrete_dividends(self) -> list[dict[str, Any]]:
         """
         Discrete dividend schedule.
 
         Returns
         -------
-        list[tuple[datetime.date, float]]
-            ``(ex_date, amount)`` pairs in date order.
+        list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts in date order.
 
         Notes
         -----
@@ -866,6 +886,26 @@ class EquityOptionBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
         """
         ...
+    def payment_date(self, value: datetime.date | datetime.datetime | pd.Timestamp | str | None) -> EquityOptionBuilder:
+        """
+        Set an optional cash settlement payment date.
+
+        Parameters
+        ----------
+        value : datetime.date | datetime.datetime | pd.Timestamp | str | None
+            Settlement payment date (ISO 8601 strings accepted), or ``None`` to pay on ``expiry``.
+
+        Returns
+        -------
+        EquityOptionBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()`` or the date cannot be interpreted.
+        """
+        ...
     def day_count(self, value: DayCount | str) -> EquityOptionBuilder:
         """
         Set the model day count for volatility, dividend carry and exercise times.
@@ -912,6 +952,7 @@ class EquityOptionBuilder(_FactoryOnly):
         spot: float,
         settlement_date: datetime.date | datetime.datetime | pd.Timestamp | str,
         exercised: bool,
+        discharged: bool = False,
     ) -> EquityOptionBuilder:
         """
         Set the observed exercise or expiry lifecycle state.
@@ -926,6 +967,8 @@ class EquityOptionBuilder(_FactoryOnly):
             Contractual cash-payment or physical-delivery date.
         exercised : bool
             Whether exercise or assignment occurred.
+        discharged : bool, default=False
+            Whether the exercise payoff has already been settled and discharged.
 
         Returns
         -------
@@ -1061,16 +1104,14 @@ class EquityOptionBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()``.
         """
         ...
-    def discrete_dividends(
-        self, value: list[tuple[datetime.date | datetime.datetime | pd.Timestamp | str, float]]
-    ) -> EquityOptionBuilder:
+    def discrete_dividends(self, value: list[dict[str, Any]]) -> EquityOptionBuilder:
         """
         Set the discrete dividend schedule.
 
         Parameters
         ----------
-        value : list[tuple[datetime.date | datetime.datetime | pd.Timestamp | str, float]]
-            Positive ``(ex_date, dividend_amount)`` pairs in strictly increasing date order. Cash is paid on the ex-date. European Black uses escrowed spot. Tree pricing reserves all supplied future cash through the last ex-date, including cash after expiry, and retains the continuous yield net of that schedule.
+        value : list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts in strictly increasing ex-date order. Cash is paid on the ex-date. European Black uses escrowed spot. Tree pricing reserves all supplied future cash through the last ex-date, including cash after expiry, and retains the continuous yield net of that schedule.
 
         Returns
         -------

@@ -444,15 +444,30 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     bond_models = set(list_models_grouped()["bond"])
     assert {"discounting", "hazard_rate", "tree", "rates_credit"} <= bond_models
 
-    bullet_result = price_instrument(bullet, market, AS_OF, model="rates_credit")
-    callable_result = price_instrument(callable_bond, market, AS_OF, model="rates_credit")
-    puttable_result = price_instrument(puttable_bond, market, AS_OF, model="rates_credit")
+    def with_model_config(bond: Bond, model_config: dict[str, object]) -> dict[str, object]:
+        doc = json.loads(bond.to_json())
+        doc["instrument"]["spec"]["instrument_pricing_overrides"] = {"model_config": model_config}
+        return doc
+
+    bullet_rc = with_model_config(
+        bullet, {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "hazard_mean_reversion": 0.0, "hazard_sigma": 0.0}
+    )
+    callable_rc = with_model_config(
+        callable_bond,
+        {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "hazard_mean_reversion": 0.0, "hazard_sigma": 0.0},
+    )
+    puttable_rc = with_model_config(
+        puttable_bond,
+        {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "hazard_mean_reversion": 0.0, "hazard_sigma": 0.0},
+    )
+    bullet_result = price_instrument(bullet_rc, market, AS_OF, model="rates_credit")
+    callable_result = price_instrument(callable_rc, market, AS_OF, model="rates_credit")
+    puttable_result = price_instrument(puttable_rc, market, AS_OF, model="rates_credit")
     hazard_result = price_instrument(bullet, market, AS_OF, model="hazard_rate")
-    # The rates-only tree needs an explicit Hull-White pair.
-    tree_document = json.loads(callable_bond.to_json())
-    tree_document["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
-    }
+    # The rates-only tree needs an explicit Hull-White pair and tree model.
+    tree_document = with_model_config(
+        callable_bond, {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+    )
     tree_result = price_instrument(tree_document, market, AS_OF, model="tree")
     assert bullet_result.currency == "USD"
     assert 0.0 < callable_result.price < bullet_result.price < puttable_result.price < 1_500_000.0
@@ -513,7 +528,15 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     stochastic_document = json.loads(bullet.to_json())
     stochastic_spec = stochastic_document["instrument"]["spec"]
     # A nonzero hazard volatility selects the stochastic credit pricer.
-    stochastic_spec["instrument_pricing_overrides"] = {"model_config": {"hazard_sigma": 0.01}}
+    stochastic_spec["instrument_pricing_overrides"] = {
+        "model_config": {
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "hazard_mean_reversion": 0.0,
+            "hazard_sigma": 0.01,
+            "rate_credit_correlation": 0.0,
+        }
+    }
     stochastic_result = price_instrument(stochastic_document, market, AS_OF, model="rates_credit")
     assert stochastic_result.details is not None
     assert stochastic_result.details["type"] == "monte_carlo"
@@ -647,7 +670,16 @@ def test_term_loan_selects_its_call_rule_in_the_model_inputs() -> None:
     }
 
     def nodes(**model_config: object) -> pd.DataFrame:
-        spec["instrument_pricing_overrides"] = {"model_config": {"tree_steps": 28, **model_config}}
+        spec["instrument_pricing_overrides"] = {
+            "model_config": {
+                "tree_steps": 28,
+                "hw1f_mean_reversion": 0.03,
+                "hw1f_sigma": 0.0,
+                "hazard_mean_reversion": 0.0,
+                "hazard_sigma": 0.0,
+                **model_config,
+            }
+        }
         result = price_instrument(
             document, _market(), AS_OF, model="tree", extras={"capture": {"tree": {"start_step": 20, "levels": 2}}}
         )
@@ -702,7 +734,7 @@ def test_cap_floor_example_getters_and_new_setters() -> None:
     cap = CapFloor.example()
     assert cap.rate_option_type == "cap"
     assert cap.strike == pytest.approx(0.03)
-    assert cap.vol_type == "auto"
+    assert cap.vol_type == "lognormal"
     assert cap.premium is None
     assert cap.stub == StubKind.SHORT_FRONT
     assert isinstance(cap.start_date, datetime.date)
@@ -725,6 +757,7 @@ def test_cap_floor_example_getters_and_new_setters() -> None:
         .discount_curve_id("USD-OIS")
         .forward_curve_id("USD-SOFR-3M")
         .vol_surface_id("USD-CAP-VOL")
+        .vol_type("lognormal")
         .attributes({"meta": {"desk": "options"}})
         .build()
     )
@@ -735,7 +768,7 @@ def test_cap_floor_example_getters_and_new_setters() -> None:
     assert premium is not None
     assert premium[0] == datetime.date(2025, 1, 20)
     assert premium[1].amount == pytest.approx(10_000.0)
-    assert built.vol_type == "auto"
+    assert built.vol_type == "lognormal"
     assert built.attributes.get_meta("desk") == "options"
 
 
@@ -887,6 +920,7 @@ def test_deposit_builder_retains_exact_rate_and_matches_wire_pricing() -> None:
         .start_date("2025-01-15")
         .maturity("2025-04-15")
         .day_count("act_360")
+        .business_day_convention("modified_following")
         .fixed_rate(rate)
         .discount_curve_id("USD-OIS")
         .build()

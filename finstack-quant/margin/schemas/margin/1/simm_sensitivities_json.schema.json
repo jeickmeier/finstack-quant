@@ -810,6 +810,48 @@
         }
       ]
     },
+    "SimmCreditIdentity": {
+      "additionalProperties": false,
+      "description": "Explicit credit factor identity preserving issuer, seniority, payment\ncurrency, and optional index series/version for ISDA SIMM.",
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Payment / denomination currency of the credit risk factor."
+        },
+        "issuer": {
+          "description": "Issuer legal entity or credit index family name.",
+          "type": "string"
+        },
+        "seniority": {
+          "description": "Debt seniority tier (for example `\"senior_unsecured\"`, `\"subordinated\"`),\nor index tranche qualifier.",
+          "type": "string"
+        },
+        "series": {
+          "description": "Optional index series number (for example `Some(42)` for CDX/iTraxx S42).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Optional index version number (for example `Some(1)` for V1).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "issuer",
+        "seniority",
+        "currency"
+      ],
+      "type": "object"
+    },
     "SimmCreditSector": {
       "description": "SIMM credit sector for bucket assignment.\n\nMaps reference entities to ISDA SIMM credit qualifying buckets.\nSee ISDA SIMM v2.6 Table 2.",
       "oneOf": [
@@ -1066,6 +1108,48 @@
       },
       "type": "array"
     },
+    "credit_non_qualifying_identified_delta": {
+      "description": "Credit non-qualifying deltas preserving full issuer/seniority/currency/series/version identity.",
+      "items": {
+        "maxItems": 3,
+        "minItems": 3,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/SimmCreditIdentity"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "credit_non_qualifying_identified_vega": {
+      "description": "Credit non-qualifying vegas preserving full issuer/seniority/currency/series/version identity.",
+      "items": {
+        "maxItems": 3,
+        "minItems": 3,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/SimmCreditIdentity"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
     "credit_non_qualifying_vega": {
       "default": [],
       "description": "Credit non-qualifying vega buckets as `(name, tenor, amount)`.",
@@ -1100,6 +1184,54 @@
           },
           {
             "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "credit_qualifying_identified_delta": {
+      "description": "Credit qualifying deltas preserving full issuer/seniority/currency/series/version identity.",
+      "items": {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/SimmCreditSector"
+          },
+          {
+            "$ref": "#/$defs/SimmCreditIdentity"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "credit_qualifying_identified_vega": {
+      "description": "Credit qualifying vegas preserving full issuer/seniority/currency/series/version identity.",
+      "items": {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/SimmCreditSector"
+          },
+          {
+            "$ref": "#/$defs/SimmCreditIdentity"
           },
           {
             "type": "string"
@@ -1234,6 +1366,54 @@
         "prefixItems": [
           {
             "$ref": "#/$defs/Currency"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ir_subcurve_delta": {
+      "description": "Interest-rate delta buckets keyed by `(currency, subcurve, tenor, amount)`.",
+      "items": {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/Currency"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ir_subcurve_vega": {
+      "description": "Interest-rate vega buckets keyed by `(currency, subcurve, tenor, amount)`.",
+      "items": {
+        "maxItems": 4,
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/Currency"
+          },
+          {
+            "type": "string"
           },
           {
             "type": "string"

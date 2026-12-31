@@ -233,7 +233,7 @@ def price_instrument(
         ``theta_period`` (a tenor object such as ``{"count": 1, "unit": "weeks"}``;
         a tenor string such as ``"1W"`` is rejected in this dict),
         ``breakeven_config`` (see ``MetricPricingOverrides`` for targets and units),
-        ``bump_config``, ``bond_risk_basis``, ``theta_day_basis``, ``var_config``.
+        ``bump_config``, ``theta_day_basis``, ``var_config``.
         Only the keys present replace stored controls, individual
         ``bump_config`` fields merge into the stored bump configuration, and an
         explicit ``None`` clears an optional control; omitted keeps the
@@ -998,9 +998,6 @@ class MetricPricingOverrides:
         return absolute percentage points. ``iterative`` requires a
         repricable yield, volatility or supported spread target. A missing
         or negligible sensitivity leaves the breakeven undefined.
-    bond_risk_basis : {"bullet_discountable", "callable_oas"}, optional
-        Basis for bond duration/convexity/DV01: Bloomberg-style workout
-        risk (default) or callable OAS repricing.
     theta_day_basis : {"calendar_365", "trading_252"}, optional
         Day basis for per-day analytic option theta (EquityOption,
         FxOption, FxDigitalOption): annual theta / 365 (default) or / 252.
@@ -1011,18 +1008,17 @@ class MetricPricingOverrides:
     Raises
     ------
     ValueError
-        If a sub-document is malformed, ``bond_risk_basis`` or
-        ``theta_day_basis`` is not one of the accepted names, or
-        ``theta_period`` is not a valid positive tenor.
+        If a sub-document is malformed, ``theta_day_basis`` is not one of the
+        accepted names, or ``theta_period`` is not a valid positive tenor.
     TypeError
         If ``theta_period`` is neither a ``Tenor`` nor a string.
 
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import MetricPricingOverrides
-    >>> opts = MetricPricingOverrides(theta_period="1W", bond_risk_basis="callable_oas")
-    >>> (str(opts.theta_period), opts.bond_risk_basis)
-    ('1W', 'callable_oas')
+    >>> opts = MetricPricingOverrides(theta_period="1W", theta_day_basis="trading_252")
+    >>> (str(opts.theta_period), opts.theta_day_basis)
+    ('1W', 'trading_252')
     >>> MetricPricingOverrides.from_json(opts.to_json()) == opts
     True
     """
@@ -1033,7 +1029,6 @@ class MetricPricingOverrides:
         bump_config: BumpConfig | None = None,
         theta_period: Tenor | str | None = None,
         breakeven_config: BreakevenConfig | None = None,
-        bond_risk_basis: Literal["bullet_discountable", "callable_oas"] | None = None,
         theta_day_basis: Literal["calendar_365", "trading_252"] | None = None,
         var_config: VarConfig | None = None,
     ) -> None:
@@ -1064,9 +1059,6 @@ class MetricPricingOverrides:
             return absolute percentage points. ``iterative`` requires a
             repricable yield, volatility or supported spread target. A missing
             or negligible sensitivity leaves the breakeven undefined.
-        bond_risk_basis : {"bullet_discountable", "callable_oas"}, optional
-            Basis for bond duration/convexity/DV01: Bloomberg-style workout
-            risk (default) or callable OAS repricing.
         theta_day_basis : {"calendar_365", "trading_252"}, optional
             Day basis for per-day analytic option theta (EquityOption,
             FxOption, FxDigitalOption): annual theta / 365 (default) or / 252.
@@ -1077,9 +1069,8 @@ class MetricPricingOverrides:
         Raises
         ------
         ValueError
-            If a sub-document is malformed, ``bond_risk_basis`` or
-            ``theta_day_basis`` is not one of the accepted names, or
-            ``theta_period`` is not a valid positive tenor.
+            If a sub-document is malformed, ``theta_day_basis`` is not one of
+            the accepted names, or ``theta_period`` is not a valid positive tenor.
         TypeError
             If ``theta_period`` is neither a ``Tenor`` nor a string.
 
@@ -1138,24 +1129,6 @@ class MetricPricingOverrides:
         ------
         ValueError
             If the configuration cannot be serialized to a Python object.
-        """
-        ...
-
-    @property
-    def bond_risk_basis(self) -> Literal["bullet_discountable", "callable_oas"] | None:
-        """
-        Basis for bond duration, convexity and DV01-style metrics.
-
-        Returns
-        -------
-        {"bullet_discountable", "callable_oas"} or None
-            Serde name of the basis, or ``None`` for the default
-            (``"bullet_discountable"``).
-
-        Raises
-        ------
-        ValueError
-            If the basis cannot be rendered as its serde name.
         """
         ...
 
@@ -1971,7 +1944,7 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         >>> row = (
         ...     '{"date": "%s", "amount": %s, "currency": "USD", "kind": "%s", "accrual_factor": 0.0,'
         ...     ' "native_amount": {"amount": "%s", "currency": "USD"},'
-        ...     ' "year_fraction": 1.0, "rate": null, "discount_factor": 1.0, "discount_curve_id": "USD-OIS",'
+        ...     ' "year_fraction": null, "rate": null, "discount_factor": null, "discount_curve_id": "USD-OIS",'
         ...     ' "native_pv": null, "pv": 0.0}'
         ... )
         >>> flows = ", ".join([

@@ -164,7 +164,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
-      "bytes": 134029,
+      "bytes": 134755,
       "kind": "input",
       "path": "schemas/portfolio/1/exposure_simulation_config.schema.json",
       "summary": "Dated simulated market states, factor mappings, legal scope and optional cash collateral.",
@@ -308,7 +308,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
-      "bytes": 27874,
+      "bytes": 27443,
       "kind": "output",
       "path": "schemas/portfolio/1/metric_series_entry.schema.json",
       "summary": "One decoded portfolio risk coordinate with basis, coverage and per-entity totals.",
@@ -344,7 +344,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
-      "bytes": 46617,
+      "bytes": 52640,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_margin_result.schema.json",
       "summary": "Portfolio-wide margin calculation results.",
@@ -353,7 +353,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_materialization.schema.json",
-      "bytes": 1188783,
+      "bytes": 1193436,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_materialization.schema.json",
       "summary": "Positions, books and their instruments as one content-addressed bundle.",
@@ -371,7 +371,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
-      "bytes": 1207435,
+      "bytes": 1212088,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_optimization_spec.schema.json",
       "summary": "JSON-serializable specification for a portfolio optimization problem.",
@@ -389,7 +389,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
-      "bytes": 248128,
+      "bytes": 249981,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_result.schema.json",
       "summary": "Complete results from portfolio evaluation.",
@@ -398,7 +398,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
-      "bytes": 1180601,
+      "bytes": 1185254,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_spec.schema.json",
       "summary": "Entities and positions with their instruments, as the bare document a portfolio is loaded from.",
@@ -443,7 +443,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
-      "bytes": 298655,
+      "bytes": 300508,
       "kind": "output",
       "path": "schemas/portfolio/1/replay_result.schema.json",
       "summary": "Full output of a replay run.",
@@ -461,7 +461,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
-      "bytes": 345723,
+      "bytes": 347576,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
       "summary": "Ordered portfolio scenario attribution and stressed revaluation.",
@@ -479,7 +479,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
-      "bytes": 288300,
+      "bytes": 290153,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_revalue_view.schema.json",
       "summary": "Scenario-and-revalue view returned by binding surfaces.",

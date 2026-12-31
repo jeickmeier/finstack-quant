@@ -234,7 +234,7 @@ export function pricingReport(): string {
     })
     .build();
   example.free();
-  const loan = facility.price(snapshot, asOf, 'monte_carlo_three_factor', ['draw_option_cost'], {
+  const loan = facility.price(snapshot, asOf, 'monte_carlo_three_factor', [], {
     instrument_pricing_overrides: { model_config: { mc_paths: 64, mc_antithetic: true } },
     capture: { paths: { mode: 'sample', count: 12, seed: '43', cashflows: true } },
   });
@@ -253,7 +253,7 @@ export function pricingReport(): string {
     .discountCurveId('USD-OIS')
     .volSurfaceId('VOL')
     .build();
-  const option = put.price(snapshot, asOf, 'black76', [], {
+  const option = put.price(snapshot, asOf, 'tree', [], {
     instrument_pricing_overrides: {
       market_quotes: { implied_volatility: 0.2 },
       model_config: { tree_steps: 3 },

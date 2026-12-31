@@ -385,13 +385,13 @@ class Equity(_FactoryOnly):
         ...
 
     @property
-    def discrete_dividends(self) -> list[tuple[date, float]]:
+    def discrete_dividends(self) -> list[dict[str, Any]]:
         """Read the holding's discrete dividends.
 
         Returns
         -------
-        list[tuple[date, float]]
-            Cash dividend ex-date and amount per share in the quote currency.
+        list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts in the quote currency.
 
         Notes
         -----
@@ -583,13 +583,13 @@ class EquityBuilder(_FactoryOnly):
         """
         ...
 
-    def discrete_dividends(self, value: list[tuple[date | str, float]]) -> EquityBuilder:
+    def discrete_dividends(self, value: list[dict[str, Any]]) -> EquityBuilder:
         """Set the holding's discrete dividends.
 
         Parameters
         ----------
-        value : list[tuple[date | str, float]]
-            Cash dividend ex-date and amount per share in the quote currency.
+        value : list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts in the quote currency.
 
         Returns
         -------

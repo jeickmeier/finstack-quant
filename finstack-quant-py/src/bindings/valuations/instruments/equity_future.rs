@@ -68,15 +68,6 @@ py_builder_setters!(PyEquityFutureBuilder("EquityFutureBuilder", module = "finst
 });
 
 py_py_getters!(PyEquityFuture("EquityFuture", module = "finstack_quant.valuations.instruments._equity_future") |s, py, 'py| {
-    discrete_dividends -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = {
-        s.inner
-            .discrete_dividends
-            .iter()
-            .map(|(date, amount)| {
-                crate::bindings::date_utils::date_to_py(py, *date)
-                    .map(|day| (day.into_any(), *amount))
-            })
-            .collect()
-    };
+    discrete_dividends -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.discrete_dividends);
     quanto -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.quanto);
 });

@@ -181,7 +181,10 @@ def test_autocallable_future_coupon_rejects_discharge() -> None:
         initial_level=100.0,
         notional={"amount": "1000", "currency": "USD"},
         div_yield_id=None,
-        instrument_pricing_overrides={"market_quotes": {"implied_volatility": 0.2}, "model_config": {"mc_paths": 32}},
+        instrument_pricing_overrides={
+            "market_quotes": {"implied_volatility": 0.2},
+            "model_config": {"mc_paths": 32, "mc_seed_scenario": "base"},
+        },
         final_payoff_type={"capital_protection": {"floor": 1.0, "participation_rate": 0.0, "cap_level": 1.0}},
     )
     # Full principal protection, no participation and an unconditional 2% coupon.

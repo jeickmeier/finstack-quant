@@ -95,6 +95,7 @@ def _portfolio_json(base_currency: str = "USD", discount_curve_id: str = "USD-OI
                         "start_date": AS_OF,
                         "maturity": "2025-07-15",
                         "day_count": "act_360",
+                        "business_day_convention": "modified_following",
                         "fixed_rate": "0.04",
                         "discount_curve_id": discount_curve_id,
                         "attributes": {},

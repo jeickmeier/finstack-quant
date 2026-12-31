@@ -48,9 +48,6 @@ getters!(JsBasisSwap, "BasisSwap", |i| {
     /// Read the contract's reference leg.
     /// @returns Reference leg that typically pays flat.
     reference_leg as referenceLeg: "generated.valuations.BasisSwap['reference_leg']" => json(i.reference_leg),
-    /// Read the contract's allow calendar fallback.
-    /// @returns Allow calendar-day fallback when the calendar cannot be resolved. When false (default), missing calendars are treated as an input error to avoid silently misaligning schedule and payment-lag conventions.
-    allow_calendar_fallback as allowCalendarFallback: "boolean" => json(i.allow_calendar_fallback),
     /// Read the contract's allow same curve.
     /// @returns Allow both legs to reference the same forward curve. When false (default), having identical forward curves on both legs produces a validation error, as this is almost always a configuration mistake (NPV would equal spread × annuity by construction). Set to true only for testing or deliberate same-index spread trades.
     allow_same_curve as allowSameCurve: "boolean" => json(i.allow_same_curve),
@@ -101,11 +98,6 @@ setters!(JsBasisSwapBuilder, "BasisSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     reference_leg as referenceLeg: "generated.valuations.BasisSwap['reference_leg']" => js_wire,
-    /// Set the contract's allow calendar fallback.
-    /// @param value - Allow calendar-day fallback when the calendar cannot be resolved. When false (default), missing calendars are treated as an input error to avoid silently misaligning schedule and payment-lag conventions.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    allow_calendar_fallback as allowCalendarFallback: "boolean" => js_bool,
     /// Set the contract's allow same curve.
     /// @param value - Allow both legs to reference the same forward curve. When false (default), having identical forward curves on both legs produces a validation error, as this is almost always a configuration mistake (NPV would equal spread × annuity by construction). Set to true only for testing or deliberate same-index spread trades.
     /// @returns The active builder.

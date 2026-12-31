@@ -6733,6 +6733,7 @@
       "MertonMcConfig",
       "Ndf",
       "NdfBuilder",
+      "OidSchedule",
       "ParsedInstrument",
       "PrivateMarketsFund",
       "PrivateMarketsFundBuilder",
@@ -6926,7 +6927,16 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "exampleCallable", "exampleFloatingWithDdtl", "fromJson"],
-    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": [
+      "free",
+      "marketDependencies",
+      "oidSchedule",
+      "prepaymentPrice",
+      "price",
+      "toBuilder",
+      "toDict",
+      "toJson"
+    ],
     "getters": [
       "amortization",
       "attributes",
@@ -6961,6 +6971,13 @@
       "yieldBasis"
     ]
   },
+  "valuations.instruments.OidSchedule": {
+    "kind": "class",
+    "constructor": false,
+    "statics": [],
+    "methods": ["free", "roll", "unamortizedBefore"],
+    "getters": []
+  },
   "valuations.instruments.RevolvingCredit": {
     "kind": "class",
     "constructor": false,
@@ -6968,6 +6985,7 @@
     "methods": [
       "free",
       "marketDependencies",
+      "oidSchedule",
       "price",
       "rawCashflowSchedule",
       "toBuilder",
@@ -7542,6 +7560,7 @@
       "id",
       "instrumentPricingOverrides",
       "metricPricingOverrides",
+      "paymentDate",
       "scenarioPricingOverrides",
       "terms",
       "volIndexCurveId"
@@ -7558,6 +7577,7 @@
       "id",
       "instrumentPricingOverrides",
       "metricPricingOverrides",
+      "paymentDate",
       "scenarioPricingOverrides",
       "terms",
       "volIndexCurveId"
@@ -7736,6 +7756,7 @@
       "getStrike",
       "getUnderlyingMaturity",
       "getUnderlyingStartDate",
+      "impliedVol",
       "marketDependencies",
       "price",
       "toBuilder",
@@ -7765,7 +7786,15 @@
     "kind": "class",
     "constructor": false,
     "statics": ["builder", "example", "fromJson"],
-    "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
+    "methods": [
+      "free",
+      "impliedVol",
+      "marketDependencies",
+      "price",
+      "toBuilder",
+      "toDict",
+      "toJson"
+    ],
     "getters": [
       "attributes",
       "businessDayConvention",
@@ -8051,6 +8080,7 @@
       "instrumentPricingOverrides",
       "metricPricingOverrides",
       "optionType",
+      "paymentDate",
       "quantity",
       "scenarioPricingOverrides",
       "settlement",
@@ -8835,15 +8865,14 @@
       "constituents",
       "defaultModel",
       "expense",
-      "expenseRatio",
       "expiry",
       "id",
       "instrumentPricingOverrides",
       "metricPricingOverrides",
-      "notional",
       "pricingConfig",
       "reportingCurrency",
-      "scenarioPricingOverrides"
+      "scenarioPricingOverrides",
+      "unitCount"
     ]
   },
   "valuations.instruments.BasketBuilder": {
@@ -8855,15 +8884,14 @@
       "build",
       "constituents",
       "expense",
-      "expenseRatio",
       "free",
       "id",
       "instrumentPricingOverrides",
       "metricPricingOverrides",
-      "notional",
       "pricingConfig",
       "reportingCurrency",
-      "scenarioPricingOverrides"
+      "scenarioPricingOverrides",
+      "unitCount"
     ],
     "getters": []
   },
@@ -8897,6 +8925,7 @@
       "stabilizedNoi",
       "terminalCapRate",
       "terminalGrowthRate",
+      "terminalNoi",
       "valuationMethod"
     ]
   },
@@ -8929,6 +8958,7 @@
       "stabilizedNoi",
       "terminalCapRate",
       "terminalGrowthRate",
+      "terminalNoi",
       "valuationMethod"
     ],
     "getters": []
@@ -8975,7 +9005,6 @@
     "statics": ["builder", "example", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
-      "allowCalendarFallback",
       "allowSameCurve",
       "attributes",
       "defaultModel",
@@ -8994,7 +9023,6 @@
     "constructor": false,
     "statics": [],
     "methods": [
-      "allowCalendarFallback",
       "allowSameCurve",
       "attributes",
       "build",
@@ -9015,7 +9043,6 @@
     "statics": ["builder", "example", "fromJson"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
-      "allowCalendarFallback",
       "attributes",
       "defaultModel",
       "expiry",
@@ -9034,7 +9061,6 @@
     "constructor": false,
     "statics": [],
     "methods": [
-      "allowCalendarFallback",
       "attributes",
       "build",
       "free",
@@ -10046,6 +10072,7 @@
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
+      "carryCurveId",
       "defaultModel",
       "discreteDividends",
       "dividendSettlement",
@@ -10072,6 +10099,7 @@
     "methods": [
       "attributes",
       "build",
+      "carryCurveId",
       "discreteDividends",
       "dividendSettlement",
       "dividendTaxRate",
@@ -10108,7 +10136,10 @@
       "scenarioPricingOverrides",
       "spotId",
       "spreadBpId",
+      "spreadBusinessDayConvention",
+      "spreadCalendarId",
       "spreadDayCount",
+      "spreadSettlementLagDays",
       "terms",
       "underlyingTicker"
     ]
@@ -10129,7 +10160,10 @@
       "scenarioPricingOverrides",
       "spotId",
       "spreadBpId",
+      "spreadBusinessDayConvention",
+      "spreadCalendarId",
       "spreadDayCount",
+      "spreadSettlementLagDays",
       "terms",
       "underlyingTicker"
     ],
@@ -10184,7 +10218,7 @@
   "valuations.instruments.Repo": {
     "kind": "class",
     "constructor": false,
-    "statics": ["builder", "example", "fromJson", "open", "overnight", "term"],
+    "statics": ["builder", "example", "fromJson", "overnight", "term"],
     "methods": ["free", "marketDependencies", "price", "toBuilder", "toDict", "toJson"],
     "getters": [
       "attributes",
@@ -11212,6 +11246,7 @@
       "instrumentPricingOverrides",
       "metricPricingOverrides",
       "optionType",
+      "paymentDate",
       "quantity",
       "scenarioPricingOverrides",
       "settlement",
@@ -11569,7 +11604,6 @@
     "statics": [],
     "methods": [
       "free",
-      "primaryCdsFamily",
       "requireInflationSwap",
       "requireIrFuture",
       "requireRateIndex",

@@ -74,7 +74,7 @@ def _equity_mark(spot: float, *, flat: bool = False, override: bool = False) -> 
         spec["instrument_pricing_overrides"] = {"market_quotes": {"implied_volatility": 0.2}}
     market = MarketContext.from_json(json.dumps(fixture["market"]))
     market.insert_price(spec["spot_id"], spot, currency="USD")
-    return price_instrument(fixture["instrument"], market, fixture["as_of"], "black76", ["bucketed_vega"])
+    return price_instrument(fixture["instrument"], market, fixture["as_of"], "black_scholes", ["bucketed_vega"])
 
 
 def _sparse_report() -> ValuationResult:
@@ -192,19 +192,15 @@ def test_vega_heatmap_does_not_locate_flat_vol_vega_at_a_fictitious_strike() -> 
     assert "Single bucket" in ax.get_xlabel()
     assert not any(t.get_text() for t in [*ax.get_xticklabels(), *ax.get_yticklabels()])
     residual = result.get_metric("bucketed_vega_residual")
-    # Analytic parallel vega less the single central-difference bucket.
-    assert residual == pytest.approx(0.0001867800506649142, abs=1e-12)
-    assert any(f"Instrument residual {residual:+.5g} USD per vol point" in t.get_text() for t in ax.texts)
+    # Record 11 §7 compares the bucket sum against a matched central-difference parallel vega.
+    assert residual == pytest.approx(0.0, abs=1e-12)
+    assert not any("Instrument residual" in t.get_text() for t in ax.texts)
 
 
 def test_vega_heatmap_reports_unallocated_scalar_override_without_inventing_a_grid() -> None:
-    result = _equity_mark(100, override=True)
-    ax = result.plot.vega_heatmap(ax=Figure().subplots())
-    # A scalar quote has no nodes. The full analytic BSM vega is unallocated.
-    assert result.get_metric("bucketed_vega_residual") == pytest.approx(0.31417630708745364, abs=1e-12)
-    assert not ax.images
-    assert "No surface nodes" in ax.texts[0].get_text()
-    assert f"{result.get_metric('bucketed_vega_residual'):+.5g} USD per vol point" in ax.texts[0].get_text()
+    # Record 11 §7: scalar implied_volatility overrides have no bucketed_vega series or residual.
+    with pytest.raises(ValueError, match="not applicable"):
+        _equity_mark(100, override=True)
 
 
 def test_fx_forward_curve_uses_outrights_in_quote_per_base_order() -> None:

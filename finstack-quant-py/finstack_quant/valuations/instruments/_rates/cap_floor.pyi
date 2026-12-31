@@ -8,9 +8,11 @@ import decimal
 from typing import Any, Literal
 import pandas as pd
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant._wire.models import IvControls
 from finstack_quant._wire.valuations import (
     InstrumentPricingOverrides,
     OvernightCouponConvention,
@@ -30,7 +32,7 @@ class CapFloor(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import CapFloor
     >>> cap = CapFloor.example()
     >>> (cap.rate_option_type, cap.strike, cap.vol_type)
-    ('cap', 0.03, 'auto')
+    ('cap', 0.03, 'lognormal')
     """
 
     @staticmethod
@@ -46,10 +48,8 @@ class CapFloor(_FactoryOnly):
         Notes
         -----
         This factory does not raise; it returns a new instance with the documented
-        defaults. Unset ``vol_type`` defaults to ``"auto"``: the surface is treated
-        as a lognormal quote and each caplet uses Black-76 when forward and strike
-        are positive, otherwise an equivalent Bachelier price. A normal-vol surface
-        must set ``vol_type`` to ``"normal"``.
+        defaults. Specify ``vol_type`` explicitly as ``"lognormal"``,
+        ``"shifted_lognormal"``, or ``"normal"`` to match the volatility surface.
 
         Examples
         --------
@@ -81,6 +81,48 @@ class CapFloor(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import CapFloor
         >>> CapFloor.example().forward_curve_id
         'USD-SOFR-3M'
+        """
+        ...
+    def implied_vol(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        target_price: Money,
+        controls: IvControls,
+    ) -> float:
+        """
+        Solve for the implied volatility reproducing a single-period caplet or floorlet premium.
+
+        Mirrors Rust ``CapFloor::implied_vol``. Only single-period ``"caplet"``
+        and ``"floorlet"`` contracts are supported; multi-period caps and floors
+        raise ``ValueError``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying the discount and forward curves.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Valuation date strictly before option expiry.
+        target_price : Money
+            Observed option premium in the caplet or floorlet currency.
+        controls : IvControls
+            Root-finder controls (``max_vol``, ``vol_tol``, ``price_abs_tol``,
+            ``price_rel_tol``, and ``max_iterations``).
+
+        Returns
+        -------
+        float
+            Annualized decimal implied volatility under ``vol_type``.
+
+        Raises
+        ------
+        KeyError
+            If a required curve is missing from ``market``.
+        ValueError
+            If the instrument is multi-period, expired, currency-mismatched, or
+            an input is malformed.
+        RuntimeError
+            If the root search fails to converge.
         """
         ...
     @staticmethod
@@ -428,7 +470,7 @@ class CapFloor(_FactoryOnly):
         Returns
         -------
         str
-            ``"lognormal"``, ``"shifted_lognormal"``, ``"normal"`` or ``"auto"``.
+            ``"lognormal"``, ``"shifted_lognormal"`` or ``"normal"``.
 
         Notes
         -----
@@ -622,10 +664,11 @@ class CapFloorBuilder(_FactoryOnly):
     ...     .discount_curve_id("USD-OIS")
     ...     .forward_curve_id("USD-SOFR-3M")
     ...     .vol_surface_id("USD-CAP-VOL")
+    ...     .vol_type("lognormal")
     ...     .build()
     ... )
     >>> cap.vol_type
-    'auto'
+    'lognormal'
     """
 
     def id(self, value: str) -> CapFloorBuilder:
@@ -987,14 +1030,14 @@ class CapFloorBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()``.
         """
         ...
-    def vol_type(self, value: Literal["lognormal", "shifted_lognormal", "normal", "auto"]) -> CapFloorBuilder:
+    def vol_type(self, value: Literal["lognormal", "shifted_lognormal", "normal"]) -> CapFloorBuilder:
         """
         Set the volatility type convention.
 
         Parameters
         ----------
-        value : Literal["lognormal", "shifted_lognormal", "normal", "auto"]
-            Volatility type convention (serde string). Must match the configured surface; ``"auto"`` (the default when unset) follows source convention and displacement metadata. Normal quotes use decimal rate units; Black quotes use dimensionless annual volatility. Incompatible model/source conventions raise ``ValueError``.
+        value : Literal["lognormal", "shifted_lognormal", "normal"]
+            Volatility type convention (serde string). Must match the configured surface explicitly. Normal quotes use decimal rate units; Black quotes use dimensionless annual volatility. Incompatible model/source conventions raise ``ValueError``.
 
         Returns
         -------

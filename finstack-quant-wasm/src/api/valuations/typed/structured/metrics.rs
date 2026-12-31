@@ -44,27 +44,31 @@ pub fn tranche_discount_margin(
         .map_err(to_js_err)
 }
 
-/// Break-even constant default rate (CDR, decimal) for a tranche — the highest
-/// CDR at which the tranche takes no principal writedown.
+/// Break-even constant default rate (CDR) solve outcome for a tranche.
 ///
 /// @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
 /// @param trancheId - Stable tranche identifier used to select the required domain object.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-/// @returns Break-even constant default rate as a decimal, such as `0.02` for 2% CDR.
+/// @returns Tagged `BreakevenCdrOutcome` object (`{ status: "cdr", cdr }`, `{ status: "loss_remote_above", upper_bound }`, or `{ status: "already_impaired" }`).
 /// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
-#[wasm_bindgen(js_name = trancheBreakevenCdr)]
+#[wasm_bindgen(
+    js_name = trancheBreakevenCdr,
+    unchecked_return_type = "{ status: 'cdr'; cdr: number } | { status: 'loss_remote_above'; upper_bound: number } | { status: 'already_impaired' }"
+)]
 pub fn tranche_breakeven_cdr(
     deal: &JsStructuredCredit,
     #[wasm_bindgen(js_name = "trancheId", unchecked_param_type = "string")] tranche_id: JsValue,
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
     market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-) -> Result<f64, JsValue> {
+) -> Result<JsValue, JsValue> {
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
     let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    sc::tranche_breakeven_cdr(&deal.inner, tranche_id, &market, as_of).map_err(to_js_err)
+    let outcome =
+        sc::tranche_breakeven_cdr(&deal.inner, tranche_id, &market, as_of).map_err(to_js_err)?;
+    to_js_value(&outcome)
 }
 
 /// Option-adjusted spread for a tranche; returns a typed `OasResult` object.

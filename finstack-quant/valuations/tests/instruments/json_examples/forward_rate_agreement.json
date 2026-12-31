@@ -15,7 +15,8 @@
       },
       "reset_lag_days": 2,
       "side": "receive",
-      "start_date": "2024-04-03"
+      "start_date": "2024-04-03",
+      "use_quote_replay": false
     },
     "type": "forward_rate_agreement"
   },

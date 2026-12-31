@@ -46,6 +46,9 @@ getters!(JsVolatilityIndexFuture, "VolatilityIndexFuture", |i| {
     /// Return the volatility index futures curve identifier.
     /// @returns Market price-curve identifier for futures index levels expressed in index points.
     vol_index_curve_id as volIndexCurveId: "string" => text(i.vol_index_curve_id),
+    /// Return the optional cash settlement payment date.
+    /// @returns ISO-8601 payment date, or `null` when settled on expiry.
+    payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
 });
 common_getters!(JsVolatilityIndexFuture, "VolatilityIndexFuture");
 
@@ -94,6 +97,11 @@ setters!(JsVolatilityIndexFutureBuilder, "VolatilityIndexFutureBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError for invalid inputs or an inactive builder.
     vol_index_curve_id as volIndexCurveId: "string" => id,
+    /// Set the optional cash settlement payment date.
+    /// @param value - ISO-8601 payment date, or `null` to settle on expiry.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
 });
 common_setters!(
     JsVolatilityIndexFutureBuilder,

@@ -42,10 +42,17 @@ def test_metric_fixing_requirement_preserves_value_error() -> None:
     instrument["instrument"]["spec"].update(
         fixing_dates=["2025-01-03"],
         payment_dates=["2025-04-03"],
+        replication_support={"lower": 0.000001, "upper": 0.20},
         metric_pricing_overrides={"theta_period": {"count": 2, "unit": "days"}},
     )
+    market = copy.deepcopy(_FIXTURES["market"])
+    surface = market["surfaces"][0]
+    surface["expiries"] = [0.001, *surface["expiries"]]
+    ncols = len(surface["secondary_values"])
+    surface["vols_row_major"] = [0.0] * (len(surface["expiries"]) * ncols)
+    loaded = MarketContext.from_json(json.dumps(market))
     with pytest.raises(ValueError, match=r"(?i)fixing"):
-        price_instrument(instrument, _MARKET, "2025-01-02", "static_replication", ["theta"])
+        price_instrument(instrument, loaded, "2025-01-02", "static_replication", ["theta"])
 
 
 def test_commodity_mc_details_survive_binding_and_scale_with_position() -> None:
@@ -114,6 +121,7 @@ def test_cms_replication_zero_volatility_matches_discounted_intrinsic(
 ) -> None:
     instrument = copy.deepcopy(_FIXTURES["cms"])
     instrument["instrument"]["spec"]["strike"] = strike
+    instrument["instrument"]["spec"]["replication_support"] = {"lower": 0.000001, "upper": 0.20}
     market = copy.deepcopy(_FIXTURES["market"])
     surface = market["surfaces"][0]
     surface["vols_row_major"] = [0.0] * len(surface["vols_row_major"])

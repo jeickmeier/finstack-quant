@@ -50,7 +50,7 @@ def _put_tree(steps: int = 3, start: int = 0, levels: int = 4) -> TreeDataset:
         option,
         market,
         as_of,
-        "black76",
+        "tree",
         [],
         extras={
             "instrument_pricing_overrides": {
@@ -153,7 +153,9 @@ def test_callable_bond_separates_redemption_from_node_value_including_coupon() -
         model="tree",
         extras={
             "capture": {"tree": {"levels": 25}},
-            "instrument_pricing_overrides": {"model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}},
+            "instrument_pricing_overrides": {
+                "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+            },
         },
     )
     tree = result.capture.tree

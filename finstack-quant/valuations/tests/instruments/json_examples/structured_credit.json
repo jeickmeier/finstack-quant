@@ -12,8 +12,6 @@
         "trustee_id": null
       },
       "deal_type": "clo",
-      "loss_allocation": "par_preserving",
-      "loss_recognition": "at_default",
       "default_spec": {
         "cdr": 0.02,
         "curve": "constant"
@@ -26,6 +24,8 @@
       },
       "hedge_swaps": [],
       "id": "CLO-EXAMPLE",
+      "loss_allocation": "par_preserving",
+      "loss_recognition": "at_default",
       "maturity": "2034-01-01",
       "pool": {
         "assets": [

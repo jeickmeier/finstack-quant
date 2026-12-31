@@ -439,6 +439,21 @@ class RealEstateAsset(_FactoryOnly):
         ...
 
     @property
+    def terminal_noi(self) -> Money | None:
+        """Read the explicit terminal NOI used for exit-cap valuation.
+
+        Returns
+        -------
+        Money | None
+            Terminal NOI in the asset currency, or ``None`` to project from the last scheduled NOI.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def terminal_cap_rate(self) -> float | None:
         """Read the contract's terminal cap rate.
 
@@ -784,6 +799,26 @@ class RealEstateAssetBuilder(_FactoryOnly):
         ----------
         value : float | None
             Optional stabilized NOI override for direct cap.
+
+        Returns
+        -------
+        RealEstateAssetBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def terminal_noi(self, value: Money | None) -> RealEstateAssetBuilder:
+        """Set the explicit terminal NOI used for exit-cap valuation.
+
+        Parameters
+        ----------
+        value : Money | None
+            Terminal NOI in the asset currency, or ``None`` to project from the last scheduled NOI.
 
         Returns
         -------

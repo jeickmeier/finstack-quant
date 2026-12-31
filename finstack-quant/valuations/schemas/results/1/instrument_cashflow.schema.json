@@ -145,6 +145,35 @@
         }
       ]
     },
+    "CashflowReconciliation": {
+      "additionalProperties": false,
+      "description": "Exact `Money` reconciliation of an exported total against its pricing target.",
+      "properties": {
+        "applied_bound": {
+          "$ref": "#/$defs/Money",
+          "description": "Non-negative tolerance bound applied in the reporting currency."
+        },
+        "reference": {
+          "$ref": "#/$defs/Money",
+          "description": "Target price in the reporting currency."
+        },
+        "signed_residual": {
+          "$ref": "#/$defs/Money",
+          "description": "Exact signed difference `total - reference`."
+        },
+        "total": {
+          "$ref": "#/$defs/Money",
+          "description": "Sum of attributed row and recovery PVs in the reporting currency."
+        }
+      },
+      "required": [
+        "reference",
+        "total",
+        "signed_residual",
+        "applied_bound"
+      ],
+      "type": "object"
+    },
     "CashflowRow": {
       "additionalProperties": false,
       "description": "Single-row enriched cashflow view.",
@@ -232,9 +261,12 @@
           "description": "Discount curve used for this row."
         },
         "discount_factor": {
-          "description": "`df(as_of, date)`.\nOne for excluded rows and cash due on the valuation date.",
+          "description": "`df(as_of, date)`.\n`None` for excluded rows; `Some(1.0)` for cash due on the valuation date.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "ending_balance": {
           "description": "Producer-supplied pool balance at the end of an agency MBS period.",
@@ -361,9 +393,12 @@
           ]
         },
         "year_fraction": {
-          "description": "Year fraction from `as_of` to `date` under the discount curve's day count.\nZero for excluded rows with no discount horizon.",
+          "description": "Year fraction from `as_of` to `date` under the discount curve's day count.\n`None` for excluded rows with no discount horizon.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
@@ -373,8 +408,6 @@
         "currency",
         "kind",
         "accrual_factor",
-        "year_fraction",
-        "discount_factor",
         "discount_curve_id",
         "pv"
       ],
@@ -1438,6 +1471,17 @@
     }
   ],
   "properties": {
+    "adjusted_reconciliation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CashflowReconciliation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Exact `Money` reconciliation of the scenario-adjusted decomposition against\nthe scenario-adjusted price."
+    },
     "as_of": {
       "$ref": "#/$defs/DateWire",
       "description": "Valuation date."
@@ -1495,7 +1539,7 @@
       "description": "Owner-declared pre-event principal, opening date and inclusive\ncoverage for a tracked schedule. Absent for untracked native events."
     },
     "reconciles_with_base_value": {
-      "description": "`true` when `total_pv` agrees with the instrument's canonical\n`base_value` (`Instrument::value`) within rounding tolerance. The\nexporter returns an error instead of emitting a non-reconciling\nenvelope, so every successful response carries `true`.",
+      "description": "`true` when both unadjusted and adjusted totals agree with canonical\npricing. The exporter and restore validator reject non-reconciling envelopes.",
       "type": "boolean"
     },
     "recovery": {
@@ -1525,6 +1569,17 @@
       "description": "Total reporting-currency PV of promised cash and model recovery.",
       "format": "double",
       "type": "number"
+    },
+    "unadjusted_reconciliation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CashflowReconciliation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Exact `Money` reconciliation of the unadjusted decomposition against the\nunshocked base price before applying any scenario multiplier."
     }
   },
   "required": [

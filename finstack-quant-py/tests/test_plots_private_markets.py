@@ -110,7 +110,7 @@ def test_basket_weights_and_funded_shifts_keep_independent_units() -> None:
     result.plot.metric_buckets("weight_risk", ax=risks)
     assert sorted(p.get_width() for p in risks.patches) == pytest.approx([-8650, 8650])
     constituents = basket.constituents
-    constituents[0]["units"] = 10
+    constituents[0]["sizing"] = {"kind": "units", "value": 10}
     physical = basket.to_builder().constituents(constituents).build()
     with pytest.raises(ValueError, match="explicit units"):
         physical.plot.weights(ax=weights)

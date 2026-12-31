@@ -9,7 +9,7 @@ use crate::bindings::extract::parse_label;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-use crate::bindings::date_utils::{date_to_py, dated_values_from_py, dates_from_py, py_to_date};
+use crate::bindings::date_utils::{date_to_py, dates_from_py, opt_py_to_date, py_to_date};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 
@@ -58,18 +58,24 @@ impl PyEquityOption {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity", "EquityOption.implied_vol")]
-    #[pyo3(text_signature = "($self, market, as_of, target_price)")]
+    #[pyo3(text_signature = "($self, market, as_of, target_price, controls)")]
     fn implied_vol(
         &self,
         market: PyRef<'_, PyMarketContext>,
         as_of: &Bound<'_, PyAny>,
         target_price: f64,
+        controls: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
         let py = market.py();
         let market = &market.inner;
         let as_of = py_to_date(as_of)?;
-        py.detach(|| self.inner.implied_vol(market, as_of, target_price))
-            .map_err(core_to_py)
+        let controls: finstack_quant_models::closed_form::IvControls =
+            crate::bindings::json_bridge::py_to_serde(py, controls, "controls")?;
+        py.detach(|| {
+            self.inner
+                .implied_vol(market, as_of, target_price, &controls)
+        })
+        .map_err(core_to_py)
     }
 }
 
@@ -119,20 +125,25 @@ py_builder_setters!(PyEquityOptionBuilder("EquityOptionBuilder", module = "finst
     expiry(value: &Bound<'_, PyAny>) {
         let expiry = py_to_date(value)?;
     } => |b| b.expiry(expiry);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let payment_date = opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(payment_date);
     day_count(value: &Bound<'_, PyAny>) {
         let day_count = extract_day_count(value)?;
     } => |b| b.day_count(day_count);
     settlement(value: &str) {
         let settlement = parse_label(value, "settlement")?;
     } => |b| b.settlement(settlement);
-    #[pyo3(text_signature = "($self, date, spot, settlement_date, exercised)")]
-    exercise(date: &Bound<'_, PyAny>, spot: f64, settlement_date: &Bound<'_, PyAny>, exercised: bool) {
+    #[pyo3(signature = (date, spot, settlement_date, exercised, discharged = false))]
+    #[pyo3(text_signature = "($self, date, spot, settlement_date, exercised, discharged=False)")]
+    exercise(date: &Bound<'_, PyAny>, spot: f64, settlement_date: &Bound<'_, PyAny>, exercised: bool, discharged: bool) {
         let exercise = finstack_quant_valuations::instruments::equity::equity_option::EquityOptionExercise::new(
             py_to_date(date)?,
             spot,
             py_to_date(settlement_date)?,
             exercised,
-        );
+        )
+        .with_discharged(discharged);
     } => |b| b.exercise(exercise);
     quantity(value: f64) => |b| b.quantity(value);
     currency(value: &Bound<'_, PyAny>) {
@@ -142,8 +153,8 @@ py_builder_setters!(PyEquityOptionBuilder("EquityOptionBuilder", module = "finst
     spot_id(value: &str) => |b| b.spot_id(PriceId::new(value.to_string()));
     vol_surface_id(value: &str) => |b| b.vol_surface_id(CurveId::new(value.to_string()));
     div_yield_id(value: &str) => |b| b.div_yield_id(PriceId::new(value.to_string()));
-    discrete_dividends(value: Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>) {
-        let dividends = dated_values_from_py(&value)?;
+    discrete_dividends(value: &Bound<'_, PyAny>) {
+        let dividends = crate::bindings::json_bridge::py_to_serde(value.py(), value, "discrete_dividends")?;
     } => |b| b.discrete_dividends(dividends);
     exercise_dates(value: Vec<Bound<'py, PyAny>>) {
         let value = dates_from_py(&value)?;
@@ -155,6 +166,7 @@ py_builder_setters!(PyEquityOptionBuilder("EquityOptionBuilder", module = "finst
 
 py_py_getters!(PyEquityOption("EquityOption", module = "finstack_quant.valuations.instruments._equity") |s, py, 'py| {
     expiry -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.expiry);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = s.inner.payment_date.map(|d| date_to_py(py, d)).transpose();
     exercise -> PyResult<Option<Bound<'py, PyDict>>> = {
         let Some(exercise) = s.inner.exercise else {
             return Ok(None);
@@ -164,15 +176,11 @@ py_py_getters!(PyEquityOption("EquityOption", module = "finstack_quant.valuation
         out.set_item("spot", exercise.spot)?;
         out.set_item("settlement_date", date_to_py(py, exercise.settlement_date)?)?;
         out.set_item("exercised", exercise.exercised)?;
+        out.set_item("discharged", exercise.discharged)?;
         Ok(Some(out))
     };
-    discrete_dividends -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = {
-        s.inner
-            .discrete_dividends
-            .iter()
-            .map(|(date, amount)| Ok((date_to_py(py, *date)?, *amount)))
-            .collect()
-    };
+    discrete_dividends -> PyResult<Bound<'py, PyAny>> =
+        crate::bindings::json_bridge::serde_to_py(py, &s.inner.discrete_dividends);
     exercise_dates -> PyResult<Option<Vec<Bound<'py, PyAny>>>> = {
         s.inner
             .exercise_dates

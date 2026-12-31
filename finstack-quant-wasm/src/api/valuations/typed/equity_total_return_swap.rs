@@ -72,8 +72,11 @@ getters!(JsEquityTotalReturnSwap, "EquityTotalReturnSwap", |i| {
     /// @returns Settlement timing for explicit manufactured dividends. This field is mandatory because dividend-date and period-end settlement differ by the funding carry between the two dates.
     dividend_settlement as dividendSettlement: "generated.valuations.EquityTotalReturnSwap['dividend_settlement']" => json(i.dividend_settlement),
     /// Read the contract's discrete dividends.
-    /// @returns Optional discrete cash dividends (ex_date, amount) for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
-    discrete_dividends as discreteDividends: "generated.valuations.EquityTotalReturnSwap['discrete_dividends']" => dated_nums(i.discrete_dividends),
+    /// @returns Canonical `DividendEvent` entries for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+    discrete_dividends as discreteDividends: "generated.valuations.EquityTotalReturnSwap['discrete_dividends']" => json(i.discrete_dividends),
+    /// Read the optional carry curve identifier used for equity forward projection.
+    /// @returns Carry curve id, or `null` when unset.
+    carry_curve_id as carryCurveId: "string | null" => opt_text(i.carry_curve_id),
 });
 common_getters!(JsEquityTotalReturnSwap, "EquityTotalReturnSwap");
 to_builder_method!(
@@ -157,10 +160,15 @@ setters!(JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     dividend_settlement as dividendSettlement: "generated.valuations.EquityTotalReturnSwap['dividend_settlement']" => js_wire,
     /// Set the contract's discrete dividends.
-    /// @param value - Optional discrete cash dividends (ex_date, amount) for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+    /// @param value - Canonical `DividendEvent` entries for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     discrete_dividends as discreteDividends: "generated.valuations.EquityTotalReturnSwap['discrete_dividends']" => js_wire,
+    /// Set the optional carry curve identifier used for equity forward projection.
+    /// @param value - Carry curve id, or `null` to clear it.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    carry_curve_id as carryCurveId: "string | null" => optional_id via carry_curve_id_opt,
 });
 common_setters!(
     JsEquityTotalReturnSwapBuilder,

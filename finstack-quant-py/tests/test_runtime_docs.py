@@ -183,7 +183,7 @@ def test_no_runtime_docstring_without_a_stub_source(module: str) -> None:
         ),
         (
             "MetricPricingOverrides",
-            ("bump_config", "theta_period", "breakeven_config", "bond_risk_basis", "theta_day_basis", "var_config"),
+            ("bump_config", "theta_period", "breakeven_config", "theta_day_basis", "var_config"),
             ("one day", "calendar_365", "trading_252", "ValueError", "TypeError"),
         ),
         (

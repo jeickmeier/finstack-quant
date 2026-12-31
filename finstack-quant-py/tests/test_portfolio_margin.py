@@ -127,6 +127,7 @@ def _unmargined_portfolio() -> Portfolio:
                             "start_date": AS_OF,
                             "maturity": "2025-07-15",
                             "day_count": "act_360",
+                            "business_day_convention": "modified_following",
                             "fixed_rate": "0.04",
                             "discount_curve_id": "USD-OIS",
                             "attributes": {},
@@ -365,7 +366,11 @@ def _margined_swap_envelope() -> dict[str, Any]:
     csa = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
     csa["im_params"] = None
     payload = json.loads(InterestRateSwap.example().to_json())
-    payload["instrument"]["spec"]["margin_spec"] = {"csa": csa, "clearing_status": "bilateral"}
+    payload["instrument"]["spec"]["margin_spec"] = {
+        "csa": csa,
+        "clearing_status": "bilateral",
+        "counterparty_id": "BANK_A",
+    }
     return payload
 
 

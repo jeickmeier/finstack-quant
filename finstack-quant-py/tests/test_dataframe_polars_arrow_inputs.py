@@ -637,6 +637,7 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
             "start_date": "2025-01-15",
             "maturity": "2025-07-15",
             "day_count": "act_360",
+            "business_day_convention": "modified_following",
             "fixed_rate": "0.04",
             "discount_curve_id": "USD-OIS",
             "attributes": {},

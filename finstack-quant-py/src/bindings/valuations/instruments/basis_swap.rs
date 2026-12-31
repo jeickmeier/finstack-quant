@@ -23,7 +23,6 @@ py_getters!(PyBasisSwap("BasisSwap", module = "finstack_quant.valuations.instrum
     notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
     primary_leg -> super::legs::PyFloatLegSpec = super::legs::PyFloatLegSpec::from_inner(s.inner.primary_leg.clone());
     reference_leg -> super::legs::PyFloatLegSpec = super::legs::PyFloatLegSpec::from_inner(s.inner.reference_leg.clone());
-    allow_calendar_fallback -> bool = s.inner.allow_calendar_fallback;
     allow_same_curve -> bool = s.inner.allow_same_curve;
 });
 
@@ -38,7 +37,6 @@ py_builder_setters!(PyBasisSwapBuilder("BasisSwapBuilder", module = "finstack_qu
     reference_leg(value: &super::legs::PyFloatLegSpec) {
         let value = value.inner.clone();
     } => |b| b.reference_leg(value);
-    allow_calendar_fallback(value: bool) => |b| b.allow_calendar_fallback(value);
     allow_same_curve(value: bool) => |b| b.allow_same_curve(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;

@@ -1150,15 +1150,6 @@ Quote input for the bond quote engine.
 All spreads are expressed in **decimal** (`0.01 = 100bp`).
 """
 
-BondRiskBasis: TypeAlias = Literal["bullet_discountable", "callable_oas"]
-"""
-Risk calculation basis for callable/putable bonds.
-
-Selects whether analytical risk metrics (duration, convexity, DV01) evaluate
-the maturity/workout cashflow path under quoted yields or reprice the embedded
-option via the callable OAS/tree model.
-"""
-
 BoundKind: TypeAlias = Literal["at_most", "at_least"]
 """
 Direction of inequality for numeric covenants.
@@ -1215,6 +1206,7 @@ the fast approximation and the default.
 BreakevenTarget: TypeAlias = Literal[
     "z_spread",
     "ytm",
+    "parallel_zero_rate",
     "implied_vol",
     "base_correlation",
     "oas",
@@ -1286,17 +1278,6 @@ class BumpConfig(TypedDict):
     Bump sizes for finite-difference sensitivity calculations.
     """
 
-    adaptive_bumps: NotRequired[bool]
-    """
-    Enable adaptive bump sizes based on volatility and moneyness.
-
-    When true, bump sizes are scaled based on:
-    - Volatility level (higher vol → larger bumps)
-    - Time to expiry (longer dated → larger bumps)
-    - Moneyness (deep ITM/OTM → smaller bumps)
-
-    Default: false (use fixed bump sizes)
-    """
     credit_spread_bump_bp: NotRequired[float | None]
     """
     Custom credit spread bump size override (in basis points, e.g., 1.0 for 1bp).
@@ -1637,7 +1618,7 @@ class CapFloorHullWhiteVolatilityScalar(TypedDict):
 
     scalar: float
 
-CapFloorVolType: TypeAlias = Literal["lognormal", "shifted_lognormal", "normal", "auto"]
+CapFloorVolType: TypeAlias = Literal["lognormal", "shifted_lognormal", "normal"]
 """
 Volatility convention for cap/floor pricing.
 
@@ -1773,13 +1754,13 @@ CapitalStructureWarning: TypeAlias = (
 Typed reason for a capital-structure evaluation warning.
 """
 
-CashSettlementMethod: TypeAlias = Literal["collateralized_cash_price", "par_yield", "isda_par_par", "zero_coupon"]
+CashSettlementMethod: TypeAlias = Literal["collateralized_cash_price", "par_yield"]
 """
 Cash settlement annuity method for cash-settled swaptions.
 
 The trade confirmation or ISDA settlement matrix determines the method.
 Modern EUR cash-settled swaptions use collateralized cash price; legacy
-trades may retain par-yield or ISDA par-par terms.
+trades may retain par-yield terms.
 """
 
 class CashTrapTriggerMinPaidDscr(TypedDict):
@@ -2026,22 +2007,22 @@ class ClaimLien(TypedDict):
     Lien rank on the pool. The lowest is paid first and equal ranks share.
     """
 
-class ClawbackSpec(TypedDict):
-    """
-    Clawback specification for GP carry reconciliation, settled at fund end
-    (the date of the last fund event).
-    """
-
-    holdback_decimal: NotRequired[float | None]
-    """
-    Optional share of GP carry held back until settlement, as a decimal
-    fraction in `[0, 1]` (`0.2` = 20%)
-    """
-
 class Cleared(TypedDict):
+    account_id: NotRequired[str | None]
+    """
+    Optional clearing account identifier (e.g., house vs segregated client).
+    """
     ccp: str
     """
     CCP identifier (e.g., "LCH", "CME", "ICE", "JSCC")
+    """
+    clearing_member_id: NotRequired[str | None]
+    """
+    Optional clearing member identifier scoping the cleared account.
+    """
+    service_id: NotRequired[str | None]
+    """
+    Optional CCP clearing service identifier (e.g., SwapClear, CDSClear).
     """
 
 class ClearingStatusCleared(TypedDict):
@@ -2102,22 +2083,7 @@ BCBS-IOSCO "Margin requirements for non-centrally cleared derivatives" (2020)
 Annex A: Standardized haircut schedule `docs/REFERENCES.md#bcbs-iosco-uncleared-margin`
 """
 
-class Special(TypedDict):
-    rate_adjustment_bp: NotRequired[float | None]
-    """
-    Optional special rate adjustment in basis points (negative = lower rate)
-    """
-
-class CollateralTypeSpecial(TypedDict):
-    """
-    Special collateral (specific securities in high demand, may trade at lower rates)
-
-    The special security is identified by [`CollateralSpec::instrument_id`].
-    """
-
-    special: Special
-
-CollateralType: TypeAlias = Literal["general"] | CollateralTypeSpecial
+CollateralType: TypeAlias = Literal["general", "special"]
 """
 Classification of collateral for repos.
 """
@@ -2199,6 +2165,27 @@ Dimension a concentration limit is measured on.
 ConsequenceApplicationOutcome: TypeAlias = Literal["applied", "deferred_missing_input", "failed"]
 """
 Outcome of attempting one captured consequence action against a target.
+"""
+
+class ConstituentSizingWeight(TypedDict):
+    """
+    Coefficient / fractional weight per basket unit (e.g., 0.6).
+    """
+
+    kind: Literal["weight"]
+    value: float
+
+class ConstituentSizingUnits(TypedDict):
+    """
+    Physical unit count per basket unit (e.g., 10.0 shares).
+    """
+
+    kind: Literal["units"]
+    value: float
+
+ConstituentSizing: TypeAlias = ConstituentSizingWeight | ConstituentSizingUnits
+"""
+Mutually exclusive per-basket-unit sizing mode for a constituent.
 """
 
 class CopulaSpecGaussian(TypedDict):
@@ -3314,27 +3301,6 @@ class DilutionEvent(TypedDict):
     Number of shares outstanding before the event.
     """
 
-class DilutionSecurity(TypedDict):
-    """
-    A dilutive security for the treasury stock method.
-
-    Used to compute diluted shares outstanding from options, warrants,
-    RSUs, or convertible instruments.
-    """
-
-    exercise_price: float
-    """
-    Exercise or strike price per share (0.0 for RSUs/convertibles with no cost).
-    """
-    name: str
-    """
-    Descriptive name (e.g., "Employee Stock Options").
-    """
-    quantity: float
-    """
-    Number of shares issuable upon exercise/conversion.
-    """
-
 class DiscountObligationRule(TypedDict):
     """
     Discount-obligation rule.
@@ -3735,6 +3701,10 @@ class EquityOptionExercise(TypedDict):
     date: DateWire
     """
     Exercise date, or the expiry observation date for an unexercised option.
+    """
+    discharged: NotRequired[bool]
+    """
+    Proof that an exercised obligation has been settled/discharged (required when `as_of > settlement_date`).
     """
     exercised: bool
     """
@@ -5091,7 +5061,7 @@ class IndexUnderlyingParams(TypedDict):
     Optional yield curve/scalar identifier for carry calculation
     """
 
-IndexationMethod: TypeAlias = Literal["canadian", "tips", "uk", "french"]
+IndexationMethod: TypeAlias = Literal["canadian", "tips", "uk", "french", "japanese"]
 """
 Indexation method for inflation adjustment
 """
@@ -5426,6 +5396,14 @@ Flat key-value taxonomy tags for an issuer.
 
 Uses `BTreeMap` so that serialization is deterministic and two artifacts
 built from identical inputs produce byte-identical JSON.
+"""
+
+LatticeMethod: TypeAlias = Literal["leisen_reimer", "crr"]
+"""
+Binomial lattice construction for American and Bermudan equity options.
+
+Selected by `instrument_pricing_overrides.model_config.lattice_method` when
+pricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).
 """
 
 class LevelAnchor(TypedDict):
@@ -6398,6 +6376,7 @@ ModelKey: TypeAlias = Literal[
     "discounting",
     "tree",
     "black76",
+    "black_scholes",
     "hull_white_1f",
     "hazard_rate",
     "rates_credit",
@@ -6426,6 +6405,8 @@ ModelKey: TypeAlias = Literal[
     "pde_adi_2d",
     "cds_spread_quadrature",
     "tsiveriotis_fernandes",
+    "kirk",
+    "cms_spread_lognormal",
 ]
 """
 Pricing model selection for the pricer registry.
@@ -6674,14 +6655,27 @@ class NettingSetIdBilateral(TypedDict):
 
 class NettingSetIdCleared(TypedDict):
     """
-    A cleared netting set scoped by CCP membership.
+    A cleared netting set scoped by CCP membership and optional
+    member/account/service partitions.
     """
 
+    account_id: NotRequired[str | None]
+    """
+    Account identifier (e.g. house vs segregated client account).
+    """
     ccp_id: str
     """
     CCP identifier (also used as the counterparty id)
     """
+    clearing_member_id: NotRequired[str | None]
+    """
+    Clearing member identifier scoping the cleared netting set.
+    """
     kind: Literal["cleared"]
+    service_id: NotRequired[str | None]
+    """
+    Clearing service identifier (e.g. SwapClear, CDSClear).
+    """
 
 NettingSetId: TypeAlias = _host_NettingSetId | NettingSetIdBilateral | NettingSetIdCleared
 """
@@ -6797,7 +6791,7 @@ class OidEirSpec(TypedDict):
     """
     Include fee cashflows (upfront, commitment, usage) in the EIR schedule.
 
-    Defaults to true because these fees are typically part of the effective yield.
+    Defaults to `false` (explicit opt-in per Rec 06).
     """
 
 class OidPolicyWithheldBp(TypedDict):
@@ -9127,6 +9121,25 @@ class RepLineDict(TypedDict):
     Weighted average spread (for floating rate)
     """
 
+class ReplicationSupport(TypedDict):
+    """
+    Authored finite support endpoints `[lower, upper]` for a live CMS
+    replication strip.
+
+    The support is an explicit economic input satisfying `0 < lower < F < upper`
+    with every quoted strike strictly in `(lower, upper)`. It is never inferred
+    from market quotes or surface boundaries.
+    """
+
+    lower: float
+    """
+    Strictly positive lower support endpoint in decimal rate units.
+    """
+    upper: float
+    """
+    Finite upper support endpoint in decimal rate units (`upper > F`).
+    """
+
 RepoDayCountWire: TypeAlias = Literal["act_360", "act_365f"]
 
 class ReportCureStatus(TypedDict):
@@ -9921,14 +9934,26 @@ class SensitivityBumps(TypedDict):
     these values.
     """
 
-    adaptive_bumps: NotRequired[bool]
-    """
-    Whether spot and volatility bumps are rescaled by volatility, time to
-    expiry and moneyness instead of applied at the fixed sizes above.
-    """
     credit_spread_bump_bp: float
     """
     Credit-spread bump in basis points (1.0 = 1bp).
+    """
+    cs01_buckets_years: NotRequired[list[float] | None]
+    """
+    Effective CS01 key-rate bucket grid in years.
+    """
+    dv01_buckets_years: NotRequired[list[float] | None]
+    """
+    Effective DV01 key-rate bucket grid in years.
+    """
+    horizon_period: NotRequired[str | None]
+    """
+    Effective horizon period (e.g. `"1D"`) in force for theta/carry/breakeven.
+    """
+    profile: NotRequired[str | None]
+    """
+    Named risk profile in force (`"standard"` when default controls apply,
+    `"custom"` when overridden by config or metric pricing overrides).
     """
     rate_bump_bp: float
     """
@@ -10134,8 +10159,6 @@ ShockBasis: TypeAlias = Literal[
     "forward_rate",
     "per_curve_rate",
     "rate_quote",
-    "primary_quote_down",
-    "basis_quote_down",
     "workout_yield",
     "callable_oas",
     "par_spread",
@@ -10190,8 +10213,7 @@ ShortRateTreeModel: TypeAlias = Literal["hull_white", "black_derman_toy", "black
 """
 Short-rate lattice used by the rates-only bond tree.
 
-Selected by `instrument_pricing_overrides.model_config.tree_model`; when the
-field is absent the bond tree uses Hull-White.
+Selected explicitly by `instrument_pricing_overrides.model_config.tree_model`.
 """
 
 SifmaSettlementClass: TypeAlias = _host_SifmaSettlementClass | Literal["a", "b", "c", "d"]
@@ -10258,6 +10280,34 @@ class SimmCreditClassificationNonQualifying(TypedDict):
     """
 
     risk_class: Literal["non_qualifying"]
+
+class SimmCreditIdentity(TypedDict):
+    """
+    Explicit credit factor identity preserving issuer, seniority, payment
+    currency, and optional index series/version for ISDA SIMM.
+    """
+
+    currency: Currency
+    """
+    Payment / denomination currency of the credit risk factor.
+    """
+    issuer: str
+    """
+    Issuer legal entity or credit index family name.
+    """
+    seniority: str
+    """
+    Debt seniority tier (for example `"senior_unsecured"`, `"subordinated"`),
+    or index tranche qualifier.
+    """
+    series: NotRequired[int | None]
+    """
+    Optional index series number (for example `Some(42)` for CDX/iTraxx S42).
+    """
+    version: NotRequired[int | None]
+    """
+    Optional index version number (for example `Some(1)` for V1).
+    """
 
 SimmCreditSector: TypeAlias = Literal[
     "sovereign",
@@ -10798,6 +10848,90 @@ class StochasticToggle(TypedDict):
     sensitivity: float
     state_variable: CreditStateVariable
 
+class StochasticVolParametersHeston(TypedDict):
+    """
+    Classical Heston parameter block.
+    """
+
+    kappa: float
+    """
+    Mean-reversion speed `kappa > 0` in inverse model years.
+    """
+    rho: float
+    """
+    Spot–variance correlation in `(-1, 1)`.
+    """
+    theta: float
+    """
+    Long-run variance `theta > 0`.
+    """
+    type: Literal["heston"]
+    v0: float
+    """
+    Initial instantaneous variance `v0 >= 0`.
+    """
+    vol_of_vol: float
+    """
+    Volatility of variance `vol_of_vol >= 0`.
+    """
+
+class StochasticVolParametersRoughHeston(TypedDict):
+    """
+    Rough Heston parameter block.
+    """
+
+    hurst: float
+    """
+    Hurst exponent in `(0, 0.5)`.
+    """
+    kappa: float
+    """
+    Mean-reversion speed `kappa > 0` in inverse model years.
+    """
+    rho: float
+    """
+    Spot–variance correlation in `(-1, 1)`.
+    """
+    theta: float
+    """
+    Long-run variance `theta > 0`.
+    """
+    type: Literal["rough_heston"]
+    v0: float
+    """
+    Initial instantaneous variance `v0 >= 0`.
+    """
+    vol_of_vol: float
+    """
+    Volatility of variance `vol_of_vol >= 0`.
+    """
+
+class StochasticVolParametersRoughBergomi(TypedDict):
+    """
+    Rough Bergomi parameter block.
+    """
+
+    eta: float
+    """
+    Volatility-of-volatility scaling `eta >= 0`.
+    """
+    hurst: float
+    """
+    Hurst exponent in `(0, 0.5)`.
+    """
+    rho: float
+    """
+    Spot–volatility correlation in `(-1, 1)`.
+    """
+    type: Literal["rough_bergomi"]
+
+StochasticVolParameters: TypeAlias = (
+    StochasticVolParametersHeston | StochasticVolParametersRoughHeston | StochasticVolParametersRoughBergomi
+)
+"""
+Complete, typed stochastic-volatility parameter set.
+"""
+
 class MonteCarlo(TypedDict):
     antithetic: bool
     """
@@ -10975,6 +11109,36 @@ SwapPriority: TypeAlias = Literal["senior_fee", "junior_fee"]
 """
 Where a hedge swap's net payments rank in the waterfall.
 """
+
+class SwaptionHullWhiteModel(TypedDict):
+    """
+    Complete fitted constant-parameter Hull–White one-factor model for a
+    discount curve (swaption and bond tree family).
+
+    Exact zero `kappa` and `sigma` are admitted so callers supporting the
+    deterministic limit can represent it explicitly without fallback defaults.
+    """
+
+    base_date: DateWire
+    """
+    Calibration origin date at which the model clock starts.
+    """
+    curve_id: Id
+    """
+    Discount curve identifier scoping this fitted parameter block.
+    """
+    day_count: DayCount
+    """
+    Day-count convention defining the model clock.
+    """
+    kappa: float
+    """
+    Mean reversion speed `kappa` in inverse model years, finite and non-negative.
+    """
+    sigma: float
+    """
+    Absolute short-rate volatility `sigma` per square-root model year, finite and non-negative.
+    """
 
 SweepConflictRule: TypeAlias = Literal["max_fraction", "reject_conflict"]
 """
@@ -11408,9 +11572,9 @@ class TraceEntryCashflowPv(TypedDict):
     """
     Payment date in the supported calendar range.
     """
-    discount_factor: float
+    discount_factor: NotRequired[float | None]
     """
-    Positive finite discount factor to payment.
+    Positive finite discount factor to payment, or `None` for excluded rows.
     """
     kind: Literal["cashflow_pv"]
     pv_amount: float
@@ -14364,6 +14528,26 @@ class ClaimObligor(TypedDict):
     Rank at the entity. The lowest is paid first and equal ranks share.
     """
 
+class ClawbackSpec(TypedDict):
+    """
+    Clawback specification for GP carry reconciliation, settled at fund end
+    (or at the explicit `settlement_date` following `liquidation_date`).
+    """
+
+    holdback_decimal: NotRequired[float | None]
+    """
+    Optional share of GP carry held back until settlement, as a decimal
+    fraction in `[0, 1]` (`0.2` = 20%)
+    """
+    liquidation_date: NotRequired[DateWire | None]
+    """
+    Optional fund liquidation cutoff date for events included in clawback reconciliation.
+    """
+    settlement_date: NotRequired[DateWire | None]
+    """
+    Optional cash settlement date for the clawback/escrow release row (must be >= `liquidation_date`).
+    """
+
 class CmoTranche(TypedDict):
     """
     CMO tranche definition.
@@ -15711,6 +15895,27 @@ class Diagnostic(TypedDict):
     Whether the finding is fatal or recoverable.
     """
 
+class DilutionSecurity(TypedDict):
+    """
+    A dilutive security for the treasury stock method.
+
+    Used to compute diluted shares outstanding from options, warrants,
+    RSUs, or convertible instruments.
+    """
+
+    exercise_price: Money
+    """
+    Exercise or strike price per share in the DCF currency (zero for RSUs/convertibles with no cost).
+    """
+    name: str
+    """
+    Descriptive name (e.g., "Employee Stock Options").
+    """
+    quantity: float
+    """
+    Number of shares issuable upon exercise/conversion.
+    """
+
 class DiscountCurveTransform(TypedDict):
     """
     Source interpolation and a single accumulated transformation, never a chain
@@ -16420,14 +16625,11 @@ class FinancingLegSpec(TypedDict):
     Specification for TRS financing legs
     """
 
-    compounding: NotRequired[FloatingLegCompounding]
+    compounding: FloatingLegCompounding
     """
     Rate-compounding convention of the financing rate.
 
-    Defaults to `simple` (one term forward per period, e.g. 3M Term SOFR or
-    EURIBOR). Use a `compounded_*` variant for SOFR/SONIA/€STR
-    overnight-funded TRS so the financing rate captures the daily
-    compounding convexity (typically 12–15 bp of rate on an upward curve).
+    Must be explicitly supplied (`simple` or a `compounded_*` variant).
     `simple_average` is rejected.
     """
     day_count: DayCount
@@ -16916,6 +17118,10 @@ class FundEvent(TypedDict):
     Deal identifier. Required for every event in an American-style
     deal-by-deal waterfall.
     """
+    event_id: NotRequired[str | None]
+    """
+    Optional stable event identifier (unique across the fund when supplied).
+    """
     kind: FundEventKind
     """
     Type of event
@@ -17091,7 +17297,7 @@ class FutureOptionTermsDict(TypedDict):
     """
     Call or put payoff.
     """
-    position: NotRequired[Position]
+    position: Position
     """
     Long-holder or short-writer position.
     """
@@ -17644,7 +17850,7 @@ class ListedFutureTermsDict(TypedDict):
     """
     Optional live exchange mark, in price points.
     """
-    settlement: NotRequired[ListedFutureSettlement]
+    settlement: ListedFutureSettlement
     """
     Cash or physical final settlement convention.
     """
@@ -18184,6 +18390,11 @@ class ModelConfig(TypedDict):
     """
     Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.
     """
+    lattice_method: NotRequired[LatticeMethod | None]
+    """
+    Binomial lattice construction for American and Bermudan equity options
+    (`leisen_reimer` or `crr`). Defaults to `leisen_reimer` when omitted.
+    """
     lmm_base_vol: NotRequired[float | None]
     """
     Pre-calibrated flat LMM forward-rate volatility loading scale.
@@ -18290,7 +18501,8 @@ class ModelConfig(TypedDict):
     tree_model: NotRequired[ShortRateTreeModel | None]
     """
     Short-rate lattice for the rates-only bond tree (`hull_white`,
-    `black_derman_toy` or `black_karasinski`). `None` selects Hull-White.
+    `black_derman_toy` or `black_karasinski`). Required explicitly for the
+    rates-only bond tree.
     """
     tree_node_budget: NotRequired[int | None]
     """
@@ -20105,6 +20317,18 @@ class SimmSensitivitiesJson(TypedDict):
     """
     Credit non-qualifying delta buckets as `(name, tenor, amount)`.
     """
+    credit_non_qualifying_identified_delta: NotRequired[
+        list[tuple[SimmCreditIdentity, str, float] | list[SimmCreditIdentity | str | float]]
+    ]
+    """
+    Credit non-qualifying deltas preserving full issuer/seniority/currency/series/version identity.
+    """
+    credit_non_qualifying_identified_vega: NotRequired[
+        list[tuple[SimmCreditIdentity, str, float] | list[SimmCreditIdentity | str | float]]
+    ]
+    """
+    Credit non-qualifying vegas preserving full issuer/seniority/currency/series/version identity.
+    """
     credit_non_qualifying_vega: NotRequired[list[tuple[str, str, float] | list[str | float]]]
     """
     Credit non-qualifying vega buckets as `(name, tenor, amount)`.
@@ -20114,6 +20338,24 @@ class SimmSensitivitiesJson(TypedDict):
     ]
     """
     Credit qualifying deltas as `(sector, name, tenor, amount)`.
+    """
+    credit_qualifying_identified_delta: NotRequired[
+        list[
+            tuple[SimmCreditSector, SimmCreditIdentity, str, float]
+            | list[SimmCreditSector | SimmCreditIdentity | str | float]
+        ]
+    ]
+    """
+    Credit qualifying deltas preserving full issuer/seniority/currency/series/version identity.
+    """
+    credit_qualifying_identified_vega: NotRequired[
+        list[
+            tuple[SimmCreditSector, SimmCreditIdentity, str, float]
+            | list[SimmCreditSector | SimmCreditIdentity | str | float]
+        ]
+    ]
+    """
+    Credit qualifying vegas preserving full issuer/seniority/currency/series/version identity.
     """
     credit_qualifying_vega: NotRequired[
         list[tuple[SimmCreditSector, str, str, float] | list[SimmCreditSector | str | float]]
@@ -20144,6 +20386,14 @@ class SimmSensitivitiesJson(TypedDict):
     ir_delta: NotRequired[list[tuple[Currency, str, float] | list[Currency | str | float]]]
     """
     Interest-rate delta buckets as `(currency, tenor, amount)`.
+    """
+    ir_subcurve_delta: NotRequired[list[tuple[Currency, str, str, float] | list[Currency | str | float]]]
+    """
+    Interest-rate delta buckets keyed by `(currency, subcurve, tenor, amount)`.
+    """
+    ir_subcurve_vega: NotRequired[list[tuple[Currency, str, str, float] | list[Currency | str | float]]]
+    """
+    Interest-rate vega buckets keyed by `(currency, subcurve, tenor, amount)`.
     """
     ir_vega: NotRequired[list[tuple[Currency, str, float] | list[Currency | str | float]]]
     """
@@ -20193,6 +20443,29 @@ class StochasticUtilizationSpec(TypedDict):
     utilization_process: UtilizationProcess
     """
     Utilization process specification.
+    """
+
+class StochasticVolModel(TypedDict):
+    """
+    Complete stochastic-volatility parameter block scoped to an underlying,
+    calibration origin date, and model clock.
+    """
+
+    base_date: DateWire
+    """
+    Calibration origin date at which the model parameters apply.
+    """
+    day_count: DayCount
+    """
+    Day-count convention defining the model clock.
+    """
+    parameters: StochasticVolParameters
+    """
+    Complete model parameters for this underlying and clock.
+    """
+    underlying: str
+    """
+    Non-blank underlying identifier (for example, `"SPX"` or `"AAPL"`).
     """
 
 class TableColumnDataFloat64(TypedDict):
@@ -20482,9 +20755,10 @@ class TranchePricingResult(TypedDict):
     """
     Attachment point in percent of the capital structure (0 = first loss).
     """
-    credit_duration: float
+    credit_duration: NotRequired[float | None]
     """
-    Credit duration (price sensitivity to credit spread)
+    Credit duration (price sensitivity to credit spread); absent when
+    uncomputed.
     """
     detach_pct: float
     """
@@ -20514,10 +20788,11 @@ class TranchePricingResult(TypedDict):
     Number of simulated paths on which the tranche received any
     principal (the paths `wal` averages over).
     """
-    price_pct: float
+    price_pct: NotRequired[float | None]
     """
     Mean present value as a percent of the tranche's current balance at
-    the valuation date (100 = par); `0.0` for a fully retired tranche.
+    the valuation date (100 = par); absent when the balance is zero or the
+    price has not been computed.
     """
     principal_path_fraction: float
     """
@@ -20712,21 +20987,32 @@ class ValuationProvenance(TypedDict):
     Bump sizes in force for the requested metrics. Absent when no metric
     was requested.
     """
+    unshocked_value: NotRequired[Money | None]
+    """
+    Unshocked model present value in the reporting currency before any
+    scenario price shock was applied.
+    """
 
 class VarConfig(TypedDict):
     """
     Configuration for VaR calculation.
 
-    Controls statistical properties such as confidence level and pricing method.
+    Requires explicit `confidence_level` and `method` (no silent defaults).
     The historical window/observation count is derived from
     [`crate::metrics::risk::MarketHistory`].
     """
 
-    confidence_level: NotRequired[TailConfidenceF64Wire]
+    allow_vol_edge_stencil: NotRequired[bool]
+    """
+    Opt-in flag allowing the cubic Newton forward volatility-edge stencil
+    at amplitudes `h/3, 2h/3, h` when the negative Taylor step lies outside
+    a volatility `>= 0` boundary and all three positive amplitudes qualify.
+    """
+    confidence_level: TailConfidenceF64Wire
     """
     Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
     """
-    method: NotRequired[VarMethod]
+    method: VarMethod
     """
     VaR calculation method
     """
@@ -20736,6 +21022,14 @@ class VarConfig(TypedDict):
 
     When omitted, same-currency portfolios use their natural currency.
     Mixed-currency portfolios must set this explicitly.
+    """
+    taylor_step: NotRequired[float | None]
+    """
+    Explicit dimensionless step amplitude `0 < h <= 1` for
+    [`VarMethod::TaylorApproximation`] along each joint scenario vector.
+
+    Required when `method` is [`VarMethod::TaylorApproximation`]. No
+    automatic normalizing scale or boundary shrinking is applied.
     """
 
 class WaterfallSpecDict(TypedDict):
@@ -22639,10 +22933,6 @@ class MetricPricingOverridesDict(TypedDict):
     Metric-time overrides derived from an instrument's pricing metadata.
     """
 
-    bond_risk_basis: NotRequired[BondRiskBasis | None]
-    """
-    Basis used for bond duration, convexity, and DV01-style risk metrics.
-    """
     breakeven_config: NotRequired[BreakevenConfig | None]
     """
     Breakeven configuration: which parameter to solve for and solve mode.
@@ -22650,6 +22940,12 @@ class MetricPricingOverridesDict(TypedDict):
     bump_config: NotRequired[BumpConfig]
     """
     Bump sizes for finite-difference sensitivities.
+    """
+    carry_funding_amount: NotRequired[Money | None]
+    """
+    Explicit signed opening funding amount `B` used by carry decomposition
+    (`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding
+    cost); never inferred from `base_value` or repo-curve presence.
     """
     theta_day_basis: NotRequired[ThetaDayBasis | None]
     """
@@ -22814,7 +23110,7 @@ class NdfDict(TypedDict):
     ```
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -22996,6 +23292,14 @@ class OtcMarginSpecDict(TypedDict):
     clearing_status: ClearingStatus
     """
     Clearing status: bilateral or cleared through CCP
+    """
+    counterparty_id: NotRequired[str | None]
+    """
+    Explicit counterparty identifier for bilateral netting sets.
+
+    Required by [`finstack_quant_valuations_core::margin::netting_set_id_from_spec`]
+    for bilateral trades so the agreement `csa.id` is never substituted for
+    the counterparty legal entity.
     """
     csa: CsaSpec
     """
@@ -23332,7 +23636,7 @@ class QuantoOptionDict(TypedDict):
     but are settled in another currency, creating FX exposure.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -23401,8 +23705,7 @@ class QuantoOptionDict(TypedDict):
     """
     Strike-equivalent domestic reference notional.
 
-    When `quantity` and `payoff_fx_rate` are supplied, this must
-    equal `quantity * payoff_fx_rate * strike`.
+    Must equal `quantity * payoff_fx_rate * strike`.
     """
     option_type: OptionType
     """
@@ -23480,7 +23783,7 @@ class RangeAccrualDict(TypedDict):
     observation.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -23969,6 +24272,10 @@ class RealEstateAssetDict(TypedDict):
     the last scheduled NOI and a later `sale_date`.
     Validation range is \\([-100\\%, 20\\%]\\) to guard against configuration errors.
     """
+    terminal_noi: NotRequired[Money | None]
+    """
+    Optional explicit post-exit annual NOI used for exit-cap terminal value (`terminal_noi / terminal_cap_rate`).
+    """
     valuation_method: RealEstateValuationMethod
     """
     Valuation method (DCF or DirectCap).
@@ -24011,7 +24318,7 @@ class RepoDict(TypedDict):
     Repurchase Agreement instrument.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -24099,7 +24406,7 @@ class RevolvingCreditDict(TypedDict):
     See unit tests and `examples/` for usage.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -24230,7 +24537,7 @@ class RevolvingCreditDict(TypedDict):
     oid_eir: NotRequired[OidEirSpec | None]
     """
     Effective-interest-rate reporting switch for the `oid_eir_rate` and
-    `oid_eir_amortization` metrics. `None` (the default) reports with fees
+    `effective_interest_adjustment` metrics. `None` (the default) reports with fees
     included, the same as `Some(OidEirSpec::default())`.
     """
     overadvance_policy: NotRequired[OveradvancePolicy]
@@ -24314,7 +24621,7 @@ class RevolvingCreditValuationDetails(TypedDict):
     Monte Carlo estimates from the same set of revolving credit paths.
     """
 
-    draw_option_cost: MoneyEstimate
+    draw_spread_attribution: MoneyEstimate
     """
     Value to the lender of draws at the contractual margin relative to
     the path's fair spread, in the commitment currency.
@@ -24415,7 +24722,7 @@ class SnowballDict(TypedDict):
     - Brigo, D., & Mercurio, F. (2006). *Interest Rate Models*. Chapter 14. `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes.
     """
@@ -24445,7 +24752,8 @@ class SnowballDict(TypedDict):
     """
     gearing: float
     """
-    Multiplier on the floating fixing applied in both `Snowball` and `InverseFloater` variants.
+    Multiplier on the floating fixing applied in the `InverseFloater` variant.
+    Ignored in the `Snowball` variant (accepted unit-gearing convention).
     """
     id: Id
     """
@@ -24585,7 +24893,7 @@ class SwaptionDict(TypedDict):
     not retain an exercised swap position after expiry.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -24593,10 +24901,8 @@ class SwaptionDict(TypedDict):
     """
     Cash settlement annuity method (only used when settlement = Cash).
 
-    - `CollateralizedCashPrice` (default): Actual collateral-discounted fixed-leg annuity
-    - `ParYield`: Legacy flat-yield cash annuity
-    - `IsdaParPar`: Legacy par-par annuity from the discount curve
-    - `ZeroCoupon`: Single discount to swap maturity
+    - `CollateralizedCashPrice`: Actual collateral-discounted fixed-leg annuity
+    - `ParYield`: Flat-yield cash annuity
     """
     expiry: DateWire
     """
@@ -24722,7 +25028,7 @@ class TarnDict(TypedDict):
       Practice* (2nd ed.). Springer. Chapter 14: Exotic Derivatives. `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection.
     """
@@ -24838,7 +25144,7 @@ class TermLoanDict(TypedDict):
     (`LinearTo`, `PercentOfOriginalPerPeriod`, `WeightedSchedule`) and
     `LinearBetween` / `LevelPayment` apply per funded draw.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for tagging and scenarios
     """
@@ -24854,7 +25160,7 @@ class TermLoanDict(TypedDict):
     """
     Optional call schedule (borrower callability)
     """
-    coupon_type: CouponType
+    coupon_type: NotRequired[CouponType]
     """
     Coupon split type (Cash/PIK/Split)
     """
@@ -25095,7 +25401,7 @@ class VarianceSwapDict(TypedDict):
     - Carr, P. & Madan, D. (1998). "Towards a Theory of Volatility Trading."
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -25208,14 +25514,14 @@ class VarianceSwapDict(TypedDict):
     """
     Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     """
-    trading_days_per_year: NotRequired[float]
+    trading_days_per_year: float
     """
-    Trading days per year used to annualise daily realized variance.
+    Explicit contractual annualization factor in target samples per year.
 
-    A contract term of the variance-swap confirmation: daily observations
-    are annualised by `trading_days_per_year / observation_frequency.count()`.
-    Must be finite and positive. Defaults to
-    [`finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR`] (252).
+    Used directly across holidays, stubs, and partial realization without
+    deriving a divisor from `observation_frequency`. Must be finite and
+    positive (for example, `126.0` for two-business-day sampling on a
+    252-day convention).
     """
     underlying_ticker: str
     """
@@ -25277,6 +25583,10 @@ class VolatilityIndexFutureDict(TypedDict):
     metric_pricing_overrides: NotRequired[MetricPricingOverrides]
     """
     Metric-time pricing configuration.
+    """
+    payment_date: NotRequired[DateWire | None]
+    """
+    Optional cash payment date (e.g., Cboe VX T+1 payable date separated from SOQ `settlement_date`).
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
@@ -25376,7 +25686,7 @@ class YoYInflationSwapDict(TypedDict):
     Pays periodic inflation rates (CPI ratios over each period) versus a fixed rate.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -25868,7 +26178,7 @@ class AsianOptionDict(TypedDict):
     | Either | Monte Carlo | Configurable accuracy |
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -25958,7 +26268,7 @@ class AutocallableDict(TypedDict):
     Autocallable structured product instrument.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -26070,7 +26380,7 @@ class BarrierOptionDict(TypedDict):
     """
     Dated evidence for nonzero at-hit cash earned by an observed hit.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -26124,7 +26434,7 @@ class BarrierOptionDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    monitoring: NotRequired[Monitoring]
+    monitoring: Monitoring
     """
     Contractual monitoring: continuous or an explicit, strictly increasing
     set of observation dates no later than expiry. Discrete pricing does not
@@ -26201,13 +26511,6 @@ class BasisSwapDict(TypedDict):
     For cross-currency basis swaps, use `XccySwap` instead.
     """
 
-    allow_calendar_fallback: NotRequired[bool]
-    """
-    Allow calendar-day fallback when the calendar cannot be resolved.
-
-    When `false` (default), missing calendars are treated as an input error to
-    avoid silently misaligning schedule and payment-lag conventions.
-    """
     allow_same_curve: NotRequired[bool]
     """
     Allow both legs to reference the same forward curve.
@@ -26217,7 +26520,7 @@ class BasisSwapDict(TypedDict):
     equal spread × annuity by construction). Set to `true` only for testing or
     deliberate same-index spread trades.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for instrument selection and tagging.
     """
@@ -26272,7 +26575,7 @@ class BermudanSwaptionDict(TypedDict):
       validation and model comparison.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -26344,7 +26647,7 @@ class CallableRangeAccrualDict(TypedDict):
       at each node, apply backward induction with call decision.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes.
     """
@@ -26389,7 +26692,7 @@ class CapFloorDict(TypedDict):
     compatibility.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -26503,15 +26806,14 @@ class CapFloorDict(TypedDict):
     """
     Volatility surface identifier
     """
-    vol_type: NotRequired[CapFloorVolType]
+    vol_type: CapFloorVolType
     """
-    Volatility type convention (lognormal/Black or normal/Bachelier).
+    Volatility type convention (lognormal/Black, shifted-lognormal, or normal/Bachelier).
 
     **Critical**: This must match the convention of your vol surface data.
     Using lognormal vol with a normal surface (or vice versa) will produce
-    incorrect prices.
+    incorrect prices. No implicit `Auto` default is inferred (Rec 05).
 
-    - `Auto` (default): follow source convention and displacement metadata.
     - `Lognormal` requires unshifted Black quotes.
     - `ShiftedLognormal` requires the exact configured displacement and
       positive shifted forward and strike.
@@ -26730,7 +27032,7 @@ class CliquetOptionDict(TypedDict):
     Cliquet option instrument.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -26907,6 +27209,11 @@ class CmsOptionDict(TypedDict):
     """
     Payment dates for each period (usually fixing date + lag or period end)
     """
+    replication_support: NotRequired[ReplicationSupport | None]
+    """
+    Optional authored finite support `[lower, upper]` for static replication
+    (`0 < lower < F < upper`, enclosing all quoted strikes).
+    """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
@@ -26957,7 +27264,7 @@ class CmsSpreadOptionDict(TypedDict):
     3. The shared first-order CMS convexity approximation sets each marginal mean.
 
     Nonflat smiles and SABR cubes are unsupported and return a validation error.
-    The registered `StaticReplication` model key selects this approximation;
+    The registered `CmsSpreadLognormal` model key selects this approximation;
     it does not implement SABR smile replication.
 
     # References
@@ -26966,7 +27273,7 @@ class CmsSpreadOptionDict(TypedDict):
     - Antonov, A., Konikov, M., & Spector, M. (2013). "SABR Spreads." *Risk*. `docs/REFERENCES.md#hagan-2002-sabr`
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes.
     """
@@ -27169,6 +27476,11 @@ class CmsSwapDict(TypedDict):
     """
     Payment dates for the CMS leg.
     """
+    replication_support: NotRequired[ReplicationSupport | None]
+    """
+    Optional authored finite support `[lower, upper]` for static replication
+    (`0 < lower < F < upper`, enclosing all quoted strikes).
+    """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
@@ -27209,13 +27521,12 @@ class CommodityAsianOptionDict(TypedDict):
 
     # Pricing model
 
-    The registered `AsianTurnbullWakeman` family uses the averaging method
-    selected on the contract. Arithmetic pricing fits a lognormal distribution
-    to the first two moments of the projected contribution, with the realized
-    contribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric
-    pricing uses the exact discrete Kemna–Vorst law. Both assume a single
-    Brownian factor with constant annual volatility and a separate dated
-    forward for each pending fixing.
+    Uses distinct model keys matching `averaging_method`:
+    `AsianTurnbullWakeman` for arithmetic (two-moment lognormal fit to the
+    projected contribution, with the realized contribution kept fixed) and
+    `AsianGeometricBS` for geometric (exact discrete Kemna–Vorst law). Both
+    assume a single Brownian factor with constant annual volatility and a
+    separate dated forward for each pending fixing.
 
     The contractual average gives every scheduled date equal weight. Realized
     arithmetic observations may be signed or zero. Geometric observations
@@ -27896,7 +28207,7 @@ class CommoditySwapDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
-    side: NotRequired[PayReceive]
+    side: PayReceive
     """
     Direction of the swap: Pay means paying the fixed price leg,
     Receive means receiving the fixed price leg.
@@ -28541,16 +28852,15 @@ class DepositDict(TypedDict):
     convention.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
-    business_day_convention: NotRequired[BusinessDayConvention]
+    business_day_convention: BusinessDayConvention
     """
     Business day convention for date adjustments.
 
     Used to adjust the effective start/end dates to valid business days.
-    Default: `ModifiedFollowing` (standard money market convention).
     """
     calendar_id: NotRequired[Id | None]
     """
@@ -28629,7 +28939,7 @@ class DiscountedCashFlow(TypedDict):
     plus net debt.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -28838,7 +29148,7 @@ class EquityDict(TypedDict):
     underlying fundamentals.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -28850,9 +29160,9 @@ class EquityDict(TypedDict):
     """
     Discount curve ID for pricing
     """
-    discrete_dividends: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]]]
+    discrete_dividends: NotRequired[list[DividendEvent]]
     """
-    Optional discrete cash dividends `(ex_date, amount)` for single-name forwards.
+    Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).
     """
     div_yield_id: NotRequired[Id | None]
     """
@@ -28909,9 +29219,9 @@ class EquityFutureDict(TypedDict):
     Settlement-currency discount curve. Without `quanto` the settlement and
     underlying currencies match, so this curve also carries the equity.
     """
-    discrete_dividends: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]]]
+    discrete_dividends: NotRequired[list[DividendEvent]]
     """
-    Optional discrete dividends `(ex_date, amount)` in index points.
+    Optional explicit discrete dividend events in `underlying_currency` index points.
     """
     div_yield_id: NotRequired[Id | None]
     """
@@ -28998,7 +29308,7 @@ class EquityOptionDict(TypedDict):
     Equity option instrument
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -29014,20 +29324,9 @@ class EquityOptionDict(TypedDict):
     """
     Discount curve ID for present value calculations
     """
-    discrete_dividends: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]]]
+    discrete_dividends: NotRequired[list[DividendEvent]]
     """
-    Optional discrete dividend schedule for more accurate pricing.
-
-    Positive per-share cash amounts in increasing ex-date order.
-    This dated pair represents payment on the ex date. Spot at the
-    valuation date and the expiry payoff both use the ex phase.
-
-    European Black subtracts the present value of future cash through
-    expiry from spot and uses zero yield for that cash approximation.
-    American and Bermudan trees keep every supplied future amount in
-    the reserve, through the later of expiry and the final ex date.
-    Cash after expiry remains in terminal spot and reduces the
-    effective Leisen–Reimer strike. Yield is residual to these amounts.
+    Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).
 
     # Reference
 
@@ -29096,6 +29395,12 @@ class EquityOptionDict(TypedDict):
     option_type: OptionType
     """
     Option type (call or put)
+    """
+    payment_date: NotRequired[DateWire | None]
+    """
+    Optional contractual cash payment date `P >= expiry` (defaults to `expiry` when unset).
+
+    European models discount the payoff fixed at `expiry` using `D(as_of, P)` instead of `D(as_of, expiry)`.
     """
     quantity: float
     """
@@ -29171,9 +29476,21 @@ class EquityTotalReturnFutureDict(TypedDict):
     """
     Current annualized TRF spread scalar expressed in basis points.
     """
+    spread_business_day_convention: NotRequired[BusinessDayConvention]
+    """
+    Business-day convention applied when adjusting spread-clock endpoints.
+    """
+    spread_calendar_id: NotRequired[str | None]
+    """
+    Optional holiday calendar ID used to adjust spread-clock endpoints.
+    """
     spread_day_count: DayCount
     """
     Day-count basis used to convert the annualized spread into index points.
+    """
+    spread_settlement_lag_days: NotRequired[int]
+    """
+    Settlement lag in calendar/business days added to the valuation endpoint of the spread clock.
     """
     terms: ListedFutureTerms
     """
@@ -29195,16 +29512,20 @@ class EquityTotalReturnSwapDict(TypedDict):
     # Construction
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
-    discrete_dividends: NotRequired[list[tuple[DateWire, float] | list[DateWire | float]]]
+    carry_curve_id: NotRequired[Id | None]
     """
-    Optional discrete cash dividends `(ex_date, amount)` for the underlying.
+    Optional separate equity carry curve ID (defaults to `financing_leg.discount_curve_id` when unset).
+    """
+    discrete_dividends: NotRequired[list[DividendEvent]]
+    """
+    Optional explicit discrete cash dividend events for the underlying.
 
-    When non-empty, pricing uses explicit period dividend pass-through and does
-    not add continuous-yield dividend return to avoid double counting.
+    Both `underlying.div_yield_id` (if set) and `discrete_dividends` are
+    applied independently without suppressing either source.
     """
     dividend_settlement: TrsDividendSettlement
     """
@@ -29344,7 +29665,7 @@ class FiIndexTotalReturnSwapDict(TypedDict):
     # Construction
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -29509,7 +29830,7 @@ class ForwardRateAgreementDict(TypedDict):
     deserialization defaults to `Pay`.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -29545,6 +29866,12 @@ class ForwardRateAgreementDict(TypedDict):
     """
     Unique identifier
     """
+    index_id: NotRequired[Id | None]
+    """
+    Optional explicit benchmark index identifier (defaults to `forward_curve_id`).
+
+    Separates the fixing-series / convention lookup key from the projection curve ID.
+    """
     instrument_pricing_overrides: NotRequired[InstrumentPricingOverrides]
     """
     Instrument-owned pricing inputs.
@@ -29573,7 +29900,7 @@ class ForwardRateAgreementDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
-    side: NotRequired[PayReceive]
+    side: PayReceive
     """
     Direction of the FRA: Pay means paying the fixed rate (receiving floating),
     Receive means receiving the fixed rate (paying floating).
@@ -29581,6 +29908,13 @@ class ForwardRateAgreementDict(TypedDict):
     start_date: DateWire
     """
     Business-day adjusted accrual start and upfront payment date.
+    """
+    use_quote_replay: NotRequired[bool]
+    """
+    Explicitly opt into short-rate quote replay for `dv01`, `pv01`, and `gamma`.
+
+    When `false` (default), rate risk always uses direct curve bumps even if
+    the forward curve carries `short_rate_quotes`.
     """
 
 class FxBarrierOptionDict(TypedDict):
@@ -29592,7 +29926,7 @@ class FxBarrierOptionDict(TypedDict):
     """
     Dated evidence for nonzero at-hit cash earned by an observed hit.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -29642,7 +29976,7 @@ class FxBarrierOptionDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    monitoring: NotRequired[Monitoring]
+    monitoring: Monitoring
     """
     Contractual barrier-monitoring convention.
 
@@ -29768,8 +30102,8 @@ class FxDigitalOptionDict(TypedDict):
 
     **Cash-or-nothing call**: `PV = e^{-r_d T} × N(d2) × payout_amount`
     **Cash-or-nothing put**: `PV = e^{-r_d T} × N(-d2) × payout_amount`
-    **Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × notional`
-    **Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × notional`
+    **Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × payout_amount`
+    **Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × payout_amount`
 
     # References
 
@@ -29778,7 +30112,7 @@ class FxDigitalOptionDict(TypedDict):
     - Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -29870,7 +30204,7 @@ class FxForwardDict(TypedDict):
     - F_contract = contract_rate (if provided, else F_market for at-market forward)
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -30029,7 +30363,7 @@ class FxOptionDict(TypedDict):
     European FX option with an explicit cash or physical settlement profile.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -30133,7 +30467,7 @@ class FxSpotDict(TypedDict):
     See module-level documentation for comprehensive FX quoting conventions.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -30205,7 +30539,7 @@ class FxSwapDict(TypedDict):
     FX Swap instrument definition
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -30310,7 +30644,7 @@ class FxTouchOptionDict(TypedDict):
     """
     Dated evidence for nonzero at-hit cash earned by an observed hit.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -30406,7 +30740,7 @@ class FxVarianceSwapDict(TypedDict):
     estimator-specific forecast model.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -30534,14 +30868,14 @@ class FxVarianceSwapDict(TypedDict):
     """
     Annualized strike variance in squared decimal units. A 20% volatility strike is 0.04.
     """
-    trading_days_per_year: NotRequired[float]
+    trading_days_per_year: float
     """
-    Trading days per year used to annualise daily realized variance.
+    Explicit contractual annualization factor in target samples per year.
 
-    A contract term of the variance-swap confirmation: daily observations
-    are annualised by `trading_days_per_year / observation_frequency.count()`.
-    Must be finite and positive. Defaults to
-    [`finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR`] (252).
+    Used directly across holidays, stubs, and partial realization without
+    deriving a divisor from `observation_frequency`. Must be finite and
+    positive (for example, `126.0` for two-business-day sampling on a
+    252-day convention).
     """
     vol_surface_id: Id
     """
@@ -30553,7 +30887,7 @@ class InflationCapFloorDict(TypedDict):
     YoY inflation cap/floor instrument.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging.
     """
@@ -30651,7 +30985,7 @@ class InflationLinkedBondDict(TypedDict):
     Inflation-Linked Bond instrument
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -30776,7 +31110,7 @@ class InflationSwapDict(TypedDict):
     Call [`validate()`](Self::validate) to check structural invariants before pricing.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -31357,7 +31691,7 @@ class InterestRateFutureDict(TypedDict):
     end for in-arrears overnight contracts).
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -31544,7 +31878,7 @@ class InterestRateSwapDict(TypedDict):
     and business-day convention, for term and overnight coupons alike. Defaults
     to false; reset lag is applied to the resulting accrual start.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -31611,7 +31945,7 @@ class LookbackOptionDict(TypedDict):
     equal to the valuation date. Discrete eligibility comes from the schedule.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and grouping
     """
@@ -31660,11 +31994,11 @@ class LookbackOptionDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    monitoring: NotRequired[Monitoring]
+    monitoring: Monitoring
     """
     Contractual monitoring of the path extremum.
 
-    `continuous` (default) prices with the Goldman-Sosin-Gatto closed form.
+    `continuous` prices with the Goldman-Sosin-Gatto closed form.
     `discrete` observes the extremum only on the strictly increasing
     `observation_dates` (no later than expiry) and prices by Monte Carlo.
     """
@@ -31930,14 +32264,7 @@ class XccySwapDict(TypedDict):
     only holds the instrument identity, notional exchange mode, and reporting currency.
     """
 
-    allow_calendar_fallback: NotRequired[bool]
-    """
-    Allow a weekends-only calendar when either leg's `leg.calendar_id` is
-    missing or cannot be resolved.
-
-    When `false` (default), missing calendars are treated as input errors.
-    """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for instrument selection and tagging.
     """
@@ -31961,7 +32288,7 @@ class XccySwapDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    notional_exchange: NotRequired[NotionalExchange]
+    notional_exchange: NotionalExchange
     """
     Whether and when principal is exchanged.
     """
@@ -32408,7 +32735,7 @@ class CdsTrancheDict(TypedDict):
     """
     Attachment point in percent (e.g., 0.0 for equity)
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -32448,7 +32775,7 @@ class CdsTrancheDict(TypedDict):
     """
     Index name (e.g., "CDX.NA.IG", "CDX.NA.HY", "iTraxx EUR")
     """
-    index_version: int
+    index_version: NotRequired[int]
     """
     Published version of this index series, starting at one.
     """
@@ -33141,23 +33468,21 @@ class StochasticPricingResultDict(TypedDict):
     Requested physical paths for direct stochastic prices. Registry
     prices attach the same capture once to the outer valuation result.
     """
-    clean_price: float
+    clean_price: NotRequired[float | None]
     """
     Clean price (percent of the sum of current tranche balances),
-    UNADJUSTED for accrued interest.
+    absent when matched accrued cashflows are unavailable.
 
-    This equals [`Self::dirty_price`]. The deal-level stochastic
-    result carries no per-tranche interest flows, so accrued cannot be
-    computed here (the same constraint documented on the accrued
-    calculator). It is reported unadjusted rather than fabricated: the
-    error is at most one period's accrued interest, in a known direction.
-    Use `tranche_metrics` when an accrued-adjusted clean price is
-    required.
+    The deal-level stochastic result carries no per-tranche interest
+    flows, so accrued cannot be computed here and `clean_price` is
+    reported as `None` rather than copying `dirty_price`. Use
+    `tranche_metrics` when an accrued-adjusted clean price is required.
     """
-    dirty_price: float
+    dirty_price: NotRequired[float | None]
     """
     Dirty price (percent of the sum of current tranche balances),
-    including accrued interest.
+    including accrued interest; absent when the current note balance is
+    not positive or the price has not been computed.
 
     This is the authoritative price: it is the present value of all future
     cashflows from the valuation date, which by definition contains the
@@ -33543,7 +33868,7 @@ class BasketDict(TypedDict):
     ETF-specific operational features like creation/redemption mechanics.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -33554,10 +33879,6 @@ class BasketDict(TypedDict):
     expense: BasketExpense
     """
     Explicit accrued expense election at the valuation cut.
-    """
-    expense_ratio: float
-    """
-    Annual expense-ratio disclosure in decimal units (0.0025 is 0.25%).
     """
     id: Id
     """
@@ -33571,16 +33892,6 @@ class BasketDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    notional: Money
-    """
-    Position size as a number of basket units, carried in the reporting
-    currency.
-
-    PV is `NAV per basket unit × notional.amount()`, so the amount is a
-    unit count, not a cash amount to invest: a notional of USD 1,000,000
-    on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
-    currency must equal `reporting_currency`.
-    """
     pricing_config: BasketPricingConfig
     """
     Pricing configuration
@@ -33593,6 +33904,12 @@ class BasketDict(TypedDict):
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
     Scenario-only pricing adjustments.
+    """
+    unit_count: float
+    """
+    Position size as an explicit dimensionless count of basket units.
+
+    PV is `NAV per basket unit × unit_count` in `reporting_currency`.
     """
 
 class BasketConstituent(TypedDict):
@@ -33608,17 +33925,13 @@ class BasketConstituent(TypedDict):
     """
     Reference to the underlying asset
     """
+    sizing: ConstituentSizing
+    """
+    Mutually exclusive sizing mode (`weight` or `units`) per basket unit.
+    """
     ticker: NotRequired[str | None]
     """
     Optional ticker symbol for reporting
-    """
-    units: NotRequired[float | None]
-    """
-    Number of units for physical replication (optional)
-    """
-    weight: float
-    """
-    Weight in the basket (as a fraction, e.g., 0.05 = 5%)
     """
 
 class BondDict(TypedDict):
@@ -33641,7 +33954,7 @@ class BondDict(TypedDict):
     remain settlement-anchored.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging.
     """
@@ -33756,7 +34069,7 @@ class BondFutureDict(TypedDict):
     delivered.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -33792,12 +34105,9 @@ class BondFutureDict(TypedDict):
     """
     Optional repo/financing curve identifier.
 
-    When set, this curve is used for financing/carry calculations instead
-    of `discount_curve_id`. This allows capturing repo specials, where
-    specific collateral (e.g., on-the-run Treasuries) trades at rates
-    different from the general funding curve.
-
-    If `None`, the `discount_curve_id` is used for financing calculations.
+    Required for model pricing, basis, and implied-repo calculations: the
+    financing curve must be bound explicitly rather than falling back to
+    `discount_curve_id`.
     """
     repo_day_count: RepoDayCountWire
     """
@@ -33911,8 +34221,7 @@ class CompositeInstrumentDict(TypedDict):
     """
     Metric-time pricing configuration.
 
-    Also applied to every leg as defaults: a leg's own setting wins, and
-    `bump_config.adaptive_bumps` is enabled on a leg when either sets it.
+    Also applied to every leg as defaults; a leg's own setting wins.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """
@@ -34070,7 +34379,7 @@ class ConvertibleBondDict(TypedDict):
     claim discounted to its contractual payment date.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection and tagging
     """
@@ -34804,7 +35113,7 @@ class LeveredRealEstateEquityDict(TypedDict):
     """
     Underlying unlevered asset.
     """
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for tagging and scenarios.
     """
@@ -34898,6 +35207,10 @@ class MarketContextState(TypedDict):
     """
     Generic time series
     """
+    stochastic_vol_models: NotRequired[list[StochasticVolModel]]
+    """
+    Scoped stochastic-volatility parameter blocks in deterministic key order.
+    """
     student_t_fits: NotRequired[list[StudentTFit]]
     """
     Dated single-tranche Student-t fits in authored ID order.
@@ -34905,6 +35218,10 @@ class MarketContextState(TypedDict):
     surfaces: list[VolSurface]
     """
     Volatility surfaces
+    """
+    swaption_hw1f_models: NotRequired[list[SwaptionHullWhiteModel]]
+    """
+    Scoped swaption/tree Hull-White parameter blocks in curve-ID order.
     """
     vol_cubes: list[VolCube]
     """
@@ -35013,7 +35330,7 @@ class StructuredCreditDict(TypedDict):
     composition for deal-specific differences.
     """
 
-    attributes: Attributes
+    attributes: NotRequired[Attributes]
     """
     Attributes for scenario selection.
     """
@@ -35149,20 +35466,14 @@ class StructuredCreditDict(TypedDict):
     """
     How collateral losses reach the note balances.
 
-    `None` (the default) selects the market convention for the deal type
-    via [`LossAllocationPolicy::default_for`]: realized-loss write-downs
-    for RMBS and CMBS, par-preserving balances for CLO/CBO/ABS/cards. Set
-    explicitly to override; see [`Self::effective_loss_allocation`].
+    Required for pricing (Record 14 removed implicit family defaults).
     """
     loss_recognition: NotRequired[LossRecognition | None]
     """
     When a collateral loss is booked: at default or when the defaulted
     loan liquidates after the recovery lag.
 
-    `None` (the default) selects the market convention for the deal type
-    via [`LossRecognition::default_for`]: at liquidation for RMBS and
-    CMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;
-    see [`Self::effective_loss_recognition`].
+    Required for pricing (Record 14 removed implicit family defaults).
     """
     market_conditions: NotRequired[MarketConditions | None]
     """
@@ -36041,7 +36352,6 @@ __all__ = [
     "Bond",
     "BondFuture",
     "BondQuoteInput",
-    "BondRiskBasis",
     "BootstrapParams",
     "BorrowingBaseRules",
     "BoundKind",
@@ -36171,6 +36481,7 @@ __all__ = [
     "ConsequenceApplicationOutcome",
     "ConsequenceConflictPolicy",
     "ConstituentReference",
+    "ConstituentSizing",
     "ControlledAccumulationSpec",
     "ConversionEvent",
     "ConversionPolicy",
@@ -36457,6 +36768,7 @@ __all__ = [
     "IssuerProxy",
     "IssuerTagPanel",
     "IssuerTags",
+    "LatticeMethod",
     "LcEvent",
     "LetterOfCreditSpec",
     "LevelAnchor",
@@ -36671,6 +36983,7 @@ __all__ = [
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",
     "RepLine",
+    "ReplicationSupport",
     "Repo",
     "RepoDayCountWire",
     "ReportCureStatus",
@@ -36750,6 +37063,7 @@ __all__ = [
     "SignConventionCheck",
     "SignConventionPolicy",
     "SimmCreditClassification",
+    "SimmCreditIdentity",
     "SimmCreditSector",
     "SimmCurvatureSensitivity",
     "SimmRiskClass",
@@ -36772,6 +37086,8 @@ __all__ = [
     "StochasticPricingResult",
     "StochasticToggle",
     "StochasticUtilizationSpec",
+    "StochasticVolModel",
+    "StochasticVolParameters",
     "StructuredCredit",
     "StructuredCreditPricingMode",
     "StructuredCreditTranche",
@@ -36781,6 +37097,7 @@ __all__ = [
     "SwapNotional",
     "SwapPriority",
     "Swaption",
+    "SwaptionHullWhiteModel",
     "SweepConflictRule",
     "TableColumn",
     "TableColumnData",

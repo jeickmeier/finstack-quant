@@ -878,6 +878,21 @@
       ],
       "type": "object"
     },
+    "NdfQuoteConvention": {
+      "description": "Non-Deliverable Forward (NDF) rate quote convention.\n\nDetermines how fixing and contracted forward rates are expressed and settled.",
+      "oneOf": [
+        {
+          "const": "base_per_settlement",
+          "description": "Rate quoted as base currency per settlement currency (e.g., 7.25 CNY per USD).\nSettlement = Notional_base × (1/F_fixing - 1/F_contract)",
+          "type": "string"
+        },
+        {
+          "const": "settlement_per_base",
+          "description": "Rate quoted as settlement currency per base currency (e.g., 0.138 USD per CNY).\nSettlement = Notional_base × (F_fixing - F_contract)",
+          "type": "string"
+        }
+      ]
+    },
     "Tenor": {
       "additionalProperties": false,
       "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
@@ -943,6 +958,7 @@
         "currency": "CNY"
       },
       "preserve_business_eom": false,
+      "quote_convention": "base_per_settlement",
       "settlement_calendar_id": "usny",
       "settlement_currency": "USD",
       "settlement_days": 2,
@@ -967,7 +983,7 @@
       "description": "Business-day convention rolling the maturity once on the joint\ncalendar."
     },
     "contract_rate": {
-      "description": "Contract forward rate, base currency per unit of settlement currency.",
+      "description": "Contract forward rate expressed in `quote_convention` units.",
       "format": "double",
       "type": "number"
     },
@@ -991,6 +1007,10 @@
     "preserve_business_eom": {
       "description": "Keep a business month-end spot on the business month-end of the\nmaturity month; month and year tenors only.",
       "type": "boolean"
+    },
+    "quote_convention": {
+      "$ref": "#/$defs/NdfQuoteConvention",
+      "description": "Explicit quote orientation for `contract_rate` and subsequent fixings."
     },
     "settlement_calendar_id": {
       "description": "Settlement-currency holiday calendar id.",
@@ -1023,6 +1043,7 @@
     "tenor",
     "notional",
     "contract_rate",
+    "quote_convention",
     "domestic_discount_curve_id",
     "base_calendar_id",
     "settlement_calendar_id",

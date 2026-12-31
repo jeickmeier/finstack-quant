@@ -2,7 +2,6 @@
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
-use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::py_to_serde;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::exotics::basket::{Basket, BasketBuilder};
@@ -28,11 +27,9 @@ crate::bindings::macros::plot_accessor!(
 );
 
 py_getters!(PyBasket("Basket", module = "finstack_quant.valuations.instruments._basket") |s| {
-    expense_ratio -> f64 = s.inner.expense_ratio;
-
     reporting_currency -> String = s.inner.reporting_currency.to_string();
 
-    notional -> PyMoney = PyMoney::from_inner(s.inner.notional);
+    unit_count -> f64 = s.inner.unit_count;
 });
 
 py_builder_setters!(PyBasketBuilder("BasketBuilder", module = "finstack_quant.valuations.instruments._basket") |slf| {
@@ -42,14 +39,13 @@ py_builder_setters!(PyBasketBuilder("BasketBuilder", module = "finstack_quant.va
     constituents(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "constituents")?;
     } => |b| b.constituents(value);
-    expense_ratio(value: f64) => |b| b.expense_ratio(value);
     expense(value: &Bound<'py, PyAny>) {
         let value = py_to_serde(value.py(), value, "expense")?;
     } => |b| b.expense(value);
     reporting_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.reporting_currency(value);
-    notional(value: &PyMoney) => |b| b.notional(value.inner);
+    unit_count(value: f64) => |b| b.unit_count(value);
     pricing_config(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "pricing_config")?;
     } => |b| b.pricing_config(value);

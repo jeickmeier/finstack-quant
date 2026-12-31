@@ -28,6 +28,7 @@ py_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module = "finstack_
     initial_level -> Option<f64> = s.inner.initial_level;
     dividend_tax_rate -> f64 = s.inner.dividend_tax_rate;
     side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
+    carry_curve_id -> Option<String> = s.inner.carry_curve_id.as_ref().map(ToString::to_string);
 
 });
 
@@ -59,9 +60,12 @@ py_builder_setters!(PyEquityTotalReturnSwapBuilder("EquityTotalReturnSwapBuilder
     dividend_settlement(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "dividend_settlement")?;
     } => |b| b.dividend_settlement(value);
-    discrete_dividends(value: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>) {
-        let value = crate::bindings::date_utils::dated_values_from_py(&value)?;
+    discrete_dividends(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "discrete_dividends")?;
     } => |b| b.discrete_dividends(value);
+    carry_curve_id(value: Option<&str>) {
+        let value = value.map(finstack_quant_core::types::CurveId::new);
+    } => |b| b.carry_curve_id_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
@@ -74,5 +78,5 @@ py_py_getters!(PyEquityTotalReturnSwap("EquityTotalReturnSwap", module = "finsta
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
     margin_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.margin_spec);
     dividend_settlement -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.dividend_settlement);
-    discrete_dividends -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.discrete_dividends);
+    discrete_dividends -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.discrete_dividends);
 });

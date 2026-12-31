@@ -1037,7 +1037,6 @@ export type RiskBudgetResult = WithFields<
   { positions: PositionBudgetEntry[] }
 >;
 
-
 /** State coordinates and availability in simulation order. */
 export type DensePaths = {
   /** Flattened path by time step by factor state values. */
@@ -1487,13 +1486,13 @@ export interface CalendarMetadata {
  * The use a calendar's data is qualified for.
  */
 export type CalendarPurpose =
-  | "banking_centre"
-  | "exchange_trading"
-  | "settlement"
-  | "reference_rate"
-  | "public_holidays"
-  | "holiday_labels"
-  | "date_convention";
+  | 'banking_centre'
+  | 'exchange_trading'
+  | 'settlement'
+  | 'reference_rate'
+  | 'public_holidays'
+  | 'holiday_labels'
+  | 'date_convention';
 
 /**
  * How a coverage period's dates were established: `"published"` from the
@@ -1502,7 +1501,7 @@ export type CalendarPurpose =
  * because no primary notice is pinned, `"projected"` from rules applied past
  * the authority's published or legislated horizon.
  */
-export type CoverageBasis = "published" | "recurring_rule" | "secondary" | "projected";
+export type CoverageBasis = 'published' | 'recurring_rule' | 'secondary' | 'projected';
 
 /**
  * One inclusive coverage period of a holiday calendar.
@@ -1687,6 +1686,10 @@ export interface ContextStats {
   total_curves: number;
   /** Number of calibrated cap/floor Hull-White market models. */
   cap_floor_hw1f_model_count: number;
+  /** Number of complete swaption/tree Hull-White parameter blocks. */
+  swaption_hw1f_model_count: number;
+  /** Number of complete stochastic-volatility parameter blocks. */
+  stochastic_vol_model_count: number;
   /** Number of qualified tranche Student-t fits. */
   student_t_fit_count: number;
   /**
@@ -1843,9 +1846,7 @@ export type PreparationInput = WithFields<
         generated.econ.PreparationColumn,
         {
           values:
-            | generated.econ.PreparationValues
-            | { float: Float64Array }
-            | { integer: Int32Array };
+            generated.econ.PreparationValues | { float: Float64Array } | { integer: Int32Array };
         }
       >
     >;

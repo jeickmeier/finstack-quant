@@ -32,7 +32,7 @@ def _quoted_json(bond: Bond, clean_price_pct: float) -> dict:
 def _callable() -> Bond:
     spec = json.loads(Bond.example_callable().to_json())
     spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
     }
     return Bond.from_json(json.dumps(spec))
 

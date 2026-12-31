@@ -17,6 +17,8 @@ function fixture() {
     )
   );
   const spec = f.instrument.instrument.spec;
+  spec.loss_recognition = 'at_liquidation';
+  spec.loss_allocation = 'par_preserving';
   spec.prepayment_spec = { cpr: 0, curve: 'constant' };
   spec.default_spec = { cdr: 0, curve: 'constant' };
   return f;
@@ -246,7 +248,7 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       JSON.stringify(f.market),
       asOf
     );
-    assert.ok(Number.isFinite(breakeven) && breakeven >= 0);
+    assert.ok(breakeven.status === 'cdr' && Number.isFinite(breakeven.cdr) && breakeven.cdr >= 0);
     // A discount margin exists for floating-rate tranches only; this one is fixed.
     assert.throws(
       () =>

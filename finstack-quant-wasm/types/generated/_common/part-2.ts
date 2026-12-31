@@ -1,7 +1,140 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributeFilter, AttributionFactor, AttributionMeta, BetaSource, BreachInclusionReason, CellSource, CellStatus, CovenantOutcome, CovenantValue, CreditCompositionState, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, EvalWarning, FactorType, ForecastFadeShape, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, RiskMeasure, RollupMethod, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, SimmCreditSector, SimmRiskClass, TableColumnData, TableColumnRole, ThresholdSource, UnavailableReason, UnmatchedPolicy, UnmodelledReason, VolConstruction, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis } from './part-0.js';
-import type { BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCarryDecomposition, CreditFactorAttribution, CreditHierarchySpec, InflationSeries, IssuerTags, SabrParameterData } from './part-1.js';
+import type { AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributeFilter, AttributionFactor, AttributionMeta, BetaSource, BreachInclusionReason, BucketWeighting, CellSource, CellStatus, CovenantOutcome, CovenantValue, CreditCompositionState, CreditFactorModelSchema, CreditModelSource, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, EvalWarning, FactorType, ForecastFadeShape, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, IssuerBetaPolicy, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PanelFrequency, PanelSpace, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, RiskMeasure, RollupMethod, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, SimmCreditSector, SimmRiskClass, StochasticVolParameters, TableColumnData, TableColumnRole, ThresholdSource, UnavailableReason, UnmatchedPolicy, UnmodelledReason, VolConstruction, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis } from './part-0.js';
+import type { BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCalibrationDiagnostics, CreditCarryDecomposition, CreditFactorAttribution, CreditHierarchySpec, DateRange, DividendEvent, FactorCorrelationMatrix, GenericFactorSpec, InflationSeries, IssuerTags, SabrParameterData } from './part-1.js';
 
+/**
+ * P&L contribution from a single hierarchy level.
+ */
+export interface LevelPnl {
+  /**
+   * Optional per-bucket breakdown keyed by dotted bucket path
+   * (e.g. `"IG.EU.FIN"`). Empty when
+   * `CreditFactorDetailOptions.include_per_bucket_breakdown == false`.
+   */
+  by_bucket?: {
+    [k: string]: Money;
+  };
+  /**
+   * Human-readable level name (e.g. `"rating"`, `"region"`, `"sector"`,
+   * or a custom dimension key).
+   */
+  level_name: string;
+  /**
+   * Aggregate P&L for this level across all buckets.
+   */
+  total: Money;
+  [k: string]: unknown;
+}
+/**
+ * Checked credit model with reusable validation and snapshot identity.
+ *
+ * Calibration and deserialization establish validity. Field access borrows
+ * the underlying [`CreditModelData`]. Any mutable borrow, including a nested
+ * field edit, invalidates both results before the caller can make changes.
+ * Construct supplied models with [`CreditFactorModel::try_from`].
+ */
+export interface CreditFactorModel {
+  /**
+   * Factor level values at the calibration anchor date.
+   */
+  anchor_state: LevelsAtAnchor;
+  /**
+   * Calibration anchor date (`as_of`).
+   */
+  as_of: DateWire;
+  /**
+   * Bucket-mean weighting used at calibration and required at decompose.
+   *
+   * [`BucketWeighting::Equal`] artifacts must not be DTS-weighted at
+   * decompose; [`BucketWeighting::Dts`] artifacts rebuild weights from
+   * persisted [`IssuerBetaRow::spread_duration`] × current spread (bp).
+   */
+  bucket_weighting: BucketWeighting;
+  /**
+   * History window consumed by calibration.
+   */
+  calibration_window: DateRange;
+  /**
+   * Existing factor-model config (factors, covariance, matching).
+   */
+  config: FactorModelConfig;
+  /**
+   * Structured calibration diagnostics for programmatic coverage checks.
+   */
+  diagnostics: CreditCalibrationDiagnostics;
+  /**
+   * Embedded factor histories (recommended for self-contained artifacts).
+   *
+   * A calibrated source can replay its panel if this derived copy is omitted.
+   */
+  factor_histories?: FactorHistories | null;
+  /**
+   * Reference to the generic PC factor series.
+   */
+  generic_factor: GenericFactorSpec;
+  /**
+   * Ordered hierarchy specification (broadest → narrowest).
+   */
+  hierarchy: CreditHierarchySpec;
+  /**
+   * Per-issuer beta rows, sorted by `issuer_id` for wire stability.
+   */
+  issuer_betas: IssuerBetaRow[];
+  /**
+   * Regular observation frequency used to annualize variance (`252`/`12`/`4`).
+   */
+  panel_frequency: PanelFrequency;
+  /**
+   * Beta regression policy used during calibration.
+   */
+  policy: IssuerBetaPolicy;
+  /**
+   * Exact namespaced v1 schema marker.
+   */
+  schema: CreditFactorModelSchema;
+  /**
+   * Explicit source and calibration replay evidence.
+   */
+  source: CreditModelSource;
+  /**
+   * Correlation estimate derived from the authoritative covariance matrix.
+   *
+   * Both `static_correlation` and `vol_state.factors` reflect the final
+   * `config.covariance` (including after ridge or Ledoit-Wolf shrinkage).
+   * Zero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`
+   * and `standalone_factor_variances` are preserved separately in
+   * `diagnostics.covariance`.
+   */
+  static_correlation: FactorCorrelationMatrix;
+  /**
+   * Whether calibration peeled a return panel or a raw level panel.
+   */
+  use_returns_or_levels: PanelSpace;
+  /**
+   * Factor variances derived from `config.covariance` and issuer residual
+   * variances at the anchor date.
+   *
+   * `vol_state.factors` mirrors the diagonal of `config.covariance`;
+   * standalone pre-regularization Sample/EWMA factor variances are recorded
+   * in `diagnostics.covariance.standalone_factor_variances`.
+   */
+  vol_state: VolState;
+}
+/**
+ * Snapshot of all factor levels at the calibration anchor date.
+ *
+ * Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
+ */
+export interface LevelsAtAnchor {
+  /**
+   * Per-level anchor values in hierarchy spec order.
+   */
+  by_level: LevelAnchor[];
+  /**
+   * Value of the generic PC factor at `as_of`.
+   */
+  pc: number;
+}
 /**
  * Factor level values for a single hierarchy level at the calibration anchor date.
  */
@@ -936,15 +1069,6 @@ export interface DistributionParams {
    * Standard deviation of the shock per period; non-negative.
    */
   std_dev: number;
-}
-/**
- * One gross cash distribution per entitled share on its schedule's share basis.
- */
-export interface DividendEvent {
-  amount: Money;
-  event_id: string;
-  ex_date: DateWire;
-  pay_date: DateWire;
 }
 /**
  * Validated distributions for one security, share basis and currency.
@@ -2236,6 +2360,10 @@ export interface MarketContextState {
    */
   series: ScalarTimeSeries[];
   /**
+   * Scoped stochastic-volatility parameter blocks in deterministic key order.
+   */
+  stochastic_vol_models?: StochasticVolModel[];
+  /**
    * Dated single-tranche Student-t fits in authored ID order.
    */
   student_t_fits?: StudentTFit[];
@@ -2243,6 +2371,10 @@ export interface MarketContextState {
    * Volatility surfaces
    */
   surfaces: VolSurface[];
+  /**
+   * Scoped swaption/tree Hull-White parameter blocks in curve-ID order.
+   */
+  swaption_hw1f_models?: SwaptionHullWhiteModel[];
   /**
    * SABR volatility cubes
    */
@@ -2274,6 +2406,28 @@ export interface OvernightProjection {
    * Market identifier for the projection role. A distinct ID publishes an exact named view.
    */
   projection_curve_id: Id;
+}
+/**
+ * Complete stochastic-volatility parameter block scoped to an underlying,
+ * calibration origin date, and model clock.
+ */
+export interface StochasticVolModel {
+  /**
+   * Calibration origin date at which the model parameters apply.
+   */
+  base_date: DateWire;
+  /**
+   * Day-count convention defining the model clock.
+   */
+  day_count: DayCount;
+  /**
+   * Complete model parameters for this underlying and clock.
+   */
+  parameters: StochasticVolParameters;
+  /**
+   * Non-blank underlying identifier (for example, `"SPX"` or `"AAPL"`).
+   */
+  underlying: string;
 }
 /**
  * Single-tranche Student-t fit on a dated index and a fixed asset correlation.
@@ -2331,6 +2485,35 @@ export interface StudentTFit {
    * Published index series.
    */
   series: number;
+}
+/**
+ * Complete fitted constant-parameter Hull–White one-factor model for a
+ * discount curve (swaption and bond tree family).
+ *
+ * Exact zero `kappa` and `sigma` are admitted so callers supporting the
+ * deterministic limit can represent it explicitly without fallback defaults.
+ */
+export interface SwaptionHullWhiteModel {
+  /**
+   * Calibration origin date at which the model clock starts.
+   */
+  base_date: DateWire;
+  /**
+   * Discount curve identifier scoping this fitted parameter block.
+   */
+  curve_id: Id;
+  /**
+   * Day-count convention defining the model clock.
+   */
+  day_count: DayCount;
+  /**
+   * Mean reversion speed `kappa` in inverse model years, finite and non-negative.
+   */
+  kappa: number;
+  /**
+   * Absolute short-rate volatility `sigma` per square-root model year, finite and non-negative.
+   */
+  sigma: number;
 }
 /**
  * Monte Carlo sample count metadata disclosed on forecast outputs.
@@ -3087,6 +3270,33 @@ export interface ScoringResult {
   zone?: ScoringZone | null;
 }
 /**
+ * Explicit credit factor identity preserving issuer, seniority, payment
+ * currency, and optional index series/version for ISDA SIMM.
+ */
+export interface SimmCreditIdentity {
+  /**
+   * Payment / denomination currency of the credit risk factor.
+   */
+  currency: Currency;
+  /**
+   * Issuer legal entity or credit index family name.
+   */
+  issuer: string;
+  /**
+   * Debt seniority tier (for example `"senior_unsecured"`, `"subordinated"`),
+   * or index tranche qualifier.
+   */
+  seniority: string;
+  /**
+   * Optional index series number (for example `Some(42)` for CDX/iTraxx S42).
+   */
+  series?: number | null;
+  /**
+   * Optional index version number (for example `Some(1)` for V1).
+   */
+  version?: number | null;
+}
+/**
  * One volatility-weighted vega input before SIMM curvature scaling.
  *
  * The amount is `sigma * dPV/dsigma` in the sensitivity container's base
@@ -3146,6 +3356,14 @@ export interface SimmSensitivitiesJson {
    */
   credit_non_qualifying_delta?: [string, string, number][];
   /**
+   * Credit non-qualifying deltas preserving full issuer/seniority/currency/series/version identity.
+   */
+  credit_non_qualifying_identified_delta?: [SimmCreditIdentity, string, number][];
+  /**
+   * Credit non-qualifying vegas preserving full issuer/seniority/currency/series/version identity.
+   */
+  credit_non_qualifying_identified_vega?: [SimmCreditIdentity, string, number][];
+  /**
    * Credit non-qualifying vega buckets as `(name, tenor, amount)`.
    */
   credit_non_qualifying_vega?: [string, string, number][];
@@ -3153,6 +3371,14 @@ export interface SimmSensitivitiesJson {
    * Credit qualifying deltas as `(sector, name, tenor, amount)`.
    */
   credit_qualifying_delta?: [SimmCreditSector, string, string, number][];
+  /**
+   * Credit qualifying deltas preserving full issuer/seniority/currency/series/version identity.
+   */
+  credit_qualifying_identified_delta?: [SimmCreditSector, SimmCreditIdentity, string, number][];
+  /**
+   * Credit qualifying vegas preserving full issuer/seniority/currency/series/version identity.
+   */
+  credit_qualifying_identified_vega?: [SimmCreditSector, SimmCreditIdentity, string, number][];
   /**
    * Credit qualifying vegas as `(sector, name, tenor, amount)`.
    */
@@ -3181,6 +3407,14 @@ export interface SimmSensitivitiesJson {
    * Interest-rate delta buckets as `(currency, tenor, amount)`.
    */
   ir_delta?: [Currency, string, number][];
+  /**
+   * Interest-rate delta buckets keyed by `(currency, subcurve, tenor, amount)`.
+   */
+  ir_subcurve_delta?: [Currency, string, string, number][];
+  /**
+   * Interest-rate vega buckets keyed by `(currency, subcurve, tenor, amount)`.
+   */
+  ir_subcurve_vega?: [Currency, string, string, number][];
   /**
    * Interest-rate vega buckets as `(currency, tenor, amount)`.
    */

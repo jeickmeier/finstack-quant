@@ -66,6 +66,10 @@ const spec = {
 test('composite valuation preserves signed share deltas and their bases through JSON', () => {
   const state = {
     ...market,
+    prices: {
+      'A-SPOT': { price: { amount: '100', currency: 'EUR' } },
+      'B-SPOT': { price: { amount: '90', currency: 'USD' } },
+    },
     fx: {
       config: { pivot_currency: null },
       quotes: [['EUR', 'USD', 1.2]],
@@ -77,10 +81,18 @@ test('composite valuation preserves signed share deltas and their bases through 
   const euro = equity('A', 100);
   euro.spec.currency = 'EUR';
   euro.spec.discount_curve_id = 'EUR';
+  euro.spec.quoted_spot = null;
+  euro.spec.spot_id = 'A-SPOT';
+  const usdEq = equity('B', 90);
+  usdEq.spec.quoted_spot = null;
+  usdEq.spec.spot_id = 'B-SPOT';
   const basket = {
     ...spec,
     id: '2A-B',
-    legs: [{ instrument_id: 'A', instrument: euro, score: 2 }, spec.legs[1]],
+    legs: [
+      { instrument_id: 'A', instrument: euro, score: 2 },
+      { instrument_id: 'B', instrument: usdEq, score: -1 },
+    ],
   };
   const { instrument } = facade.valuations.composite.initialize(basket, state, '2025-01-01');
   const priced = facade.valuations.instruments.priceInstrument(

@@ -360,21 +360,6 @@
       },
       "type": "object"
     },
-    "BondRiskBasis": {
-      "description": "Risk calculation basis for callable/putable bonds.\n\nSelects whether analytical risk metrics (duration, convexity, DV01) evaluate\nthe maturity/workout cashflow path under quoted yields or reprice the embedded\noption via the callable OAS/tree model.",
-      "oneOf": [
-        {
-          "const": "bullet_discountable",
-          "description": "Use maturity/workout cashflows under the quoted-yield convention.\n\nThis matches Bloomberg YAS \"Workout\" risk fields and is the default for\npublic bond risk metrics.",
-          "type": "string"
-        },
-        {
-          "const": "callable_oas",
-          "description": "Use callable/putable option model repricing under the bond's OAS/tree configuration.",
-          "type": "string"
-        }
-      ]
-    },
     "BreakevenConfig": {
       "additionalProperties": false,
       "description": "Configuration for the breakeven calculator.",
@@ -419,7 +404,12 @@
         },
         {
           "const": "ytm",
-          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).",
+          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).\n\nRepresents a move in an instrument's quoted YTM. For a direct parallel\ncontinuous zero-rate shift across the selected discount and forward\ncurves, use [`Self::ParallelZeroRate`].",
+          "type": "string"
+        },
+        {
+          "const": "parallel_zero_rate",
+          "description": "Direct parallel continuous zero-rate breakeven on the exact selected\ndiscount and forward curve scope, in **basis points** (sensitivity: DV01).",
           "type": "string"
         },
         {
@@ -478,11 +468,6 @@
       "additionalProperties": false,
       "description": "Bump sizes for finite-difference sensitivity calculations.",
       "properties": {
-        "adaptive_bumps": {
-          "default": false,
-          "description": "Enable adaptive bump sizes based on volatility and moneyness.\n\nWhen true, bump sizes are scaled based on:\n- Volatility level (higher vol → larger bumps)\n- Time to expiry (longer dated → larger bumps)\n- Moneyness (deep ITM/OTM → smaller bumps)\n\nDefault: false (use fixed bump sizes)",
-          "type": "boolean"
-        },
         "credit_spread_bump_bp": {
           "description": "Custom credit spread bump size override (in basis points, e.g., 1.0 for 1bp).\n\nUsed by CS01 calculations that bump par spreads / hazard calibration quotes.",
           "format": "double",
@@ -1966,6 +1951,21 @@
         }
       ]
     },
+    "LatticeMethod": {
+      "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
+      "oneOf": [
+        {
+          "const": "leisen_reimer",
+          "description": "Leisen–Reimer binomial lattice (Peizer–Pratt inversion on odd step\ncounts and exact binomial inversion on even step counts).",
+          "type": "string"
+        },
+        {
+          "const": "crr",
+          "description": "Cox–Ross–Rubinstein symmetric log-step binomial lattice.",
+          "type": "string"
+        }
+      ]
+    },
     "LevelPaymentResetPolicy": {
       "description": "Policy controlling how [`AmortizationSpec::LevelPayment`] responds to\ncoupon rate changes (floating-rate resets or step-up coupon steps).",
       "oneOf": [
@@ -2210,17 +2210,6 @@
       "additionalProperties": false,
       "description": "Metric-time overrides derived from an instrument's pricing metadata.",
       "properties": {
-        "bond_risk_basis": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BondRiskBasis"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Basis used for bond duration, convexity, and DV01-style risk metrics."
-        },
         "breakeven_config": {
           "anyOf": [
             {
@@ -2235,6 +2224,17 @@
         "bump_config": {
           "$ref": "#/$defs/BumpConfig",
           "description": "Bump sizes for finite-difference sensitivities."
+        },
+        "carry_funding_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -2414,6 +2414,17 @@
             "null"
           ]
         },
+        "lattice_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LatticeMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Binomial lattice construction for American and Bermudan equity options\n(`leisen_reimer` or `crr`). Defaults to `leisen_reimer` when omitted."
+        },
         "lmm_base_vol": {
           "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
           "format": "double",
@@ -2539,7 +2550,7 @@
               "type": "null"
             }
           ],
-          "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). `None` selects Hull-White."
+          "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). Required explicitly for the\nrates-only bond tree."
         },
         "tree_node_budget": {
           "description": "Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.",
@@ -2591,8 +2602,8 @@
       "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects).",
       "properties": {
         "include_fees": {
-          "default": true,
-          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to true because these fees are typically part of the effective yield.",
+          "default": false,
+          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to `false` (explicit opt-in per Rec 06).",
           "type": "boolean"
         }
       },
@@ -2963,11 +2974,11 @@
       "type": "object"
     },
     "ShortRateTreeModel": {
-      "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected by `instrument_pricing_overrides.model_config.tree_model`; when the\nfield is absent the bond tree uses Hull-White.",
+      "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected explicitly by `instrument_pricing_overrides.model_config.tree_model`.",
       "oneOf": [
         {
           "const": "hull_white",
-          "description": "Hull-White one-factor (normal short rate) with `(κ, σ)` from\n`model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the\npre-fitted market scalars.",
+          "description": "Hull-White one-factor (normal short rate) with `(κ, σ)` from\n`model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the\npre-fitted market parameter block.",
           "type": "string"
         },
         {
@@ -3075,6 +3086,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for tagging and scenarios"
         },
         "business_day_convention": {
@@ -3106,6 +3118,7 @@
         },
         "coupon_type": {
           "$ref": "#/$defs/CouponType",
+          "default": "cash",
           "description": "Coupon split type (Cash/PIK/Split)"
         },
         "covenants": {
@@ -3259,9 +3272,7 @@
         "day_count",
         "yield_basis",
         "discount_curve_id",
-        "amortization",
-        "coupon_type",
-        "attributes"
+        "amortization"
       ],
       "type": "object"
     },
@@ -3369,16 +3380,18 @@
     },
     "VarConfig": {
       "additionalProperties": false,
-      "description": "Configuration for VaR calculation.\n\nControls statistical properties such as confidence level and pricing method.\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
+      "description": "Configuration for VaR calculation.\n\nRequires explicit `confidence_level` and `method` (no silent defaults).\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
       "properties": {
+        "allow_vol_edge_stencil": {
+          "description": "Opt-in flag allowing the cubic Newton forward volatility-edge stencil\nat amplitudes `h/3, 2h/3, h` when the negative Taylor step lies outside\na volatility `>= 0` boundary and all three positive amplitudes qualify.",
+          "type": "boolean"
+        },
         "confidence_level": {
           "$ref": "#/$defs/TailConfidenceF64Wire",
-          "default": 0.95,
           "description": "Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
         },
         "method": {
           "$ref": "#/$defs/VarMethod",
-          "default": "full_revaluation",
           "description": "VaR calculation method"
         },
         "reporting_currency": {
@@ -3390,10 +3403,21 @@
               "type": "null"
             }
           ],
-          "default": null,
           "description": "Optional reporting currency for portfolio aggregation.\n\nWhen omitted, same-currency portfolios use their natural currency.\nMixed-currency portfolios must set this explicitly."
+        },
+        "taylor_step": {
+          "description": "Explicit dimensionless step amplitude `0 < h <= 1` for\n[`VarMethod::TaylorApproximation`] along each joint scenario vector.\n\nRequired when `method` is [`VarMethod::TaylorApproximation`]. No\nautomatic normalizing scale or boundary shrinking is applied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
+      "required": [
+        "confidence_level",
+        "method"
+      ],
       "type": "object"
     },
     "VarMethod": {
@@ -3406,7 +3430,7 @@
         },
         {
           "const": "taylor_approximation",
-          "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. At zero volatility a\nsecond-order forward stencil replaces the central stencil.",
+          "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. When explicitly opted in\nvia [`VarConfig::allow_vol_edge_stencil`], an irregular cubic Newton\nforward stencil replaces the central stencil on a volatility boundary.",
           "type": "string"
         }
       ]

@@ -81,6 +81,7 @@ def _portfolio_spec_json() -> str:
                         "start_date": AS_OF.isoformat(),
                         "maturity": "2025-07-15",
                         "day_count": "act_360",
+                        "business_day_convention": "modified_following",
                         "fixed_rate": "0.04",
                         "discount_curve_id": "USD-OIS",
                         "attributes": {},

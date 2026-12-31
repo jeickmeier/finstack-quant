@@ -596,7 +596,13 @@ test('equity option and convertible analytics match Python', () => {
   const inversionMarket = JSON.parse(equity.market);
   inversionMarket.surfaces[0].vols_row_major.fill(0.31);
   close(
-    option.impliedVol(JSON.stringify(inversionMarket), '2024-01-15', premium),
+    option.impliedVol(JSON.stringify(inversionMarket), '2024-01-15', premium, {
+      max_vol: 5.0,
+      vol_tol: 1e-12,
+      price_abs_tol: 1e-8,
+      price_rel_tol: 1e-10,
+      max_iterations: 100,
+    }),
     0.2,
     LOOSE,
     'iv'

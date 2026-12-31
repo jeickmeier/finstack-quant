@@ -157,15 +157,15 @@ class OasResult(_FactoryOnly):
         ...
 
     @property
-    def price_std_error(self) -> float:
+    def price_std_error(self) -> float | None:
         """
         Monte-Carlo standard error of the mean price, as a percentage of
-        current balance.
+        current balance, or ``None`` for deterministic pricing.
 
         Returns
         -------
-        float
-            The standard error.
+        float | None
+            The standard error, or ``None`` when pricing is deterministic.
 
         Notes
         -----
@@ -1147,7 +1147,7 @@ def tranche_breakeven_cdr(
     tranche_id: str,
     market: MarketContext,
     as_of: datetime.date | str,
-) -> float:
+) -> dict[str, Any]:
     """Solve the constant default rate at which a tranche first takes a writedown.
 
     Parameters
@@ -1165,8 +1165,10 @@ def tranche_breakeven_cdr(
 
     Returns
     -------
-    float
-        Break-even annual CDR in decimal.
+    dict[str, Any]
+        Tagged ``BreakevenCdrOutcome`` mapping: ``{"status": "cdr", "cdr": float}``,
+        ``{"status": "loss_remote_above", "upper_bound": float}``, or
+        ``{"status": "already_impaired"}``.
 
     Raises
     ------

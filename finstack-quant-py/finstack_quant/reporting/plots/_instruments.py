@@ -293,7 +293,8 @@ class SculptedDebtResultPlots(_ObjectPlots):
     ...         "business_day_convention": "unadjusted",
     ...         "calendar_id": "weekends_only",
     ...         "stub": "none",
-    ...         "end_of_month": False,
+    ...         "grid": "natural",
+    ...         "adjust_accrual_dates": False,
     ...         "payment_lag_days": 0,
     ...     },
     ... })

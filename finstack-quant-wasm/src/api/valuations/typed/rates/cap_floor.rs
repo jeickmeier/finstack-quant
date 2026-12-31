@@ -75,7 +75,7 @@ getters!(JsCapFloor, "CapFloor", |i| {
         /// @returns Surface id looked up in the market context.
         vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
         /// Volatility convention.
-        /// @returns `"lognormal"`, `"shifted_lognormal"`, `"normal"` or `"auto"`.
+        /// @returns `"lognormal"`, `"shifted_lognormal"` or `"normal"`.
         vol_type as volType: "NonNullable<generated.valuations.CapFloor['vol_type']>" => json(i.vol_type),
         /// Displacement shift for shifted-lognormal pricing.
         /// @returns Non-negative shift; `0.0` when unset.
@@ -244,3 +244,33 @@ dated_money_setter!(
     /// @throws Error - Throws with kind `validation` if `paymentDate` is malformed or the builder was already consumed by `build()`, and kind `invalid_type` if `paymentDate` is not a string.
     premium
 );
+
+#[wasm_bindgen(js_class = CapFloor)]
+impl JsCapFloor {
+    /// Solve for the implied volatility reproducing a single-period caplet or floorlet premium.
+    ///
+    /// Mirrors Rust `CapFloor::implied_vol`. Only single-period `caplet`/`floorlet` instruments are supported; multi-period caps/floors reject with a validation error.
+    /// @param marketJson - Canonical market-context JSON (string or plain object) supplying discount and forward curves.
+    /// @param asOf - ISO-8601 valuation date strictly before the option expiry.
+    /// @param targetPrice - Observed option premium as a `Money` handle in the caplet/floorlet currency.
+    /// @param controls - `IvControls` object or JSON text controlling bracket, tolerances and iteration cap.
+    /// @returns Annualized decimal implied volatility under the instrument's `volType` convention (lognormal/shifted-lognormal or normal).
+    /// @throws Error - Throws with kind `not_found` if required curves are missing, kind `validation` if the instrument is multi-period or an input is malformed, and kind `computation` if the root search fails.
+    #[wasm_bindgen(js_name = impliedVol)]
+    pub fn implied_vol(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "targetPrice")] target_price: &JsMoney,
+        #[wasm_bindgen(unchecked_param_type = "IvControls | string")] controls: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = crate::api::core::market_context::load_market(&market_json, "marketJson")?;
+        let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
+        let controls: finstack_quant_models::closed_form::IvControls =
+            crate::utils::input::from_js_json(&controls, "controls")?;
+        self.inner
+            .implied_vol(&market, as_of, target_price.inner, &controls)
+            .map_err(crate::utils::to_js_err)
+    }
+}

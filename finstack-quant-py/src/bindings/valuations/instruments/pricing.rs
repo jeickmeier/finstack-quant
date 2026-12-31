@@ -35,16 +35,15 @@ pub(crate) struct PyMetricPricingOverrides {
 impl PyMetricPricingOverrides {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "MetricPricingOverrides.__init__")]
     #[new]
-    #[pyo3(signature = (*, bump_config=None, theta_period=None, breakeven_config=None, bond_risk_basis=None, theta_day_basis=None, var_config=None))]
+    #[pyo3(signature = (*, bump_config=None, theta_period=None, breakeven_config=None, theta_day_basis=None, var_config=None))]
     #[pyo3(
-        text_signature = "(*, bump_config=None, theta_period=None, breakeven_config=None, bond_risk_basis=None, theta_day_basis=None, var_config=None)"
+        text_signature = "(*, bump_config=None, theta_period=None, breakeven_config=None, theta_day_basis=None, var_config=None)"
     )]
     fn new(
         py: Python<'_>,
         bump_config: Option<&Bound<'_, PyAny>>,
         theta_period: Option<&Bound<'_, PyAny>>,
         breakeven_config: Option<&Bound<'_, PyAny>>,
-        bond_risk_basis: Option<&str>,
         theta_day_basis: Option<&str>,
         var_config: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
@@ -58,9 +57,6 @@ impl PyMetricPricingOverrides {
             bump_config: opt_py_to_serde(py, bump_config, "bump_config")?.unwrap_or_default(),
             theta_period,
             breakeven_config: opt_py_to_serde(py, breakeven_config, "breakeven_config")?,
-            bond_risk_basis: bond_risk_basis
-                .map(|name| parse_label(name, "bond_risk_basis"))
-                .transpose()?,
             theta_day_basis: theta_day_basis
                 .map(|name| parse_label(name, "theta_day_basis"))
                 .transpose()?,
@@ -89,7 +85,6 @@ crate::bindings::macros::serde_getters!(
 crate::bindings::macros::py_getters!(PyMetricPricingOverrides("MetricPricingOverrides", module = "finstack_quant.valuations.instruments._pricing") |s| {
     theta_period -> Option<crate::bindings::core::dates::tenor::PyTenor> =
         s.inner.theta_period.map(crate::bindings::core::dates::tenor::PyTenor::from_inner);
-    bond_risk_basis -> PyResult<Option<String>> = s.inner.bond_risk_basis.as_ref().map(label).transpose();
     theta_day_basis -> PyResult<Option<String>> = s.inner.theta_day_basis.as_ref().map(label).transpose();
 });
 

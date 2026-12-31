@@ -38,6 +38,7 @@ def _build_deposit_market() -> tuple[dict, MarketContext]:
             "start_date": "2025-01-15",
             "maturity": "2025-06-15",
             "day_count": "act_360",
+            "business_day_convention": "modified_following",
             "fixed_rate": "0.05",
             "discount_curve_id": "USD-OIS",
             "attributes": {},

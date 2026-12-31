@@ -42,7 +42,7 @@ class Deposit(_FactoryOnly):
         >>> from finstack_quant.core.money import Money
         >>> builder = Deposit.builder().id("DEP").notional(Money(100, "USD"))
         >>> builder = builder.start_date("2025-01-15").maturity("2025-04-15").day_count("act_360")
-        >>> builder.discount_curve_id("USD-OIS").build().id
+        >>> builder.business_day_convention("modified_following").discount_curve_id("USD-OIS").build().id
         'DEP'
         """
         ...
@@ -435,8 +435,10 @@ class DepositBuilder(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import Deposit
     >>> builder = Deposit.builder().id("DEP").notional(Money(100_000, "USD"))
     >>> builder = builder.start_date("2025-01-15").maturity("2025-04-15")
-    >>> builder = builder.day_count("act_360").fixed_rate(Decimal("0.0525")).discount_curve_id("USD-OIS")
-    >>> builder.build().id
+    >>> builder = (
+    ...     builder.day_count("act_360").business_day_convention("modified_following").fixed_rate(Decimal("0.0525"))
+    ... )
+    >>> builder.discount_curve_id("USD-OIS").build().id
     'DEP'
     """
 

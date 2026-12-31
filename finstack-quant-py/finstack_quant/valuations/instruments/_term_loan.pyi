@@ -8,9 +8,10 @@ from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.cashflows.builder import FloatingRateSpec
+from finstack_quant.cashflows.builder import CashFlowSchedule, FloatingRateSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
+from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
@@ -24,6 +25,78 @@ from finstack_quant._wire.valuations import (
     TermLoanCovenantEvents,
     UpfrontFee,
 )
+
+class OidSchedule(_FactoryOnly):
+    """
+    Contractual amortization schedule of original issue discount and one-time fees.
+
+    Returned by :meth:`TermLoan.oid_schedule` and
+    :meth:`RevolvingCredit.oid_schedule`. Tracks unamortized balances on the
+    contractual effective-interest or ratable path.
+
+    Examples
+    --------
+    >>> from finstack_quant.valuations.instruments import RevolvingCredit
+    >>> schedule = RevolvingCredit.example().oid_schedule()
+    >>> schedule.unamortized_before("2024-06-30").amount
+    0.0
+    """
+
+    def unamortized_before(
+        self,
+        date: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> Money:
+        """
+        Return the contractual unamortized balance carried into ``date``.
+
+        Parameters
+        ----------
+        date : datetime.date | datetime.datetime | pd.Timestamp | str
+            Date to inspect before any discount paid on that date.
+
+        Returns
+        -------
+        Money
+            Unamortized balance in the schedule's currency.
+
+        Raises
+        ------
+        ValueError
+            If ``date`` is malformed or the amount is not representable as ``Money``.
+        """
+        ...
+    def roll(
+        self,
+        opening: Money,
+        start: datetime.date | datetime.datetime | pd.Timestamp | str,
+        end: datetime.date | datetime.datetime | pd.Timestamp | str,
+    ) -> dict[str, Money]:
+        """
+        Carry an unamortized balance across the half-open interval ``[start, end)``.
+
+        Parameters
+        ----------
+        opening : Money
+            Balance carried into ``start``, net of prior write-offs, in the
+            schedule's currency.
+        start : datetime.date | datetime.datetime | pd.Timestamp | str
+            Inclusive start date; discount paid on this date is included.
+        end : datetime.date | datetime.datetime | pd.Timestamp | str
+            Exclusive end date; discount paid on this date is excluded.
+
+        Returns
+        -------
+        dict[str, Money]
+            Mapping with ``"paid"`` (discount/fees paid in the interval) and
+            ``"closing"`` (unamortized balance carried into ``end``).
+
+        Raises
+        ------
+        ValueError
+            If a date is malformed, currencies mismatch, or an amount is not
+            representable as ``Money``.
+        """
+        ...
 
 class TermLoan(_FactoryOnly):
     """
@@ -130,6 +203,69 @@ class TermLoan(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import TermLoan
         >>> TermLoan.example_callable().call_schedule is not None
         True
+        """
+        ...
+    def oid_schedule(self, schedule: CashFlowSchedule) -> OidSchedule:
+        """
+        Compute the effective-interest amortization schedule for OID and one-time fees.
+
+        Mirrors Rust ``TermLoan::oid_schedule``.
+
+        Parameters
+        ----------
+        schedule : CashFlowSchedule
+            Full contractual schedule in the lender's perspective, without later
+            prepayments.
+
+        Returns
+        -------
+        OidSchedule
+            Amortization schedule supporting :meth:`OidSchedule.unamortized_before`
+            and :meth:`OidSchedule.roll`.
+
+        Raises
+        ------
+        ValueError
+            If the schedule has no effective rate or an amount is not representable.
+        """
+        ...
+    def prepayment_price(
+        self,
+        schedule: CashFlowSchedule,
+        market: MarketContext,
+        exercise: datetime.date | datetime.datetime | pd.Timestamp | str,
+        purpose: Literal["ordinary", "refinancing"],
+    ) -> float | None:
+        """
+        Compute the clean prepayment price as a fraction of par on ``exercise``.
+
+        Mirrors Rust ``TermLoan::prepayment_price``.
+
+        Parameters
+        ----------
+        schedule : CashFlowSchedule
+            Full contractual cashflow schedule of the loan.
+        market : MarketContext
+            Market context supplying any make-whole reference curve.
+        exercise : datetime.date | datetime.datetime | pd.Timestamp | str
+            Prepayment date.
+        purpose : Literal["ordinary", "refinancing"]
+            Whether repayment is from borrower cash (``"ordinary"``) or new debt
+            that triggers soft-call protection (``"refinancing"``).
+
+        Returns
+        -------
+        float | None
+            Clean prepayment price as a fraction of par (e.g. ``1.01`` for 101%),
+            or ``None`` during a non-call period.
+
+        Raises
+        ------
+        KeyError
+            If a required make-whole reference curve is missing from ``market``.
+        ValueError
+            If ``purpose`` or ``exercise`` is invalid, or the reference curve
+            starts after ``exercise``.
         """
         ...
     @staticmethod

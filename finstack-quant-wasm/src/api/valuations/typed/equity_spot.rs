@@ -57,8 +57,8 @@ getters!(JsEquity, "Equity", |i| {
     /// @returns Market quote identifier for the continuously compounded decimal dividend yield.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
     /// Market or holding input for discrete dividends.
-    /// @returns Cash dividend ex-date and amount per share in the quote currency.
-    discrete_dividends as discreteDividends: "Array<[string, number]>" => dated_nums(i.discrete_dividends),
+    /// @returns Canonical `DividendEvent` entries for cash dividends on the equity.
+    discrete_dividends as discreteDividends: "generated.valuations.Equity['discrete_dividends']" => json(i.discrete_dividends),
     /// Market or holding input for discount curve id.
     /// @returns Identifier of the curve used to discount equity cash flows in the quote currency.
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -131,10 +131,10 @@ setters!(JsEquityBuilder, "EquityBuilder", {
     /// @throws FinstackError if the input cannot be converted or the builder has been consumed.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
     /// Set the equity holding's discrete dividends.
-    /// @param value - Cash dividend ex-date and amount per share in the quote currency.
+    /// @param value - Canonical `DividendEvent` entries for cash dividends on the equity.
     /// @returns The active builder.
     /// @throws FinstackError if the input cannot be converted or the builder has been consumed.
-    discrete_dividends as discreteDividends: "Array<[string, number]>" => js_wire,
+    discrete_dividends as discreteDividends: "generated.valuations.Equity['discrete_dividends']" => js_wire,
     /// Set the equity holding's discount curve id.
     /// @param value - Identifier of the curve used to discount equity cash flows in the quote currency.
     /// @returns The active builder.

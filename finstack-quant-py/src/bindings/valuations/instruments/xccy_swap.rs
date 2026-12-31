@@ -22,7 +22,6 @@ py_typed_instrument!(
 
 py_getters!(PyXccySwap("XccySwap", module = "finstack_quant.valuations.instruments._xccy_swap") |s| {
     reporting_currency -> String = s.inner.reporting_currency.to_string();
-    allow_calendar_fallback -> bool = s.inner.allow_calendar_fallback;
 });
 
 py_builder_setters!(PyXccySwapBuilder("XccySwapBuilder", module = "finstack_quant.valuations.instruments._xccy_swap") |slf| {
@@ -41,7 +40,6 @@ py_builder_setters!(PyXccySwapBuilder("XccySwapBuilder", module = "finstack_quan
     reporting_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.reporting_currency(value);
-    allow_calendar_fallback(value: bool) => |b| b.allow_calendar_fallback(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

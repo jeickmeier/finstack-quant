@@ -37,7 +37,14 @@ py_builder_setters!(PyVolatilityIndexFutureBuilder("VolatilityIndexFutureBuilder
         let value = value.inner.clone();
     } => |b| b.terms(value);
     vol_index_curve_id(value: &str) => |b| b.vol_index_curve_id(value.into());
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
+});
+
+crate::bindings::valuations::instruments::macros::py_py_getters!(PyVolatilityIndexFuture("VolatilityIndexFuture", module = "finstack_quant.valuations.instruments._volatility_index_future") |s, py, 'py| {
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = s.inner.payment_date.map(|d| crate::bindings::date_utils::date_to_py(py, d)).transpose();
 });

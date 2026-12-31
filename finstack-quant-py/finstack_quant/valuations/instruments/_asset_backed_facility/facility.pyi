@@ -112,7 +112,7 @@ class AssetBackedFacility(_FactoryOnly):
         --------
         >>> from finstack_quant.valuations.instruments import AssetBackedFacility
         >>> AssetBackedFacility.example().rate
-        {'fixed': {'rate': 0.06}}
+        {'fixed': {'rate': '0.06'}}
         """
         ...
     @staticmethod

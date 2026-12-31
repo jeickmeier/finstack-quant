@@ -31,6 +31,9 @@ py_getters!(PyEquityTotalReturnFuture("EquityTotalReturnFuture", module = "finst
     accrued_funding_id -> String = s.inner.accrued_funding_id.to_string();
     spread_bp_id -> String = s.inner.spread_bp_id.to_string();
     spread_day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.spread_day_count);
+    spread_calendar_id -> Option<String> = s.inner.spread_calendar_id.clone();
+    spread_business_day_convention -> PyResult<String> = crate::bindings::extract::label(&s.inner.spread_business_day_convention);
+    spread_settlement_lag_days -> i64 = s.inner.spread_settlement_lag_days;
 });
 
 py_builder_setters!(PyEquityTotalReturnFutureBuilder("EquityTotalReturnFutureBuilder", module = "finstack_quant.valuations.instruments._equity_total_return_future") |slf| {
@@ -58,6 +61,13 @@ py_builder_setters!(PyEquityTotalReturnFutureBuilder("EquityTotalReturnFutureBui
     spread_day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.spread_day_count(value);
+    spread_calendar_id(value: Option<&str>) {
+        let value = value.map(ToOwned::to_owned);
+    } => |b| b.spread_calendar_id_opt(value);
+    spread_business_day_convention(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "spread_business_day_convention")?;
+    } => |b| b.spread_business_day_convention(value);
+    spread_settlement_lag_days(value: i64) => |b| b.spread_settlement_lag_days(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

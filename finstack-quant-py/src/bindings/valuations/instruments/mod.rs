@@ -105,6 +105,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
 
     m.add_function(wrap_pyfunction!(validate_instrument_json, &m)?)?;
     m.add_function(wrap_pyfunction!(instrument_envelope_from_spec, &m)?)?;
+    m.add_class::<term_loan::PyOidSchedule>()?;
     merton_mc::register(py, &m)?;
     bond_quotes::register(&m)?;
     bond_breakeven::register(&m)?;
@@ -121,7 +122,11 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     pricing::register(py, &m)?;
     market_history::register(&m)?;
     metadata::register(&m)?;
-    let mut exports = vec!["validate_instrument_json", "instrument_envelope_from_spec"];
+    let mut exports = vec![
+        "OidSchedule",
+        "validate_instrument_json",
+        "instrument_envelope_from_spec",
+    ];
     exports.extend_from_slice(merton_mc::EXPORTS);
     exports.extend_from_slice(bond_quotes::EXPORTS);
     exports.extend_from_slice(bond_breakeven::EXPORTS);

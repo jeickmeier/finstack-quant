@@ -226,5 +226,5 @@ def test_fixed_vol_index_price_rejects_zero_sensitivity_even_at_zero_carry() -> 
 
 
 def test_unavailable_sensitivity_names_the_missing_risk() -> None:
-    with pytest.raises(ValueError, match="requires delta"):
+    with pytest.raises(ValueError, match="Metric 'delta' is not applicable"):
         _breakeven(pricing_inputs("fx_spot"), "price")

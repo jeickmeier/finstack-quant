@@ -17,7 +17,7 @@
           ]
         },
         "is_worst": {
-          "description": "Whether this is the worst exit, the one the `ytw` metric selects. At most\none row is marked; none is when no exit has a yield and each pays at least\nthe price at once.",
+          "description": "Whether this is a worst issuer-controlled exit matching the `ytw` metric.\nEvery issuer-controlled exit sharing the exact minimum yield is marked;\nnone is when no exit has a yield and each pays at least the price at once.",
           "type": "boolean"
         },
         "kind": {

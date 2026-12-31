@@ -65,6 +65,9 @@ getters!(JsRealEstateAsset, "RealEstateAsset", |i| {
     /// Read the contract's stabilized noi.
     /// @returns Optional stabilized NOI override for direct cap.
     stabilized_noi as stabilizedNoi: "number | null" => json(i.stabilized_noi),
+    /// Read the explicit terminal NOI used for exit-cap valuation.
+    /// @returns Terminal NOI as `Money`, or `null` to project from the last scheduled NOI.
+    terminal_noi as terminalNoi: "NonNullable<generated.valuations.RealEstateAsset['terminal_noi']> | null" => json(i.terminal_noi),
     /// Read the contract's terminal cap rate.
     /// @returns Optional terminal cap rate for DCF (uses last NOI).
     terminal_cap_rate as terminalCapRate: "number | null" => json(i.terminal_cap_rate),
@@ -173,6 +176,11 @@ setters!(JsRealEstateAssetBuilder, "RealEstateAssetBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     stabilized_noi as stabilizedNoi: "number | null" => opt_f64 via stabilized_noi_opt,
+    /// Set the explicit terminal NOI used for exit-cap valuation.
+    /// @param value - Terminal NOI as `Money`, or `null` to project from the last scheduled NOI.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    terminal_noi as terminalNoi: "NonNullable<generated.valuations.RealEstateAsset['terminal_noi']> | null" => opt_wire via terminal_noi_opt,
     /// Set the contract's terminal cap rate.
     /// @param value - Optional terminal cap rate for DCF (uses last NOI).
     /// @returns The active builder.

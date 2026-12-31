@@ -226,7 +226,7 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   assert.deepEqual(result.value, base.value);
   assert.deepEqual(result.details, base.details);
   assert.equal(result.details.type, 'revolving_credit');
-  const { pv, draw_option_cost: cost } = result.details.data;
+  const { pv, draw_spread_attribution: cost } = result.details.data;
   assert.equal(result.capture.error, null);
   const paths = result.capture.paths;
   assert.equal(paths.paths.length, 8);
@@ -822,7 +822,7 @@ test('VaR inventory applies the whole-input byte limit', () => {
   assert.throws(
     () =>
       valuations.calculateVar(
-        `[]${' '.repeat(16 * 1024 * 1024)}`,
+        `[]${' '.repeat(64 * 1024 * 1024)}`,
         FLAT_MARKET,
         RATE_HISTORY,
         '2024-01-15',
@@ -866,6 +866,7 @@ test('Deposit builds and reprices with an exact contractual rate', () => {
     .startDate('2025-01-15')
     .maturity('2025-04-15')
     .dayCount('act_360')
+    .businessDayConvention('modified_following')
     .fixedRate('0.050500123456789123')
     .discountCurveId('USD-OIS')
     .build();
@@ -896,13 +897,17 @@ test('typed FRA retains fixing and exact strike rate through a builder copy', ()
 
 test('a standalone share-price breakeven retains its quote unit on the result wire', () => {
   const equity = valuations.instruments.Equity.example();
+  const market = new core.MarketContext();
+  market.insert(core.DiscountCurve.flat('USD-OIS', '2024-01-15', 0.04, 'act_365f'));
+  market.insertPrice('AAPL-SPOT', 100, 'USD');
   try {
     const envelope = JSON.parse(equity.toJson());
-    envelope.instrument.spec.quoted_spot = 100;
+    envelope.instrument.spec.quoted_spot = null;
+    envelope.instrument.spec.spot_id = 'AAPL-SPOT';
     envelope.instrument.spec.discount_curve_id = 'USD-OIS';
     const result = valuations.instruments.priceInstrument(
       JSON.stringify(envelope),
-      FLAT_MARKET,
+      market.toJson(),
       '2024-01-15',
       null,
       ['breakeven'],
@@ -911,6 +916,7 @@ test('a standalone share-price breakeven retains its quote unit on the result wi
     assert.ok(result.measures.breakeven === 0);
     assert.equal(valuations.valuationResultMetricUnits(result).breakeven, 'price_points');
   } finally {
+    market.free();
     equity.free();
   }
 });
@@ -1071,12 +1077,12 @@ test('typed WASM setters accept JS numbers, integers, booleans, dates, nulls, cu
   const quanto = QuantoOption.example()
     .toBuilder()
     .correlation(0.25)
-    .quantity(null)
-    .payoffFxRate(null)
+    .quantity(4000)
+    .payoffFxRate(1 / 140)
     .build();
   assert.equal(quanto.correlation, 0.25);
-  assert.equal(quanto.quantity, null);
-  assert.equal(quanto.payoffFxRate, null);
+  assert.equal(quanto.quantity, 4000);
+  assert.equal(quanto.payoffFxRate, 1 / 140);
 
   const swap = CommoditySwap.example().toBuilder().indexLagDays(2).build();
   assert.equal(swap.indexLagDays, 2);
