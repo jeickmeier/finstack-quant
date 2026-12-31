@@ -39,23 +39,22 @@ pub(super) fn record_exercise(
 }
 
 /// Annuity an exercise pays against, fixed when the cashflows are built.
+///
+/// Hull-White trees admit only the actual fixed-leg annuity (physical
+/// settlement or collateralized cash price). Flat-yield `ParYield` stays on
+/// the European quote route; retired `IsdaParPar` and `ZeroCoupon` proxies
+/// are unsupported.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum PayoffAnnuity {
     /// The fixed-leg annuity (physical settlement or collateralized cash price).
     FixedLeg,
-    /// Par-yield cash annuity on the fixed leg's nominal payment frequency.
-    ParYield { payments_per_year: f64 },
-    /// Zero-coupon cash annuity.
-    ZeroCoupon,
 }
 
 pub(crate) struct HwSwaptionCashflows {
     fixed: Vec<(f64, f64)>,
-    payoff: PayoffAnnuity,
     float: Vec<(f64, f64, f64, f64, f64)>,
     spread: f64,
     compounded: bool,
-    cash_settlement_time: f64,
 }
 
 impl HwSwaptionCashflows {
@@ -108,15 +107,16 @@ impl HwSwaptionCashflows {
             _ => return Err(finstack_quant_core::Error::Validation(
                 "Hull-White swaption trees require simple floating coupons or compounded coupons without observation shifts, lookbacks or rate cutoffs".into())),
         };
-        let cash_settlement_time = model_time(as_of, fixed.start.max(exercise));
         let fixed_params = fixed.schedule_params(adjust_accrual_dates);
-        let payoff = match (settlement, cash_method) {
-            (SettlementType::Cash, CashSettlementMethod::ParYield) => PayoffAnnuity::ParYield {
-                payments_per_year: fixed.frequency.payments_per_year()?,
-            },
-            (SettlementType::Cash, CashSettlementMethod::ZeroCoupon) => PayoffAnnuity::ZeroCoupon,
-            _ => PayoffAnnuity::FixedLeg,
-        };
+        if matches!(
+            (settlement, cash_method),
+            (SettlementType::Cash, CashSettlementMethod::ParYield)
+        ) {
+            return Err(finstack_quant_core::Error::Validation(
+                "Hull-White swaption trees do not support ParYield cash settlement; use CollateralizedCashPrice or Physical settlement".into(),
+            ));
+        }
+        let _payoff = PayoffAnnuity::FixedLeg;
         let fixed = build_periods(fixed_params)?
             .iter()
             .filter(|p| p.get_accrual_end() > exercise && p.get_payment_date() > exercise)
@@ -153,11 +153,9 @@ impl HwSwaptionCashflows {
             .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             fixed,
-            payoff,
             float,
             spread,
             compounded,
-            cash_settlement_time,
         })
     }
 
@@ -253,22 +251,10 @@ impl HwSwaptionCashflows {
             ));
         }
 
-        let (payoff_bond_idx, total_fixed_tau) = match self.payoff {
-            PayoffAnnuity::ParYield { .. } => (Some(intern(self.cash_settlement_time)?), 0.0),
-            PayoffAnnuity::ZeroCoupon => (
-                Some(intern(self.horizon())?),
-                self.fixed.iter().map(|&(_, tau)| tau).sum(),
-            ),
-            PayoffAnnuity::FixedLeg => (None, 0.0),
-        };
-
         Ok(PreparedHwExerciseCashflows {
             bond_coeffs,
             fixed,
             float,
-            payoff: self.payoff,
-            payoff_bond_idx,
-            total_fixed_tau,
         })
     }
 
@@ -332,19 +318,6 @@ impl HwSwaptionCashflows {
                 (bond(start)? / bond(end)? * adjustment - 1.0 + self.spread * tau) * bond(pay)?;
         }
         let swap_rate = floating / annuity;
-        let payoff_annuity = match self.payoff {
-            PayoffAnnuity::ParYield { payments_per_year } => {
-                // Extreme short-rate tree states where 1 + S/m <= 0 have no
-                // finite par-yield compounding factor. Those states carry
-                // zero par-yield annuity.
-                par_yield_annuity(self.fixed.len(), payments_per_year, swap_rate).unwrap_or(0.0)
-                    * bond(self.cash_settlement_time)?
-            }
-            PayoffAnnuity::ZeroCoupon => {
-                self.fixed.iter().map(|&(_, tau)| tau).sum::<f64>() * bond(self.horizon())?
-            }
-            PayoffAnnuity::FixedLeg => annuity,
-        };
         let sign = match terms.option_type {
             OptionType::Call => 1.0,
             OptionType::Put => -1.0,
@@ -353,7 +326,7 @@ impl HwSwaptionCashflows {
             swap_rate,
             annuity,
             sign * (swap_rate - terms.strike),
-            payoff_annuity,
+            annuity,
         ))
     }
 }
@@ -365,9 +338,6 @@ pub(crate) struct PreparedHwExerciseCashflows {
     fixed: Vec<(usize, f64)>,
     /// Floating coupons as `(start_idx, end_idx, pay_idx, spread * tau, adjustment)`.
     float: Vec<(usize, usize, usize, f64, f64)>,
-    payoff: PayoffAnnuity,
-    payoff_bond_idx: Option<usize>,
-    total_fixed_tau: f64,
 }
 
 impl PreparedHwExerciseCashflows {
@@ -415,18 +385,6 @@ impl PreparedHwExerciseCashflows {
                 * bonds[pay_idx];
         }
         let swap_rate = floating / annuity;
-        let payoff_annuity = match self.payoff {
-            PayoffAnnuity::ParYield { payments_per_year } => {
-                let settle = self.payoff_bond_idx.map_or(1.0, |idx| bonds[idx]);
-                par_yield_annuity(self.fixed.len(), payments_per_year, swap_rate).unwrap_or(0.0)
-                    * settle
-            }
-            PayoffAnnuity::ZeroCoupon => {
-                let horizon_df = self.payoff_bond_idx.map_or(1.0, |idx| bonds[idx]);
-                self.total_fixed_tau * horizon_df
-            }
-            PayoffAnnuity::FixedLeg => annuity,
-        };
         let sign = match terms.option_type {
             OptionType::Call => 1.0,
             OptionType::Put => -1.0,
@@ -435,7 +393,7 @@ impl PreparedHwExerciseCashflows {
         Ok((
             swap_rate,
             annuity,
-            moneyness.max(0.0) * payoff_annuity * terms.notional,
+            moneyness.max(0.0) * annuity * terms.notional,
         ))
     }
 }
@@ -445,38 +403,6 @@ pub(crate) struct HwExerciseNode<'a> {
     pub step: usize,
     pub index: usize,
     pub discount: &'a dyn Discounting,
-}
-
-/// Par-yield cash-settlement annuity of a fixed leg, valued on the settlement
-/// date.
-///
-/// The ISDA par-yield cash price discounts a level annuity of `1/m` per
-/// period at the settlement swap rate itself, compounded at the fixed-leg
-/// frequency:
-///
-/// ```text
-/// A(S) = Σᵢ₌₁ⁿ (1/m) / (1 + S/m)ⁱ = (1 − (1 + S/m)^{−n}) / S
-/// ```
-///
-/// `n` is the number of fixed-leg payment periods, not a day-count year
-/// fraction times `m`: an annual ACT/360 leg over five years has five
-/// periods, although its accruals sum to 5.07.
-///
-/// # Arguments
-///
-/// * `periods` - Number of fixed-leg payment periods `n`.
-/// * `payments_per_year` - Fixed-leg payment frequency `m`.
-/// * `swap_rate` - Settlement swap rate `S` as a decimal.
-pub(crate) fn par_yield_annuity(
-    periods: usize,
-    payments_per_year: f64,
-    swap_rate: f64,
-) -> Result<f64> {
-    crate::cms_common::par_annuity(
-        swap_rate,
-        periods as f64 / payments_per_year,
-        payments_per_year,
-    )
 }
 
 /// Immediate exercise amount floored at zero on a live Bermudan exercise date.
@@ -532,11 +458,9 @@ mod tests {
     fn exercise_evaluation_propagates_bond_errors_without_zero_substitution() {
         let flows = HwSwaptionCashflows {
             fixed: vec![(2.0, 1.0)],
-            payoff: PayoffAnnuity::FixedLeg,
             float: vec![],
             spread: 0.0,
             compounded: false,
-            cash_settlement_time: 1.0,
         };
         let terms = HwExerciseTerms {
             strike: 0.03,
@@ -564,7 +488,6 @@ mod tests {
     fn prepared_affine_matches_direct_evaluate_across_short_rates() {
         let flows = HwSwaptionCashflows {
             fixed: vec![(2.0, 1.0), (3.0, 1.0), (4.0, 1.0)],
-            payoff: PayoffAnnuity::FixedLeg,
             float: vec![
                 (1.0, 2.0, 2.0, 1.0, 1.0),
                 (2.0, 3.0, 3.0, 1.0, 2.0),
@@ -572,7 +495,6 @@ mod tests {
             ],
             spread: 0.0025,
             compounded: false,
-            cash_settlement_time: 1.0,
         };
         let (t, kappa, sigma) = (1.0, 0.03, 0.01);
         let as_of = time::macros::date!(2025 - 01 - 01);
@@ -680,57 +602,6 @@ mod tests {
     }
 
     #[test]
-    fn par_yield_cash_claim_discounts_from_effective_date_to_exercise() {
-        let exercise = 0.5;
-        let terms = HwExerciseTerms {
-            strike: 0.02,
-            notional: 1_000_000.0,
-            option_type: OptionType::Call,
-        };
-        // One-period par-yield cash claims discounted on a 5% flat
-        // continuous curve, immediate and deferred by one year (USD).
-        for (start, end, start_df, end_df, expected) in [
-            (0.5, 1.5, 1., 0.951229424500714, 29_745.987_009_271_714),
-            (
-                1.5,
-                2.5,
-                0.951229424500714,
-                0.9048374180359595,
-                28_295.258_104_035_25,
-            ),
-        ] {
-            let flows = HwSwaptionCashflows {
-                fixed: vec![(end, 1.0)],
-                payoff: PayoffAnnuity::ParYield {
-                    payments_per_year: 1.0,
-                },
-                float: vec![(start, end, end, 1.0, start)],
-                spread: 0.0,
-                compounded: false,
-                cash_settlement_time: start,
-            };
-            let actual = flows
-                .evaluate(
-                    exercise,
-                    0.1,
-                    0.0,
-                    |date| {
-                        Ok(if date == start {
-                            start_df
-                        } else {
-                            assert_eq!(date, end);
-                            end_df
-                        })
-                    },
-                    terms,
-                )
-                .expect("valid exercise bonds")
-                .2;
-            assert!((actual - expected).abs() < 1e-8);
-        }
-    }
-
-    #[test]
     fn deferred_floating_payment_matches_integrated_gaussian_covariance() {
         let (t, start, end, pay) = (1.0_f64, 2.0_f64, 3.0_f64, 3.2_f64);
         let (kappa, sigma) = (0.05_f64, 0.02_f64);
@@ -745,11 +616,9 @@ mod tests {
         {
             let flows = HwSwaptionCashflows {
                 fixed: vec![(pay, 1.0)],
-                payoff: PayoffAnnuity::FixedLeg,
                 float: vec![(start, end, pay, 1.0, start)],
                 spread: 0.001,
                 compounded,
-                cash_settlement_time: start,
             };
             let actual = flows
                 .evaluate(

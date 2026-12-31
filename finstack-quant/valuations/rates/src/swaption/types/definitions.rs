@@ -7,7 +7,7 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind
 ///
 /// The trade confirmation or ISDA settlement matrix determines the method.
 /// Modern EUR cash-settled swaptions use collateralized cash price; legacy
-/// trades may retain par-yield or ISDA par-par terms.
+/// trades may retain par-yield terms.
 #[derive(
     Debug,
     Clone,
@@ -28,6 +28,10 @@ pub enum CashSettlementMethod {
     /// This is the current EUR market standard under the ISDA settlement
     /// matrix. The exercise payoff is the collateralized NPV of the underlying
     /// swap, equivalently `A_collateral × max(±(S-K), 0)`.
+    ///
+    /// Callers must pass the settlement method explicitly; `Default` is
+    /// retained temporarily only for out-of-crate test/bench callers pending
+    /// cleanup.
     #[default]
     CollateralizedCashPrice,
 
@@ -40,15 +44,6 @@ pub enum CashSettlementMethod {
     /// A = (1 - (1 + S/m)^(-N)) / S
     /// ```
     ParYield,
-
-    /// Legacy ISDA par-par settlement using the actual fixed-leg annuity.
-    ///
-    /// Retained for confirmations that explicitly name this settlement method;
-    /// do not use it as a universal modern cash-settlement default.
-    IsdaParPar,
-
-    /// Zero-coupon settlement discounting one payment to swap maturity.
-    ZeroCoupon,
 }
 
 impl std::fmt::Display for CashSettlementMethod {
@@ -58,8 +53,6 @@ impl std::fmt::Display for CashSettlementMethod {
                 write!(f, "collateralized_cash_price")
             }
             CashSettlementMethod::ParYield => write!(f, "par_yield"),
-            CashSettlementMethod::IsdaParPar => write!(f, "isda_par_par"),
-            CashSettlementMethod::ZeroCoupon => write!(f, "zero_coupon"),
         }
     }
 }
@@ -71,11 +64,9 @@ impl std::str::FromStr for CashSettlementMethod {
         match s {
             "collateralized_cash_price" => Ok(Self::CollateralizedCashPrice),
             "par_yield" => Ok(Self::ParYield),
-            "isda_par_par" => Ok(Self::IsdaParPar),
-            "zero_coupon" => Ok(Self::ZeroCoupon),
             _ => Err(format!(
                 "Unknown cash settlement method: '{s}'. Valid: \
-                 collateralized_cash_price, par_yield, isda_par_par, zero_coupon"
+                 collateralized_cash_price, par_yield"
             )),
         }
     }

@@ -97,11 +97,9 @@ fn cash_settlement_scales_price_and_greeks_by_its_own_annuity() {
     // (MLK Day) and compounds Friday's fixing for that day. Adjusted 30/360
     // fixed leg. Flat-yield settlement pays Jan 17, 2027, the single payment
     // on Jan 17, 2032.
-    for (method, ratio) in [
-        (CashSettlementMethod::CollateralizedCashPrice, 1.0),
-        (CashSettlementMethod::ParYield, 0.9995940975978532),
-        (CashSettlementMethod::IsdaParPar, 1.0),
-        (CashSettlementMethod::ZeroCoupon, 0.8908703740683973),
+    for (method, ratio, annuity_depends_on_forward) in [
+        (CashSettlementMethod::CollateralizedCashPrice, 1.0, false),
+        (CashSettlementMethod::ParYield, 0.9995940975978532, true),
     ] {
         option.cash_settlement_method = method;
         let cash = option
@@ -113,8 +111,34 @@ fn cash_settlement_scales_price_and_greeks_by_its_own_annuity() {
             cash.value.amount(),
             physical.value.amount()
         );
-        for id in &menu {
-            assert!((cash.get_measures()[id] / physical.get_measures()[id] - ratio).abs() < 1e-12);
+        // Quote vega always holds the settlement annuity fixed.
+        assert!(
+            (cash.get_measures()[&MetricId::Vega] / physical.get_measures()[&MetricId::Vega]
+                - ratio)
+                .abs()
+                < 1e-12
+        );
+        if annuity_depends_on_forward {
+            // ParYield delta and gamma include A'(F) and A''(F), so they differ
+            // from freezing the annuity at `ratio * physical`.
+            assert!(
+                (cash.get_measures()[&MetricId::Delta]
+                    - ratio * physical.get_measures()[&MetricId::Delta])
+                    .abs()
+                    > 1.0
+            );
+            assert!(
+                (cash.get_measures()[&MetricId::Gamma]
+                    - ratio * physical.get_measures()[&MetricId::Gamma])
+                    .abs()
+                    > 1.0
+            );
+        } else {
+            for id in [MetricId::Delta, MetricId::Gamma] {
+                assert!(
+                    (cash.get_measures()[&id] / physical.get_measures()[&id] - ratio).abs() < 1e-12
+                );
+            }
         }
     }
 }

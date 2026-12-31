@@ -35,9 +35,34 @@ pub(super) fn cash_greeks(context: &mut MetricContext) -> Result<CashGreeks> {
         option.option_type,
     )?;
     let notional = option.notional.amount();
+    let (a_prime, a_double_prime) = if option.settlement
+        == finstack_quant_valuations_core::instruments::SettlementType::Cash
+        && option.cash_settlement_method == crate::swaption::CashSettlementMethod::ParYield
+    {
+        let disc = context
+            .curves
+            .get_discounting(option.get_discount_curve_id().as_ref())?;
+        let df = finstack_quant_core::market_data::traits::Discounting::df_between_dates(
+            disc.as_ref(),
+            context.as_of,
+            option.get_underlying_start_date(),
+        )?;
+        let (_, ap, app) = option.cash_annuity_par_yield_with_derivatives(inputs.forward)?;
+        (ap * df, app * df)
+    } else {
+        (0.0, 0.0)
+    };
+    let unit_u = if a_prime != 0.0 || a_double_prime != 0.0 {
+        option.price_quote_at_raw(inputs)? / (notional * inputs.annuity)
+    } else {
+        0.0
+    };
     let cash = CashGreeks {
-        delta: greeks.get_delta() * notional * inputs.annuity,
-        gamma: greeks.get_gamma() * notional * inputs.annuity,
+        delta: notional * (inputs.annuity * greeks.get_delta() + a_prime * unit_u),
+        gamma: notional
+            * (inputs.annuity * greeks.get_gamma()
+                + 2.0 * a_prime * greeks.get_delta()
+                + a_double_prime * unit_u),
         vega: greeks.get_vega() / config::VOL_PCT_SCALE * notional * inputs.annuity,
     };
     context.set_ext(cash);

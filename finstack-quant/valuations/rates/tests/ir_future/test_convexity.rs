@@ -2,9 +2,6 @@
 
 use super::utils::*;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::{
-    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
-};
 use finstack_quant_valuations_core::instruments::Position;
 use finstack_quant_valuations_rates::ir_future::FutureContractSpecs;
 
@@ -21,13 +18,13 @@ fn test_strict_convexity_error() {
 
     let result = future.value(&market, as_of);
 
-    // Should fail because strict mode requires explicit adjustment or vol surface
+    // Should fail because strict mode requires explicit adjustment or HW parameters
     assert!(result.is_err());
     assert!(
         result
             .unwrap_err()
             .to_string()
-            .contains("Missing vol_surface_id")
+            .contains("convexity_adjustment")
     );
 }
 
@@ -152,44 +149,22 @@ fn test_large_convexity_adjustment() {
     );
 }
 
-/// Build a flat volatility surface for testing convexity adjustments.
-fn build_flat_vol_surface(vol: f64, vol_surface_id: &str) -> VolSurface {
-    VolSurface::builder(vol_surface_id)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::Normal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 2.0, 5.0, 10.0])
-        .secondary_values(&[0.01, 0.03, 0.05, 0.07, 0.10])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol])
-        .build()
-        .unwrap()
-}
-
 #[test]
-fn test_volatility_based_convexity_adjustment() {
+fn test_hw_term_convexity_adjustment() {
     // Use far forward dates where convexity adjustment is more material
     let (as_of, start, end) = far_forward_dates();
 
-    // Build market with volatility surface
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    // 120bp/yr normal (Bachelier) vol — the CA formula's contract.
-    let vol_surface = build_flat_vol_surface(0.012, "USD_SWAPTION_VOL");
 
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve")
         .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
+        .expect("insert market curve");
 
-    // Create future with volatility-based convexity (no explicit adjustment)
     let mut future = create_custom_future(
-        "VOL_CONVEX",
+        "HW_CONVEX",
         1.0,
         start,
         start,
@@ -197,55 +172,37 @@ fn test_volatility_based_convexity_adjustment() {
         95.0, // 5% implied rate
         Position::Long,
     );
-    future.contract_specs.convexity_adjustment = None; // Use vol-based calculation
-    future.vol_surface_id = Some("USD_SWAPTION_VOL".into());
+    future.contract_specs.convexity_adjustment = None;
+    future
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
+    future.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
 
     let pv = future.value(&market, as_of).unwrap();
+    assert!(pv.amount().is_finite());
 
-    // Should produce valid result
-    assert!(
-        pv.amount().is_finite(),
-        "Vol-based convexity should produce finite PV"
-    );
-
-    // Compare with zero convexity to verify adjustment is applied
     let mut future_zero_ca =
         create_custom_future("ZERO_CA", 1.0, start, start, end, 95.0, Position::Long);
     future_zero_ca.contract_specs.convexity_adjustment = Some(0.0);
-
     let pv_zero_ca = future_zero_ca.value(&market, as_of).unwrap().amount();
 
-    // Convexity adjustment should make a difference (positive adjustment reduces PV for long)
-    // For 2-year forward with 120bp normal vol: CA ≈ 0.5 × 0.012² × 2 × 2.25 ≈ 3bp
-    assert_ne!(
-        pv.amount(),
-        pv_zero_ca,
-        "Vol-based convexity should differ from zero adjustment"
-    );
-    assert!(
-        pv.amount() < pv_zero_ca,
-        "Positive convexity adjustment should reduce PV for long position"
-    );
+    assert!(pv.amount() < pv_zero_ca);
 }
 
 #[test]
-fn test_volatility_based_convexity_increases_with_maturity() {
+fn test_hw_term_convexity_increases_with_maturity() {
     let as_of = time::macros::date!(2024 - 01 - 01);
 
-    // Build market with volatility surface
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    // 100bp/yr normal (Bachelier) vol — the CA formula's contract.
-    let vol_surface = build_flat_vol_surface(0.010, "USD_SWAPTION_VOL");
 
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve")
         .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
+        .expect("insert market curve");
 
-    // Near-dated future (6 months forward)
     let near_start = time::macros::date!(2024 - 07 - 01);
     let near_end = time::macros::date!(2024 - 10 - 01);
     let mut near_future = create_custom_future(
@@ -258,9 +215,15 @@ fn test_volatility_based_convexity_increases_with_maturity() {
         Position::Long,
     );
     near_future.contract_specs.convexity_adjustment = None;
-    near_future.vol_surface_id = Some("USD_SWAPTION_VOL".into());
+    near_future
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
+    near_future
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_sigma = Some(0.01);
 
-    // Far-dated future (3 years forward)
     let far_start = time::macros::date!(2027 - 01 - 01);
     let far_end = time::macros::date!(2027 - 04 - 01);
     let mut far_future = create_custom_future(
@@ -273,13 +236,18 @@ fn test_volatility_based_convexity_increases_with_maturity() {
         Position::Long,
     );
     far_future.contract_specs.convexity_adjustment = None;
-    far_future.vol_surface_id = Some("USD_SWAPTION_VOL".into());
+    far_future
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
+    far_future
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_sigma = Some(0.01);
 
-    // Calculate PVs with vol-based convexity
     let pv_near = near_future.value(&market, as_of).unwrap().amount();
     let pv_far = far_future.value(&market, as_of).unwrap().amount();
 
-    // Also calculate with zero convexity for comparison
     let mut near_zero = create_custom_future(
         "NEAR_Z",
         1.0,
@@ -305,9 +273,9 @@ fn test_volatility_based_convexity_increases_with_maturity() {
     let pv_near_zero = near_zero.value(&market, as_of).unwrap().amount();
     let pv_far_zero = far_zero.value(&market, as_of).unwrap().amount();
 
-    // USD 2,500 per price point on a 95.00 entry. Independent
-    // ACT/360 term-forward and zero-mean-reversion references at
-    // 100 bp normal vol, days 182–274 and 1096–1186 respectively.
+    // USD 2,500 per price point on a 95.00 entry. Independent offline
+    // ACT/360 term-forward and exact Ho-Lee (kappa=0, sigma=0.01, ACT/365F)
+    // references for days 182–274 and 1096–1186.
     assert!(
         (pv_near_zero - (-80.202_349_658_475_48)).abs() < 1e-8,
         "{pv_near_zero}"
@@ -317,51 +285,40 @@ fn test_volatility_based_convexity_increases_with_maturity() {
         "{pv_far_zero}"
     );
     assert!(
-        (pv_near - (-85.012_149_041_191_55)).abs() < 1e-8,
+        (pv_near - (-86.445_978_534_115_4)).abs() < 1e-8,
         "{pv_near}"
     );
     assert!(
-        (pv_far - (-203.823_454_214_622_96)).abs() < 1e-8,
+        (pv_far - (-209.506_039_189_122_36)).abs() < 1e-8,
         "{pv_far}"
     );
 }
 
 #[test]
-fn test_volatility_based_convexity_increases_with_vol() {
+fn test_hw_term_convexity_increases_with_vol() {
     let (as_of, start, end) = far_forward_dates();
 
-    // Build base curves
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-
-    // Low volatility market: 50bp/yr normal vol
-    let low_vol_surface = build_flat_vol_surface(0.005, "USD_SWAPTION_VOL");
-    let low_vol_market = MarketContext::new()
-        .insert(disc_curve.clone())
-        .expect("insert market curve")
-        .insert(fwd_curve.clone())
-        .expect("insert market curve")
-        .insert_surface(low_vol_surface);
-
-    // High volatility market: 150bp/yr normal vol (3× the low-vol case)
-    let high_vol_surface = build_flat_vol_surface(0.015, "USD_SWAPTION_VOL");
-    let high_vol_market = MarketContext::new()
+    let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve")
         .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(high_vol_surface);
+        .expect("insert market curve");
 
-    // Create future with vol-based convexity
     let mut future = create_custom_future("VOL_TEST", 1.0, start, start, end, 95.0, Position::Long);
     future.contract_specs.convexity_adjustment = None;
-    future.vol_surface_id = Some("USD_SWAPTION_VOL".into());
+    future
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
 
-    let pv_low_vol = future.value(&low_vol_market, as_of).unwrap().amount();
-    let pv_high_vol = future.value(&high_vol_market, as_of).unwrap().amount();
+    future.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.005);
+    let pv_low_vol = future.value(&market, as_of).unwrap().amount();
 
-    // Higher vol should result in larger convexity adjustment
-    // For long position, larger CA means lower PV
+    future.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.015);
+    let pv_high_vol = future.value(&market, as_of).unwrap().amount();
+
     assert!(
         pv_high_vol < pv_low_vol,
         "Higher vol should produce lower PV due to larger convexity adjustment: {} vs {}",
@@ -369,25 +326,22 @@ fn test_volatility_based_convexity_increases_with_vol() {
         pv_low_vol
     );
 
-    // The impact should scale roughly with vol² (CA ∝ σ²)
-    // With 3x vol (150bp vs 50bp), expect ~9x convexity impact
-    // Get zero-CA baseline
     let mut future_zero =
         create_custom_future("ZERO", 1.0, start, start, end, 95.0, Position::Long);
     future_zero.contract_specs.convexity_adjustment = Some(0.0);
-    let pv_zero = future_zero.value(&low_vol_market, as_of).unwrap().amount();
+    let pv_zero = future_zero.value(&market, as_of).unwrap().amount();
 
-    // Same contract economics, days 731–821, at 0, 50 and 150 bp.
+    // Same contract economics, days 731–821, Ho-Lee kappa=0 at 0, 50 and 150 bp.
     assert!(
         (pv_zero - (-78.451_540_634_376_03)).abs() < 1e-8,
         "{pv_zero}"
     );
     assert!(
-        (pv_low_vol - (-92.922_774_237_771_1)).abs() < 1e-8,
+        (pv_low_vol - (-94.052_155_286_590_28)).abs() < 1e-8,
         "{pv_low_vol}"
     );
     assert!(
-        (pv_high_vol - (-208.692_643_064_931_6)).abs() < 1e-8,
+        (pv_high_vol - (-218.865_725_626_713_47)).abs() < 1e-8,
         "{pv_high_vol}"
     );
 }

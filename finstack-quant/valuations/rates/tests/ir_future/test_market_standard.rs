@@ -116,16 +116,7 @@ fn test_convexity_increases_with_maturity() {
     let long_start = date!(2026 - 01 - 01);
     let long_end = date!(2026 - 04 - 01);
 
-    let market = build_standard_market(as_of, 0.05).insert_surface(
-        finstack_quant_valuations_test_support::volatility::flat_vol_surface_with_quote_type(
-            "USD-LIBOR-NORMAL",
-            &[0.01, 3.0],
-            &[0.01, 0.10],
-            0.01,
-            finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
-            None,
-        ),
-    );
+    let market = build_standard_market(as_of, 0.05);
 
     let short_future = create_custom_future(
         "SHORT",
@@ -146,23 +137,27 @@ fn test_convexity_increases_with_maturity() {
         Position::Long,
     );
 
-    // Request the registered convexity metric with a 100bp normal quote.
-    // Offline zero-mean-reversion HW adjustment, ACT/360 model times to
+    // Request the registered convexity metric under Ho-Lee (kappa=0, sigma=0.01).
+    // Offline exact-fixing HW adjustment, ACT/365F model times to
     // days 31/121 and 731/821 respectively. Decimal rate and USD per contract.
     for (mut future, expected_adjustment, expected_pv) in [
         (
             short_future,
-            1.447_145_061_728_395_1e-6,
-            -78.813_326_899_869_2,
+            2.451_697_438_615_417_7e-6,
+            -79.064_464_994_047_51,
         ),
         (
             long_future,
-            0.000_231_539_737_654_321,
-            -136.336_475_048_004_5,
+            0.000_249_615_603_035_480_9,
+            -140.855_441_393_270_55,
         ),
     ] {
         future.contract_specs.convexity_adjustment = None;
-        future.vol_surface_id = Some("USD-LIBOR-NORMAL".into());
+        future
+            .instrument_pricing_overrides
+            .model_config
+            .hw1f_mean_reversion = Some(0.0);
+        future.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
         let result = future
             .price_with_metrics(
                 &market,

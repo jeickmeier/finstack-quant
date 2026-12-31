@@ -515,7 +515,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for BermudanSwaptio
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for BermudanSwaption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for BermudanSwaption {
+    fn notional(&self) -> Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        Err(Error::Validation(
+            "Bermudan swaption has no fixed contractual cashflow schedule before exercise and settlement determination"
+                .into(),
+        ))
+    }
+}
 
 #[cfg(test)]
 mod tests {

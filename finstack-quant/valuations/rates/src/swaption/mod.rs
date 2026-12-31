@@ -127,7 +127,9 @@ pub use pricing::bermudan::{
     BermudanSwaptionPricer, BermudanSwaptionPricerConfig, PreparedHullWhiteModel,
 };
 pub use pricing::black::{SimpleSwaptionBlackPricer, SimpleSwaptionNormalPricer};
-pub use pricing::lmm::{BermudanSwaptionLmmPricer, lmm_bermudan_mc_config};
+pub use pricing::lmm::{
+    BermudanSwaptionLmmPricer, LmmBermudanConfig, LmmLoadingProfile, lmm_bermudan_mc_config,
+};
 pub use pricing::tree_valuator::BermudanSwaptionTreeValuator;
 pub use tenor::contractual_swap_tenor_years;
 pub use types::bermudan::{BermudanSwaption, BermudanSwaptionBuilder, BermudanSwaptionParams};
