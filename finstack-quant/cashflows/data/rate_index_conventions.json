@@ -8,6 +8,13 @@
         "USD-SOFR-1M",
         "SOFR-1M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group / NY Fed",
+        "source_version": "SOFR Term Reference Rate",
+        "scope": "USD 1M term SOFR swap template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_calendar_id": "sofr",
         "index_calendar_id": "sofr",
@@ -35,6 +42,13 @@
         "USD-SOFR-3M",
         "SOFR-3M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group / NY Fed",
+        "source_version": "SOFR Term Reference Rate",
+        "scope": "USD 3M term SOFR swap template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_calendar_id": "sofr",
         "index_calendar_id": "sofr",
@@ -63,6 +77,13 @@
         "SOFR-6M",
         "USD-Standard-Swap"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group / NY Fed",
+        "source_version": "SOFR Term Reference Rate",
+        "scope": "USD 6M term SOFR swap template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_calendar_id": "sofr",
         "index_calendar_id": "sofr",
@@ -90,6 +111,13 @@
         "USD-LIBOR-3M",
         "LIBOR-3M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ICE Benchmark Administration",
+        "source_version": "Historical USD LIBOR",
+        "scope": "Historical reference only; USD LIBOR panel ceased 2023-06-30"
+      },
       "record": {
         "publication_calendar_id": "gblo",
         "index_calendar_id": "gblo+usny",
@@ -118,6 +146,13 @@
         "USD-SOFR-OIS",
         "SOFR-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Federal Reserve Bank of New York",
+        "source_version": "SOFR Reference Rate",
+        "scope": "USD overnight SOFR OIS template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_calendar_id": "sofr",
         "publication_lag_days": 1,
@@ -128,7 +163,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 2,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "usny",
         "fixing_calendar_id": "sofr",
         "market_settlement_days": 2,
@@ -144,6 +183,13 @@
         "USD-SOFR",
         "SOFR"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Federal Reserve Bank of New York",
+        "source_version": "SOFR Reference Rate",
+        "scope": "USD overnight SOFR template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_calendar_id": "sofr",
         "publication_lag_days": 1,
@@ -154,7 +200,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 2,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "usny",
         "fixing_calendar_id": "sofr",
         "market_settlement_days": 2,
@@ -169,6 +219,13 @@
       "ids": [
         "USD-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Finstack",
+        "source_version": "embedded-v3",
+        "scope": "Generic USD OIS benchmark template (usny fixing calendar); unqualified"
+      },
       "record": {
         "currency": "USD",
         "kind": "overnight_rfr",
@@ -177,7 +234,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 2,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "usny",
         "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
@@ -192,6 +253,13 @@
       "ids": [
         "USD-ISDA-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ISDA",
+        "source_version": "embedded-v3",
+        "scope": "ISDA weekends-only USD OIS reference template; unqualified"
+      },
       "record": {
         "currency": "USD",
         "kind": "overnight_rfr",
@@ -200,7 +268,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 0,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "weekends_only",
         "fixing_calendar_id": "weekends_only",
         "market_settlement_days": 2,
@@ -219,6 +291,13 @@
         "USD-EFFR-OIS",
         "USD-EFFR"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Federal Reserve Bank of New York",
+        "source_version": "EFFR Reference Rate",
+        "scope": "USD overnight effective fed funds OIS template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_lag_days": 1,
         "publication_calendar_id": "usny",
@@ -229,7 +308,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 2,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "usny",
         "fixing_calendar_id": "usny",
         "market_settlement_days": 2,
@@ -246,6 +329,13 @@
         "GBP-SONIA",
         "SONIA-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Bank of England",
+        "source_version": "SONIA Reference Rate",
+        "scope": "GBP overnight SONIA OIS template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_calendar_id": "gblo",
         "publication_lag_days": 1,
@@ -256,7 +346,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 0,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "gblo",
         "fixing_calendar_id": "gblo",
         "market_settlement_days": 0,
@@ -276,6 +370,13 @@
         "EUR-EST",
         "EST-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "European Central Bank",
+        "source_version": "EURSTR Reference Rate",
+        "scope": "EUR overnight ESTR OIS template (T+1 payment per owner decision 2026-12-22)"
+      },
       "record": {
         "publication_calendar_id": "target2",
         "publication_lag_days": 1,
@@ -286,7 +387,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 1,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "target2",
         "fixing_calendar_id": "target2",
         "market_settlement_days": 2,
@@ -306,6 +411,13 @@
         "JPY-TONAR",
         "TONAR-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Bank of Japan",
+        "source_version": "TONA Reference Rate",
+        "scope": "JPY overnight TONA OIS template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_lag_days": 1,
         "publication_calendar_id": "jpto",
@@ -316,7 +428,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 2,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "jpto",
         "fixing_calendar_id": "jpto",
         "market_settlement_days": 2,
@@ -333,6 +449,13 @@
         "CHF-SARON",
         "SARON-OIS"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "SIX Swiss Exchange",
+        "source_version": "SARON Reference Rate",
+        "scope": "CHF overnight SARON OIS template; effective interval pending primary qualification"
+      },
       "record": {
         "currency": "CHF",
         "kind": "overnight_rfr",
@@ -341,7 +464,11 @@
         "default_payment_frequency": "1Y",
         "default_payment_lag_days": 2,
         "default_reset_lag_days": 0,
-        "ois_compounding": {"compounded_in_arrears": {"lookback_days": 0}},
+        "ois_compounding": {
+          "compounded_in_arrears": {
+            "lookback_days": 0
+          }
+        },
         "market_calendar_id": "chzh",
         "fixing_calendar_id": "chzh",
         "market_settlement_days": 2,
@@ -356,6 +483,13 @@
       "ids": [
         "EUR-EURIBOR-3M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "EMMI",
+        "source_version": "EURIBOR Benchmark",
+        "scope": "EUR 3M EURIBOR swap template; effective interval pending primary qualification"
+      },
       "record": {
         "index_settlement_days": 2,
         "index_business_eom": true,
@@ -381,6 +515,13 @@
       "ids": [
         "EUR-EURIBOR-6M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "EMMI",
+        "source_version": "EURIBOR Benchmark",
+        "scope": "EUR 6M EURIBOR swap template; effective interval pending primary qualification"
+      },
       "record": {
         "index_settlement_days": 2,
         "index_business_eom": true,
@@ -407,6 +548,13 @@
         "AUD-BBSW-3M",
         "BBSW-3M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ASX Benchmarks",
+        "source_version": "BBSW Convention",
+        "scope": "AUD 3M BBSW swap template; effective interval pending primary qualification"
+      },
       "record": {
         "index_settlement_days": 0,
         "currency": "AUD",
@@ -432,6 +580,13 @@
         "AUD-BBSW-6M",
         "BBSW-6M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ASX Benchmarks",
+        "source_version": "BBSW Convention",
+        "scope": "AUD 6M BBSW swap template; effective interval pending primary qualification"
+      },
       "record": {
         "index_settlement_days": 0,
         "currency": "AUD",
@@ -458,6 +613,13 @@
         "CAD-CORRA-OIS",
         "CORRA"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Bank of Canada",
+        "source_version": "CORRA Reference Rate",
+        "scope": "CAD overnight CORRA OIS template; effective interval pending primary qualification"
+      },
       "record": {
         "publication_lag_days": 1,
         "publication_calendar_id": "cato",
@@ -488,6 +650,13 @@
         "USD-Deposit",
         "USD-DEPOSIT"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Finstack",
+        "source_version": "embedded-v3",
+        "scope": "Synthetic 1D USD deposit calibration template; not an observed benchmark"
+      },
       "record": {
         "index_settlement_days": 2,
         "currency": "USD",

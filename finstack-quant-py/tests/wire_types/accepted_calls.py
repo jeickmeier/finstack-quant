@@ -421,6 +421,7 @@ def call_ndf_from_trade_date() -> None:
         "tenor": {"count": 3, "unit": "months"},
         "notional": {"amount": "10000000", "currency": "CNY"},
         "contract_rate": 7.25,
+        "quote_convention": "base_per_settlement",
         "domestic_discount_curve_id": "USD-OIS",
         "base_calendar_id": "weekends_only",
         "settlement_calendar_id": "usny",

@@ -4,21 +4,12 @@
 ///
 /// Determines how fixing and contracted forward rates are expressed and settled.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum NdfQuoteConvention {
     /// Rate quoted as base currency per settlement currency (e.g., 7.25 CNY per USD).
     /// Settlement = Notional_base × (1/F_fixing - 1/F_contract)
-    #[default]
     BasePerSettlement,
     /// Rate quoted as settlement currency per base currency (e.g., 0.138 USD per CNY).
     /// Settlement = Notional_base × (F_fixing - F_contract)

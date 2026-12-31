@@ -1,29 +1,34 @@
 //! Loader for CDS conventions embedded in JSON registries.
 
-use super::json::parse_entries;
+use super::json::{RegistrySpec, insert_non_overlapping, parse_entries, validate_calendar_id};
 use crate::market::conventions::ids::{CdsConventionKey, CdsDocClause};
-use crate::market::conventions::{CdsConvention, CdsConventionSpec};
+use crate::market::conventions::{CdsConvention, CdsConventionSpec, DatedConvention};
 use finstack_quant_core::Error;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind};
 
-/// Parsed CDS convention tables used to build
+pub(crate) const SPEC: RegistrySpec = RegistrySpec {
+    name: "CDS",
+    schema: "finstack_quant.instruments.cds.conventions.registry.v2",
+    namespace: "instruments.cds.market_conventions",
+};
+
+/// Parsed CDS convention table used to build
 /// [`ConventionRegistry`](crate::market::conventions::ConventionRegistry).
 #[derive(Debug)]
 pub(crate) struct CdsRegistryTables {
-    /// Explicit `{currency}:{clause}` rows.
-    pub entries: FxHashMap<CdsConventionKey, CdsConventionSpec>,
-    /// `ANY:{family}` fallback rows resolved by the registry.
-    pub any: FxHashMap<CdsConvention, CdsConventionSpec>,
-    /// Explicit regional family per currency (`isda_na` / `isda_eu` / `isda_as`).
-    pub primary_family: FxHashMap<Currency, CdsConvention>,
+    /// Positive data edition.
+    pub edition: u32,
+    /// Explicit `{currency}:{clause}` rows only (no `ANY` fallbacks).
+    pub entries: FxHashMap<CdsConventionKey, Vec<DatedConvention<CdsConventionSpec>>>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CdsConventionsRecord {
     doc_clause: CdsDocClause,
+    family: CdsConvention,
     day_count: DayCount,
     payment_frequency: String,
     business_day_convention: BusinessDayConvention,
@@ -34,17 +39,23 @@ struct CdsConventionsRecord {
 
 impl CdsConventionsRecord {
     fn into_spec(self) -> Result<CdsConventionSpec, Error> {
-        let family = CdsConvention::family_from_doc_clause(self.doc_clause).ok_or_else(|| {
-            Error::Validation(format!(
-                "CDS convention registry record doc_clause {:?} is not a regional family",
-                self.doc_clause
-            ))
-        })?;
-        let payment_frequency =
-            super::json::parse_tenor_field(&self.payment_frequency, "payment_frequency", "CDS")?;
+        if let Some(expected_family) = CdsConvention::family_from_doc_clause(self.doc_clause)
+            && expected_family != self.family
+        {
+            return Err(Error::Validation(format!(
+                "CDS convention registry record doc_clause {:?} requires family {:?}, got {:?}",
+                self.doc_clause, expected_family, self.family
+            )));
+        }
+        validate_calendar_id(&self.calendar_id, "calendar_id", SPEC.name)?;
+        let payment_frequency = super::json::parse_tenor_field(
+            &self.payment_frequency,
+            "payment_frequency",
+            SPEC.name,
+        )?;
 
         Ok(CdsConventionSpec {
-            family,
+            family: self.family,
             calendar_id: self.calendar_id,
             day_count: self.day_count,
             business_day_convention: self.business_day_convention,
@@ -56,37 +67,47 @@ impl CdsConventionsRecord {
 }
 
 /// Load the CDS conventions from the embedded JSON registry.
-///
-/// This loader stores `ANY:<Clause>` fallbacks separately, allowing the embedded
-/// registry to define catch-all conventions that apply to any currency not explicitly
-/// overridden. Explicit currency IDs (e.g., `USD:isda_na`) take precedence over resolved
-/// `ANY` entries and become that currency's primary schedule family.
 pub(crate) fn load_registry() -> Result<CdsRegistryTables, Error> {
     let json = include_str!("../../../../data/conventions/cds_conventions.json");
     load_registry_from_str(json)
 }
 
-fn load_registry_from_str(json: &str) -> Result<CdsRegistryTables, Error> {
-    let parsed_entries = parse_entries::<CdsConventionsRecord>(json, "CDS")?;
+pub(crate) fn load_registry_from_str(json: &str) -> Result<CdsRegistryTables, Error> {
+    let parsed = parse_entries::<CdsConventionsRecord>(json, SPEC)?;
+    let edition = parsed.edition;
 
-    let mut entries: FxHashMap<CdsConventionKey, CdsConventionSpec> = FxHashMap::default();
-    let mut any: FxHashMap<CdsConvention, CdsConventionSpec> = FxHashMap::default();
-    let mut primary_family: FxHashMap<Currency, CdsConvention> = FxHashMap::default();
+    let mut entries: FxHashMap<CdsConventionKey, Vec<DatedConvention<CdsConventionSpec>>> =
+        FxHashMap::default();
 
-    for (ids, record) in parsed_entries {
-        let expected_doc_clause = record.doc_clause;
-        let spec = record.into_spec()?;
-        for key_str in ids {
+    for entry in parsed.entries {
+        let expected_doc_clause = entry.record.doc_clause;
+        let spec = entry.record.into_spec()?;
+        for key_str in entry.ids {
             let (prefix, clause_str) = key_str.split_once(':').ok_or_else(|| {
                 Error::Validation(format!(
-                    "Invalid CDS convention registry id '{}': expected '<Currency>:<DocClause>' or 'ANY:<DocClause>'",
-                    key_str
+                    "Invalid CDS convention registry id '{key_str}': expected '<Currency>:<DocClause>'"
                 ))
             })?;
             if clause_str.contains(':') {
                 return Err(Error::Validation(format!(
-                    "Invalid CDS convention registry id '{}': expected exactly one ':' separator",
-                    key_str
+                    "Invalid CDS convention registry id '{key_str}': expected exactly one ':' separator"
+                )));
+            }
+            if prefix.eq_ignore_ascii_case("ANY") {
+                return Err(Error::Validation(format!(
+                    "Invalid CDS convention registry id '{key_str}': wildcard 'ANY' rows are not permitted"
+                )));
+            }
+
+            let currency = prefix.parse::<Currency>().map_err(|_| {
+                Error::Validation(format!(
+                    "Invalid CDS convention registry id '{key_str}': unknown currency '{prefix}'"
+                ))
+            })?;
+            if currency.to_string() != prefix {
+                return Err(Error::Validation(format!(
+                    "Invalid CDS convention registry id '{key_str}': currency prefix must use exact canonical spelling '{}'",
+                    currency
                 )));
             }
 
@@ -95,36 +116,27 @@ fn load_registry_from_str(json: &str) -> Result<CdsRegistryTables, Error> {
                 .map_err(Error::Validation)?;
             if clause != expected_doc_clause {
                 return Err(Error::Validation(format!(
-                    "CDS convention registry id '{}' doc clause does not match record doc_clause {:?}",
-                    key_str, expected_doc_clause
+                    "CDS convention registry id '{key_str}' doc clause does not match record doc_clause {:?}",
+                    expected_doc_clause
                 )));
             }
 
-            if prefix.eq_ignore_ascii_case("ANY") {
-                any.insert(spec.family, spec.clone());
-            } else if let Ok(currency) = prefix.parse::<Currency>() {
-                if spec.family != CdsConvention::Custom {
-                    primary_family.entry(currency).or_insert(spec.family);
-                }
-                let key = CdsConventionKey {
-                    currency,
-                    doc_clause: clause,
-                };
-                entries.insert(key, spec.clone());
-            } else {
-                return Err(Error::Validation(format!(
-                    "Invalid CDS convention registry id '{}': unknown currency or prefix '{}'",
-                    key_str, prefix
-                )));
-            }
+            let key = CdsConventionKey {
+                currency,
+                doc_clause: clause,
+            };
+            let dated = DatedConvention {
+                edition,
+                effective_from: entry.effective_from,
+                effective_to: entry.effective_to,
+                provenance: entry.provenance.clone(),
+                record: spec.clone(),
+            };
+            insert_non_overlapping(&mut entries, key, &key_str, dated)?;
         }
     }
 
-    Ok(CdsRegistryTables {
-        entries,
-        any,
-        primary_family,
-    })
+    Ok(CdsRegistryTables { edition, entries })
 }
 
 #[cfg(test)]
@@ -132,55 +144,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn explicit_asian_currency_overrides_take_precedence_over_any_defaults() {
+    fn explicit_asian_currency_rows_resolve_without_any_fallbacks() {
         let registry = load_registry().expect("cds registry");
 
-        let aud = registry
-            .entries
-            .get(&CdsConventionKey {
-                currency: Currency::AUD,
-                doc_clause: CdsDocClause::IsdaAs,
-            })
-            .expect("AUD IsdaAs");
-        assert_eq!(aud.calendar_id, "auce");
-        assert_eq!(aud.stub, StubKind::ShortFront);
-        assert_eq!(aud.family, CdsConvention::IsdaAs);
+        for (currency, expected_cal) in [
+            (Currency::AUD, "auce"),
+            (Currency::NZD, "nzau"),
+            (Currency::HKD, "hkhk"),
+            (Currency::SGD, "sgsi"),
+        ] {
+            let rows = registry
+                .entries
+                .get(&CdsConventionKey {
+                    currency,
+                    doc_clause: CdsDocClause::IsdaAs,
+                })
+                .expect("explicit Asian row");
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].record.calendar_id, expected_cal);
+            assert_eq!(rows[0].record.stub, StubKind::ShortFront);
+            assert_eq!(rows[0].record.family, CdsConvention::IsdaAs);
+        }
+    }
 
-        let nzd = registry
-            .entries
-            .get(&CdsConventionKey {
-                currency: Currency::NZD,
-                doc_clause: CdsDocClause::IsdaAs,
-            })
-            .expect("NZD IsdaAs");
-        assert_eq!(nzd.calendar_id, "nzau");
+    #[test]
+    fn wildcard_any_rows_are_rejected() {
+        let json = r#"{
+            "schema": "finstack_quant.instruments.cds.conventions.registry.v2",
+            "namespace": "instruments.cds.market_conventions",
+            "version": 5,
+            "entries": [
+                {
+                    "ids": ["ANY:isda_na"],
+                    "effective_from": null,
+                    "effective_to": null,
+                    "provenance": {
+                        "authority": "ISDA",
+                        "source_version": "test",
+                        "scope": "wildcard test"
+                    },
+                    "record": {
+                        "doc_clause": "isda_na",
+                        "family": "isda_na",
+                        "day_count": "act_360",
+                        "payment_frequency": "3M",
+                        "business_day_convention": "following",
+                        "stub_convention": "short_front",
+                        "settlement_days": 3,
+                        "calendar_id": "usny"
+                    }
+                }
+            ]
+        }"#;
 
-        let hkd = registry
-            .entries
-            .get(&CdsConventionKey {
-                currency: Currency::HKD,
-                doc_clause: CdsDocClause::IsdaAs,
-            })
-            .expect("HKD IsdaAs");
-        assert_eq!(hkd.calendar_id, "hkhk");
-
-        let sgd = registry
-            .entries
-            .get(&CdsConventionKey {
-                currency: Currency::SGD,
-                doc_clause: CdsDocClause::IsdaAs,
-            })
-            .expect("SGD IsdaAs");
-        assert_eq!(sgd.calendar_id, "sgsi");
-
-        assert_eq!(
-            registry.primary_family.get(&Currency::AUD),
-            Some(&CdsConvention::IsdaAs)
-        );
-        assert_eq!(
-            registry.primary_family.get(&Currency::SEK),
-            Some(&CdsConvention::IsdaEu)
-        );
+        let err = load_registry_from_str(json).expect_err("ANY fallback must fail");
+        assert!(err.to_string().contains("ANY"), "unexpected error: {err}");
     }
 
     #[test]
@@ -188,18 +206,26 @@ mod tests {
         let json = r#"{
             "schema": "finstack_quant.instruments.cds.conventions.registry.v2",
             "namespace": "instruments.cds.market_conventions",
-            "version": 1,
+            "version": 5,
             "entries": [
                 {
                     "ids": ["USD-isda_na"],
+                    "effective_from": null,
+                    "effective_to": null,
+                    "provenance": {
+                        "authority": "ISDA",
+                        "source_version": "test",
+                        "scope": "malformed id test"
+                    },
                     "record": {
                         "doc_clause": "isda_na",
+                        "family": "isda_na",
                         "day_count": "act_360",
                         "payment_frequency": "3M",
                         "business_day_convention": "modified_following",
                         "stub_convention": "short_front",
                         "settlement_days": 3,
-                        "calendar_id": "nyse"
+                        "calendar_id": "usny"
                     }
                 }
             ]
@@ -218,18 +244,26 @@ mod tests {
         let json = r#"{
             "schema": "finstack_quant.instruments.cds.conventions.registry.v2",
             "namespace": "instruments.cds.market_conventions",
-            "version": 1,
+            "version": 5,
             "entries": [
                 {
                     "ids": ["USD:isda_eu"],
+                    "effective_from": null,
+                    "effective_to": null,
+                    "provenance": {
+                        "authority": "ISDA",
+                        "source_version": "test",
+                        "scope": "mismatch test"
+                    },
                     "record": {
                         "doc_clause": "isda_na",
+                        "family": "isda_na",
                         "day_count": "act_360",
                         "payment_frequency": "3M",
                         "business_day_convention": "modified_following",
                         "stub_convention": "short_front",
                         "settlement_days": 3,
-                        "calendar_id": "nyse"
+                        "calendar_id": "usny"
                     }
                 }
             ]

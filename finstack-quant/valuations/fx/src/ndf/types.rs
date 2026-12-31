@@ -338,8 +338,10 @@ pub struct NdfTradeDateParams {
     pub tenor: Tenor,
     /// Notional in `base_currency`.
     pub notional: Money,
-    /// Contract forward rate, base currency per unit of settlement currency.
+    /// Contract forward rate expressed in `quote_convention` units.
     pub contract_rate: f64,
+    /// Explicit quote orientation for `contract_rate` and subsequent fixings.
+    pub quote_convention: NdfQuoteConvention,
     /// Settlement-currency discount curve identifier.
     pub domestic_discount_curve_id: CurveId,
     /// Base-currency holiday calendar id (may itself be a composite).
@@ -502,6 +504,7 @@ impl Ndf {
             tenor,
             notional,
             contract_rate,
+            quote_convention,
             domestic_discount_curve_id,
             base_calendar_id,
             settlement_calendar_id,
@@ -551,7 +554,7 @@ impl Ndf {
             .notional(notional)
             .contract_rate(contract_rate)
             .domestic_discount_curve_id(domestic_discount_curve_id)
-            .quote_convention(NdfQuoteConvention::BasePerSettlement)
+            .quote_convention(quote_convention)
             .base_calendar_id_opt(Some(base_calendar_id.into()))
             .settlement_calendar_id_opt(Some(settlement_calendar_id.into()))
             .attributes(Attributes::new())

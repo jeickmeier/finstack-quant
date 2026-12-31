@@ -4,7 +4,17 @@
   "version": 1,
   "entries": [
     {
-      "ids": ["EUR/USD-XCCY", "EURUSD-XCCY"],
+      "ids": [
+        "EUR/USD-XCCY",
+        "EURUSD-XCCY"
+      ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ARRC / Owner Decision 2026-12-22",
+        "source_version": "ARRC Interdealer XCCY Conventions (2020) s1.4; joint T+2 payment lag",
+        "scope": "EUR/USD SOFR-vs-ESTR MtM-resetting cross-currency basis swap (Leg2 resets)"
+      },
       "record": {
         "base_currency": "EUR",
         "quote_currency": "USD",
@@ -17,7 +27,11 @@
         "business_day_convention": "modified_following",
         "base_calendar_id": "target2",
         "quote_calendar_id": "usny",
-        "notional_exchange": {"mtm_resetting": {"resetting_side": "leg2"}}
+        "notional_exchange": {
+          "mtm_resetting": {
+            "resetting_side": "leg2"
+          }
+        }
       }
     }
   ]

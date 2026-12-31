@@ -1,46 +1,67 @@
 {
-    "schema": "finstack_quant.instruments.swaption.conventions.registry.v1",
-    "namespace": "instruments.swaption.market_conventions",
-    "version": 1,
-    "entries": [
-        {
-            "ids": [
-                "USD"
-            ],
-            "record": {
-                "calendar_id": "nyse",
-                "settlement_days": 2,
-                "business_day_convention": "modified_following",
-                "fixed_leg_frequency": "1Y",
-                "fixed_leg_day_count": "act_360",
-                "float_leg_index": "USD-SOFR-OIS"
-            }
-        },
-        {
-            "ids": [
-                "USD-Annual"
-            ],
-            "record": {
-                "calendar_id": "nyse",
-                "settlement_days": 2,
-                "business_day_convention": "modified_following",
-                "fixed_leg_frequency": "1Y",
-                "fixed_leg_day_count": "30_360",
-                "float_leg_index": "USD-SOFR"
-            }
-        },
-        {
-            "ids": [
-                "EUR"
-            ],
-            "record": {
-                "calendar_id": "target2",
-                "settlement_days": 2,
-                "business_day_convention": "modified_following",
-                "fixed_leg_frequency": "1Y",
-                "fixed_leg_day_count": "30_360",
-                "float_leg_index": "EUR-EURIBOR-6M"
-            }
-        }
-    ]
+  "schema": "finstack_quant.instruments.swaption.conventions.registry.v1",
+  "namespace": "instruments.swaption.market_conventions",
+  "version": 2,
+  "entries": [
+    {
+      "ids": [
+        "USD"
+      ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ARRC / ISDA",
+        "source_version": "SOFR Swaption Convention (edition v2; usny calendar)",
+        "scope": "USD annual Act/360 SOFR OIS swaption"
+      },
+      "record": {
+        "calendar_id": "usny",
+        "settlement_days": 2,
+        "business_day_convention": "modified_following",
+        "fixed_leg_frequency": "1Y",
+        "fixed_leg_day_count": "act_360",
+        "float_leg_index": "USD-SOFR-OIS"
+      }
+    },
+    {
+      "ids": [
+        "USD-Annual"
+      ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "Finstack",
+        "source_version": "embedded-v2 (usny calendar)",
+        "scope": "USD annual 30/360 SOFR swaption template"
+      },
+      "record": {
+        "calendar_id": "usny",
+        "settlement_days": 2,
+        "business_day_convention": "modified_following",
+        "fixed_leg_frequency": "1Y",
+        "fixed_leg_day_count": "30_360",
+        "float_leg_index": "USD-SOFR"
+      }
+    },
+    {
+      "ids": [
+        "EUR"
+      ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ISDA / EMMI",
+        "source_version": "EUR 6M EURIBOR Swaption Convention (edition v2)",
+        "scope": "EUR annual 30/360 EURIBOR-6M swaption"
+      },
+      "record": {
+        "calendar_id": "target2",
+        "settlement_days": 2,
+        "business_day_convention": "modified_following",
+        "fixed_leg_frequency": "1Y",
+        "fixed_leg_day_count": "30_360",
+        "float_leg_index": "EUR-EURIBOR-6M"
+      }
+    }
+  ]
 }

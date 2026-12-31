@@ -1465,9 +1465,9 @@ fn recalibrated_metrics_use_the_cds_convention_family() {
 
     let as_of = date!(2024 - 03 - 20);
     let maturity = date!(2029 - 03 - 20);
-    let market = market_with_clause_recipe(as_of, CdsDocClause::IsdaAs);
+    let market = market_with_clause_recipe(as_of, CdsDocClause::IsdaNa);
     let mut cds = create_test_cds(as_of, maturity);
-    cds.convention = CdsConvention::IsdaAs;
+    cds.convention = CdsConvention::IsdaNa;
     cds.doc_clause = None;
     let result = cds
         .price_with_metrics(
@@ -1476,7 +1476,7 @@ fn recalibrated_metrics_use_the_cds_convention_family() {
             &RECALIBRATED_METRICS,
             crate::instruments::test_support::credit::pricing_options(),
         )
-        .unwrap_or_else(|err| panic!("isda_as recipe: {err}"));
+        .unwrap_or_else(|err| panic!("isda_na recipe: {err}"));
     for id in &RECALIBRATED_METRICS {
         assert!(result.get_measures()[id.as_str()].is_finite(), "{id:?}");
     }
@@ -1491,7 +1491,7 @@ fn recalibrated_metrics_use_the_cds_convention_family() {
             &[MetricId::Cs01],
             crate::instruments::test_support::credit::pricing_options(),
         )
-        .expect_err("isda_eu against an isda_as recipe");
+        .expect_err("isda_eu against an isda_na recipe");
     assert!(
         err.to_string().contains("conflicts with stored clause"),
         "{err}"

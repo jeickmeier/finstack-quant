@@ -185,18 +185,29 @@ pub(crate) struct XccyPeriodProjectionArgs<'a> {
 impl XccySwap {
     /// Convenience constructor.
     ///
-    /// Dates and stub conventions are now owned by each leg.
+    /// Dates and stub conventions are owned by each leg; `notional_exchange`
+    /// must be stated explicitly (no implicit `InitialAndFinal` default).
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Unique instrument identifier.
+    /// * `leg1` - First floating leg (notional, direction, and schedule terms).
+    /// * `leg2` - Second floating leg (distinct currency from `leg1`).
+    /// * `notional_exchange` - Explicit principal exchange mode (`None`, `Final`,
+    ///   `InitialAndFinal`, or `MtmResetting { resetting_side }`).
+    /// * `reporting_currency` - Output currency for PV reporting.
     pub fn new(
         id: impl Into<InstrumentId>,
         leg1: XccySwapLeg,
         leg2: XccySwapLeg,
+        notional_exchange: NotionalExchange,
         reporting_currency: Currency,
     ) -> Self {
         Self {
             id: id.into(),
             leg1,
             leg2,
-            notional_exchange: NotionalExchange::InitialAndFinal,
+            notional_exchange,
             reporting_currency,
             allow_calendar_fallback: false,
             instrument_pricing_overrides: Default::default(),
@@ -260,7 +271,13 @@ impl XccySwap {
             },
         };
 
-        let mut swap = Self::new("XCCY-USDEUR-5Y", usd_leg, eur_leg, Currency::USD);
+        let mut swap = Self::new(
+            "XCCY-USDEUR-5Y",
+            usd_leg,
+            eur_leg,
+            NotionalExchange::InitialAndFinal,
+            Currency::USD,
+        );
         swap.allow_calendar_fallback = true;
         Ok(swap)
     }

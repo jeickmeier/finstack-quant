@@ -196,7 +196,13 @@ fn xccy_swap_exposes_cashflow_provider_bridge() {
             end_of_month: false,
         },
     };
-    let mut swap = XccySwap::new("XCCY-BRIDGE", leg1, leg2, Currency::USD);
+    let mut swap = XccySwap::new(
+        "XCCY-BRIDGE",
+        leg1,
+        leg2,
+        finstack_quant_valuations::instruments::NotionalExchange::InitialAndFinal,
+        Currency::USD,
+    );
     swap.allow_calendar_fallback = true;
 
     assert_provider(&swap);

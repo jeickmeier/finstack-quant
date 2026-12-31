@@ -99,6 +99,10 @@ fn test_commodity_forward_creation() {
         .forward_curve_id(CurveId::new("CL-FWD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::new())
         .build()
         .expect("should build");
@@ -153,6 +157,10 @@ fn test_commodity_forward_with_quoted_forward() {
         .forward_curve_id(CurveId::new("GC-FWD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::new())
         .build()
         .expect("should build");
@@ -189,6 +197,10 @@ fn test_commodity_forward_at_market_npv_near_zero() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -223,6 +235,10 @@ fn test_commodity_forward_off_market_long() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -257,6 +273,10 @@ fn test_commodity_forward_off_market_short() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -287,6 +307,10 @@ fn test_commodity_forward_position_sign_symmetry() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -301,6 +325,10 @@ fn test_commodity_forward_position_sign_symmetry() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -360,11 +388,13 @@ fn test_commodity_forward_convention_defaults() {
         .build()
         .expect("should build");
 
-    // WTI convention: T+2, Following, CME calendar (NYMEX)
-    assert_eq!(forward.effective_settlement_days(), 2);
+    // WTI convention: T+2, Following, explicit usny settlement calendar
+    assert_eq!(forward.effective_settlement_days().expect("days"), 2);
     assert_eq!(forward.settlement_calendar_id.as_deref(), Some("usny"));
     assert_eq!(
-        forward.effective_settlement_business_day_convention(),
+        forward
+            .effective_settlement_business_day_convention()
+            .expect("bdc"),
         BusinessDayConvention::Following
     );
 
@@ -388,10 +418,12 @@ fn test_commodity_forward_convention_defaults() {
         .build()
         .expect("should build");
 
-    assert_eq!(gold_forward.effective_settlement_days(), 2);
+    assert_eq!(gold_forward.effective_settlement_days().expect("days"), 2);
     assert_eq!(gold_forward.settlement_calendar_id.as_deref(), Some("usny"));
     assert_eq!(
-        gold_forward.effective_settlement_business_day_convention(),
+        gold_forward
+            .effective_settlement_business_day_convention()
+            .expect("bdc"),
         BusinessDayConvention::ModifiedFollowing
     );
 }
@@ -423,9 +455,11 @@ fn test_commodity_forward_explicit_override_convention() {
         .expect("should build");
 
     // Explicit values take precedence over convention
-    assert_eq!(forward.effective_settlement_days(), 1);
+    assert_eq!(forward.effective_settlement_days().expect("days"), 1);
     assert_eq!(
-        forward.effective_settlement_business_day_convention(),
+        forward
+            .effective_settlement_business_day_convention()
+            .expect("bdc"),
         BusinessDayConvention::ModifiedFollowing
     );
     // Calendar still comes from convention
@@ -434,10 +468,8 @@ fn test_commodity_forward_explicit_override_convention() {
 
 #[test]
 fn test_commodity_forward_no_convention_defaults() {
-    use finstack_quant_core::dates::BusinessDayConvention;
-
-    // No convention set - should use hardcoded defaults
-    let forward = CommodityForward::builder()
+    // No convention or explicit lag/BDC set — must reject instead of defaulting to 2/Following.
+    let err = CommodityForward::builder()
         .id(InstrumentId::new("NO-CONV-TEST"))
         .underlying(CommodityUnderlyingParams::new(
             "Energy",
@@ -453,14 +485,32 @@ fn test_commodity_forward_no_convention_defaults() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
         .build()
-        .expect("should build");
+        .expect_err("omitted settlement lag and BDC must fail");
+    assert!(err.to_string().contains("settlement_days"), "{err}");
 
-    // Defaults: T+2, Following, no calendar
-    assert_eq!(forward.effective_settlement_days(), 2);
-    assert_eq!(forward.settlement_calendar_id.as_deref(), Some("usny"));
-    assert_eq!(
-        forward.effective_settlement_business_day_convention(),
-        BusinessDayConvention::Following
+    let err_bdc = CommodityForward::builder()
+        .id(InstrumentId::new("NO-BDC-TEST"))
+        .underlying(CommodityUnderlyingParams::new(
+            "Energy",
+            "CL",
+            "BBL",
+            Currency::USD,
+        ))
+        .quantity(1000.0)
+        .multiplier(1.0)
+        .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
+        .position(Position::Long)
+        .forward_curve_id(CurveId::new("WTI-FORWARD"))
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .build()
+        .expect_err("omitted settlement BDC must fail");
+    assert!(
+        err_bdc
+            .to_string()
+            .contains("settlement_business_day_convention"),
+        "{err_bdc}"
     );
 }
 
@@ -501,6 +551,10 @@ fn test_cashflow_provider_emits_contractual_invoice_flow() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 

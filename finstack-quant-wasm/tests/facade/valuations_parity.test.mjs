@@ -1202,7 +1202,6 @@ test('convention registry lookups match Python', () => {
   const expected = parity.conventions;
   same(plain(registry.requireRateIndex('USD-SOFR-OIS')), expected.rate_index, 'rate index');
   same(plain(registry.resolveCds('USD', 'isda_na')), expected.cds, 'cds');
-  assert.equal(registry.primaryCdsFamily('EUR'), expected.primary_cds_family);
   same(plain(registry.requireSwaption('USD')), expected.swaption, 'swaption');
   same(plain(registry.requireInflationSwap('USD-CPI')), expected.inflation_swap, 'inflation swap');
   same(plain(registry.requireIrFuture('CME:SR3')), expected.ir_future, 'ir future');

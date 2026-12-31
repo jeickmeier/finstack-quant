@@ -113,8 +113,11 @@ class Ndf(_FactoryOnly):
             - ``notional`` (Money | dict): notional in ``base_currency``, a
               ``Money`` or its wire dict
               ``{"amount": "10000000", "currency": "CNY"}``.
-            - ``contract_rate`` (float): contract forward rate, base currency
-              per unit of settlement currency (``7.25`` CNY per USD).
+            - ``contract_rate`` (float): contract forward rate in
+              ``quote_convention`` units (e.g. ``7.25`` CNY per USD for
+              ``"base_per_settlement"``).
+            - ``quote_convention`` (str): explicit quote orientation:
+              ``"base_per_settlement"`` or ``"settlement_per_base"``.
             - ``domestic_discount_curve_id`` (str): settlement-currency discount
               curve.
             - ``base_calendar_id`` / ``settlement_calendar_id`` (str): holiday
@@ -159,6 +162,7 @@ class Ndf(_FactoryOnly):
         ...     "tenor": {"count": 3, "unit": "months"},
         ...     "notional": {"amount": "10000000", "currency": "CNY"},
         ...     "contract_rate": 7.25,
+        ...     "quote_convention": "base_per_settlement",
         ...     "domestic_discount_curve_id": "USD-OIS",
         ...     "base_calendar_id": "weekends_only",
         ...     "settlement_calendar_id": "usny",

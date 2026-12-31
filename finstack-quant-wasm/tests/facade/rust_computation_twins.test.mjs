@@ -452,25 +452,28 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
     (e) => e.kind === 'not_found'
   );
 
-  const ndf = spec(
-    Ndf.fromTradeDate({
-      id: 'USDCNY-NDF-3M',
-      base_currency: 'CNY',
-      settlement_currency: 'USD',
-      trade_date: '2025-01-15',
-      tenor: { count: 3, unit: 'months' },
-      notional: { amount: '10000000', currency: 'CNY' },
-      contract_rate: 7.25,
-      domestic_discount_curve_id: 'USD-OIS',
-      base_calendar_id: 'weekends_only',
-      settlement_calendar_id: 'usny',
-      settlement_days: 2,
-      fixing_offset_days: 2,
-      business_day_convention: 'modified_following',
-      preserve_business_eom: false,
-    })
-  );
+  const ndfParams = {
+    id: 'USDCNY-NDF-3M',
+    base_currency: 'CNY',
+    settlement_currency: 'USD',
+    trade_date: '2025-01-15',
+    tenor: { count: 3, unit: 'months' },
+    notional: { amount: '10000000', currency: 'CNY' },
+    contract_rate: 7.25,
+    quote_convention: 'base_per_settlement',
+    domestic_discount_curve_id: 'USD-OIS',
+    base_calendar_id: 'weekends_only',
+    settlement_calendar_id: 'usny',
+    settlement_days: 2,
+    fixing_offset_days: 2,
+    business_day_convention: 'modified_following',
+    preserve_business_eom: false,
+  };
+  const ndf = spec(Ndf.fromTradeDate(ndfParams));
   assert.deepEqual([ndf.fixing_date, ndf.maturity], ['2025-04-15', '2025-04-17']);
+  assert.equal(ndf.quote_convention, 'base_per_settlement');
+  const { quote_convention: _omitted, ...missingQuoteConvention } = ndfParams;
+  assert.throws(() => Ndf.fromTradeDate(missingQuoteConvention));
 
   const cms = spec(
     CmsSwap.fromSchedule({

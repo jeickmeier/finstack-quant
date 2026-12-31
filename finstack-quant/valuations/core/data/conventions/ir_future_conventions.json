@@ -8,6 +8,13 @@
         "CME:SR3",
         "SR3"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group",
+        "source_version": "CME Rulebook Chapter 460",
+        "scope": "Three-Month SOFR Futures; near-expiry 0.0025/$6.25 tick tier (base tier 0.005/$12.50)"
+      },
       "record": {
         "index_id": "USD-SOFR",
         "compounding": {
@@ -30,6 +37,13 @@
         "CME:ED",
         "ED"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group",
+        "source_version": "Legacy Eurodollar Futures (Chadv23-121)",
+        "scope": "Historical reference only; converted to SOFR in 2023"
+      },
       "record": {
         "index_id": "USD-LIBOR-3M",
         "compounding": "simple",
@@ -48,6 +62,13 @@
         "CME:SR1",
         "SR1"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group",
+        "source_version": "CME Rulebook Chapter 461",
+        "scope": "One-Month SOFR Futures; $20.835 rounded tick value"
+      },
       "record": {
         "index_id": "USD-SOFR",
         "compounding": "simple_average",
@@ -66,6 +87,13 @@
         "CME:ZQ",
         "ZQ"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "CME Group / CBOT",
+        "source_version": "CBOT 30-Day Fed Funds Futures",
+        "scope": "One-Month Fed Funds Futures; $20.835 rounded tick value"
+      },
       "record": {
         "index_id": "USD-FEDFUNDS",
         "compounding": "simple_average",
@@ -84,6 +112,13 @@
         "MX:COA",
         "COA"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "TMX / Montreal Exchange",
+        "source_version": "COA Contract Specification",
+        "scope": "One-Month CORRA Futures"
+      },
       "record": {
         "index_id": "CAD-CORRA",
         "compounding": {
@@ -106,6 +141,13 @@
         "MX:CRA",
         "CRA"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "TMX / Montreal Exchange",
+        "source_version": "CRA Contract Specification",
+        "scope": "Three-Month CORRA Futures"
+      },
       "record": {
         "index_id": "CAD-CORRA",
         "compounding": {
@@ -129,6 +171,13 @@
         "ER",
         "EURIBOR3M"
       ],
+      "effective_from": null,
+      "effective_to": null,
+      "provenance": {
+        "authority": "ICE Futures Europe",
+        "source_version": "Three-Month Euribor Contract Spec",
+        "scope": "Three-Month EURIBOR Futures"
+      },
       "record": {
         "index_id": "EUR-EURIBOR-3M",
         "compounding": "simple",

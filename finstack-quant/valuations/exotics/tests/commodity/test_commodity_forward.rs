@@ -73,6 +73,10 @@ fn test_commodity_forward_pricing_with_quoted_forward() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::new())
         .build()
         .expect("should build");
@@ -122,6 +126,10 @@ fn test_commodity_forward_pricing_expired() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::new())
         .build()
         .expect("should build");
@@ -155,6 +163,10 @@ fn test_commodity_forward_forward_price_from_curve() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::new())
         .build()
         .expect("should build");
@@ -195,6 +207,10 @@ fn test_commodity_forward_at_market_npv_zero() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::new())
         .build()
         .expect("should build");
@@ -232,6 +248,10 @@ fn test_commodity_forward_long_short_symmetry() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -251,6 +271,10 @@ fn test_commodity_forward_long_short_symmetry() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -290,6 +314,10 @@ fn test_commodity_forward_round_trip_at_market() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -316,6 +344,10 @@ fn test_commodity_forward_round_trip_at_market() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -364,6 +396,10 @@ fn test_commodity_forward_analytical_parity() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 
@@ -415,6 +451,10 @@ fn test_commodity_forward_delta_analytical() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .build()
         .expect("should build");
 

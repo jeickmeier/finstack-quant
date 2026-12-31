@@ -39,8 +39,9 @@ pub(crate) mod loaders;
 pub(crate) mod registry;
 
 pub use defs::{
-    CdsConvention, CdsConventionSpec, CdsValuationConvention, InflationSwapConventions,
-    IrFutureConventions, IrFutureReferencePeriod, RateIndexConventions, RateIndexKind,
-    SwaptionConventions, XccyConventions,
+    CdsConvention, CdsConventionSpec, CdsValuationConvention, ConventionFamily,
+    ConventionProvenance, DatedConvention, InflationSwapConventions, IrFutureConventions,
+    IrFutureReferencePeriod, RateIndexConventions, RateIndexKind, SwaptionConventions,
+    XccyConventions,
 };
 pub use registry::ConventionRegistry;

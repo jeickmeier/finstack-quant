@@ -16,62 +16,53 @@ use finstack_quant_core::dates::{DayCount, calendar_by_id_strict};
 use finstack_quant_valuations_core::market::conventions::CdsConvention;
 use time::Month;
 
+fn cds_spec(
+    currency: finstack_quant_core::currency::Currency,
+    convention: CdsConvention,
+) -> &'static finstack_quant_valuations_core::market::conventions::CdsConventionSpec {
+    use finstack_quant_valuations_core::market::conventions::{
+        ConventionRegistry, ids::CdsConventionKey,
+    };
+    ConventionRegistry::try_global()
+        .expect("CDS registry")
+        .resolve_cds(&CdsConventionKey {
+            currency,
+            doc_clause: convention.as_doc_clause(),
+        })
+        .expect("explicit CDS convention row")
+}
+
 /// Verify that all CDS convention calendar IDs resolve to valid calendars.
 #[test]
 fn test_cds_convention_calendars_resolve() {
-    // North American convention names the New York bank-holiday calendar
-    let na_calendar_id = CdsConvention::IsdaNa
-        .get_spec()
-        .expect("CDS registry")
+    use finstack_quant_core::currency::Currency;
+    let na_calendar_id = cds_spec(Currency::USD, CdsConvention::IsdaNa)
         .calendar_id
         .as_str();
     assert_eq!(na_calendar_id, "usny");
-    let na_calendar = calendar_by_id_strict(na_calendar_id);
-    assert!(
-        na_calendar.is_ok(),
-        "North American calendar '{}' should resolve to a valid calendar",
-        na_calendar_id
-    );
+    assert!(calendar_by_id_strict(na_calendar_id).is_ok());
 
-    // European convention should resolve to TARGET2 calendar
-    let eu_calendar_id = CdsConvention::IsdaEu
-        .get_spec()
-        .expect("CDS registry")
+    let eu_calendar_id = cds_spec(Currency::EUR, CdsConvention::IsdaEu)
         .calendar_id
         .as_str();
-    let eu_calendar = calendar_by_id_strict(eu_calendar_id);
-    assert!(
-        eu_calendar.is_ok(),
-        "European calendar '{}' should resolve to a valid calendar",
-        eu_calendar_id
-    );
+    assert!(calendar_by_id_strict(eu_calendar_id).is_ok());
 
-    // Asian convention should resolve to Tokyo calendar
-    let as_calendar_id = CdsConvention::IsdaAs
-        .get_spec()
-        .expect("CDS registry")
+    let as_calendar_id = cds_spec(Currency::JPY, CdsConvention::IsdaAs)
         .calendar_id
         .as_str();
-    let as_calendar = calendar_by_id_strict(as_calendar_id);
-    assert!(
-        as_calendar.is_ok(),
-        "Asian calendar '{}' should resolve to a valid calendar",
-        as_calendar_id
-    );
+    assert!(calendar_by_id_strict(as_calendar_id).is_ok());
 }
 
 /// The regional records are separate from the clean CDS protection and cash clocks.
 #[test]
 fn test_cds_registry_settlement_days() {
-    for (family, days) in [
-        (CdsConvention::IsdaNa, 3),
-        (CdsConvention::IsdaEu, 1),
-        (CdsConvention::IsdaAs, 3),
+    use finstack_quant_core::currency::Currency;
+    for (currency, family, days) in [
+        (Currency::USD, CdsConvention::IsdaNa, 3),
+        (Currency::EUR, CdsConvention::IsdaEu, 1),
+        (Currency::JPY, CdsConvention::IsdaAs, 3),
     ] {
-        assert_eq!(
-            family.get_spec().expect("CDS registry").settlement_days,
-            days
-        );
+        assert_eq!(cds_spec(currency, family).settlement_days, days);
     }
 }
 
@@ -81,32 +72,19 @@ fn test_cds_registry_settlement_days() {
 /// - Asia: ACT/360
 #[test]
 fn test_cds_day_count_conventions() {
-    // North American: ACT/360
+    use finstack_quant_core::currency::Currency;
     assert_eq!(
-        CdsConvention::IsdaNa
-            .get_spec()
-            .expect("CDS registry")
-            .day_count,
+        cds_spec(Currency::USD, CdsConvention::IsdaNa).day_count,
         DayCount::Act360,
         "North American CDS should use ACT/360"
     );
-
-    // European: ACT/360
     assert_eq!(
-        CdsConvention::IsdaEu
-            .get_spec()
-            .expect("CDS registry")
-            .day_count,
+        cds_spec(Currency::EUR, CdsConvention::IsdaEu).day_count,
         DayCount::Act360,
         "European CDS should use ACT/360"
     );
-
-    // Asian: ACT/360
     assert_eq!(
-        CdsConvention::IsdaAs
-            .get_spec()
-            .expect("CDS registry")
-            .day_count,
+        cds_spec(Currency::JPY, CdsConvention::IsdaAs).day_count,
         DayCount::Act360,
         "Asian CDS should use ACT/360"
     );
@@ -222,43 +200,38 @@ fn test_tokyo_calendar_holidays() {
 fn test_cds_conventions_consistency() {
     use finstack_quant_core::dates::BusinessDayConvention;
 
-    for (convention, expected_business_day_convention) in [
-        (CdsConvention::IsdaNa, BusinessDayConvention::Following),
+    use finstack_quant_core::currency::Currency;
+    for (currency, convention, expected_business_day_convention) in [
         (
+            Currency::USD,
+            CdsConvention::IsdaNa,
+            BusinessDayConvention::Following,
+        ),
+        (
+            Currency::EUR,
             CdsConvention::IsdaEu,
             BusinessDayConvention::ModifiedFollowing,
         ),
         (
+            Currency::JPY,
             CdsConvention::IsdaAs,
             BusinessDayConvention::ModifiedFollowing,
         ),
     ] {
-        // All conventions should have quarterly payment frequency
-        let frequency = convention.get_spec().expect("CDS registry").frequency;
+        let spec = cds_spec(currency, convention);
         assert_eq!(
-            frequency.months(),
+            spec.frequency.months(),
             Some(3),
             "{:?} should have quarterly (3M) payment frequency",
             convention
         );
-
-        // North America rolls Following; the other regional records carry
-        // Modified Following. Standard CDS dates are 20ths, so the two rules
-        // give the same coupon dates.
-        let business_day_convention = convention
-            .get_spec()
-            .expect("CDS registry")
-            .business_day_convention;
         assert_eq!(
-            business_day_convention, expected_business_day_convention,
+            spec.business_day_convention, expected_business_day_convention,
             "{:?} business day convention",
             convention
         );
-
-        // All conventions should use Short Front stub
-        let stub = convention.get_spec().expect("CDS registry").stub;
         assert_eq!(
-            stub,
+            spec.stub,
             finstack_quant_core::dates::StubKind::ShortFront,
             "{:?} should use Short Front stub convention",
             convention
@@ -266,55 +239,34 @@ fn test_cds_conventions_consistency() {
     }
 }
 
-/// Each supported currency must have its primary family registered.
+/// Each supported currency must have its explicit regional row registered with no fallback.
 #[test]
-fn test_cds_convention_currency_detection() {
+fn test_cds_convention_currency_rows_are_explicit() {
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+    use finstack_quant_valuations_core::market::conventions::{
+        ConventionRegistry, ids::CdsConventionKey,
+    };
 
     let registry = ConventionRegistry::try_global().expect("CDS registry");
-
-    // North American currencies
-    assert_eq!(
-        registry.primary_cds_family(Currency::USD),
-        Some(CdsConvention::IsdaNa)
-    );
-    assert_eq!(
-        registry.primary_cds_family(Currency::CAD),
-        Some(CdsConvention::IsdaNa)
-    );
-
-    // European currencies
-    assert_eq!(
-        registry.primary_cds_family(Currency::EUR),
-        Some(CdsConvention::IsdaEu)
-    );
-    assert_eq!(
-        registry.primary_cds_family(Currency::GBP),
-        Some(CdsConvention::IsdaEu)
-    );
-    assert_eq!(
-        registry.primary_cds_family(Currency::CHF),
-        Some(CdsConvention::IsdaEu)
-    );
-
-    // Asian currencies
-    assert_eq!(
-        registry.primary_cds_family(Currency::JPY),
-        Some(CdsConvention::IsdaAs)
-    );
-    assert_eq!(
-        registry.primary_cds_family(Currency::AUD),
-        Some(CdsConvention::IsdaAs)
-    );
-    assert_eq!(
-        registry.primary_cds_family(Currency::HKD),
-        Some(CdsConvention::IsdaAs)
-    );
-    assert_eq!(
-        registry.primary_cds_family(Currency::SGD),
-        Some(CdsConvention::IsdaAs)
-    );
+    for (currency, family) in [
+        (Currency::USD, CdsConvention::IsdaNa),
+        (Currency::CAD, CdsConvention::IsdaNa),
+        (Currency::EUR, CdsConvention::IsdaEu),
+        (Currency::GBP, CdsConvention::IsdaEu),
+        (Currency::CHF, CdsConvention::IsdaEu),
+        (Currency::JPY, CdsConvention::IsdaAs),
+        (Currency::AUD, CdsConvention::IsdaAs),
+        (Currency::HKD, CdsConvention::IsdaAs),
+        (Currency::SGD, CdsConvention::IsdaAs),
+    ] {
+        let spec = registry
+            .resolve_cds(&CdsConventionKey {
+                currency,
+                doc_clause: family.as_doc_clause(),
+            })
+            .expect("explicit CDS row");
+        assert_eq!(spec.family, family);
+    }
 }
 
 /// Standard CDS use the trade currency within the selected regional family.

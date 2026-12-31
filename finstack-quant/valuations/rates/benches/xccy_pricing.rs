@@ -252,7 +252,7 @@ fn make_xccy(base: Date, maturity: Date, exchange: NotionalExchange) -> XccySwap
         },
     };
 
-    XccySwap::new("XCCY-BENCH", leg_usd, leg_eur, Currency::USD).with_notional_exchange(exchange)
+    XccySwap::new("XCCY-BENCH", leg_usd, leg_eur, exchange, Currency::USD)
 }
 
 // Benchmark: tenor scaling (InitialAndFinal exchange)

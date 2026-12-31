@@ -82,19 +82,6 @@ impl JsConventionRegistry {
         to_js_value(registry()?.resolve_cds(&key).map_err(to_js_err)?)
     }
 
-    /// Primary CDS convention family of a currency (mirrors Rust `ConventionRegistry::primary_cds_family`).
-    /// @param currency - ISO-4217 currency code, e.g. `"EUR"`.
-    /// @returns The convention family serde name (for example `"isda_eu"`), or `null` when the currency has none.
-    /// @throws Error - Throws with kind `validation` if `currency` is not an ISO-4217 code, and kind `invalid_type` if it is not a string.
-    #[wasm_bindgen(js_name = primaryCdsFamily, unchecked_return_type = "generated.valuations.CdsConventionSpec['family'] | null")]
-    pub fn primary_cds_family(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let currency = js_currency(&currency, "currency")?;
-        to_js_value(&registry()?.primary_cds_family(currency))
-    }
-
     /// Conventions of a swaption market (mirrors Rust `ConventionRegistry::require_swaption`).
     /// @param id - Swaption convention identifier, e.g. `"USD"`.
     /// @returns `SwaptionConventions` plain object: calendar, settlement lag, business-day convention and the underlying swap's fixed-leg and floating-index conventions.

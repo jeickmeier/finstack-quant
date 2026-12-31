@@ -43,6 +43,8 @@
 //!     .discount_curve_id(CurveId::new("USD-OIS"))
 //!     // Illustrative contract settlement calendar; real contracts state theirs.
 //!     .settlement_calendar_id_opt(Some("usny".into()))
+//!     .settlement_days_opt(Some(2))
+//!     .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))
 //!     .build()
 //!     .expect("Valid forward");
 //! ```
