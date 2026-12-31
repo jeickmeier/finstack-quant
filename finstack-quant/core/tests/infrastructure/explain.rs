@@ -83,7 +83,7 @@ fn checked_payment_projection_preserves_currency_and_credit_views() {
         date: time::macros::date!(2025 - 01 - 15),
         cashflow_amount: 50000.,
         cashflow_currency: Currency::USD,
-        discount_factor: 0.95,
+        discount_factor: Some(0.95),
         pv_amount: 47500.,
         pv_currency: Currency::USD,
         curve_id: "USD_GOVT".into(),

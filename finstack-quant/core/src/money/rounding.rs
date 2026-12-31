@@ -273,22 +273,32 @@ fn round_fraction(
 /// Scale `a` by `(1 + pct / 100)` using `pct`'s shortest round-trip decimal text
 /// in `BigInt`, rounding once half-even at the greatest fitting scale in `0..=28`.
 pub(crate) fn repr_scale_pct(a: Decimal, pct: f64) -> Result<Decimal, Error> {
+    repr_scale_relative(a, pct, -2)
+}
+
+/// Scale `a` by `(1 + delta)` using `delta`'s shortest round-trip decimal text
+/// in `BigInt`, rounding once half-even at the greatest fitting scale in `0..=28`.
+pub(crate) fn repr_scale_decimal(a: Decimal, delta: f64) -> Result<Decimal, Error> {
+    repr_scale_relative(a, delta, 0)
+}
+
+fn repr_scale_relative(a: Decimal, value: f64, power_offset: i64) -> Result<Decimal, Error> {
     use num_bigint::Sign;
 
-    let (pct_neg, pct_coeff, pct_power) = shortest_parts(pct)?;
+    let (val_neg, val_coeff, val_power) = shortest_parts(value)?;
     if a.is_zero() {
         return Ok(Decimal::ZERO);
     }
-    if pct_coeff == 0 {
+    if val_coeff == 0 {
         return Ok(a);
     }
-    let delta_power = pct_power - 2;
+    let delta_power = val_power + power_offset;
     if delta_power >= 0 {
         if delta_power > 60 {
             return Err(InputError::ConversionOverflow.into());
         }
-        let delta_int = BigInt::from(pct_coeff) * pow10(delta_power as u32);
-        let factor_signed = if pct_neg {
+        let delta_int = BigInt::from(val_coeff) * pow10(delta_power as u32);
+        let factor_signed = if val_neg {
             BigInt::from(1_u8) - delta_int
         } else {
             BigInt::from(1_u8) + delta_int
@@ -304,14 +314,14 @@ pub(crate) fn repr_scale_pct(a: Decimal, pct: f64) -> Result<Decimal, Error> {
 
     let shift = (-delta_power) as u64;
     if shift > 75 {
-        // |a| < 10^29 and |pct_coeff| < 10^17 => |a * pct / 100| < 10^-30 < 0.5e-28,
+        // |a| < 10^29 and |val_coeff| < 10^17 => |a * delta| < 10^-30 < 0.5e-28,
         // so half-even rounding to any Decimal scale in 0..=28 leaves `a` unchanged.
         return Ok(a);
     }
     let shift = shift as u32;
     let unit = pow10(shift);
-    let delta_num = BigInt::from(pct_coeff);
-    let factor_signed = if pct_neg {
+    let delta_num = BigInt::from(val_coeff);
+    let factor_signed = if val_neg {
         unit - delta_num
     } else {
         unit + delta_num

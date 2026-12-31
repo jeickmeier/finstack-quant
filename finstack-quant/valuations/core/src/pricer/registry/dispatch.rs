@@ -1189,7 +1189,9 @@ impl PricerRegistry {
         let base_value =
             without_capture(|| pricer.price_raw_dyn(instrument, market, effective_as_of))
                 .map_err(|error| error.with_fallback_context(err_ctx()))?;
-        Ok(lifecycle.apply_raw_value(base_value))
+        lifecycle
+            .apply_raw_value(base_value)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))
     }
 }
 
@@ -1224,8 +1226,9 @@ fn finalize_base_result(
     };
     // Neither request configuration nor dependent curves establish which
     // IO or FX policies the pricer applied. Preserve its own execution facts.
+    let unshocked_value = base_result.value;
     base_result.value = lifecycle
-        .apply_value(base_result.value)
+        .apply_value(unshocked_value)
         .map_err(|error| PricingError::from_core(error, err_ctx()))?;
     base_result.provenance = Some(
         valuation_provenance(
@@ -1235,6 +1238,7 @@ fn finalize_base_result(
             effective_cfg,
             ctx.with_metrics,
             ctx.deps,
+            unshocked_value,
         )
         .map_err(|error| PricingError::from_core(error, err_ctx()))?,
     );
@@ -1250,6 +1254,7 @@ fn valuation_provenance(
     cfg: &FinstackConfig,
     with_metrics: bool,
     market_dependencies: crate::instruments::MarketDependencies,
+    unshocked_value: finstack_quant_core::money::Money,
 ) -> finstack_quant_core::Result<crate::results::ValuationProvenance> {
     let sensitivity_bumps = if with_metrics {
         Some(
@@ -1269,6 +1274,7 @@ fn valuation_provenance(
         scenario_price_shock_decimal: instrument
             .get_scenario_pricing_overrides()
             .and_then(|overrides| overrides.scenario_price_shock_decimal),
+        unshocked_value: Some(unshocked_value),
         sensitivity_bumps,
     })
 }

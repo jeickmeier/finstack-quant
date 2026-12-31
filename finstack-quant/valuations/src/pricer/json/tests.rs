@@ -1251,3 +1251,19 @@ fn price_instrument_returns_requested_present_metrics() {
     assert!(dirty_price.is_finite());
     assert_eq!(result.get_metric("embedded_option_vega"), Some(0.0));
 }
+
+#[test]
+fn price_extras_from_json_rejects_duplicate_keys_in_override_patches() {
+    let raw = r#"{
+        "metric_pricing_overrides": {
+            "bump_config": {"rate_bump_bp": 1.0, "rate_bump_bp": 5.0}
+        }
+    }"#;
+    let err = PriceExtras::from_json(raw).expect_err("duplicate keys must be rejected");
+    assert!(err.to_string().to_lowercase().contains("duplicate"));
+
+    let valid =
+        r#"{"explain": true, "metric_pricing_overrides": {"bump_config": {"rate_bump_bp": 2.0}}}"#;
+    let parsed = PriceExtras::from_json(valid).expect("valid extras JSON");
+    assert!(parsed.explain);
+}

@@ -28,8 +28,8 @@ use crate::{Error, InputError};
 use core::fmt;
 
 use super::rounding::{
-    repr_add, repr_div, repr_div_f64, repr_mul, repr_mul_f64, repr_scale_pct, repr_sub,
-    round_decimal, validate_rounding_scale,
+    repr_add, repr_div, repr_div_f64, repr_mul, repr_mul_f64, repr_scale_decimal, repr_scale_pct,
+    repr_sub, round_decimal, validate_rounding_scale,
 };
 
 /// Stream an integer digit string (optionally prefixed by `-`) with thousands
@@ -852,6 +852,33 @@ impl Money {
     pub fn checked_scale_pct(self, pct: f64) -> Result<Self, Error> {
         Ok(Self::from_decimal(
             repr_scale_pct(self.amount, pct)?,
+            self.currency,
+        ))
+    }
+
+    /// Scale this amount by a decimal relative change `delta` (`1 + delta`) with
+    /// a single half-even `Decimal` rounding.
+    ///
+    /// Evaluates `self * (1 + delta)` using `delta`'s shortest round-trip
+    /// decimal text in arbitrary precision before rounding once at the greatest
+    /// fitting scale in `0..=28`. Zero is a literal identity and `-1.0` returns
+    /// exact zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `delta` - Finite decimal relative shock (`0.10` is `+10%`, `-1.0` scales to zero).
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NonFiniteValue` for NaN or infinite `delta`,
+    /// `InputError::ConversionOverflow` when the scaled magnitude exceeds the
+    /// `Decimal` range, or `InputError::DecimalUnderflow` when a nonzero
+    /// scaled result rounds to zero at 28 decimal places.
+    #[must_use = "returns new Money on success"]
+    #[inline]
+    pub fn checked_scale_f64(self, delta: f64) -> Result<Self, Error> {
+        Ok(Self::from_decimal(
+            repr_scale_decimal(self.amount, delta)?,
             self.currency,
         ))
     }

@@ -197,8 +197,9 @@ pub struct CashflowProjection {
     pub cashflow_amount: f64,
     /// Currency of the cashflow.
     pub cashflow_currency: Currency,
-    /// Positive finite discount factor to payment.
-    pub discount_factor: f64,
+    /// Positive finite discount factor to payment, or `None` for excluded rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_factor: Option<f64>,
     /// Finite projected present value in major PV currency units.
     pub pv_amount: f64,
     /// Currency of the present value.
@@ -272,8 +273,9 @@ impl TraceEntry {
             EntryWire::CashflowPV(row) => {
                 row.cashflow_amount.is_finite()
                     && row.pv_amount.is_finite()
-                    && row.discount_factor.is_finite()
-                    && row.discount_factor > 0.0
+                    && row
+                        .discount_factor
+                        .is_none_or(|df| df.is_finite() && df > 0.0)
                     && !row.curve_id.trim().is_empty()
                     && (-9999..=9999).contains(&row.date.year())
                     && row

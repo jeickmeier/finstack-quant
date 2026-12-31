@@ -181,11 +181,16 @@ finstack_quant_core::wire_fields! {
         /// - some are ratios or counts (`tvpi_lp`, `constituent_count`)
         ///
         /// Always interpret a measure together with its [`MetricId`] contract.
+        #[serde(deserialize_with = "deserialize_unique_indexmap")]
         measures: IndexMap<MetricId, f64>,
 
         /// Owner-declared normalization and denominator for quotes, amounts and
         /// ratios. Other measures take their unit directly from the metric key.
-        #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+        #[serde(
+            default,
+            skip_serializing_if = "IndexMap::is_empty",
+            deserialize_with = "deserialize_unique_indexmap"
+        )]
         metric_conventions: IndexMap<MetricId, crate::metrics::MetricConvention>,
 
         /// Failure of a requested risk batch when best effort retained the admitted
@@ -232,6 +237,47 @@ finstack_quant_core::wire_fields! {
 
     #[serde(remote = "ValuationResult", deny_unknown_fields)]
     struct ValuationResultWire;
+}
+
+fn deserialize_unique_indexmap<'de, D, K, V>(
+    deserializer: D,
+) -> std::result::Result<IndexMap<K, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    K: serde::Deserialize<'de> + Eq + std::hash::Hash + std::fmt::Display,
+    V: serde::Deserialize<'de>,
+{
+    struct UniqueMapVisitor<K, V>(std::marker::PhantomData<(K, V)>);
+
+    impl<'de, K, V> serde::de::Visitor<'de> for UniqueMapVisitor<K, V>
+    where
+        K: serde::Deserialize<'de> + Eq + std::hash::Hash + std::fmt::Display,
+        V: serde::Deserialize<'de>,
+    {
+        type Value = IndexMap<K, V>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a map with unique keys")
+        }
+
+        fn visit_map<A>(self, mut access: A) -> std::result::Result<Self::Value, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            let mut map = IndexMap::with_capacity(access.size_hint().unwrap_or(0));
+            while let Some((key, value)) = access.next_entry::<K, V>()? {
+                if map.contains_key(&key) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate metric key '{key}'"
+                    )));
+                }
+                map.insert(key, value);
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_map(UniqueMapVisitor(std::marker::PhantomData))
 }
 
 impl serde::Serialize for ValuationResult {
@@ -600,14 +646,21 @@ impl ValuationResult {
         std::mem::take(&mut self.measures)
     }
 
-    /// Validate the entire batch before merging. Model outputs win collisions.
+    /// Validate the entire batch before merging, rejecting conflicting producers.
+    ///
+    /// A key already present in `self.measures` errors even when the numeric
+    /// value happens to agree.
     pub(crate) fn attach_metric_measures(
         &mut self,
-        mut batch: IndexMap<MetricId, f64>,
+        batch: IndexMap<MetricId, f64>,
     ) -> finstack_quant_core::Result<()> {
         Self::validate_measures(&batch)?;
-        batch.extend(self.take_measures());
-        self.measures = batch;
+        if let Some(conflict) = batch.keys().find(|id| self.measures.contains_key(*id)) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "conflicting metric producers for '{conflict}'"
+            )));
+        }
+        self.measures.extend(batch);
         Ok(())
     }
 
@@ -1082,5 +1135,42 @@ mod tests {
 
         let json = serde_json::to_value(details).expect("details should serialize");
         assert_eq!(json["model_key"], "hazard_rate");
+    }
+
+    #[test]
+    fn attach_metric_measures_rejects_conflicting_producers_even_with_equal_values() {
+        let mut result = ValuationResult::stamped(
+            "CONFLICT",
+            date!(2025 - 01 - 15),
+            Money::from((100_i64, Currency::USD)),
+        );
+        result
+            .set_measure(MetricId::ZSpread, 25.0)
+            .expect("model measure");
+
+        let mut competing = IndexMap::new();
+        competing.insert(MetricId::ZSpread, 25.0);
+        let err = result
+            .attach_metric_measures(competing)
+            .expect_err("conflicting producer must error even when values agree");
+        assert!(err.to_string().contains("z_spread"));
+    }
+
+    #[test]
+    fn deserialize_rejects_duplicate_measure_keys() {
+        let result = ValuationResult::stamped(
+            "DUP-KEY",
+            date!(2025 - 01 - 15),
+            Money::from((100_i64, Currency::USD)),
+        );
+        let raw = serde_json::to_string(&result).expect("serialize");
+        let with_dup = raw.replace(
+            "\"measures\":{}",
+            "\"measures\":{\"dv01\":1.0,\"dv01\":2.0}",
+        );
+        assert_ne!(raw, with_dup);
+        let err = serde_json::from_str::<ValuationResult>(&with_dup)
+            .expect_err("duplicate JSON measure keys must be rejected");
+        assert!(err.to_string().contains("duplicate"));
     }
 }

@@ -97,7 +97,7 @@ pub use pricing::trs::engine::{
     FinancingLegFlows, PeriodReturnInputs, TotalReturnLegParams, TrsEngine, TrsReturnModel,
 };
 pub use traits::instrument::{
-    CreditIndexTrancheContract, HorizonHold, Instrument, SingleNameCdsBinding,
+    CreditIndexTrancheContract, HorizonHold, Instrument, MetricsEquivalent, SingleNameCdsBinding,
 };
 pub use traits::option_greeks::{
     GreekBumps, OptionGreekKind, OptionGreeks, OptionGreeksProvider, OptionGreeksRequest,

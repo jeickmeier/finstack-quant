@@ -122,9 +122,9 @@ impl Estimate {
     }
 
     pub(super) fn scenario(tranche: &CdsTranche, pv: f64, allowance: f64) -> Result<Self> {
-        let scale = apply_scenario_raw_value(tranche, 1.0);
+        let scale = apply_scenario_raw_value(tranche, 1.0)?;
         let error = allowance * scale.abs();
-        Self::bounded(apply_scenario_raw_value(tranche, pv), error, error)
+        Self::bounded(apply_scenario_raw_value(tranche, pv)?, error, error)
     }
 }
 

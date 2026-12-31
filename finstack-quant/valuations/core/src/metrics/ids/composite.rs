@@ -62,6 +62,11 @@ impl MetricId {
             .map(decode_component)
             .collect::<Option<_>>()
             .ok_or_else(invalid)?;
+        if components.first().is_none_or(String::is_empty) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "metric base identifier must be non-empty, got {id:?}"
+            )));
+        }
         let mut encoded = String::with_capacity(id.len());
         for (index, component) in components.iter().enumerate() {
             if index > 0 {

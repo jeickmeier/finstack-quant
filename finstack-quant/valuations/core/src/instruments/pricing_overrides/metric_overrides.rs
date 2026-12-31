@@ -381,23 +381,103 @@ impl ScenarioPricingOverrides {
         self
     }
 
-    /// Validate scenario shocks for finiteness.
+    /// Validate scenario shocks for finiteness and domain bounds.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         check_finite_fields(&[
             (self.scenario_price_shock_decimal, false),
             (self.scenario_spread_shock_bp, false),
-        ])
+        ])?;
+        if let Some(shock) = self.scenario_price_shock_decimal
+            && shock < -1.0
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "scenario_price_shock_decimal must be >= -1.0, got {shock}"
+            )));
+        }
+        Ok(())
     }
 
-    /// Apply the configured price shock to a present value.
+    /// Apply the configured price shock to a present value using exact `Decimal`
+    /// arithmetic.
+    ///
+    /// Zero shock is a literal identity (`Ok(value)`). `-1.0` returns exact zero.
     ///
     /// # Arguments
     ///
     /// * `value` - Unshocked present value in the instrument's settlement currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `scenario_price_shock_decimal` is
+    /// non-finite or `< -1.0`, or arithmetic errors on overflow/underflow.
     pub fn apply_to_value(&self, value: Money) -> finstack_quant_core::Result<Money> {
         let Some(shock) = self.scenario_price_shock_decimal else {
             return Ok(value);
         };
-        Money::from_model_value(value.amount() * (1.0 + shock), value.currency())
+        if !shock.is_finite() || shock < -1.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "scenario_price_shock_decimal must be finite and >= -1.0, got {shock}"
+            )));
+        }
+        if shock == 0.0 {
+            return Ok(value);
+        }
+        if shock.to_bits() == (-1.0_f64).to_bits() {
+            return Ok(Money::zero(value.currency()));
+        }
+        value.checked_scale_f64(shock)
+    }
+}
+
+#[cfg(test)]
+mod scenario_tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+
+    #[test]
+    fn scenario_validate_rejects_shock_below_minus_one() {
+        let invalid = ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-1.01);
+        assert!(invalid.validate().is_err());
+
+        let zero_bound =
+            ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-1.0);
+        assert!(zero_bound.validate().is_ok());
+
+        let value = Money::from_decimal_str("10000000000000001", Currency::USD).expect("money");
+        assert_eq!(
+            zero_bound.apply_to_value(value).expect("zero scale"),
+            Money::zero(Currency::USD)
+        );
+    }
+
+    #[test]
+    fn scenario_apply_preserves_exact_decimal_identity_and_scaling() {
+        // 10^16 + 1 loses its final unit if round-tripped through f64.
+        let large = Money::from_decimal_str("10000000000000001", Currency::USD).expect("money");
+        let identity = ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(0.0);
+        assert_eq!(
+            identity
+                .apply_to_value(large)
+                .expect("identity")
+                .amount_decimal(),
+            large.amount_decimal()
+        );
+
+        let ten_pct = ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(0.1);
+        assert_eq!(
+            ten_pct
+                .apply_to_value(large)
+                .expect("exact 10% scale")
+                .amount_decimal()
+                .to_string(),
+            "11000000000000001.1"
+        );
+    }
+
+    #[test]
+    fn scenario_apply_rejects_shock_below_minus_one() {
+        let large = Money::from((100_i64, Currency::USD));
+        let invalid = ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-1.5);
+        assert!(invalid.apply_to_value(large).is_err());
     }
 }

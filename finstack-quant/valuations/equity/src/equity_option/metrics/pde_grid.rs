@@ -97,16 +97,16 @@ pub(super) fn spot_greeks(
         }
         _ => None,
     };
-    Ok(greeks.map(|greeks| in_scenario(option, greeks)))
+    greeks.map(|greeks| in_scenario(option, greeks)).transpose()
 }
 
 /// The scenario price shock that the registry applies to a reprice.
-fn in_scenario(option: &EquityOption, greeks: PdeGreeks) -> PdeGreeks {
-    PdeGreeks {
-        price: apply_scenario_raw_value(option, greeks.price),
-        delta: apply_scenario_raw_value(option, greeks.delta),
-        gamma: apply_scenario_raw_value(option, greeks.gamma),
-    }
+fn in_scenario(option: &EquityOption, greeks: PdeGreeks) -> finstack_quant_core::Result<PdeGreeks> {
+    Ok(PdeGreeks {
+        price: apply_scenario_raw_value(option, greeks.price)?,
+        delta: apply_scenario_raw_value(option, greeks.delta)?,
+        gamma: apply_scenario_raw_value(option, greeks.gamma)?,
+    })
 }
 
 /// Vanna per volatility point and volga per volatility point squared.
@@ -151,8 +151,9 @@ pub(super) fn volatility_greeks(context: &mut MetricContext) -> Result<Option<Vo
                     pricer.solve_grid(&down, &down_market, as_of, Some(up.grid()))?,
                 ) {
                     (Some(base), Some(down)) => {
-                        let [up, base, down] = [up.greeks()?, base.greeks()?, down.greeks()?]
-                            .map(|greeks| in_scenario(option, greeks));
+                        let up = in_scenario(option, up.greeks()?)?;
+                        let base = in_scenario(option, base.greeks()?)?;
+                        let down = in_scenario(option, down.greeks()?)?;
                         let width = step * VOL_POINTS_PER_ABSOLUTE_VOL;
                         Some(VolatilityGreeks {
                             vanna: (up.delta - down.delta) / (2.0 * width),

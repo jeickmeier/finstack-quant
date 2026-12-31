@@ -66,7 +66,12 @@ where
     /// # Arguments
     ///
     /// * `base_value` - Unshocked raw scalar model present value.
-    pub fn apply_raw_value(&self, base_value: f64) -> f64 {
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` for non-finite inputs, shocks `< -1.0`,
+    /// overflow, or nonzero values underflowing to zero.
+    pub fn apply_raw_value(&self, base_value: f64) -> finstack_quant_core::Result<f64> {
         apply_scenario_raw_value(self.instrument, base_value)
     }
 }
@@ -131,15 +136,55 @@ where
 ///
 /// * `instrument` - Instrument potentially carrying `ScenarioPricingOverrides`.
 /// * `base_value` - Unshocked raw scalar present value to scale.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` when `base_value` or the shock is non-finite,
+/// when the shock is `< -1.0`, when scaling overflows, or when a nonzero
+/// value underflows to zero.
 #[inline]
-pub fn apply_scenario_raw_value<I>(instrument: &I, base_value: f64) -> f64
+pub fn apply_scenario_raw_value<I>(
+    instrument: &I,
+    base_value: f64,
+) -> finstack_quant_core::Result<f64>
 where
     I: crate::instruments::Instrument + ?Sized,
 {
-    instrument
+    if !base_value.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "scenario base value must be finite, got {base_value}"
+        )));
+    }
+    let Some(shock) = instrument
         .get_scenario_pricing_overrides()
         .and_then(|overrides| overrides.scenario_price_shock_decimal)
-        .map_or(base_value, |shock| base_value * (1.0 + shock))
+    else {
+        return Ok(base_value);
+    };
+    if !shock.is_finite() || shock < -1.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "scenario_price_shock_decimal must be finite and >= -1.0, got {shock}"
+        )));
+    }
+    if shock == 0.0 {
+        return Ok(base_value);
+    }
+    if shock.to_bits() == (-1.0_f64).to_bits() {
+        return Ok(0.0);
+    }
+    let factor = 1.0 + shock;
+    let scaled = base_value * factor;
+    if !factor.is_finite() || !scaled.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "scenario price shock overflowed: base={base_value}, shock={shock}"
+        )));
+    }
+    if base_value != 0.0 && scaled == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "scenario price shock underflowed nonzero value to zero: base={base_value}, shock={shock}"
+        )));
+    }
+    Ok(scaled)
 }
 
 /// Pricing options, dispatch and pricer-published measures handed from the
@@ -272,8 +317,10 @@ pub(crate) fn compute_metrics_in_context(
         }
     }
 
+    let mut seeded_pricer_keys = finstack_quant_core::FxHashSet::default();
     for (metric_id, value) in pricer_measures {
         if !metric_id.is_custom() {
+            seeded_pricer_keys.insert(metric_id.clone());
             context.computed.insert(metric_id, value);
         }
     }
@@ -284,6 +331,11 @@ pub(crate) fn compute_metrics_in_context(
     };
     let mut measures: IndexMap<MetricId, f64> = IndexMap::new();
     registry.compute_into(metrics, context, &mut measures)?;
+    // Values already published by the base pricer remain on the result and are
+    // reused directly rather than re-attached as a competing producer write.
+    if !seeded_pricer_keys.is_empty() {
+        measures.retain(|id, _| !seeded_pricer_keys.contains(id));
+    }
 
     if !context.computed.is_empty() {
         let mut single_extra: Option<(crate::metrics::MetricId, f64)> = None;

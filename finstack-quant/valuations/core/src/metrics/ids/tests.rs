@@ -334,7 +334,7 @@ fn composite_codec_decodes_a_genuine_escaped_delimiter_component() {
 
 #[test]
 fn literal_custom_bases_and_nested_coordinates_roundtrip() {
-    for name in ["", "a:", "_empty", "curve_xray", "Δ", "a::b"] {
+    for name in ["a:", "_empty", "curve_xray", "Δ", "a::b"] {
         let base = MetricId::custom(name);
         assert_eq!(base.as_str().parse::<MetricId>().expect("base"), base);
         let key = MetricId::composite(&base, &["USD::OIS", "_empty"]);
@@ -345,6 +345,21 @@ fn literal_custom_bases_and_nested_coordinates_roundtrip() {
             Some(vec!["USD::OIS".to_string(), "_empty".to_string()])
         );
     }
+}
+
+#[test]
+fn empty_metric_base_wire_ids_are_rejected() {
+    for invalid in ["", "_empty", "_empty::USD", "::USD"] {
+        assert!(
+            invalid.parse::<MetricId>().is_err(),
+            "empty base wire key {invalid:?} must be rejected"
+        );
+    }
+}
+
+#[test]
+fn financing_annuity_unit_is_currency() {
+    assert_eq!(MetricId::FinancingAnnuity.unit(), MetricUnit::Currency);
 }
 
 #[test]

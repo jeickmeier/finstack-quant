@@ -91,6 +91,23 @@ pub trait MetricCalculator: Send + Sync {
     fn dynamic_dependencies<'a>(&'a self, _context: &MetricContext) -> Cow<'a, [MetricId]> {
         Cow::Borrowed(self.dependencies())
     }
+
+    /// Lists dependency metric IDs that this calculator explicitly permits to
+    /// be absent or inapplicable for the current instrument and basis.
+    ///
+    /// Dependencies returned by [`dependencies`](Self::dependencies) or
+    /// [`dynamic_dependencies`](Self::dynamic_dependencies) are required unless
+    /// listed here. Unknown IDs, missing required dependencies, cycles, and
+    /// calculation failures propagate loudly.
+    ///
+    /// # Arguments
+    /// * `context` - Metric context, for inspecting the instrument and overrides
+    ///
+    /// # Returns
+    /// Subset of declared dependencies tolerated as absent or inapplicable
+    fn optional_dependencies<'a>(&'a self, _context: &MetricContext) -> Cow<'a, [MetricId]> {
+        Cow::Borrowed(&[])
+    }
 }
 
 /// Immutable inputs shared by every calculator in one metric request.
@@ -508,26 +525,41 @@ impl MetricContext {
         self.inputs.metric_pricing_overrides = overrides;
     }
 
-    /// Temporarily replace the instrument view during a scoped metric calculation.
+    /// Replace the instrument view and discard all cached instrument-scoped state.
     ///
-    /// Every family cache stored with [`MetricContext::set_ext`] describes the
-    /// previous instrument view, so all of them are dropped.
+    /// Clears `computed`, cashflow and schedule caches, curve/day-count/notional
+    /// hints, typed extensions, scratch markets, and prefetched credit batches
+    /// so no state from the previous instrument can leak into the new view.
     ///
     /// # Arguments
     ///
-    /// * `instrument` - Instrument the context evaluates from now on; the
-    ///   caller restores the original view when the scoped calculation ends.
+    /// * `instrument` - Instrument the context evaluates from now on.
     pub fn set_instrument(&mut self, instrument: Arc<dyn Instrument>) {
         self.inputs.instrument = instrument;
+        self.market_scratch = None;
+        self.computed.clear();
+        self.cashflows = None;
+        self.tagged_cashflows = None;
+        self.internal_schedule = None;
         self.extensions.clear();
+        self.discount_curve_id = None;
+        self.day_count = None;
+        self.notional = None;
+        self.requested_cs01 = (false, false);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.prefetched_cs01 = None;
+        }
     }
 
     /// Run `f` against a substitute instrument view, then restore the original.
     ///
-    /// The original instrument and base value are restored whether `f`
-    /// succeeds or fails, so `f` may also override the base value with
-    /// [`MetricContext::set_base_value`]. Family caches are dropped on entry
-    /// and on exit, as with [`MetricContext::set_instrument`].
+    /// Instrument-view caches (cashflows, schedules, curve/day-count/notional
+    /// hints, extensions, scratch market) are cleared on entry and restored on
+    /// exit. `computed` is preserved so DAG dependencies resolved for the
+    /// enclosing calculator stay readable and side-output series written by `f`
+    /// are retained. Use [`MetricContext::set_instrument`] to replace the
+    /// instrument permanently and clear `computed` as well.
     ///
     /// # Arguments
     ///
@@ -548,10 +580,36 @@ impl MetricContext {
     ) -> finstack_quant_core::Result<R> {
         let orig_instrument = Arc::clone(&self.inputs.instrument);
         let orig_base_value = self.inputs.base_value;
-        self.set_instrument(instrument);
+        let orig_market_scratch = self.market_scratch.take();
+        let orig_cashflows = self.cashflows.take();
+        let orig_tagged_cashflows = self.tagged_cashflows.take();
+        let orig_internal_schedule = self.internal_schedule.take();
+        let orig_discount_curve_id = self.discount_curve_id.take();
+        let orig_day_count = self.day_count.take();
+        let orig_notional = self.notional.take();
+        let orig_requested_cs01 = self.requested_cs01;
+        #[cfg(not(target_arch = "wasm32"))]
+        let orig_prefetched_cs01 = self.prefetched_cs01.take();
+
+        self.inputs.instrument = instrument;
+        self.extensions.clear();
         let result = f(self);
-        self.set_instrument(orig_instrument);
+
+        self.inputs.instrument = orig_instrument;
         self.inputs.base_value = orig_base_value;
+        self.market_scratch = orig_market_scratch;
+        self.cashflows = orig_cashflows;
+        self.tagged_cashflows = orig_tagged_cashflows;
+        self.internal_schedule = orig_internal_schedule;
+        self.extensions.clear();
+        self.discount_curve_id = orig_discount_curve_id;
+        self.day_count = orig_day_count;
+        self.notional = orig_notional;
+        self.requested_cs01 = orig_requested_cs01;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.prefetched_cs01 = orig_prefetched_cs01;
+        }
         result
     }
 

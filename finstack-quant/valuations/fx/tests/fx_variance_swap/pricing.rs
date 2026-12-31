@@ -279,7 +279,7 @@ fn released_fx_swap_has_one_fixed_payment_and_only_domestic_discount_risk() {
         let row = &export.flows[0];
         assert_eq!(row.kind, CFKind::DerivativeSettlement);
         assert!((row.amount - amount).abs() < 1e-8);
-        assert!((row.discount_factor - 0.99).abs() < 1e-15);
+        assert!((row.discount_factor.expect("discount factor") - 0.99).abs() < 1e-15);
         assert!((row.pv - pv).abs() < 1e-8);
         assert!((export.total_pv - pv).abs() < 1e-8);
         assert_eq!(row.settlement_source.as_ref().unwrap().cutoff, today);

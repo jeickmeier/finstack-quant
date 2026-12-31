@@ -543,6 +543,25 @@ pub struct PriceExtras {
 struct MetricPricingOverridesPatch;
 
 impl PriceExtras {
+    /// Parse a raw JSON document into [`PriceExtras`], rejecting duplicate keys
+    /// anywhere in the document including override patches.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON object text matching [`PriceExtras`].
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `json` exceeds load limits, contains
+    /// duplicate object keys, or fails [`PriceExtras`] deserialization.
+    pub fn from_json(json: &str) -> finstack_quant_core::Result<Self> {
+        let limits = LoadLimits::default();
+        let value = parse_json_value(json.as_bytes(), &limits)
+            .map_err(|err| Error::Validation(format!("invalid price extras JSON: {err}")))?;
+        serde_json::from_value(value)
+            .map_err(|err| Error::Validation(format!("invalid price extras JSON: {err}")))
+    }
+
     /// Configure valuation and metric calculation for this request.
     ///
     /// # Arguments
