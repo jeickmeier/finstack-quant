@@ -27,6 +27,15 @@ impl<T: Instrument> AsInstrument for T {
     }
 }
 
+/// Product-authorized equivalent representation for evaluating a declared
+/// subset of requested metrics in a separate fresh context without native seeds.
+pub struct MetricsEquivalent {
+    /// Transformed instrument representation owned by the product.
+    pub instrument: Box<dyn Instrument>,
+    /// Exact requested metric identifiers authorized to run on `instrument`.
+    pub metrics: Vec<MetricId>,
+}
+
 /// Parts of the opening state an instrument keeps when it is priced at a later
 /// date, see [`Instrument::horizon_observed_state`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -393,14 +402,23 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// structures (e.g. PIK bonds with compounded terminal notional), the
     /// "native" z-spread is not comparable to a standard cash-pay bond.
     ///
-    /// Return `Some` with cashflows normalized to the standard discount-model
-    /// basis, or `None` when no normalization is needed. The default is `None`,
-    /// so ordinary instruments do not allocate a redundant clone. Bonds return
-    /// a cash-pay equivalent for spread and yield metrics.
+    /// Return a product-authorized equivalent representation for a declared
+    /// subset of the requested metrics under `model`.
     ///
-    /// This method affects spread- and yield-style metrics only. It should not be
-    /// used to change the economic basis of PV itself or unrelated risk measures.
-    fn metrics_equivalent(&self) -> Option<Box<dyn Instrument>> {
+    /// Generic enrichment does not infer equivalent execution from the model
+    /// key or metric names alone. Return `Some` only when this product
+    /// explicitly authorizes evaluating `metrics` on the returned instrument
+    /// in its own fresh context without native pricer seeds.
+    ///
+    /// # Arguments
+    ///
+    /// * `_model` - Selected pricing model producing the base valuation.
+    /// * `_metrics` - Requested metric identifiers for this valuation.
+    fn metrics_equivalent(
+        &self,
+        _model: ModelKey,
+        _metrics: &[MetricId],
+    ) -> Option<MetricsEquivalent> {
         None
     }
 
@@ -683,7 +701,7 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         let lifecycle = crate::instruments::lifecycle::ValidatedPricingLifecycle::new(self)?;
         let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let base = self.base_value_raw(market, effective_as_of)?;
-        Ok(lifecycle.apply_raw_value(base))
+        lifecycle.apply_raw_value(base)
     }
 
     /// Compute the raw present value together with its reporting currency.
@@ -715,7 +733,7 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         let lifecycle = crate::instruments::lifecycle::ValidatedPricingLifecycle::new(self)?;
         let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let (base, currency) = self.base_value_raw_with_currency(market, effective_as_of)?;
-        Ok((lifecycle.apply_raw_value(base), currency))
+        Ok((lifecycle.apply_raw_value(base)?, currency))
     }
 
     /// Return the default pricing model for this instrument.

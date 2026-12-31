@@ -346,8 +346,13 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
     assert!(!envelope.flows.is_empty());
     for row in &envelope.flows {
         assert!(row.survival_probability.is_none());
-        assert!(row.discount_factor > 0.0);
         assert!(row.fx_rate.is_none());
+        if row.native_pv.is_none() {
+            assert_eq!(row.discount_factor, None);
+            assert_eq!(row.year_fraction, None);
+            continue;
+        }
+        assert!(row.discount_factor.expect("priced discount factor") > 0.0);
         if row.date > as_of_date {
             assert!((row.pv - row.native_pv.expect("contractual PV").amount()).abs() < 1e-9);
         }
@@ -745,12 +750,11 @@ fn seasoned_instrument_discount_factors_use_correct_time_origin() {
         let expected_df = disc
             .df_between_dates(as_of_date, row.date)
             .expect("df_between_dates");
+        let actual_df = row.discount_factor.expect("priced discount factor");
         assert!(
-            (row.discount_factor - expected_df).abs() < 1e-12,
-            "discount_factor for flow {} is {}, expected df_between_dates(as_of, date)={}",
+            (actual_df - expected_df).abs() < 1e-12,
+            "discount_factor for flow {} is {actual_df}, expected df_between_dates(as_of, date)={expected_df}",
             row.date,
-            row.discount_factor,
-            expected_df,
         );
     }
 

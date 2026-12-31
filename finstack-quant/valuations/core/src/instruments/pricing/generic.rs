@@ -107,4 +107,21 @@ where
             )
         })
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let typed_instrument = expect_inst::<I>(instrument, self.instrument_type)?;
+        typed_instrument
+            .base_value_raw_with_currency(market, as_of)
+            .map_err(|e| {
+                PricingError::from_core(
+                    e,
+                    PricingErrorContext::from_instrument(typed_instrument).model(self.model_key),
+                )
+            })
+    }
 }

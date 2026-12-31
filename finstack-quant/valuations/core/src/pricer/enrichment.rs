@@ -105,23 +105,29 @@ pub(super) fn enrich(
         )
     };
 
-    let equivalent = (model != ModelKey::Discounting
-        && metrics
-            .iter()
-            .any(|metric| MetricId::SPREAD_EQUIVALENT_METRICS.contains(metric)))
-    .then(|| instrument.metrics_equivalent())
-    .flatten();
+    let equivalent = instrument.metrics_equivalent(model, metrics);
 
-    // Both the normalized spread and native paths publish as one batch.
+    // Both the normalized equivalent and native paths publish as one batch,
+    // rejecting any conflicting producer for the same metric identity.
     let batch = if let Some(equivalent) = equivalent {
-        let (spread_metrics, risk_metrics): (Vec<_>, Vec<_>) = metrics
+        let eq_metrics = equivalent.metrics;
+        let eq_set: finstack_quant_core::FxHashSet<&MetricId> = eq_metrics.iter().collect();
+        let risk_metrics: Vec<_> = metrics
             .iter()
+            .filter(|metric| !eq_set.contains(metric))
             .cloned()
-            .partition(|metric| MetricId::SPREAD_EQUIVALENT_METRICS.contains(metric));
+            .collect();
         // A native pricer seed cannot be installed into a normalized equivalent.
-        compute(Arc::from(equivalent), &spread_metrics, None).and_then(|mut measures| {
+        compute(Arc::from(equivalent.instrument), &eq_metrics, None).and_then(|mut measures| {
             if !risk_metrics.is_empty() {
-                measures.extend(compute(native(), &risk_metrics, pricer_seed)?);
+                for (id, value) in compute(native(), &risk_metrics, pricer_seed)? {
+                    if measures.contains_key(&id) {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "conflicting metric producers for '{id}'"
+                        )));
+                    }
+                    measures.insert(id, value);
+                }
             }
             Ok(measures)
         })
@@ -252,12 +258,28 @@ mod tests {
             self.clones.fetch_add(1, Ordering::SeqCst);
             Box::new(self.clone())
         }
-        fn metrics_equivalent(&self) -> Option<Box<dyn Instrument>> {
+        fn metrics_equivalent(
+            &self,
+            model: ModelKey,
+            metrics: &[MetricId],
+        ) -> Option<crate::instruments::MetricsEquivalent> {
             self.hooks.fetch_add(1, Ordering::SeqCst);
-            self.normalizes.then(|| {
-                let mut equivalent = self.clone();
-                equivalent.equivalent = true;
-                Box::new(equivalent) as Box<dyn Instrument>
+            if !self.normalizes || model == ModelKey::Discounting {
+                return None;
+            }
+            let authorized: Vec<MetricId> = metrics
+                .iter()
+                .filter(|metric| MetricId::SPREAD_EQUIVALENT_METRICS.contains(metric))
+                .cloned()
+                .collect();
+            if authorized.is_empty() {
+                return None;
+            }
+            let mut equivalent = self.clone();
+            equivalent.equivalent = true;
+            Some(crate::instruments::MetricsEquivalent {
+                instrument: Box::new(equivalent) as Box<dyn Instrument>,
+                metrics: authorized,
             })
         }
         fn seed_metric_context(&self, context: &mut MetricContext, _: &MarketContext, _: Date) {
@@ -349,20 +371,20 @@ mod tests {
     }
 
     #[test]
-    fn equivalent_hook_is_only_resolved_for_non_discounting_spread_requests() {
+    fn equivalent_hook_is_product_authorized_and_isolated() {
         for (model, metrics, hooks, clones, visits) in [
             (ModelKey::HazardRate, vec![], 0, 0, vec![]),
             (
                 ModelKey::Discounting,
                 vec![MetricId::ZSpread],
-                0,
+                1,
                 1,
                 vec![(false, true)],
             ),
             (
                 ModelKey::HazardRate,
                 vec![MetricId::Dv01],
-                0,
+                1,
                 1,
                 vec![(false, true)],
             ),
@@ -420,7 +442,7 @@ mod tests {
         assert_eq!(result.metric(MetricId::Dv01), Some(2.0));
         assert_eq!(
             result.get_measures().keys().cloned().collect::<Vec<_>>(),
-            vec![MetricId::ZSpread, MetricId::Dv01, MetricId::ExpectedLoss]
+            vec![MetricId::ExpectedLoss, MetricId::ZSpread, MetricId::Dv01]
         );
     }
 
@@ -545,5 +567,202 @@ mod tests {
                 .and_then(|scalar| scalar.get_unitless()),
             Some(100.0)
         );
+    }
+
+    #[test]
+    fn set_instrument_clears_all_cached_context_state() {
+        let mut context = MetricContext::new(
+            Arc::new(Probe::default()),
+            Arc::new(MarketContext::new()),
+            date!(2026 - 01 - 01),
+            Money::new(100.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        context.computed.insert(MetricId::Dv01, 42.0);
+        context.cashflows = Some(Vec::new());
+        context.tagged_cashflows = Some(Vec::new());
+        context.discount_curve_id = Some(finstack_quant_core::types::CurveId::new("USD-OIS"));
+        context.day_count = Some(finstack_quant_core::dates::DayCount::Act365F);
+        context.notional = Some(Money::from((1_000_i64, Currency::USD)));
+        context.set_ext(NativeSeed);
+
+        context.set_instrument(Arc::new(Probe::default()));
+
+        assert!(context.computed.is_empty());
+        assert!(context.cashflows.is_none());
+        assert!(context.tagged_cashflows.is_none());
+        assert!(context.internal_schedule.is_none());
+        assert!(context.discount_curve_id.is_none());
+        assert!(context.day_count.is_none());
+        assert!(context.notional.is_none());
+        assert!(context.ext::<NativeSeed>().is_none());
+    }
+
+    #[test]
+    fn with_instrument_preserves_original_extensions_and_computed() {
+        let mut context = MetricContext::new(
+            Arc::new(Probe::default()),
+            Arc::new(MarketContext::new()),
+            date!(2026 - 01 - 01),
+            Money::new(100.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        context.set_ext(NativeSeed);
+        context.computed.insert(MetricId::Dv01, 42.0);
+        context
+            .with_instrument(Arc::new(Probe::default()), |ctx| {
+                assert!(ctx.ext::<NativeSeed>().is_none());
+                assert_eq!(ctx.computed.get(&MetricId::Dv01), Some(&42.0));
+                Ok(())
+            })
+            .expect("scoped view");
+        assert!(context.ext::<NativeSeed>().is_some());
+        assert_eq!(context.computed.get(&MetricId::Dv01), Some(&42.0));
+    }
+
+    #[test]
+    fn metric_registry_rejects_missing_required_dependency_and_skips_optional() {
+        struct DependentCalc {
+            deps: Vec<MetricId>,
+            optional: Vec<MetricId>,
+        }
+        impl MetricCalculator for DependentCalc {
+            fn calculate(&self, _context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+                Ok(7.0)
+            }
+            fn dependencies(&self) -> &[MetricId] {
+                &self.deps
+            }
+            fn optional_dependencies<'a>(
+                &'a self,
+                _context: &MetricContext,
+            ) -> std::borrow::Cow<'a, [MetricId]> {
+                std::borrow::Cow::Borrowed(&self.optional)
+            }
+        }
+
+        let mut context = MetricContext::new(
+            Arc::new(Probe::default()),
+            Arc::new(MarketContext::new()),
+            date!(2026 - 01 - 01),
+            Money::new(100.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+
+        let mut req_registry = MetricRegistry::new();
+        req_registry
+            .register_metric(
+                MetricId::Dv01,
+                Arc::new(DependentCalc {
+                    deps: vec![MetricId::Ytm],
+                    optional: vec![],
+                }),
+                &[],
+            )
+            .expect("register");
+        req_registry
+            .register_metric(
+                MetricId::Ytm,
+                Arc::new(DependentCalc {
+                    deps: vec![],
+                    optional: vec![],
+                }),
+                &[InstrumentType::Irs],
+            )
+            .expect("register inapplicable dep");
+        let err = req_registry
+            .compute(&[MetricId::Dv01], &mut context)
+            .expect_err("missing/inapplicable required dependency must fail loudly");
+        assert!(matches!(
+            err,
+            finstack_quant_core::Error::MetricNotApplicable { .. }
+        ));
+
+        let mut opt_registry = MetricRegistry::new();
+        opt_registry
+            .register_metric(
+                MetricId::Dv01,
+                Arc::new(DependentCalc {
+                    deps: vec![MetricId::Ytm],
+                    optional: vec![MetricId::Ytm],
+                }),
+                &[],
+            )
+            .expect("register");
+        opt_registry
+            .register_metric(
+                MetricId::Ytm,
+                Arc::new(DependentCalc {
+                    deps: vec![],
+                    optional: vec![],
+                }),
+                &[InstrumentType::Irs],
+            )
+            .expect("register inapplicable optional dep");
+        let out = opt_registry
+            .compute(&[MetricId::Dv01], &mut context)
+            .expect("declared optional dependency may be skipped");
+        assert_eq!(out.get(&MetricId::Dv01), Some(&7.0));
+    }
+
+    #[test]
+    fn apply_scenario_raw_value_validates_bounds_overflow_and_underflow() {
+        use crate::instruments::lifecycle::apply_scenario_raw_value;
+        use crate::instruments::pricing_overrides::ScenarioPricingOverrides;
+
+        #[derive(Clone)]
+        struct ShockedProbe {
+            inner: Probe,
+            scenario: ScenarioPricingOverrides,
+        }
+        crate::impl_empty_cashflow_provider!(
+            ShockedProbe,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for ShockedProbe {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                true
+            }
+            fn id(&self) -> &str {
+                "shocked"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Bond
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.inner.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.inner.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                Ok(MarketDependencies::new())
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+                Money::new(100.0, Currency::USD)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+            fn get_scenario_pricing_overrides(&self) -> Option<&ScenarioPricingOverrides> {
+                Some(&self.scenario)
+            }
+        }
+
+        let probe = |shock| ShockedProbe {
+            inner: Probe::default(),
+            scenario: ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(shock),
+        };
+        assert!(apply_scenario_raw_value(&probe(-1.1), 100.0).is_err());
+        assert_eq!(apply_scenario_raw_value(&probe(0.0), 42.5).unwrap(), 42.5);
+        assert_eq!(apply_scenario_raw_value(&probe(-1.0), 42.5).unwrap(), 0.0);
+        assert!(apply_scenario_raw_value(&probe(10.0), 1e308).is_err());
+        assert!(apply_scenario_raw_value(&probe(-0.9999999999), 1e-323).is_err());
     }
 }

@@ -86,29 +86,15 @@ pub(crate) struct BlackScholesInputsDf {
 impl BlackScholesInputsDf {
     /// Derive an effective continuously-compounded rate consistent with `t` and `df`.
     ///
-    /// Returns `0.0` at expiry (`t == 0.0`) after validating that `df` is finite
-    /// and strictly positive, and delegates to [`zero_rate_from_df`] when `t > 0.0`.
+    /// Delegates directly to [`zero_rate_from_df`]. Callers handling terminal
+    /// (`t == 0.0`) payoffs must branch before calling this helper.
     ///
     /// # Errors
-    /// Returns [`Error::Validation`] if `t` is non-finite or negative, or if `df`
-    /// is non-finite or non-positive.
+    /// Returns [`Error::Validation`] if `t` is non-finite or non-positive, or if
+    /// `df` is non-finite or non-positive, and [`Error::Computation`] if the
+    /// inverse rate overflows or underflows to zero for non-unit `df`.
     #[inline]
     pub(crate) fn r_eff(&self) -> Result<f64> {
-        if !self.t.is_finite() || self.t < 0.0 {
-            return Err(Error::Validation(format!(
-                "BlackScholesInputsDf: time to expiry must be finite and non-negative, got {}",
-                self.t
-            )));
-        }
-        if !self.df.is_finite() || self.df <= 0.0 {
-            return Err(Error::Validation(format!(
-                "BlackScholesInputsDf: discount factor must be finite and > 0, got {:.6e} for t={:.6}",
-                self.df, self.t
-            )));
-        }
-        if self.t == 0.0 {
-            return Ok(0.0);
-        }
         zero_rate_from_df(self.df, self.t, "BlackScholesInputsDf")
     }
 }
@@ -208,15 +194,6 @@ mod tests {
 
     #[test]
     fn black_scholes_inputs_df_edge_cases() {
-        let at_expiry = BlackScholesInputsDf {
-            spot: 100.0,
-            df: 1.0,
-            q: 0.02,
-            sigma: 0.20,
-            t: 0.0,
-        };
-        assert_eq!(at_expiry.r_eff().expect("valid at expiry"), 0.0);
-
         let short_horizon = BlackScholesInputsDf {
             spot: 100.0,
             df: 0.9999,
@@ -228,6 +205,20 @@ mod tests {
         assert!(r_short > 0.0 && r_short.is_finite());
 
         for invalid in [
+            BlackScholesInputsDf {
+                spot: 100.0,
+                df: 1.0,
+                q: 0.02,
+                sigma: 0.20,
+                t: 0.0,
+            },
+            BlackScholesInputsDf {
+                spot: 100.0,
+                df: f64::MIN_POSITIVE * 0.5,
+                q: 0.0,
+                sigma: 0.2,
+                t: 1e-308,
+            },
             BlackScholesInputsDf {
                 spot: 100.0,
                 df: -0.95,

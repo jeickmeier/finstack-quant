@@ -13,10 +13,11 @@ use serde::{Deserialize, Serialize};
 
 /// Flat row representation of a [`ValuationResult`] for DataFrame export.
 ///
-/// Contains the identifying fields plus every measure keyed by its
-/// string `MetricId`. When serialized, measures are flattened into the
-/// top-level object alongside the identifying fields.
+/// Keeps identifying/PV columns strictly separate from computed `measures` so
+/// no custom metric key (for example `"pv"` or `"currency"`) can collide with
+/// row identity fields.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ValuationRow {
     /// Instrument identifier.
     pub instrument_id: String,
@@ -27,24 +28,33 @@ pub struct ValuationRow {
     /// Currency code.
     pub currency: String,
     /// All computed measures, keyed by metric id string.
-    #[serde(flatten)]
     pub measures: IndexMap<String, f64>,
 }
 
-/// One measure of a [`ValuationResult`] in tidy (long) form.
+/// One measure of a [`ValuationResult`] in lossless tidy (long) form.
 ///
-/// Composite keys are decoded into their coordinates: the first component is
-/// reported as `curve`, the second as `bucket`; any further components are
-/// joined into `bucket` with `::`. Scalar metrics carry `None` for both.
+/// Carries the full canonical key, decoded base metric, ordered decoded
+/// coordinates (empty for scalars, preserving empty coordinates where present),
+/// optional unit family, and numeric value. `curve` and `bucket` are populated
+/// only when unambiguous (`bucket` only for arity 2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValuationLongRow {
+    /// Full canonical metric key (for example `bucketed_dv01::USD-OIS::10y`).
+    pub key: String,
     /// Base metric name (`bucketed_dv01`, `pv01`, `dv01`).
     pub metric: String,
+    /// Ordered decoded composite coordinates; empty for scalar metrics.
+    pub coordinates: Vec<String>,
     /// First composite coordinate, usually a curve or surface id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve: Option<String>,
-    /// Second (and any later) composite coordinate, usually a tenor bucket.
+    /// Second composite coordinate when the measure has exactly two coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket: Option<String>,
+    /// Unit family name when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
     /// Measure value in the unit documented for `metric`.
     pub value: f64,
 }
@@ -55,15 +65,21 @@ impl ValuationResult {
         id: &crate::metrics::MetricId,
         value: f64,
     ) -> ValuationLongRow {
-        let components = id.decode_components(&base).unwrap_or_default();
-        let mut components = components.into_iter();
-        let curve = components.next();
-        let rest: Vec<String> = components.collect();
-        let bucket = (!rest.is_empty()).then(|| rest.join("::"));
+        let coordinates = id.decode_components(&base).unwrap_or_default();
+        let curve = coordinates.first().cloned();
+        let bucket = (coordinates.len() == 2)
+            .then(|| coordinates.get(1).cloned())
+            .flatten();
+        let unit = serde_json::to_value(id.unit())
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned));
         ValuationLongRow {
+            key: id.as_str().to_owned(),
             metric: base.to_string(),
+            coordinates,
             curve,
             bucket,
+            unit,
             value,
         }
     }
@@ -72,7 +88,7 @@ impl ValuationResult {
     ///
     /// Rows follow `measures` insertion order. This is the shape a risk desk
     /// consumes bucketed risk in: filter on `metric`, pivot on
-    /// `curve`/`bucket`.
+    /// `curve`/`bucket`, or inspect lossless `key`/`coordinates`.
     pub fn to_long_rows(&self) -> Vec<ValuationLongRow> {
         self.get_measures()
             .iter()
@@ -92,16 +108,27 @@ impl ValuationResult {
         let Ok(base) = base.parse::<crate::metrics::MetricId>() else {
             return Vec::new();
         };
+        let unit = serde_json::to_value(base.unit())
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned));
         self.metric_series(&base)
             .into_iter()
-            .filter_map(|(components, value)| {
-                let mut components = components.into_iter();
-                let curve = components.next()?;
-                let rest: Vec<String> = components.collect();
+            .filter_map(|(coordinates, value)| {
+                let curve = coordinates.first()?.clone();
+                let bucket = (coordinates.len() == 2)
+                    .then(|| coordinates.get(1).cloned())
+                    .flatten();
+                let refs: Vec<&str> = coordinates.iter().map(String::as_str).collect();
+                let key = crate::metrics::MetricId::composite(&base, &refs)
+                    .as_str()
+                    .to_owned();
                 Some(ValuationLongRow {
+                    key,
                     metric: base.to_string(),
+                    coordinates,
                     curve: Some(curve),
-                    bucket: (!rest.is_empty()).then(|| rest.join("::")),
+                    bucket,
+                    unit: unit.clone(),
                     value,
                 })
             })
@@ -235,21 +262,27 @@ impl ValuationResult {
 }
 
 fn long_rows_to_table(rows: Vec<ValuationLongRow>) -> Result<TableEnvelope> {
+    let mut keys = Vec::with_capacity(rows.len());
     let mut metrics = Vec::with_capacity(rows.len());
     let mut curves = Vec::with_capacity(rows.len());
     let mut buckets = Vec::with_capacity(rows.len());
+    let mut units = Vec::with_capacity(rows.len());
     let mut values = Vec::with_capacity(rows.len());
     for row in rows {
+        keys.push(Some(row.key));
         metrics.push(Some(row.metric));
         curves.push(row.curve);
         buckets.push(row.bucket);
+        units.push(row.unit);
         values.push(Some(row.value));
     }
     TableEnvelope::new(
         vec![
+            TableColumn::new("key", TableColumnData::NullableString(keys)),
             TableColumn::new("metric", TableColumnData::NullableString(metrics)),
             TableColumn::new("curve", TableColumnData::NullableString(curves)),
             TableColumn::new("bucket", TableColumnData::NullableString(buckets)),
+            TableColumn::new("unit", TableColumnData::NullableString(units)),
             TableColumn::new("value", TableColumnData::NullableFloat64(values)),
         ],
         Default::default(),
@@ -406,22 +439,36 @@ mod tests {
 
         let shape = |row: &ValuationLongRow| {
             (
+                row.key.clone(),
                 row.metric.clone(),
+                row.coordinates.clone(),
                 row.curve.clone(),
                 row.bucket.clone(),
                 row.value,
             )
         };
         assert_eq!(rows.len(), 4);
-        assert_eq!(shape(&rows[0]), ("dv01".into(), None, None, 1.0));
+        assert_eq!(
+            shape(&rows[0]),
+            ("dv01".into(), "dv01".into(), vec![], None, None, 1.0)
+        );
         assert_eq!(
             shape(&rows[1]),
-            ("pv01".into(), Some("USD-OIS".into()), None, 2.0)
+            (
+                "pv01::USD-OIS".into(),
+                "pv01".into(),
+                vec!["USD-OIS".into()],
+                Some("USD-OIS".into()),
+                None,
+                2.0
+            )
         );
         assert_eq!(
             shape(&rows[2]),
             (
+                "bucketed_dv01::USD-OIS::10y".into(),
                 "bucketed_dv01".into(),
+                vec!["USD-OIS".into(), "10y".into()],
                 Some("USD-OIS".into()),
                 Some("10y".into()),
                 3.0
@@ -430,12 +477,34 @@ mod tests {
         assert_eq!(
             shape(&rows[3]),
             (
+                "bucketed_dv01::USD-OIS::5y".into(),
                 "bucketed_dv01".into(),
+                vec!["USD-OIS".into(), "5y".into()],
                 Some("USD-OIS".into()),
                 Some("5y".into()),
                 4.0
             )
         );
+    }
+
+    #[test]
+    fn to_long_rows_preserves_distinct_three_coordinate_tuples() {
+        let mut measures = IndexMap::new();
+        let k1 = MetricId::composite(&MetricId::BucketedDv01, &["USD", "a::b", "c"]);
+        let k2 = MetricId::composite(&MetricId::BucketedDv01, &["USD", "a", "b::c"]);
+        measures.insert(k1, 1.0);
+        measures.insert(k2, 2.0);
+        let rows = ValuationResult::stamped("L3", jan15(), Money::from((1_i64, Currency::USD)))
+            .with_measures(measures)
+            .expect("finite measures")
+            .to_long_rows();
+
+        assert_eq!(rows.len(), 2);
+        assert_ne!(rows[0].key, rows[1].key);
+        assert_eq!(rows[0].coordinates, vec!["USD", "a::b", "c"]);
+        assert_eq!(rows[1].coordinates, vec!["USD", "a", "b::c"]);
+        assert_eq!(rows[0].bucket, None);
+        assert_eq!(rows[1].bucket, None);
     }
 
     #[test]
@@ -456,9 +525,10 @@ mod tests {
     }
 
     #[test]
-    fn row_serde_flattens_measures() {
+    fn row_serde_isolates_measures_from_identity_fields() {
         let mut measures = IndexMap::new();
         measures.insert(MetricId::Dv01, 500.0);
+        measures.insert(MetricId::custom("pv"), 999.0);
 
         let row = ValuationResult::stamped(
             "BOND-SERDE",
@@ -470,22 +540,23 @@ mod tests {
         .to_row();
 
         let json = serde_json::to_string(&row).expect("should serialize");
-        assert!(json.contains("BOND-SERDE"));
-        assert!(json.contains("USD"));
-        assert!(json.contains("\"dv01\":500"));
-
         let back: ValuationRow = serde_json::from_str(&json).expect("should deserialize");
         assert_eq!(back.instrument_id, "BOND-SERDE");
+        assert_eq!(back.pv, 1_000_000.0);
         assert_eq!(back.measures.get("dv01"), Some(&500.0));
+        assert_eq!(back.measures.get("pv"), Some(&999.0));
     }
 
     #[test]
     // schema-rejection-test
     fn valuation_long_row_rejects_unknown_fields() {
         let mut json = serde_json::to_value(ValuationLongRow {
+            key: "dv01".to_string(),
             metric: "dv01".to_string(),
+            coordinates: Vec::new(),
             curve: None,
             bucket: None,
+            unit: Some("currency".to_string()),
             value: 10.0,
         })
         .expect("serialize");

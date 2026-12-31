@@ -639,7 +639,17 @@ mod zspread_quote_tests {
         deal.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(quoted_price_pct);
+        let cashflows = context.cashflows.take();
+        let discount_curve_id = context.discount_curve_id.take();
+        let notional = context.notional.take();
+        let tagged_cashflows = context.tagged_cashflows.take();
+        let computed = std::mem::take(&mut context.computed);
         context.set_instrument(Arc::new(deal));
+        context.cashflows = cashflows;
+        context.discount_curve_id = discount_curve_id;
+        context.notional = notional;
+        context.tagged_cashflows = tagged_cashflows;
+        context.computed = computed;
         context.set_ext(DealAccruals(Vec::new()));
         context
     }

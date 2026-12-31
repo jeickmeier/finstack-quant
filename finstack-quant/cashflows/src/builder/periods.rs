@@ -335,6 +335,11 @@ pub(super) fn payment_after_lag(
     lag: i32,
     calendar: Option<&dyn HolidayCalendar>,
 ) -> Result<Date> {
+    if lag < 0 {
+        return Err(Error::Validation(format!(
+            "payment lag must be non-negative, got {lag}"
+        )));
+    }
     if lag == 0 {
         return Ok(adjusted);
     }
@@ -1044,6 +1049,15 @@ mod tests {
             reset_lag_days: None,
             ..params()
         };
+        assert!(payment_after_lag(date!(2025 - 01 - 04), -1, None).is_err());
+        assert!(
+            build_single_period(BuildPeriodsParams {
+                calendar_id: Some("unknown"),
+                payment_lag_days: 0,
+                ..request
+            })
+            .is_err()
+        );
         let period = build_single_period(request).expect("no business-day roles");
         assert_eq!(period.get_reset_date(), None);
         let closed = build_single_period(BuildPeriodsParams {

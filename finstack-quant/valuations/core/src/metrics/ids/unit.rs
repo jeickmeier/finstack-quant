@@ -271,6 +271,8 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "available_capacity"
         | "draw_option_cost"
         | "exposure_at_default"
+        // Currency per unit decimal spread (Record 06 / Record 08).
+        | "financing_annuity"
         | "dcf::wacc01"
         | "real_estate::discount_rate01"
         | "real_estate::cap_rate01"
@@ -367,7 +369,6 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "annuity"
         | "annuity_primary"
         | "annuity_reference"
-        | "financing_annuity"
         | "risky_annuity"
         | "spot_rate"
         | "inverse_rate"

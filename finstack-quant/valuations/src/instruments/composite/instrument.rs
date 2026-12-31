@@ -754,7 +754,7 @@ impl CompositeInstrument {
                         let effective = eq.resolve_pricing_as_of(ctx.market, ctx.as_of);
                         let (raw, currency) =
                             eq.base_value_raw_with_currency(ctx.market, effective)?;
-                        let raw = crate::instruments::lifecycle::apply_scenario_raw_value(eq, raw);
+                        let raw = crate::instruments::lifecycle::apply_scenario_raw_value(eq, raw)?;
                         let amount =
                             convert_amount(ctx.market, raw, currency, ctx.reporting, ctx.as_of)?
                                 * quantity;
@@ -1341,41 +1341,13 @@ impl CompositeInstrument {
     }
 
     fn base_value_raw_impl(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+        let registry = self.family().pricers();
         let mut total = NeumaierAccumulator::new();
         for (leg, resolved) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
-            let (amount, currency) = match leg.instrument.as_ref() {
-                InstrumentJson::Equity(eq) => {
-                    let (raw, currency) = eq.base_value_raw_with_currency(market, as_of)?;
-                    let adjusted = match eq.scenario_pricing_overrides.scenario_price_shock_decimal
-                    {
-                        Some(shock) => raw * (1.0 + shock),
-                        None => raw,
-                    };
-                    (adjusted, currency)
-                }
-                InstrumentJson::Composite(nested) => {
-                    let raw = nested.base_value_raw_impl(market, as_of)?;
-                    (
-                        crate::instruments::lifecycle::apply_scenario_raw_value(
-                            nested.as_ref(),
-                            raw,
-                        ),
-                        nested.spec.reporting_currency,
-                    )
-                }
-                other => {
-                    // The outer pricing boundary has validated the entire tree.
-                    // Preserve each leg's date and scenario without revalidating subtrees.
-                    let instrument = other.as_dyn_instrument();
-                    let effective = instrument.resolve_pricing_as_of(market, as_of);
-                    let (raw, currency) =
-                        instrument.base_value_raw_with_currency(market, effective)?;
-                    (
-                        crate::instruments::lifecycle::apply_scenario_raw_value(instrument, raw),
-                        currency,
-                    )
-                }
-            };
+            let instrument = leg.instrument.as_dyn_instrument();
+            let (amount, currency) = registry
+                .price_raw_with_currency(instrument, instrument.default_model(), market, as_of)
+                .map_err(Error::from)?;
             let converted = convert_amount(
                 market,
                 amount,
@@ -1437,11 +1409,7 @@ impl CompositeInstrument {
             }
             instrument.value_raw_with_currency(market, as_of)
         })?;
-        Ok(
-            finstack_quant_valuations_core::instruments::lifecycle::apply_scenario_raw_value(
-                self, raw,
-            ),
-        )
+        finstack_quant_valuations_core::instruments::lifecycle::apply_scenario_raw_value(self, raw)
     }
 
     fn fx01(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
@@ -1622,6 +1590,21 @@ impl Instrument for CompositeInstrument {
     fn validate_invariants(&self) -> Result<()> {
         self.spec.validate()?;
         self.validate_local()
+    }
+
+    fn value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
+        let registry = self.family().pricers();
+        let result = registry
+            .price_with_metrics(
+                self,
+                self.default_model(),
+                market,
+                as_of,
+                &[],
+                Default::default(),
+            )
+            .map_err(finstack_quant_core::Error::from)?;
+        Ok(result.value)
     }
 
     fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {

@@ -6,21 +6,20 @@ use finstack_quant_core::money::Money;
 
 /// Convert a discount factor to an effective continuously-compounded zero rate.
 ///
-/// Returns `r` such that `exp(-r * t) = df`. Returns `Ok(0.0)` at expiry
-/// (`t <= 0`), which is the correct mathematical limit and matches the
-/// behaviour required by callers that short-circuit on `t <= 0` before using
-/// the returned rate.
+/// Delegates to [`finstack_quant_core::math::Compounding::Continuous::rate_from_df`],
+/// returning finite `r` such that `exp(-r * t) = df`.
 ///
 /// # Arguments
 ///
 /// * `df` - Finite positive unitless discount factor.
-/// * `t` - Finite year fraction on the discount curve's clock.
+/// * `t` - Strictly positive finite year fraction on the discount curve's clock.
 /// * `context` - Pricing operation reported in input validation errors.
 ///
 /// # Errors
 ///
-/// Returns a `Validation` error for a non-finite time or a discount factor
-/// that is non-finite or non-positive, including at expiry.
+/// Returns a `Validation` error when `df` is non-finite or non-positive or when
+/// `t` is non-finite or `<= 0.0`, and a `Computation` error when the inverse
+/// rate overflows (e.g. subnormal `df`) or underflows to zero for non-unit `df`.
 #[inline]
 pub fn zero_rate_from_df(df: f64, t: f64, context: &str) -> finstack_quant_core::Result<f64> {
     if !df.is_finite() || df <= 0.0 {
@@ -28,15 +27,22 @@ pub fn zero_rate_from_df(df: f64, t: f64, context: &str) -> finstack_quant_core:
             "{context}: discount factor must be finite and > 0, got {df:.6e} for t={t:.6}"
         )));
     }
-    if !t.is_finite() {
+    if !t.is_finite() || t <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "{context}: discount time must be finite, got {t}"
+            "{context}: discount time must be finite and > 0, got {t}"
         )));
     }
-    if t <= 0.0 {
-        return Ok(0.0);
-    }
-    Ok(-df.ln() / t)
+    finstack_quant_core::math::Compounding::Continuous
+        .rate_from_df(df, t)
+        .map_err(|err| match err {
+            finstack_quant_core::Error::Computation(msg) => {
+                finstack_quant_core::Error::Computation(format!("{context}: {msg}"))
+            }
+            finstack_quant_core::Error::Validation(msg) => {
+                finstack_quant_core::Error::Validation(format!("{context}: {msg}"))
+            }
+            other => other,
+        })
 }
 
 /// Schedule -> PV helper that uses the curve's own day count convention.
@@ -117,6 +123,15 @@ where
             .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
         return Ok(0.0);
     }
+    let expected_currency = flows[0].1.currency();
+    for &(_, amount) in &flows[1..] {
+        if amount.currency() != expected_currency {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: expected_currency,
+                actual: amount.currency(),
+            });
+        }
+    }
     let disc = market.get_discounting(discount_curve_id.as_str())?;
 
     let amounts = flows
@@ -196,14 +211,80 @@ mod tests {
     }
 
     #[test]
-    fn zero_rate_validates_inputs_before_expiry_return() {
-        for df in [f64::NAN, 0.0] {
+    fn zero_rate_validates_inputs_and_rejects_nonpositive_time_and_overflow() {
+        for df in [f64::NAN, 0.0, -0.5, f64::INFINITY] {
+            assert!(zero_rate_from_df(df, 1.0, "test").is_err());
             assert!(zero_rate_from_df(df, 0.0, "test").is_err());
         }
-        for time in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for time in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert!(zero_rate_from_df(1.0, time, "test").is_err());
         }
-        assert_eq!(zero_rate_from_df(1.0, -1.0, "test").unwrap(), 0.0);
+        // D > 1 gives a valid negative continuous rate.
+        let r_neg = zero_rate_from_df(1.01, 0.25, "test").expect("valid negative rate");
+        assert!((r_neg - (-1.01_f64.ln() / 0.25)).abs() < 1e-14);
+        // Subnormal df with tiny positive t overflows to +inf and must error.
+        assert!(zero_rate_from_df(f64::MIN_POSITIVE * 0.5, 1e-308, "test").is_err());
+    }
+
+    #[test]
+    fn schedule_pv_raw_rejects_multi_currency_flows() -> finstack_quant_core::Result<()> {
+        struct MixedCurrencyProvider;
+
+        impl CashflowScheduleSource for MixedCurrencyProvider {
+            fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+                Ok(Some(Money::from((100_i64, Currency::USD))))
+            }
+
+            fn raw_cashflow_schedule(
+                &self,
+                _market: &MarketContext,
+                as_of: Date,
+            ) -> finstack_quant_core::Result<CashFlowSchedule> {
+                let d1 = as_of + time::Duration::days(90);
+                let d2 = as_of + time::Duration::days(180);
+                finstack_quant_cashflows::schedule_from_dated_flows(
+                    vec![
+                        (d1, Money::from((50_i64, Currency::USD))),
+                        (d2, Money::from((50_i64, Currency::EUR))),
+                    ],
+                    CFKind::Fixed,
+                    None,
+                    finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    ),
+                )
+            }
+        }
+
+        let as_of = date!(2024 - 01 - 01);
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder("DISC")
+                    .base_date(as_of)
+                    .knots([(0.0, 1.0), (1.0, 0.95)])
+                    .interp(InterpStyle::Linear)
+                    .day_count(DayCount::Act365F)
+                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .build()?,
+            )
+            .expect("insert market curve");
+
+        let err = schedule_pv_raw(
+            &MixedCurrencyProvider,
+            &market,
+            as_of,
+            &CurveId::new("DISC"),
+            false,
+        )
+        .expect_err("mixed currencies must fail");
+        assert!(matches!(
+            err,
+            finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::USD,
+                actual: Currency::EUR,
+            }
+        ));
+        Ok(())
     }
 
     #[test]

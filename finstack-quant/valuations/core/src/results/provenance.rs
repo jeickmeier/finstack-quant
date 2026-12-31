@@ -4,6 +4,7 @@
 use crate::instruments::MarketDependencies;
 use crate::pricer::ModelKey;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::money::Money;
 
 /// Finite-difference bump sizes in force for a metric request.
 ///
@@ -65,6 +66,10 @@ pub struct ValuationProvenance {
     /// value is the unadjusted model value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scenario_price_shock_decimal: Option<f64>,
+    /// Unshocked model present value in the reporting currency before any
+    /// scenario price shock was applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unshocked_value: Option<Money>,
     /// Bump sizes in force for the requested metrics. Absent when no metric
     /// was requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]

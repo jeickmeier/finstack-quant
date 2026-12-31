@@ -686,9 +686,11 @@ impl Pricer for BermudanSwaptionPricer {
                 BermudanSwaptionTreeValuator::new(&swaption, model, disc.as_ref(), context.as_of)?;
             let expected =
                 crate::swaption::metrics::bermudan_greeks::expected_exercise_time(&valuator)?;
+            context.set_instrument(Arc::new(swaption));
             context.computed.insert(exercise_metric, expected);
+        } else {
+            context.set_instrument(Arc::new(swaption));
         }
-        context.set_instrument(Arc::new(swaption));
         if let finstack_quant_valuations_core::pricer::PricingDispatch::Registered {
             model,
             registry,

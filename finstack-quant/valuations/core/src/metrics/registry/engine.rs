@@ -1075,7 +1075,9 @@ impl MetricRegistry {
         state.temp_mark.insert(id.clone());
         state.path.push(id.clone());
 
-        // If metric not found or not applicable, just skip it gracefully
+        // If metric not found or not applicable, only skip when the caller
+        // verified it as optional; top-level requests are pre-checked by
+        // `reject_unsupported`.
         if let Some(entry) = self.entries.get(&id)
             && let Some(owner) = entry.get_for(instrument_type)
         {
@@ -1083,7 +1085,31 @@ impl MetricRegistry {
             // instrument overrides (e.g. Breakeven's sensitivity metric)
             // declare what they actually read from `context.computed`.
             let deps = owner.calculator.dynamic_dependencies(context);
+            let optional = owner.calculator.optional_dependencies(context);
             for dep_id in deps.iter() {
+                if !context.computed.contains_key(dep_id) {
+                    let entry = self.entries.get(dep_id);
+                    let applicable = entry.and_then(|e| e.get_for(instrument_type)).is_some();
+                    if !applicable {
+                        if optional.contains(dep_id) {
+                            continue;
+                        }
+                        if entry.is_none() {
+                            return Err(finstack_quant_core::Error::UnknownMetric {
+                                metric_id: dep_id.as_str().to_string(),
+                                available: crate::metrics::ids::closest_metric_names(
+                                    dep_id.as_str(),
+                                    self.available_metrics().iter().map(MetricId::as_str),
+                                    crate::metrics::ids::MAX_METRIC_SUGGESTIONS,
+                                ),
+                            });
+                        }
+                        return Err(finstack_quant_core::Error::MetricNotApplicable {
+                            metric_id: dep_id.as_str().to_string(),
+                            instrument_type: instrument_type.to_string(),
+                        });
+                    }
+                }
                 // Propagate errors from dependencies
                 self.visit_metric(dep_id.clone(), instrument_type, context, state)?;
             }

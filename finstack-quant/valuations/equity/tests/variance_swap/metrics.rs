@@ -670,7 +670,7 @@ fn fixed_equity_settlement_retains_discount_risk_only() {
         finstack_quant_core::cashflow::CFKind::DerivativeSettlement
     );
     assert!((row.amount + 39912.48312041929).abs() < 1e-7);
-    assert!((row.discount_factor - 0.99).abs() < 1e-15);
+    assert!((row.discount_factor.expect("discount factor") - 0.99).abs() < 1e-15);
     assert!((row.pv + 39513.358289215095).abs() < 1e-7);
     assert!((export.total_pv + 39513.358289215095).abs() < 1e-7);
     assert_eq!(row.settlement_source.as_ref().unwrap().id, swap.id.as_str());

@@ -197,7 +197,7 @@ impl StructuredCredit {
             return Ok(result);
         };
         let factor = 1.0 + shock;
-        result.npv = Money::from_model_value(result.npv.amount() * factor, result.npv.currency())?;
+        result.npv = self.scenario_pricing_overrides.apply_to_value(result.npv)?;
         result.clean_price = result.clean_price.map(|p| p * factor);
         result.dirty_price = result.dirty_price.map(|p| p * factor);
         result.pv_std_error *= factor.abs();
@@ -205,8 +205,9 @@ impl StructuredCredit {
         let hi = result.pv_confidence_interval.1 * factor;
         result.pv_confidence_interval = (lo.min(hi), lo.max(hi));
         for tranche in &mut result.tranche_results {
-            tranche.npv =
-                Money::from_model_value(tranche.npv.amount() * factor, tranche.npv.currency())?;
+            tranche.npv = self
+                .scenario_pricing_overrides
+                .apply_to_value(tranche.npv)?;
             tranche.price_pct = tranche.price_pct.map(|p| p * factor);
         }
         Ok(result)
