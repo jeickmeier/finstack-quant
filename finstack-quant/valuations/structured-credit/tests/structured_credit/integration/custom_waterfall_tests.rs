@@ -476,6 +476,7 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
             pool_balance: Money::new(100_000_000.0, Currency::USD).expect("valid money fixture"),
             market: &market,
             tranche_balances: None,
+            opening_tranche_balances: None,
             asset_balances: None,
             live_collateral: None,
             special_serviced: None,

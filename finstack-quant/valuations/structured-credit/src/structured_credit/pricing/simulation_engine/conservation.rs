@@ -46,9 +46,10 @@ pub(super) fn assert_cash_conserved(
     waterfall_result: &WaterfallDistribution,
     side_net_capture: f64,
 ) -> Result<()> {
-    // Tolerance scales with deal size: penny-safe pro-rata allocation in the
-    // waterfall rounds to the currency's smallest unit per recipient.
-    let tol = (total_cash_for_waterfall.amount().abs() * 1e-9).max(1.0);
+    // Currency-aware tolerance: one smallest currency unit (e.g. 0.01 USD,
+    // 1 JPY) or 1e-9 relative for large deals (replaces the old hardcoded 1.0).
+    let currency_unit = 10_f64.powi(-i32::from(total_cash_for_waterfall.currency().decimals()));
+    let tol = (total_cash_for_waterfall.amount().abs() * 1e-9).max(currency_unit);
 
     // Identity 1: input to the waterfall == distributable pool cash, net of any
     // cash diverted into (or supplied from) the side accounts (excess-spread and
@@ -147,76 +148,22 @@ pub(super) fn recycle_reinvestment_principal(
     if price_fraction * 100.0 > criteria.max_price_pct || recyclable.amount() <= 0.0 {
         return Ok(Money::from((0_i64, state.currency)));
     }
-    if let Some(assumptions) = period.assumptions.clone() {
-        let min_yield = criteria.min_yield;
-        return purchase_replacement_collateral(
-            state,
-            recyclable,
-            price_fraction,
-            min_yield,
-            payment_date,
-            market,
-            &assumptions,
-        );
-    }
-    // Replacement collateral replicates the surviving pool's composition and
-    // contractual maturities, restricted to the assets that satisfy the
-    // eligibility criteria: matured rows and rows whose current yield is
-    // below `min_yield` are skipped, the purchase spreads pro rata over the
-    // rest, and nothing is bought when no row is eligible.
-    let mut eligible = vec![false; state.pool_state.len()];
-    #[allow(clippy::needless_range_loop)] // parallel per-asset vectors are indexed together
-    for i in 0..state.pool_state.len() {
-        if state.pool_state.defaulted[i] || state.pool_state.balances[i] <= 0.0 {
-            continue;
-        }
-        let coupon = if let Some(curve_idx) = state.pool_state.curve_indices[i] {
-            collateral_asset_rate_for_period(
-                market
-                    .get_forward(&state.pool_state.unique_curves[curve_idx])?
-                    .as_ref(),
-                market,
-                payment_date,
-                period_helpers::CollateralCoupon::for_row(&state.pool_state, i)?,
-                state.floating_rate_shift,
-                state.valuation_date,
-            )?
-        } else {
-            state.pool_state.rates[i]
-        };
-        let coupon = state.pool_state.rate_floors[i].map_or(coupon, |floor| coupon.max(floor));
-        eligible[i] = state.pool_state.maturities[i] > payment_date
-            && coupon / price_fraction >= criteria.min_yield;
-    }
-    let performing_total: f64 = eligible
-        .iter()
-        .zip(state.pool_state.balances.iter())
-        .filter(|(eligible, _)| **eligible)
-        .map(|(_, balance)| *balance)
-        .sum();
-
-    if performing_total <= 0.0 {
-        // No surviving collateral to reinvest into — recycle is a no-op.
-        return Ok(Money::from((0_i64, state.currency)));
-    }
-
-    // Par acquired by spending `recyclable` cash at the reinvestment price.
-    let par_acquired = par_acquired_at_price(recyclable.amount(), price_fraction);
-
-    let n = state.pool_state.len();
-    #[allow(clippy::needless_range_loop)] // parallel per-asset vectors are indexed together
-    for i in 0..n {
-        if !eligible[i] {
-            continue;
-        }
-        let balance = state.pool_state.balances[i];
-        let share = balance / performing_total;
-        state.pool_state.balances[i] = balance + par_acquired * share;
-        if let Some(payment) = &mut state.pool_state.level_payments[i] {
-            *payment *= state.pool_state.balances[i] / balance;
-        }
-    }
-    Ok(recyclable)
+    let Some(assumptions) = period.assumptions.clone() else {
+        return Err(finstack_quant_core::Error::Validation(
+            "reinvestment requires explicit ReinvestmentAssumptions; implicit proportional scaling of surviving collateral is not permitted"
+                .into(),
+        ));
+    };
+    let min_yield = criteria.min_yield;
+    purchase_replacement_collateral(
+        state,
+        recyclable,
+        price_fraction,
+        min_yield,
+        payment_date,
+        market,
+        &assumptions,
+    )
 }
 
 /// Book a reinvestment purchase as a synthetic first-lien bullet row with the

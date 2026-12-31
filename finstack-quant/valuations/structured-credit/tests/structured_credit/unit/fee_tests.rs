@@ -281,7 +281,9 @@ fn incentive_fee_starts_once_equity_earns_the_hurdle() {
         distributions: distributions.to_vec(),
     };
     let date = d(2029, 1, 2);
-    let shortfall = history.hurdle_shortfall(date, days_92, hurdle);
+    let shortfall = history
+        .hurdle_shortfall(date, days_92, hurdle)
+        .expect("hurdle shortfall");
     assert!((shortfall.amount() - 186_243.903_079).abs() < 1.0);
     for (index, date, net, full) in [
         (19, date, 497_471.002_838, 575_277.777_778),

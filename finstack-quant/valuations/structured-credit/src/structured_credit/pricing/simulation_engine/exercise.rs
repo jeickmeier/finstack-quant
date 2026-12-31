@@ -77,7 +77,9 @@ pub(super) struct Redemption {
 impl ExerciseTerms {
     /// Decide whether the instrument is redeemed in period `k`.
     ///
-    /// Calls are evaluated before puts; the first applicable window wins.
+    /// Evaluates open calls and puts in chronological order of their window
+    /// start dates (an earlier holder put executes ahead of a later issuer
+    /// call; same-date ties favor the issuer call).
     ///
     /// # Arguments
     ///
@@ -92,10 +94,20 @@ impl ExerciseTerms {
         pay_date: Date,
         rate_view: RateView<'_>,
     ) -> Result<Option<Redemption>> {
-        if let Some(call) = self.evaluate_call(k, prev_date, pay_date, rate_view)? {
-            return Ok(Some(call));
+        let call = self.evaluate_call_with_window(k, prev_date, pay_date, rate_view)?;
+        let put = self.evaluate_put_with_window(prev_date, pay_date, rate_view)?;
+        match (call, put) {
+            (Some((call_start, call_red)), Some((put_start, put_red))) => {
+                if put_start < call_start {
+                    Ok(Some(put_red))
+                } else {
+                    Ok(Some(call_red))
+                }
+            }
+            (Some((_, call_red)), None) => Ok(Some(call_red)),
+            (None, Some((_, put_red))) => Ok(Some(put_red)),
+            (None, None) => Ok(None),
         }
-        self.evaluate_put(prev_date, pay_date, rate_view)
     }
 
     /// Par rate from `pay_date` to maturity on the deal curve plus the path
@@ -109,22 +121,32 @@ impl ExerciseTerms {
         Ok(par_forward_rate(curve, pay_date, self.maturity)? + rate_view.shift)
     }
 
-    fn evaluate_call(
+    fn evaluate_call_with_window(
         &self,
         k: usize,
         prev_date: Date,
         pay_date: Date,
         rate_view: RateView<'_>,
-    ) -> Result<Option<Redemption>> {
+    ) -> Result<Option<(Date, Redemption)>> {
         let open = || self.calls.iter().find(|w| w.open_in(prev_date, pay_date));
         match &self.call_policy {
             CallExercisePolicy::Contractual => Ok(None),
-            CallExercisePolicy::FirstCall => Ok(open().map(|w| Redemption {
-                price_pct: w.price_pct,
+            CallExercisePolicy::FirstCall => Ok(open().map(|w| {
+                (
+                    w.start,
+                    Redemption {
+                        price_pct: w.price_pct,
+                    },
+                )
             })),
             CallExercisePolicy::Worst => Ok(match self.worst_period {
-                Some(period) if period == k => open().map(|w| Redemption {
-                    price_pct: w.price_pct,
+                Some(period) if period == k => open().map(|w| {
+                    (
+                        w.start,
+                        Redemption {
+                            price_pct: w.price_pct,
+                        },
+                    )
                 }),
                 _ => None,
             }),
@@ -134,9 +156,12 @@ impl ExerciseTerms {
                 };
                 let refinancing = self.market_rate(rate_view, pay_date, "refinancing-incentive")?;
                 if (coupon - refinancing) * BASIS_POINTS_PER_UNIT > *threshold_bp {
-                    Ok(Some(Redemption {
-                        price_pct: window.price_pct,
-                    }))
+                    Ok(Some((
+                        window.start,
+                        Redemption {
+                            price_pct: window.price_pct,
+                        },
+                    )))
                 } else {
                     Ok(None)
                 }
@@ -144,17 +169,22 @@ impl ExerciseTerms {
         }
     }
 
-    fn evaluate_put(
+    fn evaluate_put_with_window(
         &self,
         prev_date: Date,
         pay_date: Date,
         rate_view: RateView<'_>,
-    ) -> Result<Option<Redemption>> {
+    ) -> Result<Option<(Date, Redemption)>> {
         let open = || self.puts.iter().find(|w| w.open_in(prev_date, pay_date));
         match &self.put_policy {
             PutExercisePolicy::Never => Ok(None),
-            PutExercisePolicy::FirstPut => Ok(open().map(|w| Redemption {
-                price_pct: w.price_pct,
+            PutExercisePolicy::FirstPut => Ok(open().map(|w| {
+                (
+                    w.start,
+                    Redemption {
+                        price_pct: w.price_pct,
+                    },
+                )
             })),
             PutExercisePolicy::ReinvestmentIncentive { threshold_bp } => {
                 let (Some(window), Some(coupon)) = (open(), self.fixed_coupon) else {
@@ -163,9 +193,12 @@ impl ExerciseTerms {
                 let reinvestment =
                     self.market_rate(rate_view, pay_date, "reinvestment-incentive")?;
                 if (reinvestment - coupon) * BASIS_POINTS_PER_UNIT > *threshold_bp {
-                    Ok(Some(Redemption {
-                        price_pct: window.price_pct,
-                    }))
+                    Ok(Some((
+                        window.start,
+                        Redemption {
+                            price_pct: window.price_pct,
+                        },
+                    )))
                 } else {
                     Ok(None)
                 }
@@ -176,15 +209,22 @@ impl ExerciseTerms {
 
 /// Simple par forward rate of `curve` from `start` to `end` (ACT/365F).
 ///
-/// Returns `0.0` when `end <= start`.
+/// # Errors
+///
+/// Returns `Error::Validation` when `end <= start` or the discount factor /
+/// year fraction is not positive.
 pub(super) fn par_forward_rate(curve: &dyn Discounting, start: Date, end: Date) -> Result<f64> {
     if end <= start {
-        return Ok(0.0);
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "par forward rate requires end > start, got start={start}, end={end}"
+        )));
     }
     let df = curve.df_between_dates(start, end)?;
     let tau = DayCount::Act365F.year_fraction(start, end, DayCountContext::default())?;
-    if df <= 0.0 || tau <= 0.0 {
-        return Ok(0.0);
+    if !df.is_finite() || df <= 0.0 || !tau.is_finite() || tau <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "par forward rate requires positive finite df and tau, got df={df}, tau={tau}"
+        )));
     }
     Ok((1.0 / df - 1.0) / tau)
 }

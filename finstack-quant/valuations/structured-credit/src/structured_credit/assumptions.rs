@@ -33,10 +33,7 @@ pub(crate) struct StructuredCreditAssumptionRegistry {
 #[serde(deny_unknown_fields)]
 struct RegistryDocument {
     schema: String,
-    market_conditions: MarketConditionsRecord,
-    credit_model_defaults: CreditModelDefaultsRecord,
     cmo_collateral_defaults: CmoCollateralDefaultsRecord,
-    simulation: SimulationRecord,
     stochastic_calibrations: StochasticCalibrationsRecord,
     deal_profiles: Vec<DealProfileRecord>,
 }
@@ -56,10 +53,6 @@ impl StructuredCreditAssumptionRegistry {
             guarantee_fee_bp: self.document.cmo_collateral_defaults.guarantee_fee_bp,
             speed_multiplier: self.document.cmo_collateral_defaults.speed_multiplier,
         }
-    }
-
-    pub(crate) fn pool_balance_cleanup_threshold(&self) -> f64 {
-        self.document.simulation.pool_balance_cleanup_threshold
     }
 
     #[cfg(test)]
@@ -163,22 +156,6 @@ impl StructuredCreditAssumptionRegistry {
             )));
         }
         finstack_quant_core::validation::validate_f64_unit_interval(
-            self.document.market_conditions.refi_rate,
-            "refi rate",
-        )?;
-        finstack_quant_core::validation::validate_f64_unit_interval(
-            self.document.credit_model_defaults.prepayment_cpr,
-            "default prepayment CPR",
-        )?;
-        finstack_quant_core::validation::validate_f64_unit_interval(
-            self.document.credit_model_defaults.default_cdr,
-            "default CDR",
-        )?;
-        finstack_quant_core::validation::validate_f64_unit_interval(
-            self.document.credit_model_defaults.recovery_rate,
-            "default recovery rate",
-        )?;
-        finstack_quant_core::validation::validate_f64_unit_interval(
             self.document.cmo_collateral_defaults.wac,
             "CMO collateral WAC",
         )?;
@@ -197,10 +174,6 @@ impl StructuredCreditAssumptionRegistry {
         validate_nonnegative_finite(
             self.document.cmo_collateral_defaults.speed_multiplier,
             "CMO collateral PSA multiplier",
-        )?;
-        validate_nonnegative_finite(
-            self.document.simulation.pool_balance_cleanup_threshold,
-            "pool balance cleanup threshold",
         )?;
         finstack_quant_core::validation::validate_unique_ids(
             "structured-credit assumptions registry",
@@ -274,33 +247,12 @@ pub(crate) struct CmoCollateralDefaults {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MarketConditionsRecord {
-    refi_rate: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CreditModelDefaultsRecord {
-    prepayment_cpr: f64,
-    default_cdr: f64,
-    recovery_rate: f64,
-    recovery_lag_months: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct CmoCollateralDefaultsRecord {
     wac: f64,
     wam_months: u32,
     servicing_fee_bp: f64,
     guarantee_fee_bp: f64,
     speed_multiplier: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SimulationRecord {
-    pool_balance_cleanup_threshold: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

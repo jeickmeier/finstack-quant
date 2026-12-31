@@ -151,6 +151,7 @@ pub(crate) fn senior_fee_accrual(
         valuation_date: inputs.valuation_date,
         market: inputs.market,
         tranche_balances: inputs.tranche_balances,
+        opening_tranche_balances: None,
         deferred_interest: inputs.deferred_interest,
         reserve_balance: inputs.reserve_balance,
         floating_rate_shift: inputs.floating_rate_shift,
@@ -210,6 +211,7 @@ pub(super) fn calculate_payment_amount(
         valuation_date,
         market,
         tranche_balances,
+        opening_tranche_balances,
         deferred_interest,
         reserve_balance,
         floating_rate_shift,
@@ -269,10 +271,12 @@ pub(super) fn calculate_payment_amount(
                 })
             })?;
             let tranche = &tranches.tranches[idx];
-            // Use current tranche balance when available. Floor at zero so a
-            // rounding-induced negative balance can never produce a negative
-            // interest claim (which would distort IC coverage tests).
-            let balance = tranche_balances
+            // Coupon entitlement uses the opening pre-writedown balance when
+            // supplied (Decision #15 Option A), matching `metrics/pricing/accrued.rs`
+            // and standard ABS/CLO indentures. Floor at zero so a rounding-induced
+            // negative balance can never produce a negative interest claim.
+            let balance = opening_tranche_balances
+                .or(tranche_balances)
                 .and_then(|b| b.get(tranche_id.as_str()))
                 .copied()
                 .unwrap_or(tranche.current_balance)
@@ -312,8 +316,10 @@ pub(super) fn calculate_payment_amount(
                 })
             })?;
             let tranche = &tranches.tranches[idx];
-            // Floored at zero for the same reason as `TrancheInterest`.
-            let balance = tranche_balances
+            // Opening pre-writedown balance when supplied (Decision #15 Option A),
+            // floored at zero for the same reason as `TrancheInterest`.
+            let balance = opening_tranche_balances
+                .or(tranche_balances)
                 .and_then(|b| b.get(tranche_id.as_str()))
                 .copied()
                 .unwrap_or(tranche.current_balance)
@@ -401,7 +407,7 @@ pub(super) fn calculate_payment_amount(
                 Some(history) => {
                     let total = equity_paid_in_period.checked_add(available)?;
                     let shortfall = history
-                        .hurdle_shortfall(payment_date, total, *hurdle_irr)
+                        .hurdle_shortfall(payment_date, total, *hurdle_irr)?
                         .amount();
                     let excess = (total.amount() - shortfall.max(equity_paid_in_period.amount()))
                         .clamp(0.0, available.amount());

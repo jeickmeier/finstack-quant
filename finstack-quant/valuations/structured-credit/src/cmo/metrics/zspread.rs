@@ -10,7 +10,7 @@
 use crate::cmo::AgencyCmo;
 use crate::cmo::pricer::{resolve_collateral, tranche_cashflows_on};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
@@ -54,9 +54,10 @@ pub(crate) fn calculate_tranche_zspread(
     let market_price = market_price_pct / 100.0 * tranche.current_face.amount() + accrued;
 
     // Cache `(years, base_df, total)` outside the solver loop — none of them
-    // depends on the spread.
+    // depends on the spread. Uses the discount curve's native day count
+    // (Decision #17 Option A) with semiannual compounding (2026-12-22).
     let discount_curve = market.get_discount(&cmo.discount_curve_id)?;
-    let day_count = DayCount::Thirty360;
+    let day_count = discount_curve.day_count();
     let cached_flows = tranche_cashflows_on(cmo, &collateral, as_of, None)?
         .iter()
         .map(|cf| -> Result<(f64, f64, f64)> {
@@ -83,14 +84,22 @@ pub(crate) fn calculate_tranche_zspread(
     const MAX_ITERATIONS: usize = 100;
     let solver = BrentSolver::new(1e-8, MAX_ITERATIONS)?;
 
-    solver
-        .solve(objective, 0.0, -0.10, 0.20, 0.05, 10)
+    let spread = solver
+        .solve(objective, 0.0, -0.95, 10.0, 0.05, 40)
         .map_err(|e| {
-        finstack_quant_core::Error::Validation(format!(
-            "CMO tranche Z-spread solver failed to converge within bounds [-10%, 20%]: {e}. \
-             Check that market price {market_price_pct} pct is within the model's reachable PV range."
-        ))
-    })
+            finstack_quant_core::Error::Validation(format!(
+                "CMO tranche Z-spread solver failed to converge: {e}. \
+                 Check that market price {market_price_pct} pct is within the model's reachable PV range."
+            ))
+        })?;
+    let residual = objective(spread)?;
+    let residual_tol = (market_price.abs() * 1e-6).max(1e-6);
+    if !residual.is_finite() || residual.abs() > residual_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMO tranche Z-spread residual {residual} exceeds tolerance {residual_tol}"
+        )));
+    }
+    Ok(spread)
 }
 
 #[cfg(test)]

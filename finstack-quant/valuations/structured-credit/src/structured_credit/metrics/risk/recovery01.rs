@@ -60,7 +60,9 @@ impl MetricCalculator for Recovery01Calculator {
         let recovery01 = if achieved_bump > 0.0 {
             (pv_up - pv_down) / achieved_bump * 0.01
         } else {
-            0.0
+            return Err(finstack_quant_core::Error::Validation(
+                "Recovery01 has no representable positive bump width".into(),
+            ));
         };
 
         Ok(recovery01)
@@ -68,14 +70,19 @@ impl MetricCalculator for Recovery01Calculator {
 }
 
 /// Recovery rate a bumped spec actually applies: the flat `rate`, or one
-/// minus the average of the severity vector when it is present. Used by the
-/// recovery/severity sensitivities to measure the achieved bump width.
+/// minus the normalized severity-vector average weighted by positive entries.
 fn effective_recovery(spec: &finstack_quant_cashflows::builder::RecoveryModelSpec) -> f64 {
     match spec.curve() {
         finstack_quant_cashflows::builder::RecoveryCurve::Vector {
             severity_by_month: severities,
             ..
-        } => 1.0 - severities.iter().sum::<f64>() / severities.len() as f64,
+        } => {
+            if severities.is_empty() {
+                0.0
+            } else {
+                1.0 - severities.iter().sum::<f64>() / severities.len() as f64
+            }
+        }
         finstack_quant_cashflows::builder::RecoveryCurve::Constant { rate, .. } => *rate,
     }
 }

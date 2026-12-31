@@ -14,5 +14,7 @@ mod mortgage_pool;
 mod pool_loss;
 #[path = "valuations/quantlib_parity.rs"]
 mod quantlib_parity;
+#[path = "valuations/structured_credit.rs"]
+mod structured_credit;
 #[path = "valuations/vendor_bond.rs"]
 mod vendor_bond;

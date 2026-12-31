@@ -41,7 +41,7 @@ fn append_residual_principal(
         (true, Some(spec)) => {
             let shortfall = state
                 .equity_history()?
-                .hurdle_shortfall(date, amount, spec.hurdle_irr)
+                .hurdle_shortfall(date, amount, spec.hurdle_irr)?
                 .amount();
             let fee = (amount.amount() - shortfall).max(0.0) * spec.share;
             if fee > 0.0 {
@@ -791,7 +791,15 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     let mut redeemed = false;
     for (period, contractual_period) in prepared.periods.iter().enumerate() {
         let pay_date = contractual_period.get_payment_date();
-        if state.is_pool_exhausted() {
+        // Pool exhaustion check without an arbitrary absolute threshold (Rec 14):
+        // stop only when no performing balance or pending recovery remains.
+        if state.pool_outstanding.amount_decimal() <= rust_decimal::Decimal::ZERO
+            && state
+                .recovery_queue
+                .pending_par(state.currency)?
+                .amount_decimal()
+                <= rust_decimal::Decimal::ZERO
+        {
             state.prev_date = Some(state.prev_date.unwrap_or(as_of).max(as_of));
             break;
         }

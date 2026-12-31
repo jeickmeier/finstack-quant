@@ -69,7 +69,7 @@ fn borrowing_base_test(spec: &CoverageTestSpec, context: &TestContext) -> Result
             },
         )?
     } else {
-        context.tranches.senior_balance(tranche_id)
+        context.tranches.senior_balance(tranche_id)?
     };
     // Cash held for the collateral counts at a 100% advance rate: the
     // principal funding account and this period's principal collections
@@ -134,7 +134,7 @@ fn oc_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
             },
         )?
     } else {
-        context.tranches.senior_balance(tranche_id)
+        context.tranches.senior_balance(tranche_id)?
     };
 
     // Apply rating haircuts to live per-asset notionals. If only an

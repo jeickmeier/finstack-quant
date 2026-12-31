@@ -58,6 +58,7 @@ fn fee_payment(rate: f64, rounding: RoundingConvention) -> f64 {
         pool_balance: Money::new(1_000_000.0, currency).expect("valid money fixture"),
         market: &market,
         tranche_balances: None,
+        opening_tranche_balances: None,
         asset_balances: None,
         live_collateral: None,
         special_serviced: None,

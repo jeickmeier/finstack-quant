@@ -31,6 +31,7 @@ pub(super) fn record_tranche_flows(
     waterfall_result: &WaterfallDistribution,
     distributions: &std::collections::BTreeMap<RecipientType, Money>,
     afc_carryover: bool,
+    opening_tranche_balances: &finstack_quant_core::FxHashMap<String, Money>,
 ) -> Result<f64> {
     let (context, claim_caps, period_start) =
         (inputs.context, inputs.claim_caps, inputs.period_start);
@@ -41,8 +42,7 @@ pub(super) fn record_tranche_flows(
         let recipient_key = &state.tranche_recipient_keys[idx];
         let tranche_id_str = tranche.id.as_str();
 
-        let current_balance = state
-            .tranche_balances
+        let current_balance = opening_tranche_balances
             .get(tranche_id_str)
             .copied()
             .unwrap_or(Money::from((0_i64, state.currency)));
@@ -53,13 +53,12 @@ pub(super) fn record_tranche_flows(
             .copied()
             .unwrap_or(Money::from((0_i64, state.currency)));
 
-        // Current-period interest due on post-writedown balance, as the
-        // waterfall spec defines the claim (`claim_caps`, F3): uncapped
-        // recipients owe the full coupon, capped recipients owe the capped
-        // coupon (AFC live cap or a custom static cap — the capped-off
-        // portion is never owed, so it never defers), and a debt tranche with
-        // no interest recipient owes nothing. The same map sized the
-        // excess-spread/reserve draw above, so the two cannot diverge.
+        // Current-period interest due on opening pre-writedown balance
+        // (Decision #15 Option A), matching `metrics::pricing::accrued` and
+        // the waterfall coupon claim. Uncapped recipients owe the full coupon,
+        // capped recipients owe the capped coupon (AFC live cap or a custom
+        // static cap — the capped-off portion is never owed, so it never
+        // defers), and a debt tranche with no interest recipient owes nothing.
         //
         // Equity receives residual interest; its metadata coupon creates no
         // separate debt claim or deferred-interest balance.

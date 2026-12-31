@@ -22,6 +22,7 @@ fn loan_debt_service(
     closing_date: Date,
     as_of: Date,
     months_per_period: u32,
+    calendar_id: Option<&str>,
     market: &MarketContext,
 ) -> finstack_quant_core::Result<f64> {
     // A floating coupon is the index projected from the curve at `as_of`
@@ -30,16 +31,18 @@ fn loan_debt_service(
         Some(index) => {
             let curve = market.get_forward(index)?;
             // Project the index as it would fix at `as_of`, for the coupon
-            // period starting one reset lag later.
+            // period starting one reset lag later on the index's publication calendar.
             let reset_lag_days = require_reset_lag(asset.id.as_str(), asset.reset_lag_days)?;
-            let calendar = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")?;
+            let cal_id =
+                finstack_quant_cashflows::builder::index_fixing_calendar_id(index, calendar_id)?;
+            let calendar = finstack_quant_core::dates::calendar_by_id_strict(cal_id)?;
             let accrual_start = as_of.add_business_days(reset_lag_days, calendar)?;
             let projected =
                 project_term_index(curve.as_ref(), as_of, accrual_start, asset.day_count)?;
             let floored = asset.index_floor_bp.map_or(projected, |floor_bp| {
                 projected.max(floor_bp / BASIS_POINTS_PER_UNIT)
             });
-            (floored + asset.spread_bp.unwrap_or(0.0) / BASIS_POINTS_PER_UNIT).max(0.0)
+            floored + asset.spread_bp.unwrap_or(0.0) / BASIS_POINTS_PER_UNIT
         }
         None => asset.rate,
     };
@@ -110,12 +113,15 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for CmbsDscrCalcu
         let mut pool_debt_service = 0.0_f64;
         let mut currency = None;
         for asset in &cmbs.pool.assets {
-            let Some(noi) = asset.noi else {
-                continue;
-            };
             if asset.defaulted {
                 continue;
             }
+            let noi = asset.noi.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CMBS DSCR requires explicit pool.assets[].noi on performing loan '{}'",
+                    asset.id
+                ))
+            })?;
             match currency {
                 None => currency = Some(noi.currency()),
                 Some(existing) if existing != noi.currency() => {
@@ -132,6 +138,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for CmbsDscrCalcu
                 cmbs.closing_date,
                 context.as_of,
                 months_per_period,
+                cmbs.calendar_id.as_deref(),
                 &context.curves,
             )?;
         }

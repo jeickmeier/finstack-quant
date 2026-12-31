@@ -220,6 +220,12 @@ pub(in super::super) fn simulate_period(
         .recovery_queue
         .release_matured(pay_date, state.currency)?;
 
+    // Snapshot opening pre-writedown tranche balances before Step 2 loss
+    // allocation so period coupon entitlement matches `metrics::pricing::accrued`
+    // and standard ABS/CLO indentures (Decision #15 Option A), while coverage
+    // tests and principal caps continue to observe post-writedown balances.
+    let opening_tranche_balances = state.tranche_balances.clone();
+
     // ── Step 2: Loss allocation through capital structure ────────────
     //
     // INTEX/Moody's Analytics convention: allocate expected net loss at the
@@ -294,7 +300,7 @@ pub(in super::super) fn simulate_period(
     // Early amortization (master-trust style): once cumulative losses or the
     // trailing excess spread breach the rule, the revolving period ends and
     // stays closed.
-    let early_amortization_event = super::losses::early_amortization_event(state, instrument);
+    let early_amortization_event = super::losses::early_amortization_event(state, instrument)?;
     if early_amortization_event {
         state.early_amortization_triggered = true;
     }
@@ -389,6 +395,7 @@ pub(in super::super) fn simulate_period(
         &inputs,
         pool_flows.interest,
         &special_serviced_open,
+        &opening_tranche_balances,
     )?;
     let spread_net_capture =
         super::cash::apply_excess_spread(state, instrument, &mut cash, debt_interest_due)?;
@@ -464,6 +471,7 @@ pub(in super::super) fn simulate_period(
         pool_balance: coverage_test_pool_balance,
         market: context,
         tranche_balances: Some(&state.tranche_balances),
+        opening_tranche_balances: Some(&opening_tranche_balances),
         asset_balances: Some(&state.pool_state.balances),
         live_collateral: Some(state.live_collateral(&unresolved_npl)),
         special_serviced: Some(&special_serviced_open),
@@ -505,6 +513,7 @@ pub(in super::super) fn simulate_period(
         &waterfall_result,
         &distributions,
         afc_carryover,
+        &opening_tranche_balances,
     )?;
 
     // Asset state is authoritative, including par bought away from par.
@@ -537,13 +546,14 @@ pub(in super::super) fn simulate_period(
         - note_interest_due
         - waterfall_fees
         - net_charge_off;
+    let excess_spread = if opening_pool_balance > 0.0 {
+        excess / opening_pool_balance * 12.0 / months_per_period.max(1e-9)
+    } else {
+        0.0
+    };
     state
         .excess_spread_history
-        .push(if opening_pool_balance > 0.0 {
-            excess / opening_pool_balance * 12.0 / months_per_period.max(1e-9)
-        } else {
-            0.0
-        });
+        .push((months_per_period, excess_spread));
 
     // Pool cash must equal recipient distributions plus residual cash and net
     // side-account capture. Reserve draws are negative capture; controlled-
@@ -674,7 +684,11 @@ fn record_period_diagnostics(
             recoveries: diag.released_recoveries,
             reinvested_par: diag.reinvested_cash,
             fees_paid: Money::from_model_value(diag.fees_paid, state.currency)?,
-            excess_spread: state.excess_spread_history.last().copied().unwrap_or(0.0),
+            excess_spread: state
+                .excess_spread_history
+                .last()
+                .map(|&(_, rate)| rate)
+                .unwrap_or(0.0),
             coverage_tests,
             waterfall: diag.waterfall_result,
             non_waterfall_payments: std::mem::take(&mut state.pending_non_waterfall_payments),

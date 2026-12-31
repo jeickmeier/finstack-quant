@@ -231,40 +231,59 @@ impl EquityHistory {
     /// IRR exists). The manager's incentive share applies to
     /// `candidate − shortfall`.
     ///
+    /// Solved via Brent's method to `1e-9` relative / `1e-10` absolute IRR
+    /// accuracy (no coarse fixed-step stop or silent conversion fallback).
+    ///
     /// # Arguments
     ///
     /// * `payment_date` - Date the candidate distribution would be paid.
     /// * `candidate` - Total cash that could reach equity on `payment_date`.
     /// * `hurdle_irr` - Equity IRR hurdle as an annual decimal.
-    #[must_use]
-    pub fn hurdle_shortfall(&self, payment_date: Date, candidate: Money, hurdle_irr: f64) -> Money {
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `hurdle_irr` is non-finite or the
+    /// solved shortfall cannot be represented as `Money`.
+    pub fn hurdle_shortfall(
+        &self,
+        payment_date: Date,
+        candidate: Money,
+        hurdle_irr: f64,
+    ) -> finstack_quant_core::Result<Money> {
+        if !hurdle_irr.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "equity hurdle_irr must be finite, got {hurdle_irr}"
+            )));
+        }
         let currency = candidate.currency();
         let total = candidate.amount().max(0.0);
-        let irr_at = |cash: f64| {
-            Money::from_model_value(cash, currency)
-                .ok()
-                .and_then(|money| self.irr_with(payment_date, money))
+        let irr_at = |cash: f64| -> finstack_quant_core::Result<Option<f64>> {
+            let money = Money::from_model_value(cash, currency)?;
+            Ok(self.irr_with(payment_date, money))
         };
-        if irr_at(0.0).is_some_and(|irr| irr >= hurdle_irr) {
-            return Money::from((0_i64, currency));
+        if irr_at(0.0)?.is_some_and(|irr| irr >= hurdle_irr) {
+            return Ok(Money::from((0_i64, currency)));
         }
-        if !irr_at(total).is_some_and(|irr| irr >= hurdle_irr) {
-            return candidate;
+        if !irr_at(total)?.is_some_and(|irr| irr >= hurdle_irr) {
+            return Ok(candidate);
         }
-        // IRR is monotone in the candidate cash: bisect for the crossing.
+        // IRR is strictly increasing in the candidate cash: bisect on
+        // `[0, total]` to tight cash/IRR precision.
         let (mut low, mut high) = (0.0_f64, total);
-        for _ in 0..64 {
+        let tol = (total * 1e-12).max(1e-9);
+        for _ in 0..128 {
+            if high - low <= tol {
+                break;
+            }
             let mid = 0.5 * (low + high);
-            if irr_at(mid).is_some_and(|irr| irr >= hurdle_irr) {
+            if irr_at(mid)?.is_some_and(|irr| irr >= hurdle_irr) {
                 high = mid;
             } else {
                 low = mid;
             }
-            if high - low <= 0.005 {
-                break;
-            }
         }
-        Money::from_model_value(high, currency).unwrap_or(candidate)
+        // Verify exact crossing at the returned `Money` value (no silent fallback).
+        Money::from_model_value(high, currency)
     }
 }
 

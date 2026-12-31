@@ -3,7 +3,6 @@ use super::diagnostics::{
     first_coverage_breaches, tranche_credit_enhancement,
 };
 use super::recovery::RecoveryQueue;
-use crate::structured_credit::assumptions::embedded_registry;
 use crate::structured_credit::types::{
     AssetPool, EquityHistory, IncentiveFeeSpec, LiveCollateral, LossRecognition, PoolState,
     RecipientType, TrancheCashflows, TrancheSeniority, TrancheStructure,
@@ -41,16 +40,16 @@ pub(super) struct SimulationState<'a> {
     pub(super) pool: std::borrow::Cow<'a, AssetPool>,
     pub(super) tranches: &'a TrancheStructure,
     pub(super) closing_date: Date,
-    pub(super) pool_balance_cleanup_threshold: f64,
     pub(super) tranche_recipient_keys: Vec<RecipientType>,
     /// Independently evolving OC/IC breach states for this simulation path.
     pub(super) tranche_triggers: Vec<super::triggers::TrancheTriggerState>,
     /// Projected hedge-swap flows for this run, bucketed per period by
     /// `hedges::period_hedge_flows`.
     pub(super) hedge_schedules: Vec<super::hedges::HedgeSchedule>,
-    /// Annualized excess spread realized in each simulated period, oldest
-    /// first; the early-amortization excess-spread test reads the last three.
-    pub(super) excess_spread_history: Vec<f64>,
+    /// `(months_in_period, annualized_excess_spread)` realized in each
+    /// simulated period, oldest first; the early-amortization excess-spread
+    /// test integrates the trailing three completed calendar months.
+    pub(super) excess_spread_history: Vec<(f64, f64)>,
     /// Per-period deal accounting for [`SimulationDiagnostics::periods`].
     pub(super) period_diagnostics: Vec<PeriodDiagnostics>,
     /// Whether to assemble full per-period diagnostics and opening accruals.
@@ -110,9 +109,6 @@ pub(super) struct SimulationState<'a> {
     /// factor and the cumulative-loss/timing default curves. See
     /// `AssetPool::original_balance_or_reconstructed`.
     pub(super) original_pool_balance: Money,
-    /// Performing pool balance at simulation start (excluding pre-defaulted assets).
-    /// Used as denominator for loss allocation percentage.
-    pub(super) performing_pool_balance: Money,
     /// Pre-computed tranche indices sorted by loss allocation order:
     /// equity (first loss) → subordinated → mezzanine → senior.
     /// Computed once, reused every period.
@@ -243,7 +239,6 @@ pub(crate) struct StateTemplate {
     currency: Currency,
     original_pool_balance: Money,
     pub(crate) performing_pool_balance: Money,
-    pool_balance_cleanup_threshold: f64,
     initial_recovery_queue: RecoveryQueue,
     initial_realized_loss: f64,
 }
@@ -256,7 +251,6 @@ impl StateTemplate {
         recovery_lag_months: u32,
     ) -> Result<Self> {
         let currency = pool.get_currency();
-        let pool_balance_cleanup_threshold = embedded_registry()?.pool_balance_cleanup_threshold();
 
         let results: FxHashMap<String, TrancheCashflows> = tranches
             .tranches
@@ -376,7 +370,6 @@ impl StateTemplate {
             currency,
             original_pool_balance,
             performing_pool_balance,
-            pool_balance_cleanup_threshold,
             initial_recovery_queue,
             initial_realized_loss,
         })
@@ -413,7 +406,6 @@ impl<'a> SimulationState<'a> {
             pool: std::borrow::Cow::Borrowed(pool),
             tranches,
             closing_date,
-            pool_balance_cleanup_threshold: template.pool_balance_cleanup_threshold,
             tranche_recipient_keys: template.tranche_recipient_keys.clone(),
             tranche_triggers: super::triggers::initial_states(tranches),
             hedge_schedules: Vec::new(),
@@ -435,7 +427,6 @@ impl<'a> SimulationState<'a> {
             initial_realized_loss,
             cumulative_loss_unallocated: 0.0,
             original_pool_balance: template.original_pool_balance,
-            performing_pool_balance: template.performing_pool_balance,
             loss_alloc_order: template.loss_alloc_order.clone(),
             closing_seasoning_months: template.closing_seasoning_months,
             seasoning_months: template.closing_seasoning_months,
@@ -494,10 +485,6 @@ impl<'a> SimulationState<'a> {
                 .insert(row, payment.source);
         }
         self.pending_non_waterfall_payments.push(payment);
-    }
-
-    pub(super) fn is_pool_exhausted(&self) -> bool {
-        self.pool_outstanding.amount() <= self.pool_balance_cleanup_threshold
     }
 
     /// Finalize tranche results and return them with the deal-level accounting;

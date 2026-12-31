@@ -420,6 +420,7 @@ fn p5_oc_cure_is_sized_for_an_interest_funded_paydown() {
             pool_balance: usd(118_000_000.0),
             market: &market,
             tranche_balances: None,
+            opening_tranche_balances: None,
             asset_balances: None,
             live_collateral: None,
             special_serviced: None,
