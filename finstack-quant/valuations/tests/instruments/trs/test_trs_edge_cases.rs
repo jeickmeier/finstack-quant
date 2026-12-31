@@ -50,6 +50,7 @@ fn test_fi_index_trs_currency_mismatch_validation() {
             "USD-SOFR-3M",
             Decimal::from(100),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(TrsScheduleSpec::from_params(
             as_of_date(),
@@ -167,6 +168,7 @@ fn test_fi_index_trs_builder_validation() {
             "USD-SOFR-3M",
             Decimal::from(100),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(TrsScheduleSpec::from_params(
             as_of_date(),
@@ -417,6 +419,7 @@ fn test_equity_trs_with_past_start_date() {
             "USD-SOFR-3M",
             Decimal::from(25),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(TrsScheduleSpec::from_params(
             start,
@@ -458,6 +461,7 @@ fn test_equity_trs_with_very_short_tenor_1_day() {
             "USD-SOFR-3M",
             Decimal::from(25),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(TrsScheduleSpec::from_params(
             start,
@@ -499,6 +503,7 @@ fn test_fi_index_trs_maturity_equals_valuation_date() {
             "USD-SOFR-3M",
             Decimal::from(100),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(TrsScheduleSpec::from_params(start, end, quarterly_act360()))
         .side(PayReceive::Receive)

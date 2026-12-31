@@ -136,10 +136,7 @@ pub(crate) fn observation_dates(inst: &FxVarianceSwap) -> Result<Vec<Date>> {
 }
 
 pub(crate) fn annualization_factor(inst: &FxVarianceSwap) -> f64 {
-    finstack_quant_valuations_core::instruments::pricing::variance_observations::annualization_factor(
-        inst.observation_frequency,
-        inst.trading_days_per_year,
-    )
+    inst.trading_days_per_year
 }
 
 pub(super) fn load_close_history_for_schedule(

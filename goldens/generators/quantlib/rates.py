@@ -452,6 +452,7 @@ def build_sofr_future() -> dict[str, Any]:
                         "entry_price": quoted_price,
                         "last_trading_date": "2026-06-17",
                         "settlement_date": "2026-06-17",
+                        "settlement": {"type": "cash"},
                         "position": "long",
                     },
                     "fixing_date": "2026-06-17",

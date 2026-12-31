@@ -517,14 +517,15 @@ mod tests {
             .price_raw(&shocked, ModelKey::Black76, &market, as_of)
             .expect("shocked swaption registry raw price");
 
-        // QuantLib BlackCalculator, 744 ACT/365F days to expiry,
+        // QuantLib BlackCalculator / 50-digit exact daily compounding, 744 ACT/365F days to expiry,
         // US settlement-calendar overnight fixings compounded daily over
         // weekends-only coupon dates on both legs: the first coupon starts
-        // Monday Jan 18, 2027 (MLK Day). Forward 0.030241477969225022 and
-        // discounted fixed-leg annuity 4.336104499858436.
+        // Monday Jan 18, 2027 (MLK Day). Forward 0.030241477969221387 and
+        // discounted fixed-leg annuity 4.336104499858436 (replacing the old
+        // naive-product rounded forward 0.030241477969225022, Decision #12).
         // USD 10m payer, 20% volatility. The scenario reduces PV by 10%.
-        const BASE_USD: f64 = 153_569.817_480_734_7;
-        const SHOCKED_USD: f64 = 138_212.835_732_661_22;
+        const BASE_USD: f64 = 153_569.817_480_645_1;
+        const SHOCKED_USD: f64 = 138_212.835_732_580_6;
         assert!(
             (baseline_result.value.amount() - BASE_USD).abs() < 1e-8,
             "{baseline_raw:?}"

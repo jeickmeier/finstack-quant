@@ -157,22 +157,22 @@ pub fn variance_observation_dates(
     Ok(dates)
 }
 
-/// Contractual annualization for a variance observation tenor.
+/// Validate an explicit contractual annualization factor (target samples per year).
 ///
 /// # Arguments
 ///
-/// * `frequency` - Contractual observation interval used as the denominator.
-/// * `trading_days_per_year` - Contractual number of daily observations in a year.
-pub fn annualization_factor(frequency: Tenor, trading_days_per_year: f64) -> f64 {
-    if let Some(months) = frequency.months() {
-        12.0 / months as f64
-    } else if frequency.unit() == TenorUnit::Weeks {
-        52.0 / f64::from(frequency.count())
-    } else if frequency.unit() == TenorUnit::Days {
-        trading_days_per_year / f64::from(frequency.count())
-    } else {
-        trading_days_per_year
+/// * `annualization_factor` - Positive finite samples per year supplied by contract terms.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] when `annualization_factor` is non-finite or non-positive.
+pub fn validate_annualization_factor(annualization_factor: f64) -> Result<f64> {
+    if !annualization_factor.is_finite() || annualization_factor <= 0.0 {
+        return Err(Error::Validation(format!(
+            "variance annualization_factor must be finite and positive, got {annualization_factor}"
+        )));
     }
+    Ok(annualization_factor)
 }
 
 /// Local theta state frozen at the original market cutoff, excluded from the contract wire.
@@ -411,7 +411,8 @@ fn validate_sample_count(method: RealizedVarMethod, dates: &[Date]) -> Result<()
 ///
 /// * `method` - Estimator applied to the target bars.
 /// * `dates` - Complete adjusted schedule of target bar dates.
-/// * `previous_close_date` - Explicit prior close required only for Yang–Zhang.
+/// * `previous_close_date` - Explicit prior close permitted for close-to-close
+///   and required for Yang–Zhang.
 pub fn validate_ohlc_terms(
     method: RealizedVarMethod,
     dates: &[Date],
@@ -423,8 +424,12 @@ pub fn validate_ohlc_terms(
         (RealizedVarMethod::YangZhang, _) => Err(Error::Validation(
             "Yang-Zhang requires previous_close_date before the first target bar".into(),
         )),
+        (RealizedVarMethod::CloseToClose, Some(date)) if date < dates[0] => Ok(()),
+        (RealizedVarMethod::CloseToClose, Some(_)) => Err(Error::Validation(
+            "CloseToClose previous_close_date must precede the first target bar".into(),
+        )),
         (_, Some(_)) => Err(Error::Validation(
-            "previous_close_date applies only to Yang-Zhang swaps".into(),
+            "previous_close_date applies only to close-to-close and Yang-Zhang swaps".into(),
         )),
         (_, None) => Ok(()),
     }
@@ -746,6 +751,27 @@ mod tests {
         )
         .expect_err("over 100k dates must fail in prepare");
         assert!(sched_err.to_string().contains("exceeds cap"));
+    }
+
+    #[test]
+    fn validate_ohlc_terms_allows_previous_close_date_for_close_to_close() {
+        let dates = vec![date!(2025 - 01 - 06), date!(2025 - 01 - 07)];
+        let prev = date!(2025 - 01 - 03);
+        validate_ohlc_terms(RealizedVarMethod::CloseToClose, &dates, Some(prev))
+            .expect("CloseToClose accepts prior anchor close");
+        validate_ohlc_terms(RealizedVarMethod::CloseToClose, &dates, None)
+            .expect("CloseToClose works without prior anchor close");
+        assert!(
+            validate_ohlc_terms(RealizedVarMethod::CloseToClose, &dates, Some(dates[0])).is_err(),
+            "prior anchor must strictly precede first bar"
+        );
+        assert!(
+            validate_ohlc_terms(RealizedVarMethod::Parkinson, &dates, Some(prev)).is_err(),
+            "range methods must reject previous_close_date"
+        );
+        assert!(validate_annualization_factor(0.0).is_err());
+        assert!(validate_annualization_factor(f64::NAN).is_err());
+        assert_eq!(validate_annualization_factor(126.0).expect("valid"), 126.0);
     }
 
     #[test]

@@ -24,10 +24,6 @@ fn default_observation_business_day_convention() -> BusinessDayConvention {
     BusinessDayConvention::Following
 }
 
-fn default_trading_days_per_year() -> f64 {
-    finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR
-}
-
 /// Variance swap instrument.
 ///
 /// A variance swap is a forward contract on realized variance with payoff:
@@ -129,14 +125,12 @@ pub struct VarianceSwap {
     pub observation_end_of_month: bool,
     /// Contractual estimator for annualized realized variance.
     pub realized_var_method: RealizedVarMethod,
-    /// Trading days per year used to annualise daily realized variance.
+    /// Explicit contractual annualization factor in target samples per year.
     ///
-    /// A contract term of the variance-swap confirmation: daily observations
-    /// are annualised by `trading_days_per_year / observation_frequency.count()`.
-    /// Must be finite and positive. Defaults to
-    /// [`finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR`] (252).
-    #[serde(default = "default_trading_days_per_year")]
-    #[builder(default = finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR)]
+    /// Used directly across holidays, stubs, and partial realization without
+    /// deriving a divisor from `observation_frequency`. Must be finite and
+    /// positive (for example, `126.0` for two-business-day sampling on a
+    /// 252-day convention).
     pub trading_days_per_year: f64,
     /// Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     #[serde(default)]
@@ -402,6 +396,7 @@ impl VarianceSwap {
             .observation_business_day_convention(BusinessDayConvention::Following)
             .observation_end_of_month(false)
             .realized_var_method(RealizedVarMethod::CloseToClose)
+            .trading_days_per_year(252.0)
             .side(PayReceive::Receive)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Act365F)

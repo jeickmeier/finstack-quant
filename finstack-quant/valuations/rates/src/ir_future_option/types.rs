@@ -1,6 +1,6 @@
 //! General-purpose interest-rate futures-option instrument.
 
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_core::instruments::FutureOptionTerms;
@@ -71,18 +71,16 @@ impl InterestRateFutureOption {
         Ok(shifted)
     }
 
-    /// PV change for a one-basis-point increase in the mapped underlying rate.
+    /// Mapped underlying futures-price sensitivity for a one-basis-point
+    /// increase in the mapped reference rate (`cash_delta * underlying_price_change_per_bp`).
     ///
-    /// The calculation combines the option's futures-price delta channel with
-    /// the premium discounting channel. The underlying price transform is an
-    /// explicit contract input, so STIR and bond-future options share this type
-    /// without symbol-specific logic.
+    /// This isolates the underlying price channel from discount-curve exposure.
     ///
     /// # Arguments
     ///
     /// * `market` - Market context containing the option discount curve.
-    /// * `as_of` - Valuation date used for option delta and discount horizon.
-    pub fn rate_dv01(
+    /// * `as_of` - Valuation date used for option delta.
+    pub fn mapped_rate_dv01(
         &self,
         market: &MarketContext,
         as_of: Date,
@@ -90,40 +88,70 @@ impl InterestRateFutureOption {
         self.terms.validate()?;
         let price_change = self.terms.underlying_price_change_per_bp.ok_or_else(|| {
             finstack_quant_core::Error::Validation(
-                "InterestRateFutureOption requires underlying_price_change_per_bp for DV01"
+                "InterestRateFutureOption requires underlying_price_change_per_bp for mapped rate DV01"
                     .to_string(),
             )
         })?;
-        let delta_channel = self.cash_delta(market, as_of)? * price_change;
-        let discount_horizon = match self.terms.settlement {
-            finstack_quant_valuations_core::instruments::FutureOptionSettlement::Cash {
-                payment_date,
-            } => Some(payment_date),
-            finstack_quant_valuations_core::instruments::FutureOptionSettlement::Future {
-                ..
-            } => self
-                .terms
-                .exercise
-                .filter(|ex| as_of >= ex.date)
-                .map_or(Some(self.terms.expiry), |_| None),
-        };
-        let discount_channel = if self.terms.premium_style
-            == finstack_quant_valuations_core::instruments::FutureOptionPremiumStyle::PremiumPaid
-        {
-            if let Some(horizon) = discount_horizon.filter(|&h| as_of < h) {
-                let t = self.terms.day_count.year_fraction(
-                    as_of,
-                    horizon,
-                    DayCountContext::default(),
-                )?;
-                -t * 1.0e-4 * self.npv_raw(market, as_of)?
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-        Ok(delta_channel + discount_channel)
+        let delta = self.cash_delta(market, as_of)?;
+        finstack_quant_core::validation::require_finite_f64(
+            delta * price_change,
+            "InterestRateFutureOption mapped rate DV01",
+        )
+    }
+
+    /// Discount-curve DV01 from a central ±1 bp parallel bump of the option's
+    /// discount curve, holding the futures price and volatility fixed.
+    ///
+    /// Reprices the full contract (including any eligible fixed cash claims)
+    /// on both bumped curves; live futures-style quotes have zero discount
+    /// sensitivity because their discount factor is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context containing the option discount curve.
+    /// * `as_of` - Valuation date used for repricing on the bumped curves.
+    pub fn discount_dv01(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::market_data::bumps::BumpSpec;
+
+        self.terms.validate()?;
+        let target = market.curve_target(&self.terms.discount_curve_id)?;
+        let bumped_up = market.bump([target.clone().into_bump(BumpSpec::parallel_bp(1.0))])?;
+        let bumped_down = market.bump([target.into_bump(BumpSpec::parallel_bp(-1.0))])?;
+        let pv_up = self.npv_raw(&bumped_up, as_of)?;
+        let pv_down = self.npv_raw(&bumped_down, as_of)?;
+        finstack_quant_core::validation::require_finite_f64(
+            0.5 * (pv_up - pv_down),
+            "InterestRateFutureOption discount DV01",
+        )
+    }
+
+    /// PV change for a one-basis-point increase in the mapped underlying rate
+    /// plus the actual ±1 bp discount-curve bump DV01.
+    ///
+    /// The calculation combines [`Self::mapped_rate_dv01`] with
+    /// [`Self::discount_dv01`]. The underlying price transform is an explicit
+    /// contract input, so STIR and bond-future options share this type without
+    /// symbol-specific logic.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context containing the option discount curve.
+    /// * `as_of` - Valuation date used for option delta and curve-bumped repricing.
+    pub fn rate_dv01(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        let mapped = self.mapped_rate_dv01(market, as_of)?;
+        let discount = self.discount_dv01(market, as_of)?;
+        finstack_quant_core::validation::require_finite_f64(
+            mapped + discount,
+            "InterestRateFutureOption rate DV01",
+        )
     }
 }
 
@@ -257,13 +285,25 @@ mod tests {
                 "{error}"
             );
         }
-        // Risk's default 201-step tree fits exactly, while PV targets 401 steps.
+        // PV and Greeks now share the exact same dated civil-day ACT/365F
+        // delivery lattice (347 civil days -> 60,726 nodes).
         option
             .instrument_pricing_overrides
             .model_config
-            .tree_node_budget = Some(20_503);
+            .tree_node_budget = Some(60_725);
         assert!(option.npv_raw(&market, as_of).is_err());
-        assert!(option.cash_delta(&market, as_of).expect("201-step delta") > 0.0);
+        assert!(option.cash_delta(&market, as_of).is_err());
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .tree_node_budget = Some(60_726);
+        assert!(option.npv_raw(&market, as_of).is_ok());
+        assert!(
+            option
+                .cash_delta(&market, as_of)
+                .expect("shared-grid delta")
+                > 0.0
+        );
 
         // The 5,001-step tree needs precisely 12,512,503 nodes. The 10-million
         // default rejects it, while a higher explicit budget admits it. With
@@ -282,10 +322,95 @@ mod tests {
             .instrument_pricing_overrides
             .model_config
             .tree_node_budget = Some(12_512_503);
+        // Record 03 Cl. 5 retires Leisen-Reimer for checked zero-carry CRR.
+        // At 5,001 steps on F=K=100, sigma=0.20, T=347/365, zero rates,
+        // CRR converges at O(1/N) (~3.9e-4 above Black-76 European).
         let price = option
             .npv_raw(&market, as_of)
             .expect("exactly budgeted tree");
-        assert!((price - european).abs() < 1e-6, "{price} vs {european}");
+        // Independent 5,001-step binomial PMF reference (Record 03 Cl. 5):
+        assert!(
+            (price - 7.767_696_474_818_49).abs() < 1e-9,
+            "{price} vs CRR 5001"
+        );
+        assert!((price - european).abs() < 5e-4, "{price} vs {european}");
+    }
+
+    #[test]
+    fn mapped_and_discount_dv01_use_analytic_delta_and_bumped_payment_curve() {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_models::types::{ExerciseStyle, OptionType};
+        use finstack_quant_valuations_core::instruments::Position;
+        use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+
+        let as_of = date!(2026 - 01 - 01);
+        let expiry = date!(2026 - 07 - 02); // 182 ACT/365F days
+        let payment_date = date!(2026 - 10 - 02); // 274 ACT/365F days
+        let flat_rate = 0.026_912_365_587_207_295; // exp(-r * 274/365) = 0.98
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", as_of, flat_rate, DayCount::Act365F)
+                    .expect("flat discount curve"),
+            )
+            .expect("insert market curve");
+
+        let terms = FutureOptionTerms::builder()
+            .underlying("SOFR-FUT".to_string())
+            .futures_price(98.5)
+            .strike(98.5)
+            .contracts(2.0)
+            .multiplier(2_500.0)
+            .currency(Currency::USD)
+            .option_type(OptionType::Call)
+            .position(Position::Long)
+            .exercise_style(ExerciseStyle::European)
+            .expiry(expiry)
+            .settlement(FutureOptionSettlement::Cash { payment_date })
+            .model(finstack_quant_valuations_core::instruments::FutureOptionModel::Normal)
+            .premium_style(FutureOptionPremiumStyle::PremiumPaid)
+            .day_count(DayCount::Act365F)
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .underlying_price_change_per_bp(-0.01)
+            .build()
+            .expect("valid Bachelier call terms");
+        let option = InterestRateFutureOption::builder()
+            .id(InstrumentId::new("RATES-REC10-DV01"))
+            .terms(terms)
+            .instrument_pricing_overrides(
+                InstrumentPricingOverrides::default().with_implied_volatility(1.2),
+            )
+            .build()
+            .expect("build option");
+
+        let mapped = option
+            .mapped_rate_dv01(&market, as_of)
+            .expect("mapped rate dv01");
+        let discount = option.discount_dv01(&market, as_of).expect("discount dv01");
+        let total = option.rate_dv01(&market, as_of).expect("total rate dv01");
+
+        // Offline Bachelier analytic delta * -0.01 and central ±1 bp continuous
+        // curve-bump repricing to payment_date (274/365, DF=0.98).
+        assert!((mapped - -24.50).abs() < 1e-10, "mapped={mapped}");
+        assert!(
+            (discount - -0.124_346_725_277_974).abs() < 1e-10,
+            "discount={discount}"
+        );
+        assert!(
+            (total - -24.624_346_725_277_974).abs() < 1e-10,
+            "total={total}"
+        );
+
+        // Live futures-style quote PV has factor 1, so discount DV01 is zero.
+        let mut futures_style = option;
+        futures_style.terms.premium_style = FutureOptionPremiumStyle::FuturesStyle;
+        futures_style.terms.option_reference_price = Some(0.25);
+        assert_eq!(
+            futures_style
+                .discount_dv01(&market, as_of)
+                .expect("futures-style discount dv01"),
+            0.0
+        );
     }
 
     #[test]

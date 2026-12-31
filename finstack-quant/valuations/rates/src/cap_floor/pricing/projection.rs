@@ -97,7 +97,7 @@ pub(crate) fn resolve_optioned_coupon(
             .or(cap_floor.calendar_id.as_deref());
         let calendar = resolve_overnight_fixing_calendar(
             calendar_id,
-            cap_floor.notional.currency(),
+            cap_floor.contractual_index(),
             &format!("CapFloor '{}'", cap_floor.id),
         )?;
         let series_id = fixing_series_id(cap_floor)?;

@@ -512,7 +512,7 @@ impl BasisSwap {
             Some(
                 finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                     Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
-                    self.notional.currency(),
+                    leg.index_id.as_str(),
                     "BasisSwap",
                 )?,
             )
@@ -616,7 +616,7 @@ impl BasisSwap {
         let calendar =
             finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                 Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
-                self.notional.currency(),
+                leg.index_id.as_str(),
                 "BasisSwap",
             )?;
         let periods = finstack_quant_cashflows::builder::build_periods(leg.schedule_params(

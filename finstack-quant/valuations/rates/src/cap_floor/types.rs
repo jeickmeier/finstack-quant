@@ -688,7 +688,7 @@ impl CapFloor {
         let fixing_calendar =
             finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                 fixing_calendar_id,
-                self.notional.currency(),
+                self.contractual_index(),
                 &format!("CapFloor '{}'", self.id),
             )?;
         crate::overnight::final_overnight_fixing_date(

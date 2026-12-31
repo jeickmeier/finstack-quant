@@ -159,6 +159,7 @@ fn spot_started_flat_surface_replicates_sigma_squared_with_dividends() {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
@@ -242,6 +243,7 @@ fn coarse_grid_daily_swap_and_market(
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("weekends_only".into())
         .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
@@ -391,6 +393,7 @@ fn forward_starting_swap_excludes_pre_start_variance() {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
@@ -539,26 +542,15 @@ fn weekly_and_biweekly_annualization_uses_calendar_observation_counts() {
 
     let mut swap = VarianceSwap::example().expect("example swap");
 
+    // Record 07: annualization_factor returns the explicit contractual
+    // `trading_days_per_year` directly without deriving a divisor from tenor.
     swap.observation_frequency = Tenor::new(1, TenorUnit::Weeks).expect("valid tenor fixture");
-    assert_eq!(swap.annualization_factor(), 52.0);
-
-    swap.observation_frequency = Tenor::new(2, TenorUnit::Weeks).expect("valid tenor fixture");
-    assert_eq!(swap.annualization_factor(), 26.0);
-
-    swap.observation_frequency = Tenor::new(1, TenorUnit::Days).expect("valid tenor fixture");
     assert_eq!(swap.annualization_factor(), 252.0);
-
-    swap.observation_frequency = Tenor::new(7, TenorUnit::Days).expect("valid tenor fixture");
-    assert_eq!(swap.annualization_factor(), 36.0);
-    swap.observation_frequency = Tenor::new(14, TenorUnit::Days).expect("valid tenor fixture");
-    assert_eq!(swap.annualization_factor(), 18.0);
-
-    // The contract's trading_days_per_year replaces the 252 default.
+    swap.trading_days_per_year = 52.0;
+    assert_eq!(swap.annualization_factor(), 52.0);
     swap.trading_days_per_year = 260.0;
-    swap.observation_frequency = Tenor::new(1, TenorUnit::Days).expect("valid tenor fixture");
-    assert_eq!(swap.annualization_factor(), 260.0);
     swap.observation_frequency = Tenor::new(2, TenorUnit::Days).expect("valid tenor fixture");
-    assert_eq!(swap.annualization_factor(), 130.0);
+    assert_eq!(swap.annualization_factor(), 260.0);
     swap.trading_days_per_year = 252.0;
 
     swap.start_date = date!(2025 - 01 - 03); // Friday
@@ -610,6 +602,7 @@ fn slice44_zero_vol_exact_carry_q04_completed_no_spot_and_first_close_partial() 
             finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
         )
         .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(2.0)
         .side(PayReceive::Receive)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)
@@ -751,6 +744,7 @@ fn quarterly_decision_case_uses_actual_strip_quotes_and_later_payment() {
     let mut swap = sample_swap(PayReceive::Receive);
     let today = date!(2025 - 04 - 02);
     swap.observation_frequency = Tenor::quarterly();
+    swap.trading_days_per_year = 4.0;
     swap.maturity = date!(2025 - 10 - 02);
     swap.settlement_date = date!(2026 - 01 - 02);
     swap.publication.as_of = today;

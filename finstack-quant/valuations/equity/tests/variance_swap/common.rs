@@ -54,6 +54,7 @@ pub fn sample_swap(side: PayReceive) -> VarianceSwap {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(side)
         .discount_curve_id(CurveId::new(DISC_ID))
         .day_count(DayCount::Act365F)
@@ -169,6 +170,7 @@ pub fn weekly_case() -> (VarianceSwap, MarketContext, Date) {
     let as_of = date(2025, 2, 20);
     let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.20);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
     swap.publication.as_of = as_of;
     let market = add_series(
         constant_rate_market(as_of),

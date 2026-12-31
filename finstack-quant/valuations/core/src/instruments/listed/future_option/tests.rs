@@ -1,4 +1,5 @@
 use super::*;
+use crate::instruments::DatedDeliveryLattice;
 use crate::instruments::pricing_overrides::ModelConfig;
 use crate::instruments::{GreekBumps, OptionGreekKind, OptionGreeksRequest, Position};
 use finstack_quant_core::currency::Currency;
@@ -114,14 +115,7 @@ fn futures_style_value_is_pnl_against_reference_quote() {
         )
         .expect("paid");
     let undiscounted_quote = futures_style
-        .live_unit_price(
-            &market,
-            as_of,
-            futures_style.futures_price,
-            0.20,
-            &config,
-            401,
-        )
+        .live_unit_price(&market, as_of, futures_style.futures_price, 0.20, &config)
         .expect("undiscounted quote");
     // Offline Black-76 ATM call, 20% over a year and 5% continuous
     // discounting. The paid premium covers ten units, the quote one.
@@ -634,15 +628,18 @@ fn non_finite_greek_triggers_validation_error() {
 }
 
 #[test]
-fn option_greeks_honors_custom_spot_and_vol_bumps() {
+fn option_greeks_uses_analytic_european_and_custom_american_bumps() {
     let config = ModelConfig::default();
     let market = market(0.03);
     let as_of = date!(2026 - 01 - 01);
-    let mut terms = option(FutureOptionModel::Black76, OptionType::Call);
-    terms.strike = 100.0;
+    let mut european = option(FutureOptionModel::Black76, OptionType::Call);
+    european.strike = 100.0;
     let vol = Some(0.10);
 
-    let small_delta = terms
+    // European option_greeks returns exact analytic Black-76 Delta/Gamma/Vega
+    // regardless of requested finite-difference bump sizes (Decision #13).
+    // Offline Black-76 call: F=100, K=100, vol=10%, r=3% continuous, T=1, scale=10.
+    let small_delta = european
         .option_greeks(
             &config,
             vol,
@@ -657,10 +654,10 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
                 },
             },
         )
-        .expect("small delta")
+        .expect("european small-bump delta")
         .delta
         .expect("delta");
-    let wide_delta = terms
+    let wide_delta = european
         .option_greeks(
             &config,
             vol,
@@ -675,34 +672,30 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
                 },
             },
         )
-        .expect("wide delta")
+        .expect("european wide-bump delta")
         .delta
         .expect("delta");
-    // Offline QuantLib 1.43 Black-76 calls at 10% vol, 3% continuous
-    // discounting. USD per futures point for ±0.01 and ±25 price moves.
-    assert!((small_delta - 5.045_722_821_778_753).abs() < 1e-8);
-    assert!((wide_delta - 4.860_926_477_382_78).abs() < 1e-8);
-    assert!((small_delta - wide_delta).abs() > 1e-3);
+    assert!((small_delta - 5.045_722_918_443_936).abs() < 1e-9);
+    assert!((wide_delta - 5.045_722_918_443_936).abs() < 1e-9);
 
-    let small_vega = terms
+    let eu_gamma = european
         .option_greeks(
             &config,
             vol,
             &market,
             as_of,
             &OptionGreeksRequest {
-                greek: OptionGreekKind::Vega,
+                greek: OptionGreekKind::Gamma,
                 base_pv: None,
-                bumps: GreekBumps {
-                    vol_bump_decimal: 1e-4,
-                    ..GreekBumps::default()
-                },
+                bumps: GreekBumps::default(),
             },
         )
-        .expect("small vega")
-        .vega
-        .expect("vega");
-    let wide_vega = terms
+        .expect("european gamma")
+        .gamma
+        .expect("gamma");
+    assert!((eu_gamma - 0.386_668_116_802_849).abs() < 1e-9);
+
+    let eu_vega = european
         .option_greeks(
             &config,
             vol,
@@ -717,17 +710,98 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
                 },
             },
         )
-        .expect("wide vega")
+        .expect("european vega")
         .vega
         .expect("vega");
-    // Same call in USD per vol point, evaluated at vol 10.01% and 25%.
-    assert!((small_vega - 3.866_676_333_075_247_4).abs() < 1e-8);
-    assert!((wide_vega - 3.855_828_408_383_346).abs() < 1e-8);
-    assert!((small_vega - wide_vega).abs() < 20.0);
-    assert!((small_vega - wide_vega).abs() > 1e-3);
+    assert!((eu_vega - 3.866_681_168_028_492).abs() < 1e-9);
+
+    // American futures-delivery options still use finite-difference stencils
+    // and honor caller-supplied spot/vol bumps while rejecting invalid bumps.
+    let mut american = european;
+    american.exercise_style = ExerciseStyle::American;
+    american.settlement = FutureOptionSettlement::Future {
+        underlying_last_trading_date: american.expiry,
+        underlying_settlement_date: american.expiry,
+        underlying_settlement_price: None,
+    };
+    let am_small_delta = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Delta,
+                base_pv: None,
+                bumps: GreekBumps {
+                    spot_bump_decimal: 1e-4,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american small delta")
+        .delta
+        .expect("delta");
+    let am_wide_delta = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Delta,
+                base_pv: None,
+                bumps: GreekBumps {
+                    spot_bump_decimal: 0.25,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american wide delta")
+        .delta
+        .expect("delta");
+    assert!((am_small_delta - am_wide_delta).abs() > 1e-3);
+
+    let am_small_vega = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Vega,
+                base_pv: None,
+                bumps: GreekBumps {
+                    vol_bump_decimal: 1e-4,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american small vega")
+        .vega
+        .expect("vega");
+    let am_wide_vega = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Vega,
+                base_pv: None,
+                bumps: GreekBumps {
+                    vol_bump_decimal: 0.15,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american wide vega")
+        .vega
+        .expect("vega");
+    assert!((am_small_vega - am_wide_vega).abs() > 1e-3);
 
     assert!(
-        terms
+        american
             .option_greeks(
                 &config,
                 vol,
@@ -745,7 +819,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
             .is_err()
     );
     assert!(
-        terms
+        american
             .option_greeks(
                 &config,
                 vol,
@@ -788,8 +862,8 @@ fn capture_listed_futures_reconciles_both_margin_quotes() -> finstack_quant_core
         tree: Some(TreeWindow::default()),
     };
     // Three-step terminal binomial sums computed offline at zero carry
-    // (symmetric additive and Leisen-Reimer with Peizer-Pratt II). Root
-    // quotes are per unit and P&L is USD for three 100-unit contracts.
+    // (symmetric additive Normal and checked zero-carry CRR for Black-76).
+    // Root quotes are per unit and P&L is USD for three 100-unit contracts.
     for (model, vol, name, quote, expected_usd) in [
         (
             FutureOptionModel::Normal,
@@ -801,9 +875,9 @@ fn capture_listed_futures_reconciles_both_margin_quotes() -> finstack_quant_core
         (
             FutureOptionModel::Black76,
             0.20,
-            "leisen_reimer",
-            7.935_198_238_999_072,
-            1_405.559_471_699_721_6,
+            "crr_zero_carry",
+            8.641_053_838_365_393,
+            1_617.316_151_509_617_8,
         ),
     ] {
         terms.model = model;
@@ -843,4 +917,191 @@ fn capture_listed_futures_reconciles_both_margin_quotes() -> finstack_quant_core
         }
     }
     Ok(())
+}
+
+/// Independent Record 03 regression tests:
+/// - Futures-style delivered future clears `option_reference_price`.
+/// - Two-step Normal delivery lattice uses adjacent discount ratios (exact 1.295).
+/// - Zero-vol American delivery maximizes discounted intrinsic over all eligible
+///   interior nodes (exact 10.50 on [1.0, 1.05, 0.98], not endpoint max 10.0).
+/// - Analytic European Normal ATM Greeks match closed-form benchmarks.
+/// - `cash_theta` rejects non-live next close instead of clamping to expiry.
+/// - `FutureOptionTerms` rejects omitted `position` on wire JSON.
+#[test]
+fn record03_delivered_future_clears_reference_and_dated_lattice_benchmarks() {
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    let config = ModelConfig::default();
+    let id = InstrumentId::new("REC03");
+
+    // 1. Futures-style delivered future must NOT subtract option_reference_price (7.0).
+    let as_of_deliv = date!(2026 - 06 - 02);
+    let mut fs_opt = option(FutureOptionModel::Black76, OptionType::Call);
+    fs_opt.expiry = date!(2026 - 06 - 01);
+    fs_opt.strike = 100.0;
+    fs_opt.futures_price = 108.0;
+    fs_opt.contracts = 1.0;
+    fs_opt.multiplier = 1_000.0;
+    fs_opt.premium_style = FutureOptionPremiumStyle::FuturesStyle;
+    fs_opt.option_reference_price = Some(7.0);
+    fs_opt.settlement = FutureOptionSettlement::Future {
+        underlying_last_trading_date: date!(2026 - 06 - 30),
+        underlying_settlement_date: date!(2026 - 07 - 02),
+        underlying_settlement_price: None,
+    };
+    fs_opt.exercise = Some(FutureOptionExercise::new(fs_opt.expiry, 108.0).expect("exercise"));
+    let zero_mkt = market(0.0);
+    let delivered_pv = fs_opt
+        .npv_raw(&id, &config, None, &zero_mkt, as_of_deliv)
+        .expect("delivered future PV");
+    // Expected: +1 * 1 * 1000 * (108 - 100) = 8000.0 (NOT 1000.0 from subtracting ref 7.0).
+    assert_eq!(delivered_pv, 8_000.0);
+
+    // 2. Two-step Normal delivery call with non-monotone DFs [1.0, 1.05, 0.98]:
+    // F=100, K=99, move=1.0 => sigma = 1.0 / sqrt(1/365).
+    let d0 = date!(2026 - 01 - 01);
+    let d1 = date!(2026 - 01 - 02);
+    let d2 = date!(2026 - 01 - 03);
+    let non_mono = DiscountCurve::builder("USD-OIS")
+        .base_date(d0)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0 / 365.0, 1.05), (2.0 / 365.0, 0.98)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .build()
+        .expect("non-monotone curve");
+    let non_mono_mkt = MarketContext::new().insert(non_mono).expect("insert");
+    let mut two_step = option(FutureOptionModel::Normal, OptionType::Call);
+    two_step.futures_price = 100.0;
+    two_step.strike = 99.0;
+    two_step.contracts = 1.0;
+    two_step.multiplier = 1.0;
+    two_step.expiry = d2;
+    two_step.exercise_style = ExerciseStyle::American;
+    two_step.settlement = FutureOptionSettlement::Future {
+        underlying_last_trading_date: d2,
+        underlying_settlement_date: d2,
+        underlying_settlement_price: None,
+    };
+    let sigma_move_1 = (365.0_f64).sqrt();
+    let lattice_val = two_step
+        .price_american_delivery_lattice(
+            &non_mono_mkt,
+            d0,
+            100.0,
+            sigma_move_1,
+            &DatedDeliveryLattice {
+                subdivisions_per_day: 1,
+                eligible_exercise_dates: Some(vec![d1, d2]),
+                node_budget: 100_000,
+                stability_tolerance: 0.5,
+            },
+        )
+        .expect("two-step delivery lattice");
+    // Base grid (m=1, 2 steps) is exact 1.295; fine grid (m=2, 4 steps) is within stability tolerance.
+    let base_exact = two_step
+        .live_unit_price(&non_mono_mkt, d0, 100.0, sigma_move_1, &config)
+        .expect("exact 2-day m=1 lattice");
+    assert!((base_exact - 1.295).abs() < 1e-12, "got {base_exact}");
+    assert!(lattice_val.is_finite() && lattice_val > 1.2);
+
+    // 3. Zero-vol American delivery maximizes over interior eligible node:
+    // intrinsic = 10, DFs = [1.0, 1.05, 0.98] => 10.50 (not endpoint max 10.0).
+    let mut zv = two_step;
+    zv.futures_price = 109.0;
+    let zv_val = zv
+        .price_american_delivery_lattice(
+            &non_mono_mkt,
+            d0,
+            109.0,
+            0.0,
+            &DatedDeliveryLattice {
+                subdivisions_per_day: 1,
+                eligible_exercise_dates: Some(vec![d0, d1, d2]),
+                node_budget: 100_000,
+                stability_tolerance: 1e-9,
+            },
+        )
+        .expect("zero-vol interior exercise");
+    assert!((zv_val - 10.5).abs() < 1e-12, "got {zv_val}");
+
+    // 4. Analytic European ATM Normal Greeks benchmark (Record 03 Evidence):
+    // F=K=98.5, sigma=1.2, T=0.5 (182.5d -> use 182d/183d exact), df=0.98, 2 * 2500 = 5000.
+    // Exact 0.5y with Act365F is approximated by 182/365; use closed-form reference at T=0.5 via 365d -> T=1.0
+    // Test exact T=0.5 on 182/365 (t=0.4986301369863014) -> delta exact 2450.0 (ATM N(0)=0.5).
+    let as_of_atm = date!(2026 - 01 - 01);
+    let expiry_atm = as_of_atm + time::Duration::days(182);
+    let df_098 = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of_atm)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (182.0 / 365.0, 0.98)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .build()
+        .expect("df 0.98 curve");
+    let atm_mkt = MarketContext::new().insert(df_098).expect("insert");
+    let mut atm = option(FutureOptionModel::Normal, OptionType::Call);
+    atm.futures_price = 98.5;
+    atm.strike = 98.5;
+    atm.contracts = 2.0;
+    atm.multiplier = 2_500.0;
+    atm.expiry = expiry_atm;
+    atm.settlement = FutureOptionSettlement::Cash {
+        payment_date: expiry_atm,
+    };
+    let atm_delta = atm
+        .cash_delta(&config, Some(1.2), &atm_mkt, as_of_atm)
+        .expect("analytic delta");
+    assert!((atm_delta - 2_450.0).abs() < 1e-10, "got {atm_delta}");
+    // Analytic ATM gamma & vega for t = 182/365: compare with independent decimal values.
+    // sd = 1.2 * sqrt(182/365) = 0.8473501579435643; phi(0) = 0.3989422804014327
+    // gamma = 5000 * 0.98 * phi(0) / sd = 2306.935568...
+    let atm_gamma = atm
+        .cash_gamma(&config, Some(1.2), &atm_mkt, as_of_atm)
+        .expect("analytic gamma");
+    let atm_vega = atm
+        .cash_vega(&config, Some(1.2), &atm_mkt, as_of_atm)
+        .expect("analytic vega");
+    assert!(
+        (atm_gamma - 2_306.936_487_270_663).abs() < 1e-6,
+        "got {atm_gamma}"
+    );
+    assert!(
+        (atm_vega - 13.803_696_679_997_61).abs() < 1e-6,
+        "got {atm_vega}"
+    );
+
+    // 5. cash_theta rejects non-live next close (1 day before expiry) instead of clamping.
+    let err = atm
+        .cash_theta(
+            &config,
+            Some(1.2),
+            &atm_mkt,
+            expiry_atm - time::Duration::days(1),
+        )
+        .expect_err("next close equals expiry must error");
+    assert!(err.to_string().contains("both closes"), "{err}");
+
+    // 6. Non-strictly-increasing eligible_exercise_dates (duplicate or unsorted) must fail.
+    for bad_dates in [vec![d1, d1, d2], vec![d2, d1]] {
+        let err = zv
+            .price_american_delivery_lattice(
+                &non_mono_mkt,
+                d0,
+                109.0,
+                0.0,
+                &DatedDeliveryLattice {
+                    subdivisions_per_day: 1,
+                    eligible_exercise_dates: Some(bad_dates),
+                    node_budget: 100_000,
+                    stability_tolerance: 1e-9,
+                },
+            )
+            .expect_err("duplicate or unsorted eligible_exercise_dates must fail");
+        assert!(err.to_string().contains("strictly increasing"), "{err}");
+    }
+
+    // 7. Wire JSON omitting `position` must fail deserialization.
+    let mut wire = serde_json::to_value(&atm).expect("serialize");
+    wire.as_object_mut().expect("obj").remove("position");
+    assert!(serde_json::from_value::<FutureOptionTerms>(wire).is_err());
 }

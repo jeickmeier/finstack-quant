@@ -129,11 +129,9 @@ pub struct LookbackOption {
     pub div_yield_id: Option<PriceId>,
     /// Contractual monitoring of the path extremum.
     ///
-    /// `continuous` (default) prices with the Goldman-Sosin-Gatto closed form.
+    /// `continuous` prices with the Goldman-Sosin-Gatto closed form.
     /// `discrete` observes the extremum only on the strictly increasing
     /// `observation_dates` (no later than expiry) and prices by Monte Carlo.
-    #[builder(default)]
-    #[serde(default)]
     pub monitoring: Monitoring,
     /// Date of the first continuous observation. An absent date requires
     /// an observed prior extremum. Discrete monitoring uses its own schedule.
@@ -200,6 +198,7 @@ impl LookbackOption {
             .spot_id("SPX-SPOT".into())
             .vol_surface_id(CurveId::new("SPX-VOL"))
             .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+            .monitoring(Monitoring::Continuous)
             .observed_min_opt(None)
             .observed_max_opt(None)
             .attributes(Attributes::new())

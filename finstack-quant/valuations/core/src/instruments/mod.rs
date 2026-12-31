@@ -114,6 +114,7 @@ pub use parameters::quanto::QuantoSpec;
 
 pub use parameters::trs_common::TrsScheduleSpec;
 
+pub use listed::future_option::pricing::DatedDeliveryLattice;
 pub use listed::future_option::types::FutureOptionExercise;
 pub use listed::future_option::types::FutureOptionModel;
 pub use listed::future_option::types::FutureOptionPremiumStyle;

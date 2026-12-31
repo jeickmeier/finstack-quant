@@ -347,7 +347,7 @@ mod tests {
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
             attributes: Default::default(),
-            monitoring: Default::default(),
+            monitoring: finstack_quant_valuations::instruments::Monitoring::Continuous,
         };
 
         // Ten full replays of both Greeks, each using several parallel

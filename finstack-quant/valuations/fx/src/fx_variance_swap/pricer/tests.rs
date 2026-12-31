@@ -40,6 +40,12 @@ fn contract(start: Date, maturity: Date, cutoff: Date, frequency: Tenor) -> FxVa
     swap.settlement_date = maturity;
     swap.publication = VariancePublication::released(cutoff);
     swap.observation_frequency = frequency;
+    swap.trading_days_per_year = match frequency.unit() {
+        finstack_quant_core::dates::TenorUnit::Days => 252.0 / f64::from(frequency.count()),
+        finstack_quant_core::dates::TenorUnit::Weeks => 52.0 / f64::from(frequency.count()),
+        finstack_quant_core::dates::TenorUnit::Months => 12.0 / f64::from(frequency.count()),
+        finstack_quant_core::dates::TenorUnit::Years => 1.0 / f64::from(frequency.count()),
+    };
     swap
 }
 
@@ -165,7 +171,8 @@ fn multi_day_tenor_steps_in_business_observations() {
     swap.observation_frequency = Tenor::new(2, TenorUnit::Days).expect("valid tenor fixture");
 
     let dates = observation_dates(&swap).expect("observation schedule");
-    assert_eq!(annualization_factor(&swap), 126.0);
+    // Explicit annualization factor is used directly without tenor division.
+    assert_eq!(annualization_factor(&swap), 252.0);
     assert_eq!(dates[0], date!(2025 - 01 - 03));
     assert_eq!(dates[1], date!(2025 - 01 - 07));
     assert!(
@@ -174,6 +181,7 @@ fn multi_day_tenor_steps_in_business_observations() {
             .all(|d| !matches!(d.weekday(), time::Weekday::Saturday | time::Weekday::Sunday))
     );
 
+    swap.trading_days_per_year = 26.0;
     swap.observation_frequency = Tenor::new(2, TenorUnit::Weeks).expect("valid tenor fixture");
     assert_eq!(annualization_factor(&swap), 26.0);
 }
@@ -198,13 +206,13 @@ fn fixed_closes_use_the_elected_cadence_and_independent_annualization() {
         (
             date!(2025 - 01 - 13),
             Tenor::weekly(),
-            252.0,
+            52.0,
             0.00514847237255046,
         ),
         (
             date!(2025 - 02 - 06),
             Tenor::monthly(),
-            252.0,
+            12.0,
             0.0011881090090501063,
         ),
     ] {

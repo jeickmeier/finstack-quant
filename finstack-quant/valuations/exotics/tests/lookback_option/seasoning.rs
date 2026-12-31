@@ -5,7 +5,7 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
 use finstack_quant_valuations_exotics::exotics::lookback_option::{
     LookbackOption, LookbackOptionBuilder, LookbackType,
 };
@@ -29,6 +29,7 @@ fn get_base_builder(as_of: Date) -> LookbackOptionBuilder {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .instrument_pricing_overrides(
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
         )
@@ -254,6 +255,7 @@ fn test_expired_fixed_strike_call_returns_realized_payoff() {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .instrument_pricing_overrides(
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
         )

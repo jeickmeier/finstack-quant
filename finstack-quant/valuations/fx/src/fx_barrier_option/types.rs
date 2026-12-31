@@ -77,8 +77,6 @@ pub struct FxBarrierOption {
     /// Continuous monitoring uses the analytical Reiner-Rubinstein pricer by
     /// default. Discrete monitoring requires explicit observation dates and
     /// uses Monte Carlo without interpolating barrier hits between those dates.
-    #[serde(default)]
-    #[builder(default)]
     pub monitoring: Monitoring,
     /// Domestic discount curve ID
     pub domestic_discount_curve_id: CurveId,
@@ -707,15 +705,17 @@ mod tests {
     }
 
     #[test]
-    fn test_fx_barrier_option_serde_defaults_to_continuous_monitoring() {
+    fn test_fx_barrier_option_serde_requires_explicit_monitoring() {
         let mut value =
             serde_json::to_value(FxBarrierOption::example().expect("example")).expect("serialize");
         let obj = value
             .as_object_mut()
             .expect("FxBarrierOption should serialize to an object");
         obj.remove("monitoring");
-        let option: FxBarrierOption = serde_json::from_value(value).expect("deserialize");
-        assert_eq!(option.monitoring, Monitoring::Continuous);
+        assert!(
+            serde_json::from_value::<FxBarrierOption>(value).is_err(),
+            "omitted monitoring must be rejected on deserialization"
+        );
     }
 
     #[test]

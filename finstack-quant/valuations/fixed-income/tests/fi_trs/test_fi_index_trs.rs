@@ -951,6 +951,7 @@ fn seasoned_fi_trs(
             "USD-SOFR-3M",
             Decimal::ZERO,
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(TrsScheduleSpec::from_params(
             d(2025, 1, 2),

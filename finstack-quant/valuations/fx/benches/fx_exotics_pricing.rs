@@ -306,6 +306,7 @@ fn make_variance_swap(start: Date, maturity: Date, as_of: Date) -> FxVarianceSwa
         .base_calendar_id("TARGET2".into())
         .quote_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))

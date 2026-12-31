@@ -130,6 +130,7 @@ pub(super) fn financing_period_projection(
         currency,
         collect_fixings,
     } = leg;
+    let _ = currency;
     match financing.compounding {
         FloatingLegCompounding::SimpleAverage => {
             Err(FinancingLegSpec::simple_average_unsupported("TRS"))
@@ -196,7 +197,7 @@ pub(super) fn financing_period_projection(
                 if calendar_id.is_empty() {
                     crate::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                         None,
-                        currency,
+                        financing.forward_curve_id.as_str(),
                         "TRS financing",
                     )?
                 } else if calendar_id == finstack_quant_core::dates::WEEKENDS_ONLY_ID {
@@ -204,7 +205,7 @@ pub(super) fn financing_period_projection(
                 } else {
                     crate::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                         Some(calendar_id),
-                        currency,
+                        financing.forward_curve_id.as_str(),
                         "TRS financing",
                     )?
                 };
@@ -240,9 +241,11 @@ pub(super) fn financing_period_projection(
                 compounded_spread: 0.0,
                 need_observation_exposures: collect_fixings,
             })?;
+            // Use the contractual accrual fraction A_i (not the overnight
+            // observation fraction) for spread accrual and annuity.
             let mut financing_projection = FinancingPeriodProjection::new(
                 projection.rate,
-                projection.accrual_year_fraction,
+                period_year_fraction,
                 projection.compound_factor,
             )?;
             financing_projection.fixings = projection.projected_fixings(
@@ -624,17 +627,27 @@ impl TrsEngine {
         let notional = params.notional;
         let sign = side.sign();
         let mut flows = std::collections::BTreeMap::<Date, f64>::new();
-        for (date, amount) in
-            Self::cashflows_total_return_leg_with_model(params, market, as_of, model)?
-        {
-            *flows.entry(date).or_default() += sign * amount.amount();
-        }
-        let (financing_flows, fixings) = Self::cashflows_financing_leg_with_fixings(
-            financing, schedule, notional, market, as_of,
+        // Net unrounded leg cashflows before applying final Money rounding once.
+        for_each_total_return_period(params, market, as_of, model, |date, payment| {
+            *flows.entry(date).or_default() += sign * payment;
+            Ok(())
+        })?;
+        let spread_decimal = financing_spread_decimal(financing)?;
+        let mut fixings = Vec::new();
+        for_each_financing_period(
+            financing,
+            schedule,
+            market,
+            as_of,
+            notional.currency(),
+            true,
+            |payment_date, projected| {
+                let payment = projected.unsigned_coupon(notional.amount(), spread_decimal);
+                *flows.entry(payment_date).or_default() -= sign * payment;
+                fixings.extend(projected.fixings);
+                Ok(())
+            },
         )?;
-        for (date, amount) in financing_flows {
-            *flows.entry(date).or_default() -= sign * amount.amount();
-        }
         let currency = notional.currency();
         let netted = flows
             .into_iter()
@@ -645,33 +658,28 @@ impl TrsEngine {
 
     /// Calculates the financing annuity for par spread calculation.
     ///
-    /// Term legs sum discounted schedule year fractions. Overnight legs sum
-    /// the projector accrual fractions used by [`Self::pv_financing_leg`] so
+    /// Sums discounted contractual accrual fractions `A_i` multiplied by
+    /// notional across every financing period paid after `as_of`, matching
     /// `pv_financing_leg = pv_financing_float_only + spread × annuity`.
+    /// Requires only the discount curve; no forward curve or fixing lookup is
+    /// performed. Exact zero annuity is valid and returns `Ok(0.0)`.
     ///
     /// # Arguments
-    /// * `financing` — Discount/forward curve ids, day count, and compounding
-    ///   that select schedule versus overnight projector year fractions.
+    /// * `financing` — Discount curve id and contractual day count.
     /// * `schedule` — Payment dates, calendar, and lag used to discount each
     ///   period's accrual fraction.
     /// * `notional` — Scale of the annuity (currency amount, not percent of par).
-    /// * `market` — Must contain `financing.discount_curve_id` and
-    ///   `financing.forward_curve_id` (overnight legs also read fixings).
-    /// * `as_of` — Valuation date; periods ending on or before this date are
+    /// * `market` — Must contain `financing.discount_curve_id`.
+    /// * `as_of` — Valuation date; periods paid on or before this date are
     ///   excluded.
     ///
     /// # Returns
-    /// Financing annuity (sum of discounted year fractions × notional).
+    /// Financing annuity (sum of discounted contractual accrual fractions × notional).
     ///
     /// # Errors
     ///
-    /// Returns an error if a required curve is missing, overnight projection
-    /// fails, or the computed annuity is below
-    /// [`crate::constants::ANNUITY_EPSILON`] (1e-12),
-    /// which would cause divide-by-zero in downstream par spread calculations.
-    /// This typically occurs when:
-    /// - All periods have already expired (payment dates before as_of)
-    /// - Extreme discounting scenarios with very high rates
+    /// Returns an error if the schedule is invalid, the discount curve is
+    /// missing, or the computed annuity is non-finite.
     pub fn financing_annuity(
         financing: &FinancingLegSpec,
         schedule: &TrsScheduleSpec,
@@ -680,36 +688,33 @@ impl TrsEngine {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         let disc = market.get_discount(financing.discount_curve_id.as_str())?;
+        let accrual_dates = schedule.accrual_dates()?;
         let mut annuity = NeumaierAccumulator::new();
-        // Term legs accrue on the schedule year fraction. Overnight legs use
-        // the projector fraction so the spread term matches `unsigned_coupon`
-        // (`N × spread × proj_yf`).
-        for_each_financing_period(
-            financing,
-            schedule,
-            market,
-            as_of,
-            notional.currency(),
-            false,
-            |payment_date, projected| {
-                let df = disc.as_ref().df_between_dates(as_of, payment_date)?;
-                annuity.add(df * projected.year_fraction)?;
-                Ok(())
-            },
-        )?;
-
-        let result = annuity.get_total()? * notional.amount();
-
-        if result.abs() < crate::constants::ANNUITY_EPSILON {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Financing annuity ({:.2e}) is below minimum threshold ({:.2e}). \
-                 This may indicate all periods have expired or extreme discounting scenarios. \
-                 Cannot compute par spread with near-zero annuity.",
-                result,
-                crate::constants::ANNUITY_EPSILON
-            )));
+        for window in accrual_dates.windows(2) {
+            let (period_start, period_end) = (window[0], window[1]);
+            let payment_date = schedule.payment_date_for(period_end)?;
+            if payment_date <= as_of {
+                continue;
+            }
+            let ctx = DayCountContext {
+                frequency: Some(schedule.params.get_frequency()),
+                coupon_period: (financing.day_count == DayCount::Act365L)
+                    .then_some((period_start, period_end)),
+                ..Default::default()
+            };
+            let yf = financing
+                .day_count
+                .year_fraction(period_start, period_end, ctx)?;
+            let df = disc.as_ref().df_between_dates(as_of, payment_date)?;
+            annuity.add(df * yf)?;
         }
 
+        let result = annuity.get_total()? * notional.amount();
+        if !result.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Financing annuity produced non-finite value: {result}"
+            )));
+        }
         Ok(result)
     }
 
@@ -770,9 +775,9 @@ impl TrsEngine {
     ///
     /// # Errors
     /// Returns `Error::CurrencyMismatch` when `total_return_pv.currency() != notional.currency()`,
-    /// `Error::Validation` when `|annuity|` is below
-    /// [`crate::constants::ANNUITY_EPSILON`] or the result is not finite, and
-    /// propagates financing-leg projection errors.
+    /// `Error::Validation` when `annuity` is non-finite or non-positive, the
+    /// result is not finite, or the repricing residual exceeds the tolerance,
+    /// and propagates financing-leg projection errors.
     pub fn par_spread_bp(
         total_return_pv: Money,
         financing: &FinancingLegSpec,
@@ -782,25 +787,55 @@ impl TrsEngine {
         as_of: Date,
         annuity: f64,
     ) -> finstack_quant_core::Result<f64> {
+        let float_pv_hint =
+            Self::pv_financing_float_only(financing, schedule, notional, market, as_of);
+        let scale = match &float_pv_hint {
+            Ok(float_pv) => (total_return_pv.amount().abs() + float_pv.abs())
+                .max(notional.amount().abs())
+                .max(1.0),
+            Err(_) => total_return_pv
+                .amount()
+                .abs()
+                .max(notional.amount().abs())
+                .max(1.0),
+        };
+        let tolerance = scale * 1e-10;
+        Self::par_spread_bp_checked(total_return_pv, float_pv_hint, notional, annuity, tolerance)
+    }
+
+    pub(super) fn par_spread_bp_checked(
+        total_return_pv: Money,
+        float_pv_result: finstack_quant_core::Result<f64>,
+        notional: Money,
+        annuity: f64,
+        residual_tolerance: f64,
+    ) -> finstack_quant_core::Result<f64> {
         if total_return_pv.currency() != notional.currency() {
             return Err(finstack_quant_core::Error::CurrencyMismatch {
                 expected: notional.currency(),
                 actual: total_return_pv.currency(),
             });
         }
-        if annuity.abs() < crate::constants::ANNUITY_EPSILON {
+        if !annuity.is_finite() || annuity <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "TRS par spread: financing annuity {annuity:.3e} below ANNUITY_EPSILON \
-                 ({:.0e}). Division would amplify rounding noise into the par spread.",
-                crate::constants::ANNUITY_EPSILON
+                "TRS par spread requires a finite strictly positive financing annuity, got {annuity}"
             )));
         }
-        let float_pv = Self::pv_financing_float_only(financing, schedule, notional, market, as_of)?;
-        let par_spread = (total_return_pv.amount() - float_pv) / annuity * BASIS_POINTS_PER_UNIT;
-        if !par_spread.is_finite() {
+        let float_pv = float_pv_result?;
+        let numerator = total_return_pv.amount() - float_pv;
+        let par_spread_dec = numerator / annuity;
+        let par_spread = par_spread_dec * BASIS_POINTS_PER_UNIT;
+        if !par_spread_dec.is_finite() || !par_spread.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Par spread calculation produced invalid value: {par_spread}. \
-                 Check that financing annuity is non-zero."
+                 Check that financing annuity is positive and scaled."
+            )));
+        }
+        let repriced_spread = par_spread / BASIS_POINTS_PER_UNIT;
+        let residual = (total_return_pv.amount() - (float_pv + repriced_spread * annuity)).abs();
+        if !residual.is_finite() || residual > residual_tolerance {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TRS par spread failed repricing residual check: |residual| = {residual} > tolerance {residual_tolerance}"
             )));
         }
         Ok(par_spread)

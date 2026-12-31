@@ -38,6 +38,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations_core::instruments::Monitoring;
 use time::Month;
 
 fn date(year: i32, month: u8, day: u8) -> Date {
@@ -98,6 +99,7 @@ fn fixed_strike_call(expiry: Date, strike: f64, observed_max: Option<f64>) -> Lo
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .observed_max_opt(observed_max)
         .attributes(Attributes::new())
         .build()
@@ -119,6 +121,7 @@ fn fixed_strike_put(expiry: Date, strike: f64, observed_min: Option<f64>) -> Loo
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .observed_min_opt(observed_min)
         .attributes(Attributes::new())
         .build()
@@ -140,6 +143,7 @@ fn floating_strike_call(expiry: Date, observed_min: Option<f64>) -> LookbackOpti
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .observed_min_opt(observed_min)
         .attributes(Attributes::new())
         .build()
@@ -161,6 +165,7 @@ fn floating_strike_put(expiry: Date, observed_max: Option<f64>) -> LookbackOptio
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .observed_max_opt(observed_max)
         .attributes(Attributes::new())
         .build()
