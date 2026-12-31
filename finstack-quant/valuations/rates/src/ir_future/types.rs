@@ -30,7 +30,6 @@
 // Params-based constructor removed; build via builder instead.
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, IndexId, InstrumentId, Rate};
@@ -574,41 +573,107 @@ impl InterestRateFuture {
     }
 
     /// Convexity adjustment for the already-computed rate `projection`.
+    ///
+    /// An explicit `contract_specs.convexity_adjustment` is added once to the
+    /// final annualized settlement rate (never multiplied by the live quote
+    /// derivative). Automatic convexity requires explicit scalar Hull-White
+    /// parameters (`hw1f_mean_reversion`, `hw1f_sigma`, no sigma schedule) for
+    /// both term futures (exact fixing time `f <= S < E`) and overnight futures
+    /// (full-block `w_i == alpha_i` gate for compounded contracts).
     fn convexity_adjustment_for(
         &self,
         context: &MarketContext,
         as_of: Date,
         projection: &RateFutureProjection,
     ) -> finstack_quant_core::Result<f64> {
-        use finstack_quant_core::dates::DayCountContext;
-        let (_fixing_date, period_start, period_end) = self.resolve_dates()?;
+        let (fixing_date, period_start, period_end) = self.resolve_dates()?;
         if projection.parallel_forward_sensitivity == 0.0 {
             return Ok(0.0);
         }
         if let Some(adjustment) = self.contract_specs.convexity_adjustment {
-            return Ok(adjustment * projection.parallel_forward_sensitivity);
+            return Ok(adjustment);
         }
         if !matches!(self.compounding, FloatingLegCompounding::Simple) {
             return self.overnight_convexity_adjustment(context, as_of, projection.rate);
         }
-        let fwd = context.get_forward(&self.forward_curve_id)?;
-        let fwd_day_count = fwd.day_count();
-        let t_start = if period_start <= as_of {
-            0.0
-        } else {
-            fwd_day_count.year_fraction(as_of, period_start, DayCountContext::default())?
+        self.term_hw_convexity_adjustment(
+            as_of,
+            fixing_date,
+            period_start,
+            period_end,
+            projection.rate,
+        )
+    }
+
+    /// Exact Hull-White term-rate convexity adjustment using the actual fixing
+    /// date `v <= f <= S < E` (Rec 10 cl. 5).
+    ///
+    /// With `G_0 = 1 + tau * F > 0`, `L = B(f, E) - B(f, S) = exp(-k(S-f)) * B(S, E)`,
+    /// `V(v, f) = Var[x_f]`, and `J(v, f) = 0.5 * sigma^2 * B(v, f)^2`,
+    /// `z = L * (J + B(f, E) * V)` and the rate increment is `G_0 * expm1(z) / tau`.
+    fn term_hw_convexity_adjustment(
+        &self,
+        as_of: Date,
+        fixing_date: Date,
+        period_start: Date,
+        period_end: Date,
+        projected_rate: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_models::rates::hull_white::{HullWhiteParams, hw_b};
+
+        let config = &self.instrument_pricing_overrides.model_config;
+        let (kappa, sigma) = match (config.hw1f_mean_reversion, config.hw1f_sigma) {
+            (Some(kappa), Some(sigma)) if config.hw1f_sigma_schedule.is_none() => (kappa, sigma),
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "IR future '{}' automatic term convexity requires explicit hw1f_mean_reversion and hw1f_sigma (no sigma schedule) or an explicit convexity_adjustment",
+                    self.id
+                )));
+            }
         };
-        let t_end = if period_end <= as_of {
-            t_start
-        } else {
-            fwd_day_count
-                .year_fraction(as_of, period_end, DayCountContext::default())?
-                .max(t_start)
-        };
-        let adjustment =
-            self.calculate_convexity_adjusted_rate(context, projection.rate, t_start, t_end)?
-                - projection.rate;
-        Ok(adjustment * projection.parallel_forward_sensitivity)
+        let model = HullWhiteParams::constant(kappa, sigma)?;
+        if fixing_date < as_of {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "IR future '{}' unpublished term fixing date {fixing_date} precedes valuation date {as_of}; Hull-White stochastic convexity cannot clip negative fixing times",
+                self.id
+            )));
+        }
+        let tau =
+            self.day_count
+                .year_fraction(period_start, period_end, DayCountContext::default())?;
+        if !tau.is_finite() || tau <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "IR future '{}' requires positive finite accrual tau, got {tau}",
+                self.id
+            )));
+        }
+        let gross = 1.0 + tau * projected_rate;
+        if !gross.is_finite() || gross <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "IR future '{}' requires positive finite gross accumulation 1 + tau*F, got {gross}",
+                self.id
+            )));
+        }
+        let f = DayCount::Act365F.year_fraction(as_of, fixing_date, DayCountContext::default())?;
+        let s = DayCount::Act365F.year_fraction(as_of, period_start, DayCountContext::default())?;
+        let e = DayCount::Act365F.year_fraction(as_of, period_end, DayCountContext::default())?;
+        if f == 0.0 || sigma == 0.0 {
+            return Ok(0.0);
+        }
+        let b_fe = hw_b(kappa, f, e)?;
+        let b_se = hw_b(kappa, s, e)?;
+        // Factored form of B(f, E) - B(f, S) avoids cancellation for small (E - S).
+        let l = (-kappa * (s - f)).exp() * b_se;
+        let variance = model.state_variance(f)?;
+        let cov_integral = 0.5 * sigma * sigma * hw_b(kappa, 0.0, f)?.powi(2);
+        let z = l * (cov_integral + b_fe * variance);
+        let adjustment = gross * z.exp_m1() / tau;
+        if !adjustment.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Term futures Hull-White convexity overflow".into(),
+            ));
+        }
+        Ok(adjustment)
     }
 
     /// Exact Gaussian moments of the daily HW bond-ratio factors. The
@@ -695,10 +760,27 @@ impl InterestRateFuture {
         let mut log_moment = 0.0;
         let mut previous = Vec::<(f64, f64)>::new();
         let mut arithmetic_adjustment = 0.0;
+        let is_compounded = matches!(
+            self.compounding,
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
+        );
         for observation in observation_exposures
             .iter()
             .filter(|o| o.observation_start >= as_of)
         {
+            if is_compounded
+                && (observation.factor_accrual_year_fraction
+                    - observation.rate_accrual_year_fraction)
+                    .abs()
+                    > 0.0
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Overnight compounded futures automatic Hull-White convexity requires full-block weights (w_i == alpha_i) for every stochastic observation; observation {} has w_i={} != alpha_i={}. Supply an explicit convexity_adjustment for clipped periods",
+                    observation.observation_start,
+                    observation.factor_accrual_year_fraction,
+                    observation.rate_accrual_year_fraction,
+                )));
+            }
             let t = DayCount::Act365F.year_fraction(
                 as_of,
                 observation.observation_start,
@@ -804,127 +886,17 @@ impl InterestRateFuture {
             .npv_from_model_price(self.id.as_str(), as_of, || self.model_price(market, as_of))
     }
 
-    /// Calculate convexity adjusted rate using volatility surface.
-    ///
-    /// Uses the Hull-White 1-factor model approximation in the zero-mean-reversion
-    /// limit (a → 0):
-    /// ```text
-    /// Convexity Adjustment ≈ 0.5 × σ² × T_start × T_end
-    /// ```
-    ///
-    /// This is Hull (10th ed., eq. 6.3) for the difference between futures-implied
-    /// and forward rates of the underlying interest-rate period `[T_start, T_end]`.
-    /// The convexity formula depends on the underlying period endpoints
-    /// `(T_start, T_end)`, not the reset date `T_fixing`. The volatility used is
-    /// sampled on the **same** time axis — at `T_start` — for consistency: a
-    /// `T_fixing`-axis lookup mis-pairs the formula for SOFR-style
-    /// backward-looking futures whose fixing date sits at the period end.
-    /// Previous versions used `T_fixing × (T_fixing + τ)`, which silently
-    /// embedded an error proportional to the reset lag (≈ 2 business days for
-    /// IBOR, an entire accrual period for SOFR-style futures).
-    ///
-    /// The full HW formula is:
-    /// ```text
-    /// CA = σ² × B(0,T_start) × B(0,T_end), B(0,T) = (1 - exp(-aT)) / a
-    /// ```
-    /// which reduces to `0.5 σ² T_start T_end` as a → 0.
-    ///
-    /// # Arguments
-    /// * `forward_rate` - The unadjusted forward rate from the curve
-    /// * `t_start` - Time to period start in years
-    /// * `t_end` - Time to period end in years (must be >= t_start)
-    ///
-    /// # Vol-axis consistency (audit item 8)
-    ///
-    /// The convexity formula `0.5·σ²·T_start·T_end` is built from the rate
-    /// variance accumulated over the underlying interest-rate period, paired
-    /// `(T_start, T_end)`. The vol used must be sampled on the **same**
-    /// time axis. Sampling the surface at the fixing date is inconsistent: for
-    /// SOFR-style backward-looking futures the fixing date sits at the *period
-    /// end* (`T_fixing ≈ T_end`), so the surface lookup and the
-    /// `(T_start, T_end)` formula disagree by an entire accrual period. The
-    /// convexity adjustment accrues until the rate locks in at the period
-    /// start, so the consistent expiry-axis value is `T_start`.
-    ///
-    /// # Volatility units (normal / Bachelier contract)
-    ///
-    /// `σ` in `0.5·σ²·T_start·T_end` is an **absolute (normal) rate vol** in
-    /// decimal rate units per √year — e.g. `0.012` for 120 bp/yr. Feeding a
-    /// lognormal (Black) vol such as `0.20` inflates the adjustment by
-    /// `(σ_LN/σ_N)² ≈ (σ_LN/(σ_N))²` — typically hundreds×. A sanity bound
-    /// supplements the required Normal quote metadata and Strike axis; it
-    /// does not infer the convention from the volatility's magnitude. The bound
-    /// rejects vols above `MAX_NORMAL_RATE_VOL` (5% absolute, ≈500 bp/yr):
-    /// genuine normal rate vols sit far below it while lognormal quotes sit
-    /// far above it.
-    fn calculate_convexity_adjusted_rate(
-        &self,
-        context: &MarketContext,
-        forward_rate: f64,
-        t_start: f64,
-        t_end: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        /// Upper sanity bound for an absolute (normal) rate vol in decimal
-        /// units per √year. 500 bp/yr is far beyond any observed G10/EM normal
-        /// rate vol; values above it are almost certainly lognormal quotes.
-        const MAX_NORMAL_RATE_VOL: f64 = 0.05;
-
-        // Hull-White zero-mean-reversion convexity adjustment: 0.5 σ² T_start T_end.
-        let t1 = t_start.max(0.0);
-        let t2 = t_end.max(t1);
-
-        let vol_estimate = if let Some(vol_id) = &self.vol_surface_id {
-            let surface = context.get_surface(vol_id)?;
-            surface.require_quote_type(VolQuoteType::Normal)?;
-            surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-            // Vol-axis consistency: sample at `T_start` (the time over which the
-            // convexity variance accumulates), NOT at the fixing date — the
-            // latter mis-pairs the `(T_start, T_end)` formula for SOFR-style
-            // futures whose fixing date is at the period end.
-            finstack_quant_models::volatility::get_surface_vol(&surface, t1, forward_rate)?
-        } else {
-            return Err(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::NotFound {
-                    id: format!(
-                        "IR Future {}: Missing vol_surface_id or fixed convexity_adjustment",
-                        self.id
-                    ),
-                },
-            ));
-        };
-
-        if !(0.0..=MAX_NORMAL_RATE_VOL).contains(&vol_estimate) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "IR Future {}: convexity-adjustment vol {vol_estimate} from surface '{}' is \
-                 outside the normal-vol sanity range [0, {MAX_NORMAL_RATE_VOL}]. The \
-                 0.5·σ²·T₁·T₂ formula requires an absolute (normal/Bachelier) rate vol in \
-                 decimal units (e.g. 0.012 = 120 bp/yr); a lognormal (Black) vol here \
-                 inflates the adjustment by hundreds of times.",
-                self.id,
-                self.vol_surface_id.as_ref().map_or("", |v| v.as_str()),
-            )));
-        }
-
-        let convexity = 0.5 * vol_estimate * vol_estimate * t1 * t2;
-        Ok(forward_rate + convexity)
-    }
-
-    /// `true` when the model can price the future without a quote: a fixed
-    /// convexity adjustment or a vol surface is supplied for term futures, or
-    /// explicit HW1F parameters are configured for overnight futures.
+    /// `true` when the model can price the future without a quote: an explicit
+    /// `convexity_adjustment` or a scalar Hull-White `(kappa, sigma)` pair is
+    /// supplied (with no sigma schedule).
     pub(crate) fn can_price_from_model(&self) -> bool {
         if self.contract_specs.convexity_adjustment.is_some() {
             return true;
         }
-        match self.compounding {
-            FloatingLegCompounding::Simple => self.vol_surface_id.is_some(),
-            _ => {
-                let cfg = &self.instrument_pricing_overrides.model_config;
-                cfg.hw1f_mean_reversion.is_some()
-                    && cfg.hw1f_sigma.is_some()
-                    && cfg.hw1f_sigma_schedule.is_none()
-            }
-        }
+        let cfg = &self.instrument_pricing_overrides.model_config;
+        cfg.hw1f_mean_reversion.is_some()
+            && cfg.hw1f_sigma.is_some()
+            && cfg.hw1f_sigma_schedule.is_none()
     }
 }
 
@@ -948,7 +920,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for InterestRateFut
             && self.terms.settlement_price.is_none()
         {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Missing vol_surface_id: IR future '{}' requires either a volatility surface or a fixed convexity_adjustment",
+                "IR future '{}' requires either an explicit convexity_adjustment or Hull-White (hw1f_mean_reversion, hw1f_sigma) parameters",
                 self.id.as_str()
             )));
         }

@@ -13,10 +13,8 @@
 
 use crate::ir_future::InterestRateFuture;
 use finstack_quant_core::Result;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-use std::sync::Arc;
 
 /// Register IR Future metrics with the registry
 pub(crate) fn register_ir_future_metrics(
@@ -38,11 +36,13 @@ pub(crate) fn register_ir_future_metrics(
     Ok(())
 }
 
-/// DV01 wrapper for `InterestRateFuture` that evaluates rate-curve sensitivity
-/// through the model price even when a live `terms.quoted_price` is set.
+/// DV01 wrapper for `InterestRateFuture`.
 ///
-/// A quoted future the model cannot price (no convexity source) keeps its
-/// quote-based DV01.
+/// Preserves a live `terms.quoted_price` without clearing it on a clone or
+/// switching implicitly into model pricing (Audit #7 / Rec 10 cl. 8). A quoted
+/// position holds its observed mark under curve shocks; theoretical curve risk
+/// requires evaluating an unquoted model contract with explicit convexity
+/// inputs.
 pub(crate) struct IrFutureDv01Calculator {
     inner: finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator,
 }
@@ -64,17 +64,13 @@ impl MetricCalculator for IrFutureDv01Calculator {
         let future: &InterestRateFuture = context.instrument_as()?;
         let live_quote =
             context.as_of <= future.terms.last_trading_date && future.terms.quoted_price.is_some();
-        if !live_quote || !future.can_price_from_model() {
-            return self.inner.calculate(context);
+        if live_quote {
+            // A live observed mark is held unchanged under curve shocks; it
+            // carries zero live curve sensitivity and must never clear the
+            // quote or probe unused forward/model curves (Audit #7 / Rec 10 cl. 8).
+            return Ok(0.0);
         }
-        let mut model_future = future.clone();
-        model_future.terms.quoted_price = None;
-        model_future.validate_for_pricing()?;
-        let model_pv = model_future.base_value(&context.curves, context.as_of)?;
-        context.with_instrument(Arc::new(model_future), |ctx| {
-            ctx.set_base_value(model_pv);
-            self.inner.calculate(ctx)
-        })
+        self.inner.calculate(context)
     }
 }
 

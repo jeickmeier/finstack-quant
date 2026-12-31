@@ -95,7 +95,7 @@ fn test_annuity_dispatch_matches_selected_settlement_method() {
         "collateralized cash-price annuity",
     );
 
-    let mut par_yield = base.clone();
+    let mut par_yield = base;
     par_yield.settlement = SettlementType::Cash;
     par_yield.cash_settlement_method = CashSettlementMethod::ParYield;
     let par_yield_annuity = par_yield.annuity(disc.as_ref(), as_of, forward).unwrap();
@@ -106,26 +106,6 @@ fn test_annuity_dispatch_matches_selected_settlement_method() {
         4.144_516_438_899_058,
         1e-12,
         "par-yield cash annuity",
-    );
-
-    let mut isda = base.clone();
-    isda.settlement = SettlementType::Cash;
-    isda.cash_settlement_method = CashSettlementMethod::IsdaParPar;
-    let isda_annuity = isda.annuity(disc.as_ref(), as_of, forward).unwrap();
-    assert_approx_eq(isda_annuity, expected_physical, 1e-12, "isda cash annuity");
-
-    let mut zero_coupon = base;
-    zero_coupon.settlement = SettlementType::Cash;
-    zero_coupon.cash_settlement_method = CashSettlementMethod::ZeroCoupon;
-    let zero_coupon_annuity = zero_coupon.annuity(disc.as_ref(), as_of, forward).unwrap();
-    let expected_zero_coupon = zero_coupon
-        .cash_annuity_zero_coupon(disc.as_ref(), as_of)
-        .unwrap();
-    assert_approx_eq(
-        zero_coupon_annuity,
-        expected_zero_coupon,
-        1e-12,
-        "zero-coupon cash annuity",
     );
 }
 
@@ -149,31 +129,14 @@ fn test_par_yield_annuity_discounted_from_expiry() {
         "ParYield annuity ({annuity}) should be discounted below the at-expiry cash annuity ({undiscounted})"
     );
 
-    // On a flat curve the par-yield approximation is close to the ISDA
-    // par/par (true curve) annuity once both are discounted to as_of.
-    let isda = swaption.swap_annuity(disc.as_ref(), as_of).unwrap();
-    assert_approx_eq(annuity, isda, 0.02, "par yield versus ISDA annuity");
-}
-
-#[test]
-fn test_zero_coupon_cash_annuity_matches_tenor_times_maturity_df() {
-    let (as_of, expiry, swap_start, swap_end) = standard_dates();
-    let market = create_flat_market(as_of, 0.05, 0.30);
-    let disc = market.get_discount("USD_OIS").unwrap();
-    let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
-    swaption.settlement = SettlementType::Cash;
-    swaption.cash_settlement_method = CashSettlementMethod::ZeroCoupon;
-
-    // Five fixed-leg years paid on 2030-01-01, discounted from that date
-    // to 2024-01-01 at 5% continuous ACT/360.
-    let actual = swaption
-        .cash_annuity_zero_coupon(disc.as_ref(), as_of)
-        .unwrap();
+    // On a flat curve the par-yield approximation is close to the curve
+    // annuity once both are discounted to as_of.
+    let curve_annuity = swaption.swap_annuity(disc.as_ref(), as_of).unwrap();
     assert_approx_eq(
-        actual,
-        3.687_665_005_760_382_4,
-        1e-12,
-        "zero coupon annuity",
+        annuity,
+        curve_annuity,
+        0.02,
+        "par yield versus curve annuity",
     );
 }
 

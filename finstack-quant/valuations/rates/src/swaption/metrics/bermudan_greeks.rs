@@ -45,9 +45,10 @@ pub(crate) const DEFAULT_GAMMA_BUMP_BP: f64 = 10.0;
 /// In release builds, invalid parameters must not be silently accepted: tree
 /// calibration and finite-difference vega can otherwise produce NaNs or garbage.
 fn validate_hw_greek_params(kappa: f64, sigma: f64) -> Result<()> {
-    if !sigma.is_finite() || sigma <= 0.0 {
+    if !sigma.is_finite() || sigma < 0.0 {
         return Err(finstack_quant_core::Error::Validation(
-            "Hull-White volatility (sigma) must be positive and finite for Bermudan Greeks".into(),
+            "Hull-White volatility (sigma) must be non-negative and finite for Bermudan Greeks"
+                .into(),
         ));
     }
     if !kappa.is_finite() || kappa < 0.0 {
@@ -197,7 +198,7 @@ impl MetricCalculator for BermudanVegaCalculator {
 
         validate_hw_greek_params(hw.kappa, hw.sigma)?;
 
-        crate::vol_model::hw_sigma_vega_fd(HW_SIGMA_BUMP, hw.sigma > HW_SIGMA_BUMP, |shift| {
+        crate::vol_model::hw_sigma_vega_fd(HW_SIGMA_BUMP, hw.sigma >= HW_SIGMA_BUMP, |shift| {
             let mut bumped = swaption.clone();
             bumped
                 .instrument_pricing_overrides
@@ -276,8 +277,8 @@ mod tests {
     }
 
     #[test]
-    fn validate_hw_greek_params_rejects_non_positive_sigma() {
-        assert!(validate_hw_greek_params(0.03, 0.0).is_err());
+    fn validate_hw_greek_params_accepts_zero_and_rejects_negative_sigma() {
+        assert!(validate_hw_greek_params(0.03, 0.0).is_ok());
         assert!(validate_hw_greek_params(0.03, -0.01).is_err());
         assert!(validate_hw_greek_params(0.03, f64::NAN).is_err());
     }

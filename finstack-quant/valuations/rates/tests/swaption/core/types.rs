@@ -54,10 +54,6 @@ fn test_vol_model_and_cash_settlement_method_canonical_names() {
     assert!("mystery".parse::<VolatilityModel>().is_err());
 
     assert_eq!(
-        CashSettlementMethod::default(),
-        CashSettlementMethod::CollateralizedCashPrice
-    );
-    assert_eq!(
         CashSettlementMethod::CollateralizedCashPrice.to_string(),
         "collateralized_cash_price"
     );
@@ -68,14 +64,8 @@ fn test_vol_model_and_cash_settlement_method_canonical_names() {
         CashSettlementMethod::CollateralizedCashPrice
     );
     assert_eq!(CashSettlementMethod::ParYield.to_string(), "par_yield");
-    assert_eq!(
-        "isda_par_par".parse::<CashSettlementMethod>().unwrap(),
-        CashSettlementMethod::IsdaParPar
-    );
-    assert_eq!(
-        "zero_coupon".parse::<CashSettlementMethod>().unwrap(),
-        CashSettlementMethod::ZeroCoupon
-    );
+    assert!("isda_par_par".parse::<CashSettlementMethod>().is_err());
+    assert!("zero_coupon".parse::<CashSettlementMethod>().is_err());
     assert!("not_real".parse::<CashSettlementMethod>().is_err());
 }
 

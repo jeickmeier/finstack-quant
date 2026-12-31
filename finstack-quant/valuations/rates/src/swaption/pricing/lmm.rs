@@ -63,6 +63,187 @@ pub fn lmm_bermudan_mc_config() -> Hw1fMcConfig {
     }
 }
 
+/// Versioned constant two-factor loading profile for displaced LMM Bermudans.
+///
+/// For zero-based original period index `i` and original contractual period
+/// count `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`
+/// and `lambda_i = base_vol * g_i`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LmmLoadingProfile {
+    /// Two-factor linear decay profile with slope parameter 0.4.
+    LinearTwoFactorV1,
+}
+
+impl LmmLoadingProfile {
+    fn shape(self, original_index: usize, original_count: usize) -> [f64; 3] {
+        match self {
+            Self::LinearTwoFactorV1 => {
+                let frac = original_index as f64 / original_count as f64;
+                [1.0 - 0.4 * frac, 0.4 * frac, 0.0]
+            }
+        }
+    }
+}
+
+/// Checked explicit configuration for LMM Bermudan pricing.
+///
+/// Carries no implicit path, seed, basis, displacement, loading-profile, or
+/// in-sample defaults. Training and pricing base-group budgets are disjoint:
+/// Philox training groups use `[0, train_groups)` and held-out pricing groups
+/// use `[train_groups, train_groups + price_groups)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LmmBermudanConfig {
+    /// Signed common displacement `d` for shifted-lognormal forwards.
+    pub displacement: f64,
+    /// Explicit versioned two-factor loading shape.
+    pub loading_profile: LmmLoadingProfile,
+    /// Disjoint training base-group count (must lie in `2..=10_000_000`).
+    pub train_groups: usize,
+    /// Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).
+    pub price_groups: usize,
+    /// Exact Philox root seed.
+    pub seed: u64,
+    /// Pair each base group as `(Z, -Z)` antithetic legs.
+    pub antithetic: bool,
+    /// Minimum simulation intervals between consecutive critical dates.
+    pub min_steps_between_events: usize,
+    /// Total-degree polynomial regression order (`0..=3`).
+    pub basis_degree: usize,
+    /// Held-out out-of-sample policy evaluation (required `true`).
+    pub oos_lsmc: bool,
+}
+
+impl LmmBermudanConfig {
+    /// Validate all explicit LMM run controls before simulation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when displacement is non-finite, either
+    /// disjoint stage count is outside `2..=10_000_000`, step count is zero,
+    /// `basis_degree > 3`, or `oos_lsmc` is `false`.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if !self.displacement.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM displacement must be finite, got {}",
+                self.displacement
+            )));
+        }
+        for (name, count) in [
+            ("train_groups", self.train_groups),
+            ("price_groups", self.price_groups),
+        ] {
+            if !(2..=10_000_000).contains(&count) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "LMM {name} must lie in [2, 10_000_000], got {count}"
+                )));
+            }
+        }
+        if self.min_steps_between_events == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM min_steps_between_events must be positive".into(),
+            ));
+        }
+        if self.basis_degree > 3 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM basis_degree must be <= 3, got {}",
+                self.basis_degree
+            )));
+        }
+        if !self.oos_lsmc {
+            return Err(finstack_quant_core::Error::Validation(
+                "LMM checked configuration requires out-of-sample evaluation (oos_lsmc = true)"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Validate the physical co-terminal, single-curve, matching-schedule contract
+/// gate required for LMM Bermudan pricing.
+///
+/// Runs before any valuation-origin (`ttm <= 0` or `exercise_times.is_empty()`)
+/// branch so unsupported contracts can never bypass the LMM gate via the
+/// exercise-today or settled-result path.
+fn validate_contract(swaption: &BermudanSwaption) -> std::result::Result<(), PricingError> {
+    let fixed = &swaption.underlying_fixed_leg;
+    let float = &swaption.underlying_float_leg;
+    let unsupported = |reason: &str| {
+        PricingError::model_failure_with_context(
+            format!("LMM unsupported contract: {reason}"),
+            PricingErrorContext::default(),
+        )
+    };
+    if fixed.discount_curve_id != float.discount_curve_id
+        || fixed.discount_curve_id != float.forward_curve_id
+    {
+        return Err(unsupported(
+            "projection and both discount curves must be identical",
+        ));
+    }
+    if swaption.settlement != SettlementType::Physical {
+        return Err(unsupported("requires physical co-terminal settlement"));
+    }
+    if !float.spread_bp.is_zero()
+        || float.reset_lag_days != 0
+        || float.compounding != FloatingLegCompounding::Simple
+    {
+        return Err(unsupported(
+            "requires zero floating spread, zero reset lag, and simple compounding",
+        ));
+    }
+    if fixed.start != float.start
+        || fixed.end != float.end
+        || fixed.frequency != float.frequency
+        || fixed.day_count != float.day_count
+        || fixed.stub != float.stub
+        || fixed.end_of_month != float.end_of_month
+        || fixed.business_day_convention != float.business_day_convention
+        || fixed.calendar_id != float.calendar_id
+        || fixed.payment_lag_days != 0
+        || float.payment_lag_days != 0
+    {
+        return Err(unsupported(
+            "fixed and floating schedules must match with zero payment lag",
+        ));
+    }
+    let periods = swaption.fixed_schedule_periods().map_err(|e| {
+        PricingError::model_failure_with_context(
+            format!("LMM tenor schedule construction failed: {e}"),
+            PricingErrorContext::default(),
+        )
+    })?;
+    if periods.is_empty() {
+        return Err(PricingError::model_failure_with_context(
+            "LMM requires at least one fixed-leg schedule period".to_string(),
+            PricingErrorContext::default(),
+        ));
+    }
+    if periods
+        .iter()
+        .any(|period| period.get_payment_date() != period.get_accrual_end())
+    {
+        return Err(unsupported(
+            "payment dates must equal accrual ends without business-day displacement",
+        ));
+    }
+    if swaption
+        .exercise_schedule
+        .effective_dates()
+        .iter()
+        .any(|date| {
+            !periods
+                .iter()
+                .any(|period| period.get_accrual_start() == *date)
+        })
+    {
+        return Err(unsupported(
+            "exercise dates must equal tenor accrual starts",
+        ));
+    }
+    Ok(())
+}
+
 impl BermudanSwaptionLmmPricer {
     /// Create a pricer with an explicit configuration.
     ///
@@ -73,6 +254,47 @@ impl BermudanSwaptionLmmPricer {
     ///   the registry defaults.
     pub fn with_config(config: Hw1fMcConfig) -> Self {
         Self { config }
+    }
+
+    /// Build LMM parameters with explicit displacement and loading profile,
+    /// enforcing the exact shifted-support inequalities across the retained strip.
+    ///
+    /// # Arguments
+    ///
+    /// * `swaption` - Physical co-terminal Bermudan contract with matching schedules.
+    /// * `disc` - Discount curve used for single-curve forward initialization.
+    /// * `as_of` - Valuation date defining ACT/365F model time zero.
+    /// * `base_vol` - Positive finite annualized decimal loading scale.
+    /// * `displacement` - Explicit finite signed common displacement `d`.
+    /// * `loading_profile` - Explicit versioned two-factor loading shape.
+    ///
+    /// # Errors
+    ///
+    /// Returns a pricing error for unsupported contractual terms, non-finite
+    /// or non-positive scale, non-finite displacement, or any retained period
+    /// violating `F_i + d > 0`, `1 + tau_i * F_i > 0`, or `tau_i * d <= 1`.
+    pub fn build_lmm_params_checked(
+        swaption: &BermudanSwaption,
+        disc: &dyn Discounting,
+        as_of: finstack_quant_core::dates::Date,
+        base_vol: f64,
+        displacement: f64,
+        loading_profile: LmmLoadingProfile,
+    ) -> std::result::Result<LmmParams, PricingError> {
+        if !displacement.is_finite() {
+            return Err(PricingError::model_failure_with_context(
+                format!("LMM displacement must be finite, got {displacement}"),
+                PricingErrorContext::default(),
+            ));
+        }
+        Self::build_lmm_params_inner(
+            swaption,
+            disc,
+            as_of,
+            base_vol,
+            Some(displacement),
+            loading_profile,
+        )
     }
 
     /// Build the canonical Bermudan LMM structure with an explicit loading scale.
@@ -97,87 +319,43 @@ impl BermudanSwaptionLmmPricer {
         as_of: finstack_quant_core::dates::Date,
         base_vol: f64,
     ) -> std::result::Result<LmmParams, PricingError> {
+        Self::build_lmm_params_inner(
+            swaption,
+            disc,
+            as_of,
+            base_vol,
+            None,
+            LmmLoadingProfile::LinearTwoFactorV1,
+        )
+    }
+
+    fn build_lmm_params_inner(
+        swaption: &BermudanSwaption,
+        disc: &dyn Discounting,
+        as_of: finstack_quant_core::dates::Date,
+        base_vol: f64,
+        explicit_displacement: Option<f64>,
+        loading_profile: LmmLoadingProfile,
+    ) -> std::result::Result<LmmParams, PricingError> {
         if !base_vol.is_finite() || base_vol <= 0.0 {
             return Err(PricingError::model_failure_with_context(
                 format!("LMM base_vol must be positive and finite, got {base_vol}"),
                 PricingErrorContext::default(),
             ));
         }
-        let fixed = &swaption.underlying_fixed_leg;
-        let float = &swaption.underlying_float_leg;
-        let unsupported = |reason: &str| {
-            PricingError::model_failure_with_context(
-                format!("LMM unsupported contract: {reason}"),
-                PricingErrorContext::default(),
-            )
-        };
-        if fixed.discount_curve_id != float.discount_curve_id
-            || fixed.discount_curve_id != float.forward_curve_id
-        {
-            return Err(unsupported(
-                "projection and both discount curves must be identical",
-            ));
-        }
-        if swaption.settlement != SettlementType::Physical {
-            return Err(unsupported("requires physical co-terminal settlement"));
-        }
-        if !float.spread_bp.is_zero()
-            || float.reset_lag_days != 0
-            || float.compounding != FloatingLegCompounding::Simple
-        {
-            return Err(unsupported(
-                "requires zero floating spread, zero reset lag, and simple compounding",
-            ));
-        }
-        if fixed.start != float.start
-            || fixed.end != float.end
-            || fixed.frequency != float.frequency
-            || fixed.day_count != float.day_count
-            || fixed.stub != float.stub
-            || fixed.end_of_month != float.end_of_month
-            || fixed.business_day_convention != float.business_day_convention
-            || fixed.calendar_id != float.calendar_id
-            || fixed.payment_lag_days != 0
-            || float.payment_lag_days != 0
-        {
-            return Err(unsupported(
-                "fixed and floating schedules must match with zero payment lag",
-            ));
-        }
+        validate_contract(swaption)?;
         let periods = swaption.fixed_schedule_periods().map_err(|e| {
             PricingError::model_failure_with_context(
                 format!("LMM tenor schedule construction failed: {e}"),
                 PricingErrorContext::default(),
             )
         })?;
-        if periods.is_empty() {
-            return Err(PricingError::model_failure_with_context(
-                "LMM requires at least one fixed-leg schedule period".to_string(),
+        let unsupported = |reason: &str| {
+            PricingError::model_failure_with_context(
+                format!("LMM unsupported contract: {reason}"),
                 PricingErrorContext::default(),
-            ));
-        }
-        if periods
-            .iter()
-            .any(|period| period.get_payment_date() != period.get_accrual_end())
-        {
-            return Err(unsupported(
-                "payment dates must equal accrual ends without business-day displacement",
-            ));
-        }
-        if swaption
-            .exercise_schedule
-            .effective_dates()
-            .iter()
-            .any(|date| {
-                !periods
-                    .iter()
-                    .any(|period| period.get_accrual_start() == *date)
-            })
-        {
-            return Err(unsupported(
-                "exercise dates must equal tenor accrual starts",
-            ));
-        }
+            )
+        };
         let next_exercise = swaption
             .exercise_schedule
             .effective_dates()
@@ -235,7 +413,7 @@ impl BermudanSwaptionLmmPricer {
                         PricingErrorContext::default(),
                     ));
                 }
-                (df_start / df_end - 1.0) / tau
+                (df_start.ln() - df_end.ln()).exp_m1() / tau
             };
             if !fwd.is_finite() {
                 return Err(PricingError::model_failure_with_context(
@@ -246,37 +424,33 @@ impl BermudanSwaptionLmmPricer {
             initial_forwards.push(fwd);
         }
 
-        // Displacement (shifted-lognormal shift). A small positive shift is
-        // needed only when forwards can approach or cross zero; for a
-        // comfortably-positive curve a pure lognormal model (zero shift) is
-        // consistent with the lognormal Black swaption surface the
-        // calibration targets. Pick the shift from the realised forwards
-        // instead of hardcoding a magic constant.
-        let min_forward = initial_forwards
-            .iter()
-            .copied()
-            .fold(f64::INFINITY, f64::min);
-        let shift = if min_forward > 0.01 {
-            0.0
+        let shift = if let Some(d) = explicit_displacement {
+            for (i, (&fwd, &tau)) in initial_forwards.iter().zip(&accrual_factors).enumerate() {
+                if fwd + d <= 0.0 || 1.0 + tau * fwd <= 0.0 || tau * d > 1.0 {
+                    return Err(PricingError::model_failure_with_context(
+                        format!(
+                            "LMM shifted-support check failed in period {i}: F={fwd}, tau={tau}, d={d}"
+                        ),
+                        PricingErrorContext::default(),
+                    ));
+                }
+            }
+            d
         } else {
-            // Lift the most negative/near-zero forward to a +1% effective
-            // floor so the displaced-lognormal diffusion stays well posed.
-            (0.01 - min_forward).max(0.0)
+            let min_forward = initial_forwards
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min);
+            if min_forward > 0.01 {
+                0.0
+            } else {
+                (0.01 - min_forward).max(0.0)
+            }
         };
         let displacements = vec![shift; num_forwards];
 
-        // Flat 2-factor loading structure with linear decay (the *shape*):
-        //   ĝ_i = [1 - alpha * i/N, alpha * i/N, 0]
-        // This approximates the first two principal components of swaption
-        // correlation matrices. The full loading is `lambda_i = base_vol * ĝ_i`.
-        let alpha = 0.4; // decay parameter; scale is supplied explicitly
         let loading_shapes: Vec<[f64; 3]> = (0..num_forwards)
-            .map(|i| {
-                // Preserve the contractual tenor's loading shape as the
-                // remaining model is rolled past earlier exercise dates.
-                let frac = (first_live + i) as f64 / original_num_forwards as f64;
-                [1.0 - alpha * frac, alpha * frac, 0.0]
-            })
+            .map(|i| loading_profile.shape(first_live + i, original_num_forwards))
             .collect();
 
         let vol_row: Vec<[f64; 3]> = loading_shapes
@@ -316,6 +490,12 @@ impl Pricer for BermudanSwaptionLmmPricer {
             instrument,
             InstrumentType::BermudanSwaption,
         )?;
+
+        // Audit #3 / Rec 09 cl. 1: enforce the complete LMM contract gate
+        // BEFORE any origin/maturity/empty-future-exercise early return so
+        // cash-settled, multi-curve, or mismatched-schedule trades can never
+        // bypass the gate via the exercise-today branch.
+        validate_contract(swaption)?;
 
         let disc = require_discount_curve(market, swaption.get_discount_curve_id().as_str())?;
 
@@ -536,7 +716,7 @@ mod tests {
             .notional(contract.notional)
             .expiry(first_exercise)
             .settlement(contract.settlement)
-            .cash_settlement_method(crate::swaption::CashSettlementMethod::default())
+            .cash_settlement_method(crate::swaption::CashSettlementMethod::CollateralizedCashPrice)
             .vol_model(crate::VolatilityModel::Black)
             .vol_surface_id(contract.vol_surface_id.clone())
             .underlying_fixed_leg(fixed)
