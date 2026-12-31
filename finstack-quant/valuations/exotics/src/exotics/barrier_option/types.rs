@@ -403,13 +403,63 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
         _curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
         self.validate_monitoring_state(as_of)?;
-        let (payment, cash) = self.at_hit_payment.zip(self.rebate).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "BarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
-            )
-        })?;
-        payment.schedule(cash, as_of)
+        if let Some((payment, cash)) = self.at_hit_payment.zip(self.rebate) {
+            return payment.schedule(cash, as_of);
+        }
+        let known_knockout =
+            self.observed_barrier_breached == Some(true) && self.barrier_type.is_knock_out();
+        let inactive_knockin = as_of >= self.expiry
+            && self.observed_barrier_breached == Some(false)
+            && self.barrier_type.is_knock_in();
+        if known_knockout || inactive_knockin {
+            if as_of > self.expiry {
+                return CashFlowSchedule::from_flows(
+                    Vec::new(),
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::NoResidual),
+                );
+            }
+            let Some(rebate) = self.rebate else {
+                return CashFlowSchedule::from_flows(
+                    Vec::new(),
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::NoResidual),
+                );
+            };
+            if rebate.amount() == 0.0 {
+                return CashFlowSchedule::from_flows(
+                    Vec::new(),
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::NoResidual),
+                );
+            }
+            if self.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtExpiry) {
+                return CashFlowSchedule::from_flows(
+                    vec![
+                        CashFlowParams::new(
+                            self.expiry,
+                            None,
+                            rebate,
+                            CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::Contractual),
+                );
+            }
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "BarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
+        ))
     }
 }
 

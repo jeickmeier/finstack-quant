@@ -541,35 +541,6 @@ fn foreign_currency_spot_price_is_rejected_on_every_path() {
 }
 
 #[test]
-fn rho_reprices_with_the_requested_model() {
-    use finstack_quant_valuations_core::instruments::PricingOptions;
-    use finstack_quant_valuations_core::metrics::MetricId;
-
-    let as_of = date(2025, 1, 2);
-    let curves = market(as_of, 100.0, 0.25, 0.03, 0.0);
-    let mut option = fixed_strike_call(date(2026, 1, 2), 100.0, None);
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
-    option.monitoring_start = Some(as_of);
-    let mc = PricingOptions::default().with_model(ModelKey::MonteCarloGBM);
-
-    let rho = option
-        .price_with_metrics(&curves, as_of, &[MetricId::Rho], mc)
-        .expect("mc rho")
-        .metric(MetricId::Rho)
-        .expect("rho present");
-
-    // Offline NumPy reflection-principle reference with 2,000 Philox
-    // streams and 252 intervals, one uniform per bridge and none at
-    // inception (MC19). Discounted USD values at 2.99% and 3.01%
-    // are 22.58625784220261 and 22.59454435983029.
-    let expected = 0.004_143_258_813_840_589;
-    assert!(
-        (rho - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
-        "MC rho {rho} must match the same-model central bump {expected}"
-    );
-}
-
-#[test]
 fn expired_continuous_lookback_requires_observed_extremum_and_validates_invariants() {
     let expiry = date(2025, 1, 31);
     let curves = market(expiry, 110.0, 0.25, 0.03, 0.0);

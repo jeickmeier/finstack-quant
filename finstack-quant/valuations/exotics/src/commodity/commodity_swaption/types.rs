@@ -574,7 +574,30 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
     }
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwaption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwaption {
+    fn raw_cashflow_schedule(
+        &self,
+        _market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+
+        self.validate()?;
+        if as_of > self.expiry {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "CommoditySwaption complete contractual cashflow schedule is unavailable before expiry exercise"
+                .into(),
+        ))
+    }
+}
 
 fn weighted_average_forward(
     id: &InstrumentId,

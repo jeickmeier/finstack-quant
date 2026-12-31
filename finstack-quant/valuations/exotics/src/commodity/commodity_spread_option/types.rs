@@ -286,4 +286,27 @@ impl Instrument for CommoditySpreadOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpreadOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpreadOption {
+    fn raw_cashflow_schedule(
+        &self,
+        _market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+
+        self.validate()?;
+        if as_of > self.expiry {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "CommoditySpreadOption complete contractual cashflow schedule is unavailable before expiry fixing"
+                .into(),
+        ))
+    }
+}

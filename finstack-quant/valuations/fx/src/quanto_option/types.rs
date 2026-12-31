@@ -209,10 +209,10 @@ impl QuantoOption {
                     )));
                 }
             }
-            (None, None) => {}
             _ => {
                 return Err(finstack_quant_core::Error::Validation(
-                    "QuantoOption requires both quantity and payoff_fx_rate when either is supplied".to_string(),
+                    "QuantoOption requires explicit positive quantity and payoff_fx_rate"
+                        .to_string(),
                 ));
             }
         }
@@ -529,7 +529,46 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for QuantoOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for QuantoOption {
+    fn raw_cashflow_schedule(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
+        if as_of > self.expiry {
+            return crate::market_inputs::settled_schedule();
+        }
+        if as_of < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(
+                "QuantoOption complete contractual cashflow schedule is unavailable before expiry fixing"
+                    .into(),
+            ));
+        }
+        let spot = self.spot_price(market)?;
+        let cash = super::pricer::quanto_intrinsic(self, spot)?;
+        if cash.amount() == 0.0 {
+            return crate::market_inputs::settled_schedule();
+        }
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            vec![
+                finstack_quant_core::cashflow::CashFlowParams::new(
+                    self.expiry,
+                    None,
+                    cash,
+                    finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            ],
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -620,6 +659,83 @@ mod tests {
             "error should mention notional consistency: {}",
             err
         );
+    }
+
+    #[test]
+    fn quanto_rejects_missing_quantity_or_payoff_fx_rate() {
+        let mut option = QuantoOption::example().expect("example");
+        option.quantity = None;
+        option.payoff_fx_rate = None;
+        let err = option
+            .validate()
+            .expect_err("missing quantity and payoff_fx_rate must not fall back");
+        assert!(
+            err.to_string().contains("explicit positive quantity"),
+            "unexpected error: {err}"
+        );
+        let err = crate::quanto_option::pricer::payoff_scale(&option)
+            .expect_err("payoff_scale must reject missing quantity/payoff_fx_rate");
+        assert!(
+            err.to_string().contains("explicit positive quantity"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn quanto_cashflow_schedule_covers_lifecycle() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_cashflows::builder::CashflowRepresentation;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+
+        let option = QuantoOption::example().expect("example");
+        let market = MarketContext::new().insert_price(
+            option.spot_id.as_str(),
+            MarketScalar::price(Money::from((36_000_i64, Currency::JPY))),
+        );
+        let pre = option
+            .raw_cashflow_schedule(&market, option.expiry - time::Duration::days(1))
+            .expect_err("pre-expiry contingent");
+        assert!(pre.to_string().contains("unavailable before expiry"));
+
+        let at_expiry = option
+            .raw_cashflow_schedule(&market, option.expiry)
+            .expect("expiry schedule");
+        assert_eq!(
+            at_expiry.get_meta().representation,
+            CashflowRepresentation::Contractual
+        );
+        let flows = at_expiry.get_flows();
+        assert_eq!(flows.len(), 1);
+        assert_eq!(flows[0].get_kind(), CFKind::DerivativeSettlement);
+        assert_eq!(flows[0].get_amount().currency(), Currency::USD);
+        assert!((flows[0].get_amount().amount() - 28_571.428_571_428_572).abs() < 1e-9);
+
+        let otm_market = MarketContext::new().insert_price(
+            option.spot_id.as_str(),
+            MarketScalar::price(Money::from((34_000_i64, Currency::JPY))),
+        );
+        let otm = option
+            .raw_cashflow_schedule(&otm_market, option.expiry)
+            .expect("otm expiry schedule");
+        assert_eq!(
+            otm.get_meta().representation,
+            CashflowRepresentation::NoResidual
+        );
+        assert!(otm.get_flows().is_empty());
+
+        let post = option
+            .raw_cashflow_schedule(
+                &MarketContext::new(),
+                option.expiry + time::Duration::days(1),
+            )
+            .expect("post-expiry schedule");
+        assert_eq!(
+            post.get_meta().representation,
+            CashflowRepresentation::NoResidual
+        );
+        assert!(post.get_flows().is_empty());
     }
 
     #[test]

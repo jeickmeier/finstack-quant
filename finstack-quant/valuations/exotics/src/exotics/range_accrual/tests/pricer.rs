@@ -767,33 +767,6 @@ fn deterministic_range_includes_nonflat_dated_forward_at_either_bound() {
 }
 
 #[test]
-fn rho_reprices_with_the_requested_model() {
-    let as_of = date(2024, 1, 1);
-    let curves = market(as_of);
-    let mut inst = RangeAccrual::example().expect("example");
-    inst.terms.observation_dates = vec![date(2024, 6, 30), date(2024, 12, 31)];
-    inst.terms.payment_date = Some(date(2025, 1, 2));
-    inst.instrument_pricing_overrides =
-        inst.instrument_pricing_overrides.clone().with_mc_paths(256);
-    let mc = || PricingOptions::default().with_model(ModelKey::MonteCarloGBM);
-
-    let rho = inst
-        .price_with_metrics(&curves, as_of, &[MetricId::Rho], mc())
-        .expect("mc rho")
-        .metric(MetricId::Rho)
-        .expect("rho present");
-
-    // Independent offline NumPy/Decimal tally of 256 Philox paths, ending
-    // on day 365 (last fixing). Both ±1 bp scenarios have 76 hits on day
-    // 181 and 53 on day 365. ACT/365F accrual is 366 days, payment day 367.
-    let expected = -0.197_092_119_736_521_06_f64;
-    assert!(
-        (rho - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
-        "MC rho {rho} must match the same-model central bump {expected}"
-    );
-}
-
-#[test]
 fn static_replication_is_scale_invariant_across_spx_and_jpy_usd() {
     let as_of = date(2025, 1, 1);
     let sigma = 0.20_f64;

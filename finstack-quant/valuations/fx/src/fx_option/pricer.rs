@@ -84,7 +84,11 @@ fn exchange_inputs(
 
 /// Cash fixing, sensitivity to the active quote and foreign discount to
 /// its value date. Same-day quotes require no curves or volatility.
-fn expiry_spot(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<(f64, f64, f64)> {
+pub(super) fn expiry_spot(
+    inst: &FxOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<(f64, f64, f64)> {
     let quote = input_request(inst, curves, as_of).spot()?;
     match inst.spot_basis {
         crate::FxSpotBasis::ValueDate { date } if date != as_of => inst.spot_basis.cash_rate(

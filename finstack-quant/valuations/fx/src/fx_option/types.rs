@@ -639,7 +639,9 @@ impl FxOption {
             .sigma
         };
         if sigma <= 0.0 {
-            return Ok(None);
+            return Err(finstack_quant_core::Error::Validation(
+                "live FX option volatility Greeks are unavailable at zero volatility".into(),
+            ));
         }
         match crate::market_inputs::active_vol_scenarios(
             self,
@@ -712,7 +714,71 @@ impl FxOption {
     }
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for FxOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for FxOption {
+    fn raw_cashflow_schedule(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        match pricer::option_state(self, as_of)? {
+            pricer::OptionState::Closed => crate::market_inputs::settled_schedule(),
+            pricer::OptionState::Live => Err(finstack_quant_core::Error::Validation(
+                "FxOption complete contractual cashflow schedule is unavailable before expiry"
+                    .into(),
+            )),
+            pricer::OptionState::CashDue => {
+                let (spot, ..) = pricer::expiry_spot(self, market, as_of)?;
+                let amount = self.option_type.intrinsic(spot, self.strike) * self.notional.amount();
+                if amount == 0.0 {
+                    return crate::market_inputs::settled_schedule();
+                }
+                finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                    vec![
+                        finstack_quant_core::cashflow::CashFlowParams::new(
+                            self.expiry,
+                            None,
+                            Money::from_model_value(amount, self.quote_currency)?,
+                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    ),
+                )
+            }
+            pricer::OptionState::Exchange { date, base_amount } => {
+                let base_flow = Money::from_model_value(base_amount, self.base_currency)?;
+                let quote_flow =
+                    Money::from_model_value(-base_amount * self.strike, self.quote_currency)?;
+                finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                    [base_flow, quote_flow]
+                        .into_iter()
+                        .map(|cash| {
+                            finstack_quant_core::cashflow::CashFlowParams::new(
+                                date,
+                                None,
+                                cash,
+                                finstack_quant_core::cashflow::CFKind::Notional,
+                                0.0,
+                                None,
+                            )
+                            .with_principal(cash.checked_neg(), date)
+                            .build()
+                        })
+                        .collect::<finstack_quant_core::Result<Vec<_>>>()?,
+                    None,
+                    finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    ),
+                )
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod validation_tests {
@@ -780,5 +846,120 @@ mod validation_tests {
             "venue": "generic_interbank"
         });
         assert!(serde_json::from_value::<FxDeltaConvention>(retired_keys).is_err());
+    }
+
+    #[test]
+    fn live_zero_vol_vanna_and_volga_error_explicitly() {
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_valuations_core::instruments::PricingOptions;
+        use finstack_quant_valuations_core::metrics::MetricId;
+        use std::sync::Arc;
+
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let mut option = FxOption::example().expect("example");
+        option.expiry = time::macros::date!(2026 - 01 - 01);
+        option
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(0.0);
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .expect("fx quote");
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("usd curve"),
+            )
+            .expect("insert usd")
+            .insert(
+                DiscountCurve::flat("EUR-OIS", as_of, 0.01, DayCount::Act365F).expect("eur curve"),
+            )
+            .expect("insert eur")
+            .insert_fx(FxMatrix::new(Arc::new(provider), None));
+
+        for metric in [MetricId::Vanna, MetricId::Volga] {
+            let err = finstack_quant_valuations_core::instruments::Instrument::price_with_metrics(
+                &option,
+                &market,
+                as_of,
+                std::slice::from_ref(&metric),
+                PricingOptions::default(),
+            )
+            .expect_err("live zero-vol volatility Greek must fail explicitly");
+            assert!(
+                err.to_string().contains("unavailable at zero volatility"),
+                "{metric:?}: unexpected error {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn fx_option_cashflow_schedule_covers_lifecycle() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_cashflows::builder::CashflowRepresentation;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use std::sync::Arc;
+
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .expect("fx quote");
+        let market = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(provider), None));
+
+        let mut option = FxOption::example().expect("example");
+        option.expiry = time::macros::date!(2026 - 01 - 01);
+        option.strike = 1.10;
+
+        let live = option
+            .raw_cashflow_schedule(&market, time::macros::date!(2025 - 12 - 31))
+            .expect_err("live option contingent");
+        assert!(live.to_string().contains("unavailable before expiry"));
+
+        let cash_due = option
+            .raw_cashflow_schedule(&market, option.expiry)
+            .expect("cash due schedule");
+        assert_eq!(
+            cash_due.get_meta().representation,
+            CashflowRepresentation::Contractual
+        );
+        let cash_flows = cash_due.get_flows();
+        assert_eq!(cash_flows.len(), 1);
+        assert_eq!(cash_flows[0].get_kind(), CFKind::DerivativeSettlement);
+        assert_eq!(cash_flows[0].get_amount().currency(), Currency::USD);
+        assert!((cash_flows[0].get_amount().amount() - 100_000.0).abs() < 1e-9);
+
+        let closed = option
+            .raw_cashflow_schedule(
+                &MarketContext::new(),
+                option.expiry + time::Duration::days(1),
+            )
+            .expect("closed schedule");
+        assert_eq!(
+            closed.get_meta().representation,
+            CashflowRepresentation::NoResidual
+        );
+        assert!(closed.get_flows().is_empty());
+
+        let delivery = option.expiry + time::Duration::days(2);
+        option.delivery = FxOptionDelivery::Physical {
+            date: delivery,
+            position: FxOptionPosition::Long,
+            exercised: Some(true),
+        };
+        let exchange = option
+            .raw_cashflow_schedule(&MarketContext::new(), option.expiry)
+            .expect("physical exchange schedule");
+        let exchange_flows = exchange.get_flows();
+        assert_eq!(exchange_flows.len(), 2);
+        assert_eq!(exchange_flows[0].get_kind(), CFKind::Notional);
+        assert_eq!(exchange_flows[0].get_amount().currency(), Currency::EUR);
+        assert_eq!(exchange_flows[0].get_amount().amount(), 1_000_000.0);
+        assert_eq!(exchange_flows[1].get_kind(), CFKind::Notional);
+        assert_eq!(exchange_flows[1].get_amount().currency(), Currency::USD);
+        assert_eq!(exchange_flows[1].get_amount().amount(), -1_100_000.0);
     }
 }

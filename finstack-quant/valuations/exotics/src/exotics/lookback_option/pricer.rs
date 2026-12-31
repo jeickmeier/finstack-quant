@@ -325,7 +325,7 @@ fn terminal_lookback_spot(
     )))
 }
 
-fn completed_payoff(
+pub(super) fn completed_payoff(
     inst: &LookbackOption,
     market: &MarketContext,
     as_of: Date,
