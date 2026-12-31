@@ -145,3 +145,14 @@ fn example_holds_the_bonds_of_its_basket() {
         .collect();
     assert_eq!(ids, ["91282CHT1", "91282CJJ1"]);
 }
+
+#[test]
+fn multiplier_must_match_deliverable_face_per_100() {
+    let mut bad = future();
+    bad.terms.multiplier = 2_000.0;
+    let err = rejection(&bad);
+    assert!(
+        err.contains("terms.multiplier") && err.contains("face / 100"),
+        "{err}"
+    );
+}

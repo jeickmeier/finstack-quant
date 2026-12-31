@@ -844,4 +844,47 @@ mod tests {
         .expect("solve");
         assert!((dm - 0.0125).abs() < 1e-9, "{dm}");
     }
+
+    #[test]
+    fn solve_discount_margin_accepts_distressed_spread_and_all_in_rate_rejects_zero_balance_time() {
+        let base = date!(2025 - 01 - 01);
+        let mat = date!(2026 - 01 - 01);
+        let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("D")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 0.96)])
+            .build()
+            .expect("disc");
+        let flows = vec![(mat, 100.0)];
+        // Independent rational target for ANNUAL zero rate r=1/24 and dm=0.65:
+        // 100 / (1 + 1/24 + 0.65) = 12000 / 203 = 59.113_300_492_610_84 (> 5000 bp cap).
+        let target = 59.113_300_492_610_84;
+        let dm = solve_discount_margin(
+            |spread| {
+                pv_with_discount_margin(
+                    &flows,
+                    base,
+                    &disc,
+                    finstack_quant_core::math::Compounding::ANNUAL,
+                    spread,
+                )
+            },
+            target,
+            0.05,
+        )
+        .expect("must solve above 5000 bp");
+        assert!((dm - 0.65).abs() < 1e-9, "{dm}");
+
+        let empty = CashFlowSchedule::from_flows(
+            Vec::new(),
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
+        )
+        .expect("empty schedule");
+        let err = all_in_rate_from_schedule(&empty, base, DayCount::Act360, mat)
+            .expect_err("zero balance-time must fail");
+        assert!(err.to_string().contains("positive"), "{err}");
+    }
 }

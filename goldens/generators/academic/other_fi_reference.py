@@ -146,18 +146,22 @@ def build_revolving_credit_golden() -> dict:
         mod_following_weekends(date(2025, 10, 1)),
         mod_following_weekends(mat),
     ]
-    pv = 0.0
-    for s, e in zip(dates[:-1], dates[1:]):
-        yf = (e - s).days / 360.0
-        cf = (
-            drawn * r_fix * yf
-            + undrawn * comm_fee * yf
-            + drawn * usage_fee * yf
-            + commitment * fac_fee * yf
-        )
-        pv += cf * df_cont(as_of, e, r_disc)
-    # Maturity principal repayment on final payment date.
-    pv += drawn * df_cont(as_of, dates[-1], r_disc)
+    def rcf_pv(rate_d: float) -> float:
+        total = 0.0
+        for s, e in zip(dates[:-1], dates[1:]):
+            yf = (e - s).days / 360.0
+            cf = (
+                drawn * r_fix * yf
+                + undrawn * comm_fee * yf
+                + drawn * usage_fee * yf
+                + commitment * fac_fee * yf
+            )
+            total += cf * df_cont(as_of, e, rate_d)
+        total += drawn * df_cont(as_of, dates[-1], rate_d)
+        return total
+
+    pv = rcf_pv(r_disc)
+    dv01 = (rcf_pv(r_disc + 1e-4) - rcf_pv(r_disc - 1e-4)) / 2.0
 
     return {
         "schema": "finstack_quant.golden/1",
@@ -236,12 +240,16 @@ def build_revolving_credit_golden() -> dict:
                 "vol_cubes": [],
             },
         },
-        "expected": {"npv": pv},
+        "expected": {"npv": pv, "dv01": dv01},
         "tolerances": {
             "npv": {
                 "abs": 0.01,
                 "tolerance_reason": "Exact closed-form quarterly ACT/360 DCF on flat continuous ACT/365F discount curve; allows 1 cent rounding across Decimal/f64 boundaries.",
-            }
+            },
+            "dv01": {
+                "abs": 0.01,
+                "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve.",
+            },
         },
     }
 
@@ -294,6 +302,9 @@ def build_mbs_golden() -> dict:
     r_disc = 0.045
     flows = mbs_0cpr_cashflows(1_000_000.0, 0.045, 0.04, as_of, 360)
     pv = sum((ni + sp) * df_cont(as_of, pay, r_disc) for _, _, pay, _, ni, sp in flows)
+    pv_up = sum((ni + sp) * df_cont(as_of, pay, r_disc + 1e-4) for _, _, pay, _, ni, sp in flows)
+    pv_dn = sum((ni + sp) * df_cont(as_of, pay, r_disc - 1e-4) for _, _, pay, _, ni, sp in flows)
+    dv01 = (pv_up - pv_dn) / 2.0
     return {
         "schema": "finstack_quant.golden/1",
         "metadata": {
@@ -337,12 +348,16 @@ def build_mbs_golden() -> dict:
                 "vol_cubes": [],
             },
         },
-        "expected": {"npv": pv},
+        "expected": {"npv": pv, "dv01": dv01},
         "tolerances": {
             "npv": {
                 "abs": 0.05,
                 "tolerance_reason": "Exact 360-month level-payment amortization on USNY Following payment dates; allows 5 cents across float/Decimal rounding.",
-            }
+            },
+            "dv01": {
+                "abs": 0.05,
+                "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (0% CPR invariant under rate shifts).",
+            },
         },
     }
 
@@ -354,11 +369,14 @@ def build_tba_golden() -> dict:
     trade_price = 98.5
     r_disc = 0.045
     flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 8, 1), 360)
-    pool_pv_settle = sum((ni + sp) * df_cont(settle, pay, r_disc) for _, _, pay, _, ni, sp in flows)
-    # Settlement accrued: 30/360 from Aug 1 to Aug 14 (13 days).
-    ai_settle = notional * 0.04 * (13.0 / 360.0)
-    trade_value_settle = notional * trade_price / 100.0 + ai_settle
-    pv = (pool_pv_settle - trade_value_settle) * df_cont(as_of, settle, r_disc)
+    def tba_pv(rate_d: float) -> float:
+        pool_pv = sum((ni + sp) * df_cont(settle, pay, rate_d) for _, _, pay, _, ni, sp in flows)
+        ai_s = notional * 0.04 * (13.0 / 360.0)
+        trade_val = notional * trade_price / 100.0 + ai_s
+        return (pool_pv - trade_val) * df_cont(as_of, settle, rate_d)
+
+    pv = tba_pv(r_disc)
+    dv01 = (tba_pv(r_disc + 1e-4) - tba_pv(r_disc - 1e-4)) / 2.0
 
     pool = mbs_spec("FNMA-30Y-4PCT-TBA-POOL", "10000000")
     pool["issue_date"] = "2025-08-01"
@@ -421,12 +439,16 @@ def build_tba_golden() -> dict:
                 "vol_cubes": [],
             },
         },
-        "expected": {"npv": pv},
+        "expected": {"npv": pv, "dv01": dv01},
         "tolerances": {
             "npv": {
                 "abs": 0.50,
                 "tolerance_reason": "Exact forward pool PV less trade invoice discounted to as_of on flat continuous ACT/365F curve; allows 50 cents on $10M notional.",
-            }
+            },
+            "dv01": {
+                "abs": 0.50,
+                "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (0% CPR invariant under rate shifts).",
+            },
         },
     }
 
@@ -461,6 +483,20 @@ def build_dollar_roll_golden() -> dict:
     df_repo = df_cont(front, back, r_repo)
     repo_rate = math.expm1(-math.log(df_repo)) / (days / 360.0)
     specialness_bp = (repo_rate - implied_rate) * 10_000.0
+
+    notional = 10_000_000.0
+    front_flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 2, 1), 360)
+    back_flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 3, 1), 360)
+
+    def leg_pv(leg_flows, settle: date, px: float, rate_d: float) -> float:
+        pool_pv = sum((ni + sp) * df_cont(settle, pay, rate_d) for _, _, pay, _, ni, sp in leg_flows)
+        ai = notional * 0.04 * ((settle.day - 1) / 360.0)
+        return (pool_pv - (notional * px / 100.0 + ai)) * df_cont(as_of, settle, rate_d)
+
+    def roll_pv(rate_d: float) -> float:
+        return leg_pv(back_flows, back, back_px, rate_d) - leg_pv(front_flows, front, front_px, rate_d)
+
+    dv01 = (roll_pv(r_disc + 1e-4) - roll_pv(r_disc - 1e-4)) / 2.0
 
     return {
         "schema": "finstack_quant.golden/1",
@@ -530,6 +566,7 @@ def build_dollar_roll_golden() -> dict:
         "expected": {
             "implied_financing_rate": implied_rate,
             "roll_specialness": specialness_bp,
+            "dv01": dv01,
         },
         "tolerances": {
             "implied_financing_rate": {
@@ -539,6 +576,10 @@ def build_dollar_roll_golden() -> dict:
             "roll_specialness": {
                 "abs": 0.01,
                 "tolerance_reason": "Exact difference between ACT/360 repo rate implied by flat 4.0% continuous ACT/365F repo curve and implied financing rate in bp.",
+            },
+            "dv01": {
+                "abs": 0.50,
+                "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (back leg minus front leg, 0% CPR invariant).",
             },
         },
     }

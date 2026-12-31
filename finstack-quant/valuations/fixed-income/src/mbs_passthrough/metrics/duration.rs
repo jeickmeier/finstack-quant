@@ -36,8 +36,13 @@ fn rate_shift_prepayment(
     };
     let shift_abs = |rate: f64| (rate * multiplier).clamp(0.0, super::mc_oas::SMM_SAFETY_CAP);
     match model.curve() {
-        PrepaymentCurve::Psa { speed_multiplier } => {
-            PrepaymentModelSpec::psa(speed_multiplier * multiplier)
+        PrepaymentCurve::Psa { .. } => {
+            // Expand the 30-month PSA ramp to a vector and apply the exact same
+            // SMM-space exponential multiplier and safety cap as `mc_oas::rate_adjusted_smm`.
+            let ramp = (1..=30_u32)
+                .map(|month| Ok(shift_cpr(model.annual_cpr(month)?)))
+                .collect::<Result<Vec<f64>>>()?;
+            PrepaymentModelSpec::vector(ramp)
         }
         PrepaymentCurve::Abs { speed } => PrepaymentModelSpec::abs(shift_abs(*speed)),
         PrepaymentCurve::Vector { annual_cpr } => {
@@ -477,5 +482,24 @@ mod production_mortgage_audit {
                 .duration
                 > 0.0
         );
+    }
+
+    #[test]
+    fn psa_rate_shift_matches_mc_oas_smm_scaling() {
+        let psa = PrepaymentModelSpec::psa(1.5).expect("psa");
+        let rate_shift = -0.005;
+        let shifted = rate_shift_prepayment(&psa, rate_shift).expect("shifted");
+        let multiplier = (-PREPAY_RATE_SENSITIVITY * rate_shift).exp();
+        for month in [1_u32, 10, 30, 60] {
+            let base_cpr = psa.annual_cpr(month).expect("base cpr");
+            let base_smm = 1.0 - (1.0 - base_cpr).powf(1.0 / 12.0);
+            let expected_smm =
+                (base_smm * multiplier).clamp(0.0, super::super::mc_oas::SMM_SAFETY_CAP);
+            let actual_smm = shifted.smm(month).expect("shifted smm");
+            assert!(
+                (actual_smm - expected_smm).abs() < 1e-12,
+                "month {month}: actual={actual_smm}, expected={expected_smm}"
+            );
+        }
     }
 }

@@ -121,7 +121,8 @@
   },
   "expected": {
     "implied_financing_rate": -0.02140506253969851,
-    "roll_specialness": 609.1770847282489
+    "roll_specialness": 609.1770847282489,
+    "dv01": 38.61905604877393
   },
   "tolerances": {
     "implied_financing_rate": {
@@ -131,6 +132,10 @@
     "roll_specialness": {
       "abs": 0.01,
       "tolerance_reason": "Exact difference between ACT/360 repo rate implied by flat 4.0% continuous ACT/365F repo curve and implied financing rate in bp."
+    },
+    "dv01": {
+      "abs": 0.5,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (back leg minus front leg, 0% CPR invariant)."
     }
   }
 }

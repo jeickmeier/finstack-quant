@@ -131,6 +131,22 @@ impl ConvertibleModel {
 /// [`DividendAdjustment`](crate::DividendAdjustment))
 /// is 1.0 at `t = 0` and is applied per tree step inside the pricer, not here.
 pub(crate) fn compute_conversion_value(bond: &ConvertibleBond, spot: f64) -> Result<f64> {
+    compute_conversion_value_inner(bond, spot, None)
+}
+
+pub(crate) fn compute_conversion_value_as_of(
+    bond: &ConvertibleBond,
+    spot: f64,
+    as_of: Date,
+) -> Result<f64> {
+    compute_conversion_value_inner(bond, spot, Some(as_of))
+}
+
+fn compute_conversion_value_inner(
+    bond: &ConvertibleBond,
+    spot: f64,
+    as_of: Option<Date>,
+) -> Result<f64> {
     match &bond.conversion.policy {
         ConversionPolicy::MandatoryVariable {
             upper_conversion_price,
@@ -146,11 +162,13 @@ pub(crate) fn compute_conversion_value(bond: &ConvertibleBond, spot: f64) -> Res
             ))
         }
         _ => {
-            let conversion_ratio =
-                bond.effective_conversion_ratio()
-                    .ok_or(Error::Input(InputError::NotFound {
-                        id: "conversion_ratio_or_price".to_string(),
-                    }))?;
+            let conversion_ratio = match as_of {
+                Some(cutoff) => bond.effective_conversion_ratio_as_of(cutoff),
+                None => bond.effective_conversion_ratio(),
+            }
+            .ok_or(Error::Input(InputError::NotFound {
+                id: "conversion_ratio_or_price".to_string(),
+            }))?;
             Ok(spot * conversion_ratio)
         }
     }
@@ -264,9 +282,11 @@ pub(super) fn prepare_for_pricing(
     {
         volatility
     } else {
-        let ratio = bond.effective_conversion_ratio().ok_or_else(|| {
-            Error::Validation("convertible volatility requires a valid conversion ratio".into())
-        })?;
+        let ratio = bond
+            .effective_conversion_ratio_as_of(as_of)
+            .ok_or_else(|| {
+                Error::Validation("convertible volatility requires a valid conversion ratio".into())
+            })?;
         let strike = bond.notional.amount() / ratio;
         resolve_volatility(ctx, bond.vol_surface_id.as_str(), time_to_maturity, strike)?
     };
@@ -667,8 +687,9 @@ fn price_convertible_bond_with_inputs(
             .filter(|put| put.start <= as_of && as_of <= put.end)
             .map(|put| principal * put.price_pct_of_par / 100.0)
             .fold(redemption_pv, f64::max);
-        let conversion_value =
-            compute_conversion_value(bond, inputs.spot)? * principal / bond.notional.amount();
+        let conversion_value = compute_conversion_value_as_of(bond, inputs.spot, as_of)?
+            * principal
+            / bond.notional.amount();
 
         let is_mandatory = is_mandatory_policy(&bond.conversion.policy);
         let can_convert = match &bond.conversion.policy {
@@ -682,7 +703,7 @@ fn price_convertible_bond_with_inputs(
             }
             ConversionPolicy::UponEvent(ConversionEvent::PriceTrigger(trigger)) => {
                 let conversion_price = bond
-                    .effective_conversion_ratio()
+                    .effective_conversion_ratio_as_of(as_of)
                     .filter(|ratio| *ratio > 0.0)
                     .map_or(0.0, |ratio| bond.notional.amount() / ratio);
                 inputs.spot >= trigger.level(conversion_price)

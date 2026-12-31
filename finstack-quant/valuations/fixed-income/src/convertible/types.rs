@@ -1252,6 +1252,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn effective_conversion_ratio_as_of_excludes_future_dilution_events() {
+        let mut bond = ConvertibleBond::example().expect("example");
+        let base_ratio = bond.conversion_ratio().expect("base ratio");
+        let early = bond.issue_date + time::Duration::days(30);
+        let late = bond.issue_date + time::Duration::days(365);
+        bond.conversion.anti_dilution = AntiDilutionPolicy::FullRatchet;
+        bond.conversion.dilution_events = vec![
+            DilutionEvent {
+                date: early,
+                new_issue_price: 40.0,
+                new_shares_issued: 100.0,
+                shares_outstanding_before: 1_000.0,
+            },
+            DilutionEvent {
+                date: late,
+                new_issue_price: 20.0,
+                new_shares_issued: 100.0,
+                shares_outstanding_before: 1_100.0,
+            },
+        ];
+        assert_eq!(
+            bond.effective_conversion_ratio_as_of(bond.issue_date),
+            Some(base_ratio)
+        );
+        let notional = bond.notional.amount();
+        assert_eq!(
+            bond.effective_conversion_ratio_as_of(early),
+            Some(notional / 40.0)
+        );
+        assert_eq!(
+            bond.effective_conversion_ratio_as_of(late),
+            Some(notional / 20.0)
+        );
+    }
+
     /// Weighted-average adjustments are order dependent, so dilution events
     /// must be recorded chronologically; out-of-order events fail validation.
     #[test]

@@ -267,11 +267,14 @@ fn dividend_protection_restores_parity_independent_of_yield() {
 
     let expected = 50_000.0;
 
+    // No protection baseline at q = 6%: value drops to dividend-dragged parity.
+    bond.conversion.dividend_adjustment = DividendAdjustment::None;
+    let unprotected = price_convertible_bond(&bond, &market_with_yield(0.06), issue)
+        .expect("should price")
+        .amount();
     // Rec 02 §6: dividend yield is equity carry; automatic yield-based ratio
-    // accretion is removed. Under positive q = 6%, both variants stay below
-    // parity (matching the unprotected tree) until an explicit dilution event
-    // is recorded.
-    let expected_unaccreted_rel = (-0.06_f64 * 2.0_f64).exp();
+    // accretion is removed. Under positive q = 6%, both variants match the
+    // unprotected tree identically until an explicit dilution event is recorded.
     for adjustment in [
         DividendAdjustment::AdjustRatio,
         DividendAdjustment::AdjustPrice,
@@ -288,18 +291,12 @@ fn dividend_protection_restores_parity_independent_of_yield() {
             .expect("should price at q=0.06")
             .amount();
         assert!(
-            pos_q < expected * (expected_unaccreted_rel + 0.05),
-            "Rec 02 §6 prohibits yield-based ratio accretion for {adjustment:?}: got {pos_q}"
+            (pos_q - unprotected).abs() <= 1e-9 * unprotected.max(1.0),
+            "Rec 02 §6 prohibits yield-based ratio accretion for {adjustment:?}: \
+             got {pos_q}, unprotected {unprotected}"
         );
     }
 
-    // No protection: q = 6% leaks value from the conversion option; the
-    // price must fall to ~parity * e^{-qT} (materially below parity).
-    bond.conversion.dividend_adjustment = DividendAdjustment::None;
-    let market = market_with_yield(0.06);
-    let unprotected = price_convertible_bond(&bond, &market, issue)
-        .expect("should price")
-        .amount();
     // Independent prepaid equity forward for 1,826 ACT/365F days.
     let dragged = 37_034.822_617_635_08;
     assert!(

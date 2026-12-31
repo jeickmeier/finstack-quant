@@ -279,4 +279,28 @@ mod tests {
             .calculate(&mut ctx)
             .expect("implied vol from market quote")
     }
+
+    #[test]
+    fn implied_vol_and_oas_reject_matured_bond() {
+        let bond = make_bond_with_quote(1_000.0, 100.0);
+        let as_of = bond.maturity;
+        let market = make_market(as_of);
+        let instrument: Arc<dyn Instrument> = Arc::new(bond.clone());
+        let base_value = Money::from((1_000_i64, bond.notional.currency()));
+        let mut ctx = MetricContext::new(
+            instrument,
+            Arc::new(market),
+            as_of,
+            base_value,
+            Arc::new(FinstackConfig::default()),
+        );
+        let iv_err = super::ImpliedVolCalculator
+            .calculate(&mut ctx)
+            .expect_err("implied vol must error at maturity");
+        assert!(iv_err.to_string().contains("maturity"), "{iv_err}");
+        let oas_err = super::super::oas::OasCalculator
+            .calculate(&mut ctx)
+            .expect_err("oas must error at maturity");
+        assert!(oas_err.to_string().contains("maturity"), "{oas_err}");
+    }
 }

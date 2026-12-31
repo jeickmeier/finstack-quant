@@ -78,3 +78,67 @@ fn default_oid_eir_excludes_upfront_fee_from_oid_schedule() {
         assert_eq!((life.paid, life.closing), (usd(0), usd(0)));
     }
 }
+
+#[test]
+fn overdrawn_capacity_is_negative_and_zero_commitment_errors() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(ISSUE)
+                .day_count(DayCount::Act365F)
+                .knots([(0.0, 1.0), (2.0, 0.923_116_346_386_635_8)])
+                .build()
+                .expect("disc"),
+        )
+        .expect("insert disc");
+
+    let mut overdrawn = RevolvingCredit::example().expect("example");
+    overdrawn.issue_date = ISSUE;
+    overdrawn.maturity = MATURITY;
+    overdrawn.commitment = usd(1_000_000);
+    overdrawn.drawn = usd(1_250_000);
+    let cap = overdrawn
+        .price_with_metrics(
+            &market,
+            ISSUE,
+            &[MetricId::custom("available_capacity")],
+            PricingOptions::default(),
+        )
+        .expect("available_capacity")
+        .get_measures()["available_capacity"];
+    assert!((cap - (-250_000.0)).abs() < 1e-6, "got {cap}");
+
+    let mut zero_comm = RevolvingCredit::example().expect("example");
+    zero_comm.issue_date = ISSUE;
+    zero_comm.maturity = MATURITY;
+    zero_comm.commitment = usd(0);
+    zero_comm.drawn = usd(0);
+    assert!(
+        zero_comm
+            .price_with_metrics(
+                &market,
+                ISSUE,
+                &[MetricId::custom("utilization_rate")],
+                PricingOptions::default(),
+            )
+            .is_err(),
+        "utilization_rate must error at zero commitment"
+    );
+    assert!(
+        zero_comm
+            .price_with_metrics(
+                &market,
+                ISSUE,
+                &[MetricId::custom("weighted_average_cost")],
+                PricingOptions::default(),
+            )
+            .is_err(),
+        "weighted_average_cost must error at zero commitment"
+    );
+}

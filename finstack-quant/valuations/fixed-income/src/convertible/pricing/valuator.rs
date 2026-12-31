@@ -127,10 +127,14 @@ impl ConvertibleBondValuator {
     ) -> Result<Self> {
         let cashflow_schedule = &inputs.cashflow_schedule;
         let volatility = inputs.volatility;
-        // Use effective conversion ratio (includes anti-dilution adjustments)
-        let conversion_ratio = bond.effective_conversion_ratio().ok_or_else(|| {
-            Error::Internal("convertible tree pricer requires effective conversion ratio".into())
-        })?;
+        // Use effective conversion ratio as of the valuation date (excludes future dilution events).
+        let conversion_ratio = bond
+            .effective_conversion_ratio_as_of(base_date)
+            .ok_or_else(|| {
+                Error::Internal(
+                    "convertible tree pricer requires effective conversion ratio".into(),
+                )
+            })?;
 
         let balance_path = cashflow_schedule.outstanding_by_date()?;
         let entitlements = entitlement_dates(cashflow_schedule)?;

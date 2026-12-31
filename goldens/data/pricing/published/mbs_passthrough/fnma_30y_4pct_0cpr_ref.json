@@ -100,12 +100,17 @@
     }
   },
   "expected": {
-    "npv": 937354.9090761119
+    "npv": 937354.9090761119,
+    "dv01": -1126.4752674266929
   },
   "tolerances": {
     "npv": {
       "abs": 0.05,
       "tolerance_reason": "Exact 360-month level-payment amortization on USNY Following payment dates; allows 5 cents across float/Decimal rounding."
+    },
+    "dv01": {
+      "abs": 0.05,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (0% CPR invariant under rate shifts)."
     }
   }
 }

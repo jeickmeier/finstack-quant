@@ -133,12 +133,17 @@
     }
   },
   "expected": {
-    "npv": 5073427.283465451
+    "npv": 5073427.283465451,
+    "dv01": -497.15264741517603
   },
   "tolerances": {
     "npv": {
       "abs": 0.01,
       "tolerance_reason": "Exact closed-form quarterly ACT/360 DCF on flat continuous ACT/365F discount curve; allows 1 cent rounding across Decimal/f64 boundaries."
+    },
+    "dv01": {
+      "abs": 0.01,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve."
     }
   }
 }

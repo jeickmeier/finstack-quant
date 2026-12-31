@@ -123,12 +123,17 @@
     }
   },
   "expected": {
-    "npv": -464844.13634292217
+    "npv": -464844.13634292217,
+    "dv01": -10934.914333074033
   },
   "tolerances": {
     "npv": {
       "abs": 0.5,
       "tolerance_reason": "Exact forward pool PV less trade invoice discounted to as_of on flat continuous ACT/365F curve; allows 50 cents on $10M notional."
+    },
+    "dv01": {
+      "abs": 0.5,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (0% CPR invariant under rate shifts)."
     }
   }
 }
