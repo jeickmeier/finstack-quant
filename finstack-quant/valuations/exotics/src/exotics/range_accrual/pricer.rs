@@ -520,11 +520,15 @@ pub(crate) fn compute_pv(
             let (k_lo, k_hi) = spread_edges(strike);
             // Effective spread width (may be narrower near zero)
             let spread = k_hi - k_lo;
-            if spread < 1e-12 {
-                // Degenerate: fall back to a binary step on the forward
-                return Ok(if forward > strike { 1.0 } else { 0.0 });
+            if spread <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RangeAccrual '{}' call-spread width at strike {strike} is non-positive",
+                    inst.id
+                )));
             }
-            let prob = (black_call(k_lo)? - black_call(k_hi)?) / spread;
+            let c_lo = black_call(k_lo)?;
+            let c_hi = black_call(k_hi)?;
+            let prob = (c_lo - c_hi) / spread;
             Ok(prob.clamp(0.0, 1.0))
         };
 
@@ -551,7 +555,7 @@ pub(crate) fn compute_pv(
         }
         let p_upper = calc_prob_above(effective_upper)?;
 
-        // Prob in range [L, U] = P(S > L) - P(S > U)
+        // Prob in range [L, U] = P(S > L) - P(S > U).
         let p_in_range = (p_lower - p_upper).clamp(0.0, 1.0);
         total_expected_in_range += p_in_range;
     }

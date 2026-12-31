@@ -7,7 +7,6 @@
 use crate::commodity::{CommodityConvention, CommodityUnderlyingParams};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
-use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -666,25 +665,33 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityForward {
                     |(date, cash): (
                         finstack_quant_core::dates::Date,
                         finstack_quant_core::money::Money,
-                    )| {
-                        // The opening notional is this exchange's magnitude: a paid
-                        // leg is already held, a received leg repays it (record
-                        // CORE-CONVENTIONS-015 #4, #5).
-                        let delta = if cash.amount() < 0.0 {
-                            finstack_quant_core::money::Money::zero(cash.currency())
-                        } else {
-                            cash.checked_neg()
-                        };
-                        finstack_quant_core::cashflow::CashFlowParams::new(
+                    )| match self.settlement {
+                        SettlementType::Cash => finstack_quant_core::cashflow::CashFlowParams::new(
                             date,
                             None,
                             cash,
-                            CFKind::Notional,
+                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
                             0.0,
                             None,
                         )
-                        .with_principal(delta, date)
-                        .build()
+                        .build(),
+                        SettlementType::Physical => {
+                            let delta = if cash.amount() < 0.0 {
+                                finstack_quant_core::money::Money::zero(cash.currency())
+                            } else {
+                                cash.checked_neg()
+                            };
+                            finstack_quant_core::cashflow::CashFlowParams::new(
+                                date,
+                                None,
+                                cash,
+                                finstack_quant_core::cashflow::CFKind::Notional,
+                                0.0,
+                                None,
+                            )
+                            .with_principal(delta, date)
+                            .build()
+                        }
                     },
                 )
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?,

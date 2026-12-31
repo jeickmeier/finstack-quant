@@ -199,3 +199,82 @@ fn tarn_floating_note_mc_and_hw_tree_match_independent_values() {
         );
     }
 }
+
+#[test]
+fn tarn_zero_target_redeems_par_at_first_payment_with_zero_coupon() {
+    let as_of = date(2025, Month::January, 1);
+    let market = market(as_of);
+    let payment_dates = vec![
+        date(2025, Month::July, 1),
+        date(2026, Month::January, 1),
+        date(2026, Month::July, 1),
+    ];
+    let mut tarn = floating_note_tarn(as_of, payment_dates);
+    tarn.target_coupon = 0.0;
+    let hw = HullWhiteCalibrationParams::new(0.10, 0.004).expect("hw params");
+    let res = TarnPricer::with_hw_params(hw)
+        .with_config(Hw1fMcConfig {
+            num_paths: 1_000,
+            antithetic: true,
+            min_steps_between_events: 4,
+            seed: 42,
+            ..Default::default()
+        })
+        .price_dyn(&tarn, &market, as_of)
+        .expect("zero-target tarn");
+    // At target == 0.0, TARN redeems 1,000,000 par on 2025-07-01 with zero
+    // coupon (DF(0.4958904109589041) = 0.9879247736683465).
+    let expected = 987_924.773_668_346_5;
+    let stderr = *res
+        .get_measures()
+        .get(&MetricId::custom("mc_stderr"))
+        .expect("mc_stderr");
+    assert!(
+        (res.value.amount() - expected).abs() < 4.0 * stderr + 50.0,
+        "zero-target PV {} vs expected {expected} (stderr {stderr})",
+        res.value.amount()
+    );
+}
+
+#[test]
+fn tarn_binding_target_and_binding_floor_cap_total_coupon_at_target() {
+    let as_of = date(2025, Month::January, 1);
+    let market = market(as_of);
+    let payment_dates = vec![
+        date(2025, Month::July, 1),
+        date(2026, Month::January, 1),
+        date(2026, Month::July, 1),
+        date(2027, Month::January, 1),
+    ];
+    // High binding floor (4% annual -> ~2% per semi-annual period) with target
+    // 0.03 guarantees every path knocks out on the second payment date,
+    // paying ~2% + truncated ~1% + par = 1,030,000 USD on a deterministic curve.
+    let mut tarn = floating_note_tarn(as_of, payment_dates);
+    tarn.coupon_floor = 0.04;
+    tarn.target_coupon = 0.03;
+    tarn.fixed_rate = rust_decimal::Decimal::new(1, 2); // 1% fixed < float -> floor binds!
+    let hw = HullWhiteCalibrationParams::new(0.10, 0.004).expect("hw params");
+    let res = TarnPricer::with_hw_params(hw)
+        .with_config(Hw1fMcConfig {
+            num_paths: 4_000,
+            antithetic: true,
+            min_steps_between_events: 4,
+            seed: 99,
+            ..Default::default()
+        })
+        .price_dyn(&tarn, &market, as_of)
+        .expect("binding-target tarn");
+    // Period 1 (181/365 * 0.04 = 0.0198356164): DF = 0.9879247736683465 -> 19,596.0968
+    // Period 2 (truncated to 0.03 - 0.0198356164 = 0.0101643836 + par 1.0): DF = 0.9721530784065027 -> 982,034.4150
+    // Total exact deterministic-floor PV = 1,001,630.5118 USD.
+    let expected = 1_001_630.511_8;
+    let stderr = *res
+        .get_measures()
+        .get(&MetricId::custom("mc_stderr"))
+        .expect("mc_stderr");
+    assert!(
+        (res.value.amount() - expected).abs() < 4.0 * stderr + 150.0,
+        "binding-target/floor PV {} vs expected {expected} (stderr {stderr})",
+        res.value.amount()
+    );
+}

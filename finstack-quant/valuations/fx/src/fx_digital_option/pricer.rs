@@ -35,7 +35,7 @@ pub(crate) fn compute_pv(
             match inst.payout_type {
                 DigitalPayoutType::CashOrNothing => Ok(inst.payout_amount),
                 DigitalPayoutType::AssetOrNothing => Ok(Money::from_model_value(
-                    spot * inst.notional.amount(),
+                    spot * inst.payout_amount.amount(),
                     inst.quote_currency,
                 )?),
             }
@@ -48,7 +48,7 @@ pub(crate) fn compute_pv(
         &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
         inst.payout_type,
         inst.payout_amount.amount(),
-        inst.notional.amount(),
+        inst.payout_amount.amount(),
     )?;
 
     Money::from_model_value(price, inst.quote_currency)
@@ -79,7 +79,7 @@ pub(crate) fn compute_greeks(
         &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
         inst.payout_type,
         inst.payout_amount.amount(),
-        inst.notional.amount(),
+        inst.payout_amount.amount(),
         inst.metric_pricing_overrides.theta_days_per_year(),
     )
 }
@@ -149,8 +149,8 @@ pub(crate) struct FxDigitalOptionGreeks {
     pub(crate) rho_foreign_bp: f64,
 }
 
-/// Before expiry, a deterministic forward exactly at the strike has the
-/// half-payout limit. At expiry the contractual payoff uses strict exercise.
+/// Before expiry at exact zero volatility, both deterministic ties and expiry
+/// ties use strict inequality and pay zero.
 fn deterministic_moneyness(market: &OptionMarketParams) -> Result<f64> {
     market.validate()?;
     let forward =
@@ -185,13 +185,7 @@ fn price_digital(
     } = market;
     let probability = if sigma == 0.0 || t == 0.0 {
         let m = deterministic_moneyness(market)?;
-        if m > 0.0 {
-            1.0
-        } else if m == 0.0 && t > 0.0 {
-            0.5
-        } else {
-            0.0
-        }
+        if m > 0.0 { 1.0 } else { 0.0 }
     } else {
         let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f)?;
         let d = match payout_type {
@@ -625,6 +619,7 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let mut option = build_option(date!(2025 - 01 - 01));
         option.payout_type = DigitalPayoutType::AssetOrNothing;
+        option.payout_amount = option.notional;
         option.strike = 1.10;
         option
             .instrument_pricing_overrides
@@ -647,11 +642,9 @@ mod tests {
     fn zero_vol_forward_at_strike_rejects_undefined_greeks() {
         let as_of = date!(2024 - 01 - 01);
         // ATM strikes from the ratio of the 1Y discount factors extended to
-        // 366 ACT/365F days. USD amounts are half the discounted payouts.
-        for (eur_rate, strike, asset_pv) in [
-            (0.01, 1.224_308_691_601_943_2, 594_013.625_680_653_5),
-            (0.03, 1.20, 582_219.464_507_845_5),
-        ] {
+        // 366 ACT/365F days. Under accepted FX-DIGITAL Clause 3 (Decision #11
+        // Option A), an exact deterministic zero-vol ATM tie pays strict zero.
+        for (eur_rate, strike) in [(0.01, 1.224_308_691_601_943_2), (0.03, 1.20)] {
             let market = build_market(as_of, eur_rate);
             let mut option = build_option(date!(2025 - 01 - 01));
             option
@@ -659,15 +652,19 @@ mod tests {
                 .market_quotes
                 .implied_volatility = Some(0.0);
             option.strike = strike;
-            for (payout_type, expected) in [
-                (DigitalPayoutType::CashOrNothing, 48_518.288_708_987_115),
-                (DigitalPayoutType::AssetOrNothing, asset_pv),
+            for payout_type in [
+                DigitalPayoutType::CashOrNothing,
+                DigitalPayoutType::AssetOrNothing,
             ] {
                 option.payout_type = payout_type;
+                option.payout_amount = match payout_type {
+                    DigitalPayoutType::CashOrNothing => Money::from((100_000_i64, Currency::USD)),
+                    DigitalPayoutType::AssetOrNothing => option.notional,
+                };
                 let price = option.value(&market, as_of).expect("price").amount();
-                assert!(
-                    (price - expected).abs() < 1e-8,
-                    "ATM price {price} at {strike} should be {expected}"
+                assert_eq!(
+                    price, 0.0,
+                    "ATM deterministic zero-vol price at {strike} must be 0.0"
                 );
                 let error = option
                     .price_with_metrics(

@@ -35,14 +35,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
 
-/// Minimum denominator for Kirk's approximation (`F2 + K`).
-///
-/// When `k_adj = F2 + K <= KIRK_DENOM_EPSILON` (zero or negative), the
-/// Black-76 mapping `ln(F1/k_adj)` is outside Kirk's lognormal domain, so
-/// [`compute_pv`] fails closed with `Error::Validation` rather than discarding
-/// spread optionality via an intrinsic fallback.
-const KIRK_DENOM_EPSILON: f64 = 1e-10;
-
 /// Compute the present value of a commodity spread option using Kirk's approximation.
 pub(crate) fn compute_pv(
     inst: &CommoditySpreadOption,
@@ -113,24 +105,27 @@ fn kirk_price(
     // A non-positive adjusted strike is outside Kirk's lognormal domain.
     // Returning intrinsic here discards stochastic spread optionality and can
     // report a plausible but materially wrong zero for puts, so fail closed.
-    if k_adj <= KIRK_DENOM_EPSILON {
+    if !k_adj.is_finite() || k_adj <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "CommoditySpreadOption '{}' is outside Kirk's domain: F2 + strike = {k_adj}; use a bivariate-normal or Monte Carlo spread model",
             inst.id
         )));
     }
 
-    // Kirk's vol: sigma_kirk = sqrt(sigma1^2 - 2*rho*sigma1*sigma2*w + (sigma2*w)^2)
-    // where w = F2 / (F2 + K)
+    // Numerically stable, cancellation-free Kirk volatility (accepted
+    // COMMODITY-SPREAD Clause 3):
+    //   a = σ_1, b = w * σ_2, σ_kirk = hypot(a - ρ * b, b * sqrt((1 - ρ)(1 + ρ)))
     let w = f2 / k_adj;
-    let sigma_kirk_sq = sigma1 * sigma1 - 2.0 * rho * sigma1 * sigma2 * w + (sigma2 * w).powi(2);
-
-    // Guard against numerical issues (negative variance from extreme inputs)
-    let sigma_kirk = if sigma_kirk_sq <= 0.0 {
-        0.0
-    } else {
-        sigma_kirk_sq.sqrt()
-    };
+    let a = sigma1;
+    let b = sigma2 * w;
+    let one_minus_rho_sq = ((1.0 - rho) * (1.0 + rho)).max(0.0);
+    let sigma_kirk = (a - rho * b).hypot(b * one_minus_rho_sq.sqrt());
+    if !sigma_kirk.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CommoditySpreadOption '{}' produced non-finite Kirk volatility",
+            inst.id
+        )));
+    }
 
     // Zero vol case: return intrinsic
     if sigma_kirk <= 0.0 {

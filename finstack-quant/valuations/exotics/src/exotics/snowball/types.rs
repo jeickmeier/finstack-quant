@@ -14,7 +14,7 @@ use rust_decimal::Decimal;
 )]
 #[serde(rename_all = "snake_case")]
 pub enum SnowballVariant {
-    /// Path-dependent snowball: c_i = max(c_{i-1} + fixed - gearing * floating, floor).
+    /// Path-dependent snowball: c_i = max(c_{i-1} + fixed - floating, floor).
     Snowball,
     /// Inverse floater: c_i = max(fixed - gearing * floating, floor).
     InverseFloater,
@@ -64,7 +64,8 @@ pub struct Snowball {
     #[serde(with = "finstack_quant_core::wire::decimal")]
     #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub fixed_rate: Decimal,
-    /// Multiplier on the floating fixing applied in both `Snowball` and `InverseFloater` variants.
+    /// Multiplier on the floating fixing applied in the `InverseFloater` variant.
+    /// Ignored in the `Snowball` variant (accepted unit-gearing convention).
     pub gearing: f64,
     /// Floor on each period coupon (typically 0.0).
     pub coupon_floor: f64,
@@ -265,7 +266,7 @@ impl Snowball {
 
     /// Compute the coupon for a given period based on the variant.
     ///
-    /// For snowball: c_i = max(prev_coupon + fixed_rate - gearing * floating, floor)
+    /// For snowball: c_i = max(prev_coupon + fixed_rate - floating, floor) (unit gearing)
     /// For inverse floater: c_i = max(fixed_rate - gearing * floating, floor)
     ///
     /// Applies optional cap after floor.
@@ -306,9 +307,8 @@ impl SnowballCouponSpec {
 
     pub(super) fn compute_coupon(&self, floating_rate: f64, prev_coupon: f64) -> f64 {
         let raw = match self.variant {
-            SnowballVariant::Snowball => {
-                prev_coupon + self.fixed_rate - self.gearing * floating_rate
-            }
+            // Accepted SNOWBALL-HW Clause 1: Snowball uses unit gearing.
+            SnowballVariant::Snowball => prev_coupon + self.fixed_rate - floating_rate,
             SnowballVariant::InverseFloater => self.fixed_rate - self.gearing * floating_rate,
         };
         let floored = raw.max(self.coupon_floor);
@@ -458,12 +458,16 @@ mod tests {
     }
 
     #[test]
-    fn snowball_gearing_scales_floating_rate() {
+    fn snowball_uses_unit_gearing_while_inverse_floater_applies_gearing() {
         let mut s = Snowball::example().expect("example");
         s.gearing = 2.0;
-        // c_1 = max(0.03 + 0.05 - 2.0 * 0.02, 0.0) = 0.04
+        // Snowball ignores gearing (unit gearing): max(0.03 + 0.05 - 0.02, 0.0) = 0.06
         let c1 = s.compute_coupon(0.02, 0.03);
-        assert!((c1 - 0.04).abs() < 1e-12);
+        assert!((c1 - 0.06).abs() < 1e-12);
+        // InverseFloater applies gearing: max(0.05 - 2.0 * 0.02, 0.0) = 0.01
+        s.variant = SnowballVariant::InverseFloater;
+        let inv = s.compute_coupon(0.02, 0.03);
+        assert!((inv - 0.01).abs() < 1e-12);
     }
 
     #[test]

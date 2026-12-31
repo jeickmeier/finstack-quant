@@ -611,12 +611,49 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxBarrierOption {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate()?;
-        let (payment, cash) = self.at_hit_payment.zip(self.rebate).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "FxBarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
-            )
-        })?;
-        payment.schedule(cash, as_of)
+        if let Some((payment, cash)) = self.at_hit_payment.zip(self.rebate) {
+            return payment.schedule(cash, as_of);
+        }
+        // Known deferred rebate from confirmed knockout or inactive knock-in.
+        let known_knockout =
+            self.observed_barrier_breached == Some(true) && self.barrier_type.is_knock_out();
+        let inactive_knockin = as_of >= self.expiry
+            && self.observed_barrier_breached == Some(false)
+            && self.barrier_type.is_knock_in();
+        if known_knockout || inactive_knockin {
+            if as_of > self.expiry {
+                return crate::market_inputs::settled_schedule();
+            }
+            let Some(rebate) = self.rebate else {
+                return crate::market_inputs::settled_schedule();
+            };
+            if rebate.amount() == 0.0 {
+                return crate::market_inputs::settled_schedule();
+            }
+            if self.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtExpiry) {
+                return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                    vec![
+                        finstack_quant_core::cashflow::CashFlowParams::new(
+                            self.expiry,
+                            None,
+                            rebate,
+                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    ),
+                );
+            }
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "FxBarrierOption cashflow schedule requires a recorded at-hit or confirmed deferred rebate settlement"
+                .into(),
+        ))
     }
 }
 

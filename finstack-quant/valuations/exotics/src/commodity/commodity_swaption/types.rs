@@ -313,7 +313,6 @@ impl CommoditySwaption {
         // coverage failures propagate (W-11).
         let get_price = |date: Date| -> Result<f64> { price_curve.price_on_date(date) };
 
-        let mut sum_fwd = 0.0;
         let mut weighted_fwd = 0.0;
         let mut weight_total = 0.0;
         for period in &periods {
@@ -330,15 +329,15 @@ impl CommoditySwaption {
             // accumulated in `annuity()`.
             let weight = disc.df_between_dates(as_of, period.get_payment_date())?;
 
-            sum_fwd += fwd;
             weighted_fwd += fwd * weight;
             weight_total += weight;
         }
 
-        // Guard against a zero (or negative) annuity denominator: fall back to
-        // the equal-weighted mean.
-        if weight_total <= 0.0 {
-            return Ok((sum_fwd / periods.len() as f64, weight_total));
+        if !weight_total.is_finite() || weight_total <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySwaption '{}': annuity must be finite and positive, got {weight_total}",
+                self.id
+            )));
         }
 
         Ok((weighted_fwd / weight_total, weight_total))

@@ -40,22 +40,18 @@ fn test_inverse_rate_various_rates() {
 }
 
 #[test]
-fn test_inverse_rate_zero_notional_errors() {
-    // Zero base notional makes the inverse rate ill-defined; the calculator
-    // surfaces a Validation error rather than silently returning zero.
+fn test_inverse_rate_independent_of_zero_notional() {
+    // Inverse rate reports the market quote reciprocal (base per quote),
+    // independent of base notional size or settlement discounting.
     let fx = FxSpot {
         notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
         quoted_spot: Some(1.20),
         ..sample_eurusd()
     };
 
-    let err = calculate_metric(&fx, test_date(), MetricId::InverseRate)
-        .expect_err("zero notional should not silently return 0");
-    let msg = err.to_string();
-    assert!(
-        msg.contains("base notional"),
-        "expected base-notional error, got: {msg}"
-    );
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate)
+        .expect("market reciprocal is defined regardless of notional");
+    approx_eq(inv_rate, 1.0 / 1.20, EPSILON, "Inverse rate");
 }
 
 #[test]

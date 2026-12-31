@@ -542,6 +542,14 @@ pub enum ModelKey {
     ///
     /// Used for: convertible bonds (`InstrumentType::Convertible`).
     TsiveriotisFernandes = 53,
+    /// Kirk's approximation for two-asset commodity spread options.
+    ///
+    /// Maps a spread option on correlated lognormal forwards `F1, F2` with
+    /// strike `K` (`F2 + K > 0`) onto Black-76 with adjusted strike `F2 + K`
+    /// and effective volatility `hypot(σ1 - ρwσ2, wσ2 sqrt((1 - ρ)(1 + ρ)))`.
+    ///
+    /// Used for: commodity spread options (`InstrumentType::CommoditySpreadOption`).
+    Kirk = 54,
 }
 
 impl_key_strings!(
@@ -578,6 +586,7 @@ impl_key_strings!(
     PdeAdi2D => "pde_adi_2d",
     CdsSpreadQuadrature => "cds_spread_quadrature",
     TsiveriotisFernandes => "tsiveriotis_fernandes",
+    Kirk => "kirk",
 );
 
 /// Composite key identifying a specific (instrument, model) pricing combination.

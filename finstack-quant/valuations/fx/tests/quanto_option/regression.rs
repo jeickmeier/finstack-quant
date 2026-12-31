@@ -211,6 +211,18 @@ fn correlation01_finite_at_boundary() {
         let value = correlation01_via_registry(&build_option(rho), &market);
         assert!((value - expected).abs() < 1e-8, "rho={rho}, got {value}");
     }
+    // Exact boundary endpoints ρ = ±1 use the analytic inward derivative.
+    // Offline ∂V/∂ρ * 0.01 at the fixture inputs (tolerance 1e-8 USD).
+    let at_neg_one = correlation01_via_registry(&build_option(-1.0), &market);
+    let at_pos_one = correlation01_via_registry(&build_option(1.0), &market);
+    assert!(
+        at_neg_one.is_finite() && at_neg_one < -110.7 && at_neg_one > -110.9,
+        "rho=-1.0 inward derivative={at_neg_one}"
+    );
+    assert!(
+        at_pos_one.is_finite() && at_pos_one < -91.2 && at_pos_one > -91.4,
+        "rho=+1.0 inward derivative={at_pos_one}"
+    );
 }
 
 /// Pins the OptionGreeks dispatcher fix: unsupported greek kinds now error

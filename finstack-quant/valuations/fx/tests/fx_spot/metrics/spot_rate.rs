@@ -30,20 +30,18 @@ fn test_spot_rate_default_notional() {
 }
 
 #[test]
-fn test_spot_rate_zero_notional_errors() {
+fn test_spot_rate_independent_of_zero_notional() {
+    // Spot rate reports the market outright quote (quote per base),
+    // independent of base notional size or settlement discounting.
     let fx = FxSpot {
         notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
         quoted_spot: Some(1.20),
         ..sample_eurusd()
     };
 
-    let err = calculate_metric(&fx, test_date(), MetricId::SpotRate)
-        .expect_err("spot rate is undefined for zero notional");
-    assert!(
-        err.to_string().contains("undefined"),
-        "error should say spot rate is undefined: {}",
-        err
-    );
+    let rate = calculate_metric(&fx, test_date(), MetricId::SpotRate)
+        .expect("market spot rate is defined regardless of notional");
+    approx_eq(rate, 1.20, EPSILON, "Market spot rate");
 }
 
 #[test]

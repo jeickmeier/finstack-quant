@@ -86,21 +86,21 @@ pub(crate) fn compute_pv(
     Money::from_model_value(price * inst.quantity, inst.underlying.currency)
 }
 
-/// The registered `AsianTurnbullWakeman` key uses the contract's averaging method.
-/// Arithmetic uses the two-moment lognormal baseline on projected fixings.
-/// Geometric uses the exact discrete Kemna–Vorst law.
-pub struct CommodityAsianOptionAnalyticalPricer;
+/// Exact discrete Kemna–Vorst pricer for geometric commodity Asian options.
+///
+/// Registered under [`ModelKey::AsianGeometricBS`]. Rejects arithmetic contracts.
+pub struct CommodityAsianGeometricPricer;
 
-impl Pricer for CommodityAsianOptionAnalyticalPricer {
+impl Pricer for CommodityAsianGeometricPricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(
             InstrumentType::CommodityAsianOption,
-            ModelKey::AsianTurnbullWakeman,
+            ModelKey::AsianGeometricBS,
         )
     }
 
     #[tracing::instrument(
-        name = "commodity_asian_option.analytical.price_dyn",
+        name = "commodity_asian_option.geometric.price_dyn",
         level = "debug",
         skip(self, instrument, market),
         fields(inst_id = %instrument.id(), as_of = %as_of),
@@ -114,6 +114,57 @@ impl Pricer for CommodityAsianOptionAnalyticalPricer {
     ) -> std::result::Result<ValuationResult, PricingError> {
         let asian =
             expect_inst::<CommodityAsianOption>(instrument, InstrumentType::CommodityAsianOption)?;
+        if asian.averaging_method
+            != finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Geometric
+        {
+            return Err(PricingError::from(Error::Validation(format!(
+                "CommodityAsianOption '{}' uses {:?} averaging and cannot be priced with asian_geometric_bs",
+                asian.id, asian.averaging_method
+            ))));
+        }
+
+        let pv = compute_pv(asian, market, as_of)?;
+
+        Ok(ValuationResult::stamped(asian.id(), as_of, pv))
+    }
+}
+
+/// Turnbull–Wakeman two-moment lognormal fit for arithmetic commodity Asian options.
+///
+/// Registered under [`ModelKey::AsianTurnbullWakeman`]. Rejects geometric contracts.
+pub struct CommodityAsianTurnbullWakemanPricer;
+
+impl Pricer for CommodityAsianTurnbullWakemanPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(
+            InstrumentType::CommodityAsianOption,
+            ModelKey::AsianTurnbullWakeman,
+        )
+    }
+
+    #[tracing::instrument(
+        name = "commodity_asian_option.turnbull_wakeman.price_dyn",
+        level = "debug",
+        skip(self, instrument, market),
+        fields(inst_id = %instrument.id(), as_of = %as_of),
+        err,
+    )]
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let asian =
+            expect_inst::<CommodityAsianOption>(instrument, InstrumentType::CommodityAsianOption)?;
+        if asian.averaging_method
+            != finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Arithmetic
+        {
+            return Err(PricingError::from(Error::Validation(format!(
+                "CommodityAsianOption '{}' uses {:?} averaging and cannot be priced with asian_turnbull_wakeman",
+                asian.id, asian.averaging_method
+            ))));
+        }
 
         let pv = compute_pv(asian, market, as_of)?;
 

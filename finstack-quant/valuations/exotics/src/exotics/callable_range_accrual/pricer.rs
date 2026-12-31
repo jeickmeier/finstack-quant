@@ -266,16 +266,25 @@ impl ExerciseBoundaryPayoff for CallableRangeAccrualPayoff {
     }
 
     fn continuation_basis(&self, _exercise_idx: usize, _t_years: f64, short_rate: f64) -> Vec<f64> {
-        let mut row = self.basis.row(short_rate - self.rate_center);
-        // The current fixing is a function of the current rate. Add the count
-        // once past observations contribute information beyond that fixing.
+        let x = short_rate - self.rate_center;
+        let mut row = self.basis.row(x);
+        // The current fixing is a function of the current rate. Add the
+        // normalized earned fraction `h = k / n` and its interaction `x * h`
+        // once past observations contribute information beyond that fixing
+        // (accepted CALLABLE-RANGE-HW Clause 5).
         let current_is_observation = self
             .next_event
             .checked_sub(1)
             .and_then(|index| self.events.get(index))
             .is_some_and(|e| e.is_observation);
-        if self.coupon_rate != 0.0 && self.observations_seen > usize::from(current_is_observation) {
-            row.push(self.days_in_range as f64);
+        let total_observations = self.total_past_observations + self.future_observations;
+        if self.coupon_rate != 0.0
+            && total_observations > 0
+            && self.observations_seen > usize::from(current_is_observation)
+        {
+            let h = (self.past_in_range + self.days_in_range) as f64 / total_observations as f64;
+            row.push(h);
+            row.push(x * h);
         }
         row
     }

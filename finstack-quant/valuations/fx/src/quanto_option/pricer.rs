@@ -127,7 +127,7 @@ pub(super) fn collect_quanto_inputs(
     Ok(prepared(sigma_equity, sigma_fx))
 }
 
-fn payoff_scale(inst: &QuantoOption) -> finstack_quant_core::Result<f64> {
+pub(super) fn payoff_scale(inst: &QuantoOption) -> finstack_quant_core::Result<f64> {
     // `inst.validate()` already ran at construction (builder + serde
     // `try_from` go through `validate`). Greek calculators that bump
     // instrument fields directly (e.g. `Correlation01Calculator`) validate

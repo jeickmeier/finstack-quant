@@ -97,20 +97,114 @@ fn test_commodity_spread_option_delta_and_vega() -> finstack_quant_core::Result<
         pv,
         MetricContext::default_config(),
     );
-    let res = registry.compute(&[MetricId::Delta, MetricId::Vega], &mut ctx)?;
-    let delta = *res.get(&MetricId::Delta).expect("delta");
+    let leg1 = MetricId::custom("delta::leg1");
+    let leg2 = MetricId::custom("delta::leg2");
+    let res = registry.compute(&[leg1.clone(), leg2.clone(), MetricId::Vega], &mut ctx)?;
+    let delta1 = *res.get(&leg1).expect("delta::leg1");
+    let delta2 = *res.get(&leg2).expect("delta::leg2");
     let vega = *res.get(&MetricId::Vega).expect("vega");
 
-    // Leg-1 delta of a long F1 - F2 call: positive (verified at runtime).
+    // Bare `delta` is retired per COMMODITY-SPREAD Clause 5; explicit leg
+    // deltas must have opposite signs for a long F1 - F2 call.
     assert!(
-        delta.is_finite() && delta > 0.0,
-        "spread leg-1 delta should be positive, got {delta}"
+        delta1.is_finite() && delta1 > 0.0,
+        "spread leg-1 delta should be positive, got {delta1}"
+    );
+    assert!(
+        delta2.is_finite() && delta2 < 0.0,
+        "spread leg-2 delta should be negative, got {delta2}"
     );
     assert!(
         vega.is_finite() && vega > 0.0,
         "long spread option vega should be positive, got {vega}"
     );
 
+    Ok(())
+}
+
+#[test]
+fn test_commodity_spread_kirk_model_key_and_domain_references() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let (mut option, _, as_of) = spread_call();
+    assert_eq!(option.default_model(), ModelKey::Kirk);
+
+    // COMMODITY-SPREAD independent calculation:
+    // F1=95, F2=80, sigma1=0.33, sigma2=0.40, rho=0.65, T=0.70, DF=0.987, Q=2000.
+    // Expiry date 2025-09-14 is 255.5 days; use 255 days? Compute DF directly at exact ACT/365F.
+    let expiry = as_of + time::Duration::days(255);
+    let t = 255.0 / 365.0;
+    let r = -(0.987_f64.ln()) / t;
+    let disc = DiscountCurve::flat("USD-OIS", as_of, r, DayCount::Act365F)?;
+    let p1 = PriceCurve::builder("LEG1")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 95.0), (2.0, 95.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()?;
+    let p2 = PriceCurve::builder("LEG2")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 80.0), (2.0, 80.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()?;
+    let opts = finstack_quant_core::market_data::surfaces::VolGridOpts {
+        secondary_axis: VolSurfaceAxis::Strike,
+        quote_type: VolQuoteType::BlackLognormal,
+        interpolation_mode: VolInterpolationMode::Vol,
+    };
+    let v1 = VolSurface::from_grid("V1", &[0.1, 2.0], &[10.0, 200.0], &[0.33; 4], opts, None)?;
+    let v2 = VolSurface::from_grid("V2", &[0.1, 2.0], &[10.0, 200.0], &[0.40; 4], opts, None)?;
+    let market = MarketContext::new()
+        .insert(disc)?
+        .insert(p1)?
+        .insert(p2)?
+        .insert_surface(v1)
+        .insert_surface(v2);
+
+    option.leg1_forward_curve_id = finstack_quant_core::types::CurveId::new("LEG1");
+    option.leg2_forward_curve_id = finstack_quant_core::types::CurveId::new("LEG2");
+    option.leg1_vol_surface_id = finstack_quant_core::types::CurveId::new("V1");
+    option.leg2_vol_surface_id = finstack_quant_core::types::CurveId::new("V2");
+    option.discount_curve_id = finstack_quant_core::types::CurveId::new("USD-OIS");
+    option.expiry = expiry;
+    option.quantity = 2_000.0;
+    option.correlation = 0.65;
+    option.strike = 0.0;
+
+    // F2 + K == 0.0 must fail closed (outside Kirk's lognormal domain).
+    let mut bad = option.clone();
+    bad.strike = -80.0;
+    assert!(bad.value(&market, as_of).is_err());
+
+    // Zero-strike Kirk == exact Margrabe exchange option (at exact T = 255/365).
+    // Offline check via Black-76 call/put with sigma_k = hypot(0.33 - 0.65*0.40, 0.40*sqrt(1-0.65^2)).
+    let call_pv = option.value(&market, as_of)?.amount();
+    let mut put_opt = option.clone();
+    put_opt.option_type = finstack_quant_models::types::OptionType::Put;
+    let put_pv = put_opt.value(&market, as_of)?.amount();
+    // Exact Margrabe put-call parity: C - P = Q * DF * (F1 - F2 - K) = 2000 * 0.987 * 15 = 29,610.0
+    assert!(
+        (call_pv - put_pv - 29_610.0).abs() < 1e-8,
+        "call={call_pv} put={put_pv}"
+    );
+
+    // Cancellation-free correlation endpoints rho = ±1 must succeed cleanly.
+    let mut rho_one = option.clone();
+    rho_one.correlation = 1.0;
+    assert!(rho_one.value(&market, as_of)?.amount().is_finite());
+    let mut rho_neg_one = option;
+    rho_neg_one.correlation = -1.0;
+    assert!(rho_neg_one.value(&market, as_of)?.amount().is_finite());
     Ok(())
 }
 

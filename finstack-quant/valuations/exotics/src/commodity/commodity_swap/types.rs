@@ -463,8 +463,11 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let periods = self.periods()?;
-        let mut flows = Vec::with_capacity(periods.len() * 2);
+        let periods = self
+            .periods()?
+            .into_iter()
+            .filter(|p| p.get_payment_date() >= as_of);
+        let mut flows = Vec::new();
         let fixed_sign = self.side.sign();
         for (period, floating_price) in self.projected_period_prices(market, as_of, periods)? {
             flows.push(self.classified_flow(

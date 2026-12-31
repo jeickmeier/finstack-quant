@@ -17,7 +17,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::Pricer;
 use finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;
 use finstack_quant_valuations_exotics::commodity::commodity_asian_option::{
-    CommodityAsianOption, CommodityAsianOptionAnalyticalPricer,
+    CommodityAsianOption, CommodityAsianTurnbullWakemanPricer,
 };
 use time::Month;
 
@@ -525,7 +525,7 @@ fn test_registry_pricer() {
     let option = base_option(fixing_dates, settlement);
     let market = build_commodity_market(as_of, 80.0, 0.25, 0.05);
 
-    let pricer = CommodityAsianOptionAnalyticalPricer;
+    let pricer = CommodityAsianTurnbullWakemanPricer;
     let result = pricer
         .price_dyn(&option, &market, as_of)
         .expect("registry pricer should succeed");

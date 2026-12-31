@@ -240,7 +240,7 @@ impl Instrument for CommoditySpreadOption {
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::Black76
+        finstack_quant_valuations_core::pricer::ModelKey::Kirk
     }
 
     fn market_dependencies(

@@ -730,3 +730,33 @@ fn missing_discount_curve_surfaces_as_not_found() {
         );
     }
 }
+
+#[test]
+fn continuation_basis_uses_normalized_fraction_and_interaction() {
+    let payment_date = date(2026, Month::July, 1);
+    let events = vec![CallableRangeAccrualEvent::default(); 2];
+    let payoff = CallableRangeAccrualPayoff {
+        lower_bound: 0.02,
+        upper_bound: 0.04,
+        coupon_rate: 0.05,
+        notional: 1_000_000.0,
+        events: events.into(),
+        calls: Arc::from([(payment_date, 1.0)]),
+        final_call_fraction: None,
+        past_in_range: 1,
+        total_past_observations: 2,
+        future_observations: 2,
+        days_in_range: 1,
+        observations_seen: 2,
+        next_event: 2,
+        log_bank_at_final_payment: None,
+        basis: ShortRateBasis::new(2).expect("basis"),
+        rate_center: 0.03,
+    };
+    let row = payoff.continuation_basis(0, 0.5, 0.05);
+    assert_eq!(row.len(), 5, "basis must be [1, x, x^2, h, x*h]: {row:?}");
+    // x = 0.05 - 0.03 = 0.02, h = (1 + 1) / (2 + 2) = 0.5, x * h = 0.01.
+    for (actual, expected) in row.into_iter().zip([1.0, 0.02, 0.0004, 0.5, 0.01]) {
+        assert!((actual - expected).abs() < 1e-15, "{actual} vs {expected}");
+    }
+}
