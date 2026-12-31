@@ -246,6 +246,9 @@ fn non_finite_position_weights_fail_even_with_no_factors() -> Result<()> {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
         .discount_curve_id("USD-OIS".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit");
     let delta = DeltaBasedEngine::new(BumpSizeConfig::default());

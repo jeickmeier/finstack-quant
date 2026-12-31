@@ -95,7 +95,10 @@ pub(super) fn composite_history_row() -> Result<Vec<Value>> {
         "held_state_effective_date": "2025-01-02",
         "next_state_effective_date": null,
         "exposures": {"reporting_currency": "USD", "paths": [], "aggregates": []},
-        "rebalance_trades": []
+        "rebalance_trades": [],
+        "pre_trade_value": {"amount": "1012500", "currency": "USD"},
+        "post_trade_value": {"amount": "1012500", "currency": "USD"},
+        "financing_transfer": {"amount": "0", "currency": "USD"}
     }))
 }
 

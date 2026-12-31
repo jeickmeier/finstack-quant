@@ -210,10 +210,10 @@ The fees are emitted as `CFKind::LcFee` and `CFKind::FrontingFee`.
 the present value only while that date lies after the valuation date.
 `scheduled_fees: Vec<ScheduledFee { date, amount }>` are dated fixed fees
 (amendment, waiver, extension, consent) emitted as `CFKind::Fee`.
-`OidEirAmortization` reports the origination effective interest
+`EffectiveInterestAdjustment` reports the origination effective interest
 rate (`oid_eir_rate`, the XIRR of the full flow set from the commitment date
 including the upfront fee and, unless `oid_eir.include_fees` is false, every
-running fee) with the dated `oid_eir_amortization` and
+running fee) with the dated `effective_interest_adjustment` and
 `oid_eir_carrying_value` series.
 
 ### Recipes for customized deals
@@ -371,7 +371,7 @@ let options = PricingOptions::default().with_capture(CaptureRequest {
 let result = facility.price_with_metrics(&market, as_of, &[], options)?;
 if let Some(ValuationDetails::RevolvingCredit(details)) = result.details {
     let mean_pv = details.pv.mean;
-    let option_cost = details.draw_option_cost.mean;
+    let option_cost = details.draw_spread_attribution.mean;
 }
 if let Some(paths) = result.capture.and_then(|data| data.paths) {
     let outcomes = paths.outcomes_table()?;
@@ -415,8 +415,8 @@ the cost; only spread changes since the valuation date count. The draw is
 worth `−ΔD · (s(t_d) − s(t₀)) · A(t_d, T)` to the lender, with `A` the risky
 annuity of the remaining accrual periods on the path (`Σ DF · SP · dt`).
 `CapturedPath::draw_option_cost` sums the path's draws,
-`RevolvingCreditValuationDetails::draw_option_cost` is the antithetic-aware Monte
-Carlo estimate, and `MetricId::custom("draw_option_cost")` reports its mean.
+`RevolvingCreditValuationDetails::draw_spread_attribution` is the antithetic-aware Monte
+Carlo estimate, and `MetricId::custom("draw_spread_attribution")` reports its mean.
 The cost is negative when the spread has widened since the valuation date,
 the opportunity cost the lender bears on fixed-margin commitments; any
 constant spread process gives exactly zero. Loan-equivalent draws at default
@@ -448,14 +448,14 @@ Registered for `InstrumentType::RevolvingCredit` in `metrics/mod.rs`:
 | `custom("utilization_rate")` | Drawn / commitment at the valuation date |
 | `custom("available_capacity")` | Commitment − drawn |
 | `custom("weighted_average_cost")` | Approximate all-in cost of the facility |
-| `custom("draw_option_cost")` | Monte Carlo mean draw option cost of a stochastic facility (`0` for deterministic schedules) |
+| `custom("draw_spread_attribution")` | Monte Carlo mean draw spread attribution of a stochastic facility (`0` for deterministic schedules) |
 | `DiscountMargin` | Floating facilities: constant spread over the discount curve repricing the settlement schedule to the quoted clean price on the drawn balance plus accrued (LSTA), else to the model value; decimal |
 | `custom("price_from_dm")` | Clean price per 100 of the drawn balance at settlement implied by `market_quotes.quoted_discount_margin` (decimal) |
 | `Ytm` | IRR of the holder-view flows after settlement against the quoted or model price, on the facility day count |
 | `AllInRate` | Running cash cost: interest plus every fee after the valuation date over the time-weighted drawn balance |
 | `custom("accrued_interest")` | Cash interest accrued to the settlement date, in the facility currency |
-| `OidEirRate` | Origination effective interest rate, decimal; one solve shared with `oid_eir_amortization` |
-| `OidEirAmortization` | Total EIR amortization; stores `oid_eir_rate` and the dated amortization and carrying-value series |
+| `OidEirRate` | Origination effective interest rate, decimal; one solve shared with `effective_interest_adjustment` |
+| `EffectiveInterestAdjustment` | Total effective interest adjustment (EIR amortization); stores `oid_eir_rate` and the dated amortization and carrying-value series |
 
 `Theta` is registered universally by `pricer::STANDARD.metrics()`.
 

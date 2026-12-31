@@ -23,6 +23,9 @@ fn getters_and_tag_filters() {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -70,6 +73,9 @@ fn validate_unknown_entity_fails() {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -99,6 +105,9 @@ fn explicit_position_mutators_keep_lookup_index_in_sync() {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     let dep2 = Deposit::builder()
@@ -108,6 +117,9 @@ fn explicit_position_mutators_keep_lookup_index_in_sync() {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -143,6 +155,9 @@ fn set_positions_rejects_duplicate_position_ids() {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -174,6 +189,9 @@ fn builder_required_fields_and_dummy_auto_create() {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -224,6 +242,9 @@ fn notional_two_lot_deposit_native_pv_is_twice_one_lot() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -289,6 +310,9 @@ fn value_portfolio_propagates_notional_currency_mismatch() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit");
 

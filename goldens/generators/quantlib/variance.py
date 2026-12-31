@@ -61,7 +61,7 @@ def strikes(step: float) -> list[float]:
 def surface(step: float) -> dict[str, Any]:
     """Finstack vol surface holding the smile at every expiry on the given strike grid."""
     grid = strikes(step)
-    expiries = [0.5, 1.0, 2.0]
+    expiries = [0.001, 0.5, 1.0, 2.0]
     return {
         "id": "SPX-VOL-SMILE",
         "expiries": expiries,

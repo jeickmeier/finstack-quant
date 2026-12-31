@@ -164,31 +164,19 @@ fn test_cs01_synthetic_hazard_without_credit_curve() {
     let bond = create_standard_convertible(); // no credit_curve_id
     let market = create_market_context();
 
-    let result = bond
+    let err = bond
         .price_with_metrics(
             &market,
             dates::base_date(),
             &[MetricId::Cs01],
             crate::instruments::test_support::credit::pricing_options(),
         )
-        .expect("should compute CS01");
+        .expect_err("CS01 without credit_curve_id must fail without synthetic fallback");
 
-    let cs01 = *result
-        .get_measures()
-        .get("cs01")
-        .expect("CS01 should be present");
-
-    // The default tree applies the synthetic 1 bp hazard to survival and
-    // conditional stock drift. The loss on debt dominates in this case.
     assert!(
-        cs01 < 0.0,
-        "synthetic hazard CS01 should be negative for this bond: got {}",
-        cs01
-    );
-    assert!(
-        cs01.abs() > 0.001,
-        "synthetic hazard CS01 magnitude should be meaningful: got {}",
-        cs01
+        err.to_string()
+            .contains("explicit credit_curve_id is required for CS01"),
+        "unexpected error: {err}"
     );
 }
 

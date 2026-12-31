@@ -24,7 +24,7 @@ pub(crate) fn captured(
     let estimates = result.estimates();
     assert_eq!(
         estimates.keys().copied().collect::<Vec<_>>(),
-        ["pv", "draw_option_cost"]
+        ["pv", "draw_spread_attribution"]
     );
     assert_eq!(estimates["pv"].mean, result.value);
     assert_eq!(result.get_metric("mc_stderr"), estimates["pv"].stderr);

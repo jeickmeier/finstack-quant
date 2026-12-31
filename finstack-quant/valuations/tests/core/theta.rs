@@ -29,6 +29,9 @@ fn deposit_and_market(
         .fixed_rate_opt(Some(rust_decimal::Decimal::new(45, 3)))
         .day_count(DayCount::Act360)
         .discount_curve_id("USD-OIS".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit");
     deposit.metric_pricing_overrides.theta_period = Some(Tenor::parse("1W").expect("1W"));
@@ -117,6 +120,9 @@ fn money_market_maturity_separates_principal_from_interest_income() {
             .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(rate).expect("rate")))
             .day_count(DayCount::Act360)
             .discount_curve_id("USD-OIS".into())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("deposit");
         let repo = Repo::term(

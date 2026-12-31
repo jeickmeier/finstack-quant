@@ -70,6 +70,9 @@ pub(crate) fn fixture() -> LinkedBook {
         .day_count(DayCount::Act360)
         .discount_curve_id("USD-COLLATERAL".into())
         .fixed_rate_opt(Some(rust_decimal_macros::dec!(0.04)))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit");
     let portfolio = Portfolio::builder("LINKED")

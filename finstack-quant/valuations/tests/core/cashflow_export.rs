@@ -577,10 +577,13 @@ fn trace_names_the_reason_when_no_decomposition_exists() {
         "USD-OIS",
     )
     .expect("bond");
-    // The rates-only tree requires a positive Hull-White pair.
+    // The rates-only tree requires an explicit model and a positive Hull-White pair.
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model = Some(
+        finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
     let as_of = Date::from_calendar_date(2025, Month::July, 1).expect("date");
     let market = MarketContext::new()
         .insert(

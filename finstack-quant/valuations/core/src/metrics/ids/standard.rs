@@ -39,7 +39,7 @@ impl MetricId {
         MetricId::CarryPeriodDays,
         MetricId::CarryDecompositionDegenerate,
         MetricId::OidEirRate,
-        MetricId::OidEirAmortization,
+        MetricId::EffectiveInterestAdjustment,
     ];
 
     /// Return all standard metric IDs in group display order.

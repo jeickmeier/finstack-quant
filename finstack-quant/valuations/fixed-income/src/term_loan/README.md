@@ -186,8 +186,8 @@ Registered for `InstrumentType::TermLoan` in `metrics/mod.rs`:
 | `ExpectedCallTime`, `ExpectedLife` | Years from the trade date to a call (given one), and to whichever end comes first |
 | `DiscountMargin` | Additive spread for floating-rate loans that reproduces the price |
 | `AllInRate` | Effective borrower cost including fees |
-| `OidEirAmortization` | Total OID effective-interest-rate amortization; stores the dated amortization and carrying-value series |
-| `OidEirRate` | Fee-inclusive effective interest rate, decimal; one solve shared with `oid_eir_amortization` |
+| `EffectiveInterestAdjustment` | Total effective interest adjustment (OID effective-interest-rate amortization); stores the dated amortization and carrying-value series |
+| `OidEirRate` | Fee-inclusive effective interest rate, decimal; one solve shared with `effective_interest_adjustment` |
 | `Oas`, `EmbeddedOptionValue` | Callable-tree metrics. `Oas`, quoted or solved, is the whole spread over the risk-free curve after the borrower's call, with or without a credit curve, on the loan's `quote_compounding`; `EmbeddedOptionValue` is holder `P_callable − P_straight` at that OAS. |
 | `Dv01`, `BucketedDv01` | Parallel and key-rate risk on the selected model. A quoted loan holds one spread under curve bumps: its OAS, or with a credit curve the spread at which the default model reproduces the quote. |
 | `Cs01`, `BucketedCs01` | Parallel and key-rate credit risk on the selected model. The credit tree re-bootstraps par spreads; discounting uses z-spread. |

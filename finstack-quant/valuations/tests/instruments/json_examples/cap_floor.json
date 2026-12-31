@@ -23,7 +23,7 @@
       "stub": "short_front",
       "vol_shift": 0.0,
       "vol_surface_id": "USD-CAPFLOOR-VOL",
-      "vol_type": "auto"
+      "vol_type": "lognormal"
     },
     "type": "cap_floor"
   },

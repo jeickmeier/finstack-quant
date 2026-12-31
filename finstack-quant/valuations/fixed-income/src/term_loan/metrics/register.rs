@@ -67,7 +67,7 @@ pub(crate) fn register_term_loan_metrics(
             (ExpectedCallTime, OutcomeCalculator(MetricId::ExpectedCallTime)),
             (ExpectedLife, OutcomeCalculator(MetricId::ExpectedLife)),
             (AllInRate, AllInRateCalculator),
-            (OidEirAmortization, OidEirAmortizationCalculator),
+            (EffectiveInterestAdjustment, EffectiveInterestAdjustmentCalculator),
             (OidEirRate, OidEirRateCalculator),
             (Ytc, YtcCalculator),
             (Yt2y, AssumedLifeYieldCalculator { years: 2 }),
@@ -180,10 +180,10 @@ impl MetricCalculator for EmbeddedOptionValueCalculator {
     }
 }
 
-/// Computes EIR amortization series and returns total amortization.
-pub(crate) struct OidEirAmortizationCalculator;
+/// Computes EIR amortization series and returns total effective interest adjustment.
+pub(crate) struct EffectiveInterestAdjustmentCalculator;
 
-impl MetricCalculator for OidEirAmortizationCalculator {
+impl MetricCalculator for EffectiveInterestAdjustmentCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let loan: &TermLoan = context.instrument_as()?;
         let market = &context.curves;
@@ -197,7 +197,7 @@ impl MetricCalculator for OidEirAmortizationCalculator {
 
 /// Computes the effective interest rate (decimal XIRR of the full flow set).
 ///
-/// Shares one solve with [`OidEirAmortizationCalculator`]: whichever of the two
+/// Shares one solve with [`EffectiveInterestAdjustmentCalculator`]: whichever of the two
 /// runs first stores both results, and the registry then skips the other.
 pub(crate) struct OidEirRateCalculator;
 

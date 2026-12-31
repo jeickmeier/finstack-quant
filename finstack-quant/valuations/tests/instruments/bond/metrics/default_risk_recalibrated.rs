@@ -177,6 +177,14 @@ fn term_loan_recovery01_is_the_central_difference_across_recalibrated_curves() {
     loan.issue_date = AS_OF;
     loan.maturity = date!(2030 - 01 - 01);
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
+    loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    loan.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
+    loan.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.0);
+    loan.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     // 41% / 39% recovery endpoint PVs conditioned to settlement origin under [36].
     let expected = -435.141_113_979_741_6;
     let got = recovery01(&loan, &market_at(0.40));

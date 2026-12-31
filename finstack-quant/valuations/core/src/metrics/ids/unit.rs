@@ -269,7 +269,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         // The FX swap converts its discounted base cash to quote currency.
         "base_leg_pv"
         | "available_capacity"
-        | "draw_option_cost"
+        | "draw_spread_attribution"
         | "exposure_at_default"
         // Currency per unit decimal spread (Record 06 / Record 08).
         | "financing_annuity"
@@ -345,6 +345,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         // Years.
         "duration_mac"
         | "duration_mod"
+        | "effective_duration"
         | "real_duration"
         | "spread_duration"
         | "wal"
@@ -357,6 +358,7 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "yf" => Years,
         // Pure numbers.
         "convexity"
+        | "effective_convexity"
         | "conversion_factor"
         | "moic"
         | "moic_to_worst"
@@ -427,7 +429,12 @@ mod tests {
         assert_eq!(MetricId::Cs01.unit(), MetricUnit::Currency);
         assert_eq!(MetricId::Vega.unit(), MetricUnit::Currency);
         assert_eq!(MetricId::DurationMod.unit(), MetricUnit::Years);
+        assert_eq!(MetricId::EffectiveDuration.unit(), MetricUnit::Years);
         assert_eq!(MetricId::Convexity.unit(), MetricUnit::Dimensionless);
+        assert_eq!(
+            MetricId::EffectiveConvexity.unit(),
+            MetricUnit::Dimensionless
+        );
         assert_eq!(MetricId::CleanPrice.unit(), MetricUnit::Currency);
         assert_eq!(MetricId::Accrued.unit(), MetricUnit::Currency);
         assert_eq!(MetricId::IrConvexity.unit(), MetricUnit::Currency);
@@ -450,7 +457,7 @@ mod tests {
             (MetricId::ExpectedLife, MetricUnit::Years),
             (MetricId::AllInRate, MetricUnit::Decimal),
             (MetricId::OidEirRate, MetricUnit::Decimal),
-            (MetricId::OidEirAmortization, MetricUnit::Currency),
+            (MetricId::EffectiveInterestAdjustment, MetricUnit::Currency),
             (MetricId::Parity, MetricUnit::Dimensionless),
             (MetricId::ConversionPremium, MetricUnit::Decimal),
             (MetricId::ConversionValue, MetricUnit::Currency),
@@ -502,7 +509,7 @@ mod tests {
             ("base_leg_pv", Currency),
             ("forward_points", FxRate),
             ("available_capacity", Currency),
-            ("draw_option_cost", Currency),
+            ("draw_spread_attribution", Currency),
             ("exposure_at_default", Currency),
             ("utilization_rate", Decimal),
             ("weighted_average_cost", Decimal),

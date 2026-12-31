@@ -49,6 +49,9 @@ fn deposit(id: String, index: usize, curve: CurveId) -> Deposit {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
         .discount_curve_id(curve)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("benchmark deposit")
 }

@@ -615,6 +615,9 @@ fn directional_gamma_is_stable_for_dv01_neutral_twist() {
             .day_count(DayCount::Act365F)
             .fixed_rate_opt(Some(rust_decimal::Decimal::new(-1_936_251_574_210_312, 16)))
             .discount_curve_id("HEDGE".into())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap(),
     );

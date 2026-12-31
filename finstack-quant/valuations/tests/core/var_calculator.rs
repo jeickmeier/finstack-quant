@@ -410,8 +410,20 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
     let as_of = sample_as_of();
     let basket = finstack_quant_valuations::instruments::exotics::basket::Basket::example()?;
     let market = usd_ois_market(as_of)?
-        .insert_price("AAPL-SPOT", MarketScalar::unitless(100.0)?)
-        .insert_price("UST10Y-PRICE", MarketScalar::unitless(100.0)?);
+        .insert_price(
+            "AAPL-SPOT",
+            MarketScalar::price(finstack_quant_core::money::Money::new(
+                100.0,
+                Currency::USD,
+            )?),
+        )
+        .insert_price(
+            "UST10Y-PRICE",
+            MarketScalar::price(finstack_quant_core::money::Money::new(
+                100.0,
+                Currency::USD,
+            )?),
+        );
     let history = MarketHistory::new(as_of, vec![MarketScenario::new(as_of, vec![])]);
     let result = calculate_var_with_dispatch(
         &[&basket as &dyn Instrument],

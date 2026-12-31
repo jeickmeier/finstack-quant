@@ -197,6 +197,7 @@
           }
         ],
         "discount_curve_id": "USD-TREASURY",
+        "repo_curve_id": "USD-TREASURY",
         "attributes": {
           "tags": [
             "golden"

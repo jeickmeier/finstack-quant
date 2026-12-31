@@ -771,7 +771,7 @@ fn live_convertible_drops_the_scheduled_coupon_on_payment_date() {
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
         .expiries(&[1.0, 10.0])
-        .secondary_values(&[50.0, 150.0])
+        .secondary_values(&[50.0, 40_000.0])
         .row(&[0.01, 0.01])
         .row(&[0.01, 0.01])
         .build()

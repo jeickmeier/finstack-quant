@@ -45,7 +45,7 @@ pub struct RevolvingCreditValuationDetails {
     pub pv: MoneyEstimate,
     /// Value to the lender of draws at the contractual margin relative to
     /// the path's fair spread, in the commitment currency.
-    pub draw_option_cost: MoneyEstimate,
+    pub draw_spread_attribution: MoneyEstimate,
 }
 
 /// Metadata for CDS-family valuation paths.
@@ -171,7 +171,7 @@ mod tests {
         let usd = finstack_quant_core::currency::Currency::USD;
         let revolver = RevolvingCreditValuationDetails {
             pv: MoneyEstimate::deterministic((100_i64, usd).into()),
-            draw_option_cost: MoneyEstimate::deterministic((-2_i64, usd).into()),
+            draw_spread_attribution: MoneyEstimate::deterministic((-2_i64, usd).into()),
         };
         let mut json = serde_json::to_value(ValuationDetails::RevolvingCredit(revolver))
             .expect("serialize revolver estimates");

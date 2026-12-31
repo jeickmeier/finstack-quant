@@ -455,16 +455,16 @@ def build_tba_golden() -> dict:
 
 def build_dollar_roll_golden() -> dict:
     as_of = date(2025, 1, 15)
-    front = date(2025, 2, 13)
-    back = date(2025, 3, 13)
+    front = date(2025, 8, 14)
+    back = date(2025, 9, 11)
     front_px = 98.5
     back_px = 98.0
     r_disc = 0.045
     r_repo = 0.040
     days = (back - front).days  # 28 days
 
-    # Generic assumed pool created at front_settle (2025-02-01), 0% CPR, 360 months, WAC=4.5%, net coupon=4.0%.
-    flows = mbs_0cpr_cashflows(100.0, 0.045, 0.04, date(2025, 2, 1), 360)
+    # Generic assumed pool created at front_settle (2025-08-01), 0% CPR, 360 months, WAC=4.5%, net coupon=4.0%.
+    flows = mbs_0cpr_cashflows(100.0, 0.045, 0.04, date(2025, 8, 1), 360)
     coupon_income = 0.0
     paydown = 0.0
     for p_start, p_end, _pay, beg_bal, _ni, sp in flows:
@@ -477,7 +477,7 @@ def build_dollar_roll_golden() -> dict:
             paydown += sp
     drop = front_px - back_px
     net_benefit = coupon_income + paydown * (100.0 - back_px) / 100.0 - drop
-    front_ai = 100.0 * 0.04 * (12.0 / 360.0)
+    front_ai = 100.0 * 0.04 * ((front.day - 1) / 360.0)
     dirty_front = front_px + front_ai
     implied_rate = (net_benefit / dirty_front) * (360.0 / days)
     df_repo = df_cont(front, back, r_repo)
@@ -485,8 +485,8 @@ def build_dollar_roll_golden() -> dict:
     specialness_bp = (repo_rate - implied_rate) * 10_000.0
 
     notional = 10_000_000.0
-    front_flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 2, 1), 360)
-    back_flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 3, 1), 360)
+    front_flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 8, 1), 360)
+    back_flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 9, 1), 360)
 
     def leg_pv(leg_flows, settle: date, px: float, rate_d: float) -> float:
         pool_pv = sum((ni + sp) * df_cont(settle, pay, rate_d) for _, _, pay, _, ni, sp in leg_flows)
@@ -506,7 +506,7 @@ def build_dollar_roll_golden() -> dict:
             "description": "FNMA 30Y 4.0% one-month dollar roll at 0% CPR with explicit settlement dates and repo curve verifying implied financing rate and roll specialness.",
             "valuation_date": as_of.isoformat(),
             "source": "formula",
-            "source_detail": "Implied financing rate = (coupon_income + paydown*(100-back_px)/100 - drop) / (front_px + front_accrued) * (360/roll_days) at 0% CPR over 28 days (2025-02-13 to 2025-03-13); specialness = (repo_rate - implied_rate) * 10,000 bp on flat 4.0% continuous ACT/365F repo curve.",
+            "source_detail": "Implied financing rate = (coupon_income + paydown*(100-back_px)/100 - drop) / (front_px + front_accrued) * (360/roll_days) at 0% CPR over 28 days (2025-08-14 to 2025-09-11); specialness = (repo_rate - implied_rate) * 10,000 bp on flat 4.0% continuous ACT/365F repo curve.",
             "captured_by": "finstack-quant",
             "captured_on": TODAY,
             "last_reviewed_by": "finstack-quant",
@@ -522,15 +522,15 @@ def build_dollar_roll_golden() -> dict:
             "instrument": {
                 "type": "dollar_roll",
                 "spec": {
-                    "id": "FN30-4.0-ROLL-0225-0325-REF",
+                    "id": "FN30-4.0-ROLL-0825-0925-REF",
                     "agency": "fnma",
                     "coupon": 0.04,
                     "term": "thirty_year",
                     "settlement_class": "a",
                     "front_settlement_year": 2025,
-                    "front_settlement_month": 2,
+                    "front_settlement_month": 8,
                     "back_settlement_year": 2025,
-                    "back_settlement_month": 3,
+                    "back_settlement_month": 9,
                     "front_settlement_date": front.isoformat(),
                     "back_settlement_date": back.isoformat(),
                     "notional": {"amount": "10000000", "currency": "USD"},

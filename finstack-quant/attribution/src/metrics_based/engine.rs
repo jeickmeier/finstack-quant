@@ -350,6 +350,14 @@ fn price_measures(
         // credit-consuming model exposes hazard-quote buckets.
         metrics.retain(|metric| *metric != MetricId::BucketedCs01);
     }
+    if request.metrics.is_none() && deps.curves.credit_curves.is_empty() {
+        const CREDIT_CROSS_GAMMA: [MetricId; 3] = [
+            MetricId::CrossGammaRatesCredit,
+            MetricId::CrossGammaSpotCredit,
+            MetricId::CrossGammaCreditVol,
+        ];
+        metrics.retain(|metric| !CREDIT_CROSS_GAMMA.contains(metric));
+    }
     if request.metrics.is_none()
         && deps
             .unique_vol_surface_ids()

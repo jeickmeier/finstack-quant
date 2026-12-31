@@ -862,7 +862,7 @@ fn m4_inflation_zero_strike_requires_normal_quotes_without_fabricated_conversion
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::Normal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[1.0, 2.0])
+            .expiries(&[1.0, 2.5])
             .secondary_values(&[0.0, 0.02])
             .row(&[0.01, 0.01])
             .row(&[0.01, 0.01])

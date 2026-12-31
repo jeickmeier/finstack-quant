@@ -78,7 +78,7 @@ impl MetricCalculator for MbsWalCalculator {
     }
 }
 
-/// Calculator for effective duration (mapped to DurationMod).
+/// Calculator for effective duration.
 pub(crate) struct EffectiveDurationCalculator;
 
 impl MetricCalculator for EffectiveDurationCalculator {
@@ -87,7 +87,7 @@ impl MetricCalculator for EffectiveDurationCalculator {
     }
 }
 
-/// Calculator for effective convexity (mapped to Convexity).
+/// Calculator for effective convexity.
 pub(crate) struct EffectiveConvexityCalculator;
 
 impl MetricCalculator for EffectiveConvexityCalculator {
@@ -142,8 +142,8 @@ pub(crate) fn register_mbs_passthrough_metrics(
         registry: registry,
         instrument: InstrumentType::AgencyMbsPassthrough,
         metrics: [
-            (DurationMod, EffectiveDurationCalculator),
-            (Convexity, EffectiveConvexityCalculator),
+            (EffectiveDuration, EffectiveDurationCalculator),
+            (EffectiveConvexity, EffectiveConvexityCalculator),
             (Oas, OasCalculator),
             (WAL, MbsWalCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),

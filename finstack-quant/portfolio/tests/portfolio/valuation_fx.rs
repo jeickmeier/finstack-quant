@@ -27,6 +27,9 @@ fn cross_currency_conversion_uses_fx_matrix() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -113,6 +116,9 @@ fn missing_fx_matrix_errors_for_cross_currency() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -163,6 +169,9 @@ fn quantity_scaling_and_entity_totals() {
         .fixed_rate(rust_decimal::Decimal::try_from(0.05).expect("valid literal")) // Add a 5% rate so deposit has non-zero PV
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -223,6 +232,9 @@ fn tiny_cross_currency_value_converts_to_base() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     // A position of 3.1415926535e-13 units leaves a native PV whose 17

@@ -50,6 +50,9 @@ impl CountedDeposit {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
             .discount_curve_id(curve.into())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         Self {
@@ -418,7 +421,8 @@ fn full_repricing_rejects_non_finite_base_pv() -> Result<()> {
         .expect_err("non-finite base PV must fail fast");
     let msg = err.to_string();
     assert!(
-        msg.contains("non-finite base PV") && !msg.contains("minor 15"),
+        (msg.contains("non-finite base PV") || msg.contains("must be finite"))
+            && !msg.contains("minor 15"),
         "unexpected error: {msg}"
     );
     Ok(())

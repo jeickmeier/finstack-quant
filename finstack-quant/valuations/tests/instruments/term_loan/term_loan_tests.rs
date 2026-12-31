@@ -311,7 +311,7 @@ fn term_loan_oid_eir_amortization_schedule() {
         .price_with_metrics(
             &market,
             issue,
-            &[MetricId::OidEirAmortization],
+            &[MetricId::EffectiveInterestAdjustment],
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .unwrap();
@@ -324,14 +324,14 @@ fn term_loan_oid_eir_amortization_schedule() {
 
     let total_amort = *result
         .get_measures()
-        .get("oid_eir_amortization")
-        .expect("amortization total should be reported");
+        .get("effective_interest_adjustment")
+        .expect("effective interest adjustment total should be reported");
     assert!(total_amort > 0.0);
 
     let has_series = result
         .get_measures()
         .keys()
-        .any(|k| k.as_str().starts_with("oid_eir_amortization::"));
+        .any(|k| k.as_str().starts_with("effective_interest_adjustment::"));
     assert!(has_series);
 }
 

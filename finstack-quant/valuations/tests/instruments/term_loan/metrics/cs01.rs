@@ -14,6 +14,14 @@ fn credit_loan_and_market() -> (TermLoan, MarketContext) {
     let as_of = date!(2024 - 01 - 01);
     let mut loan = TermLoan::example().expect("term loan");
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
+    loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    loan.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
+    loan.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.0);
+    loan.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     let discount = flat_discount(
         "USD-OIS",
         as_of,

@@ -328,10 +328,7 @@ fn resolve_volatility(
     let surface = ctx.get_surface(vol_surface_id)?;
     surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    // NOTE: 6 protected published TF convertible goldens carry flat vol surfaces
-    // spanning [0.25, 2.0] for 3.003y bonds. Restore strict `get_surface_vol`
-    // in Wave 4 once those fixtures' expiry grids cover bond maturity.
-    finstack_quant_models::volatility::get_surface_vol_clamped(&surface, time_to_maturity, strike)
+    finstack_quant_models::volatility::get_surface_vol(&surface, time_to_maturity, strike)
 }
 
 /// Aggregated data required for tree pricing
@@ -1277,5 +1274,25 @@ mod tests {
             assert!(message.contains("EQUITY-VOL"), "{message}");
             assert!(message.contains(expected), "{message}");
         }
+    }
+
+    #[test]
+    fn volatility_resolution_rejects_expiry_outside_surface_domain() {
+        let base = VolSurface::builder("EQUITY-VOL")
+            .expiries(&[0.25, 1.0, 2.0])
+            .secondary_values(&[50.0, 100.0, 150.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.3, 0.3, 0.3])
+            .row(&[0.3, 0.3, 0.3])
+            .row(&[0.3, 0.3, 0.3])
+            .build()
+            .expect("Black surface");
+        let market = MarketContext::new().insert_surface(base);
+        let error = resolve_volatility(&market, "EQUITY-VOL", 3.0, 100.0)
+            .expect_err("out-of-range expiry must error without clamping");
+        let message = error.to_string();
+        assert!(message.contains("out of bounds"), "{message}");
     }
 }

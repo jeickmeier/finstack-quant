@@ -91,6 +91,9 @@ fn create_selective_benchmark_portfolio(
             .day_count(DayCount::Act360)
             .discount_curve_id(curve_id.into())
             .fixed_rate_opt(Some(dec!(0.04)))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         builder = builder.position(

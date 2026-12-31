@@ -283,8 +283,18 @@ fn a_metric_list_is_narrowed_per_position_and_the_narrowing_is_reported() {
             .unwrap(),
         )
         .unwrap()
-        .insert_price("AAPL-SPOT", MarketScalar::unitless(100.).unwrap())
-        .insert_price("UST10Y-PRICE", MarketScalar::unitless(99.).unwrap());
+        .insert_price(
+            "AAPL-SPOT",
+            MarketScalar::price(
+                finstack_quant_core::money::Money::new(100.0, Currency::USD).unwrap(),
+            ),
+        )
+        .insert_price(
+            "UST10Y-PRICE",
+            MarketScalar::price(
+                finstack_quant_core::money::Money::new(99.0, Currency::USD).unwrap(),
+            ),
+        );
     let config = FinstackConfig::default();
 
     let valuation = value_portfolio(

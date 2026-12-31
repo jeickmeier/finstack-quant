@@ -224,7 +224,13 @@ fn fx_volga_returns_zero_when_surface_vol_is_zero() -> finstack_quant_core::Resu
     );
     let registry = STANDARD.metrics();
 
-    let res = registry.compute(&[MetricId::Volga], &mut ctx)?;
-    assert_eq!(*res.get(&MetricId::Volga).unwrap(), 0.0);
+    let err = registry
+        .compute(&[MetricId::Volga], &mut ctx)
+        .expect_err("live FX option volatility Greeks are unavailable at zero volatility");
+    assert!(
+        err.to_string()
+            .contains("live FX option volatility Greeks are unavailable at zero volatility"),
+        "{err}"
+    );
     Ok(())
 }

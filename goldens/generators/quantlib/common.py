@@ -190,18 +190,20 @@ def constant_vol_surface(
     *,
     quote_type: str = "black_lognormal",
     strikes: list[float] | None = None,
+    expiries: list[float] | None = None,
     reference_date: str | None = None,
 ) -> dict[str, Any]:
     """Build a constant volatility surface."""
     surface_strikes = strikes or [0.5, 1.0, 2.0]
+    surface_expiries = expiries or [0.25, 1.0, 2.0]
     surface: dict[str, Any] = {
         "id": vol_surface_id,
-        "expiries": [0.25, 1.0, 2.0],
+        "expiries": surface_expiries,
         "secondary_values": surface_strikes,
         "secondary_axis": "strike",
         "quote_type": quote_type,
         "interpolation_mode": "vol",
-        "vols_row_major": [volatility] * (3 * len(surface_strikes)),
+        "vols_row_major": [volatility] * (len(surface_expiries) * len(surface_strikes)),
     }
     if reference_date is not None:
         surface["expiry_clock"] = {"reference_date": reference_date, "day_count": "act_365f", "context": {}}

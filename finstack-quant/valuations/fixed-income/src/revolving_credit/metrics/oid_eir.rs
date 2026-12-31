@@ -37,12 +37,13 @@ fn origination_schedule(context: &MetricContext) -> finstack_quant_core::Result<
 }
 
 /// Computes the EIR amortization series from the origination date and
-/// returns the total amortization; stores `oid_eir_rate` and the dated
-/// `oid_eir_amortization` / `oid_eir_carrying_value` series on the context.
+/// returns the total effective interest adjustment; stores `oid_eir_rate` and
+/// the dated `effective_interest_adjustment` / `oid_eir_carrying_value` series
+/// on the context.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct OidEirAmortizationCalculator;
+pub(crate) struct EffectiveInterestAdjustmentCalculator;
 
-impl MetricCalculator for OidEirAmortizationCalculator {
+impl MetricCalculator for EffectiveInterestAdjustmentCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let eir = origination_schedule(context)?;
         eir.record(context);
@@ -52,7 +53,7 @@ impl MetricCalculator for OidEirAmortizationCalculator {
 
 /// Computes the origination effective interest rate (decimal XIRR).
 ///
-/// Shares one solve with [`OidEirAmortizationCalculator`]: whichever of the two
+/// Shares one solve with [`EffectiveInterestAdjustmentCalculator`]: whichever of the two
 /// runs first stores both results, and the registry then skips the other.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct OidEirRateCalculator;

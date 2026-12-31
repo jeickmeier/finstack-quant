@@ -43,6 +43,9 @@ fn apply_scenario_and_revalue_succeeds() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -119,6 +122,9 @@ fn scenario_pnl_reconciles_end_to_end() {
             .fixed_rate_opt(Some(
                 rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
             ))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap()
     };
@@ -211,6 +217,9 @@ fn scenario_pnl_no_op_scenario_is_flat() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -408,6 +417,9 @@ fn single_position_portfolio() -> Portfolio {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("test should succeed");
 
@@ -602,6 +614,9 @@ fn scenario_pnl_batch_feeds_a_historical_risk_source() {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     let pos = Position::new("P", "E", "D", Arc::new(dep), 1.0, PositionUnit::Units).unwrap();

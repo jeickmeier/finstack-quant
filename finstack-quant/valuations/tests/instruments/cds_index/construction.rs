@@ -282,17 +282,29 @@ fn test_multiple_index_types_construction() {
     let end = date!(2030 - 01 - 01);
 
     let indices = vec![
-        ("CDX.NA.IG", CdsIndexParams::cdx_na_ig(42, 1, 100.0)),
-        ("CDX.NA.HY", CdsIndexParams::cdx_na_hy(39, 1, 500.0)),
-        ("iTraxx Europe", CdsIndexParams::itraxx_europe(41, 1, 25.0)),
+        (
+            "CDX.NA.IG",
+            Currency::USD,
+            CdsIndexParams::cdx_na_ig(42, 1, 100.0),
+        ),
+        (
+            "CDX.NA.HY",
+            Currency::USD,
+            CdsIndexParams::cdx_na_hy(39, 1, 500.0),
+        ),
+        (
+            "iTraxx Europe",
+            Currency::EUR,
+            CdsIndexParams::itraxx_europe(41, 1, 25.0),
+        ),
     ];
 
-    for (name, params) in indices {
+    for (name, currency, params) in indices {
         let idx = CdsIndex::from_preset(
             &params,
             finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
                 id: format!("{}-TEST", name).into(),
-                notional: Money::new(TEST_NOTIONAL, Currency::USD).expect("valid money fixture"),
+                notional: Money::new(TEST_NOTIONAL, currency).expect("valid money fixture"),
                 side: PayReceive::Pay,
                 include_valuation_date_cashflows: false,
                 start,

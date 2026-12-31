@@ -183,6 +183,9 @@ fn deposit(id: &str, notional: f64, days: i64) -> Deposit {
         .day_count(DayCount::Act360)
         .discount_curve_id("USD".into())
         .fixed_rate_opt(Some(rust_decimal::Decimal::new(45, 3)))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit")
 }

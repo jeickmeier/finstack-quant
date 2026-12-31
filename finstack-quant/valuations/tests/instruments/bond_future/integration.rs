@@ -205,6 +205,7 @@ fn create_ust_10y_future(config: TestBondFutureConfig) -> BondFuture {
         .repo_day_count(DayCount::Act360)
         .deliverable_basket(config.deliverable_basket)
         .discount_curve_id(CurveId::new(config.discount_curve_id))
+        .repo_curve_id_opt(Some(CurveId::new(config.discount_curve_id)))
         .attributes(Attributes::new())
         .build()
         .expect("Future construction should succeed")
@@ -229,6 +230,7 @@ fn try_create_ust_10y_future(
         .repo_day_count(DayCount::Act360)
         .deliverable_basket(config.deliverable_basket)
         .discount_curve_id(CurveId::new(config.discount_curve_id))
+        .repo_curve_id_opt(Some(CurveId::new(config.discount_curve_id)))
         .attributes(Attributes::new())
         .build()
 }

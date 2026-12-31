@@ -74,6 +74,9 @@ fn make_deposit_currency(id: &str, curve_id: &str, notional: f64, currency: Curr
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id(curve_id.into())
         .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.045).unwrap()))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap()
 }

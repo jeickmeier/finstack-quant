@@ -196,3 +196,38 @@ fn adjusted_history_settles_without_mixing_in_raw_spot() {
         -40_000.0
     );
 }
+
+#[test]
+fn replication_rejects_expiry_outside_surface_domain() {
+    let as_of = date!(2025 - 01 - 02);
+    let target = date!(2026 - 01 - 02);
+    let mut swap = VarianceSwap::example().expect("swap");
+    swap.vol_surface_id = "SPX-VOL".into();
+    swap.start_date = date!(2025 - 01 - 03);
+    swap.settlement_date = target;
+    swap.maturity = target;
+    let market = build_market(as_of);
+    let base = market
+        .get_surface("SPX-VOL")
+        .expect("surface")
+        .as_ref()
+        .clone();
+    let short_surface = VolSurface::from_grid(
+        base.id(),
+        &[0.1, 0.5],
+        base.secondary_values(),
+        &base.vols()[..2 * base.secondary_values().len()],
+        VolGridOpts {
+            secondary_axis: base.secondary_axis(),
+            quote_type: base.quote_type(),
+            interpolation_mode: base.interpolation_mode(),
+        },
+        None,
+    )
+    .expect("short-expiry surface");
+    let market = market.insert_surface(short_surface);
+    let error = compute_pv(&swap, &market, as_of)
+        .expect_err("out-of-range expiry must error without clamping");
+    let message = error.to_string();
+    assert!(message.contains("out of bounds"), "{message}");
+}

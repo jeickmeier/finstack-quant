@@ -63,7 +63,7 @@ pub(crate) fn register_revolving_credit_metrics(
             (DiscountMargin, super::quotes::DiscountMarginCalculator),
             (Ytm, super::quotes::YtmCalculator),
             (AllInRate, super::quotes::AllInRateCalculator),
-            (OidEirAmortization, super::oid_eir::OidEirAmortizationCalculator),
+            (EffectiveInterestAdjustment, super::oid_eir::EffectiveInterestAdjustmentCalculator),
             (OidEirRate, super::oid_eir::OidEirRateCalculator),
             (Accrued, super::quotes::AccruedInterestCalculator),
         ],
@@ -71,7 +71,7 @@ pub(crate) fn register_revolving_credit_metrics(
             ("utilization_rate", UtilizationRateCalculator),
             ("available_capacity", AvailableCapacityCalculator),
             ("weighted_average_cost", ApproxWeightedAverageCostCalculator),
-            ("draw_option_cost", DrawOptionCostCalculator),
+            ("draw_spread_attribution", DrawSpreadAttributionCalculator),
             ("price_from_dm", super::quotes::PriceFromDmCalculator),
             ("exposure_at_default", super::exposure::ExposureAtDefaultCalculator),
             ("expected_loss", super::exposure::ExpectedLossCalculator, PositionOnly),
@@ -102,16 +102,16 @@ impl MetricCalculator for AvailableCapacityCalculator {
     }
 }
 
-/// Calculator for the Monte Carlo mean draw option cost: the value to the
+/// Calculator for the Monte Carlo mean draw spread attribution: the value to the
 /// lender of the facility's simulated draws having been made at the
 /// contractual margin instead of each path's fair spread, anchored to the
 /// margin at the valuation date so only spread changes count (negative when
 /// spreads widen). Deterministic facilities have no simulated draws and
 /// report `0.0`.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct DrawOptionCostCalculator;
+pub(crate) struct DrawSpreadAttributionCalculator;
 
-impl MetricCalculator for DrawOptionCostCalculator {
+impl MetricCalculator for DrawSpreadAttributionCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
         match &facility.draw_repay_spec {
@@ -130,7 +130,7 @@ impl MetricCalculator for DrawOptionCostCalculator {
                     &context.curves,
                     context.as_of,
                 )?;
-                Ok(result.draw_option_cost.mean.amount())
+                Ok(result.draw_spread_attribution.mean.amount())
             }
         }
     }

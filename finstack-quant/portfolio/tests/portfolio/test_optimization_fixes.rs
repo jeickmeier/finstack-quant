@@ -56,6 +56,9 @@ fn test_deposit(
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()?)
 }
 
@@ -485,6 +488,9 @@ fn test_notional_weighting() -> Result<(), Box<dyn std::error::Error>> {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()?;
 
     let dep2 = Deposit::builder()
@@ -497,6 +503,9 @@ fn test_notional_weighting() -> Result<(), Box<dyn std::error::Error>> {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()?;
 
     let p1 = Position::new(
@@ -594,6 +603,9 @@ fn test_candidate_batching() -> Result<(), Box<dyn std::error::Error>> {
             .fixed_rate_opt(Some(
                 rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
             ))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()?;
 
         let cand = CandidatePosition::new(

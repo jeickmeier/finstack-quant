@@ -6,7 +6,7 @@
     "description": "FNMA 30Y 4.0% one-month dollar roll at 0% CPR with explicit settlement dates and repo curve verifying implied financing rate and roll specialness.",
     "valuation_date": "2025-01-15",
     "source": "formula",
-    "source_detail": "Implied financing rate = (coupon_income + paydown*(100-back_px)/100 - drop) / (front_px + front_accrued) * (360/roll_days) at 0% CPR over 28 days (2025-02-13 to 2025-03-13); specialness = (repo_rate - implied_rate) * 10,000 bp on flat 4.0% continuous ACT/365F repo curve.",
+    "source_detail": "Implied financing rate = (coupon_income + paydown*(100-back_px)/100 - drop) / (front_px + front_accrued) * (360/roll_days) at 0% CPR over 28 days (2025-08-14 to 2025-09-11); specialness = (repo_rate - implied_rate) * 10,000 bp on flat 4.0% continuous ACT/365F repo curve.",
     "captured_by": "finstack-quant",
     "captured_on": "2026-12-31",
     "last_reviewed_by": "finstack-quant",
@@ -22,17 +22,17 @@
     "instrument": {
       "type": "dollar_roll",
       "spec": {
-        "id": "FN30-4.0-ROLL-0225-0325-REF",
+        "id": "FN30-4.0-ROLL-0825-0925-REF",
         "agency": "fnma",
         "coupon": 0.04,
         "term": "thirty_year",
         "settlement_class": "a",
         "front_settlement_year": 2025,
-        "front_settlement_month": 2,
+        "front_settlement_month": 8,
         "back_settlement_year": 2025,
-        "back_settlement_month": 3,
-        "front_settlement_date": "2025-02-13",
-        "back_settlement_date": "2025-03-13",
+        "back_settlement_month": 9,
+        "front_settlement_date": "2025-08-14",
+        "back_settlement_date": "2025-09-11",
         "notional": {
           "amount": "10000000",
           "currency": "USD"
@@ -120,9 +120,9 @@
     }
   },
   "expected": {
-    "implied_financing_rate": -0.02140506253969851,
-    "roll_specialness": 609.1770847282489,
-    "dv01": 38.61905604877393
+    "implied_financing_rate": -0.02574344523535931,
+    "roll_specialness": 652.560911684857,
+    "dv01": 35.22412410908146
   },
   "tolerances": {
     "implied_financing_rate": {

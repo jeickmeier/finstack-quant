@@ -29,7 +29,8 @@
               "day_count": "act_360",
               "fixed_rate": "0.04",
               "discount_curve_id": "USD-OIS",
-              "attributes": {}
+              "attributes": {},
+              "business_day_convention": "modified_following"
             }
           },
           "quantity": 1.0,
@@ -52,7 +53,8 @@
               "day_count": "act_360",
               "fixed_rate": "0.04",
               "discount_curve_id": "USD-OIS",
-              "attributes": {}
+              "attributes": {},
+              "business_day_convention": "modified_following"
             }
           },
           "quantity": 1.0,

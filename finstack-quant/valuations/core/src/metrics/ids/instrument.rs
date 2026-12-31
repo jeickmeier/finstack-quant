@@ -90,9 +90,10 @@ impl MetricId {
     /// Effective interest rate that amortizes a loan's OID and fees, as a decimal.
     pub const OidEirRate: Self = Self(Cow::Borrowed("oid_eir_rate"));
 
-    /// Total OID and fee amortization of a loan under its effective interest
-    /// rate, in the facility currency.
-    pub const OidEirAmortization: Self = Self(Cow::Borrowed("oid_eir_amortization"));
+    /// Effective interest rate adjustment (total OID and fee amortization) of
+    /// a loan under its effective interest rate, in the facility currency.
+    pub const EffectiveInterestAdjustment: Self =
+        Self(Cow::Borrowed("effective_interest_adjustment"));
 
     // Convertible Metrics
 
@@ -124,6 +125,18 @@ impl MetricId {
     /// Distinct from `Dv01` and `YieldDv01`, which convert sensitivity into
     /// currency change for a 1bp move.
     pub const DurationMod: Self = Self(Cow::Borrowed("duration_mod"));
+
+    /// Effective duration computed by parallel curve bumps with cashflow
+    /// re-projection (for rate-dependent instruments such as agency MBS).
+    ///
+    /// Units: years.
+    pub const EffectiveDuration: Self = Self(Cow::Borrowed("effective_duration"));
+
+    /// Effective convexity computed by parallel curve bumps with cashflow
+    /// re-projection (for rate-dependent instruments such as agency MBS).
+    ///
+    /// Units: dimensionless (annualized second derivative divided by price).
+    pub const EffectiveConvexity: Self = Self(Cow::Borrowed("effective_convexity"));
 
     /// Yield-basis DV01 for bonds and other yield-quoted fixed-income instruments.
     ///

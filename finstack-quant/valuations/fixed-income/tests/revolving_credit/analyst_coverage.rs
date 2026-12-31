@@ -1466,7 +1466,7 @@ fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
                 ModelKey::Discounting,
                 &m,
                 AS_OF,
-                &[MetricId::OidEirAmortization],
+                &[MetricId::EffectiveInterestAdjustment],
                 Default::default(),
             )
             .expect("metrics")
@@ -1492,7 +1492,7 @@ fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
 }
 
 /// `oid_eir_rate` is requestable by itself, with no `oid_eir` spec, and equals
-/// what an `oid_eir_amortization` request stores. Both orders give one answer.
+/// what an `effective_interest_adjustment` request stores. Both orders give one answer.
 #[test]
 fn oid_effective_rate_is_requestable_directly() {
     let m = market();
@@ -1513,14 +1513,14 @@ fn oid_effective_rate_is_requestable_directly() {
             .expect("metrics")
     };
     let rate = MetricId::OidEirRate;
-    let total = MetricId::OidEirAmortization;
+    let total = MetricId::EffectiveInterestAdjustment;
     let direct = run(&["oid_eir_rate"]);
-    let side = run(&["oid_eir_amortization"]);
+    let side = run(&["effective_interest_adjustment"]);
     assert_eq!(direct.get_measures()[&rate], side.get_measures()[&rate]);
     assert_eq!(direct.get_measures()[&total], side.get_measures()[&total]);
     for ids in [
-        ["oid_eir_rate", "oid_eir_amortization"],
-        ["oid_eir_amortization", "oid_eir_rate"],
+        ["oid_eir_rate", "effective_interest_adjustment"],
+        ["effective_interest_adjustment", "oid_eir_rate"],
     ] {
         let both = run(&ids);
         assert_eq!(both.get_measures()[&rate], direct.get_measures()[&rate]);

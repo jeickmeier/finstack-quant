@@ -363,7 +363,7 @@ impl ValuationResult {
             }
             Some(ValuationDetails::RevolvingCredit(facility)) => {
                 let pv = &facility.pv;
-                let cost = &facility.draw_option_cost;
+                let cost = &facility.draw_spread_attribution;
                 if pv.mean.currency() != currency
                     || cost.mean.currency() != currency
                     || cost.num_paths != pv.num_paths
@@ -750,7 +750,7 @@ impl ValuationResult {
     /// Named Monte Carlo estimates the pricer reported beside the value.
     ///
     /// A stochastically drawn revolving facility reports `"pv"` (the facility
-    /// value) and `"draw_option_cost"` (the value to the lender of draws at the
+    /// value) and `"draw_spread_attribution"` (the value to the lender of draws at the
     /// contractual margin against the path's fair spread), both from the same
     /// paths, each with its standard error, confidence interval and path
     /// counts in the commitment currency. Every other result returns an empty
@@ -762,7 +762,7 @@ impl ValuationResult {
         match &self.details {
             Some(ValuationDetails::RevolvingCredit(details)) => IndexMap::from([
                 ("pv", &details.pv),
-                ("draw_option_cost", &details.draw_option_cost),
+                ("draw_spread_attribution", &details.draw_spread_attribution),
             ]),
             _ => IndexMap::new(),
         }
@@ -890,7 +890,7 @@ mod tests {
         .with_details(ValuationDetails::RevolvingCredit(
             RevolvingCreditValuationDetails {
                 pv: paired(100.),
-                draw_option_cost: paired(-1.),
+                draw_spread_attribution: paired(-1.),
             },
         ));
         result.capture = Some(PricingCapture {
@@ -903,7 +903,7 @@ mod tests {
             ("/capture/streamed_paths", serde_json::json!(1)),
             ("/value/currency", serde_json::json!("CAD")),
             (
-                "/details/data/draw_option_cost",
+                "/details/data/draw_spread_attribution",
                 serde_json::to_value(MoneyEstimate::deterministic(Money::from((
                     -1_i64,
                     Currency::USD,

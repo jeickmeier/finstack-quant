@@ -273,7 +273,14 @@ def _tf_inputs(name: str, spot: float) -> dict[str, Any]:
                 "ACME-DIVYIELD": {"unitless": DIVIDEND_YIELD},
                 "ACME-SPOT": {"price": {"amount": str(spot), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("ACME-VOL-QL", VOLATILITY, strikes=[50.0, 100.0, 150.0])],
+            surfaces=[
+                constant_vol_surface(
+                    "ACME-VOL-QL",
+                    VOLATILITY,
+                    strikes=[50.0, 100.0, 150.0],
+                    expiries=[0.25, 1.0, 2.0, 3.5],
+                )
+            ],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",

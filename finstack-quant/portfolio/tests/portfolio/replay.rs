@@ -87,6 +87,9 @@ mod replay_tests {
             .day_count(DayCount::Act360)
             .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.045).unwrap()))
             .discount_curve_id("USD".into())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 

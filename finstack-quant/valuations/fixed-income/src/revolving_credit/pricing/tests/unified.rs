@@ -403,10 +403,13 @@ fn captured_distribution_keeps_full_run_estimator() {
         .expect("ordinary price");
     assert_eq!(plain.pv.mean, details.pv.mean);
     assert_eq!(plain.pv.stderr, details.pv.stderr);
-    assert_eq!(plain.draw_option_cost.mean, details.draw_option_cost.mean);
     assert_eq!(
-        plain.draw_option_cost.stderr,
-        details.draw_option_cost.stderr
+        plain.draw_spread_attribution.mean,
+        details.draw_spread_attribution.mean
+    );
+    assert_eq!(
+        plain.draw_spread_attribution.stderr,
+        details.draw_spread_attribution.stderr
     );
 }
 

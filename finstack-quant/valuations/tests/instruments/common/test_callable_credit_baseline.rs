@@ -118,7 +118,9 @@ fn callable_credit_loan() -> TermLoan {
 fn apply_baseline_regime(
     overrides: &mut finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides,
 ) {
+    overrides.model_config.hw1f_mean_reversion = Some(0.0);
     overrides.model_config.hw1f_sigma = Some(BASELINE_RATE_VOL);
+    overrides.model_config.hazard_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(BASELINE_HAZARD_VOL);
     overrides.model_config.rate_credit_correlation = Some(0.0);
 }
@@ -194,6 +196,9 @@ fn callable_loan_requires_correlation_exactly_for_two_stochastic_factors() {
     for (hazard_vol, rho) in [(0.02, None), (0.0, Some(0.0))] {
         let mut loan = callable_credit_loan();
         let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.hw1f_mean_reversion = Some(0.0);
+        model.hw1f_sigma = Some(BASELINE_RATE_VOL);
+        model.hazard_mean_reversion = Some(0.0);
         model.hazard_sigma = Some(hazard_vol);
         model.rate_credit_correlation = rho;
         let err = TermLoanTreePricer
@@ -233,6 +238,9 @@ fn callable_credit_term_loan_oas_is_the_whole_spread() {
     ] {
         let mut loan = callable_credit_loan();
         let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.hw1f_mean_reversion = Some(0.0);
+        model.hw1f_sigma = Some(BASELINE_RATE_VOL);
+        model.hazard_mean_reversion = Some(0.0);
         model.hazard_sigma = Some(0.02);
         model.rate_credit_correlation = correlation;
         model.tree_steps = Some(96);
@@ -279,6 +287,9 @@ fn credit_risk_of_a_quoted_loan_moves_with_its_hazard_curve() {
 
     let mut by_price = callable_credit_loan();
     let overrides = &mut by_price.instrument_pricing_overrides;
+    overrides.model_config.hw1f_mean_reversion = Some(0.0);
+    overrides.model_config.hw1f_sigma = Some(BASELINE_RATE_VOL);
+    overrides.model_config.hazard_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(0.02);
     overrides.model_config.tree_steps = Some(40);
     overrides.market_quotes.quoted_clean_price_pct = Some(99.0);

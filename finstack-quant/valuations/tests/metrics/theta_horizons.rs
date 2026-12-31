@@ -281,6 +281,10 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "CommoditySwaption complete contractual cashflow schedule is unavailable before expiry exercise",
         ),
         ("composite", UNMODELED),
+        (
+            "dollar_roll",
+            "is a physically settled forward pair and has no standalone money-only cashflow schedule",
+        ),
         ("equity_future_option", UNMODELED),
         ("equity_option", UNMODELED),
         (
@@ -381,13 +385,6 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         (
             "deposit",
             &[("2024-01-03", Ok(10_000.0)), ("2024-07-01", Ok(10_000.0))],
-        ),
-        (
-            "dollar_roll",
-            &[
-                ("2026-03-12", Ok(1_000_000.0)),
-                ("2026-04-13", Ok(1_000_000.0)),
-            ],
         ),
         ("fx_forward", &[("2025-06-15", Ok(100_000.0))]),
         ("fx_spot", &[("2024-01-02", Ok(100_000.0))]),

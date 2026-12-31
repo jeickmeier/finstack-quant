@@ -34,6 +34,9 @@ fn build_deposit_portfolio() -> finstack_quant_portfolio::Portfolio {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit 1 should build");
 
@@ -47,6 +50,9 @@ fn build_deposit_portfolio() -> finstack_quant_portfolio::Portfolio {
         .fixed_rate_opt(Some(
             rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
         ))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit 2 should build");
 
@@ -619,6 +625,9 @@ fn credit_ticket_matches_rebalanced_linear_program() {
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD-OIS".into())
         .fixed_rate_opt(Some(rust_decimal::Decimal::new(2, 2)))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     let cash = Position::new(

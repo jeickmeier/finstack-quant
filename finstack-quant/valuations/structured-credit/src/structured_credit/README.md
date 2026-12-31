@@ -860,9 +860,7 @@ introduce a metric on the discount curve's own day count.
 
 **Yield convention**: a note's `ytm` (`TrancheMetrics::ytm`, the `Ytm`
 metric) compounds at the note's coupon frequency and measures time in the
-note's own day count, so a par 5% quarterly 30/360 note yields 5.00%; the
-`valuations.structured_credit.ytm.v1` extension's `compounding` overrides the
-frequency. A note with no current face retains its monetary claims and
+note's own day count, so a par 5% quarterly 30/360 note yields 5.00%. A note with no current face retains its monetary claims and
 reports null per-100 quotes. A note with positive face and zero surviving
 cash has a zero dirty quote. Both cases have no yield. `TrancheMetrics::effective_duration` /
 `effective_convexity` are EFFECTIVE: the note is re-projected with every discount and forward curve

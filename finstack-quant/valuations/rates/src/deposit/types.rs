@@ -137,7 +137,6 @@ impl Deposit {
             .fixed_rate_opt(Decimal::try_from(0.045).ok())
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(Attributes::new())
-            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .build()
     }
 

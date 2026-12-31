@@ -325,17 +325,21 @@ impl RevolvingCreditPricer {
             )?;
         }
 
-        let draw_option_cost = match path_schedule.path_data.as_ref() {
-            Some(path_data) if facility.is_stochastic() => {
-                Self::path_draw_option_cost(facility, as_of, path_data, &df_asof_to, sp_as_of)?
-            }
+        let draw_spread_attribution = match path_schedule.path_data.as_ref() {
+            Some(path_data) if facility.is_stochastic() => Self::path_draw_spread_attribution(
+                facility,
+                as_of,
+                path_data,
+                &df_asof_to,
+                sp_as_of,
+            )?,
             _ => 0.0,
         };
 
         let currency = facility.commitment.currency();
         Ok((
             Money::from_model_value(total_pv.get_total()?, currency)?,
-            Money::from_model_value(draw_option_cost, currency)?,
+            Money::from_model_value(draw_spread_attribution, currency)?,
         ))
     }
 
@@ -361,7 +365,7 @@ impl RevolvingCreditPricer {
     /// * `path_data` - Simulated utilization and spread on the observation grid.
     /// * `df_asof_to` - Discount factor from `as_of` used for the path's cashflows.
     /// * `sp_as_of` - Survival to `as_of` the path survivals are conditioned on.
-    fn path_draw_option_cost(
+    fn path_draw_spread_attribution(
         facility: &RevolvingCredit,
         as_of: Date,
         path_data: &ThreeFactorPathData,

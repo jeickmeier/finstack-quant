@@ -204,7 +204,9 @@ impl Pricer for RevolvingCreditPricer {
                     &details.pv,
                 )?;
                 Ok(result
-                    .with_metric_seed(Arc::new(DrawCost(details.draw_option_cost.mean.amount())))
+                    .with_metric_seed(Arc::new(DrawCost(
+                        details.draw_spread_attribution.mean.amount(),
+                    )))
                     .with_details(ValuationDetails::RevolvingCredit(details)))
             }
             _ => Err(PricingError::model_failure_with_context(

@@ -32,6 +32,9 @@ fn deposit_envelope(index: usize) -> InstrumentEnvelope {
         .maturity(date!(2025 - 02 - 01))
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD-OIS".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit fixture");
     InstrumentEnvelope::new(InstrumentJson::Deposit(deposit))

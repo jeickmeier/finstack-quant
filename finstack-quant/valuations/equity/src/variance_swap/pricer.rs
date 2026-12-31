@@ -529,7 +529,7 @@ fn cumulative_variation(
 
     let adjustment = (quote_time / t).sqrt();
     let vol_fn = |k: f64| {
-        finstack_quant_models::volatility::get_surface_vol_clamped(surface, quote_time, k)
+        finstack_quant_models::volatility::get_surface_vol(surface, quote_time, k)
             .map(|sigma| sigma * adjustment)
     };
     let annualized = carr_madan_forward_variance(strikes, fwd, t, VarianceWings::FlatBlack, vol_fn)

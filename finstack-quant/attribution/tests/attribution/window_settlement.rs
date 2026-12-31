@@ -151,7 +151,10 @@ fn caplet_paid_inside_the_window_is_in_total_pnl() {
             ))
             .insert_series(sofr_fixings(date!(2023 - 12 - 01), as_of))
     };
-    let cap: Arc<dyn Instrument> = Arc::new(CapFloor::example().unwrap());
+    let mut cap = CapFloor::example().unwrap();
+    cap.vol_type =
+        finstack_quant_valuations::instruments::rates::cap_floor::CapFloorVolType::Normal;
+    let cap: Arc<dyn Instrument> = Arc::new(cap);
     for method in every_method() {
         let pnl = attribute(&method, &cap, (&market(t0), &market(t1)), (t0, t1)).unwrap();
         assert_cash(&pnl, 25_000.0, 1e-6, &method);
@@ -194,7 +197,9 @@ fn exercised_option_paid_inside_the_window_is_in_total_pnl() {
     option.quantity = 1_000.0;
     option.expiry = expiry;
     option.div_yield_id = None;
-    option.exercise = Some(EquityOptionExercise::new(expiry, 115.0, expiry, true));
+    let mut exercise = EquityOptionExercise::new(expiry, 115.0, expiry, true);
+    exercise.discharged = true;
+    option.exercise = Some(exercise);
     let option: Arc<dyn Instrument> = Arc::new(option);
     for method in every_method() {
         let pnl = attribute(

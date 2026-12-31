@@ -86,12 +86,12 @@ fn option(expiry: Date) -> EquityOption {
         settlement: SettlementType::Cash,
         // Recorded expiry observation: exercised at 100.5, cash paid two
         // days later, both inside the attribution window.
-        exercise: Some(EquityOptionExercise::new(
-            expiry,
-            100.5,
-            expiry + time::Duration::days(2),
-            true,
-        )),
+        exercise: Some({
+            let mut ex =
+                EquityOptionExercise::new(expiry, 100.5, expiry + time::Duration::days(2), true);
+            ex.discharged = true;
+            ex
+        }),
         discount_curve_id: "USD-OIS".into(),
         spot_id: "EQ-SPOT".into(),
         vol_surface_id: "EQ-VOL".into(),

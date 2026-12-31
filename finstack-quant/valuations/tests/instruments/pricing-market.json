@@ -2591,13 +2591,19 @@
       "unitless": 0.02
     },
     "AAPL-SPOT": {
-      "unitless": 180
+      "price": {
+        "amount": "180",
+        "currency": "USD"
+      }
     },
     "AAPL-DIV": {
       "unitless": 0.01
     },
     "UST10Y-PRICE": {
-      "unitless": 98
+      "price": {
+        "amount": "98",
+        "currency": "USD"
+      }
     },
     "UST_10Y_PRICE": {
       "unitless": 100

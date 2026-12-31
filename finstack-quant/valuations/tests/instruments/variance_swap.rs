@@ -107,7 +107,7 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .expect("eur");
     let strikes: Vec<f64> = (4..=60).map(|i| 5.0 * i as f64).collect();
     let mut builder = VolSurface::builder("SHARED-VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.1, 0.5, 1.0, 2.0])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)

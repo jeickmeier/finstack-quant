@@ -311,8 +311,8 @@ pub struct OidEirSchedule {
 }
 
 impl OidEirSchedule {
-    /// Store `oid_eir_rate`, the total `oid_eir_amortization` and the dated
-    /// `oid_eir_amortization` / `oid_eir_carrying_value` series on `context`,
+    /// Store `oid_eir_rate`, the total `effective_interest_adjustment` and the dated
+    /// `effective_interest_adjustment` / `oid_eir_carrying_value` series on `context`,
     /// so requesting both metrics of one solve runs that solve once.
     pub(crate) fn record(
         &self,
@@ -323,12 +323,13 @@ impl OidEirSchedule {
         context
             .computed
             .insert(MetricId::OidEirRate, self.effective_rate);
-        context
-            .computed
-            .insert(MetricId::OidEirAmortization, self.total_amortization());
+        context.computed.insert(
+            MetricId::EffectiveInterestAdjustment,
+            self.total_amortization(),
+        );
         if !self.periods.is_empty() {
             context.store_bucketed_series(
-                MetricId::OidEirAmortization,
+                MetricId::EffectiveInterestAdjustment,
                 self.periods
                     .iter()
                     .map(|p| (p.date.to_string(), p.oid_amortization.amount())),

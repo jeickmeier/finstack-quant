@@ -80,8 +80,17 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
     // Unquoted reference: callable + credit prices on the two-factor tree at OAS=0;
     // CS01 bumps the hazard and reprices through the same tree.
     let mut unquoted = build_callable_credit_bond(as_of);
-    unquoted.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_hw1f_sigma(0.0);
+    unquoted.instrument_pricing_overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_sigma(0.0)
+        .with_hw1f_mean_reversion(0.0);
+    unquoted
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_sigma = Some(0.0);
+    unquoted
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     let base = unquoted
         .price_with_metrics(
             &market,
@@ -101,7 +110,16 @@ fn test_quoted_callable_credit_bond_risk_nonzero_and_call_aware() {
     let mut quoted = build_callable_credit_bond(as_of);
     quoted.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_quoted_clean_price_pct(105.0)
-        .with_hw1f_sigma(0.0);
+        .with_hw1f_sigma(0.0)
+        .with_hw1f_mean_reversion(0.0);
+    quoted
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_sigma = Some(0.0);
+    quoted
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     let result = quoted
         .price_with_metrics(
             &market,
@@ -170,7 +188,13 @@ fn test_unquoted_callable_explicit_models_skip_quote_spread_dependencies() {
     let as_of = date!(2025 - 01 - 01);
     let market = build_market(as_of);
     let mut bond = build_callable_credit_bond(as_of);
-    bond.instrument_pricing_overrides = InstrumentPricingOverrides::default().with_hw1f_sigma(0.0);
+    bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_sigma(0.0)
+        .with_hw1f_mean_reversion(0.0);
+    bond.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.0);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
 
     let rates_credit = bond
         .price_with_metrics(

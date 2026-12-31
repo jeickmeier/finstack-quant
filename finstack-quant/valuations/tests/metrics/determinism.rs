@@ -145,19 +145,26 @@ mod tests {
 
         let market = create_mc_market(as_of, 100.0);
         let delta = test_metric_determinism(&option, &market, as_of, MetricId::Delta, 3);
-        // The bump owner selects the "greeks_crn" scenario independently
-        // of the base-price stream.
+        // `clone_with_crn_seed` preserves a configured MC seed scenario instead
+        // of overriding it with "greeks_crn" (so Sobol profiles are never
+        // rewritten). A distinct scenario produces its own deterministic stream.
         option
             .instrument_pricing_overrides
             .model_config
             .mc_seed_scenario = Some("independent-delta".into());
-        let same = simulated_metric(&option, &market, as_of, &MetricId::Delta);
-        assert_eq!(same.to_bits(), delta.to_bits());
-        // The instrument id selects a different CRN stream for both bumps.
+        let custom_scenario = test_metric_determinism(&option, &market, as_of, MetricId::Delta, 3);
+        assert_ne!(
+            custom_scenario, delta,
+            "configured mc_seed_scenario must be preserved rather than overridden"
+        );
+        // Changing the instrument id selects a different CRN stream for both bumps.
         // An analytic fallback would incorrectly leave the Greek invariant.
         option.id = "MC_DETERMINISM_INDEPENDENT".into();
         let other = simulated_metric(&option, &market, as_of, &MetricId::Delta);
-        assert_ne!(other, delta, "delta must use the instrument's CRN stream");
+        assert_ne!(
+            other, custom_scenario,
+            "delta must use the instrument's CRN stream"
+        );
     }
 
     #[test]

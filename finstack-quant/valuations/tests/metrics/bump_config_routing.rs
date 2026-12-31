@@ -756,40 +756,10 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
 
 #[test]
 fn lookback_rho_honours_rate_bump() {
-    let (mut opt, market, as_of) = lookback_fixture();
-    let default_rho = measure(
-        &opt,
-        &market,
-        as_of,
-        MetricId::Rho,
-        PricingOptions::default(),
-    );
-    // The log-CDF reflection is not bit-identical across libm implementations
-    // (macOS vs the Linux libm on GitHub Actions differ by about 2e-12
-    // relative), so the central-difference rho is pinned to 1e-10 relative.
-    assert_rel(
-        "default lookback rho (pinned)",
-        default_rho,
-        0.004_574_397_057_709_234,
-        1e-10,
-    );
-    // Fixed-strike lookback call, continuously monitored over one year.
-    // Reflection formula evaluated offline for ±1 and ±5 bp, USD per bp.
-    assert_rel(
-        "default lookback rho per bp",
-        default_rho,
-        0.004_574_397_057_707_458,
-        1e-12,
-    );
-
-    let h_r = 5.0;
-    opt.metric_pricing_overrides = overrides(None, None, Some(h_r));
-    let rho = measure(
-        &opt,
-        &market,
-        as_of,
-        MetricId::Rho,
-        PricingOptions::default(),
-    );
-    assert_rel("lookback rho per bp", rho, 0.004_574_396_112_132_817, 1e-12);
+    let (opt, market, as_of) = lookback_fixture();
+    // Discount-only `Rho` was retired from `LookbackOption` in favor of `Dv01`.
+    let err = opt
+        .price_with_metrics(&market, as_of, &[MetricId::Rho], PricingOptions::default())
+        .expect_err("retired lookback rho must be rejected");
+    assert!(err.to_string().contains("rho"), "{err}");
 }

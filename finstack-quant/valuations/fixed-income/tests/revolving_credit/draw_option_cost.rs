@@ -377,18 +377,21 @@ fn constant_spread_at_any_level_has_zero_option_cost_on_every_path() {
         drew |= utilization.windows(2).any(|w| w[1] > w[0] + 1e-9);
     }
     assert!(drew, "the paths must carry genuine draws");
-    assert_eq!(result_details.draw_option_cost.mean.amount(), 0.0);
-    assert_eq!(result_details.draw_option_cost.stderr, Some(0.0));
+    assert_eq!(result_details.draw_spread_attribution.mean.amount(), 0.0);
+    assert_eq!(result_details.draw_spread_attribution.stderr, Some(0.0));
 
     let priced = facility
         .price_with_metrics(
             &market,
             AS_OF,
-            &[MetricId::custom("draw_option_cost")],
+            &[MetricId::custom("draw_spread_attribution")],
             PricingOptions::default(),
         )
         .expect("metric");
-    assert_eq!(priced.get_measures().get("draw_option_cost"), Some(&0.0));
+    assert_eq!(
+        priced.get_measures().get("draw_spread_attribution"),
+        Some(&0.0)
+    );
 }
 
 /// On a market-anchored path that widens, draws are made at a margin below
@@ -410,20 +413,20 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
         .insert(widening_hazard_curve())
         .expect("insert market curve");
     let (result_details, result) = super::captured(&facility, &market, AS_OF);
-    let cost = result_details.draw_option_cost.mean.amount();
+    let cost = result_details.draw_spread_attribution.mean.amount();
     assert!(cost < 0.0, "expected a negative option cost, got {cost}");
     assert!(
         result_details
-            .draw_option_cost
+            .draw_spread_attribution
             .ci_95
             .expect("confidence interval")
             .1
             .amount()
             < 0.0,
         "the whole confidence interval must be negative: {:?}",
-        result_details.draw_option_cost.ci_95
+        result_details.draw_spread_attribution.ci_95
     );
-    assert_eq!(result_details.draw_option_cost.num_paths, 32);
+    assert_eq!(result_details.draw_spread_attribution.num_paths, 32);
     assert!(
         result
             .paths
@@ -435,13 +438,13 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
         .price_with_metrics(
             &market,
             AS_OF,
-            &[MetricId::custom("draw_option_cost")],
+            &[MetricId::custom("draw_spread_attribution")],
             PricingOptions::default(),
         )
         .expect("metric");
     let metric = priced
         .get_measures()
-        .get("draw_option_cost")
+        .get("draw_spread_attribution")
         .copied()
         .expect("metric present");
     assert!(
@@ -483,7 +486,7 @@ fn draw_option_cost_is_independent_of_the_margin_level() {
             pb.draw_option_cost
         );
     }
-    assert!(a_details.draw_option_cost.mean.amount() < 0.0);
+    assert!(a_details.draw_spread_attribution.mean.amount() < 0.0);
 }
 
 /// A diagnostic sample selects physical legs independently of the estimator
@@ -513,7 +516,7 @@ fn sampled_capture_preserves_schedule_and_pair_estimates() {
         .price_with_metrics(
             &market,
             AS_OF,
-            &[MetricId::custom("draw_option_cost")],
+            &[MetricId::custom("draw_spread_attribution")],
             PricingOptions::default().with_capture(CaptureRequest {
                 paths: Some(PathRequest::sample(3, 42)),
                 tree: None,
@@ -525,10 +528,13 @@ fn sampled_capture_preserves_schedule_and_pair_estimates() {
     };
     assert_eq!(priced.value, full.pv.mean);
     assert_eq!(details.pv.ci_95, full.pv.ci_95);
-    assert_eq!(details.draw_option_cost.ci_95, full.draw_option_cost.ci_95);
     assert_eq!(
-        priced.get_measures().get("draw_option_cost"),
-        Some(&full.draw_option_cost.mean.amount())
+        details.draw_spread_attribution.ci_95,
+        full.draw_spread_attribution.ci_95
+    );
+    assert_eq!(
+        priced.get_measures().get("draw_spread_attribution"),
+        Some(&full.draw_spread_attribution.mean.amount())
     );
     let paths = priced.capture.expect("capture").paths.expect("paths");
     assert!(!paths.is_complete());

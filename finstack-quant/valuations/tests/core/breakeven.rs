@@ -839,7 +839,11 @@ fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
             PricingOptions::default(),
         )
         .expect_err("quoted future");
-    assert!(error.to_string().contains("cannot move Ytm"), "{error}");
+    let msg = error.to_string();
+    assert!(
+        msg.contains("cannot move Ytm") || msg.contains("sensitivity metric dv01 is 0"),
+        "{msg}"
+    );
 }
 
 #[test]

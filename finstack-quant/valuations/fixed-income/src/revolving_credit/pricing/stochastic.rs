@@ -636,7 +636,7 @@ impl RevolvingCreditPricer {
         let (pv, cost) = stats.finish()?;
         let details = RevolvingCreditValuationDetails {
             pv: MoneyEstimate::from_estimate(pv, currency)?,
-            draw_option_cost: MoneyEstimate::from_estimate(cost, currency)?,
+            draw_spread_attribution: MoneyEstimate::from_estimate(cost, currency)?,
         };
         if let Some(recorder) = recorder {
             publish(recorder.finish());

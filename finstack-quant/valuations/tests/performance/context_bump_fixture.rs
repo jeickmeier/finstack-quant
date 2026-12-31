@@ -74,9 +74,9 @@ pub fn market(unrelated_curves: usize) -> MarketContext {
     market.insert_surface_mut(
         VolSurface::from_grid(
             "CCM-EQ-VOL",
-            &[0.25, 1.0, 2.0],
+            &[0.001, 0.25, 1.0, 2.0],
             &[80.0, 100.0, 120.0],
-            &[0.20; 9],
+            &[0.20; 12],
             VolGridOpts {
                 secondary_axis: VolSurfaceAxis::Strike,
                 quote_type: VolQuoteType::BlackLognormal,

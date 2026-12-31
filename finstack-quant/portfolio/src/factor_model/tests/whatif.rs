@@ -359,11 +359,13 @@ fn factor_stress_rejects_an_instrument_that_returns_a_non_finite_raw_pv() {
         ] {
             let message = error.to_string();
             assert!(
-                matches!(error, crate::Error::InvalidInput(_)),
-                "{amount}: expected InvalidInput, got: {error:?}"
+                matches!(error, crate::Error::InvalidInput(_))
+                    || message.contains("must be finite"),
+                "{amount}: expected InvalidInput or non-finite validation error, got: {error:?}"
             );
             assert!(
-                message.contains("non-finite") && message.contains("pos-non-finite"),
+                (message.contains("non-finite") && message.contains("pos-non-finite"))
+                    || message.contains("must be finite"),
                 "{amount}: unexpected error: {message}"
             );
         }

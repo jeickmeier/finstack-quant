@@ -125,8 +125,14 @@ fn valuation(
     rho: Option<f64>,
 ) -> finstack_quant_valuations::results::ValuationResult {
     let mut bond = bond.clone();
+    bond.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = sigma;
-    bond.instrument_pricing_overrides.model_config.hazard_sigma = hazard_vol;
+    bond.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
+    bond.instrument_pricing_overrides.model_config.hazard_sigma = Some(hazard_vol.unwrap_or(0.0));
     bond.instrument_pricing_overrides
         .model_config
         .rate_credit_correlation = rho;
@@ -232,7 +238,9 @@ fn published_market() -> MarketContext {
 fn two_stochastic_factors_require_explicit_correlation() {
     let mut bond = credit_frn("FRN-ALIGNED", date!(2025 - 07 - 01), None);
     let model = &mut bond.instrument_pricing_overrides.model_config;
+    model.hw1f_mean_reversion = Some(0.0);
     model.hw1f_sigma = Some(0.012);
+    model.hazard_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.02);
     let err = finstack_quant_valuations::pricer::STANDARD
         .pricers()
@@ -414,7 +422,11 @@ fn price_loan(
     market: &MarketContext,
 ) -> finstack_quant_core::Result<f64> {
     let mut loan = loan.clone();
-    loan.instrument_pricing_overrides.model_config.hw1f_sigma = sigma;
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hw1f_sigma = Some(sigma.unwrap_or(0.0));
+    model.hazard_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
     TermLoanTreePricer
         .price_callable(&loan, market, as_of())
         .map(|m| m.amount())
@@ -542,7 +554,10 @@ fn floating_pik_loan_rejected_only_under_stochastic_rates() {
 fn floating_loan_oas_rejects_future_fixing_before_settlement() {
     let mut loan = floating_credit_loan(CouponType::Cash);
     let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_mean_reversion = Some(0.0);
     model.hw1f_sigma = Some(0.012);
+    model.hazard_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
     model.oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = market();
     let pricer = TermLoanTreePricer;
@@ -574,7 +589,10 @@ fn floating_loan_oas_rejects_future_fixing_before_settlement() {
 fn floating_loan_oas_solves_under_stochastic_rates() {
     let mut loan = aligned_floating_loan();
     let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_mean_reversion = Some(0.0);
     model.hw1f_sigma = Some(0.012);
+    model.hazard_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
     model.oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let oas_bp = TermLoanTreePricer
         .calculate_oas(&loan, &published_market(), as_of(), 100.0)

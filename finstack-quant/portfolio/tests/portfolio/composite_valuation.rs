@@ -53,6 +53,9 @@ pub(super) fn deposit() -> CompositeLegSpec {
         .day_count(DayCount::Act360)
         .discount_curve_id("USD-OIS".into())
         .fixed_rate_opt(Some(dec!(0.04)))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deposit");
     CompositeLegSpec::new("CASH", InstrumentJson::Deposit(deposit), 1.0)

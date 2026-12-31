@@ -80,6 +80,9 @@ pub(super) fn example_portfolio() -> Result<crate::Portfolio> {
         .maturity(maturity)
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD-OIS".into())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .map_err(|error| {
             finstack_quant_core::Error::Internal(format!("build example deposit: {error}"))

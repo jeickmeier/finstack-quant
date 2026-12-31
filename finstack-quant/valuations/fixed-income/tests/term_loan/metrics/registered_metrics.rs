@@ -121,7 +121,11 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
     );
     eir_loan.oid_eir =
         Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
-    let eir = metric(&eir_loan, MetricId::OidEirAmortization, "oid_eir_rate");
+    let eir = metric(
+        &eir_loan,
+        MetricId::EffectiveInterestAdjustment,
+        "oid_eir_rate",
+    );
     // Independent ACT/360 XIRR against USD 9.8m net funding.
     assert!((eir - 0.065_714_602_987).abs() < 1e-9, "{eir}");
 }
@@ -134,7 +138,7 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
     );
     assert!(loan.oid_eir.is_none());
     // Rec 06: `include_fees` defaults to `false`, so an omitted spec excludes the upfront fee.
-    let default_total = metric(&loan, MetricId::OidEirRate, "oid_eir_amortization");
+    let default_total = metric(&loan, MetricId::OidEirRate, "effective_interest_adjustment");
     assert!(
         default_total.abs() < 0.01,
         "default include_fees=false should exclude upfront fee, got {default_total}"
@@ -142,7 +146,7 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
     loan.oid_eir =
         Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
     let direct = metric(&loan, MetricId::OidEirRate, "oid_eir_rate");
-    let via_amortization = metric(&loan, MetricId::OidEirAmortization, "oid_eir_rate");
+    let via_amortization = metric(&loan, MetricId::EffectiveInterestAdjustment, "oid_eir_rate");
     assert!((direct - 0.065_714_602_987).abs() < 1e-9, "{direct}");
     assert!(
         (via_amortization - 0.065_714_602_987).abs() < 1e-9,
@@ -151,8 +155,13 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
 
     // One solve fills both, so the amortization is already there on a
     // rate-only request and the registry does not run its calculator.
-    let total_on_rate_request = metric(&loan, MetricId::OidEirRate, "oid_eir_amortization");
-    let total_requested = metric(&loan, MetricId::OidEirAmortization, "oid_eir_amortization");
+    let total_on_rate_request =
+        metric(&loan, MetricId::OidEirRate, "effective_interest_adjustment");
+    let total_requested = metric(
+        &loan,
+        MetricId::EffectiveInterestAdjustment,
+        "effective_interest_adjustment",
+    );
     // The entire USD 200,000 upfront fee amortizes over this bullet loan.
     assert!(
         (total_on_rate_request - 200_000.0).abs() < 0.01,

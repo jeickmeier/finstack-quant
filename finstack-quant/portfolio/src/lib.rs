@@ -42,6 +42,7 @@
 //!     .maturity(date!(2024-02-01))
 //!     .day_count(finstack_quant_core::dates::DayCount::Act360)
 //!     .discount_curve_id("USD".into())
+//!         .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
 //!     .build()
 //!     .expect("test should succeed");
 //!

@@ -35,6 +35,9 @@ fn zero_rate(
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .discount_curve_id(curve.into())
         .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap()
 }
@@ -729,6 +732,9 @@ fn notional_weight_dv01_is_book_dv01_per_unit_of_gross_notional() {
             .day_count(DayCount::Act365F)
             .discount_curve_id(curve.into())
             .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.045).expect("rate")))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("deposit")
     };

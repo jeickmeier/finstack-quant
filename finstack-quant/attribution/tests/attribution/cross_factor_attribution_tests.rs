@@ -125,6 +125,9 @@ fn single_factor_instrument_has_zero_cross_factor() {
             .day_count(DayCount::Act360)
             .fixed_rate_opt(Some(Decimal::ZERO))
             .discount_curve_id(CurveId::new("USD-OIS"))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("deposit should build"),
     ) as Arc<dyn Instrument>;

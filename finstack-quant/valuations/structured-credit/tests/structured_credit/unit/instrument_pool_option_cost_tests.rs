@@ -203,7 +203,7 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
     else {
         panic!("missing revolver details")
     };
-    let standalone = details.draw_option_cost.mean.amount();
+    let standalone = details.draw_spread_attribution.mean.amount();
     assert_eq!(
         standalone, 0.0,
         "a constant spread is anchored to the margin: {standalone}"
@@ -320,7 +320,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     else {
         panic!("missing revolver details")
     };
-    let standalone = details.draw_option_cost;
+    let standalone = details.draw_spread_attribution;
 
     let deal = pool_of(Vec::new(), spread, 0.25, 0.01);
     let mut outcomes = PathRequest::all();

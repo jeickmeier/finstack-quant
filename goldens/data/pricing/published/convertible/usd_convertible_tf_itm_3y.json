@@ -37,9 +37,6 @@
           "ratio": 10000.0
         },
         "credit_curve_id": "ACME-HAZARD",
-        "quote_compounding": {
-          "periodic": 2
-        },
         "discount_curve_id": "USD-OIS",
         "div_yield_id": "ACME-DIVYIELD",
         "id": "USD-CONVERTIBLE-TF-ITM-3Y",
@@ -53,6 +50,9 @@
         "notional": {
           "amount": "1000000",
           "currency": "USD"
+        },
+        "quote_compounding": {
+          "periodic": 2
         },
         "recovery_rate": 0.0,
         "spot_id": "ACME-SPOT",
@@ -127,7 +127,8 @@
           "expiries": [
             0.25,
             1.0,
-            2.0
+            2.0,
+            3.5
           ],
           "id": "ACME-VOL-QL",
           "interpolation_mode": "vol",
@@ -139,6 +140,9 @@
             150.0
           ],
           "vols_row_major": [
+            0.3,
+            0.3,
+            0.3,
             0.3,
             0.3,
             0.3,

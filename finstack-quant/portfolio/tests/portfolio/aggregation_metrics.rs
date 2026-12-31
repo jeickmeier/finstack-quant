@@ -131,6 +131,9 @@ fn inapplicable_positions_are_disclosed_per_metric() {
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .discount_curve_id("USD".into())
         .fixed_rate_opt(Some(rust_decimal::Decimal::try_from(0.04).expect("rate")))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     let position = Position::new(
@@ -557,6 +560,9 @@ fn embedded_option_vega_scales_with_lots_and_converts_once() {
         .instrument_pricing_overrides
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model = Some(
+        finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
     let market = market_with_eur_and_fx(1.25);
     let vega = |lots: f64| {
         let portfolio = single_book(bond.clone(), base_date(), lots);
@@ -619,6 +625,9 @@ fn metrics_use_the_valuation_fx_rate() {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .discount_curve_id("EUR".into())
         .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     let position = Position::new(
@@ -904,6 +913,9 @@ fn different_rate_steps_publish_the_same_per_bp_unit() {
             .day_count(DayCount::Act365F)
             .discount_curve_id("USD".into())
             .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         deposit.metric_pricing_overrides =
@@ -1025,7 +1037,14 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     // After retiring bond_risk_basis (VALUATIONS-BONDS-15), callable bonds always
     // report CallableOas and bullet bonds always report DirectRate, so pairing
     // them still keeps subtotals separated rather than netting incompatible bases.
-    let mixed = book(callable.clone(), bullet);
+    let mut mixed_callable = callable.clone();
+    mixed_callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model = Some(
+        finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
+    let mixed = book(mixed_callable, bullet);
     let valuation = value_portfolio(&mixed, &market, &cfg, &Default::default()).unwrap();
     let totals = aggregate_metrics(&valuation).unwrap();
     assert!(totals.get_total("dv01").is_none());
