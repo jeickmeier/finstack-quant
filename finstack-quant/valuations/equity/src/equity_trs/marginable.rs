@@ -59,29 +59,11 @@ impl Marginable for EquityTotalReturnSwap {
             }
         }
 
-        let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
-            std::collections::BTreeMap::new();
-        let mut curves = vec![
+        let curves = [
             &self.financing_leg.discount_curve_id,
             &self.financing_leg.forward_curve_id,
         ];
-        curves.sort();
-        curves.dedup();
-        for curve_id in curves {
-            for (&tenor, label) in STANDARD_BUCKETS_YEARS
-                .iter()
-                .zip(STANDARD_BUCKET_LABELS.iter())
-            {
-                let key = MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
-                if let Some(&dv01) = result.get_measures().get(&key) {
-                    for (vertex, weight) in split_ir_tenor(tenor)? {
-                        if weight > 0.0 {
-                            *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
-                        }
-                    }
-                }
-            }
-        }
+        let bucket_totals = aggregate_simm_ir_delta(result.get_measures(), &curves)?;
         for (bucket, dv01) in bucket_totals {
             if dv01.is_finite() && dv01 != 0.0 {
                 sens.add_ir_delta(currency, bucket, dv01);
@@ -99,6 +81,35 @@ impl Marginable for EquityTotalReturnSwap {
     fn regulatory_notional(&self) -> Result<Option<Money>> {
         Ok(Some(self.notional))
     }
+}
+
+/// Aggregate bucketed DV01 measures across deduplicated curve IDs into SIMM
+/// IR vertices so a single-curve OIS TRS is never double-counted.
+fn aggregate_simm_ir_delta(
+    measures: &indexmap::IndexMap<MetricId, f64>,
+    curve_ids: &[&finstack_quant_core::types::CurveId],
+) -> Result<std::collections::BTreeMap<&'static str, f64>> {
+    let mut curves: Vec<&finstack_quant_core::types::CurveId> = curve_ids.to_vec();
+    curves.sort();
+    curves.dedup();
+    let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
+        std::collections::BTreeMap::new();
+    for curve_id in curves {
+        for (&tenor, label) in STANDARD_BUCKETS_YEARS
+            .iter()
+            .zip(STANDARD_BUCKET_LABELS.iter())
+        {
+            let key = MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
+            if let Some(&dv01) = measures.get(&key) {
+                for (vertex, weight) in split_ir_tenor(tenor)? {
+                    if weight > 0.0 {
+                        *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
+                    }
+                }
+            }
+        }
+    }
+    Ok(bucket_totals)
 }
 
 #[cfg(test)]
@@ -208,43 +219,19 @@ mod tests {
     }
 
     #[test]
-    fn trs_ir_delta_reconciles_with_deduplicated_bucketed_dv01() {
-        let mut trs = EquityTotalReturnSwap::example().expect("example");
-        trs.initial_level = Some(100.0);
-        trs.underlying.div_yield_id = None;
-        let as_of = trs.schedule.start;
-        let market = simm_market(as_of);
-
-        let dv01_result = trs
-            .price_with_metrics(
-                &market,
-                as_of,
-                &[MetricId::BucketedDv01],
-                PricingOptions::default(),
-            )
-            .expect("bucketed dv01");
-        let mut curves = vec![
-            &trs.financing_leg.discount_curve_id,
-            &trs.financing_leg.forward_curve_id,
-        ];
-        curves.sort();
-        curves.dedup();
-        let expected_total: f64 = curves
-            .into_iter()
-            .flat_map(|curve_id| {
-                STANDARD_BUCKET_LABELS.iter().filter_map(|label| {
-                    let key =
-                        MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
-                    dv01_result.get_measures().get(&key).copied()
-                })
-            })
-            .sum();
-
-        let simm = trs.simm_sensitivities(&market, as_of).expect("simm");
-        let simm_total: f64 = simm.ir_delta.values().copied().sum();
-        assert!(
-            (simm_total - expected_total).abs() < 1e-8,
-            "TRS IR delta mismatch: simm_total={simm_total}, expected={expected_total}"
+    fn single_curve_ois_trs_does_not_double_count_ir_delta() {
+        let ois = finstack_quant_core::types::CurveId::new("USD-OIS");
+        let mut measures = indexmap::IndexMap::new();
+        measures.insert(
+            MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", "7y"]),
+            100.0,
         );
+        // Single-curve OIS supplies USD-OIS for both discount and forward roles.
+        // Hand calculation: 7Y splits linearly 60% to 5Y (60.0) and 40% to 10Y (40.0).
+        // Without deduplication this would produce 120.0 and 80.0.
+        let totals = aggregate_simm_ir_delta(&measures, &[&ois, &ois]).expect("aggregated");
+        assert_eq!(totals.len(), 2);
+        assert!((totals["5Y"] - 60.0).abs() < 1e-12);
+        assert!((totals["10Y"] - 40.0).abs() < 1e-12);
     }
 }

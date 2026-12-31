@@ -128,8 +128,9 @@ fn seed_scenario_lives_in_model_config() {
 fn combined_greeks_reuse_only_identical_seeded_prices() {
     // Independently tabulated with Python math.erfc for a one-year ATM
     // call at zero rates. USD per spot unit or volatility point. The 1%
-    // spot step is USD 1. Near zero, second derivatives narrow the vol
-    // step to half the initial volatility and vega becomes one-sided.
+    // spot step is USD 1. Symmetric second derivatives require min_vol >= bump
+    // (no implicit 0.5 * min_vol shrink), and vega becomes one-sided when
+    // min_vol <= bump.
     let cases = [
         (
             0.25,

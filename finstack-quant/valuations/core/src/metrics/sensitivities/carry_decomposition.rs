@@ -257,6 +257,7 @@ mod tests {
         attrs: Attributes,
         maturity: Date,
         curve_id: CurveId,
+        observed_multiplier: f64,
     }
 
     crate::impl_empty_cashflow_provider!(
@@ -294,17 +295,28 @@ mod tests {
         fn last_payment_date(&self, _: &MarketContext, _: Date) -> Result<Option<Date>> {
             Ok(Some(self.maturity))
         }
+        fn theta_observed_state(
+            &self,
+            _: &MarketContext,
+            _: Date,
+            _: Date,
+            _: crate::pricer::ModelKey,
+        ) -> Result<Option<Box<dyn Instrument>>> {
+            let mut observed = self.clone();
+            observed.observed_multiplier = 1.5;
+            Ok(Some(Box::new(observed)))
+        }
         fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
             let df = market
                 .get_discount(self.curve_id.as_str())?
                 .df_between_dates(as_of, self.maturity)?;
-            Money::new(100.0 * df, Currency::USD)
+            Money::new(self.observed_multiplier * 100.0 * df, Currency::USD)
         }
         fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
             let df = market
                 .get_discount(self.curve_id.as_str())?
                 .df_between_dates(as_of, self.maturity)?;
-            Ok(100.0 * df)
+            Ok(self.observed_multiplier * 100.0 * df)
         }
         fn clone_box(&self) -> Box<dyn Instrument> {
             Box::new(self.clone())
@@ -312,17 +324,34 @@ mod tests {
     }
 
     #[test]
-    fn carry_decomposition_conditions_from_as_of_and_does_not_write_theta_period_days() {
+    fn carry_decomposition_conditions_from_as_of_and_applies_observed_state() {
         let curve_base = date!(2025 - 01 - 02);
         let as_of = date!(2025 - 01 - 15);
         let maturity = date!(2026 - 01 - 15);
-        let curve = DiscountCurve::flat("USD-OIS", curve_base, 0.04, DayCount::Act365F)
-            .expect("settlement-dated curve");
+        // Sloped LogLinear curve anchored at curve_base (13d before as_of):
+        // log DF(0) = 0, log DF(1) = -0.02, log DF(2) = -0.10.
+        // Independently computed (Python math.exp, 2026-12-31):
+        // base_pv = 100 * DF(378/365) / DF(13/365) = 97.8106238717599865
+        // curved_pv (with theta_observed_state multiplier 1.5) = 146.7239752572561713
+        // carry_total = 48.9133513854961848 (vs 0.0053596330774752 without theta_observed_state).
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(curve_base)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([
+                (0.0, 1.0),
+                (1.0, (-0.02_f64).exp()),
+                (2.0, (-0.10_f64).exp()),
+            ])
+            .build()
+            .expect("sloped settlement-dated curve");
         let market = Arc::new(MarketContext::new().insert(curve).expect("insert"));
         let inst = Arc::new(ZeroCouponSettlementStub {
             attrs: Attributes::default(),
             maturity,
             curve_id: CurveId::new("USD-OIS"),
+            observed_multiplier: 1.0,
         });
         let base_value = inst.value(&market, as_of).expect("base value");
         let mut ctx = MetricContext::new(
@@ -332,9 +361,13 @@ mod tests {
             base_value,
             MetricContext::default_config(),
         );
-        let _carry = CarryDecompositionCalculator::default()
+        let carry = CarryDecompositionCalculator::default()
             .calculate(&mut ctx)
             .expect("carry decomposition must succeed via condition_from");
+        assert!(
+            (carry - 48.913_351_385_496_185).abs() < 1e-12,
+            "expected exact observed-state carry 48.913351385496185, got {carry}"
+        );
         assert!(
             !ctx.computed.contains_key(&MetricId::ThetaPeriodDays),
             "CarryDecompositionCalculator must not write ThetaPeriodDays"

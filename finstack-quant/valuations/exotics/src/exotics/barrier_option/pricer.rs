@@ -643,7 +643,7 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
         (sig, mv)
     };
 
-    if !min_vol.is_finite() || min_vol <= bumps.vol_bump_decimal {
+    if !min_vol.is_finite() || min_vol < bumps.vol_bump_decimal {
         return Ok(None);
     }
 
@@ -651,13 +651,25 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
     let sigma_up = validate_sigma(sigma + k_abs)?;
     let sigma_dn = validate_sigma(sigma - k_abs)?;
 
-    let signed_relative = bumps.spot_bump_decimal;
-    let h_abs = (spot * signed_relative).abs();
-    let spot_up = spot * (1.0 + signed_relative);
-    let spot_dn = spot * (1.0 - signed_relative);
-    if !spot_up.is_finite() || spot_up <= 0.0 || !spot_dn.is_finite() || spot_dn <= 0.0 {
+    let rel = bumps.spot_bump_decimal;
+    if !rel.is_finite() || !(rel > 0.0 && rel < 1.0) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spot bump fraction must be finite and in (0, 1), got {rel}"
+        )));
+    }
+    let spot_up = spot * (1.0 + rel);
+    let spot_dn = spot * (1.0 - rel);
+    if !spot_up.is_finite()
+        || !spot_dn.is_finite()
+        || spot_dn <= 0.0
+        || spot_dn >= spot
+        || spot_up <= spot
+    {
         return Ok(None);
     }
+    let up_width = spot_up - spot;
+    let dn_width = spot - spot_dn;
+    let spot_span = up_width + dn_width;
 
     let eval = |s: f64, sig: f64| -> finstack_quant_core::Result<f64> {
         let rate = zero_rate_from_df(df, t, "continuous barrier flat proxy")?;
@@ -692,11 +704,20 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
     let pv_mp = eval(spot_dn, sigma_up)?;
     let pv_mm = eval(spot_dn, sigma_dn)?;
 
-    let delta = (pv_s_up - pv_s_dn) / (2.0 * h_abs);
-    let gamma = (pv_s_up - 2.0 * pv_base + pv_s_dn) / (h_abs * h_abs);
+    let delta = (pv_s_up - pv_s_dn) / spot_span;
+    let gamma = finstack_quant_valuations_core::metrics::unequal_three_node_curvature(
+        pv_s_dn, pv_base, pv_s_up, dn_width, up_width,
+    )?;
     let vol_width = k_abs * VOL_POINTS_PER_ABSOLUTE_VOL;
     let vega = (pv_v_up - pv_v_dn) / (2.0 * vol_width);
-    let vanna = (pv_pp - pv_pm - pv_mp + pv_mm) / (4.0 * h_abs * vol_width);
+    let vanna = finstack_quant_valuations_core::metrics::central_mixed_spans(
+        pv_pp,
+        pv_pm,
+        pv_mp,
+        pv_mm,
+        spot_span,
+        2.0 * vol_width,
+    )?;
     let volga = (pv_v_up - 2.0 * pv_base + pv_v_dn) / (vol_width * vol_width);
 
     if !(delta.is_finite()
