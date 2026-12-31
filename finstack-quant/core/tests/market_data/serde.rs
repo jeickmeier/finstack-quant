@@ -1730,3 +1730,108 @@ fn fx_delta_vol_surface_requires_pair_and_roundtrips_clock() {
     let decoded: FxDeltaVolSurface = serde_json::from_value(encoded).unwrap();
     assert_eq!(decoded.expiry_clock(), Some(&clock));
 }
+
+#[test]
+fn model_param_blocks_validate_on_direct_deserialization() {
+    use finstack_quant_core::market_data::context::{StochasticVolModel, SwaptionHullWhiteModel};
+
+    for invalid_hw1f in [
+        serde_json::json!({
+            "curve_id": "   ",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "kappa": 0.03,
+            "sigma": 0.01
+        }),
+        serde_json::json!({
+            "curve_id": "USD-OIS",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "kappa": -0.01,
+            "sigma": 0.01
+        }),
+        serde_json::json!({
+            "curve_id": "USD-OIS",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "kappa": 0.03,
+            "sigma": -0.01
+        }),
+    ] {
+        assert!(
+            serde_json::from_value::<SwaptionHullWhiteModel>(invalid_hw1f.clone()).is_err(),
+            "expected direct deserialization rejection for {invalid_hw1f}"
+        );
+    }
+
+    for invalid_sv in [
+        serde_json::json!({
+            "underlying": "",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "heston",
+                "v0": 0.04,
+                "kappa": 1.0,
+                "theta": 0.04,
+                "vol_of_vol": 0.2,
+                "rho": -0.5
+            }
+        }),
+        serde_json::json!({
+            "underlying": "SPX",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "heston",
+                "v0": 0.04,
+                "kappa": 0.0,
+                "theta": 0.04,
+                "vol_of_vol": 0.2,
+                "rho": -0.5
+            }
+        }),
+        serde_json::json!({
+            "underlying": "SPX",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "rough_heston",
+                "v0": 0.04,
+                "kappa": 1.0,
+                "theta": 0.04,
+                "vol_of_vol": 0.2,
+                "rho": 1.0,
+                "hurst": 0.1
+            }
+        }),
+        serde_json::json!({
+            "underlying": "SPX",
+            "base_date": "2025-01-01",
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "rough_bergomi",
+                "eta": 1.5,
+                "hurst": 0.5,
+                "rho": -0.5
+            }
+        }),
+    ] {
+        assert!(
+            serde_json::from_value::<StochasticVolModel>(invalid_sv.clone()).is_err(),
+            "expected direct deserialization rejection for {invalid_sv}"
+        );
+    }
+
+    // Valid deterministic zero limits remain accepted on direct deserialization.
+    let zero_hw1f = serde_json::from_value::<SwaptionHullWhiteModel>(serde_json::json!({
+        "curve_id": "USD-OIS",
+        "base_date": "2025-01-01",
+        "day_count": "act_365f",
+        "kappa": 0.0,
+        "sigma": 0.0
+    }))
+    .expect("zero HW1F limits must deserialize");
+    assert_eq!(zero_hw1f.kappa, 0.0);
+    assert_eq!(zero_hw1f.sigma, 0.0);
+}

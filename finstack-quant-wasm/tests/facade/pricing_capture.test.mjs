@@ -362,8 +362,8 @@ test('typed, JSON and prepared routes expose the same actual lattice window', ()
   const equity = valuations.instruments.EquityOption.fromJson(json);
   const context = core.MarketContext.fromJson(marketJson);
   const options = { capture: { tree: { start_step: 2, levels: 3 } } };
-  const args = [fixture.as_of, 'black76', [], options];
-  const base = equity.price(marketJson, fixture.as_of, 'black76');
+  const args = [fixture.as_of, 'tree', [], options];
+  const base = equity.price(marketJson, fixture.as_of, 'tree');
   const typed = equity.price(marketJson, ...args);
   assert.deepEqual(typed.value, base.value);
   assert.equal(typed.capture.error, null);
@@ -402,12 +402,12 @@ test('typed, JSON and prepared routes expose the same actual lattice window', ()
   assert.throws(() => models.capture.treeEdgesTable(missingSibling));
   assert.deepEqual(JSON.parse(valuations.valuationResultToJson(typed)), typed);
   assert.throws(() =>
-    equity.price(marketJson, fixture.as_of, 'black76', [], {
+    equity.price(marketJson, fixture.as_of, 'tree', [], {
       capture: { tree: { levels: 0 } },
     })
   );
   assert.throws(
-    () => prepared.metricValues(context, fixture.as_of, ['delta'], 'black76', options),
+    () => prepared.metricValues(context, fixture.as_of, ['delta'], 'tree', options),
     /capture/i
   );
   assert.throws(
@@ -416,7 +416,7 @@ test('typed, JSON and prepared routes expose the same actual lattice window', ()
         json,
         marketJson,
         fixture.as_of,
-        'black76',
+        'tree',
         options
       ),
     /capture/i

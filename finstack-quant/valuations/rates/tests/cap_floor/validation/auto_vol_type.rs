@@ -186,10 +186,7 @@ fn black_metadata_requires_positive_rates() {
         let error = valid_strike
             .value(&ctx, as_of)
             .expect_err("negative Black forward");
-        assert!(
-            error.to_string().contains("positive forward and strike"),
-            "{error}"
-        );
+        assert!(error.to_string().contains("displaced forward"), "{error}");
     }
 }
 

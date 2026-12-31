@@ -428,15 +428,22 @@ test('a one-day rough Heston premium must resolve the frequency tail', () => {
     [1, 1],
   ];
   f.market.prices.DIV.unitless = 0;
-  for (const [key, unitless] of Object.entries({
-    V0: 0.01,
-    KAPPA: 2,
-    THETA: 0.01,
-    SIGMA_V: 1e-8,
-    RHO: 0,
-    HURST: 0.1,
-  }))
-    f.market.prices[`ROUGH_HESTON_${key}`] = { unitless };
+  f.market.stochastic_vol_models = [
+    {
+      underlying: f.instrument.instrument.spec.underlying_ticker,
+      base_date: f.as_of,
+      day_count: 'act_365f',
+      parameters: {
+        type: 'rough_heston',
+        v0: 0.01,
+        kappa: 2,
+        theta: 0.01,
+        vol_of_vol: 1e-8,
+        rho: 0,
+        hurst: 0.1,
+      },
+    },
+  ];
   // Black-Scholes limit at 10% volatility with the configured absolute tail budget.
   const premium = Number(
     valuations.instruments.priceInstrument(

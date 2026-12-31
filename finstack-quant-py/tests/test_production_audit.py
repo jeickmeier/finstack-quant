@@ -91,12 +91,12 @@ def test_bermudan_exercise_after_dividend_uses_ex_dividend_spot() -> None:
     controls = {"tree_steps": 201, "tree_node_budget": 67_161}
     spec["instrument_pricing_overrides"] = {"model_config": controls}
     market = MarketContext.from_json(json.dumps(f["market"]))
-    assert price_instrument(f["instrument"], market, f["as_of"], "black76", []).value.amount == pytest.approx(
+    assert price_instrument(f["instrument"], market, f["as_of"], "tree", []).value.amount == pytest.approx(
         6.846724486800689, abs=1e-9
     )
     controls["tree_node_budget"] = 67_160
     with pytest.raises(RuntimeError, match=r"requires 365 steps.+exceeding 67160 node evaluations"):
-        price_instrument(f["instrument"], market, f["as_of"], "black76", [])
+        price_instrument(f["instrument"], market, f["as_of"], "tree", [])
 
 
 def test_one_day_rough_heston_premium_requires_resolved_tail() -> None:
@@ -106,8 +106,22 @@ def test_one_day_rough_heston_premium_requires_resolved_tail() -> None:
     spec["instrument_pricing_overrides"] = {
         "model_config": {"rough_heston_fourier": {"price_abs_tol": 1e-4, "price_rel_tol": 1e-3}}
     }
-    for key, value in {"V0": 0.01, "KAPPA": 2, "THETA": 0.01, "SIGMA_V": 1e-8, "RHO": 0, "HURST": 0.1}.items():
-        f["market"]["prices"][f"ROUGH_HESTON_{key}"] = {"unitless": value}
+    f["market"]["stochastic_vol_models"] = [
+        {
+            "underlying": spec["underlying_ticker"],
+            "base_date": f["as_of"],
+            "day_count": "act_365f",
+            "parameters": {
+                "type": "rough_heston",
+                "v0": 0.01,
+                "kappa": 2.0,
+                "theta": 0.01,
+                "vol_of_vol": 1e-8,
+                "rho": 0.0,
+                "hurst": 0.1,
+            },
+        }
+    ]
     market = MarketContext.from_json(json.dumps(f["market"]))
     premium = price_instrument(f["instrument"], market, f["as_of"], "rough_heston_fourier", []).value.amount
     # Black-Scholes limit at 10% volatility with the configured absolute tail budget.

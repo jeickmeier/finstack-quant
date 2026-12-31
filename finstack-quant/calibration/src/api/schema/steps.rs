@@ -152,14 +152,10 @@ impl StepParams {
                     writes: vec![fit_id],
                 }
             }
-            StepParams::HullWhite(p) => {
-                let (kappa_key, sigma_key) =
-                    finstack_quant_models::rates::hull_white::hw1f_scalar_keys(p.curve_id.as_str());
-                StepIo {
-                    reads: vec![p.curve_id.to_string()],
-                    writes: vec![kappa_key, sigma_key],
-                }
-            }
+            StepParams::HullWhite(p) => StepIo {
+                reads: vec![p.curve_id.to_string()],
+                writes: vec![format!("swaption_hw1f/{}", p.curve_id)],
+            },
             StepParams::CapFloorHullWhite(p) => {
                 let mut reads = vec![p.discount_curve_id.to_string()];
                 if p.forward_curve_id != p.discount_curve_id {

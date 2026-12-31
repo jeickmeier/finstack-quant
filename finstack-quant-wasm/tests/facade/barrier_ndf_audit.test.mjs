@@ -111,18 +111,24 @@ test('GBM and Heston observe discrete barriers only on contractual dates', () =>
   s.rebate = { amount: '2.5', currency: 'USD' };
   s.rebate_timing = 'at_hit';
   s.div_yield_id = 'DIV';
-  s.instrument_pricing_overrides = { model_config: { mc_paths: 128 } };
+  s.instrument_pricing_overrides = { model_config: { mc_paths: 128, mc_seed_scenario: 'base' } };
   f.market.surfaces.find((surface) => surface.id === 'SPX-VOL').vols_row_major.fill(1e-8);
-  for (const [id, scalar] of Object.entries({
-    DIV: 0.2231435513142097,
-    HESTON_KAPPA: 1,
-    HESTON_THETA: 1e-16,
-    HESTON_V0: 1e-16,
-    HESTON_SIGMA_V: 1e-12,
-    HESTON_RHO: 0,
-  })) {
-    f.market.prices[id] = { unitless: scalar };
-  }
+  f.market.prices.DIV = { unitless: 0.2231435513142097 };
+  f.market.stochastic_vol_models = [
+    {
+      underlying: s.underlying_ticker,
+      base_date: f.as_of,
+      day_count: 'act_365f',
+      parameters: {
+        type: 'heston',
+        v0: 1e-16,
+        kappa: 1,
+        theta: 1e-16,
+        vol_of_vol: 1e-12,
+        rho: 0,
+      },
+    },
+  ];
   for (const model of ['monte_carlo_gbm', 'monte_carlo_heston']) {
     s.monitoring = { type: 'continuous' };
     assert.ok(Math.abs(value(f, f.as_of, model) - 2.5) < 1e-10);

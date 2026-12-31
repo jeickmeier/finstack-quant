@@ -22,10 +22,10 @@ use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_equity::EQUITY;
 use time::macros::date;
 
-/// Build an ATM market with rBergomi scalar parameters injected.
+/// Build an ATM market with a scoped rough Bergomi `StochasticVolModel` block.
 ///
-/// `ROUGH_BERGOMI_ETA` / `ROUGH_BERGOMI_HURST` / `ROUGH_BERGOMI_RHO` are unitless market
-/// scalars read by the pricer; the rest is a flat-vol Black-Scholes market.
+/// `eta`, `hurst`, and `rho` are read from `StochasticVolParameters::RoughBergomi`
+/// scoped to the option's underlying; the rest is a flat-vol Black-Scholes market.
 fn rbergomi_market(
     as_of: finstack_quant_core::dates::Date,
     spot: f64,

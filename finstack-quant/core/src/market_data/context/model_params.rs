@@ -17,7 +17,8 @@ use std::sync::Arc;
 /// Exact zero `kappa` and `sigma` are admitted so callers supporting the
 /// deterministic limit can represent it explicitly without fallback defaults.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "SwaptionHullWhiteModelWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct SwaptionHullWhiteModel {
     /// Discount curve identifier scoping this fitted parameter block.
     pub curve_id: CurveId,
@@ -156,10 +157,38 @@ impl StochasticVolParameters {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SwaptionHullWhiteModelWire {
+    curve_id: CurveId,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+    base_date: Date,
+    day_count: DayCount,
+    kappa: f64,
+    sigma: f64,
+}
+
+impl TryFrom<SwaptionHullWhiteModelWire> for SwaptionHullWhiteModel {
+    type Error = Error;
+
+    fn try_from(wire: SwaptionHullWhiteModelWire) -> Result<Self> {
+        let model = Self {
+            curve_id: wire.curve_id,
+            base_date: wire.base_date,
+            day_count: wire.day_count,
+            kappa: wire.kappa,
+            sigma: wire.sigma,
+        };
+        validate_swaption_hw1f(&model)?;
+        Ok(model)
+    }
+}
+
 /// Complete stochastic-volatility parameter block scoped to an underlying,
 /// calibration origin date, and model clock.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "StochasticVolModelWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct StochasticVolModel {
     /// Non-blank underlying identifier (for example, `"SPX"` or `"AAPL"`).
     pub underlying: String,
@@ -171,6 +200,31 @@ pub struct StochasticVolModel {
     pub day_count: DayCount,
     /// Complete model parameters for this underlying and clock.
     pub parameters: StochasticVolParameters,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StochasticVolModelWire {
+    underlying: String,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+    base_date: Date,
+    day_count: DayCount,
+    parameters: StochasticVolParameters,
+}
+
+impl TryFrom<StochasticVolModelWire> for StochasticVolModel {
+    type Error = Error;
+
+    fn try_from(wire: StochasticVolModelWire) -> Result<Self> {
+        let model = Self {
+            underlying: wire.underlying,
+            base_date: wire.base_date,
+            day_count: wire.day_count,
+            parameters: wire.parameters,
+        };
+        validate_stochastic_vol(&model)?;
+        Ok(model)
+    }
 }
 
 impl StochasticVolModel {
@@ -219,6 +273,79 @@ fn validate_heston_fields(
     Ok(())
 }
 
+fn validate_swaption_hw1f(model: &SwaptionHullWhiteModel) -> Result<()> {
+    if model.curve_id.as_str().trim().is_empty() {
+        return Err(Error::Validation(
+            "swaption Hull-White model requires a non-blank curve_id".into(),
+        ));
+    }
+    if !model.kappa.is_finite() || model.kappa < 0.0 {
+        return Err(Error::Validation(format!(
+            "swaption Hull-White kappa must be finite and non-negative, got {}",
+            model.kappa
+        )));
+    }
+    if !model.sigma.is_finite() || model.sigma < 0.0 {
+        return Err(Error::Validation(format!(
+            "swaption Hull-White sigma must be finite and non-negative, got {}",
+            model.sigma
+        )));
+    }
+    Ok(())
+}
+
+fn validate_stochastic_vol(model: &StochasticVolModel) -> Result<()> {
+    if model.underlying.trim().is_empty() {
+        return Err(Error::Validation(
+            "stochastic volatility model requires a non-blank underlying identifier".into(),
+        ));
+    }
+    match model.parameters {
+        StochasticVolParameters::Heston {
+            v0,
+            kappa,
+            theta,
+            vol_of_vol,
+            rho,
+        } => {
+            validate_heston_fields("Heston", v0, kappa, theta, vol_of_vol, rho)?;
+        }
+        StochasticVolParameters::RoughHeston {
+            v0,
+            kappa,
+            theta,
+            vol_of_vol,
+            rho,
+            hurst,
+        } => {
+            validate_heston_fields("rough Heston", v0, kappa, theta, vol_of_vol, rho)?;
+            if !hurst.is_finite() || !(0.0 < hurst && hurst < 0.5) {
+                return Err(Error::Validation(format!(
+                    "rough Heston hurst must be finite and in (0, 0.5), got {hurst}"
+                )));
+            }
+        }
+        StochasticVolParameters::RoughBergomi { eta, hurst, rho } => {
+            if !eta.is_finite() || eta < 0.0 {
+                return Err(Error::Validation(format!(
+                    "rough Bergomi eta must be finite and non-negative, got {eta}"
+                )));
+            }
+            if !hurst.is_finite() || !(0.0 < hurst && hurst < 0.5) {
+                return Err(Error::Validation(format!(
+                    "rough Bergomi hurst must be finite and in (0, 0.5), got {hurst}"
+                )));
+            }
+            if !rho.is_finite() || !(-1.0 < rho && rho < 1.0) {
+                return Err(Error::Validation(format!(
+                    "rough Bergomi rho must be finite and in (-1, 1), got {rho}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl MarketContext {
     /// Install a complete swaption/tree Hull–White parameter block atomically.
     ///
@@ -231,23 +358,7 @@ impl MarketContext {
     ///
     /// Returns `Error::Validation` for a blank `curve_id` or negative/non-finite parameters.
     pub fn insert_swaption_hw1f_mut(&mut self, model: SwaptionHullWhiteModel) -> Result<()> {
-        if model.curve_id.as_str().trim().is_empty() {
-            return Err(Error::Validation(
-                "swaption Hull-White model requires a non-blank curve_id".into(),
-            ));
-        }
-        if !model.kappa.is_finite() || model.kappa < 0.0 {
-            return Err(Error::Validation(format!(
-                "swaption Hull-White kappa must be finite and non-negative, got {}",
-                model.kappa
-            )));
-        }
-        if !model.sigma.is_finite() || model.sigma < 0.0 {
-            return Err(Error::Validation(format!(
-                "swaption Hull-White sigma must be finite and non-negative, got {}",
-                model.sigma
-            )));
-        }
+        validate_swaption_hw1f(&model)?;
         Arc::make_mut(&mut self.swaption_hw1f_models).insert(model.curve_id.clone(), model);
         self.invalidate_scratch_tokens();
         Ok(())
@@ -310,54 +421,7 @@ impl MarketContext {
     /// Returns `Error::Validation` for a blank `underlying` or parameters
     /// outside the model's admissible domain.
     pub fn insert_stochastic_vol_model_mut(&mut self, model: StochasticVolModel) -> Result<()> {
-        if model.underlying.trim().is_empty() {
-            return Err(Error::Validation(
-                "stochastic volatility model requires a non-blank underlying identifier".into(),
-            ));
-        }
-        match model.parameters {
-            StochasticVolParameters::Heston {
-                v0,
-                kappa,
-                theta,
-                vol_of_vol,
-                rho,
-            } => {
-                validate_heston_fields("Heston", v0, kappa, theta, vol_of_vol, rho)?;
-            }
-            StochasticVolParameters::RoughHeston {
-                v0,
-                kappa,
-                theta,
-                vol_of_vol,
-                rho,
-                hurst,
-            } => {
-                validate_heston_fields("rough Heston", v0, kappa, theta, vol_of_vol, rho)?;
-                if !hurst.is_finite() || !(0.0 < hurst && hurst < 0.5) {
-                    return Err(Error::Validation(format!(
-                        "rough Heston hurst must be finite and in (0, 0.5), got {hurst}"
-                    )));
-                }
-            }
-            StochasticVolParameters::RoughBergomi { eta, hurst, rho } => {
-                if !eta.is_finite() || eta < 0.0 {
-                    return Err(Error::Validation(format!(
-                        "rough Bergomi eta must be finite and non-negative, got {eta}"
-                    )));
-                }
-                if !hurst.is_finite() || !(0.0 < hurst && hurst < 0.5) {
-                    return Err(Error::Validation(format!(
-                        "rough Bergomi hurst must be finite and in (0, 0.5), got {hurst}"
-                    )));
-                }
-                if !rho.is_finite() || !(-1.0 < rho && rho < 1.0) {
-                    return Err(Error::Validation(format!(
-                        "rough Bergomi rho must be finite and in (-1, 1), got {rho}"
-                    )));
-                }
-            }
-        }
+        validate_stochastic_vol(&model)?;
         let key = model.key();
         Arc::make_mut(&mut self.stochastic_vol_models).insert(key, model);
         self.invalidate_scratch_tokens();

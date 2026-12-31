@@ -21,8 +21,8 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 /// hybrid quadratic-exponential scheme with Volterra integral evaluation at every step.
 /// The discretization is O(n^2) per path due to the non-Markovian variance kernel.
 ///
-/// Rough Heston parameters are read from market scalars with the `ROUGH_HESTON_*`
-/// prefix — see [`super::rough_heston_fourier`] for the full key listing.
+/// Rough Heston parameters are read from the scoped `StochasticVolModel`
+/// block (`StochasticVolModelKind::RoughHeston`) for the option's underlying.
 pub(crate) struct EquityOptionRoughHestonMcPricer;
 
 impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonMcPricer {
