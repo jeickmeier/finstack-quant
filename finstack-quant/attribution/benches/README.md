@@ -1,108 +1,66 @@
 # finstack-quant-attribution benchmarks
 
-Criterion benchmarks for the P&L attribution entry points. The crate sets
-`autobenches = false` in [`../Cargo.toml`](../Cargo.toml), so a new file here does
-nothing until it is added as a `[[bench]]` target. Two targets are registered, both
-`harness = false`:
+Two Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
+`harness = false`. The crate sets `autobenches = false`, so a new file here is
+inert until it is added as a `[[bench]]` target.
 
-| Target | Scope |
-|--------|-------|
-| `attribution` | Fixed-size cost of every public hot path at one representative size |
-| `attribution_scale` | How cost grows with book size, curve count, and methodology |
+| Target | Measures |
+| --- | --- |
+| `attribution` | Each public call at one size |
+| `attribution_scale` | Growth with the number of bonds, positions and curves |
 
-The split matters. `attribution` answers "how expensive is this call"; only
-`attribution_scale` can catch a super-linear term, and it does so by reporting
-`Throughput::Elements` so ns-per-instrument (or ns-per-curve) is comparable
-across sizes. Shared fixtures live in [`support/fixtures.rs`](support/fixtures.rs)
-and are built outside `b.iter`.
-
-Both targets attribute across the same shape of market move unless a case
-says otherwise: a flat `USD-OIS` `DiscountCurve` at 4%, shifted between
-`market_t0` and `market_t1`. `attribution.rs` uses a 5 bp shift;
-`attribution_scale.rs` uses 1 bp. Lean-market instruments are vanilla
-fixed-coupon `Bond`s (1M notional, 5% coupon). Fat-market cases add unused
-hazard, inflation, FX, and spot families so extract/restore cost is visible.
-
-## `attribution` benchmarks
-
-Legacy top-level ids (no `benchmark_group`, preserved for `--baseline`
-compare) plus the `attribution_hot_paths` group:
-
-| Id | Measures |
-|----|----------|
-| `parallel_1_bond` | `attribute_pnl` (`Parallel`) with `ExecutionPolicy::Parallel`, single 5y bond |
-| `waterfall_1_bond` | `attribute_pnl` (`Waterfall`) over `default_waterfall_order()`, single 5y bond |
-| `parallel_5_bonds` | The parallel path looped over 5 bonds with maturities spread 3y–11y |
-| `simple_bridge_1_bond` | Two-reprice baseline |
-| `metrics_based_precomputed_1_bond` | Linear decomposition with `price_with_metrics` outside the timer |
-| `taylor_1_bond` / `taylor_gamma_1_bond` | First-order vs `include_gamma` Taylor |
-| `parallel_serial_1_bond` | Same bond under `ExecutionPolicy::Serial` |
-| `parallel_fat_market_1_bond` / `waterfall_fat_market_1_bond` | Lean bond against a multi-family book market |
-| `equity_parallel_1` | Spot equity (scalars + carry, no YTM flat-curve work) |
-| `fx_translate_1_bond` | `translate_to_target_currency` on a precomputed EUR attribution |
-| `long_rows_1_bond` | `pnl_attribution_long_rows` |
-| `snapshot_extract_restore_rates` / `snapshot_extract_restore_all_fat` | `MarketSnapshot::extract` + `restore_market` |
-| `return_contribution_1k` / `_brinson_1k` / `_json_1k` | Weight × return contribution |
-| `spec_execute_1_bond` | `attribute_pnl_envelope` reconstruction + parallel |
-
-## `attribution_scale` benchmarks
-
-| Group | Ids | Measures |
-|-------|-----|----------|
-| `attribution` | `<method>/{10,100,1000}` for `simple_bridge`, `metrics_based`, `metrics_based_precomputed`, `parallel`, `parallel_serial`, `waterfall`, `taylor` | Per-instrument cost at three book sizes |
-| `attribution_credit` | `parallel_with_credit_model/200` | `attribute_pnl_envelope` over 200 specs carrying a `CreditFactorModel` |
-| `return_contribution` | `gross/{100,1000,10000}`, `brinson/{100,1000,10000}` | Weight × return and Brinson-Fachler roll-up |
-| `snapshot_extract_restore` | `rates/{1,10,50}` | Extract + restore vs curve count |
-
-`pnl_bridge` is the intended baseline: two reprices, no factor loop.
-`metrics_based` still includes two `price_with_metrics` calls inside the
-timer; `metrics_based_precomputed` isolates the linear decomposition.
-
-Both original groups set `sample_size(10)` because N = 1000 waterfall /
-parallel would take minutes at Criterion's default of 100 samples. The
-return-contribution and snapshot groups use 20 samples. Treat single-run
-deltas with suspicion and use `--save-baseline` / `--baseline`.
-
-## Run
-
-```bash
-cargo bench -p finstack-quant-attribution --bench attribution
-cargo bench -p finstack-quant-attribution --bench attribution_scale
-cargo bench -p finstack-quant-attribution -- --quick
-cargo bench -p finstack-quant-attribution -- taylor            # filter by id substring
-cargo bench -p finstack-quant-attribution -- --save-baseline before
-cargo bench -p finstack-quant-attribution -- --baseline before
+```sh
+mise run rust-bench-crate -- finstack-quant-attribution attribution
+mise run rust-bench-crate -- finstack-quant-attribution attribution_scale --filter '^attribution/taylor/'
+mise run rust-bench-crate -- finstack-quant-attribution attribution_scale --test
 ```
 
-Benchmarks are measurement tasks, not gates: they are not run by `mise run rust-test`
-(nextest), not by `mise run all`, and not by CI. `mise run rust-lint` and
-`mise run rust-fix` do not compile Criterion targets. Workspace-wide measurement goes through `mise run rust-bench` (reduced
-sampling, tunable via `FQ_BENCH_SAMPLE_SIZE`, `FQ_BENCH_WARM_UP_TIME`,
-`FQ_BENCH_MEASUREMENT_TIME`, `FQ_BENCH_NRESAMPLES`), with
-`mise run rust-bench-baseline` and `mise run rust-bench-compare` (fails above a 10%
-median regression).
+Every input is built in the bench, outside the timed loop unless the table says
+otherwise. A bench checks no results. Those checks are in the crate's
+[tests](../tests).
 
-Criterion writes to `target/criterion/<group>/<id>/report/index.html` for
-grouped benches. Legacy `attribution` ids sit at the top level:
-`target/criterion/<id>/report/index.html`. The `mise run rust-bench*` tasks pass
-`--noplot`.
+The bonds have a 5% coupon and a notional of one million. The two markets are one
+day apart. The USD discount curve is flat at 4% on eight knots and moves by 5 bp
+in `attribution` and by 1 bp in `attribution_scale`. The `fat_market` and
+`all_fat` cases add a hazard curve and an inflation curve of ten knots, an FX rate
+and an equity price. The bond does not use them, so these cases show the cost of
+saving and restoring more market data.
 
-## Conventions when adding a case
+## `attribution`
 
-- Put a fixed-size case in `attribution` and a size sweep in `attribution_scale`.
-  Do not add a sweep to the hot-paths target — it is read as absolute cost.
-- Build fixtures outside `b.iter` via [`support/fixtures.rs`](support/fixtures.rs).
-- Set `group.throughput(Throughput::Elements(n))` on any size sweep.
-- Register the function in the target's `criterion_group!`. A new function
-  added to neither runs silently as a no-op.
-- Keep the three legacy ids (`parallel_1_bond`, `waterfall_1_bond`,
-  `parallel_5_bonds`) stable so `--baseline` compares stay valid.
+The first three ids have no group. The others are in `attribution_hot_paths`.
 
-## See also
+| Case | Measures |
+| --- | --- |
+| `parallel_1_bond` | `attribute_pnl` with the parallel method on a 5-year bond, run in parallel |
+| `waterfall_1_bond` | The waterfall method in the default factor order |
+| `parallel_5_bonds` | The parallel method on five bonds of 3 to 11 years |
+| `simple_bridge_1_bond` | `pnl_bridge`, which prices twice |
+| `metrics_based_precomputed_1_bond` | `attribute_pnl_metrics_based` on valuations made before timing |
+| `taylor_1_bond`, `taylor_gamma_1_bond` | The Taylor method without and with gamma |
+| `parallel_serial_1_bond` | The parallel method, run serially |
+| `parallel_fat_market_1_bond`, `waterfall_fat_market_1_bond` | The same bond with more market data |
+| `equity_parallel_1` | A spot equity position |
+| `fx_translate_1_bond` | `translate_to_target_currency` from EUR to USD |
+| `long_rows_1_bond` | `to_long_table` |
+| `snapshot_extract_restore_rates`, `snapshot_extract_restore_all_fat` | `MarketSnapshot::extract` and `restore_market` |
+| `return_contribution_1k`, `return_contribution_brinson_1k`, `return_contribution_json_1k` | 1,000 positions: weight times return, with Brinson effects, and from and to JSON |
+| `spec_execute_1_bond` | `attribute_pnl_envelope`, which rebuilds the market from the spec |
 
-- [`../README.md`](../README.md) — crate overview, methodology table, and the test tree
-  under [`../tests/`](../tests)
-- [`../../portfolio/benches/README.md`](../../portfolio/benches/README.md) — book-level
-  attribution, including the method-owned controls and Rayon thresholds
-- [`../../valuations/benches/README.md`](../../valuations/benches/README.md) — the
-  underlying instrument pricing these benchmarks call twice per attribution
+## `attribution_scale`
+
+| Group | Cases | Sizes |
+| --- | --- | --- |
+| `attribution` | `simple_bridge`, `metrics_based`, `metrics_based_precomputed`, `parallel`, `parallel_serial`, `waterfall`, `taylor` | 10, 100 and 1,000 bonds of 1 to 10 years |
+| `attribution_credit` | `parallel_with_credit_model` | 200 bond specs that share a credit factor model |
+| `return_contribution` | `gross`, `brinson` | 100, 1,000 and 10,000 positions |
+| `snapshot_extract_restore` | `rates` | 1, 10 and 50 discount curves |
+
+`simple_bridge` is the baseline for the methods. `metrics_based` includes the two
+valuations of each bond. The first two groups take 10 samples and the others 20.
+
+## Timings
+
+This file holds no timings. Criterion writes them to `target/criterion/`. Use
+`--save-baseline <name>` and `--baseline <name>` to compare two revisions. Keep
+the three ids without a group stable for those comparisons.

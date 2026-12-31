@@ -1,23 +1,7 @@
-//! P&L attribution scaling benchmarks.
+//! Growth of each attribution method with the number of bonds, positions and curves.
 //!
-//! Measures the per-instrument cost of each public attribution entry point
-//! in [`finstack_quant_attribution`] across realistic portfolio sizes
-//! (N ∈ {10, 100, 1000}). All methodologies run against the same pair of
-//! market states (`market_t0`, `market_t1`) and as-of dates so the numbers
-//! are directly comparable. The shift between `market_t0` and `market_t1`
-//! is a 1bp parallel move of the flat USD discount curve — small enough to
-//! be realistic, large enough that every methodology has something to
-//! decompose.
-//!
-//! The bench group name is `"attribution"` to match the existing style of
-//! `attribution.rs`; individual bench ids are `"<method>/<N>"`.
-//!
-//! Note: `pnl_bridge` is the minimal baseline (two reprices, no
-//! factor loop). The other methodologies all add factor iteration on top
-//! and should be benchmarked against the baseline to quantify that cost.
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
+//! The two markets are one day and a 1 bp parallel move of a flat USD curve apart.
+//! `pnl_bridge` is the baseline: it prices twice and has no factor loop.
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -30,7 +14,7 @@ use finstack_quant_attribution::{
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::money::Money;
+use finstack_quant_core::market_data::context::{CurveState, MarketContext, MarketContextState};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::MatchingConfig;
@@ -45,8 +29,8 @@ use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::metrics::MetricId;
 use fixtures::{
-    BASE_RATE, BondMarkets, USD_OIS, market_state, multi_curve_market, return_contribution_spec,
-    sample_bond_idx,
+    BASE_RATE, BondMarkets, USD_OIS, build_flat_curve, calendar_date, return_contribution_spec,
+    sample_bond,
 };
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -55,6 +39,48 @@ use time::Month;
 
 const SHIFT_BP: f64 = 1.0;
 const PORTFOLIO_SIZES: &[usize] = &[10, 100, 1000];
+
+fn sample_bond_idx(idx: usize) -> Bond {
+    sample_bond(&format!("BENCH-BOND-{idx}"), 1 + (idx % 10) as i32)
+}
+
+/// Two markets of `n` flat discount curves, one basis point apart.
+fn multi_curve_market(n: usize) -> (MarketContext, MarketContext) {
+    let as_of = calendar_date(2025, 1, 15);
+    let mut t0 = MarketContext::new();
+    let mut t1 = MarketContext::new();
+    for i in 0..n {
+        let id = format!("USD-OIS-{i}");
+        t0.insert_mut(build_flat_curve(&id, as_of, BASE_RATE))
+            .expect("insert market curve");
+        t1.insert_mut(build_flat_curve(&id, as_of, BASE_RATE + 0.0001))
+            .expect("insert market curve");
+    }
+    (t0, t1)
+}
+
+fn market_state(as_of: Date, rate: f64, curve_id: &str) -> MarketContextState {
+    MarketContextState {
+        published_fixings: Default::default(),
+        schema_version: finstack_quant_core::wire::SchemaVersion::CURRENT,
+        curves: vec![CurveState::Discount(build_flat_curve(
+            curve_id, as_of, rate,
+        ))],
+        fx: None,
+        surfaces: vec![],
+        prices: BTreeMap::new(),
+        series: vec![],
+        inflation_indices: vec![],
+        dividends: vec![],
+        credit_indices: vec![],
+        fx_delta_vol_surfaces: vec![],
+        hierarchy: None,
+        overnight_projections: Default::default(),
+        student_t_fits: Vec::new(),
+        cap_floor_hw1f_models: Vec::new(),
+        vol_cubes: vec![],
+    }
+}
 
 /// Shared inputs for every methodology. Built once per N per benchmark run
 /// so we don't re-allocate curves inside `b.iter`.
@@ -224,10 +250,7 @@ fn run_taylor(fx: &Fixture, taylor_cfg: &TaylorAttributionConfig) {
 
 fn bench_attribution_scale(c: &mut Criterion) {
     let mut group = c.benchmark_group("attribution");
-    // Full-fat sampling on a 1000-instrument portfolio with waterfall/parallel
-    // attribution is pathologically slow, so we shrink the sample count. The
-    // default (100) would take minutes per size; 10 samples is enough to see
-    // scaling trends for regression tracking.
+    // 1,000 bonds take too long at the default of 100 samples.
     group.sample_size(10);
 
     let waterfall_order = default_waterfall_order();
@@ -297,7 +320,7 @@ fn bench_attribution_scale(c: &mut Criterion) {
     group.finish();
 }
 
-// PR-12: 200-position portfolio with a credit factor model
+// Credit factor model
 
 use finstack_quant_attribution::{AttributionEnvelope, AttributionSpec};
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
@@ -399,21 +422,9 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
     .expect("valid supplied credit model")
 }
 
-/// Build a bond spec with issuer ID metadata.
+/// A bond whose issuer is in the credit model.
 fn sample_bond_with_issuer(idx: usize) -> Bond {
-    let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let years = 1 + (idx % 10) as i32;
-    let maturity = Date::from_calendar_date(2025 + years, Month::January, 1).unwrap();
-    let mut bond = Bond::fixed(
-        format!("BENCH-BOND-{idx}"),
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        issue,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        USD_OIS,
-    )
-    .unwrap();
+    let mut bond = sample_bond_idx(idx);
     bond.attributes = Attributes::new().with_meta("credit::issuer_id", format!("BENCH-BOND-{idx}"));
     bond
 }
@@ -501,7 +512,7 @@ fn bench_snapshot_scale(c: &mut Criterion) {
     let mut group = c.benchmark_group("snapshot_extract_restore");
     group.sample_size(20);
     for &n in &[1_usize, 10, 50] {
-        let (t0, t1, _) = multi_curve_market(n);
+        let (t0, t1) = multi_curve_market(n);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::new("rates", n), &(t0, t1), |b, (t0, t1)| {
             b.iter(|| {

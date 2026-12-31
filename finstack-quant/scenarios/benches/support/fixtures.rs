@@ -1,36 +1,27 @@
-//! Shared fixtures for scenarios Criterion targets.
-//!
-//! Built once outside `b.iter`. Apply helpers clone the market (and optional
-//! model / instruments) so fixture construction is not folded into engine cost.
+//! Bonds, scenarios and the timing loop shared by the scenarios benches.
 
-#![allow(dead_code)]
-#![allow(missing_docs)]
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
-
+use criterion::Bencher;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor, build_periods};
-use finstack_quant_core::market_data::bumps::MarketDataTarget;
+use finstack_quant_core::dates::{Date, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve, Seniority};
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::CurveId;
+use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_scenarios::{
-    ApplicationReport, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
+    ApplicationReport, CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use indexmap::IndexMap;
+use std::hint::black_box;
 use time::Month;
 use time::macros::date;
 
 pub const AS_OF: Date = date!(2025 - 01 - 01);
 pub const USD_SOFR: &str = "USD_SOFR";
 
+/// Bootstrap a hazard curve from par CDS spreads in bp. The curve keeps its quotes,
+/// which a par CDS shock replays.
 pub fn calibrate_hazard(
     base_date: Date,
     discount: &DiscountCurve,
@@ -121,195 +112,27 @@ pub fn spec(id: &str, operations: Vec<OperationSpec>) -> ScenarioSpec {
     }
 }
 
-fn discount_knots() -> [(f64, f64); 8] {
-    [
-        (0.0, 1.0),
-        (0.25, 0.99),
-        (0.5, 0.98),
-        (1.0, 0.96),
-        (2.0, 0.92),
-        (5.0, 0.82),
-        (10.0, 0.65),
-        (30.0, 0.35),
-    ]
-}
-
-pub fn discount_curve(id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(AS_OF)
-        .day_count(DayCount::Act365F)
-        .knots(discount_knots())
-        .interp(InterpStyle::MonotoneConvex)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
-}
-
-pub fn lean_market() -> MarketContext {
-    MarketContext::new()
-        .insert(discount_curve(USD_SOFR))
-        .expect("insert market curve")
-}
-
-/// Hierarchy `{root}/USD/{id}` with one `target(id)` per leaf, loaded through serde.
-fn single_branch_hierarchy(
-    root: &str,
-    ids: &[String],
-    target: fn(CurveId) -> MarketDataTarget,
-) -> MarketDataHierarchy {
-    let leaves: Vec<serde_json::Value> = ids
-        .iter()
-        .map(|id| {
-            serde_json::json!({
-                "name": id,
-                "node": { "targets": [target(CurveId::from(id.as_str()))] },
-            })
-        })
-        .collect();
-    serde_json::from_value(serde_json::json!({
-        "roots": [{
-            "name": root,
-            "node": { "children": [{ "name": "USD", "node": { "children": leaves } }] },
-        }]
-    }))
-    .expect("valid bench hierarchy")
-}
-
-/// `n` hazard curves under `Credit/USD/*`, plus one shared discount curve.
-pub fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
-    let ids: Vec<String> = (0..n_curves).map(|i| format!("USD_HAZARD_{i}")).collect();
-    let hierarchy = single_branch_hierarchy("Credit", &ids, MarketDataTarget::HazardCurve);
-
-    let usd_disc = discount_curve(USD_SOFR);
-    let mut market = MarketContext::new()
-        .insert(usd_disc.clone())
-        .expect("insert market curve");
-    let quotes = [
-        (60., 120.),
-        (61., 121.),
-        (62., 122.),
-        (63., 123.),
-        (64., 124.),
-        (65., 125.),
-        (66., 126.),
-        (67., 127.),
-    ];
-    assert!(n_curves <= quotes.len());
-    for (id, (one_year, five_year)) in ids.iter().zip(quotes) {
-        market
-            .insert_mut(calibrate_hazard(
-                AS_OF,
-                &usd_disc,
-                id.as_str(),
-                0.40,
-                &[("1Y", one_year), ("5Y", five_year)],
-            ))
-            .expect("insert market curve");
-    }
-    market.set_hierarchy(hierarchy);
-    market
-}
-
-/// `n` discount curves under `Rates/USD/*`, plus the same ids in the market.
-pub fn hierarchy_market(n_curves: usize) -> MarketContext {
-    let ids: Vec<String> = (0..n_curves).map(|i| format!("USD_DISC_{i}")).collect();
-    let hierarchy = single_branch_hierarchy("Rates", &ids, MarketDataTarget::DiscountCurve);
-
-    let mut market = MarketContext::new();
-    for id in &ids {
-        market
-            .insert_mut(discount_curve(id))
-            .expect("insert market curve");
-    }
-    market.set_hierarchy(hierarchy);
-    market
-}
-
-pub fn financial_model() -> FinancialModelSpec {
-    let period_plan = build_periods("2025Q1..2026Q4", None).unwrap();
-    let periods = period_plan.into_periods();
-    let mut model = FinancialModelSpec::new(
-        "test_model",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            periods.clone(),
-        )
-        .expect("valid period plan"),
-    );
-
-    let revenue_values = periods
-        .iter()
-        .zip([
-            1_000_000., 1_050_000., 1_100_000., 1_150_000., 1_200_000., 1_250_000., 1_300_000.,
-            1_350_000.,
-        ])
-        .map(|(period, amount)| (period.get_id(), AmountOrScalar::Scalar(amount)))
-        .collect();
-    model.nodes.insert(
-        "Revenue".into(),
-        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
-    );
-
-    let cogs_values = periods
-        .iter()
-        .zip([
-            600_000., 624_000., 648_000., 672_000., 696_000., 720_000., 744_000., 768_000.,
-        ])
-        .map(|(period, amount)| (period.get_id(), AmountOrScalar::Scalar(amount)))
-        .collect();
-    model.nodes.insert(
-        "COGS".into(),
-        NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values),
-    );
-
-    let mut rate_values = IndexMap::new();
-    for period in &periods {
-        rate_values.insert(period.get_id(), AmountOrScalar::Scalar(0.045));
-    }
-    model.nodes.insert(
-        "InterestRate".into(),
-        NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values),
-    );
-
-    model
-}
-
 pub fn sample_bond(id: &str, maturity_year_offset: i32) -> Bond {
-    let maturity =
-        Date::from_calendar_date(2025 + maturity_year_offset, Month::January, 1).unwrap();
+    let maturity = Date::from_calendar_date(2025 + maturity_year_offset, Month::January, 1)
+        .expect("valid bond fixture");
     let mut bond = Bond::fixed(
         id,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
+        Rate::from_decimal(0.05).expect("valid rate fixture"),
         AS_OF,
         maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
+        StubKind::ShortFront,
         USD_SOFR,
     )
-    .unwrap();
+    .expect("valid bond fixture");
     bond.attributes
         .meta
         .insert("sector".to_string(), "financials".to_string());
     bond
 }
 
-pub fn sample_bonds(n: usize) -> Vec<Bond> {
-    (0..n)
-        .map(|i| sample_bond(&format!("BENCH-BOND-{i}"), 1 + (i % 10) as i32))
-        .collect()
-}
-
-pub fn boxed_bonds(bonds: &[Bond]) -> Vec<Box<dyn Instrument>> {
-    bonds
-        .iter()
-        .cloned()
-        .map(|bond| Box::new(bond) as Box<dyn Instrument>)
-        .collect()
-}
-
 pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
-    // Repeat ten valid market scenarios at each scale. Extending a
-    // linear percentage sequence to 200 exceeded a complete equity loss.
+    // Ten scenarios in a cycle, so that no equity shock exceeds a total loss.
     [
         (10., -2.),
         (20., -4.),
@@ -332,7 +155,7 @@ pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
         description: Some(format!("Benchmark scenario number {i}")),
         operations: vec![
             OperationSpec::CurveParallelBp {
-                curve_kind: finstack_quant_scenarios::CurveKind::Discount,
+                curve_kind: CurveKind::Discount,
                 curve_id: USD_SOFR.into(),
                 discount_curve_id: None,
                 bp,
@@ -348,21 +171,32 @@ pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
     .collect()
 }
 
-// Keep the exact production outputs available for checks outside Criterion timing.
-pub struct Applied {
-    pub report: ApplicationReport,
+/// What a scenario changes. Every iteration works on a copy.
+pub struct Inputs {
     pub market: MarketContext,
     pub model: Option<FinancialModelSpec>,
-    pub instruments: Option<Vec<Box<dyn Instrument>>>,
+    pub bonds: Option<Vec<Bond>>,
 }
 
-pub fn apply(
-    engine: &ScenarioEngine,
-    scenario: &ScenarioSpec,
-    mut market: MarketContext,
-    mut model: Option<FinancialModelSpec>,
-    mut instruments: Option<Vec<Box<dyn Instrument>>>,
-) -> Applied {
+impl Inputs {
+    pub fn market(market: MarketContext) -> Self {
+        Self {
+            market,
+            model: None,
+            bonds: None,
+        }
+    }
+}
+
+fn apply(engine: &ScenarioEngine, scenario: &ScenarioSpec, inputs: &Inputs) -> ApplicationReport {
+    let mut market = inputs.market.clone();
+    let mut model = inputs.model.clone();
+    let mut instruments = inputs.bonds.as_ref().map(|bonds| {
+        bonds
+            .iter()
+            .map(|bond| Box::new(bond.clone()) as Box<dyn Instrument>)
+            .collect::<Vec<_>>()
+    });
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: model.as_mut(),
@@ -370,64 +204,14 @@ pub fn apply(
         calendar: None,
         as_of: AS_OF,
     };
-    let report = engine.apply(scenario, &mut ctx).expect("apply");
-    Applied {
-        report,
-        market,
-        model,
-        instruments,
-    }
+    engine.apply(scenario, &mut ctx).expect("apply")
 }
 
-impl Applied {
-    pub fn check_report(&self, requested: usize, expanded: usize, applied: usize) {
-        let report = &self.report;
-        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-        assert_eq!(report.user_operations, requested);
-        assert_eq!(report.expanded_operations, expanded);
-        assert_eq!(report.operations_applied, applied);
-    }
-
-    pub fn check_spread(&self, count: usize, bp: f64) {
-        let indices = &self.report.changes.changed_instrument_indices;
-        let instruments = self.instruments.as_ref().expect("inventory");
-        assert_eq!(indices.len(), count);
-        assert_eq!(instruments.len(), count);
-        for (index, instrument) in instruments.iter().enumerate() {
-            assert_eq!(indices[index], index);
-            assert_eq!(
-                instrument
-                    .get_scenario_pricing_overrides()
-                    .expect("bond")
-                    .scenario_spread_shock_bp,
-                Some(bp)
-            );
-        }
-    }
-}
-
-// Spreads in bp. Tolerance covers decimal to binary quote conversion.
-pub fn check_quotes(market: &MarketContext, id: &str, expected: &[f64]) {
-    let hazard = market.get_hazard(id).expect("hazard");
-    let recipe = hazard.hazard_calibration().expect("replay recipe");
-    let inputs = recipe.spread_risk_inputs();
-    assert_eq!(inputs.len(), expected.len());
-    for (input, target) in inputs.iter().zip(expected) {
-        let actual = input.quote["spread_bp"].as_f64().expect("par quote");
-        assert!((actual - target).abs() < 1e-9, "{id} {actual} vs {target}");
-    }
-}
-
-// Independent continuous-zero shifts of quoted discount knots, rounded
-// to 15 significant figures. Only allow floating-point roundoff.
-pub fn check_discount(market: &MarketContext, id: &str, t: f64, expected: f64) {
-    let actual = market
-        .get_discount(id)
-        .expect("discount")
-        .df(t)
-        .expect("factor");
-    assert!(
-        (actual - expected).abs() < 1e-12,
-        "{id} {actual} vs {expected}"
-    );
+/// Time one scenario, copies of its inputs included.
+pub fn bench_apply(b: &mut Bencher<'_>, scenario: &ScenarioSpec, inputs: &Inputs) {
+    let engine = ScenarioEngine::default();
+    // The engine warns when it skips an operation or an instrument.
+    let report = apply(&engine, scenario, inputs);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    b.iter(|| apply(&engine, black_box(scenario), inputs));
 }

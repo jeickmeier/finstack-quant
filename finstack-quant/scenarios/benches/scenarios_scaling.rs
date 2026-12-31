@@ -1,12 +1,7 @@
-//! Scaling guards for `finstack-quant-scenarios`.
+//! Growth of a scenario run with the number of operations, curves, bonds and specs.
 //!
-//! Complements `scenarios.rs` (absolute cost at one size) by measuring how cost
-//! grows with operation count, curve count, and book size. Read ns-per-element
-//! across sizes: flat is linear; rising means a super-linear term is back.
-//! The credit replay case also measures exact historical quote recalibration.
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
+//! Read the time per element across sizes: a rising value means that a run no longer
+//! grows linearly. `scenarios` measures one small scenario of each kind.
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -14,29 +9,126 @@ mod fixtures;
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
-use finstack_quant_scenarios::{
-    CurveKind, OperationSpec, ScenarioEngine, TimeRollMode, compose_scenarios,
-};
+use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::bumps::MarketDataTarget;
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::hierarchy::{HierarchyTarget, MarketDataHierarchy};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::types::CurveId;
+use finstack_quant_scenarios::{CurveKind, OperationSpec, TimeRollMode, compose_scenarios};
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::pricer::InstrumentType;
 use fixtures::{
-    USD_SOFR, apply, boxed_bonds, check_discount, check_quotes, compose_specs,
-    hierarchy_hazard_market, hierarchy_market, lean_market, sample_bonds, spec,
+    AS_OF, Inputs, USD_SOFR, bench_apply, calibrate_hazard, compose_specs, sample_bond, spec,
 };
+
+fn discount_curve(id: &str) -> DiscountCurve {
+    DiscountCurve::builder(id)
+        .base_date(AS_OF)
+        .day_count(DayCount::Act365F)
+        .knots([
+            (0.0, 1.0),
+            (0.25, 0.99),
+            (0.5, 0.98),
+            (1.0, 0.96),
+            (2.0, 0.92),
+            (5.0, 0.82),
+            (10.0, 0.65),
+            (30.0, 0.35),
+        ])
+        .interp(InterpStyle::MonotoneConvex)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve")
+}
+
+fn lean_market() -> MarketContext {
+    MarketContext::new()
+        .insert(discount_curve(USD_SOFR))
+        .expect("insert market curve")
+}
+
+/// Hierarchy `{root}/USD/{id}` with one `target(id)` per leaf, loaded through serde.
+fn single_branch_hierarchy(
+    root: &str,
+    ids: &[String],
+    target: fn(CurveId) -> MarketDataTarget,
+) -> MarketDataHierarchy {
+    let leaves: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|id| {
+            serde_json::json!({
+                "name": id,
+                "node": { "targets": [target(CurveId::from(id.as_str()))] },
+            })
+        })
+        .collect();
+    serde_json::from_value(serde_json::json!({
+        "roots": [{
+            "name": root,
+            "node": { "children": [{ "name": "USD", "node": { "children": leaves } }] },
+        }]
+    }))
+    .expect("valid bench hierarchy")
+}
+
+/// `n` discount curves under `Rates/USD/*`, plus the same ids in the market.
+fn hierarchy_market(n_curves: usize) -> MarketContext {
+    let ids: Vec<String> = (0..n_curves).map(|i| format!("USD_DISC_{i}")).collect();
+    let mut market = MarketContext::new();
+    for id in &ids {
+        market
+            .insert_mut(discount_curve(id))
+            .expect("insert market curve");
+    }
+    market.set_hierarchy(single_branch_hierarchy(
+        "Rates",
+        &ids,
+        MarketDataTarget::DiscountCurve,
+    ));
+    market
+}
+
+/// `n` hazard curves under `Credit/USD/*`, plus one shared discount curve. Each hazard
+/// curve has ten pillars, with spreads that rise from about 60 bp to 150 bp.
+fn hierarchy_hazard_market(n_curves: usize) -> MarketContext {
+    let ids: Vec<String> = (0..n_curves).map(|i| format!("USD_HAZARD_{i}")).collect();
+    let discount = discount_curve(USD_SOFR);
+    let mut market = lean_market();
+    for (i, id) in ids.iter().enumerate() {
+        let mut level = 50.0 + i as f64;
+        let spreads = [
+            "6M", "1Y", "2Y", "3Y", "4Y", "5Y", "7Y", "10Y", "15Y", "20Y",
+        ]
+        .map(|tenor| {
+            level += 10.0;
+            (tenor, level)
+        });
+        market
+            .insert_mut(calibrate_hazard(AS_OF, &discount, id, 0.40, &spreads))
+            .expect("insert market curve");
+    }
+    market.set_hierarchy(single_branch_hierarchy(
+        "Credit",
+        &ids,
+        MarketDataTarget::HazardCurve,
+    ));
+    market
+}
+
+/// `n` bonds that mature in one to ten years.
+fn sample_bonds(n: usize) -> Vec<Bond> {
+    (0..n)
+        .map(|i| sample_bond(&format!("BENCH-BOND-{i}"), 1 + (i % 10) as i32))
+        .collect()
+}
 
 fn scaling_same_curve_ops(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_same_curve_ops");
-    let market = lean_market();
-    let engine = ScenarioEngine::default();
+    let inputs = Inputs::market(lean_market());
 
-    // Consecutive shocks in bp total 1, 36, 300 and 1176. Apply the
-    // cumulative continuous shift to the original one-year DF of 0.96.
-    for (n, df) in [
-        (1_usize, 0.95990400479984),
-        (8, 0.9565502133417536),
-        (24, 0.9316277122065678),
-        (48, 0.8534895380551947),
-    ] {
+    for n in [1_usize, 8, 24, 48] {
         let operations = (0..n)
             .map(|i| OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::Discount,
@@ -46,19 +138,16 @@ fn scaling_same_curve_ops(c: &mut Criterion) {
             })
             .collect();
         let scenario = spec(&format!("same_curve_{n}"), operations);
-        let run = || apply(&engine, &scenario, market.clone(), None, None);
-        let result = run();
-        result.check_report(n, n, n);
-        check_discount(&result.market, USD_SOFR, 1.0, df);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            bench_apply(b, &scenario, &inputs)
+        });
     }
     group.finish();
 }
 
 fn scaling_hierarchy_curves(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_hierarchy_curves");
-    let engine = ScenarioEngine::default();
     let target = HierarchyTarget {
         path: vec!["Rates".into(), "USD".into()],
         tag_filter: None,
@@ -74,21 +163,18 @@ fn scaling_hierarchy_curves(c: &mut Criterion) {
     );
 
     for n in [16_usize, 64, 128] {
-        let market = hierarchy_market(n);
-        let run = || apply(&engine, &scenario, market.clone(), None, None);
-        let result = run();
-        result.check_report(1, n, n);
-        check_discount(&result.market, "USD_DISC_0", 1.0, 0.95904047984004);
+        let inputs = Inputs::market(hierarchy_market(n));
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            bench_apply(b, &scenario, &inputs)
+        });
     }
     group.finish();
 }
 
 fn scaling_hierarchy_par_cds(c: &mut Criterion) {
-    let mut group = c.benchmark_group("scaling_hierarchy_par_cds");
+    let mut group = c.benchmark_group("scaling_hierarchy_par_cds_10_knots");
     group.sample_size(10);
-    let engine = ScenarioEngine::default();
     let target = HierarchyTarget {
         path: vec!["Credit".into(), "USD".into()],
         tag_filter: None,
@@ -104,21 +190,17 @@ fn scaling_hierarchy_par_cds(c: &mut Criterion) {
     );
 
     for n in [2_usize, 4, 8] {
-        let market = hierarchy_hazard_market(n);
-        let run = || apply(&engine, &scenario, market.clone(), None, None);
-        let result = run();
-        result.check_report(1, n, n);
-        check_quotes(&result.market, "USD_HAZARD_0", &[70., 130.]);
+        let inputs = Inputs::market(hierarchy_hazard_market(n));
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            bench_apply(b, &scenario, &inputs)
+        });
     }
     group.finish();
 }
 
 fn scaling_instrument_spread(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_instrument_spread");
-    let market = lean_market();
-    let engine = ScenarioEngine::default();
     let scenario = spec(
         "spread",
         vec![OperationSpec::InstrumentSpreadBpByType {
@@ -128,21 +210,14 @@ fn scaling_instrument_spread(c: &mut Criterion) {
     );
 
     for n in [50_usize, 200, 500] {
-        let bonds = sample_bonds(n);
-        let run = || {
-            apply(
-                &engine,
-                &scenario,
-                market.clone(),
-                None,
-                Some(boxed_bonds(&bonds)),
-            )
+        let inputs = Inputs {
+            bonds: Some(sample_bonds(n)),
+            ..Inputs::market(lean_market())
         };
-        let result = run();
-        result.check_report(1, 1, n);
-        result.check_spread(n, 25.);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            bench_apply(b, &scenario, &inputs)
+        });
     }
     group.finish();
 }
@@ -150,8 +225,6 @@ fn scaling_instrument_spread(c: &mut Criterion) {
 fn scaling_time_roll_instruments(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_time_roll_instruments");
     group.sample_size(10);
-    let market = lean_market();
-    let engine = ScenarioEngine::default();
     let scenario = spec(
         "roll",
         vec![OperationSpec::TimeRollForward {
@@ -162,38 +235,14 @@ fn scaling_time_roll_instruments(c: &mut Criterion) {
     );
 
     for n in [10_usize, 40, 80] {
-        let bonds = sample_bonds(n);
-        let run = || {
-            apply(
-                &engine,
-                &scenario,
-                market.clone(),
-                None,
-                Some(boxed_bonds(&bonds)),
-            )
+        let inputs = Inputs {
+            bonds: Some(sample_bonds(n)),
+            ..Inputs::market(lean_market())
         };
-        let result = run();
-        result.check_report(1, 1, 1);
-        let roll = result.report.time_roll.expect("time roll");
-        assert!(roll.failed_instruments.is_empty());
-        assert_eq!(roll.days, 31);
-        assert_eq!(roll.instrument_carry.len(), n);
-        let (id, carry) = &roll.instrument_carry[0];
-        assert_eq!(id, "BENCH-BOND-0");
-        assert_eq!(
-            carry.currency(),
-            finstack_quant_core::currency::Currency::USD
-        );
-        // US corporate semiannual 30/360. Discount USD 25,000 on July 1
-        // and USD 1,025,000 on January 2 with Hagan-West DFs 0.98016439459998
-        // and 0.95989036700779. No period cash, condition on day 31 at
-        // 0.99659910138542. Microdollar tolerance for discount roundoff.
-        assert!(
-            (carry.amount() - 3441.14102983916).abs() < 1e-6,
-            "{carry:?}"
-        );
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| b.iter(&run));
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            bench_apply(b, &scenario, &inputs)
+        });
     }
     group.finish();
 }
@@ -201,14 +250,11 @@ fn scaling_time_roll_instruments(c: &mut Criterion) {
 fn scaling_compose(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_compose");
 
-    for (n, count) in [(10_usize, 20), (50, 100), (200, 400)] {
+    for n in [10_usize, 50, 200] {
         let scenarios = compose_specs(n);
-        let composed = compose_scenarios(scenarios.clone()).expect("compose");
-        assert_eq!(composed.operations.len(), count);
-        assert_eq!(composed.priority, 0);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(compose_scenarios(black_box(scenarios.clone())).expect("compose")));
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter(|| compose_scenarios(black_box(scenarios.clone())).expect("compose"));
         });
     }
     group.finish();

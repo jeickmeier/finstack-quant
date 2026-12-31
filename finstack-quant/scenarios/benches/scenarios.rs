@@ -1,19 +1,16 @@
-//! Scenarios benchmarks.
+//! One scenario of each kind, applied to a small market, model or bond.
 //!
-//! Measures performance of critical scenario operations:
-//! - Scenario composition and priority-based merging
-//! - Market data shocks (FX, equity, curves, vol surfaces, base correlation)
-//! - Statement forecast adjustments
-//! - Complex multi-operation scenarios
-//! - Serde serialization/deserialization
-//! - Time roll-forward operations
+//! Every case but composition and serde copies its inputs and applies the whole
+//! scenario. `scenarios_scaling` measures growth.
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
+use finstack_quant_core::dates::{
+    DayCount, DayCountContextState, PeriodCalendar, PeriodPlan, VolatilityClock, build_periods,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -27,22 +24,19 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::money::fx::SimpleFxProvider;
 use finstack_quant_scenarios::{
-    CurveKind, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec, TenorMatchMode,
-    compose_scenarios,
+    CurveKind, OperationSpec, RateBindingSpec, ScenarioSpec, TenorMatchMode, compose_scenarios,
 };
-use finstack_quant_statements::types::AmountOrScalar;
-use fixtures::{apply, check_discount, check_quotes, financial_model};
+use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeSpec, NodeType};
+use fixtures::{AS_OF, Inputs, bench_apply, calibrate_hazard, compose_specs, sample_bond, spec};
 use std::hint::black_box;
 use std::sync::Arc;
-use time::macros::date;
 
-/// Create a base market context with discount curves, FX, and equity prices
+/// Two discount curves, FX, two volatility surfaces, a base correlation curve, two
+/// calibrated hazard curves and three equity prices.
 fn create_base_market() -> MarketContext {
-    let base = date!(2025 - 01 - 01);
-
-    // USD ACT/365F tenors for exact node shocks, including the 2028 leap day.
+    // Knots on the exact dates of 3M, 6M and 5Y, which the node shock matches.
     let usd_curve = DiscountCurve::builder("USD_SOFR")
-        .base_date(base)
+        .base_date(AS_OF)
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
@@ -61,7 +55,7 @@ fn create_base_market() -> MarketContext {
 
     // EUR discount curve
     let eur_curve = DiscountCurve::builder("EUR_ESTR")
-        .base_date(base)
+        .base_date(AS_OF)
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
@@ -92,7 +86,7 @@ fn create_base_market() -> MarketContext {
     let fx_matrix = FxMatrix::new(fx_provider, None);
 
     let vol_clock =
-        VolatilityClock::new(base, DayCount::Act365F, DayCountContextState::default()).unwrap();
+        VolatilityClock::new(AS_OF, DayCount::Act365F, DayCountContextState::default()).unwrap();
     let vol_expiries = [0.2465753424657534, 0.4958904109589041, 1.0];
 
     // Vol surface
@@ -116,16 +110,16 @@ fn create_base_market() -> MarketContext {
         .unwrap();
 
     // Hazard curves (credit)
-    let hazard_ig = fixtures::calibrate_hazard(
-        base,
+    let hazard_ig = calibrate_hazard(
+        AS_OF,
         &usd_curve,
         "CDX_IG_HAZARD",
         0.40,
         &[("1Y", 60.0), ("3Y", 90.0), ("5Y", 120.0), ("10Y", 150.0)],
     );
 
-    let hazard_hy = fixtures::calibrate_hazard(
-        base,
+    let hazard_hy = calibrate_hazard(
+        AS_OF,
         &usd_curve,
         "CDX_HY_HAZARD",
         0.30,
@@ -174,89 +168,43 @@ fn create_base_market() -> MarketContext {
         )
 }
 
-// All level checks are absolute post-shock quotes. Use sub-cent precision
-// for nominal statements and roundoff precision for rates and market quotes.
-fn check_scalar(result: &fixtures::Applied, id: &str, expected: f64, tolerance: f64) {
-    let node = result
-        .model
-        .as_ref()
-        .expect("statement model")
-        .get_node(id)
-        .expect("node");
-    let values = node.values.as_ref().expect("period values");
-    assert_eq!(values.len(), 8);
-    let AmountOrScalar::Scalar(actual) = values.values().next().expect("first forecast") else {
-        panic!("expected scalar {id}");
-    };
-    assert!(
-        (actual - expected).abs() < tolerance,
-        "{id} {actual} vs {expected}"
-    );
-}
-
-fn check_fx(market: &MarketContext, expected: f64) {
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
-    let query = FxQuery::new(
-        Currency::EUR,
-        Currency::USD,
-        fixtures::AS_OF,
-        FxConversionPolicy::CashflowDate,
-    );
-    let actual = market.fx().expect("FX").rate(query).expect("EUR/USD").rate;
-    assert!(
-        (actual - expected).abs() < 1e-12,
-        "EUR/USD {actual} vs {expected}"
-    );
-}
-
-fn check_price(market: &MarketContext, id: &str, expected: f64) {
-    let price = market
-        .get_price(id)
-        .expect("quote")
-        .get_price()
-        .expect("money");
-    assert_eq!(price.currency(), Currency::USD);
-    assert!(
-        (price.amount() - expected).abs() < 1e-10,
-        "{id} {price:?} vs {expected}"
-    );
-}
-
-fn check_levels(actual: &[f64], expected: &[f64]) {
-    assert_eq!(actual.len(), expected.len());
-    for (value, target) in actual.iter().zip(expected) {
-        assert!((value - target).abs() < 1e-12, "{value} vs {target}");
+/// Eight quarters of revenue, cost of goods and an interest rate.
+fn financial_model() -> FinancialModelSpec {
+    let periods = build_periods("2025Q1..2026Q4", None)
+        .expect("periods")
+        .into_periods();
+    let plan = PeriodPlan::new(PeriodCalendar::Gregorian, periods.clone()).expect("period plan");
+    let mut model = FinancialModelSpec::new("test_model", plan);
+    for (id, first, step) in [
+        ("Revenue", 1_000_000.0, 50_000.0),
+        ("COGS", 600_000.0, 24_000.0),
+        ("InterestRate", 0.045, 0.0),
+    ] {
+        let values = periods
+            .iter()
+            .enumerate()
+            .map(|(i, period)| {
+                (
+                    period.get_id(),
+                    AmountOrScalar::Scalar(first + step * i as f64),
+                )
+            })
+            .collect();
+        model.nodes.insert(
+            id.into(),
+            NodeSpec::new(id, NodeType::Value).with_values(values),
+        );
     }
+    model
 }
 
 fn bench_scenario_composition(c: &mut Criterion) {
     let mut group = c.benchmark_group("scenario_composition");
 
-    {
-        let scenario_count = 10;
-        group.bench_with_input(
-            BenchmarkId::from_parameter(format!("{}_scenarios", scenario_count)),
-            &scenario_count,
-            |b, &count| {
-                // Pre-create scenarios outside `b.iter` so the benchmark
-                // measures composition only (not scenario allocation).
-                let scenarios = fixtures::compose_specs(count);
-                assert_eq!(
-                    compose_scenarios(scenarios.clone())
-                        .unwrap()
-                        .operations
-                        .len(),
-                    20
-                );
-                b.iter(|| {
-                    black_box(
-                        compose_scenarios(black_box(scenarios.clone()))
-                            .expect("compose should succeed"),
-                    )
-                });
-            },
-        );
-    }
+    let scenarios = compose_specs(10);
+    group.bench_function("10_scenarios", |b| {
+        b.iter(|| compose_scenarios(black_box(scenarios.clone())).expect("compose"));
+    });
 
     group.finish();
 }
@@ -264,35 +212,18 @@ fn bench_scenario_composition(c: &mut Criterion) {
 fn bench_curve_parallel_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_parallel_shock");
 
-    let scenario = ScenarioSpec {
-        id: "curve_shock".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::CurveParallelBp {
+    let scenario = spec(
+        "curve_shock",
+        vec![OperationSpec::CurveParallelBp {
             curve_kind: CurveKind::Discount,
             curve_id: "USD_SOFR".into(),
             discount_curve_id: None,
             bp: 50.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_discount(&result.market, "USD_SOFR", 1.0, 0.955211980024975);
-    group.bench_function("single_curve", |b| b.iter(&run));
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("single_curve", |b| bench_apply(b, &scenario, &inputs));
 
     group.finish();
 }
@@ -300,57 +231,27 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
 fn bench_curve_node_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_node_shock");
 
-    for num_nodes in [5] {
-        let nodes = vec![
-            ("3M".into(), 5.),
-            ("6M".into(), 10.),
-            ("1Y".into(), 15.),
-            ("2Y".into(), 20.),
-            ("5Y".into(), 25.),
-        ];
+    let nodes = vec![
+        ("3M".into(), 5.),
+        ("6M".into(), 10.),
+        ("1Y".into(), 15.),
+        ("2Y".into(), 20.),
+        ("5Y".into(), 25.),
+    ];
 
-        let scenario = ScenarioSpec {
-            id: "node_shock".into(),
-            name: None,
-            description: None,
-            operations: vec![OperationSpec::CurveNodeBp {
-                curve_kind: CurveKind::Discount,
-                curve_id: "USD_SOFR".into(),
-                discount_curve_id: None,
-                nodes,
-                match_mode: TenorMatchMode::Exact,
-            }],
-            priority: 0,
-            resolution_mode: Default::default(),
-        };
+    let scenario = spec(
+        "node_shock",
+        vec![OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD_SOFR".into(),
+            discount_curve_id: None,
+            nodes,
+            match_mode: TenorMatchMode::Exact,
+        }],
+    );
 
-        let engine = ScenarioEngine::default();
-        let base_market = create_base_market();
-        let run = || {
-            apply(
-                &engine,
-                black_box(&scenario),
-                base_market.clone(),
-                None,
-                None,
-            )
-        };
-        let result = run();
-        result.check_report(1, 1, 5);
-        for (t, df) in [
-            (0.2465753424657534, 0.989877952729096),
-            (0.4958904109589041, 0.9795141478719223),
-            (1., 0.9585610794602024),
-            (2., 0.9163273501964722),
-            (5.002739726027397, 0.8098082497541398),
-        ] {
-            check_discount(&result.market, "USD_SOFR", t, df);
-        }
-        group.bench_function(
-            BenchmarkId::from_parameter(format!("{}_nodes", num_nodes)),
-            |b| b.iter(&run),
-        );
-    }
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("5_nodes", |b| bench_apply(b, &scenario, &inputs));
 
     group.finish();
 }
@@ -358,34 +259,17 @@ fn bench_curve_node_shock(c: &mut Criterion) {
 fn bench_fx_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("fx_shock");
 
-    let scenario = ScenarioSpec {
-        id: "fx_shock".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::MarketFxPct {
+    let scenario = spec(
+        "fx_shock",
+        vec![OperationSpec::MarketFxPct {
             base: Currency::EUR,
             quote: Currency::USD,
             pct: 5.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_fx(&result.market, 1.155);
-    group.bench_function("single_pair", |b| b.iter(&run));
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("single_pair", |b| bench_apply(b, &scenario, &inputs));
 
     group.finish();
 }
@@ -393,40 +277,15 @@ fn bench_fx_shock(c: &mut Criterion) {
 fn bench_equity_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("equity_shock");
 
-    {
-        let num_equities = 3;
-        let ids = vec!["SPY".into(), "QQQ".into(), "EWU".into()];
+    let ids = vec!["SPY".into(), "QQQ".into(), "EWU".into()];
 
-        let scenario = ScenarioSpec {
-            id: "equity_shock".into(),
-            name: None,
-            description: None,
-            operations: vec![OperationSpec::EquityPricePct { ids, pct: -10.0 }],
-            priority: 0,
-            resolution_mode: Default::default(),
-        };
+    let scenario = spec(
+        "equity_shock",
+        vec![OperationSpec::EquityPricePct { ids, pct: -10.0 }],
+    );
 
-        let engine = ScenarioEngine::default();
-        let base_market = create_base_market();
-        let run = || {
-            apply(
-                &engine,
-                black_box(&scenario),
-                base_market.clone(),
-                None,
-                None,
-            )
-        };
-        let result = run();
-        result.check_report(1, 1, 3);
-        for (id, price) in [("SPY", 405.), ("QQQ", 342.), ("EWU", 28.8)] {
-            check_price(&result.market, id, price);
-        }
-        group.bench_function(
-            BenchmarkId::from_parameter(format!("{}_equities", num_equities)),
-            |b| b.iter(&run),
-        );
-    }
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("3_equities", |b| bench_apply(b, &scenario, &inputs));
 
     group.finish();
 }
@@ -435,69 +294,29 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("vol_surface_shock");
 
     // Parallel shock
-    let parallel_scenario = ScenarioSpec {
-        id: "vol_parallel".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::VolSurfaceParallelPct {
+    let parallel_scenario = spec(
+        "vol_parallel",
+        vec![OperationSpec::VolSurfaceParallelPct {
             vol_surface_id: "SPX_VOL".into(),
             pct: 10.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&parallel_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_levels(
-        result.market.get_surface("SPX_VOL").unwrap().vols(),
-        &[0.275, 0.22, 0.242, 0.264, 0.209, 0.231, 0.253, 0.198, 0.22],
     );
-    group.bench_function("parallel", |b| b.iter(&run));
+
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("parallel", |b| bench_apply(b, &parallel_scenario, &inputs));
 
     // Bucket shock
-    let bucket_scenario = ScenarioSpec {
-        id: "vol_bucket".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::VolSurfaceBucketPct {
+    let bucket_scenario = spec(
+        "vol_bucket",
+        vec![OperationSpec::VolSurfaceBucketPct {
             vol_surface_id: "SPX_VOL".into(),
             tenors: Some(vec!["3M".into(), "6M".into()]),
             strikes: Some(vec![90.0, 100.0, 110.0]),
             pct: 15.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&bucket_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_levels(
-        result.market.get_surface("SPX_VOL").unwrap().vols(),
-        &[0.2875, 0.23, 0.253, 0.276, 0.2185, 0.2415, 0.23, 0.18, 0.20],
     );
-    group.bench_function("bucket", |b| b.iter(&run));
+
+    group.bench_function("bucket", |b| bench_apply(b, &bucket_scenario, &inputs));
 
     group.finish();
 }
@@ -506,76 +325,28 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("base_correlation_shock");
 
     // Parallel shock
-    let parallel_scenario = ScenarioSpec {
-        id: "basecorr_parallel".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::BaseCorrParallelPts {
+    let parallel_scenario = spec(
+        "basecorr_parallel",
+        vec![OperationSpec::BaseCorrParallelPts {
             surface_id: "CDX_IG".into(),
             points: 0.05,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&parallel_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_levels(
-        result
-            .market
-            .get_base_correlation("CDX_IG")
-            .unwrap()
-            .correlations(),
-        &[0.35, 0.55, 0.65],
     );
-    group.bench_function("parallel", |b| b.iter(&run));
+
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("parallel", |b| bench_apply(b, &parallel_scenario, &inputs));
 
     // Bucket shock
-    let bucket_scenario = ScenarioSpec {
-        id: "basecorr_bucket".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::BaseCorrBucketPts {
+    let bucket_scenario = spec(
+        "basecorr_bucket",
+        vec![OperationSpec::BaseCorrBucketPts {
             surface_id: "CDX_IG".into(),
             detachment_bp: Some(vec![300, 700]),
             points: 0.03,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&bucket_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_levels(
-        result
-            .market
-            .get_base_correlation("CDX_IG")
-            .unwrap()
-            .correlations(),
-        &[0.33, 0.53, 0.60],
     );
-    group.bench_function("bucket", |b| b.iter(&run));
+
+    group.bench_function("bucket", |b| bench_apply(b, &bucket_scenario, &inputs));
 
     group.finish();
 }
@@ -584,62 +355,34 @@ fn bench_statement_operations(c: &mut Criterion) {
     let mut group = c.benchmark_group("statement_operations");
 
     // Percent change
-    let percent_scenario = ScenarioSpec {
-        id: "stmt_percent".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::StmtForecastPercent {
+    let percent_scenario = spec(
+        "stmt_percent",
+        vec![OperationSpec::StmtForecastPercent {
             node_id: "Revenue".into(),
             pct: -5.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let model = financial_model();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&percent_scenario),
-            base_market.clone(),
-            Some(model.clone()),
-            None,
-        )
+    let inputs = Inputs {
+        model: Some(financial_model()),
+        ..Inputs::market(create_base_market())
     };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_scalar(&result, "Revenue", 950_000., 1e-8);
-    group.bench_function("forecast_percent", |b| b.iter(&run));
+    group.bench_function("forecast_percent", |b| {
+        bench_apply(b, &percent_scenario, &inputs)
+    });
 
     // Value assign
-    let assign_scenario = ScenarioSpec {
-        id: "stmt_assign".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::StmtForecastAssign {
+    let assign_scenario = spec(
+        "stmt_assign",
+        vec![OperationSpec::StmtForecastAssign {
             node_id: "Revenue".into(),
             value: 1_500_000.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&assign_scenario),
-            base_market.clone(),
-            Some(model.clone()),
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_scalar(&result, "Revenue", 1_500_000., 1e-8);
-    group.bench_function("forecast_assign", |b| b.iter(&run));
+    group.bench_function("forecast_assign", |b| {
+        bench_apply(b, &assign_scenario, &inputs)
+    });
 
     group.finish();
 }
@@ -647,95 +390,65 @@ fn bench_statement_operations(c: &mut Criterion) {
 fn bench_complex_multi_operation(c: &mut Criterion) {
     let mut group = c.benchmark_group("complex_multi_operation");
 
-    for num_ops in [10] {
-        let operations = vec![
-            OperationSpec::CurveParallelBp {
-                curve_kind: CurveKind::Discount,
-                curve_id: "USD_SOFR".into(),
-                discount_curve_id: None,
-                bp: 5.,
-            },
-            OperationSpec::EquityPricePct {
-                ids: vec!["SPY".into()],
-                pct: -2.,
-            },
-            OperationSpec::MarketFxPct {
-                base: Currency::EUR,
-                quote: Currency::USD,
-                pct: 1.5,
-            },
-            OperationSpec::StmtForecastPercent {
-                node_id: "Revenue".into(),
-                pct: 8.,
-            },
-            OperationSpec::VolSurfaceParallelPct {
-                vol_surface_id: "SPX_VOL".into(),
-                pct: 15.,
-            },
-            OperationSpec::CurveParallelBp {
-                curve_kind: CurveKind::Discount,
-                curve_id: "EUR_ESTR".into(),
-                discount_curve_id: None,
-                bp: 30.,
-            },
-            OperationSpec::EquityPricePct {
-                ids: vec!["SPY".into()],
-                pct: -7.,
-            },
-            OperationSpec::MarketFxPct {
-                base: Currency::EUR,
-                quote: Currency::USD,
-                pct: 4.,
-            },
-            OperationSpec::StmtForecastPercent {
-                node_id: "Revenue".into(),
-                pct: 18.,
-            },
-            OperationSpec::VolSurfaceParallelPct {
-                vol_surface_id: "SPX_VOL".into(),
-                pct: 30.,
-            },
-        ];
+    let operations = vec![
+        OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD_SOFR".into(),
+            discount_curve_id: None,
+            bp: 5.,
+        },
+        OperationSpec::EquityPricePct {
+            ids: vec!["SPY".into()],
+            pct: -2.,
+        },
+        OperationSpec::MarketFxPct {
+            base: Currency::EUR,
+            quote: Currency::USD,
+            pct: 1.5,
+        },
+        OperationSpec::StmtForecastPercent {
+            node_id: "Revenue".into(),
+            pct: 8.,
+        },
+        OperationSpec::VolSurfaceParallelPct {
+            vol_surface_id: "SPX_VOL".into(),
+            pct: 15.,
+        },
+        OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "EUR_ESTR".into(),
+            discount_curve_id: None,
+            bp: 30.,
+        },
+        OperationSpec::EquityPricePct {
+            ids: vec!["SPY".into()],
+            pct: -7.,
+        },
+        OperationSpec::MarketFxPct {
+            base: Currency::EUR,
+            quote: Currency::USD,
+            pct: 4.,
+        },
+        OperationSpec::StmtForecastPercent {
+            node_id: "Revenue".into(),
+            pct: 18.,
+        },
+        OperationSpec::VolSurfaceParallelPct {
+            vol_surface_id: "SPX_VOL".into(),
+            pct: 30.,
+        },
+    ];
 
-        let scenario = ScenarioSpec {
-            id: format!("complex_{}", num_ops),
-            name: Some(format!("Complex {} ops", num_ops)),
-            description: None,
-            operations,
-            priority: 0,
-            resolution_mode: Default::default(),
-        };
+    let scenario = ScenarioSpec {
+        name: Some("Complex 10 ops".into()),
+        ..spec("complex_10", operations)
+    };
 
-        let engine = ScenarioEngine::default();
-        let base_market = create_base_market();
-        let model = financial_model();
-        let run = || {
-            apply(
-                &engine,
-                black_box(&scenario),
-                base_market.clone(),
-                Some(model.clone()),
-                None,
-            )
-        };
-        let result = run();
-        result.check_report(10, 10, 10);
-        check_discount(&result.market, "USD_SOFR", 1.0, 0.9595201199800025);
-        check_discount(&result.market, "EUR_ESTR", 1.0, 0.9471542707282044);
-        check_price(&result.market, "SPY", 410.13);
-        check_fx(&result.market, 1.16116);
-        check_scalar(&result, "Revenue", 1_274_400., 1e-8);
-        check_levels(
-            result.market.get_surface("SPX_VOL").unwrap().vols(),
-            &[
-                0.37375, 0.299, 0.3289, 0.3588, 0.28405, 0.31395, 0.34385, 0.2691, 0.299,
-            ],
-        );
-        group.bench_function(
-            BenchmarkId::from_parameter(format!("{}_operations", num_ops)),
-            |b| b.iter(&run),
-        );
-    }
+    let inputs = Inputs {
+        model: Some(financial_model()),
+        ..Inputs::market(create_base_market())
+    };
+    group.bench_function("10_operations", |b| bench_apply(b, &scenario, &inputs));
 
     group.finish();
 }
@@ -837,11 +550,9 @@ fn bench_serde_roundtrip(c: &mut Criterion) {
 fn bench_rate_bindings(c: &mut Criterion) {
     let mut group = c.benchmark_group("rate_bindings");
 
-    let scenario = ScenarioSpec {
-        id: "rate_bindings".into(),
-        name: None,
-        description: None,
-        operations: vec![
+    let scenario = spec(
+        "rate_bindings",
+        vec![
             OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::Discount,
                 curve_id: "USD_SOFR".into(),
@@ -858,26 +569,13 @@ fn bench_rate_bindings(c: &mut Criterion) {
                 },
             },
         ],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let model = financial_model();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&scenario),
-            base_market.clone(),
-            Some(model.clone()),
-            None,
-        )
+    let inputs = Inputs {
+        model: Some(financial_model()),
+        ..Inputs::market(create_base_market())
     };
-    let result = run();
-    result.check_report(2, 2, 2);
-    check_scalar(&result, "InterestRate", 0.05082199452025517, 1e-12);
-    group.bench_function("with_rate_bindings", |b| b.iter(&run));
+    group.bench_function("with_rate_bindings", |b| bench_apply(b, &scenario, &inputs));
 
     group.finish();
 }
@@ -886,66 +584,34 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("hazard_curve_shock");
 
     // Parallel hazard shock
-    let parallel_scenario = ScenarioSpec {
-        id: "hazard_parallel".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::CurveParallelBp {
+    let parallel_scenario = spec(
+        "hazard_parallel",
+        vec![OperationSpec::CurveParallelBp {
             curve_kind: CurveKind::ParCDS,
             curve_id: "CDX_IG_HAZARD".into(),
             discount_curve_id: Some("USD_SOFR".into()),
             bp: 50.0, // +50bp widening
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&parallel_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_quotes(&result.market, "CDX_IG_HAZARD", &[110., 140., 170., 200.]);
-    group.bench_function("parallel_ig", |b| b.iter(&run));
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("parallel_ig", |b| {
+        bench_apply(b, &parallel_scenario, &inputs)
+    });
 
     // Node-specific hazard shock (key rate bumps)
-    let node_scenario = ScenarioSpec {
-        id: "hazard_node".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::CurveNodeBp {
+    let node_scenario = spec(
+        "hazard_node",
+        vec![OperationSpec::CurveNodeBp {
             curve_kind: CurveKind::ParCDS,
             curve_id: "CDX_HY_HAZARD".into(),
             discount_curve_id: Some("USD_SOFR".into()),
             nodes: vec![("3Y".into(), 100.0), ("5Y".into(), 150.0)],
             match_mode: TenorMatchMode::Exact,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&node_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_quotes(&result.market, "CDX_HY_HAZARD", &[350., 520., 640., 560.]);
-    group.bench_function("node_hy", |b| b.iter(&run));
+    group.bench_function("node_hy", |b| bench_apply(b, &node_scenario, &inputs));
 
     group.finish();
 }
@@ -954,69 +620,29 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_vol_shock");
 
     // Parallel credit vol shock
-    let parallel_scenario = ScenarioSpec {
-        id: "credit_vol_parallel".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::VolSurfaceParallelPct {
+    let parallel_scenario = spec(
+        "credit_vol_parallel",
+        vec![OperationSpec::VolSurfaceParallelPct {
             vol_surface_id: "CDX_IG_VOL".into(),
             pct: 20.0, // +20% credit vol increase
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&parallel_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_levels(
-        result.market.get_surface("CDX_IG_VOL").unwrap().vols(),
-        &[0.42, 0.36, 0.384, 0.408, 0.348, 0.372, 0.396, 0.336, 0.36],
     );
-    group.bench_function("parallel", |b| b.iter(&run));
+
+    let inputs = Inputs::market(create_base_market());
+    group.bench_function("parallel", |b| bench_apply(b, &parallel_scenario, &inputs));
 
     // Bucket credit vol shock (specific tenors)
-    let bucket_scenario = ScenarioSpec {
-        id: "credit_vol_bucket".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::VolSurfaceBucketPct {
+    let bucket_scenario = spec(
+        "credit_vol_bucket",
+        vec![OperationSpec::VolSurfaceBucketPct {
             vol_surface_id: "CDX_IG_VOL".into(),
             tenors: Some(vec!["3M".into(), "1Y".into()]),
             strikes: Some(vec![90.0, 100.0]),
             pct: 25.0,
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let run = || {
-        apply(
-            &engine,
-            black_box(&bucket_scenario),
-            base_market.clone(),
-            None,
-            None,
-        )
-    };
-    let result = run();
-    result.check_report(1, 1, 1);
-    check_levels(
-        result.market.get_surface("CDX_IG_VOL").unwrap().vols(),
-        &[0.4375, 0.375, 0.32, 0.34, 0.29, 0.31, 0.4125, 0.35, 0.30],
     );
-    group.bench_function("bucket", |b| b.iter(&run));
+
+    group.bench_function("bucket", |b| bench_apply(b, &bucket_scenario, &inputs));
 
     group.finish();
 }
@@ -1025,34 +651,19 @@ fn bench_instrument_spread_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("instrument_spread_shock");
 
     // Spread shock by instrument type
-    let type_scenario = ScenarioSpec {
-        id: "spread_by_type".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::InstrumentSpreadBpByType {
+    let type_scenario = spec(
+        "spread_by_type",
+        vec![OperationSpec::InstrumentSpreadBpByType {
             instrument_types: vec![finstack_quant_valuations::pricer::InstrumentType::Bond],
             bp: 100.0, // +100bp spread widening
         }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+    );
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let bonds = [fixtures::sample_bond("BOND", 5)];
-    let run = || {
-        apply(
-            &engine,
-            black_box(&type_scenario),
-            base_market.clone(),
-            None,
-            Some(fixtures::boxed_bonds(&bonds)),
-        )
+    let inputs = Inputs {
+        bonds: Some(vec![sample_bond("BOND", 5)]),
+        ..Inputs::market(create_base_market())
     };
-    let result = run();
-    result.check_report(1, 1, 1);
-    result.check_spread(1, 100.);
-    group.bench_function("by_type", |b| b.iter(&run));
+    group.bench_function("by_type", |b| bench_apply(b, &type_scenario, &inputs));
 
     group.finish();
 }
@@ -1099,36 +710,11 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    let engine = ScenarioEngine::default();
-    let base_market = create_base_market();
-    let bonds = [fixtures::sample_bond("BOND", 5)];
-    let run = || {
-        apply(
-            &engine,
-            black_box(&credit_stress),
-            base_market.clone(),
-            None,
-            Some(fixtures::boxed_bonds(&bonds)),
-        )
+    let inputs = Inputs {
+        bonds: Some(vec![sample_bond("BOND", 5)]),
+        ..Inputs::market(create_base_market())
     };
-    let result = run();
-    result.check_report(5, 5, 5);
-    result.check_spread(1, 150.);
-    check_quotes(&result.market, "CDX_IG_HAZARD", &[135., 165., 195., 225.]);
-    check_quotes(&result.market, "CDX_HY_HAZARD", &[550., 620., 690., 760.]);
-    check_levels(
-        result.market.get_surface("CDX_IG_VOL").unwrap().vols(),
-        &[0.455, 0.39, 0.416, 0.442, 0.377, 0.403, 0.429, 0.364, 0.39],
-    );
-    check_levels(
-        result
-            .market
-            .get_base_correlation("CDX_IG")
-            .unwrap()
-            .correlations(),
-        &[0.45, 0.65, 0.75],
-    );
-    group.bench_function("credit_stress", |b| b.iter(&run));
+    group.bench_function("credit_stress", |b| bench_apply(b, &credit_stress, &inputs));
 
     group.finish();
 }

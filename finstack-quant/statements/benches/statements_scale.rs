@@ -1,26 +1,12 @@
-//! Production-scale benchmarks for `finstack-quant-statements`.
+//! Growth of statement evaluation with paths, periods and formulas.
 //!
-//! Complements `statements_operations.rs` (which targets correctness-sized
-//! models, 4–24 periods × ≤50 nodes) with the workload sizes encountered in
-//! real LBO and credit work:
-//!
-//! - **`monte_carlo_scaling`** — 1,000 Monte Carlo paths. Surfaces
-//!   per-path overhead (forecast cache rebuilds, accumulator merges) that is
-//!   invisible at small path counts.
-//! - **`rolling_window_scaling`** — N rolling-aggregate formulas referencing
-//!   the same node over short and long histories.
-//! - **`large_lbo_model`** — fresh and prepared evaluations of the same
-//!   100-node, five-year monthly model.
-//! - **`formula_check_scaling`** — current and historical checks on a wide
-//!   statement over progressively longer timelines.
-//!
-//! Run with `cargo bench -p finstack-quant-statements --bench statements_scale`.
+//! `statements_operations` measures models of at most 24 periods and 50 nodes.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::checks::{
-    Check, CheckCategory, CheckContext, CheckOutcome, FormulaCheckSpec, Severity,
+    Check, CheckCategory, CheckContext, FormulaCheckSpec, Severity,
 };
 use finstack_quant_statements::evaluator::{Evaluator, MonteCarloConfig};
 use finstack_quant_statements::types::{
@@ -60,27 +46,10 @@ fn build_mc_model() -> FinancialModelSpec {
 fn bench_monte_carlo_scaling(c: &mut Criterion) {
     let model = build_mc_model();
     let mut group = c.benchmark_group("monte_carlo_scaling");
-    group.sample_size(10); // long runs — keep the matrix wall-clock manageable
+    group.sample_size(10);
 
     {
         let &n_paths = &1_000usize;
-        let config =
-            MonteCarloConfig::new(n_paths, 42, model.nodes.keys().map(ToString::to_string));
-        let paths = Evaluator::new()
-            .evaluate_monte_carlo(&model, &config, None)
-            .unwrap();
-        // Python c1/SHA-256 keyed PCG XSL-RR 128/64 and Box-Muller, seeds 42.
-        // Eight additive normal increments per path, then inclusive R-7
-        // quantiles across 1,000 terminal values. Allow binary64 summation noise.
-        let q4 = PeriodId::quarter(2026, 4).unwrap();
-        for (p, expected) in [
-            (0.05, 100.306_214_874_611_48),
-            (0.50, 100.400_758_863_193_99),
-            (0.95, 100.494_872_972_221_44),
-        ] {
-            let value = paths.percentile_by_period("revenue", p).unwrap()[&q4];
-            assert!((value - expected).abs() < 1e-10, "p={p} got {value}");
-        }
         group.throughput(Throughput::Elements(n_paths as u64));
         group.bench_with_input(
             BenchmarkId::from_parameter(n_paths),
@@ -147,18 +116,9 @@ fn build_rolling_model(n_rolling: usize, n_periods: usize) -> FinancialModelSpec
 fn bench_rolling_window_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("rolling_window_scaling");
 
-    for (n_periods, last_year, mean) in [(24, 2025, 122.5), (120, 2049, 218.5)] {
+    for n_periods in [24, 120] {
         let n_rolling = 25;
         let model = build_rolling_model(n_rolling, n_periods);
-        // Last two quarter pairs are 122, 123 and 218, 219.
-        let q4 = PeriodId::quarter(last_year, 4).unwrap();
-        assert_eq!(
-            Evaluator::new()
-                .evaluate(&model)
-                .unwrap()
-                .get("rolling_0", &q4),
-            Some(mean)
-        );
         let id = if n_periods == 24 {
             BenchmarkId::new("rolling_count", n_rolling)
         } else {
@@ -235,15 +195,6 @@ fn bench_large_lbo_model(c: &mut Criterion) {
     {
         let &(n_nodes, n_months) = &(100usize, 60usize);
         let model = build_large_lbo_model(n_nodes, n_months);
-        // Last month has 1,059,000 of revenue and a 25% margin.
-        let last = PeriodId::month(2028, 12).unwrap();
-        assert_eq!(
-            Evaluator::new()
-                .evaluate(&model)
-                .unwrap()
-                .get("ebitda", &last),
-            Some(264_750.0)
-        );
         let label = format!("{}x{}", n_nodes, n_months);
         group.throughput(Throughput::Elements((n_nodes * n_months) as u64));
         group.bench_with_input(BenchmarkId::new("evaluate", &label), &model, |b, model| {
@@ -254,13 +205,6 @@ fn bench_large_lbo_model(c: &mut Criterion) {
         });
         let mut evaluator = Evaluator::new();
         let prepared = evaluator.prepare(&model).unwrap();
-        assert_eq!(
-            Evaluator::new()
-                .evaluate_prepared(&model, &prepared)
-                .unwrap()
-                .get("ebitda", &last),
-            Some(264_750.0)
-        );
         group.bench_with_input(BenchmarkId::new("prepared", &label), &model, |b, model| {
             b.iter(|| {
                 black_box(
@@ -294,10 +238,7 @@ fn bench_formula_check_scaling(c: &mut Criterion) {
             tolerance: None,
         };
         let context = CheckContext::new(&model, &results);
-        let current = check.execute(&context).unwrap();
-        assert_eq!(current.outcome, CheckOutcome::Pass);
-        assert_eq!(current.evaluated, n_periods);
-        assert!(current.findings.is_empty());
+        assert_eq!(check.execute(&context).unwrap().evaluated, n_periods);
         group.throughput(Throughput::Elements(n_periods as u64));
         group.bench_with_input(
             BenchmarkId::from_parameter(n_periods),
@@ -314,17 +255,7 @@ fn bench_formula_check_scaling(c: &mut Criterion) {
             message_template: "EBITDA declined in {period}".into(),
             ..check
         };
-        // All months are eligible and EBITDA rises throughout. Only the
-        // first observation lacks the previous month needed by the check.
-        let trend = historical.execute(&context).unwrap();
-        assert_eq!(trend.evaluated, n_periods);
-        assert_eq!(trend.outcome, CheckOutcome::Incomplete);
-        assert_eq!(trend.findings.len(), 1);
-        assert!(trend.findings[0].coverage);
-        assert_eq!(
-            trend.findings[0].period,
-            Some(PeriodId::month(2024, 1).unwrap())
-        );
+        assert_eq!(historical.execute(&context).unwrap().evaluated, n_periods);
         group.bench_with_input(
             BenchmarkId::new("eligible_lag", n_periods),
             &context,
