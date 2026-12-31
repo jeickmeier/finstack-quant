@@ -691,7 +691,7 @@ fn start_cs01_prefetch(
     include_bucketed: bool,
 ) {
     let bump_bp = request.bump_bp;
-    if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
+    if !bump_bp.is_finite() || bump_bp <= 0.0 {
         return;
     }
     let curves = Arc::clone(&context.curves);
@@ -807,8 +807,14 @@ pub fn ensure_cs01_prefetch(
     );
 }
 
-/// Minimum bump size threshold (in basis points) to avoid division by near-zero.
-const MIN_BUMP_BP_THRESHOLD: f64 = 1e-10;
+fn validate_bump_bp(bump_bp: f64) -> finstack_quant_core::Result<()> {
+    if !bump_bp.is_finite() || bump_bp <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CS01 bump size must be finite and positive, got {bump_bp}"
+        )));
+    }
+    Ok(())
+}
 
 /// Require a lossless calibration recipe for a sensitivity that holds or
 /// moves the par-spread quotes and recalibrates (CS01 and `recovery01`).
@@ -884,15 +890,6 @@ where
     let pv = revalue_raw(scratch);
     scratch.insert_mut(Arc::clone(original))?;
     pv
-}
-
-fn validate_bump_bp(bump_bp: f64) -> finstack_quant_core::Result<()> {
-    if !bump_bp.is_finite() || bump_bp <= MIN_BUMP_BP_THRESHOLD {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CS01 bump size must be finite and greater than {MIN_BUMP_BP_THRESHOLD} bp, got {bump_bp}"
-        )));
-    }
-    Ok(())
 }
 
 /// Compute parallel quote-space CS01 through an explicit recalibration provider.
@@ -1270,29 +1267,19 @@ where
 use crate::instruments::Instrument;
 use crate::metrics::MetricCalculator;
 
-/// Outcome of resolving an instrument's CS01 curve dependencies.
-enum Cs01Curves {
-    /// Instrument declares a credit curve; carries the resolved hazard and
-    /// (optional) discount curve IDs.
-    Resolved(CurveId, Option<CurveId>),
-    /// Instrument declares no credit curve. Calculators configured with
-    /// `empty_credit_curve_zero` report CS01 as `0.0` in this case; otherwise
-    /// this is surfaced as a validation error.
-    NoCreditCurve,
-}
-
-/// Resolve the primary credit (hazard) and discount curve IDs from an instrument's
-/// declared curve dependencies.
-///
-/// Returns [`Cs01Curves::NoCreditCurve`] when no credit curve is declared so the
-/// caller can decide whether that is a hard error or a graceful `0.0`.
-fn resolve_cs01_curves(instrument: &dyn Instrument) -> finstack_quant_core::Result<Cs01Curves> {
+/// Resolve all distinct declared credit curves and the primary discount curve ID
+/// from an instrument's declared dependencies.
+fn resolve_all_cs01_curves(
+    instrument: &dyn Instrument,
+) -> finstack_quant_core::Result<(Vec<CurveId>, Option<CurveId>)> {
     let curves = instrument.market_dependencies()?.curves;
-    let Some(hazard_id) = curves.credit_curves.first().cloned() else {
-        return Ok(Cs01Curves::NoCreditCurve);
-    };
-    let discount_id = curves.discount_curves.first().cloned();
-    Ok(Cs01Curves::Resolved(hazard_id, discount_id))
+    let mut unique_credit = Vec::new();
+    for id in curves.credit_curves {
+        if !unique_credit.contains(&id) {
+            unique_credit.push(id);
+        }
+    }
+    Ok((unique_credit, curves.discount_curves.first().cloned()))
 }
 
 /// Build the validation error raised when a CS01 calculator that requires a
@@ -1329,10 +1316,11 @@ pub fn resolve_optional_cs01_curves(
     empty_credit_curve_zero: bool,
     metric_name: &str,
 ) -> finstack_quant_core::Result<Option<(CurveId, Option<CurveId>)>> {
-    match resolve_cs01_curves(instrument)? {
-        Cs01Curves::Resolved(hazard_id, discount_id) => Ok(Some((hazard_id, discount_id))),
-        Cs01Curves::NoCreditCurve if empty_credit_curve_zero => Ok(None),
-        Cs01Curves::NoCreditCurve => Err(missing_credit_curve_error(instrument, metric_name)),
+    let (credit_curves, discount_id) = resolve_all_cs01_curves(instrument)?;
+    match credit_curves.into_iter().next() {
+        Some(hazard_id) => Ok(Some((hazard_id, discount_id))),
+        None if empty_credit_curve_zero => Ok(None),
+        None => Err(missing_credit_curve_error(instrument, metric_name)),
     }
 }
 
@@ -1362,37 +1350,46 @@ impl GenericParallelCs01 {
     pub fn calculate_with_reval<RevalFn>(
         &self,
         context: &mut MetricContext,
-        reval: RevalFn,
+        mut reval: RevalFn,
     ) -> finstack_quant_core::Result<f64>
     where
         RevalFn: FnMut(&MarketContext) -> finstack_quant_core::Result<f64>,
     {
-        let (hazard_id, discount_id) = resolve_optional_cs01_curves(
-            context.instrument.as_ref(),
-            false,
-            "CS01",
-        )?
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation("CS01 requires a credit curve identifier".into())
-        })?;
+        let (hazard_ids, deal_discount_id) = resolve_all_cs01_curves(context.instrument.as_ref())?;
+        if hazard_ids.is_empty() {
+            return Err(missing_credit_curve_error(
+                context.instrument.as_ref(),
+                "CS01",
+            ));
+        }
 
         let bump_bp = bump_config::resolve(context)?.credit_spread_bump_bp;
+        let provider = context.recalibration_provider("cs01").ok();
+        let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for hazard_id in hazard_ids {
+            let discount_id = provider
+                .as_ref()
+                .and_then(|p| {
+                    let h = context.curves.get_hazard(hazard_id.as_str()).ok()?;
+                    p.get_hazard_discount_curve_id(&h).ok()
+                })
+                .or_else(|| deal_discount_id.clone())
+                .ok_or_else(|| finstack_quant_core::Error::Calibration {
+                    message: "CS01 requires a discount curve identifier".to_string(),
+                    category: "cs01_rebootstrap".to_string(),
+                })?;
 
-        let request = Cs01Request::generic(
-            bump_bp,
-            discount_id.ok_or_else(|| finstack_quant_core::Error::Calibration {
-                message: "CS01 requires a discount curve identifier".to_string(),
-                category: "cs01_rebootstrap".to_string(),
-            })?,
-        );
-        let cs01 = compute_parallel_cs01_with_context_raw(context, &hazard_id, &request, reval)?;
+            let request = Cs01Request::generic(bump_bp, discount_id);
+            let cs01 =
+                compute_parallel_cs01_with_context_raw(context, &hazard_id, &request, &mut reval)?;
+            context.computed.insert(
+                MetricId::composite(&MetricId::Cs01, &[hazard_id.as_str()]),
+                cs01,
+            );
+            total.add(cs01)?;
+        }
 
-        context.computed.insert(
-            MetricId::composite(&MetricId::Cs01, &[hazard_id.as_str()]),
-            cs01,
-        );
-
-        Ok(cs01)
+        total.get_total()
     }
 }
 
@@ -1418,36 +1415,45 @@ impl GenericBucketedCs01 {
     pub fn calculate_with_reval<RevalFn>(
         &self,
         context: &mut MetricContext,
-        reval: RevalFn,
+        mut reval: RevalFn,
     ) -> finstack_quant_core::Result<f64>
     where
         RevalFn: FnMut(&MarketContext) -> finstack_quant_core::Result<f64>,
     {
-        let (hazard_id, discount_id) =
-            resolve_optional_cs01_curves(context.instrument.as_ref(), false, "bucketed CS01")?
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "bucketed CS01 requires a credit curve identifier".into(),
-                    )
-                })?;
+        let (hazard_ids, deal_discount_id) = resolve_all_cs01_curves(context.instrument.as_ref())?;
+        if hazard_ids.is_empty() {
+            return Err(missing_credit_curve_error(
+                context.instrument.as_ref(),
+                "bucketed CS01",
+            ));
+        }
 
         let defaults = bump_config::resolve(context)?;
         let bump_bp = defaults.credit_spread_bump_bp;
+        let provider = context.recalibration_provider("bucketed_cs01").ok();
+        let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for hazard_id in hazard_ids {
+            let discount_id = provider
+                .as_ref()
+                .and_then(|p| {
+                    let h = context.curves.get_hazard(hazard_id.as_str()).ok()?;
+                    p.get_hazard_discount_curve_id(&h).ok()
+                })
+                .or_else(|| deal_discount_id.clone())
+                .ok_or_else(|| finstack_quant_core::Error::Calibration {
+                    message: "bucketed CS01 requires a discount curve identifier".to_string(),
+                    category: "cs01_rebootstrap".to_string(),
+                })?;
 
-        let series_id = MetricId::composite(&MetricId::BucketedCs01, &[hazard_id.as_str()]);
+            let series_id = MetricId::composite(&MetricId::BucketedCs01, &[hazard_id.as_str()]);
+            let request = Cs01Request::generic(bump_bp, discount_id);
+            let curve_total = compute_key_rate_cs01_series_with_context_raw(
+                context, &hazard_id, series_id, &request, &mut reval,
+            )?;
+            total.add(curve_total)?;
+        }
 
-        let request = Cs01Request::generic(
-            bump_bp,
-            discount_id.ok_or_else(|| finstack_quant_core::Error::Calibration {
-                message: "bucketed CS01 requires a discount curve identifier".to_string(),
-                category: "cs01_rebootstrap".to_string(),
-            })?,
-        );
-        let total = compute_key_rate_cs01_series_with_context_raw(
-            context, &hazard_id, series_id, &request, reval,
-        )?;
-
-        Ok(total)
+        total.get_total()
     }
 }
 
@@ -1589,7 +1595,7 @@ mod tests {
         );
         let series_id = MetricId::composite(&MetricId::BucketedCs01, &["CREDIT"]);
 
-        for invalid_bump in [0.0, -1.0, 1e-12, f64::NAN, f64::INFINITY] {
+        for invalid_bump in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             let request = super::Cs01Request::generic(invalid_bump, CurveId::new("DISC"));
             let mut repriced = false;
             let err = super::compute_key_rate_cs01_series_for_hazard(
@@ -1610,6 +1616,197 @@ mod tests {
             );
             assert!(err.to_string().contains("CS01 bump size must be finite"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn generic_parallel_cs01_aggregates_all_active_credit_curves() -> finstack_quant_core::Result<()>
+    {
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::metrics::traits::MetricCalculator;
+        use crate::metrics::{MetricContext, MetricId};
+        use crate::pricer::InstrumentType;
+        use crate::recalibration::{
+            DiscountCurveRecalibrationRequest, HazardRecalibrationAction,
+            HazardRecalibrationRequest, HazardSpreadRiskBucket, QuoteBump,
+            RateMarketRecalibrationRequest, RecalibrationProvider,
+        };
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::{Date, DayCount};
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::{
+            DiscountCurve, HazardCalibrationInput, HazardCalibrationOrigin,
+            HazardCalibrationRecipe, HazardCurve,
+        };
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::{Attributes, CurveId};
+        use std::sync::Arc;
+
+        struct LinearSpreadProvider;
+        impl RecalibrationProvider for LinearSpreadProvider {
+            fn rebuild_rate_market(
+                &self,
+                _request: &RateMarketRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<MarketContext>> {
+                Err(finstack_quant_core::Error::Validation("unused".into()))
+            }
+            fn rebuild_discount_curve(
+                &self,
+                _request: &DiscountCurveRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
+                Err(finstack_quant_core::Error::Validation("unused".into()))
+            }
+            fn hazard_spread_risk_buckets(
+                &self,
+                _hazard: &HazardCurve,
+            ) -> finstack_quant_core::Result<Vec<HazardSpreadRiskBucket>> {
+                Ok(Vec::new())
+            }
+            fn get_hazard_discount_curve_id(
+                &self,
+                _hazard: &HazardCurve,
+            ) -> finstack_quant_core::Result<CurveId> {
+                Ok(CurveId::new("USD-OIS"))
+            }
+            fn rebuild_hazard_curve(
+                &self,
+                request: &HazardRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
+                let HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bp)) =
+                    request.action
+                else {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "unexpected action".into(),
+                    ));
+                };
+                let base_lambda = request.hazard.knots()[0].max(0.0);
+                // Store bumped spread as flat hazard shifted by bp * 1e-4.
+                let base_rate = request.hazard.hazard_rate(base_lambda)?;
+                Ok(Arc::new(HazardCurve::flat(
+                    request.hazard.id().as_str(),
+                    request.hazard.base_date(),
+                    (base_rate + bp * 1e-4).max(0.0),
+                    0.4,
+                    DayCount::Act365F,
+                )?))
+            }
+        }
+
+        #[derive(Clone, Default)]
+        struct TwoCreditStub {
+            attrs: Attributes,
+        }
+        crate::impl_empty_cashflow_provider!(
+            TwoCreditStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for TwoCreditStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "two-credit"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Cds
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_discount_curve("USD-OIS");
+                deps.add_credit_curve("CR-A");
+                deps.add_credit_curve("CR-B");
+                Ok(deps)
+            }
+            fn base_value(
+                &self,
+                market: &MarketContext,
+                _: Date,
+            ) -> finstack_quant_core::Result<Money> {
+                Money::new(
+                    self.base_value_raw(market, time::macros::date!(2025 - 01 - 01))?,
+                    Currency::USD,
+                )
+            }
+            fn base_value_raw(
+                &self,
+                market: &MarketContext,
+                _: Date,
+            ) -> finstack_quant_core::Result<f64> {
+                // Exact linear sensitivity: -2.0 per bp on CR-A, -5.0 per bp on CR-B.
+                let a = market.get_hazard("CR-A")?.hazard_rate(1.0)?;
+                let b = market.get_hazard("CR-B")?.hazard_rate(1.0)?;
+                Ok(-20_000.0 * a - 50_000.0 * b)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let pillar = as_of + time::Duration::days(365);
+        let recipe = || {
+            let input = HazardCalibrationInput {
+                quote: serde_json::json!({"id": "q1", "type": "cds_par_spread", "entity": "ACME", "convention": {"currency": "USD", "doc_clause": "isda_na"}, "recovery_rate": 0.4, "spread_bp": 200.0, "pillar": {"date": "2026-01-01"}}),
+                pillar_date: pillar,
+                pillar_time: 1.0,
+            };
+            HazardCalibrationRecipe::new(
+                HazardCalibrationOrigin::Benchmark,
+                serde_json::json!({}),
+                vec![input.clone()],
+                vec![input],
+                serde_json::json!({}),
+            )
+            .expect("valid test recipe")
+        };
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F)?;
+        let cr_a = HazardCurve::builder("CR-A")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.02)])
+            .hazard_calibration(recipe())
+            .build()?;
+        let cr_b = HazardCurve::builder("CR-B")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.03)])
+            .hazard_calibration(recipe())
+            .build()?;
+        let market = Arc::new(
+            MarketContext::new()
+                .insert(disc)?
+                .insert(cr_a)?
+                .insert(cr_b)?,
+        );
+        let mut ctx = MetricContext::new(
+            Arc::new(TwoCreditStub::default()),
+            market,
+            as_of,
+            Money::new(0.0, Currency::USD)?,
+            MetricContext::default_config(),
+        );
+        ctx.set_recalibration_provider(Some(Arc::new(LinearSpreadProvider)));
+
+        let total = super::GenericParallelCs01.calculate(&mut ctx)?;
+        let a_key = MetricId::composite(&MetricId::Cs01, &["CR-A"]);
+        let b_key = MetricId::composite(&MetricId::Cs01, &["CR-B"]);
+        assert!((ctx.computed[&a_key] - (-2.0)).abs() < 1e-9);
+        assert!((ctx.computed[&b_key] - (-5.0)).abs() < 1e-9);
+        assert!((total - (-7.0)).abs() < 1e-9);
         Ok(())
     }
 }

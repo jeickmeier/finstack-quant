@@ -79,7 +79,12 @@ mod unit_tests {
         .collect();
 
         let ir_margin = calc
-            .aggregate_ir(&usd_tenors(&dv01_by_tenor), false, None)
+            .aggregate_ir(
+                &usd_tenors(&dv01_by_tenor),
+                &FxHashMap::default(),
+                false,
+                None,
+            )
             .expect("valid IR delta");
 
         // ISDA SIMM v2.6 D.1 p14: regular-currency 5Y weight is 60bp.
@@ -198,7 +203,12 @@ mod unit_tests {
         .collect();
 
         let ir_margin = calc
-            .aggregate_ir(&usd_tenors(&dv01_by_tenor), false, None)
+            .aggregate_ir(
+                &usd_tenors(&dv01_by_tenor),
+                &FxHashMap::default(),
+                false,
+                None,
+            )
             .expect("valid multi-tenor IR delta");
 
         // D.1-D.2, 60 bp weights on both tenors, 95% correlation.
@@ -216,7 +226,12 @@ mod unit_tests {
             [("5Y".to_string(), 500_000.0)].into_iter().collect();
 
         let ir_vega_margin = calc
-            .aggregate_ir(&usd_tenors(&vega_by_tenor), true, None)
+            .aggregate_ir(
+                &usd_tenors(&vega_by_tenor),
+                &FxHashMap::default(),
+                true,
+                None,
+            )
             .expect("valid IR vega");
         // D.1 paragraph 35: single tenor uses VRW 0.23; no IR vega HVR.
         assert!((ir_vega_margin - 115_000.0).abs() < 1.0);
@@ -1622,5 +1637,91 @@ mod simm_schedule_parity_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn ir_subcurve_correlation_preserves_basis_risk_per_simm_v26() {
+        use crate::types::SimmSensitivities;
+        use finstack_quant_core::currency::Currency;
+        // ISDA SIMM v2.6 D.2: USD 5Y RW = 60, ir_subcurve_correlation = 0.993,
+        // net sensitivity = 0 => concentration factor CR = 1.
+        // +100 on USD-OIS 5Y and -100 on USD-SOFR-3M 5Y:
+        // K = 60 * 100 * sqrt(2 * (1 - 0.993)) = 6000 * sqrt(0.014) = 709.9295739719539
+        let calc = SimmCalculator::new(SimmVersion::V2_6).expect("embedded registry");
+        let mut sens = SimmSensitivities::new(Currency::USD);
+        sens.add_ir_subcurve_delta(Currency::USD, "USD-OIS", "5Y", 100.0);
+        sens.add_ir_subcurve_delta(Currency::USD, "USD-SOFR-3M", "5Y", -100.0);
+        let result = calc
+            .calculate_from_sensitivities(&sens, Currency::USD, time::macros::date!(2024 - 01 - 01))
+            .expect("subcurve SIMM");
+        assert!(
+            (result.amount.amount() - 709.929_573_971_953_9).abs() < 0.01,
+            "expected basis-risk margin ~709.93 USD, got {}",
+            result.amount.amount()
+        );
+        // Mixing legacy unspecified ir_delta and explicit ir_subcurve_delta for
+        // the same currency must be rejected.
+        let mut mixed = sens.clone();
+        mixed.add_ir_delta(Currency::USD, "5Y", 50.0);
+        assert!(mixed.validate().is_err());
+    }
+
+    #[test]
+    fn credit_identity_preserves_seniority_currency_and_index_series() {
+        use crate::types::{SimmCreditIdentity, SimmCreditSector, SimmSensitivities};
+        use finstack_quant_core::currency::Currency;
+        let mut sens = SimmSensitivities::new(Currency::USD);
+        let senior = SimmCreditIdentity::single_name("ACME", "senior_unsecured", Currency::USD);
+        let sub = SimmCreditIdentity::single_name("ACME", "subordinated", Currency::USD);
+        let cdx_41 = SimmCreditIdentity::index("CDX.NA.IG", "index", Currency::USD, 41, 1);
+        let cdx_42 = SimmCreditIdentity::index("CDX.NA.IG", "index", Currency::USD, 42, 1);
+        sens.add_credit_qualifying_identified_delta(
+            SimmCreditSector::Financial,
+            senior.clone(),
+            "5Y",
+            100.0,
+        );
+        sens.add_credit_qualifying_identified_delta(
+            SimmCreditSector::Financial,
+            sub.clone(),
+            "5Y",
+            -100.0,
+        );
+        sens.add_credit_qualifying_identified_delta(
+            SimmCreditSector::Financial,
+            cdx_41.clone(),
+            "5Y",
+            50.0,
+        );
+        sens.add_credit_qualifying_identified_delta(
+            SimmCreditSector::Financial,
+            cdx_42.clone(),
+            "5Y",
+            -50.0,
+        );
+        sens.validate().expect("valid identified credit");
+        let round_tripped =
+            SimmSensitivities::from_json(&sens.to_json().expect("serialize")).expect("deserialize");
+        assert_eq!(round_tripped.credit_qualifying_identified_delta.len(), 4);
+        assert_eq!(
+            round_tripped.credit_qualifying_identified_delta
+                [&(SimmCreditSector::Financial, senior, "5Y".into())],
+            100.0
+        );
+        assert_eq!(
+            round_tripped.credit_qualifying_identified_delta
+                [&(SimmCreditSector::Financial, sub, "5Y".into())],
+            -100.0
+        );
+        assert_eq!(
+            round_tripped.credit_qualifying_identified_delta
+                [&(SimmCreditSector::Financial, cdx_41, "5Y".into())],
+            50.0
+        );
+        assert_eq!(
+            round_tripped.credit_qualifying_identified_delta
+                [&(SimmCreditSector::Financial, cdx_42, "5Y".into())],
+            -50.0
+        );
     }
 }

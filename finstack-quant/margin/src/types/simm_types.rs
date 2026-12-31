@@ -15,8 +15,11 @@ macro_rules! amount_maps {
     (@fields $($args:tt)*) => {
         amount_maps!($($args)*;
             ir_delta, ir_vega,
+            ir_subcurve_delta, ir_subcurve_vega,
             credit_qualifying_delta, credit_qualifying_vega,
+            credit_qualifying_identified_delta, credit_qualifying_identified_vega,
             credit_non_qualifying_delta, credit_non_qualifying_vega,
+            credit_non_qualifying_identified_delta, credit_non_qualifying_identified_vega,
             equity_delta, equity_vega,
             fx_delta, fx_vega,
             commodity_delta, commodity_vega)
@@ -288,6 +291,119 @@ impl std::str::FromStr for SimmCreditSector {
     }
 }
 
+/// Explicit credit factor identity preserving issuer, seniority, payment
+/// currency, and optional index series/version for ISDA SIMM.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SimmCreditIdentity {
+    /// Issuer legal entity or credit index family name.
+    pub issuer: String,
+    /// Debt seniority tier (for example `"senior_unsecured"`, `"subordinated"`),
+    /// or index tranche qualifier.
+    pub seniority: String,
+    /// Payment / denomination currency of the credit risk factor.
+    pub currency: Currency,
+    /// Optional index series number (for example `Some(42)` for CDX/iTraxx S42).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<u32>,
+    /// Optional index version number (for example `Some(1)` for V1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+impl SimmCreditIdentity {
+    /// Construct a single-name issuer identity with explicit seniority and currency.
+    ///
+    /// # Arguments
+    ///
+    /// * `issuer` - Legal entity or reference-entity identifier.
+    /// * `seniority` - Debt seniority tier (e.g. `"senior_unsecured"`, `"subordinated"`).
+    /// * `currency` - Denomination / payment currency of the credit factor.
+    #[must_use]
+    pub fn single_name(
+        issuer: impl Into<String>,
+        seniority: impl Into<String>,
+        currency: Currency,
+    ) -> Self {
+        Self {
+            issuer: issuer.into(),
+            seniority: seniority.into(),
+            currency,
+            series: None,
+            version: None,
+        }
+    }
+
+    /// Construct a credit index identity preserving family, seniority/tier, currency, series, and version.
+    ///
+    /// # Arguments
+    ///
+    /// * `family` - Index family name (e.g. `"CDX.NA.IG"`, `"iTraxx.Europe"`).
+    /// * `seniority` - Seniority or tranche tier label.
+    /// * `currency` - Denomination / payment currency of the index.
+    /// * `series` - Index series number.
+    /// * `version` - Index version number.
+    #[must_use]
+    pub fn index(
+        family: impl Into<String>,
+        seniority: impl Into<String>,
+        currency: Currency,
+        series: u32,
+        version: u32,
+    ) -> Self {
+        Self {
+            issuer: family.into(),
+            seniority: seniority.into(),
+            currency,
+            series: Some(series),
+            version: Some(version),
+        }
+    }
+
+    /// Canonical display/aggregation key preserving every identity field.
+    #[must_use]
+    pub fn canonical_label(&self) -> String {
+        let mut label = format!("{}|{}|{}", self.issuer, self.seniority, self.currency);
+        if let Some(series) = self.series {
+            label.push_str(&format!("|S{series}"));
+        }
+        if let Some(version) = self.version {
+            label.push_str(&format!("|V{version}"));
+        }
+        label
+    }
+
+    /// Validate that required identity fields are non-empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] if `issuer` or `seniority` is blank.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.issuer.trim().is_empty() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM credit identity issuer must not be empty".into(),
+            ));
+        }
+        if self.seniority.trim().is_empty() {
+            return Err(finstack_quant_core::Error::Validation(
+                "SIMM credit identity seniority must not be empty".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// JSON-friendly representation of [`SimmSensitivities`].
 ///
 /// Tuple-keyed maps cannot be represented directly as JSON object keys, so this
@@ -304,18 +420,37 @@ pub struct SimmSensitivitiesJson {
     /// Interest-rate vega buckets as `(currency, tenor, amount)`.
     #[serde(default)]
     pub ir_vega: Vec<(Currency, String, f64)>,
+    /// Interest-rate delta buckets keyed by `(currency, subcurve, tenor, amount)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ir_subcurve_delta: Vec<(Currency, String, String, f64)>,
+    /// Interest-rate vega buckets keyed by `(currency, subcurve, tenor, amount)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ir_subcurve_vega: Vec<(Currency, String, String, f64)>,
     /// Credit qualifying deltas as `(sector, name, tenor, amount)`.
     #[serde(default)]
     pub credit_qualifying_delta: Vec<(SimmCreditSector, String, String, f64)>,
     /// Credit qualifying vegas as `(sector, name, tenor, amount)`.
     #[serde(default)]
     pub credit_qualifying_vega: Vec<(SimmCreditSector, String, String, f64)>,
+    /// Credit qualifying deltas preserving full issuer/seniority/currency/series/version identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credit_qualifying_identified_delta:
+        Vec<(SimmCreditSector, SimmCreditIdentity, String, f64)>,
+    /// Credit qualifying vegas preserving full issuer/seniority/currency/series/version identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credit_qualifying_identified_vega: Vec<(SimmCreditSector, SimmCreditIdentity, String, f64)>,
     /// Credit non-qualifying delta buckets as `(name, tenor, amount)`.
     #[serde(default)]
     pub credit_non_qualifying_delta: Vec<(String, String, f64)>,
     /// Credit non-qualifying vega buckets as `(name, tenor, amount)`.
     #[serde(default)]
     pub credit_non_qualifying_vega: Vec<(String, String, f64)>,
+    /// Credit non-qualifying deltas preserving full issuer/seniority/currency/series/version identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credit_non_qualifying_identified_delta: Vec<(SimmCreditIdentity, String, f64)>,
+    /// Credit non-qualifying vegas preserving full issuer/seniority/currency/series/version identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credit_non_qualifying_identified_vega: Vec<(SimmCreditIdentity, String, f64)>,
     /// Equity delta buckets as `(underlier, amount)`.
     #[serde(default)]
     pub equity_delta: Vec<(String, f64)>,
@@ -353,6 +488,20 @@ impl From<&SimmSensitivities> for SimmSensitivitiesJson {
                 .iter()
                 .map(|((currency, tenor), amount)| (*currency, tenor.clone(), *amount))
                 .collect(),
+            ir_subcurve_delta: sens
+                .ir_subcurve_delta
+                .iter()
+                .map(|((currency, subcurve, tenor), amount)| {
+                    (*currency, subcurve.clone(), tenor.clone(), *amount)
+                })
+                .collect(),
+            ir_subcurve_vega: sens
+                .ir_subcurve_vega
+                .iter()
+                .map(|((currency, subcurve, tenor), amount)| {
+                    (*currency, subcurve.clone(), tenor.clone(), *amount)
+                })
+                .collect(),
             credit_qualifying_delta: sens
                 .credit_qualifying_delta
                 .iter()
@@ -367,6 +516,20 @@ impl From<&SimmSensitivities> for SimmSensitivitiesJson {
                     (*sector, name.clone(), tenor.clone(), *amount)
                 })
                 .collect(),
+            credit_qualifying_identified_delta: sens
+                .credit_qualifying_identified_delta
+                .iter()
+                .map(|((sector, identity, tenor), amount)| {
+                    (*sector, identity.clone(), tenor.clone(), *amount)
+                })
+                .collect(),
+            credit_qualifying_identified_vega: sens
+                .credit_qualifying_identified_vega
+                .iter()
+                .map(|((sector, identity, tenor), amount)| {
+                    (*sector, identity.clone(), tenor.clone(), *amount)
+                })
+                .collect(),
             credit_non_qualifying_delta: sens
                 .credit_non_qualifying_delta
                 .iter()
@@ -376,6 +539,16 @@ impl From<&SimmSensitivities> for SimmSensitivitiesJson {
                 .credit_non_qualifying_vega
                 .iter()
                 .map(|((name, tenor), amount)| (name.clone(), tenor.clone(), *amount))
+                .collect(),
+            credit_non_qualifying_identified_delta: sens
+                .credit_non_qualifying_identified_delta
+                .iter()
+                .map(|((identity, tenor), amount)| (identity.clone(), tenor.clone(), *amount))
+                .collect(),
+            credit_non_qualifying_identified_vega: sens
+                .credit_non_qualifying_identified_vega
+                .iter()
+                .map(|((identity, tenor), amount)| (identity.clone(), tenor.clone(), *amount))
                 .collect(),
             equity_delta: sens
                 .equity_delta
@@ -414,9 +587,23 @@ impl From<&SimmSensitivities> for SimmSensitivitiesJson {
         for entries in [&mut json.ir_delta, &mut json.ir_vega] {
             entries.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
         }
+        for entries in [&mut json.ir_subcurve_delta, &mut json.ir_subcurve_vega] {
+            entries.sort_by(|left, right| {
+                left.0
+                    .cmp(&right.0)
+                    .then_with(|| left.1.cmp(&right.1))
+                    .then_with(|| left.2.cmp(&right.2))
+            });
+        }
         for entries in [
             &mut json.credit_non_qualifying_delta,
             &mut json.credit_non_qualifying_vega,
+        ] {
+            entries.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+        }
+        for entries in [
+            &mut json.credit_non_qualifying_identified_delta,
+            &mut json.credit_non_qualifying_identified_vega,
         ] {
             entries.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
         }
@@ -460,6 +647,17 @@ impl From<&SimmSensitivities> for SimmSensitivitiesJson {
                     .then_with(|| left.2.cmp(&right.2))
             });
         }
+        for entries in [
+            &mut json.credit_qualifying_identified_delta,
+            &mut json.credit_qualifying_identified_vega,
+        ] {
+            entries.sort_by(|left, right| {
+                left.0
+                    .cmp(&right.0)
+                    .then_with(|| left.1.cmp(&right.1))
+                    .then_with(|| left.2.cmp(&right.2))
+            });
+        }
         json
     }
 }
@@ -473,17 +671,35 @@ impl From<SimmSensitivitiesJson> for SimmSensitivities {
         for (currency, tenor, amount) in value.ir_vega {
             sens.add_ir_vega(currency, tenor, amount);
         }
+        for (currency, subcurve, tenor, amount) in value.ir_subcurve_delta {
+            sens.add_ir_subcurve_delta(currency, subcurve, tenor, amount);
+        }
+        for (currency, subcurve, tenor, amount) in value.ir_subcurve_vega {
+            sens.add_ir_subcurve_vega(currency, subcurve, tenor, amount);
+        }
         for (sector, name, tenor, amount) in value.credit_qualifying_delta {
             sens.add_credit_qualifying_delta(sector, name, tenor, amount);
         }
         for (sector, name, tenor, amount) in value.credit_qualifying_vega {
             sens.add_credit_qualifying_vega(sector, name, tenor, amount);
         }
+        for (sector, identity, tenor, amount) in value.credit_qualifying_identified_delta {
+            sens.add_credit_qualifying_identified_delta(sector, identity, tenor, amount);
+        }
+        for (sector, identity, tenor, amount) in value.credit_qualifying_identified_vega {
+            sens.add_credit_qualifying_identified_vega(sector, identity, tenor, amount);
+        }
         for (name, tenor, amount) in value.credit_non_qualifying_delta {
             sens.add_credit_non_qualifying_delta(name, tenor, amount);
         }
         for (name, tenor, amount) in value.credit_non_qualifying_vega {
             sens.add_credit_non_qualifying_vega(name, tenor, amount);
+        }
+        for (identity, tenor, amount) in value.credit_non_qualifying_identified_delta {
+            sens.add_credit_non_qualifying_identified_delta(identity, tenor, amount);
+        }
+        for (identity, tenor, amount) in value.credit_non_qualifying_identified_vega {
+            sens.add_credit_non_qualifying_identified_vega(identity, tenor, amount);
         }
         for (underlier, amount) in value.equity_delta {
             sens.add_equity_delta(underlier, amount);
@@ -581,6 +797,16 @@ pub struct SimmSensitivities {
     /// curvature has the separate full expiry-resolved input.
     pub ir_vega: FxHashMap<(Currency, String), f64>,
 
+    /// Interest rate delta by `(currency, subcurve, tenor bucket)`.
+    ///
+    /// Distinct subcurves (for example `"USD-OIS"` and `"USD-SOFR-3M"`) remain
+    /// separate and are correlated with the SIMM `ir_subcurve_correlation`
+    /// parameter (0.993 in v2.6).
+    pub ir_subcurve_delta: FxHashMap<(Currency, String, String), f64>,
+
+    /// Interest rate vega by `(currency, subcurve, tenor bucket)`.
+    pub ir_subcurve_vega: FxHashMap<(Currency, String, String), f64>,
+
     /// Credit qualifying delta by `(sector, issuer/index, tenor bucket)`.
     ///
     /// Sector assignment is mandatory so the calculator can apply ISDA SIMM
@@ -595,6 +821,14 @@ pub struct SimmSensitivities {
     /// weight rather than the per-bucket delta weights.
     pub credit_qualifying_vega: FxHashMap<(SimmCreditSector, String, String), f64>,
 
+    /// Credit qualifying delta preserving explicit issuer, seniority, currency, series, and version.
+    pub credit_qualifying_identified_delta:
+        FxHashMap<(SimmCreditSector, SimmCreditIdentity, String), f64>,
+
+    /// Credit qualifying vega preserving explicit issuer, seniority, currency, series, and version.
+    pub credit_qualifying_identified_vega:
+        FxHashMap<(SimmCreditSector, SimmCreditIdentity, String), f64>,
+
     /// Credit non-qualifying delta by (issuer/index, tenor bucket).
     ///
     /// For securitizations and exposures explicitly classified as non-qualifying.
@@ -605,6 +839,12 @@ pub struct SimmSensitivities {
     /// Pooled like [`credit_non_qualifying_delta`](Self::credit_non_qualifying_delta)
     /// and weighted by the credit-non-qualifying vega risk weight.
     pub credit_non_qualifying_vega: FxHashMap<(String, String), f64>,
+
+    /// Credit non-qualifying delta preserving explicit issuer, seniority, currency, series, and version.
+    pub credit_non_qualifying_identified_delta: FxHashMap<(SimmCreditIdentity, String), f64>,
+
+    /// Credit non-qualifying vega preserving explicit issuer, seniority, currency, series, and version.
+    pub credit_non_qualifying_identified_vega: FxHashMap<(SimmCreditIdentity, String), f64>,
 
     /// Equity delta by underlier.
     ///
@@ -659,10 +899,16 @@ impl SimmSensitivities {
             base_currency,
             ir_delta: FxHashMap::default(),
             ir_vega: FxHashMap::default(),
+            ir_subcurve_delta: FxHashMap::default(),
+            ir_subcurve_vega: FxHashMap::default(),
             credit_qualifying_delta: FxHashMap::default(),
             credit_qualifying_vega: FxHashMap::default(),
+            credit_qualifying_identified_delta: FxHashMap::default(),
+            credit_qualifying_identified_vega: FxHashMap::default(),
             credit_non_qualifying_delta: FxHashMap::default(),
             credit_non_qualifying_vega: FxHashMap::default(),
+            credit_non_qualifying_identified_delta: FxHashMap::default(),
+            credit_non_qualifying_identified_vega: FxHashMap::default(),
             equity_delta: FxHashMap::default(),
             equity_vega: FxHashMap::default(),
             fx_delta: FxHashMap::default(),
@@ -698,6 +944,128 @@ impl SimmSensitivities {
     pub fn add_ir_vega(&mut self, currency: Currency, tenor: impl Into<String>, vega: f64) {
         let key = (currency, tenor.into());
         *self.ir_vega.entry(key).or_insert(0.0) += vega;
+    }
+
+    /// Add an interest-rate delta sensitivity tagged with an explicit subcurve.
+    ///
+    /// # Arguments
+    ///
+    /// * `currency` - Currency of the interest-rate curve bucket.
+    /// * `subcurve` - Subcurve identifier (e.g. `"USD-OIS"`, `"USD-SOFR-3M"`).
+    /// * `tenor` - ISDA SIMM tenor vertex label (one of [`SIMM_TENORS`]).
+    /// * `delta` - Signed DV01 currency amount per +1 bp move in `base_currency`.
+    pub fn add_ir_subcurve_delta(
+        &mut self,
+        currency: Currency,
+        subcurve: impl Into<String>,
+        tenor: impl Into<String>,
+        delta: f64,
+    ) {
+        let key = (currency, subcurve.into(), tenor.into());
+        *self.ir_subcurve_delta.entry(key).or_insert(0.0) += delta;
+    }
+
+    /// Add an interest-rate vega sensitivity tagged with an explicit subcurve.
+    ///
+    /// # Arguments
+    ///
+    /// * `currency` - Currency of the interest-rate volatility bucket.
+    /// * `subcurve` - Subcurve identifier (e.g. `"USD-OIS"`, `"USD-SOFR-3M"`).
+    /// * `tenor` - ISDA SIMM tenor vertex label (one of [`SIMM_TENORS`]).
+    /// * `vega` - Signed volatility-weighted vega in `base_currency`.
+    pub fn add_ir_subcurve_vega(
+        &mut self,
+        currency: Currency,
+        subcurve: impl Into<String>,
+        tenor: impl Into<String>,
+        vega: f64,
+    ) {
+        let key = (currency, subcurve.into(), tenor.into());
+        *self.ir_subcurve_vega.entry(key).or_insert(0.0) += vega;
+    }
+
+    /// Add a credit-qualifying delta sensitivity with explicit issuer/seniority/currency/series identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `sector` - ISDA SIMM credit-qualifying sector bucket.
+    /// * `identity` - Full issuer, seniority, currency, and optional index series/version.
+    /// * `tenor` - ISDA SIMM credit tenor vertex (one of [`SIMM_CREDIT_TENORS`]).
+    /// * `delta` - Signed CS01 currency amount per +1 bp move in `base_currency`.
+    pub fn add_credit_qualifying_identified_delta(
+        &mut self,
+        sector: SimmCreditSector,
+        identity: SimmCreditIdentity,
+        tenor: impl Into<String>,
+        delta: f64,
+    ) {
+        let key = (sector, identity, tenor.into());
+        *self
+            .credit_qualifying_identified_delta
+            .entry(key)
+            .or_insert(0.0) += delta;
+    }
+
+    /// Add a credit-qualifying vega sensitivity with explicit issuer/seniority/currency/series identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `sector` - ISDA SIMM credit-qualifying sector bucket.
+    /// * `identity` - Full issuer, seniority, currency, and optional index series/version.
+    /// * `tenor` - ISDA SIMM credit tenor vertex (one of [`SIMM_CREDIT_TENORS`]).
+    /// * `vega` - Signed vega currency amount in `base_currency`.
+    pub fn add_credit_qualifying_identified_vega(
+        &mut self,
+        sector: SimmCreditSector,
+        identity: SimmCreditIdentity,
+        tenor: impl Into<String>,
+        vega: f64,
+    ) {
+        let key = (sector, identity, tenor.into());
+        *self
+            .credit_qualifying_identified_vega
+            .entry(key)
+            .or_insert(0.0) += vega;
+    }
+
+    /// Add a credit non-qualifying delta sensitivity with explicit identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `identity` - Full issuer/tranche, seniority, currency, and optional series/version.
+    /// * `tenor` - ISDA SIMM credit tenor vertex (one of [`SIMM_CREDIT_TENORS`]).
+    /// * `delta` - Signed CS01 currency amount per +1 bp move in `base_currency`.
+    pub fn add_credit_non_qualifying_identified_delta(
+        &mut self,
+        identity: SimmCreditIdentity,
+        tenor: impl Into<String>,
+        delta: f64,
+    ) {
+        let key = (identity, tenor.into());
+        *self
+            .credit_non_qualifying_identified_delta
+            .entry(key)
+            .or_insert(0.0) += delta;
+    }
+
+    /// Add a credit non-qualifying vega sensitivity with explicit identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `identity` - Full issuer/tranche, seniority, currency, and optional series/version.
+    /// * `tenor` - ISDA SIMM credit tenor vertex (one of [`SIMM_CREDIT_TENORS`]).
+    /// * `vega` - Signed vega currency amount in `base_currency`.
+    pub fn add_credit_non_qualifying_identified_vega(
+        &mut self,
+        identity: SimmCreditIdentity,
+        tenor: impl Into<String>,
+        vega: f64,
+    ) {
+        let key = (identity, tenor.into());
+        *self
+            .credit_non_qualifying_identified_vega
+            .entry(key)
+            .or_insert(0.0) += vega;
     }
 
     /// Add a sector-bucketed credit-qualifying delta sensitivity.
@@ -905,6 +1273,32 @@ impl SimmSensitivities {
         for (currency, label) in self.ir_delta.keys().chain(self.ir_vega.keys()) {
             tenor(&format!("ir ({currency})"), label, SIMM_TENORS)?;
         }
+        for (currency, subcurve, label) in self
+            .ir_subcurve_delta
+            .keys()
+            .chain(self.ir_subcurve_vega.keys())
+        {
+            identifier("ir_subcurve", subcurve)?;
+            tenor(
+                &format!("ir_subcurve ({currency}, {subcurve})"),
+                label,
+                SIMM_TENORS,
+            )?;
+        }
+        for (currency, _, _) in self.ir_subcurve_delta.keys() {
+            if self.ir_delta.keys().any(|(c, _)| c == currency) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM sensitivity mixes unspecified ir_delta and explicit ir_subcurve_delta for {currency}"
+                )));
+            }
+        }
+        for (currency, _, _) in self.ir_subcurve_vega.keys() {
+            if self.ir_vega.keys().any(|(c, _)| c == currency) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "SIMM sensitivity mixes unspecified ir_vega and explicit ir_subcurve_vega for {currency}"
+                )));
+            }
+        }
         for (_, name, label) in self
             .credit_qualifying_delta
             .keys()
@@ -913,6 +1307,14 @@ impl SimmSensitivities {
             identifier("credit_qualifying.name", name)?;
             tenor("credit_qualifying", label, SIMM_CREDIT_TENORS)?;
         }
+        for (_, identity, label) in self
+            .credit_qualifying_identified_delta
+            .keys()
+            .chain(self.credit_qualifying_identified_vega.keys())
+        {
+            identity.validate()?;
+            tenor("credit_qualifying_identified", label, SIMM_CREDIT_TENORS)?;
+        }
         for (name, label) in self
             .credit_non_qualifying_delta
             .keys()
@@ -920,6 +1322,18 @@ impl SimmSensitivities {
         {
             identifier("credit_non_qualifying.name", name)?;
             tenor("credit_non_qualifying", label, SIMM_CREDIT_TENORS)?;
+        }
+        for (identity, label) in self
+            .credit_non_qualifying_identified_delta
+            .keys()
+            .chain(self.credit_non_qualifying_identified_vega.keys())
+        {
+            identity.validate()?;
+            tenor(
+                "credit_non_qualifying_identified",
+                label,
+                SIMM_CREDIT_TENORS,
+            )?;
         }
         for underlier in self.equity_delta.keys().chain(self.equity_vega.keys()) {
             identifier("equity.underlier", underlier)?;
@@ -1155,13 +1569,21 @@ impl SimmSensitivities {
         }
     }
 
-    /// Get total IR delta across all currencies and tenors.
+    /// Get total IR delta across all currencies, subcurves, and tenors.
     #[must_use]
     pub fn total_ir_delta(&self) -> f64 {
-        let mut entries: Vec<(&(Currency, String), f64)> =
-            self.ir_delta.iter().map(|(k, &v)| (k, v)).collect();
-        entries.sort_by_key(|(a, _)| *a);
-        let values: Vec<f64> = entries.into_iter().map(|(_, v)| v).collect();
+        let mut entries: Vec<(Currency, &str, &str, f64)> = self
+            .ir_delta
+            .iter()
+            .map(|((c, t), &v)| (*c, "", t.as_str(), v))
+            .chain(
+                self.ir_subcurve_delta
+                    .iter()
+                    .map(|((c, s, t), &v)| (*c, s.as_str(), t.as_str(), v)),
+            )
+            .collect();
+        entries.sort_by_key(|(c, s, t, _)| (*c, *s, *t));
+        let values: Vec<f64> = entries.into_iter().map(|(_, _, _, v)| v).collect();
         crate::aggregation::scaled_sum_or_nan(&values)
     }
 

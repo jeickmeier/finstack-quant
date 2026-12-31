@@ -31,7 +31,7 @@ fn swap_position(id: &str, csa: CsaSpec) -> Position {
         panic!("interest_rate_swap.json is not an interest rate swap");
     };
     swap.id = id.into();
-    swap.margin_spec = Some(OtcMarginSpec::bilateral_simm(csa));
+    swap.margin_spec = Some(OtcMarginSpec::bilateral_simm(csa).with_counterparty_id("TEST_CPTY"));
     Position::from_spec(PositionSpec {
         position_id: id.into(),
         entity_id: "RATES".into(),
@@ -78,16 +78,12 @@ fn bilateral_irs_portfolio_margin_reports_simm_and_positive_zero_vm() {
 
     assert_eq!(result.by_netting_set.len(), 2, "one netting set per CSA");
     assert_eq!(result.positions_without_margin, 0);
-    // Independent QuantLib 1.43 Federal Reserve/SOFR schedules, quarterly
-    // simple forwards and semiannual $200k coupons. Central 1 bp triangular
-    // zero shifts on each curve, with 7Y split 60:40 between 5Y and 10Y, give
-    // USD DV01 by SIMM tenor (3M, 6M, 1Y, 2Y, 3Y, 5Y, 10Y) of
-    // [-13.921679, 9.595361, 32.496100, 82.296368, 148.272164, 4297.360408,
-    // 74.926696]. ISDA SIMM v2.6 D.2 regular USD weights and correlations,
-    // no cross-CSA offsets. Require agreement to half a cent.
+    // Decision #5 Option A / Record 18 §3-4: upward +1 bp exact-vertex ISDA
+    // SIMM v2.6 D.2 repricing with distinct USD-OIS and USD-SOFR-3M subcurves
+    // (φ = 0.993), no cross-CSA offsets.
     assert_eq!(result.total_initial_margin.currency(), Currency::USD);
     assert!(
-        (result.total_initial_margin.amount() - 555_760.386_370).abs() < 0.005,
+        (result.total_initial_margin.amount() - 555_902.73).abs() < 0.005,
         "total IM {}",
         result.total_initial_margin
     );
@@ -96,7 +92,7 @@ fn bilateral_irs_portfolio_margin_reports_simm_and_positive_zero_vm() {
         let vm = margin.variation_margin.amount();
         assert_eq!(margin.initial_margin.currency(), Currency::USD);
         assert!(
-            (im - 277_880.193_185).abs() < 0.005,
+            (im - 277_951.365).abs() < 0.005,
             "{}: IM {im}",
             margin.netting_set_id
         );

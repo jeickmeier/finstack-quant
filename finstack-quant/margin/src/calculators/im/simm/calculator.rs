@@ -128,30 +128,41 @@ impl SimmCalculator {
         Ok(self)
     }
 
-    /// Calculate IR delta or vega margin with multi-currency aggregation.
+    /// Calculate IR delta or vega margin with multi-currency and intra-currency
+    /// subcurve aggregation.
     ///
     /// Per ISDA SIMM v2.6 methodology:
     /// 1. For each currency, compute the net sensitivity and per-currency concentration factor.
     /// 2. For each currency, compute `K_c` with weighted sensitivities scaled by `CR_c` using
-    ///    the intra-currency tenor correlations.
+    ///    the intra-currency tenor correlations multiplied by `ir_subcurve_correlation` when
+    ///    two sensitivities belong to distinct subcurves.
     /// 3. Aggregate across currencies with `ir_inter_currency_correlation`.
     pub(super) fn aggregate_ir(
         &self,
         sensitivities: &FxHashMap<(Currency, String), f64>,
+        subcurve_sensitivities: &FxHashMap<(Currency, String, String), f64>,
         vega: bool,
         mut detail: BucketSink<'_>,
     ) -> Result<f64> {
-        let mut by_currency: std::collections::BTreeMap<Currency, Vec<(&str, f64)>> =
+        type IrBucketEntry<'a> = (Option<&'a str>, &'a str, f64);
+        let mut by_currency: std::collections::BTreeMap<Currency, Vec<IrBucketEntry<'_>>> =
             std::collections::BTreeMap::new();
         for ((currency, tenor), amount) in sensitivities {
             by_currency
                 .entry(*currency)
                 .or_default()
-                .push((tenor, *amount));
+                .push((None, tenor, *amount));
+        }
+        for ((currency, subcurve, tenor), amount) in subcurve_sensitivities {
+            by_currency.entry(*currency).or_default().push((
+                Some(subcurve.as_str()),
+                tenor,
+                *amount,
+            ));
         }
         let mut buckets = Vec::with_capacity(by_currency.len());
         for (currency, mut entries) in by_currency {
-            entries.sort_by(|a, b| a.0.cmp(b.0));
+            entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
             let group = ir_currency_group(currency);
             let thresholds = if vega {
                 &self.params.ir_vega_concentration_thresholds
@@ -163,14 +174,15 @@ impl SimmCalculator {
                     "SIMM params missing IR concentration threshold for group '{group}'"
                 ))
             })?;
-            let cf = concentration(entries.iter().map(|(_, v)| v).sum(), threshold)?;
+            let cf = concentration(entries.iter().map(|(_, _, v)| v).sum(), threshold)?;
             let weights = match group {
                 "low" => &self.params.ir_delta_weights_low,
                 "high" => &self.params.ir_delta_weights_high,
                 _ => &self.params.ir_delta_weights,
             };
-            let mut rows: Vec<(usize, &str, f64, f64)> = Vec::with_capacity(entries.len());
-            for &(tenor, amount) in &entries {
+            let mut rows: Vec<(usize, Option<&str>, &str, f64, f64)> =
+                Vec::with_capacity(entries.len());
+            for &(subcurve, tenor, amount) in &entries {
                 let &index = self.ir_corr_matrix.tenor_to_idx.get(tenor).ok_or_else(|| {
                     finstack_quant_core::Error::Validation(format!(
                         "SIMM IR correlation matrix missing tenor '{tenor}'"
@@ -185,30 +197,35 @@ impl SimmCalculator {
                         ))
                     })?
                 };
-                rows.push((index, tenor, amount, weight));
+                rows.push((index, subcurve, tenor, amount, weight));
             }
-            let weighted: Vec<_> = rows
+            let weighted: Vec<(usize, Option<&str>, f64)> = rows
                 .iter()
-                .map(|(index, _, amount, weight)| (*index, amount * weight * cf))
+                .map(|(index, subcurve, _, amount, weight)| {
+                    (*index, *subcurve, amount * weight * cf)
+                })
                 .collect();
-            let k = self.ir_tenor_norm(&weighted)?;
-            let signed = clamp_signed_sum(weighted.iter().map(|(_, ws)| ws).sum(), k)?;
+            let k = self.ir_tenor_subcurve_norm(&weighted)?;
+            let signed = clamp_signed_sum(weighted.iter().map(|(_, _, ws)| ws).sum(), k)?;
             if let Some(sink) = detail.as_deref_mut() {
                 sink.push(SimmBucketDetail {
                     bucket: currency.to_string(),
                     weighted_sensitivities: rows
                         .iter()
                         .zip(&weighted)
-                        .map(
-                            |((_, tenor, amount, weight), (_, ws))| SimmWeightedSensitivity {
-                                risk_factor: currency.to_string(),
+                        .map(|((_, subcurve, tenor, amount, weight), (_, _, ws))| {
+                            SimmWeightedSensitivity {
+                                risk_factor: match subcurve {
+                                    Some(sc) => format!("{currency}::{sc}"),
+                                    None => currency.to_string(),
+                                },
                                 tenor: Some((*tenor).to_owned()),
                                 sensitivity: *amount,
                                 risk_weight: *weight,
                                 concentration_factor: cf,
                                 weighted_sensitivity: *ws,
-                            },
-                        )
+                            }
+                        })
                         .collect(),
                     k,
                     signed_sum: signed,
@@ -219,11 +236,14 @@ impl SimmCalculator {
         self.aggregate_ir_currencies(&buckets)
     }
 
-    /// `sqrt(Σ ρ_ij ws_i ws_j)` over `(tenor_idx, ws)` pairs with the SIMM IR
-    /// tenor correlation matrix. `indexed` must already be in canonical
-    /// tenor order.
-    pub(super) fn ir_tenor_norm(&self, indexed: &[(usize, f64)]) -> Result<f64> {
-        for &(idx, _) in indexed {
+    /// `sqrt(Σ ρ_ij φ_ij ws_i ws_j)` over `(tenor_idx, subcurve, ws)` tuples
+    /// with the SIMM IR tenor correlation matrix and `ir_subcurve_correlation`
+    /// (`φ = 1` on the same subcurve, `φ = ir_subcurve_correlation` across distinct subcurves).
+    pub(super) fn ir_tenor_subcurve_norm(
+        &self,
+        indexed: &[(usize, Option<&str>, f64)],
+    ) -> Result<f64> {
+        for &(idx, _, _) in indexed {
             if idx >= self.ir_corr_matrix.n {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "SIMM IR tenor index {idx} out of bounds for matrix size {}",
@@ -231,13 +251,21 @@ impl SimmCalculator {
                 )));
             }
         }
-        let ws: Vec<f64> = indexed.iter().map(|(_, ws)| *ws).collect();
+        let ws: Vec<f64> = indexed.iter().map(|(_, _, ws)| *ws).collect();
         let norm = correlated_norm(&ws, |i, j| {
-            let (Some(&(idx_i, _)), Some(&(idx_j, _))) = (indexed.get(i), indexed.get(j)) else {
+            let (Some(&(idx_i, sub_i, _)), Some(&(idx_j, sub_j, _))) =
+                (indexed.get(i), indexed.get(j))
+            else {
                 return f64::NAN;
+            };
+            let phi = if sub_i == sub_j {
+                1.0
+            } else {
+                self.params.ir_subcurve_correlation
             };
             self.ir_corr_matrix
                 .correlation(idx_i, idx_j)
+                .map(|rho| rho * phi)
                 .unwrap_or(f64::NAN)
         });
         if !norm.is_finite() {
@@ -246,6 +274,16 @@ impl SimmCalculator {
             ));
         }
         Ok(norm)
+    }
+
+    /// `sqrt(Σ ρ_ij ws_i ws_j)` over `(tenor_idx, ws)` pairs with the SIMM IR
+    /// tenor correlation matrix. `indexed` must already be in canonical
+    /// tenor order.
+    #[cfg(test)]
+    pub(super) fn ir_tenor_norm(&self, indexed: &[(usize, f64)]) -> Result<f64> {
+        let with_subcurve: Vec<(usize, Option<&str>, f64)> =
+            indexed.iter().map(|&(idx, ws)| (idx, None, ws)).collect();
+        self.ir_tenor_subcurve_norm(&with_subcurve)
     }
 
     /// Combine per-currency IR margins with the SIMM inter-currency
@@ -953,17 +991,37 @@ impl SimmCalculator {
 
         let mut detail = DetailCollector::new(currency);
 
-        if !sensitivities.ir_delta.is_empty() {
-            let m = self.aggregate_ir(&sensitivities.ir_delta, false, detail.sink())?;
+        if !sensitivities.ir_delta.is_empty() || !sensitivities.ir_subcurve_delta.is_empty() {
+            let m = self.aggregate_ir(
+                &sensitivities.ir_delta,
+                &sensitivities.ir_subcurve_delta,
+                false,
+                detail.sink(),
+            )?;
             detail.record("IR_Delta", SimmRiskClass::InterestRate, 1.0, m)?;
         }
-        if !sensitivities.ir_vega.is_empty() {
-            let m = self.aggregate_ir(&sensitivities.ir_vega, true, detail.sink())?;
+        if !sensitivities.ir_vega.is_empty() || !sensitivities.ir_subcurve_vega.is_empty() {
+            let m = self.aggregate_ir(
+                &sensitivities.ir_vega,
+                &sensitivities.ir_subcurve_vega,
+                true,
+                detail.sink(),
+            )?;
             detail.record("IR_Vega", SimmRiskClass::InterestRate, 1.0, m)?;
         }
-        if !sensitivities.credit_qualifying_delta.is_empty() {
+        if !sensitivities.credit_qualifying_delta.is_empty()
+            || !sensitivities.credit_qualifying_identified_delta.is_empty()
+        {
+            let mut combined = sensitivities.credit_qualifying_delta.clone();
+            for ((sector, identity, tenor), &amount) in
+                &sensitivities.credit_qualifying_identified_delta
+            {
+                *combined
+                    .entry((*sector, identity.canonical_label(), tenor.clone()))
+                    .or_insert(0.0) += amount;
+            }
             let m = self.aggregate_credit_qualifying(
-                &sensitivities.credit_qualifying_delta,
+                &combined,
                 |sector| self.params.cq_bucket_weight(sector),
                 true,
                 detail.sink(),
@@ -975,10 +1033,20 @@ impl SimmCalculator {
                 m,
             )?;
         }
-        if !sensitivities.credit_qualifying_vega.is_empty() {
+        if !sensitivities.credit_qualifying_vega.is_empty()
+            || !sensitivities.credit_qualifying_identified_vega.is_empty()
+        {
+            let mut combined = sensitivities.credit_qualifying_vega.clone();
+            for ((sector, identity, tenor), &amount) in
+                &sensitivities.credit_qualifying_identified_vega
+            {
+                *combined
+                    .entry((*sector, identity.canonical_label(), tenor.clone()))
+                    .or_insert(0.0) += amount;
+            }
             let cq_vega_weight = self.params.cq_vega_weight;
             let m = self.aggregate_credit_qualifying(
-                &sensitivities.credit_qualifying_vega,
+                &combined,
                 |_| Ok(cq_vega_weight),
                 false,
                 detail.sink(),
@@ -992,22 +1060,26 @@ impl SimmCalculator {
         }
 
         // Names without classification use the official residual buckets.
-        let m = self.non_qualifying_margin(
-            &sensitivities.credit_non_qualifying_delta,
-            false,
-            detail.sink(),
-        )?;
+        let mut cnq_delta = sensitivities.credit_non_qualifying_delta.clone();
+        for ((identity, tenor), &amount) in &sensitivities.credit_non_qualifying_identified_delta {
+            *cnq_delta
+                .entry((identity.canonical_label(), tenor.clone()))
+                .or_insert(0.0) += amount;
+        }
+        let m = self.non_qualifying_margin(&cnq_delta, false, detail.sink())?;
         detail.record(
             "Credit_NonQualifying_Delta",
             SimmRiskClass::CreditNonQualifying,
             1.0,
             m,
         )?;
-        let m = self.non_qualifying_margin(
-            &sensitivities.credit_non_qualifying_vega,
-            true,
-            detail.sink(),
-        )?;
+        let mut cnq_vega = sensitivities.credit_non_qualifying_vega.clone();
+        for ((identity, tenor), &amount) in &sensitivities.credit_non_qualifying_identified_vega {
+            *cnq_vega
+                .entry((identity.canonical_label(), tenor.clone()))
+                .or_insert(0.0) += amount;
+        }
+        let m = self.non_qualifying_margin(&cnq_vega, true, detail.sink())?;
         detail.record(
             "Credit_NonQualifying_Vega",
             SimmRiskClass::CreditNonQualifying,

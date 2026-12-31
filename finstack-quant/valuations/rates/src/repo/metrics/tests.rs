@@ -322,7 +322,7 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
     let between = test_date(2025, 1, 19);
     let simm_live = finstack_quant_margin::Marginable::simm_sensitivities(&repo, &ctx_fx, between)
         .expect("simm live");
-    assert!(!simm_live.ir_delta.is_empty());
+    assert!(!simm_live.ir_subcurve_delta.is_empty());
 
     let after = test_date(2025, 1, 25);
     let pv_after = repo.value(&ctx_fx, after).expect("expired pv");

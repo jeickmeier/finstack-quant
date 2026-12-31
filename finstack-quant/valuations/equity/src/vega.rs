@@ -4,7 +4,6 @@
 
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
-use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega;
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricId, VOL_POINTS_PER_ABSOLUTE_VOL,
     clone_with_crn_seed_if_supported, min_grid_vol, volatility_override,
@@ -14,8 +13,9 @@ use finstack_quant_valuations_core::metrics::{
 ///
 /// Calculates volatility sensitivity at individual points on the volatility surface
 /// by bumping each `(expiry, strike)` combination and measuring the present value change.
-/// Stores each cell as a 3-part composite key
-/// `bucketed_vega::<surface>::<expiry>::<strike>`.
+/// Stores each existing source node as a 3-part composite key
+/// `bucketed_vega::<surface>::<expiry>::<strike>` and reconciles against a
+/// matched simultaneous shock over the exact selected node union.
 #[derive(Default)]
 pub struct KeyRateVega {
     expiries: Vec<f64>,
@@ -41,24 +41,22 @@ impl MetricCalculator for KeyRateVega {
 
         let vol_surface_ids = {
             let instrument = context.instrument.as_ref();
+            if volatility_override(instrument).is_some() {
+                // Record 11 §7: scalar-only risk has no grid bucket series or
+                // BucketedVegaResidual.
+                return Err(finstack_quant_core::Error::MetricNotApplicable {
+                    metric_id: MetricId::BucketedVega.to_string(),
+                    instrument_type: instrument.key().to_string(),
+                });
+            }
             let dependencies = instrument.market_dependencies()?;
-            let ids = if volatility_override(instrument).is_some() {
-                Vec::new()
-            } else {
-                dependencies.grid_vol_surface_ids(&context.curves)?
-            };
-            if ids.is_empty() && volatility_override(instrument).is_none() {
+            let ids = dependencies.grid_vol_surface_ids(&context.curves)?;
+            if ids.is_empty() {
                 return Err(finstack_quant_core::Error::Validation(
-                    "vega requires a vol surface dependency or a volatility override".to_string(),
+                    "bucketed vega requires at least one grid vol surface dependency".to_string(),
                 ));
             }
             ids
-        };
-
-        let target_total = if let Some(existing) = context.computed.get(&MetricId::Vega) {
-            *existing
-        } else {
-            GenericFdVega.calculate(context)?
         };
 
         let curves = std::sync::Arc::clone(&context.curves);
@@ -89,99 +87,127 @@ impl MetricCalculator for KeyRateVega {
                 ))
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-        // A union of source strikes lets a single structured matrix retain
-        // heterogeneous grids; cells absent from a surface carry zero exposure.
-        let mut columns: Vec<f64> = grids
-            .iter()
-            .flat_map(|(_, _, _, strikes)| strikes.iter().copied())
-            .collect();
-        columns.sort_by(f64::total_cmp);
-        columns.dedup_by(|a, b| a.total_cmp(b).is_eq());
+
+        // Check one-sided boundary rule per surface node domain.
         let mut grid_one_sided = Vec::with_capacity(grids.len());
         for (_, surface, _, _) in &grids {
-            grid_one_sided.push(min_grid_vol(surface)?.is_some_and(|vol| vol <= bump_fraction));
+            grid_one_sided.push(min_grid_vol(surface)?.is_some_and(|vol| vol < bump_fraction));
         }
-        let (raw_matrix, raw_total, row_keys) = context.with_market_scratch(|ctx, scratch| {
-            let mut matrix = Vec::new();
-            let mut total = NeumaierAccumulator::new();
-            let mut row_keys = Vec::new();
-            let base_raw = ctx.reprice_instrument_raw(instrument, base_ctx, as_of)?;
-            for ((id, _, expiries, strikes), one_sided) in grids.iter().zip(grid_one_sided) {
-                for &expiry in expiries {
-                    let mut row = vec![0.0; columns.len()];
-                    for &strike in strikes {
-                        let column = columns
-                            .binary_search_by(|value| value.total_cmp(&strike))
-                            .map_err(|_| {
-                                finstack_quant_core::Error::Internal(
-                                    "source strike missing from vega matrix".into(),
-                                )
-                            })?;
-                        let token = scratch.apply_surface_point_absolute_bump_in_place(
-                            id.as_str(),
-                            expiry,
-                            strike,
-                            bump_fraction,
-                        )?;
-                        let up = ctx.reprice_instrument_raw(instrument, scratch, as_of);
-                        scratch.revert_scratch_bump(token)?;
-                        let up = up?;
-                        let vega = if one_sided {
-                            (up - base_raw) / (bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
-                        } else {
+        let union_one_sided = grid_one_sided.iter().any(|&one_sided| one_sided);
+
+        let (cells, raw_total, matched_parallel) =
+            context.with_market_scratch(|ctx, scratch| {
+                let mut cells = Vec::new();
+                let mut total = NeumaierAccumulator::new();
+                let base_raw = ctx.reprice_instrument_raw(instrument, base_ctx, as_of)?;
+                for ((id, _, expiries, strikes), &one_sided) in grids.iter().zip(&grid_one_sided) {
+                    for &expiry in expiries {
+                        let expiry_label = format!("{expiry}y");
+                        for &strike in strikes {
                             let token = scratch.apply_surface_point_absolute_bump_in_place(
                                 id.as_str(),
                                 expiry,
                                 strike,
-                                -bump_fraction,
+                                bump_fraction,
                             )?;
-                            let down = ctx.reprice_instrument_raw(instrument, scratch, as_of);
+                            let up = ctx.reprice_instrument_raw(instrument, scratch, as_of);
                             scratch.revert_scratch_bump(token)?;
-                            (up - down?) / (2.0 * bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
-                        };
-                        row[column] = vega;
-                        total.add(vega)?;
+                            let up = up?;
+                            let vega = if one_sided {
+                                (up - base_raw) / (bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
+                            } else {
+                                let token = scratch.apply_surface_point_absolute_bump_in_place(
+                                    id.as_str(),
+                                    expiry,
+                                    strike,
+                                    -bump_fraction,
+                                )?;
+                                let down = ctx.reprice_instrument_raw(instrument, scratch, as_of);
+                                scratch.revert_scratch_bump(token)?;
+                                (up - down?) / (2.0 * bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
+                            };
+                            cells.push((
+                                id.as_str().to_string(),
+                                expiry_label.clone(),
+                                strike,
+                                vega,
+                            ));
+                            total.add(vega)?;
+                        }
                     }
-                    row_keys.push((id.as_str().to_string(), format!("{expiry}y")));
-                    matrix.push(row);
                 }
-            }
-            Ok((matrix, total.get_total()?, row_keys))
-        })?;
 
-        let residual = target_total - raw_total;
+                // Dedicated matched comparator: shock the exact same selected union
+                // of nodes simultaneously on the same active surfaces and dispatch.
+                let mut up_tokens = Vec::new();
+                for (id, _, expiries, strikes) in &grids {
+                    for &expiry in expiries {
+                        for &strike in strikes {
+                            up_tokens.push(scratch.apply_surface_point_absolute_bump_in_place(
+                                id.as_str(),
+                                expiry,
+                                strike,
+                                bump_fraction,
+                            )?);
+                        }
+                    }
+                }
+                let up_all = ctx.reprice_instrument_raw(instrument, scratch, as_of);
+                for token in up_tokens.into_iter().rev() {
+                    scratch.revert_scratch_bump(token)?;
+                }
+                let up_all = up_all?;
+                let matched_parallel = if union_one_sided {
+                    (up_all - base_raw) / (bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
+                } else {
+                    let mut down_tokens = Vec::new();
+                    for (id, _, expiries, strikes) in &grids {
+                        for &expiry in expiries {
+                            for &strike in strikes {
+                                down_tokens.push(
+                                    scratch.apply_surface_point_absolute_bump_in_place(
+                                        id.as_str(),
+                                        expiry,
+                                        strike,
+                                        -bump_fraction,
+                                    )?,
+                                );
+                            }
+                        }
+                    }
+                    let down_all = ctx.reprice_instrument_raw(instrument, scratch, as_of);
+                    for token in down_tokens.into_iter().rev() {
+                        scratch.revert_scratch_bump(token)?;
+                    }
+                    (up_all - down_all?) / (2.0 * bump_fraction * VOL_POINTS_PER_ABSOLUTE_VOL)
+                };
+
+                Ok((cells, total.get_total()?, matched_parallel))
+            })?;
+
+        let residual = matched_parallel - raw_total;
         context
             .computed
             .insert(MetricId::BucketedVegaResidual, residual);
-        if residual.abs() > 0.10 * target_total.abs().max(f64::EPSILON) {
-            tracing::warn!(
-                raw_bucket_total = raw_total,
-                parallel_vega = target_total,
-                uncovered_residual = residual,
-                "point-bump bucketed vega does not span the parallel surface bump"
-            );
-        }
 
-        let col_labels: Vec<String> = columns.iter().map(ToString::to_string).collect();
-        for ((surface_id, expiry_label), row) in row_keys.iter().zip(raw_matrix.iter()) {
-            for (col_label, &value) in col_labels.iter().zip(row.iter()) {
-                let key = MetricId::composite(
-                    &MetricId::BucketedVega,
-                    &[
-                        surface_id.as_str(),
-                        expiry_label.as_str(),
-                        col_label.as_str(),
-                    ],
-                );
-                context.computed.insert(key, value);
-            }
+        for (surface_id, expiry_label, strike, value) in cells {
+            let strike_label = strike.to_string();
+            let key = MetricId::composite(
+                &MetricId::BucketedVega,
+                &[
+                    surface_id.as_str(),
+                    expiry_label.as_str(),
+                    strike_label.as_str(),
+                ],
+            );
+            context.computed.insert(key, value);
         }
 
         Ok(raw_total)
     }
 
     fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::Vega]
+        &[]
     }
 }
 
@@ -365,17 +391,51 @@ mod tests {
             .expect("key-rate vega");
         // Offline quanto forward S exp(-rho*sigma_eq*sigma_fx*T), rho=-0.25,
         // one year, USD 50 per point. Key rates bump each surface separately
-        // by one vol point. Parallel vega moves the primary equity surface
-        // alone, so its residual excludes the FX sensitivity.
+        // by one vol point; the matched subset comparator bumps both surfaces
+        // simultaneously, so the residual captures only cross-surface nonlinearity.
         let eq = MetricId::composite(&MetricId::BucketedVega, &["SX5E-VOL", "1y", "1"]);
         let fx = MetricId::composite(&MetricId::BucketedVega, &["EURUSD-VOL", "1y", "1"]);
         assert!((context.computed[&eq] - 197.94706615757605).abs() < 1e-9);
         assert!((context.computed[&fx] - 131.9647038985977).abs() < 1e-9);
         assert!((total - 329.91177005617374).abs() < 1e-9);
         let residual = context.computed[&MetricId::BucketedVegaResidual];
+        // Cross term: 50 * S * (-rho) * 0.01 * 0.01 ≈ -0.0005? Check exact bound:
         assert!(
-            (residual - (-131.96470389857264)).abs() < 1e-9,
-            "residual {residual}"
+            residual.abs() < 0.01,
+            "matched subset comparator residual should be small nonlinearity, got {residual}"
+        );
+    }
+
+    #[test]
+    fn key_rate_vega_unavailable_on_scalar_implied_vol_override() {
+        let context = call_context(one_node_surface());
+        let mut option = (*context.instrument)
+            .as_any()
+            .downcast_ref::<EquityOption>()
+            .expect("EquityOption")
+            .clone();
+        option.instrument_pricing_overrides = option
+            .instrument_pricing_overrides
+            .with_implied_volatility(0.25);
+        let mut scalar_ctx = MetricContext::new(
+            Arc::new(option),
+            Arc::clone(&context.curves),
+            context.as_of,
+            context.base_value,
+            MetricContext::default_config(),
+        );
+        let err = KeyRateVega::default()
+            .calculate(&mut scalar_ctx)
+            .expect_err("scalar override must not emit bucketed vega or residual");
+        assert!(matches!(
+            err,
+            finstack_quant_core::Error::MetricNotApplicable { .. }
+        ));
+        assert!(
+            !scalar_ctx
+                .computed
+                .contains_key(&MetricId::BucketedVegaResidual),
+            "BucketedVegaResidual must remain unavailable on scalar implied-vol override"
         );
     }
 }

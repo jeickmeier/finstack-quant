@@ -85,7 +85,7 @@ pub struct SingleNameCdsBinding<'a> {
 ///   `credit_index_tranche_contract`, `single_name_cds_binding`.
 /// - **Overrides & config:** `get_instrument_pricing_overrides{,_mut}`,
 ///   `get_metric_pricing_overrides{,_mut}`, `get_scenario_pricing_overrides{,_mut}`,
-///   `default_rate_bump_bp`, `default_model`, `scenario_spread_shock_supported`.
+///   `default_model`, `scenario_spread_shock_supported`.
 /// - **Validation & pricing:** `validate_invariants`, `validate_for_pricing`,
 ///   `resolve_pricing_as_of`, `base_value`, `valuation_details`, `value`,
 ///   `base_value_raw{,_with_currency}`, `value_raw{,_with_currency}`,
@@ -318,20 +318,6 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     fn get_instrument_pricing_overrides_mut(
         &mut self,
     ) -> Option<&mut crate::instruments::pricing_overrides::InstrumentPricingOverrides> {
-        None
-    }
-
-    /// Default rate shock size for finite differences, in basis points.
-    ///
-    /// Return a finite positive size or `None` for the shared 1 bp default.
-    /// The sensitivities extension and explicit metric overrides take precedence.
-    /// Sensitivities reported per basis point are normalized by the shock size.
-    ///
-    /// # Arguments
-    ///
-    /// * `model` - Active pricing model, including any explicit request selection.
-    fn default_rate_bump_bp(&self, model: ModelKey) -> Option<f64> {
-        let _ = model;
         None
     }
 

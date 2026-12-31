@@ -10,10 +10,8 @@ use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, split_ir_tenor};
-use finstack_quant_valuations_core::metrics::{
-    MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
-};
+use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, simm_ir_subcurve_deltas};
+use finstack_quant_valuations_core::metrics::MetricId;
 
 impl Marginable for EquityTotalReturnSwap {
     fn id(&self) -> &str {
@@ -25,7 +23,7 @@ impl Marginable for EquityTotalReturnSwap {
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
-        self.margin_spec.as_ref().map(netting_set_id_from_spec)
+        self.margin_spec.as_ref().and_then(netting_set_id_from_spec)
     }
 
     fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
@@ -39,12 +37,8 @@ impl Marginable for EquityTotalReturnSwap {
         let underlier = &self.underlying.ticker;
         // A pricing failure (missing curve or spot) is an error, not a static
         // notional proxy, so portfolio margin degrades the position.
-        let result = self.price_with_metrics(
-            market,
-            as_of,
-            &[MetricId::Delta, MetricId::BucketedDv01],
-            PricingOptions::default(),
-        )?;
+        let result =
+            self.price_with_metrics(market, as_of, &[MetricId::Delta], PricingOptions::default())?;
         if as_of < self.schedule.reset_date_for(self.schedule.end)?
             && let Some(&spot_delta) = result.get_measures().get(&MetricId::Delta)
         {
@@ -60,14 +54,11 @@ impl Marginable for EquityTotalReturnSwap {
         }
 
         let curves = [
-            &self.financing_leg.discount_curve_id,
-            &self.financing_leg.forward_curve_id,
+            self.financing_leg.discount_curve_id.clone(),
+            self.financing_leg.forward_curve_id.clone(),
         ];
-        let bucket_totals = aggregate_simm_ir_delta(result.get_measures(), &curves)?;
-        for (bucket, dv01) in bucket_totals {
-            if dv01.is_finite() && dv01 != 0.0 {
-                sens.add_ir_delta(currency, bucket, dv01);
-            }
+        for (curve_id, vertex, dv01) in simm_ir_subcurve_deltas(self, market, as_of, &curves)? {
+            sens.add_ir_subcurve_delta(currency, curve_id.as_str(), vertex, dv01);
         }
         Ok(sens)
     }
@@ -81,35 +72,6 @@ impl Marginable for EquityTotalReturnSwap {
     fn regulatory_notional(&self) -> Result<Option<Money>> {
         Ok(Some(self.notional))
     }
-}
-
-/// Aggregate bucketed DV01 measures across deduplicated curve IDs into SIMM
-/// IR vertices so a single-curve OIS TRS is never double-counted.
-fn aggregate_simm_ir_delta(
-    measures: &indexmap::IndexMap<MetricId, f64>,
-    curve_ids: &[&finstack_quant_core::types::CurveId],
-) -> Result<std::collections::BTreeMap<&'static str, f64>> {
-    let mut curves: Vec<&finstack_quant_core::types::CurveId> = curve_ids.to_vec();
-    curves.sort();
-    curves.dedup();
-    let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
-        std::collections::BTreeMap::new();
-    for curve_id in curves {
-        for (&tenor, label) in STANDARD_BUCKETS_YEARS
-            .iter()
-            .zip(STANDARD_BUCKET_LABELS.iter())
-        {
-            let key = MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
-            if let Some(&dv01) = measures.get(&key) {
-                for (vertex, weight) in split_ir_tenor(tenor)? {
-                    if weight > 0.0 {
-                        *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
-                    }
-                }
-            }
-        }
-    }
-    Ok(bucket_totals)
 }
 
 #[cfg(test)]
@@ -175,8 +137,8 @@ mod tests {
         // settlement timing, one basis point of the USD 5m notional.
         assert!((*eq_delta - 52_500.0).abs() < 500.0, "SPX delta {eq_delta}");
         assert!(
-            !live_sens.ir_delta.is_empty(),
-            "live TRS should emit IR delta"
+            !live_sens.ir_subcurve_delta.is_empty(),
+            "live TRS should emit subcurve IR delta"
         );
 
         // A forward-starting trade struck at its authored initial level is
@@ -215,23 +177,48 @@ mod tests {
             .simm_sensitivities(&simm_market(expired_as_of), expired_as_of)
             .expect("expired simm");
         assert!(expired_sens.equity_delta.is_empty());
-        assert!(expired_sens.ir_delta.is_empty());
+        assert!(expired_sens.ir_subcurve_delta.is_empty());
     }
 
     #[test]
-    fn single_curve_ois_trs_does_not_double_count_ir_delta() {
-        let ois = finstack_quant_core::types::CurveId::new("USD-OIS");
-        let mut measures = indexmap::IndexMap::new();
-        measures.insert(
-            MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", "7y"]),
-            100.0,
+    fn trs_emits_distinct_ir_subcurves_and_deduplicates_curve_ids() {
+        let trs = EquityTotalReturnSwap::example().expect("example");
+        let as_of = trs.schedule.start;
+        let market = simm_market(as_of);
+        let sens = trs.simm_sensitivities(&market, as_of).expect("simm");
+        let subcurves: std::collections::BTreeSet<&str> = sens
+            .ir_subcurve_delta
+            .keys()
+            .map(|(_, sc, _)| sc.as_str())
+            .collect();
+        assert_eq!(
+            subcurves,
+            std::collections::BTreeSet::from(["USD-OIS", "USD-SOFR-3M"]),
+            "TRS must preserve distinct discount and forward subcurves"
         );
-        // Single-curve OIS supplies USD-OIS for both discount and forward roles.
-        // Hand calculation: 7Y splits linearly 60% to 5Y (60.0) and 40% to 10Y (40.0).
-        // Without deduplication this would produce 120.0 and 80.0.
-        let totals = aggregate_simm_ir_delta(&measures, &[&ois, &ois]).expect("aggregated");
-        assert_eq!(totals.len(), 2);
-        assert!((totals["5Y"] - 60.0).abs() < 1e-12);
-        assert!((totals["10Y"] - 40.0).abs() < 1e-12);
+        assert!(sens.ir_delta.is_empty());
+
+        let deduped = finstack_quant_valuations_core::margin::simm_ir_subcurve_deltas(
+            &trs,
+            &market,
+            as_of,
+            &[
+                trs.financing_leg.discount_curve_id.clone(),
+                trs.financing_leg.discount_curve_id.clone(),
+                trs.financing_leg.forward_curve_id.clone(),
+            ],
+        )
+        .expect("deduped subcurve deltas");
+        let expected = finstack_quant_valuations_core::margin::simm_ir_subcurve_deltas(
+            &trs,
+            &market,
+            as_of,
+            &[
+                trs.financing_leg.discount_curve_id.clone(),
+                trs.financing_leg.forward_curve_id.clone(),
+            ],
+        )
+        .expect("unique subcurve deltas");
+        assert_eq!(deduped, expected);
     }
 }

@@ -7,10 +7,8 @@
 //! `portfolio_margin` is reached end to end. The stated base doubles as the
 //! trade's regulatory notional (`Marginable::regulatory_notional`) for the
 //! schedule branch.
-//! In addition, `netting_set_id_from_spec` (`valuations/core/src/margin.rs`)
-//! forces `NettingSetId::bilateral(&spec.csa.id, &spec.csa.id)`, so a custom
-//! `Marginable` is also necessary to test two distinct netting sets under one
-//! shared CSA (`portfolio/src/margin/tests/aggregator.rs`).
+//! A custom `Marginable` is also convenient to test two distinct netting sets
+//! under one shared CSA (`portfolio/src/margin/tests/aggregator.rs`).
 //!
 //! Every method returns a stored field. Nothing here prices, bumps, nets or
 //! scales: the margin calculators and the aggregation under test do all of it.

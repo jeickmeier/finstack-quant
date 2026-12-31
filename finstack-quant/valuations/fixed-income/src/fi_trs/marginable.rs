@@ -4,16 +4,14 @@ use super::FiIndexTotalReturnSwap;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::Marginable;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::margin::netting_set_id_from_spec;
-use finstack_quant_valuations_core::margin::split_ir_tenor;
+use finstack_quant_valuations_core::margin::simm_ir_subcurve_deltas;
 
 impl Marginable for FiIndexTotalReturnSwap {
     fn id(&self) -> &str {
@@ -25,30 +23,33 @@ impl Marginable for FiIndexTotalReturnSwap {
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
-        self.margin_spec.as_ref().map(netting_set_id_from_spec)
+        self.margin_spec.as_ref().and_then(netting_set_id_from_spec)
     }
 
     fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
         let currency = self.notional.currency();
         let mut sens = SimmSensitivities::new(currency);
-        if as_of >= self.schedule.reset_date_for(self.schedule.end)? {
+        // Preserve exposure for unpaid delayed cash past the final reset date.
+        if as_of >= self.schedule.payment_date_for(self.schedule.end)? {
             return Ok(sens);
         }
 
-        let duration = self.index_duration(market)?;
+        // Exact ISDA SIMM IR vertex upward +1 bp repricing on active curves
+        // (replaces the scalar duration proxy and linear vertex splitting).
+        let deps = self.market_dependencies()?;
+        let mut rate_curves: Vec<finstack_quant_core::types::CurveId> = deps
+            .curves
+            .discount_curves
+            .iter()
+            .chain(deps.curves.forward_curves.iter())
+            .cloned()
+            .collect();
+        rate_curves.sort();
+        rate_curves.dedup();
 
-        let dv01 = self.notional.amount().abs() * duration * ONE_BASIS_POINT;
-
-        let signed_dv01 = match self.side {
-            PayReceive::Receive => -dv01, // Long bond = short rates
-            PayReceive::Pay => dv01,      // Short bond = long rates
-        };
-
-        // Split the duration-tenor DV01 between its bracketing SIMM vertices.
-        for (vertex, weight) in split_ir_tenor(duration)? {
-            if weight > 0.0 {
-                sens.add_ir_delta(currency, vertex, weight * signed_dv01);
-            }
+        for (curve_id, vertex, dv01) in simm_ir_subcurve_deltas(self, market, as_of, &rate_curves)?
+        {
+            sens.add_ir_subcurve_delta(currency, curve_id.as_str(), vertex, dv01);
         }
 
         Ok(sens)

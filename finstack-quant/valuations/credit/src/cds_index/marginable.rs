@@ -23,7 +23,7 @@ impl Marginable for CdsIndex {
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
-        self.margin_spec.as_ref().map(netting_set_id_from_spec)
+        self.margin_spec.as_ref().and_then(netting_set_id_from_spec)
     }
 
     fn simm_sensitivities(

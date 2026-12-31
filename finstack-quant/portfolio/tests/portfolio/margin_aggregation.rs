@@ -14,7 +14,7 @@
 use crate::common::{FixedTrade, base_date, fx_matrix, market_with_usd};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
@@ -27,7 +27,6 @@ use finstack_quant_portfolio::types::{DUMMY_ENTITY_ID, Entity};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::instruments::rates::repo::{CollateralSpec, Repo};
-use rust_decimal::Decimal;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -42,23 +41,6 @@ fn usd_repo(id: &str, principal: i64) -> Repo {
         "USD",
     )
     .expect("USD term repo")
-}
-
-fn eur_repo() -> Repo {
-    Repo::builder()
-        .id("EUR-REPO".into())
-        .cash_amount(Money::from((400_000_000_i64, Currency::EUR)))
-        .collateral(CollateralSpec::new("BUND", 500_000.0, "BUND_PRICE"))
-        .repo_rate(Decimal::new(6, 2))
-        .start_date(date!(2024 - 01 - 02))
-        .maturity(date!(2024 - 02 - 01))
-        .day_count(DayCount::Act360)
-        .haircut(0.02)
-        .business_day_convention(BusinessDayConvention::Following)
-        .discount_curve_id("EUR".into())
-        .calendar_id_opt(Some("target2".into()))
-        .build()
-        .expect("EUR term repo")
 }
 
 fn mixed_market() -> MarketContext {
@@ -140,38 +122,62 @@ fn check_set(margin: &NettingSetMargin, im: f64, vm: f64, total: f64) {
     );
 }
 
+fn stated_trade(cpty: &str, csa: &str, id: &str, ir_delta_5y: f64, mtm: Money) -> FixedTrade {
+    FixedTrade {
+        id: id.to_owned(),
+        netting_set: NettingSetId::bilateral(cpty, csa),
+        ir_delta_5y,
+        mtm,
+        margin_spec: None,
+        exposure_base: None,
+        expiry: date!(2025 - 01 - 01),
+        attributes: Default::default(),
+    }
+}
+
+#[test]
+fn repo_without_agreement_has_no_synthetic_netting_set() {
+    // Record 18 §7: trade IDs and synthetic labels ("REPO_NETTING") cannot
+    // establish netting scope without an explicit agreement.
+    let result = run(
+        [position(
+            "pos-a",
+            usd_repo("A", 200_000_000),
+            1.0,
+            PositionUnit::Units,
+        )],
+        &market_with_usd(),
+        base_date(),
+    );
+    assert!(result.by_netting_set.is_empty());
+    assert_eq!(result.total_positions, 0);
+    assert_eq!(result.positions_without_margin, 1);
+}
+
 #[test]
 fn b6_simm_im_scales_with_position_quantity() {
+    // USD 5Y SIMM v2.6 RW = 60, CR = 1 => 1,000/bp gives IM = 60,000 per lot.
     for (lots, im, vm, total) in [
-        (
-            1.0,
-            152_876.712_328_767_1,
-            -1_000_000.0,
-            152_876.712_328_767_1,
-        ),
-        (
-            -1.0,
-            152_876.712_328_767_1,
-            1_000_000.0,
-            1_152_876.712_328_767_2,
-        ),
-        (
-            10.0,
-            1_528_767.123_287_671_2,
-            -10_000_000.0,
-            1_528_767.123_287_671_2,
-        ),
+        (1.0, 60_000.0, -1_000_000.0, 60_000.0),
+        (-1.0, 60_000.0, 1_000_000.0, 1_060_000.0),
+        (10.0, 600_000.0, -10_000_000.0, 600_000.0),
     ] {
         let p = position(
             "pos-a",
-            usd_repo("A", 200_000_000),
+            stated_trade(
+                "A",
+                "CSA-A",
+                "A",
+                1_000.0,
+                Money::from((1_000_000_i64, Currency::USD)),
+            ),
             lots,
             PositionUnit::Notional(None),
         );
         let result = run([p], &market_with_usd(), base_date());
         check_totals(&result, im, vm, total);
         check_set(
-            &result.by_netting_set[&NettingSetId::bilateral("A", "REPO_NETTING")],
+            &result.by_netting_set[&NettingSetId::bilateral("A", "CSA-A")],
             im,
             vm,
             total,
@@ -181,27 +187,24 @@ fn b6_simm_im_scales_with_position_quantity() {
 
 #[test]
 fn b6_short_position_nets_simm_sensitivities() {
+    let trade = stated_trade(
+        "A",
+        "CSA-A",
+        "A",
+        1_000.0,
+        Money::from((1_000_000_i64, Currency::USD)),
+    );
     let result = run(
         [
-            position(
-                "long",
-                usd_repo("A", 200_000_000),
-                5.0,
-                PositionUnit::Notional(None),
-            ),
-            position(
-                "short",
-                usd_repo("A", 200_000_000),
-                -5.0,
-                PositionUnit::Notional(None),
-            ),
+            position("long", trade.clone(), 5.0, PositionUnit::Notional(None)),
+            position("short", trade, -5.0, PositionUnit::Notional(None)),
         ],
         &market_with_usd(),
         base_date(),
     );
     check_totals(&result, 0.0, 0.0, 0.0);
     check_set(
-        &result.by_netting_set[&NettingSetId::bilateral("A", "REPO_NETTING")],
+        &result.by_netting_set[&NettingSetId::bilateral("A", "CSA-A")],
         0.0,
         0.0,
         0.0,
@@ -310,13 +313,25 @@ fn calculate_sums_netting_sets_into_portfolio_totals() {
         [
             position(
                 "pos-a",
-                usd_repo("A", 200_000_000),
+                stated_trade(
+                    "A",
+                    "CSA-A",
+                    "A",
+                    2_000.0,
+                    Money::from((1_000_000_i64, Currency::USD)),
+                ),
                 1.0,
                 PositionUnit::Units,
             ),
             position(
                 "pos-b",
-                usd_repo("B", 100_000_000),
+                stated_trade(
+                    "B",
+                    "CSA-B",
+                    "B",
+                    1_000.0,
+                    Money::from((500_000_i64, Currency::USD)),
+                ),
                 1.0,
                 PositionUnit::Units,
             ),
@@ -328,23 +343,18 @@ fn calculate_sums_netting_sets_into_portfolio_totals() {
     assert_eq!(result.total_positions, 2);
     assert_eq!(result.notes.len(), 2);
     check_set(
-        &result.by_netting_set[&NettingSetId::bilateral("A", "REPO_NETTING")],
-        152_876.712_328_767_1,
+        &result.by_netting_set[&NettingSetId::bilateral("A", "CSA-A")],
+        120_000.0,
         -1_000_000.0,
-        152_876.712_328_767_1,
+        120_000.0,
     );
     check_set(
-        &result.by_netting_set[&NettingSetId::bilateral("B", "REPO_NETTING")],
-        76_438.356_164_383_56,
+        &result.by_netting_set[&NettingSetId::bilateral("B", "CSA-B")],
+        60_000.0,
         -500_000.0,
-        76_438.356_164_383_56,
+        60_000.0,
     );
-    check_totals(
-        &result,
-        229_315.068_493_150_7,
-        -1_500_000.0,
-        229_315.068_493_150_7,
-    );
+    check_totals(&result, 180_000.0, -1_500_000.0, 180_000.0);
 }
 
 #[test]
@@ -353,13 +363,25 @@ fn calculate_nets_negative_vm_but_only_positive_vm_adds_to_total_margin() {
         [
             position(
                 "pos-a",
-                usd_repo("A", 60_000_000),
+                stated_trade(
+                    "A",
+                    "CSA-A",
+                    "A",
+                    600.0,
+                    Money::from((300_000_i64, Currency::USD)),
+                ),
                 -1.0,
                 PositionUnit::Units,
             ),
             position(
                 "pos-b",
-                usd_repo("B", 100_000_000),
+                stated_trade(
+                    "B",
+                    "CSA-B",
+                    "B",
+                    1_000.0,
+                    Money::from((500_000_i64, Currency::USD)),
+                ),
                 1.0,
                 PositionUnit::Units,
             ),
@@ -368,86 +390,98 @@ fn calculate_nets_negative_vm_but_only_positive_vm_adds_to_total_margin() {
         base_date(),
     );
     check_set(
-        &result.by_netting_set[&NettingSetId::bilateral("A", "REPO_NETTING")],
-        45_863.013_698_630_14,
+        &result.by_netting_set[&NettingSetId::bilateral("A", "CSA-A")],
+        36_000.0,
         300_000.0,
-        345_863.013_698_630_15,
+        336_000.0,
     );
     check_set(
-        &result.by_netting_set[&NettingSetId::bilateral("B", "REPO_NETTING")],
-        76_438.356_164_383_56,
+        &result.by_netting_set[&NettingSetId::bilateral("B", "CSA-B")],
+        60_000.0,
         -500_000.0,
-        76_438.356_164_383_56,
+        60_000.0,
     );
-    check_totals(
-        &result,
-        122_301.369_863_013_7,
-        -200_000.0,
-        422_301.369_863_013_7,
-    );
+    check_totals(&result, 96_000.0, -200_000.0, 396_000.0);
 }
 
 #[test]
 fn foreign_currency_netting_set_carries_simm_fx_delta() {
-    let usd = position("usd", usd_repo("A", 100_000_000), 1.0, PositionUnit::Units);
-    let eur = position("eur", eur_repo(), 1.0, PositionUnit::Units);
-    let usd_set = NettingSetId::bilateral("A", "REPO_NETTING");
-    let eur_set = NettingSetId::bilateral("EUR-REPO", "REPO_NETTING");
+    let usd = position(
+        "usd",
+        stated_trade(
+            "A",
+            "CSA-A",
+            "A",
+            1_000.0,
+            Money::from((500_000_i64, Currency::USD)),
+        ),
+        1.0,
+        PositionUnit::Units,
+    );
+    let eur = position(
+        "eur",
+        stated_trade(
+            "EUR-CPTY",
+            "EUR-CSA",
+            "EUR-TRADE",
+            1_000.0,
+            Money::from((2_000_000_i64, Currency::EUR)),
+        ),
+        1.0,
+        PositionUnit::Units,
+    );
+    let usd_set = NettingSetId::bilateral("A", "CSA-A");
+    let eur_set = NettingSetId::bilateral("EUR-CPTY", "EUR-CSA");
     let single = run([usd.clone()], &market_with_usd(), base_date());
     let mixed = run([usd, eur], &mixed_market(), base_date());
     assert_eq!(mixed.by_netting_set.len(), 2);
-    check_totals(
-        &single,
-        76_438.356_164_383_56,
-        -500_000.0,
-        76_438.356_164_383_56,
-    );
+    check_totals(&single, 60_000.0, -500_000.0, 60_000.0);
     for result in [&single, &mixed] {
         let margin = &result.by_netting_set[&usd_set];
-        check_set(
-            margin,
-            76_438.356_164_383_56,
-            -500_000.0,
-            76_438.356_164_383_56,
-        );
-        assert!((margin.im_breakdown["IR_Delta"].amount() - 76_438.356_164_383_56).abs() < 1e-9);
+        check_set(margin, 60_000.0, -500_000.0, 60_000.0);
+        assert!((margin.im_breakdown["IR_Delta"].amount() - 60_000.0).abs() < 1e-9);
         assert!(!margin.im_breakdown.contains_key("FX_Delta"));
     }
-    // EUR 2m net PV at 1.10 USD/EUR. ISDA SIMM v2.6 D, I and K, regular
-    // FX weight 7.4 on USD 22k and IR/FX correlation 14%. No CSA offsets.
+    // EUR 2m net PV at 1.10 USD/EUR, EUR 1,000/bp 5Y delta.
+    // IR_Delta = 1000 * 1.10 * 60 = 66,000; FX_Delta = 0.01 * 2,200,000 * 7.4 = 162,800;
+    // sqrt(66000^2 + 162800^2 + 2 * 0.14 * 66000 * 162800) = 184,033.649097114860.
     let margin = &mixed.by_netting_set[&eur_set];
-    assert!((margin.im_breakdown["IR_Delta"].amount() - 336_328.767_123_287_66).abs() < 1e-9);
+    assert!((margin.im_breakdown["IR_Delta"].amount() - 66_000.0).abs() < 1e-9);
     assert!((margin.im_breakdown["FX_Delta"].amount() - 162_800.0).abs() < 1e-6);
     check_set(
         margin,
-        393_639.543_383_561_25,
+        184_033.649_097_114_86,
         -2_200_000.0,
-        393_639.543_383_561_25,
+        184_033.649_097_114_86,
     );
     check_totals(
         &mixed,
-        470_077.899_547_944_83,
+        244_033.649_097_114_86,
         -2_700_000.0,
-        470_077.899_547_944_83,
+        244_033.649_097_114_86,
     );
 }
 
 #[test]
 fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
-    // The hedge is incorrectly declared in USD. The production FX delta path
-    // needs its EUR mark, so both IM and VM lose that position. Only the long
-    // survives. The two informational notes concern the missing CSA.
+    let eur_trade = stated_trade(
+        "EUR-CPTY",
+        "EUR-CSA",
+        "EUR-TRADE",
+        1_000.0,
+        Money::from((2_000_000_i64, Currency::EUR)),
+    );
     let result = run(
         [
             position(
                 "pos-long",
-                eur_repo(),
+                eur_trade.clone(),
                 1.0,
                 PositionUnit::Notional(Some(Currency::EUR)),
             ),
             position(
                 "pos-hedge",
-                eur_repo(),
+                eur_trade,
                 -1.0,
                 PositionUnit::Notional(Some(Currency::USD)),
             ),
@@ -479,25 +513,103 @@ fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
         })
     }));
     check_set(
-        &result.by_netting_set[&NettingSetId::bilateral("EUR-REPO", "REPO_NETTING")],
-        393_639.543_383_561_25,
+        &result.by_netting_set[&NettingSetId::bilateral("EUR-CPTY", "EUR-CSA")],
+        184_033.649_097_114_86,
         -2_200_000.0,
-        393_639.543_383_561_25,
+        184_033.649_097_114_86,
     );
 }
 
 #[test]
 fn base_currency_position_keeps_simm_when_its_vm_mark_fails() {
-    // Missing USD discount curve prevents PV but leaves repo DV01 available.
+    // Missing USD discount curve prevents IRS PV/VM mark while keeping a
+    // distinct stated SIMM delta available when priced independently; here
+    // test degradation behavior cleanly with a repo that carries explicit netting.
+    #[derive(Clone)]
+    struct FailingVmTrade(FixedTrade);
+    finstack_quant_valuations::impl_empty_cashflow_provider!(
+        FailingVmTrade,
+        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+    );
+    impl Instrument for FailingVmTrade {
+        fn includes_valuation_date_cashflows(&self) -> bool {
+            true
+        }
+        fn id(&self) -> &str {
+            Instrument::id(&self.0)
+        }
+        fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
+            self.0.key()
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+        fn attributes(&self) -> &finstack_quant_core::types::Attributes {
+            self.0.attributes()
+        }
+        fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
+            self.0.attributes_mut()
+        }
+        fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+            Err(finstack_quant_core::Error::Validation(
+                "missing VM mark".into(),
+            ))
+        }
+        fn market_dependencies(
+            &self,
+        ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
+        {
+            self.0.market_dependencies()
+        }
+        fn as_marginable(&self) -> Option<&dyn finstack_quant_margin::Marginable> {
+            Some(self)
+        }
+        fn clone_box(&self) -> Box<dyn Instrument> {
+            Box::new(self.clone())
+        }
+    }
+    impl finstack_quant_margin::Marginable for FailingVmTrade {
+        fn id(&self) -> &str {
+            Instrument::id(&self.0)
+        }
+        fn margin_spec(&self) -> Option<&OtcMarginSpec> {
+            None
+        }
+        fn netting_set_id(&self) -> Option<NettingSetId> {
+            Some(self.0.netting_set.clone())
+        }
+        fn simm_sensitivities(
+            &self,
+            market: &MarketContext,
+            as_of: Date,
+        ) -> finstack_quant_core::Result<finstack_quant_margin::types::SimmSensitivities> {
+            self.0.simm_sensitivities(market, as_of)
+        }
+        fn mtm_for_vm(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+            Err(finstack_quant_core::Error::Validation(
+                "missing VM mark".into(),
+            ))
+        }
+    }
+
     let p = position(
         "pos-a",
-        usd_repo("A", 200_000_000),
+        FailingVmTrade(stated_trade(
+            "A",
+            "CSA-A",
+            "A",
+            1_000.0,
+            Money::zero(Currency::USD),
+        )),
         1.0,
         PositionUnit::Units,
     );
     let result = run([p], &MarketContext::new(), base_date());
-    let margin = &result.by_netting_set[&NettingSetId::bilateral("A", "REPO_NETTING")];
-    check_set(margin, 152_876.712_328_767_1, 0.0, 152_876.712_328_767_1);
+    let margin = &result.by_netting_set[&NettingSetId::bilateral("A", "CSA-A")];
+    check_set(margin, 60_000.0, 0.0, 60_000.0);
     assert_eq!(margin.degraded_position_ids.len(), 1);
     assert_eq!(margin.degraded_position_ids[0].as_str(), "pos-a");
     assert_eq!(result.positions_without_margin, 1);

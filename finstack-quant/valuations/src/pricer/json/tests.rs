@@ -334,7 +334,7 @@ fn partial_metric_patch_preserves_absent_fields_and_nested_bumps() {
     let mut document: Value = serde_json::from_str(&bond_instrument_json()).expect("json");
     document["instrument"]["spec"]["metric_pricing_overrides"] = serde_json::json!({
         "theta_period": {"count": 1, "unit": "weeks"},
-        "bump_config": {"rate_bump_bp": 2.0, "vol_bump_decimal": 0.02, "adaptive_bumps": true}
+        "bump_config": {"rate_bump_bp": 2.0, "vol_bump_decimal": 0.02}
     });
     let json = document.to_string();
     for patch in [json!({}), json!({"theta_day_basis": "trading_252"})] {
@@ -361,7 +361,6 @@ fn partial_metric_patch_preserves_absent_fields_and_nested_bumps() {
     assert!(overrides["theta_period"].is_null());
     assert_eq!(overrides["bump_config"]["rate_bump_bp"], 3.0);
     assert_eq!(overrides["bump_config"]["vol_bump_decimal"], 0.02);
-    assert_eq!(overrides["bump_config"]["adaptive_bumps"], true);
 }
 
 #[test]

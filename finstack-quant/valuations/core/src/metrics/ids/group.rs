@@ -152,6 +152,7 @@ impl MetricGroup {
                 MetricId::RollSpecialness,
                 MetricId::Breakeven,
                 MetricId::ThetaPeriodDays,
+                MetricId::CarryPeriodDays,
                 MetricId::CarryDecompositionDegenerate,
             ],
             Self::Sensitivity => &[
@@ -190,6 +191,7 @@ impl MetricGroup {
                 MetricId::InflationConvexity,
                 MetricId::SpreadGamma,
                 MetricId::CrossGammaRatesCredit,
+                MetricId::CrossGammaRatesVol,
                 MetricId::CrossGammaSpotVol,
                 MetricId::CrossGammaSpotCredit,
                 MetricId::CrossGammaFxVol,

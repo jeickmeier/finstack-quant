@@ -100,9 +100,10 @@ fn test_zero_horizon_sets_all_components_to_zero() {
 
     assert_eq!(total, 0.0);
     assert_eq!(context.computed.get(&MetricId::CouponIncome), Some(&0.0));
-    assert_eq!(context.computed.get(&MetricId::PullToPar), Some(&0.0));
-    assert_eq!(context.computed.get(&MetricId::RollDown), Some(&0.0));
+    assert_eq!(context.computed.get(&MetricId::PullToPar), None);
+    assert_eq!(context.computed.get(&MetricId::RollDown), None);
     assert_eq!(context.computed.get(&MetricId::FundingCost), Some(&0.0));
+    assert_eq!(context.computed.get(&MetricId::CarryPeriodDays), Some(&0.0));
 }
 
 #[test]
@@ -316,7 +317,7 @@ fn test_coupon_bond_flat_curve_pull_to_par_is_accretion_and_roll_down_vanishes()
 }
 
 #[test]
-fn test_missing_ytm_keeps_pull_to_par_zero() {
+fn test_missing_ytm_leaves_pull_to_par_and_roll_down_unavailable() {
     let as_of = date!(2025 - 01 - 15);
     let bond = zero_coupon_bond();
     let market = MarketContext::new()
@@ -328,13 +329,15 @@ fn test_missing_ytm_keeps_pull_to_par_zero() {
         .calculate(&mut context)
         .expect("carry decomposition should calculate without YTM");
 
-    assert_eq!(context.computed.get(&MetricId::PullToPar), Some(&0.0));
+    // Record 13 §7: missing required yield leaves pull-to-par and roll-down
+    // unavailable rather than fabricating zero pull-to-par.
+    assert_eq!(context.computed.get(&MetricId::PullToPar), None);
+    assert_eq!(context.computed.get(&MetricId::RollDown), None);
 }
 
-/// Audit item #9: when `Ytm` is absent the pull-to-par / roll-down split is
-/// degenerate (pull_to_par forced to 0, roll_down absorbs everything). That
-/// degeneracy must be SURFACED via the `CarryDecompositionDegenerate`
-/// diagnostic rather than silently folded into roll_down.
+/// When `Ytm` is absent the pull-to-par / roll-down split cannot be formed.
+/// That degeneracy must be surfaced via `CarryDecompositionDegenerate`,
+/// leaving `PullToPar` and `RollDown` unavailable rather than zeroing pull.
 #[test]
 fn test_missing_ytm_flags_decomposition_as_degenerate() {
     let as_of = date!(2025 - 01 - 15);
@@ -348,7 +351,7 @@ fn test_missing_ytm_flags_decomposition_as_degenerate() {
         .calculate(&mut context)
         .expect("carry decomposition should calculate without YTM");
 
-    // Degeneracy flag must be raised.
+    // Degeneracy flag must be raised and split components left unavailable.
     assert_eq!(
         context
             .computed
@@ -356,15 +359,8 @@ fn test_missing_ytm_flags_decomposition_as_degenerate() {
         Some(&1.0),
         "missing YTM must flag the carry decomposition as degenerate"
     );
-    // roll_down silently absorbed the whole PV change — exactly the harm
-    // the diagnostic warns about.
-    let pull_to_par = *context.computed.get(&MetricId::PullToPar).expect("ptp");
-    let roll_down = *context.computed.get(&MetricId::RollDown).expect("roll");
-    assert_eq!(pull_to_par, 0.0);
-    assert!(
-        roll_down.abs() > 1e-8,
-        "degenerate roll_down should hold the absorbed PV change"
-    );
+    assert_eq!(context.computed.get(&MetricId::PullToPar), None);
+    assert_eq!(context.computed.get(&MetricId::RollDown), None);
 }
 
 /// When `Ytm` IS available the split is well-defined and the diagnostic
@@ -406,6 +402,12 @@ fn test_funding_cost_uses_funding_curve_day_count() {
         .insert(flat_discount_curve("USD-REPO", 0.02, as_of))
         .expect("insert market curve");
     let mut context = context_for(bond, market, as_of, Tenor::monthly());
+    let mut overrides = context
+        .get_metric_pricing_overrides()
+        .cloned()
+        .unwrap_or_default();
+    overrides.carry_funding_amount = Some(context.base_value);
+    context.set_metric_pricing_overrides(Some(overrides));
     crate::FIXED_INCOME
         .metrics()
         .compute(&[MetricId::Ytm], &mut context)
@@ -453,6 +455,12 @@ fn test_funding_cost_uses_forward_df_from_curve_base_before_as_of() {
         .insert(repo)
         .expect("insert market curve");
     let mut context = context_for(bond, market, as_of, Tenor::monthly());
+    let mut overrides = context
+        .get_metric_pricing_overrides()
+        .cloned()
+        .unwrap_or_default();
+    overrides.carry_funding_amount = Some(context.base_value);
+    context.set_metric_pricing_overrides(Some(overrides));
     crate::FIXED_INCOME
         .metrics()
         .compute(&[MetricId::Ytm], &mut context)

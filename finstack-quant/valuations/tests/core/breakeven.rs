@@ -433,10 +433,12 @@ fn linear_breakeven_preserves_positive_and_negative_carry() {
     let as_of = date!(2025 - 01 - 15);
     let bond = breakeven_bond("SIGNED", BreakevenTarget::ZSpread, BreakevenMode::Linear);
     // Same six-month DCF references as below, including a negative-rate
-    // case in which the holding-period return is negative.
+    // case in which the holding-period return is negative. Per Record 13 §10,
+    // Linear breakeven divides -carry by the horizon slope m_H (6M shorter),
+    // computed independently in Python over the USNY payment schedule.
     for (rate, carry, cs01, shift) in [
-        (0.04, 2.089433474901, -0.045975475327, 45.4466965275),
-        (-0.01, -0.647167161215, -0.059962560905, -10.7928539316),
+        (0.04, 2.089433474901, -0.045975475327, 49.042348269553),
+        (-0.01, -0.647167161215, -0.059962560905, -12.218562255934),
     ] {
         let market = MarketContext::new()
             .insert(flat_discount_curve("USD-OIS", rate, as_of))
@@ -541,7 +543,7 @@ fn test_breakeven_is_independent_of_request_order() {
     let breakeven_first = breakeven_for(&[MetricId::Breakeven, MetricId::Cs01]);
     let breakeven_alone = breakeven_for(&[MetricId::Breakeven]);
 
-    assert!((sensitivity_first - 45.4466965275).abs() < 1e-8);
+    assert!((sensitivity_first - 49.042348269553).abs() < 1e-8);
     assert_eq!(sensitivity_first, breakeven_first);
     assert_eq!(sensitivity_first, breakeven_alone);
 }
@@ -621,7 +623,7 @@ fn test_iterative_breakeven_zeroes_the_horizon_pnl() {
         .expect("insert market curve");
 
     for (mode, expected_bp) in [
-        (BreakevenMode::Linear, 45.4466965275),
+        (BreakevenMode::Linear, 49.042348269553),
         (BreakevenMode::Iterative, 49.5723952557),
     ] {
         let result = breakeven_bond("BE", BreakevenTarget::ZSpread, mode)
@@ -727,9 +729,10 @@ fn test_breakeven_horizon_matches_carry_horizon() {
 
     // Feb 15 and Jul 15 are 31 and 181 calendar days from issue.
     // The July holding period includes the first USD 2.50 coupon.
+    // Linear breakeven uses the matched horizon slope m_H (Record 13 §10).
     for (period, expected_carry, expected_bp) in [
-        (Tenor::monthly(), 0.354923873571, 7.7198521831),
-        (Tenor::semi_annual(), 2.089433474901, 45.4466965275),
+        (Tenor::monthly(), 0.354923873571, 7.680542159671),
+        (Tenor::semi_annual(), 2.089433474901, 49.042348269553),
     ] {
         let mut bond = breakeven_bond("HORIZON", BreakevenTarget::ZSpread, BreakevenMode::Linear);
         bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_theta_period(period);

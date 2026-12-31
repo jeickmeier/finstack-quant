@@ -174,14 +174,57 @@ pub enum ClearingStatus {
     Cleared {
         /// CCP identifier (e.g., "LCH", "CME", "ICE", "JSCC")
         ccp: String,
+        /// Optional clearing member identifier scoping the cleared account.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clearing_member_id: Option<String>,
+        /// Optional clearing account identifier (e.g., house vs segregated client).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_id: Option<String>,
+        /// Optional CCP clearing service identifier (e.g., SwapClear, CDSClear).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service_id: Option<String>,
     },
+}
+
+impl ClearingStatus {
+    /// Construct a cleared status without optional member/account/service partitions.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccp` - Central counterparty identifier (e.g., `"LCH"`, `"CME"`, `"ICE"`).
+    #[must_use]
+    pub fn cleared(ccp: impl Into<String>) -> Self {
+        Self::Cleared {
+            ccp: ccp.into(),
+            clearing_member_id: None,
+            account_id: None,
+            service_id: None,
+        }
+    }
 }
 
 impl fmt::Display for ClearingStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ClearingStatus::Bilateral => write!(f, "bilateral"),
-            ClearingStatus::Cleared { ccp } => write!(f, "cleared:{}", ccp),
+            ClearingStatus::Cleared {
+                ccp,
+                clearing_member_id,
+                account_id,
+                service_id,
+            } => {
+                write!(f, "cleared:{ccp}")?;
+                if let Some(member) = clearing_member_id {
+                    write!(f, ":member={member}")?;
+                }
+                if let Some(account) = account_id {
+                    write!(f, ":account={account}")?;
+                }
+                if let Some(service) = service_id {
+                    write!(f, ":service={service}")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -227,13 +270,7 @@ mod tests {
     #[test]
     fn clearing_status_display() {
         assert_eq!(ClearingStatus::Bilateral.to_string(), "bilateral");
-        assert_eq!(
-            ClearingStatus::Cleared {
-                ccp: "LCH".to_string()
-            }
-            .to_string(),
-            "cleared:LCH"
-        );
+        assert_eq!(ClearingStatus::cleared("LCH").to_string(), "cleared:LCH");
     }
 
     #[test]
@@ -251,11 +288,6 @@ mod tests {
 
         let valid: ClearingStatus =
             serde_json::from_str(r#"{"cleared":{"ccp":"LCH"}}"#).expect("valid cleared status");
-        assert_eq!(
-            valid,
-            ClearingStatus::Cleared {
-                ccp: "LCH".to_string()
-            }
-        );
+        assert_eq!(valid, ClearingStatus::cleared("LCH"));
     }
 }

@@ -36,6 +36,7 @@ impl MetricId {
     pub const SIDE_OUTPUT_METRICS: &'static [MetricId] = &[
         MetricId::BucketedVegaResidual,
         MetricId::ThetaPeriodDays,
+        MetricId::CarryPeriodDays,
         MetricId::CarryDecompositionDegenerate,
         MetricId::OidEirRate,
         MetricId::OidEirAmortization,

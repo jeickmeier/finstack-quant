@@ -162,6 +162,7 @@ fn spread_equivalent_metrics_are_unique_and_standard() {
 fn test_cross_gamma_metric_ids_exist_and_parse() {
     let pairs = [
         (MetricId::CrossGammaRatesCredit, "cross_gamma_rates_credit"),
+        (MetricId::CrossGammaRatesVol, "cross_gamma_rates_vol"),
         (MetricId::CrossGammaSpotVol, "cross_gamma_spot_vol"),
         (MetricId::CrossGammaSpotCredit, "cross_gamma_spot_credit"),
         (MetricId::CrossGammaFxVol, "cross_gamma_fx_vol"),
@@ -447,6 +448,7 @@ fn expected_exercise_time_is_a_standard_rates_metric_in_years() {
 fn diagnostics_are_standard_dimensionless_carry_metrics() {
     for metric in [
         MetricId::ThetaPeriodDays,
+        MetricId::CarryPeriodDays,
         MetricId::CarryDecompositionDegenerate,
     ] {
         assert_eq!(

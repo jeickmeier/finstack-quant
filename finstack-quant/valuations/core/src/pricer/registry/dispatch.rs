@@ -1314,7 +1314,6 @@ fn valuation_provenance(
             crate::metrics::sensitivities::bump_config::resolve_sensitivity_bumps(
                 cfg,
                 instrument.get_metric_pricing_overrides(),
-                instrument.default_rate_bump_bp(model),
             )?,
         )
     } else {

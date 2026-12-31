@@ -20,10 +20,20 @@ pub enum NettingSetId {
         /// CSA identifier
         csa_id: String,
     },
-    /// A cleared netting set scoped by CCP membership.
+    /// A cleared netting set scoped by CCP membership and optional
+    /// member/account/service partitions.
     Cleared {
         /// CCP identifier (also used as the counterparty id)
         ccp_id: String,
+        /// Clearing member identifier scoping the cleared netting set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clearing_member_id: Option<String>,
+        /// Account identifier (e.g. house vs segregated client account).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account_id: Option<String>,
+        /// Clearing service identifier (e.g. SwapClear, CDSClear).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service_id: Option<String>,
     },
 }
 
@@ -52,6 +62,32 @@ impl NettingSetId {
     pub fn cleared(ccp_id: impl Into<String>) -> Self {
         NettingSetId::Cleared {
             ccp_id: ccp_id.into(),
+            clearing_member_id: None,
+            account_id: None,
+            service_id: None,
+        }
+    }
+
+    /// Create a cleared netting set ID with explicit member, account, and service partitions.
+    ///
+    /// # Arguments
+    ///
+    /// * `ccp_id` - Central counterparty identifier (for example `"LCH"` or `"ICE"`).
+    /// * `clearing_member_id` - Optional clearing member identifier.
+    /// * `account_id` - Optional account identifier (for example house vs client account).
+    /// * `service_id` - Optional clearing service identifier (for example `"SwapClear"`).
+    #[must_use]
+    pub fn cleared_partitioned(
+        ccp_id: impl Into<String>,
+        clearing_member_id: Option<String>,
+        account_id: Option<String>,
+        service_id: Option<String>,
+    ) -> Self {
+        NettingSetId::Cleared {
+            ccp_id: ccp_id.into(),
+            clearing_member_id,
+            account_id,
+            service_id,
         }
     }
 
@@ -69,7 +105,7 @@ impl NettingSetId {
             NettingSetId::Bilateral {
                 counterparty_id, ..
             } => counterparty_id.as_str(),
-            NettingSetId::Cleared { ccp_id } => ccp_id.as_str(),
+            NettingSetId::Cleared { ccp_id, .. } => ccp_id.as_str(),
         }
     }
 
@@ -86,7 +122,36 @@ impl NettingSetId {
     #[must_use]
     pub fn ccp_id(&self) -> Option<&str> {
         match self {
-            NettingSetId::Cleared { ccp_id } => Some(ccp_id.as_str()),
+            NettingSetId::Cleared { ccp_id, .. } => Some(ccp_id.as_str()),
+            NettingSetId::Bilateral { .. } => None,
+        }
+    }
+
+    /// Clearing member identifier, if this is a cleared netting set carrying one.
+    #[must_use]
+    pub fn clearing_member_id(&self) -> Option<&str> {
+        match self {
+            NettingSetId::Cleared {
+                clearing_member_id, ..
+            } => clearing_member_id.as_deref(),
+            NettingSetId::Bilateral { .. } => None,
+        }
+    }
+
+    /// Account identifier, if this is a cleared netting set carrying one.
+    #[must_use]
+    pub fn account_id(&self) -> Option<&str> {
+        match self {
+            NettingSetId::Cleared { account_id, .. } => account_id.as_deref(),
+            NettingSetId::Bilateral { .. } => None,
+        }
+    }
+
+    /// Clearing service identifier, if this is a cleared netting set carrying one.
+    #[must_use]
+    pub fn service_id(&self) -> Option<&str> {
+        match self {
+            NettingSetId::Cleared { service_id, .. } => service_id.as_deref(),
             NettingSetId::Bilateral { .. } => None,
         }
     }
@@ -95,7 +160,24 @@ impl NettingSetId {
 impl std::fmt::Display for NettingSetId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NettingSetId::Cleared { ccp_id } => write!(f, "CCP:{ccp_id}"),
+            NettingSetId::Cleared {
+                ccp_id,
+                clearing_member_id,
+                account_id,
+                service_id,
+            } => {
+                write!(f, "CCP:{ccp_id}")?;
+                if let Some(member) = clearing_member_id {
+                    write!(f, ":member={member}")?;
+                }
+                if let Some(account) = account_id {
+                    write!(f, ":account={account}")?;
+                }
+                if let Some(service) = service_id {
+                    write!(f, ":service={service}")?;
+                }
+                Ok(())
+            }
             NettingSetId::Bilateral {
                 counterparty_id,
                 csa_id,

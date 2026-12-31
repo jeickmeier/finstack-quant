@@ -202,6 +202,12 @@ fn build_netting_sets(portfolio: &Portfolio) -> Result<(NettingSets<'_>, Members
         let margin_spec = marginable.margin_spec().cloned();
         if let Some(spec) = &margin_spec {
             spec.validate()?;
+            if netting_set_id.is_none() {
+                return Err(Error::invalid_input(format!(
+                    "Bilateral OTC margin spec for position '{}' requires an explicit counterparty_id",
+                    position.position_id
+                )));
+            }
         }
 
         if let Some(ns_id) = netting_set_id {

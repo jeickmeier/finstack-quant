@@ -979,8 +979,8 @@ class MetricPricingOverrides:
     bump_config : dict[str, Any], optional
         Finite-difference bump sizes: ``spot_bump_decimal`` (``0.01`` = 1%),
         ``vol_bump_decimal`` (absolute vol, ``0.01`` = 1 vol point),
-        ``rate_bump_bp``, ``credit_spread_bump_bp``, ``ytm_bump_bp`` (basis
-        points) and ``adaptive_bumps`` (bool). ``None`` keeps the defaults.
+        ``rate_bump_bp``, ``credit_spread_bump_bp``, and ``ytm_bump_bp`` (basis
+        points). ``None`` keeps the defaults.
     theta_period : Tenor | str, optional
         Theta / carry horizon as a ``Tenor`` or tenor string (``"1D"``,
         ``"1W"``, ``"1M"``, ``"3M"``); day and week tenors roll fixed days,
@@ -1045,8 +1045,8 @@ class MetricPricingOverrides:
         bump_config : BumpConfig | None, optional
             Finite-difference bump sizes: ``spot_bump_decimal`` (``0.01`` = 1%),
             ``vol_bump_decimal`` (absolute vol, ``0.01`` = 1 vol point),
-            ``rate_bump_bp``, ``credit_spread_bump_bp``, ``ytm_bump_bp`` (basis
-            points) and ``adaptive_bumps`` (bool). ``None`` keeps the defaults.
+            ``rate_bump_bp``, ``credit_spread_bump_bp``, and ``ytm_bump_bp`` (basis
+            points). ``None`` keeps the defaults.
         theta_period : Tenor | str, optional
             Theta / carry horizon as a ``Tenor`` or tenor string (``"1D"``,
             ``"1W"``, ``"1M"``, ``"3M"``); day and week tenors roll fixed days,

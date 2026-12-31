@@ -2,16 +2,14 @@
 
 use super::Repo;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_margin::Marginable;
-use finstack_quant_margin::constants;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
+use finstack_quant_valuations_core::margin::simm_ir_subcurve_deltas;
 
 impl Marginable for Repo {
     fn id(&self) -> &str {
@@ -24,16 +22,12 @@ impl Marginable for Repo {
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
-        // Repos typically have their own netting arrangements
-        // Use the repo ID as a simple netting set identifier
-        Some(NettingSetId::bilateral(self.id.as_str(), "REPO_NETTING"))
+        // Record 18 §7: trade IDs and synthetic labels ("REPO_NETTING") cannot
+        // establish netting scope without an explicit agreement.
+        None
     }
 
-    fn simm_sensitivities(
-        &self,
-        _market: &MarketContext,
-        as_of: Date,
-    ) -> Result<SimmSensitivities> {
+    fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
         let currency = self.cash_amount.currency();
         let mut sens = SimmSensitivities::new(currency);
         let (_, adj_maturity) = self.adjusted_dates()?;
@@ -41,22 +35,12 @@ impl Marginable for Repo {
             return Ok(sens);
         }
 
-        // Repos have limited rate sensitivity - mainly to the repo rate
-        // Short-term IR sensitivity
-        let days_to_maturity = (adj_maturity - as_of).whole_days().max(1) as f64;
-        let years_to_maturity = days_to_maturity / CALENDAR_DAYS_PER_YEAR;
-
-        // DV01 approximation for short-term lending (higher discount rates reduce repayment PV)
-        let dv01 = -self.cash_amount.amount() * years_to_maturity * ONE_BASIS_POINT;
-
-        // Assign to shortest tenor bucket (3M for very short, otherwise 6M)
-        let tenor = if years_to_maturity <= constants::tenor_buckets::BUCKET_3M {
-            "3M"
-        } else {
-            "6M"
-        };
-
-        sens.add_ir_delta(currency, tenor, dv01);
+        // Exact ISDA SIMM IR vertex upward +1 bp repricing on the repo's
+        // discount curve (replaces the scalar duration proxy).
+        let curves = [self.discount_curve_id.clone()];
+        for (curve_id, vertex, dv01) in simm_ir_subcurve_deltas(self, market, as_of, &curves)? {
+            sens.add_ir_subcurve_delta(currency, curve_id.as_str(), vertex, dv01);
+        }
 
         Ok(sens)
     }
@@ -71,13 +55,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_repo_marginable() {
+    fn test_repo_marginable_has_no_synthetic_netting_set() {
         let repo = Repo::example().expect("example");
-
         assert!(repo.margin_spec().is_none());
-
-        // Should have netting set
-        let netting_set = repo.netting_set_id();
-        assert!(netting_set.is_some());
+        assert!(
+            repo.netting_set_id().is_none(),
+            "repo without an explicit netting agreement must not fabricate REPO_NETTING"
+        );
     }
 }

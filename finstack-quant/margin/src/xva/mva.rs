@@ -278,7 +278,19 @@ fn has_valid_netting_scope(scope: &crate::types::NettingSetId) -> bool {
             counterparty_id,
             csa_id,
         } => !counterparty_id.trim().is_empty() && !csa_id.trim().is_empty(),
-        crate::types::NettingSetId::Cleared { ccp_id } => !ccp_id.trim().is_empty(),
+        crate::types::NettingSetId::Cleared {
+            ccp_id,
+            clearing_member_id,
+            account_id,
+            service_id,
+        } => {
+            !ccp_id.trim().is_empty()
+                && clearing_member_id
+                    .as_deref()
+                    .is_none_or(|v| !v.trim().is_empty())
+                && account_id.as_deref().is_none_or(|v| !v.trim().is_empty())
+                && service_id.as_deref().is_none_or(|v| !v.trim().is_empty())
+        }
     }
 }
 

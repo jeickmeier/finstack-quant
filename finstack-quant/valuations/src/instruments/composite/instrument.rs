@@ -40,6 +40,7 @@ type ContributionResult = std::result::Result<(), (MetricId, Error)>;
 struct CompositeRisk {
     bases: IndexMap<MetricId, MetricBasis>,
     theta_days: Option<f64>,
+    carry_days: Option<f64>,
     degenerate_carry: Option<f64>,
     failure: Option<Box<MetricFailure>>,
 }
@@ -62,12 +63,25 @@ fn requested_metric(menu: &[MetricId], id: &MetricId) -> bool {
 
 impl CompositeRisk {
     fn admit_horizon(&mut self, id: &MetricId, horizon: Option<f64>, amount: f64) -> Result<()> {
+        let is_carry = matches!(
+            id.as_str(),
+            "carry_total"
+                | "coupon_income"
+                | "pull_to_par"
+                | "roll_down"
+                | "funding_cost"
+                | "carry_period_days"
+        );
         let days = horizon
             .filter(|days| days.is_finite() && (*days > 0.0 || (*days == 0.0 && amount == 0.0)))
             .map(f64::abs)
             .ok_or_else(|| Error::Validation(format!("metric '{id}' requires a valid horizon")))?;
-        if self
-            .theta_days
+        let slot = if is_carry {
+            &mut self.carry_days
+        } else {
+            &mut self.theta_days
+        };
+        if slot
             .replace(days)
             .is_some_and(|previous| previous.to_bits() != days.to_bits())
         {
@@ -87,10 +101,15 @@ impl CompositeRisk {
     ) -> Result<()> {
         if basis.aggregation == MetricAggregation::ThetaPeriodMoney
             && matches!(
-                id,
-                id if *id == MetricId::Theta
-                    || *id == MetricId::ThetaCarry
-                    || *id == MetricId::ThetaRollDown
+                id.as_str(),
+                "theta"
+                    | "theta_carry"
+                    | "theta_roll_down"
+                    | "carry_total"
+                    | "coupon_income"
+                    | "pull_to_par"
+                    | "roll_down"
+                    | "funding_cost"
             )
         {
             self.admit_horizon(id, horizon, amount)?;
@@ -149,6 +168,7 @@ fn withhold_leg_risk(result: &mut ValuationResult, metrics: &[MetricId]) {
     result.retain_measures(|id| {
         !requested_metric(metrics, id)
             && *id != MetricId::ThetaPeriodDays
+            && *id != MetricId::CarryPeriodDays
             && *id != MetricId::CarryDecompositionDegenerate
     });
     if let Some(ValuationDetails::Composite(details)) = &mut result.details {
@@ -251,8 +271,7 @@ pub struct CompositeInstrument {
     pub instrument_pricing_overrides: InstrumentPricingOverrides,
     /// Metric-time pricing configuration.
     ///
-    /// Also applied to every leg as defaults: a leg's own setting wins, and
-    /// `bump_config.adaptive_bumps` is enabled on a leg when either sets it.
+    /// Also applied to every leg as defaults; a leg's own setting wins.
     #[serde(default, skip_serializing_if = "MetricPricingOverrides::is_empty")]
     pub metric_pricing_overrides: MetricPricingOverrides,
     /// Scenario-only pricing adjustments.
@@ -303,7 +322,8 @@ fn primitive_admits_metric(
 
 impl CompositeInstrument {
     fn supports_single_metric(&self, id: &MetricId, registry: &MetricRegistry) -> bool {
-        if *id == MetricId::ThetaPeriodDays || joint_metric(id) {
+        if *id == MetricId::ThetaPeriodDays || *id == MetricId::CarryPeriodDays || joint_metric(id)
+        {
             return registry.is_applicable(id, self.key());
         }
         let mut supported = false;
@@ -677,10 +697,11 @@ impl CompositeInstrument {
             let exposures = self.primitive_exposures_fast(market, as_of)?;
             return Ok((value, exposures));
         }
-        if let Some(id) = metrics
-            .iter()
-            .find(|id| joint_metric(id) || **id == MetricId::ThetaPeriodDays)
-        {
+        if let Some(id) = metrics.iter().find(|id| {
+            joint_metric(id)
+                || **id == MetricId::ThetaPeriodDays
+                || **id == MetricId::CarryPeriodDays
+        }) {
             return Err(Error::Validation(format!(
                 "metric '{id}' describes the whole composite and has no additive primitive exposure"
             )));
@@ -835,9 +856,13 @@ impl CompositeInstrument {
             .metric_registry
             .as_deref()
             .unwrap_or_else(|| instrument.family().metrics());
-        let horizon = result
+        let theta_horizon = result
             .get_measures()
             .get(&MetricId::ThetaPeriodDays)
+            .copied();
+        let carry_horizon = result
+            .get_measures()
+            .get(&MetricId::CarryPeriodDays)
             .copied();
         let nested = match &result.details {
             Some(ValuationDetails::Composite(details)) => Some(details),
@@ -846,6 +871,14 @@ impl CompositeInstrument {
         let admit_and_scale =
             |risk: &mut CompositeRisk, id: &MetricId, basis: MetricBasis, value: f64| {
                 let failed = |error| (id.clone(), error);
+                let horizon = if matches!(
+                    id.as_str(),
+                    "carry_total" | "coupon_income" | "pull_to_par" | "roll_down" | "funding_cost"
+                ) {
+                    carry_horizon
+                } else {
+                    theta_horizon
+                };
                 risk.admit(id, basis, horizon, value).map_err(failed)?;
                 let scaled = match basis.aggregation {
                     MetricAggregation::NativeMoney | MetricAggregation::ThetaPeriodMoney => {
@@ -909,7 +942,10 @@ impl CompositeInstrument {
             risk.bases.reserve(result.get_measures().len());
         }
         for (id, value) in result.get_measures() {
-            if *id == MetricId::ThetaPeriodDays || !requested_metric(metrics, id) {
+            if *id == MetricId::ThetaPeriodDays
+                || *id == MetricId::CarryPeriodDays
+                || !requested_metric(metrics, id)
+            {
                 continue;
             }
             let basis = registry
@@ -1112,6 +1148,16 @@ impl CompositeInstrument {
                     risk.record_failure(metrics, (MetricId::ThetaPeriodDays, error), retain)?;
                 }
             }
+            if risk.failure.is_none() && menu.contains(&MetricId::CarryPeriodDays) {
+                let days = priced
+                    .valuation
+                    .get_measures()
+                    .get(&MetricId::CarryPeriodDays)
+                    .copied();
+                if let Err(error) = risk.admit_horizon(&MetricId::CarryPeriodDays, days, 0.0) {
+                    risk.record_failure(metrics, (MetricId::CarryPeriodDays, error), retain)?;
+                }
+            }
             if let Some(&flag) = priced
                 .valuation
                 .get_measures()
@@ -1190,7 +1236,9 @@ impl CompositeInstrument {
         if risk.failure.is_none() && !metrics.is_empty() {
             let batch = (|| -> ContributionResult {
                 for id in leg_menu.as_ref() {
-                    if *id == MetricId::ThetaPeriodDays && risk.theta_days.is_some() {
+                    if (*id == MetricId::ThetaPeriodDays && risk.theta_days.is_some())
+                        || (*id == MetricId::CarryPeriodDays && risk.carry_days.is_some())
+                    {
                         continue;
                     }
                     if !risk
@@ -1252,6 +1300,9 @@ impl CompositeInstrument {
                 }
                 if let Some(days) = risk.theta_days {
                     totals.insert(MetricId::ThetaPeriodDays, days);
+                }
+                if let Some(days) = risk.carry_days {
+                    totals.insert(MetricId::CarryPeriodDays, days);
                 }
                 if let Some(flag) = risk.degenerate_carry {
                     totals.insert(MetricId::CarryDecompositionDegenerate, flag);
@@ -1584,7 +1635,10 @@ impl Instrument for CompositeInstrument {
             .filter_map(|(metric, admitted)| {
                 let supported = if *metric == MetricId::Fx01 {
                     self.spec.fx01_pair.is_some()
-                } else if *metric == MetricId::ThetaPeriodDays || joint_metric(metric) {
+                } else if *metric == MetricId::ThetaPeriodDays
+                    || *metric == MetricId::CarryPeriodDays
+                    || joint_metric(metric)
+                {
                     registry.is_applicable(metric, self.key())
                 } else {
                     admitted

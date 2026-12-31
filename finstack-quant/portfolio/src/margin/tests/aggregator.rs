@@ -228,7 +228,8 @@ fn portfolio_margin_charges_schedule_im_on_the_stated_regulatory_notional() {
 
 #[test]
 fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
-    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory("USD-OIS").unwrap());
+    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory("USD-OIS").unwrap())
+        .with_counterparty_id("BANK");
     let portfolio = book([swap_position(
         "schedule",
         spec.clone(),
@@ -236,7 +237,7 @@ fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
         PositionUnit::Units,
     )]);
     let result = portfolio_margin(&portfolio, &market(), AS_OF, &FxHashMap::default()).unwrap();
-    let net = &result.by_netting_set[&NettingSetId::bilateral(&spec.csa.id, &spec.csa.id)];
+    let net = &result.by_netting_set[&NettingSetId::bilateral("BANK", &spec.csa.id)];
     assert_eq!(net.im_methodology, ImMethodology::Schedule);
     // The production swap states its USD 10m contract notional as its
     // regulatory notional and is classified as interest rate, 5.04 years to its
@@ -284,7 +285,9 @@ fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
 
 #[test]
 fn conflicting_csa_terms_are_rejected_in_either_order() {
-    let mut first = OtcMarginSpec::usd_bilateral("USD-OIS").expect("CSA");
+    let mut first = OtcMarginSpec::usd_bilateral("USD-OIS")
+        .expect("CSA")
+        .with_counterparty_id("BANK");
     first.csa.vm_params.settlement_lag = 1;
     let mut second = first.clone();
     second.csa.vm_params.settlement_lag = 2;
@@ -306,6 +309,7 @@ fn different_credit_classifications_share_one_agreement() {
     use finstack_quant_margin::types::{SimmCreditClassification, SimmCreditSector};
     let first = OtcMarginSpec::usd_bilateral("USD-OIS")
         .expect("CSA")
+        .with_counterparty_id("BANK")
         .with_simm_credit_classification(SimmCreditClassification::Qualifying {
             sector: SimmCreditSector::Financial,
         });
@@ -375,9 +379,13 @@ fn mo17_cross_currency_fx_delta_rebase_fails_fast() {
 #[test]
 fn test_b2_repeated_runs_do_not_accumulate_simm_sensitivities() {
     let market = market();
-    // The 40-day CSA doubles the independent 10-day USD charge.
-    for (mpor, expected) in [(10, 274_886.475_343), (40, 549_772.950_686)] {
-        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
+    // Decision #5 Option A / Record 18 §3-4: upward +1 bp exact-vertex ISDA
+    // SIMM v2.6 D.2 repricing with distinct USD-OIS and USD-SOFR-3M subcurves
+    // (φ = 0.993). The 40-day CSA doubles the 10-day USD charge.
+    for (mpor, expected) in [(10, 275_068.37), (40, 550_136.73)] {
+        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS")
+            .unwrap()
+            .with_counterparty_id("BANK");
         spec.csa.im_params.as_mut().unwrap().mpor_days = mpor;
         let portfolio = book([swap_position("swap", spec, 1.0, PositionUnit::Units)]);
         for _ in 0..2 {
@@ -398,7 +406,9 @@ fn test_b2_repeated_runs_do_not_accumulate_simm_sensitivities() {
 fn minor18_calculate_degrades_notional_currency_mismatch_for_vm() {
     let portfolio = book([swap_position(
         "pos-1",
-        OtcMarginSpec::usd_bilateral("USD-OIS").unwrap(),
+        OtcMarginSpec::usd_bilateral("USD-OIS")
+            .unwrap()
+            .with_counterparty_id("BANK"),
         1.0,
         PositionUnit::Notional(Some(Currency::EUR)),
     )]);
@@ -425,7 +435,7 @@ fn m13_calculate_applies_csa_vm_threshold_and_mta() {
     for (lots, expected) in [(3.9, 0.0), (5.0, -390_000.0)] {
         let portfolio = book([swap_position(
             "swap",
-            OtcMarginSpec::bilateral_simm(csa.clone()),
+            OtcMarginSpec::bilateral_simm(csa.clone()).with_counterparty_id("BANK"),
             lots,
             PositionUnit::Units,
         )]);

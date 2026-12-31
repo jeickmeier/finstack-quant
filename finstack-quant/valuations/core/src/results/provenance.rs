@@ -20,6 +20,10 @@ use finstack_quant_core::money::Money;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SensitivityBumps {
+    /// Named risk profile in force (`"standard"` when default controls apply,
+    /// `"custom"` when overridden by config or metric pricing overrides).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Parallel interest-rate bump in basis points (1.0 = 1bp).
     pub rate_bump_bp: f64,
     /// Credit-spread bump in basis points (1.0 = 1bp).
@@ -32,10 +36,15 @@ pub struct SensitivityBumps {
     /// Absent when each calculator keeps its own default shock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ytm_bump_bp: Option<f64>,
-    /// Whether spot and volatility bumps are rescaled by volatility, time to
-    /// expiry and moneyness instead of applied at the fixed sizes above.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub adaptive_bumps: bool,
+    /// Effective DV01 key-rate bucket grid in years.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dv01_buckets_years: Option<Vec<f64>>,
+    /// Effective CS01 key-rate bucket grid in years.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cs01_buckets_years: Option<Vec<f64>>,
+    /// Effective horizon period (e.g. `"1D"`) in force for theta/carry/breakeven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizon_period: Option<String>,
 }
 
 /// How a valuation result was produced.

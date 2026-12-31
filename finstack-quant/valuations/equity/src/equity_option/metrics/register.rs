@@ -10,27 +10,16 @@ use finstack_quant_valuations_core::metrics::{MetricContext, MetricRegistry};
 
 /// Relative spot bump shared by the charm, speed and color stencils.
 ///
-/// Starts from the resolved spot bump (`valuations.sensitivities.v1` layered
-/// with `metric_pricing_overrides.bump_config`). When
-/// `bump_config.adaptive_bumps` is set and no explicit
-/// `bump_config.spot_bump_decimal` is given, the bump widens with moneyness,
-/// capped at 5× the resolved bump, so deep ITM/OTM stencils stay out of the
-/// noise floor.
+/// Uses the resolved fixed spot bump from the stamped `Standard` risk
+/// profile (`valuations.sensitivities.v1` layered with
+/// `metric_pricing_overrides.bump_config`). Implicit adaptive bump scaling has
+/// been removed per Decision #6 Option B.
 pub(super) fn spot_bump_decimal(
     context: &MetricContext,
-    option: &EquityOption,
-    spot: f64,
+    _option: &EquityOption,
+    _spot: f64,
 ) -> finstack_quant_core::Result<f64> {
-    let resolved = bump_config::resolve(context)?.spot_bump_decimal;
-    let adaptive = context.get_metric_pricing_overrides().is_some_and(|po| {
-        po.bump_config.adaptive_bumps && po.bump_config.spot_bump_decimal.is_none()
-    });
-    if adaptive {
-        let moneyness = (spot - option.strike).abs() / option.strike;
-        Ok(resolved * (1.0 + 2.0 * moneyness).min(5.0))
-    } else {
-        Ok(resolved)
-    }
+    Ok(bump_config::resolve(context)?.spot_bump_decimal)
 }
 
 /// Register equity option metrics with the registry.

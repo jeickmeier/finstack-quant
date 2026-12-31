@@ -1250,8 +1250,6 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
         MetricId::ThetaPeriodDays,
         MetricId::CarryTotal,
         MetricId::CouponIncome,
-        MetricId::PullToPar,
-        MetricId::RollDown,
         MetricId::FundingCost,
     ];
     assert_eq!(
@@ -1261,7 +1259,8 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
     let combined = book.price_with_metrics(&market, day, &menu, PricingOptions::default())?;
     // Offline flat-4% ACT/365F marks on the USD 100,000 Jan 3 advance and
     // USD 102,250 Jul 1 repayment. Net 2.5 deposits, USD/EUR 0.8.
-    // Amounts in EUR, apart from the seven-day horizon.
+    // Amounts in EUR, apart from the seven-day horizon. Carry is explicitly
+    // unpartitioned (Record 13 §7) so pull_to_par and roll_down stay absent.
     for (id, expected) in menu.iter().zip([
         131.938_022_594_637,
         -200_000.0,
@@ -1269,8 +1268,6 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
         7.0,
         131.938_022_594_637,
         0.0,
-        0.0,
-        131.938_022_594_637,
         0.0,
     ]) {
         let single = book.price_with_metrics(
@@ -1285,7 +1282,12 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
                 "{id}: {:?}",
                 result.get_measures()
             );
-            assert_eq!(result.get_measures()[&MetricId::ThetaPeriodDays], 7.0);
+            if matches!(
+                id.as_str(),
+                "theta" | "theta_carry" | "theta_roll_down" | "theta_period_days"
+            ) {
+                assert_eq!(result.get_measures()[&MetricId::ThetaPeriodDays], 7.0);
+            }
         }
     }
     let Some(crate::results::ValuationDetails::Composite(details)) = combined.details else {
