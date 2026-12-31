@@ -173,9 +173,11 @@ impl BondWorkoutLadder {
 
 /// Dirty price yield-to-worst is solved to, in the bond's currency.
 ///
-/// The quoted clean price plus accrued at the quote date. A bond with exercise
-/// rights needs that quote, because model value already embeds a view on
-/// exercise; one with no rights falls back to its model price at the quote date.
+/// Accepts `quoted_dirty_price_currency` directly when supplied (finite and
+/// positive), otherwise `quoted_clean_price_pct` plus accrued at the quote
+/// date. A bond with exercise rights needs one of those quotes, because model
+/// value already embeds a view on exercise; one with no rights falls back to
+/// its model price at the quote date.
 ///
 /// # Arguments
 ///
@@ -192,11 +194,16 @@ pub(crate) fn workout_dirty_target(
     quote_ctx: &QuoteDateContext,
     model_pv: impl FnOnce() -> Result<f64>,
 ) -> Result<f64> {
-    match bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct
-    {
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    if let Some(dirty) = quotes.quoted_dirty_price_currency {
+        if !dirty.is_finite() || dirty <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "workout dirty price quote must be finite and positive, got {dirty}"
+            )));
+        }
+        return Ok(dirty);
+    }
+    match quotes.quoted_clean_price_pct {
         Some(clean_px) => quote_ctx.dirty_from_clean_pct(clean_px),
         None if !bond.has_exercise_rights() => {
             model_dirty_at_quote_date(bond, curves, as_of, quote_ctx.quote_date, model_pv()?)

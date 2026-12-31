@@ -479,6 +479,30 @@ pub(crate) fn solve_workout_exits(
     Ok((exits, worst))
 }
 
+/// Return all issuer-controlled (non-Put) exit indices that attain the exact
+/// minimum finite yield, preserving walk order (VALUATIONS-BONDS-11).
+#[cfg(test)]
+pub(crate) fn co_minimizing_worst_indices(exits: &[SolvedWorkoutExit]) -> Vec<usize> {
+    let Some(min_yield) = exits
+        .iter()
+        .filter(|e| e.path.exit.kind != WorkoutExitKind::Put && e.yield_rate.is_finite())
+        .map(|e| e.yield_rate)
+        .min_by(f64::total_cmp)
+    else {
+        return Vec::new();
+    };
+    exits
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.path.exit.kind != WorkoutExitKind::Put
+                && e.yield_rate.is_finite()
+                && e.yield_rate.total_cmp(&min_yield).is_eq()
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// Solve yield-to-worst over all call/put/maturity candidates for a given flow set.
 ///
 /// Returns the worst (minimum) yield and the corresponding truncated cashflow path.
@@ -653,4 +677,85 @@ pub(crate) fn price_from_i_spread(
     Err(finstack_quant_core::Error::Validation(
         "I-spread inversion has no self-consistent fixed workout path".to_string(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use time::macros::date;
+
+    #[test]
+    fn co_minimizing_worst_indices_excludes_puts_and_preserves_exact_ties() {
+        let make = |kind: WorkoutExitKind, d: Date, yield_rate: f64| SolvedWorkoutExit {
+            path: WorkoutCandidatePath {
+                exit: ExitCandidate {
+                    kind,
+                    date: d,
+                    price_pct_of_par: 100.0,
+                    make_whole: None,
+                },
+                redemption: ExitRedemption {
+                    clean_amount: 100.0,
+                    price_pct: 100.0,
+                },
+                flows: vec![(d, Money::from((100_i64, Currency::USD)))],
+            },
+            yield_rate,
+        };
+        let exits = vec![
+            make(WorkoutExitKind::Put, date!(2026 - 01 - 01), 0.01),
+            make(WorkoutExitKind::Call, date!(2027 - 01 - 01), 0.04),
+            make(WorkoutExitKind::Call, date!(2028 - 01 - 01), 0.05),
+            make(WorkoutExitKind::Maturity, date!(2029 - 01 - 01), 0.04),
+        ];
+        assert_eq!(co_minimizing_worst_indices(&exits), vec![1, 3]);
+        assert!(
+            co_minimizing_worst_indices(&[make(
+                WorkoutExitKind::Call,
+                date!(2026 - 01 - 01),
+                f64::INFINITY
+            )])
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn workout_dirty_target_accepts_positive_dirty_quote_and_rejects_nonpositive() {
+        let as_of = date!(2025 - 01 - 01);
+        let mut bond = Bond::example_callable().expect("callable");
+        bond.issue_date = as_of;
+        let market = MarketContext::new();
+        let quote_ctx = QuoteDateContext::new(&bond, &market, as_of).expect("quote ctx");
+
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = None;
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_dirty_price_currency = Some(1_012_345.0);
+        let dirty = crate::bond::pricing::quote_conversions::workout_dirty_target(
+            &bond,
+            &market,
+            as_of,
+            &quote_ctx,
+            || panic!("model PV must not be called when dirty quote is supplied"),
+        )
+        .expect("dirty target");
+        assert_eq!(dirty, 1_012_345.0);
+
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_dirty_price_currency = Some(0.0);
+        assert!(
+            crate::bond::pricing::quote_conversions::workout_dirty_target(
+                &bond,
+                &market,
+                as_of,
+                &quote_ctx,
+                || Ok(1.0),
+            )
+            .is_err()
+        );
+    }
 }

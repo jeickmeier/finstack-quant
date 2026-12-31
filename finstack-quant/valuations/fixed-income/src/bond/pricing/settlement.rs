@@ -324,6 +324,21 @@ struct QuoteCarry {
     detached_pv_as_of: f64,
 }
 
+/// Select the financing discount curve for settlement carry.
+///
+/// Uses `bond.repo_curve_id` when explicitly supplied, falling back to
+/// `bond.discount_curve_id` when no separate financing curve is configured.
+fn financing_curve(
+    bond: &Bond,
+    curves: &MarketContext,
+) -> Result<std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>> {
+    let id = bond
+        .repo_curve_id
+        .as_deref()
+        .unwrap_or(bond.discount_curve_id.as_str());
+    curves.get_discount(id)
+}
+
 /// Compute the financing discount factor and any cashflows detached between
 /// the valuation and quote-date entitlement sets.
 fn quote_carry(
@@ -339,7 +354,7 @@ fn quote_carry(
         });
     }
 
-    let curve = curves.get_discount(bond.discount_curve_id.as_str())?;
+    let curve = financing_curve(bond, curves)?;
     let settlement_df = curve.df_between_dates(as_of, quote_date)?;
 
     // Aggregate the valuation-date holder flows, then subtract every flow

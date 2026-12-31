@@ -73,21 +73,50 @@ pub(crate) fn solve_ytm_timed(
         ));
     }
 
-    // One-cashflow yields have a closed-form inverse.
-    if cashflows.len() == 1 {
-        let (_, years, face_value) = cashflows[0];
-        let fv = face_value.amount();
-        if years > 0.0 && fv > 0.0 && target > 0.0 {
-            let ytm = match spec.compounding {
-                YieldCompounding::Rate(rate_comp) => rate_comp.rate_from_df(target / fv, years)?,
-                YieldCompounding::Moosmuller => proportional_change(target, fv)? / years,
-                YieldCompounding::Street => {
-                    let m = spec.frequency.payments_per_year()?.max(1.0);
-                    m * growth::annualize_positive_ratio(target, fv, m * years, "Street yield")?
-                }
-            };
-            return Ok(ytm);
+    // Single non-zero future bucket has a closed-form inverse (VALUATIONS-BONDS-10).
+    // Zero-amount intermediate/past flows never force Brent fallback.
+    let mut single_bucket: Option<(f64, f64)> = None;
+    let mut has_multiple_buckets = false;
+    let mut has_non_positive_future = false;
+    for &(_, years, amount) in cashflows {
+        let amt = amount.amount();
+        if amt == 0.0 {
+            continue;
         }
+        if years <= 0.0 {
+            has_multiple_buckets = true;
+            break;
+        }
+        if amt < 0.0 {
+            has_non_positive_future = true;
+            break;
+        }
+        match &mut single_bucket {
+            None => single_bucket = Some((years, amt)),
+            Some((bucket_years, bucket_amt)) if (*bucket_years - years).abs() == 0.0 => {
+                *bucket_amt += amt;
+            }
+            Some(_) => {
+                has_multiple_buckets = true;
+                break;
+            }
+        }
+    }
+    if !has_multiple_buckets
+        && !has_non_positive_future
+        && let Some((years, fv)) = single_bucket
+        && years > 0.0
+        && fv > 0.0
+    {
+        let ytm = match spec.compounding {
+            YieldCompounding::Rate(rate_comp) => rate_comp.rate_from_df(target / fv, years)?,
+            YieldCompounding::Moosmuller => proportional_change(target, fv)? / years,
+            YieldCompounding::Street => {
+                let m = spec.frequency.payments_per_year()?.max(1.0);
+                m * growth::annualize_positive_ratio(target, fv, m * years, "Street yield")?
+            }
+        };
+        return Ok(ytm);
     }
 
     let initial_guess = initial_guess(cashflows, target_price, &spec)?;
@@ -556,5 +585,41 @@ mod tests {
 
         let expected = 0.05555555555555555;
         assert!((ytm - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn single_nonzero_bucket_ignores_zero_intermediate_flows() {
+        let notional = Money::from((1000_i64, Currency::USD));
+        let target = Money::from((900_i64, Currency::USD));
+        let flows = [
+            (date!(2026 - 01 - 01), 1.0, Money::zero(Currency::USD)),
+            (date!(2027 - 07 - 01), 2.5, notional),
+        ];
+        // Offline 50-digit Python Decimal formulas for 900 -> 1000 at t = 2.5:
+        for (compounding, expected) in [
+            (
+                YieldCompounding::Rate(finstack_quant_core::math::Compounding::Continuous),
+                0.042_144_206_263_130_52,
+            ),
+            (YieldCompounding::Street, 0.042_591_375_200_270_13),
+            (YieldCompounding::Moosmuller, 0.044_444_444_444_444_44),
+        ] {
+            let ytm = solve_ytm_timed(
+                &flows,
+                target,
+                YtmPricingSpec {
+                    day_count: DayCount::Act365F,
+                    notional,
+                    coupon_rate: 0.0,
+                    compounding,
+                    frequency: Tenor::semi_annual(),
+                },
+            )
+            .expect("single non-zero bucket");
+            assert!(
+                (ytm - expected).abs() < 1e-12,
+                "{compounding:?}: {ytm} vs {expected}"
+            );
+        }
     }
 }

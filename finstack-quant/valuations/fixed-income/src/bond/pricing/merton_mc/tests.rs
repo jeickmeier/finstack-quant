@@ -1766,3 +1766,133 @@ fn merton_mc_and_calibration_reject_custom_cashflows() {
         "unexpected error: {cal_err}"
     );
 }
+
+#[test]
+fn merton_calibration_validates_explicit_controls_disjoint_seed_and_pik_history() {
+    use crate::bond::Bond;
+    use crate::bond::pricing::merton_mc::calibration::calibrate_parameter_to_market;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::money::Money;
+    use time::Month;
+
+    let as_of = Date::from_calendar_date(2026, Month::January, 15).expect("date");
+    let issue = Date::from_calendar_date(2025, Month::January, 15).expect("date");
+    let maturity = Date::from_calendar_date(2028, Month::January, 15).expect("date");
+    let bond = Bond::zero_coupon(
+        "MERTON-CAL-VALID",
+        Money::from((100_i64, Currency::USD)),
+        as_of,
+        maturity,
+        finstack_quant_core::math::Compounding::Continuous,
+        "USD-OIS",
+    )
+    .expect("bond");
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::flat(
+                "USD-OIS",
+                as_of,
+                0.04,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .expect("curve"),
+        )
+        .expect("insert");
+    let model = MertonModel::new(
+        150.0,
+        0.25,
+        100.0,
+        0.04,
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::GeometricBrownian,
+    )
+    .expect("model");
+    let cfg = MertonMcConfig::new(model, 0.4).expect("cfg");
+    let full_run = MertonMcRun::resolve(&bond.id, &bond.instrument_pricing_overrides.model_config)
+        .expect("full run");
+
+    let valid = MertonMcCalibrationSpec {
+        target: crate::BondQuoteInput::DirtyPriceCurrency(85.0),
+        parameter: crate::CalibrationParameter::DebtBarrier,
+        low_paths: 100,
+        max_iterations: 10,
+        tolerance_pv: 0.01,
+        bracket: Some((50.0, 140.0)),
+        seed: Some(full_run.seed.wrapping_add(1)),
+    };
+
+    // Seasoned PIK bond with historical PIK coupon on/before as_of must be rejected
+    // rather than rewriting capitalized history via make_cash_pay().
+    let mut pik_spec = crate::bond::CashflowSpec::fixed(
+        0.06,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("fixed");
+    if let crate::bond::CashflowSpec::Fixed(ref mut inner) = pik_spec {
+        inner.coupon_type = finstack_quant_cashflows::builder::CouponType::Pik;
+    }
+    let pik_bond = Bond::builder()
+        .id("MERTON-CAL-PIK-HIST".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(issue)
+        .maturity(maturity)
+        .cashflow_spec(pik_spec)
+        .quote_compounding(finstack_quant_core::math::Compounding::Continuous)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("pik bond");
+    let err = calibrate_parameter_to_market(&pik_bond, &market, as_of, 0.04, &cfg, &valid)
+        .expect_err("seasoned PIK history must not be rewritten");
+    assert!(
+        err.to_string().contains("historical PIK"),
+        "unexpected error: {err}"
+    );
+
+    for (label, bad) in [
+        (
+            "missing bracket",
+            MertonMcCalibrationSpec {
+                bracket: None,
+                ..valid.clone()
+            },
+        ),
+        (
+            "low_paths < 2",
+            MertonMcCalibrationSpec {
+                low_paths: 1,
+                ..valid.clone()
+            },
+        ),
+        (
+            "max_iterations == 0",
+            MertonMcCalibrationSpec {
+                max_iterations: 0,
+                ..valid.clone()
+            },
+        ),
+        (
+            "tolerance_pv <= 0",
+            MertonMcCalibrationSpec {
+                tolerance_pv: 0.0,
+                ..valid.clone()
+            },
+        ),
+        (
+            "seed collides with full pricing seed",
+            MertonMcCalibrationSpec {
+                seed: Some(full_run.seed),
+                ..valid
+            },
+        ),
+    ] {
+        assert!(
+            calibrate_parameter_to_market(&bond, &market, as_of, 0.04, &cfg, &bad).is_err(),
+            "{label} must be rejected"
+        );
+    }
+}

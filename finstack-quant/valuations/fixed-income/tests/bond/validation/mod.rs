@@ -13,6 +13,7 @@
 
 mod black_karasinski_tree;
 mod daycount_consistency;
+mod independent_references;
 mod market_benchmarks;
 mod metric_relationships;
 mod settlement_conventions;

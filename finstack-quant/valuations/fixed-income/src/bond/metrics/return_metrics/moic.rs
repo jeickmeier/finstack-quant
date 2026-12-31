@@ -41,18 +41,32 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// Returns `Error::Validation` if an [`IssuePrice::Amount`] currency does not
 /// match the bond's notional currency, or if the resolved `V0` is not strictly
 /// positive.
+/// Resolve an explicit [`IssuePrice`] cost basis `(issue_date, V0)` for `bond`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if an [`IssuePrice::Amount`] currency does not
+/// match the bond's notional currency, or if the resolved `V0` is non-finite
+/// or not strictly positive.
+pub(crate) fn cost_basis_for_issue_price(
+    bond: &Bond,
+    issue_price: IssuePrice,
+) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
+    let v0 = issue_price.resolve(bond.notional)?;
+    if !v0.is_finite() || v0 <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "return floor metrics require a finite positive issue price, got {v0}"
+        )));
+    }
+    Ok((bond.issue_date, v0))
+}
+
 fn cost_basis(bond: &Bond) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
     let issue_price = bond
         .return_floor
         .as_ref()
         .map_or(IssuePrice::Par, |s| s.issue_price);
-    let v0 = issue_price.resolve(bond.notional)?;
-    if v0 <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "return floor metrics require a positive issue price".to_string(),
-        ));
-    }
-    Ok((bond.issue_date, v0))
+    cost_basis_for_issue_price(bond, issue_price)
 }
 
 /// Full holder-view contractual cashflows of the lifetime money multiple.
