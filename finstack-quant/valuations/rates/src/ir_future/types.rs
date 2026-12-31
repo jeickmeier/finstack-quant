@@ -495,7 +495,7 @@ impl InterestRateFuture {
             FloatingLegCompounding::SimpleAverage => {
                 let calendar = resolve_overnight_fixing_calendar(
                     self.fixing_calendar_id.as_deref(),
-                    self.terms.currency,
+                    self.resolved_index_id(),
                     &format!("IR future '{}'", self.id),
                 )?;
                 let projection =
@@ -525,7 +525,7 @@ impl InterestRateFuture {
             compounding @ FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 } => {
                 let calendar = resolve_overnight_fixing_calendar(
                     self.fixing_calendar_id.as_deref(),
-                    self.terms.currency,
+                    self.resolved_index_id(),
                     &format!("IR future '{}'", self.id),
                 )?;
                 let projection = project_overnight_coupon(OvernightCouponProjectionInput {
@@ -644,7 +644,7 @@ impl InterestRateFuture {
         )?;
         let calendar = resolve_overnight_fixing_calendar(
             self.fixing_calendar_id.as_deref(),
-            self.terms.currency,
+            self.resolved_index_id(),
             "IR future",
         )?;
         let fixings = crate::swap_legs::optional_fixing_series(context, self.resolved_index_id())?;

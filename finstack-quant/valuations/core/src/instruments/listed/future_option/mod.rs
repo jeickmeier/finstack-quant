@@ -1,7 +1,7 @@
 //! Shared economics and implementation support for asset-owned futures options.
 
 mod instrument_impl;
-mod pricing;
+pub(crate) mod pricing;
 pub(crate) mod types;
 
 #[cfg(test)]

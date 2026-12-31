@@ -257,13 +257,25 @@ mod tests {
                 "{error}"
             );
         }
-        // Risk's default 201-step tree fits exactly, while PV targets 401 steps.
+        // PV and Greeks now share the exact same dated civil-day ACT/365F
+        // delivery lattice (347 civil days -> 60,726 nodes).
         option
             .instrument_pricing_overrides
             .model_config
-            .tree_node_budget = Some(20_503);
+            .tree_node_budget = Some(60_725);
         assert!(option.npv_raw(&market, as_of).is_err());
-        assert!(option.cash_delta(&market, as_of).expect("201-step delta") > 0.0);
+        assert!(option.cash_delta(&market, as_of).is_err());
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .tree_node_budget = Some(60_726);
+        assert!(option.npv_raw(&market, as_of).is_ok());
+        assert!(
+            option
+                .cash_delta(&market, as_of)
+                .expect("shared-grid delta")
+                > 0.0
+        );
 
         // The 5,001-step tree needs precisely 12,512,503 nodes. The 10-million
         // default rejects it, while a higher explicit budget admits it. With
@@ -282,10 +294,18 @@ mod tests {
             .instrument_pricing_overrides
             .model_config
             .tree_node_budget = Some(12_512_503);
+        // Record 03 Cl. 5 retires Leisen-Reimer for checked zero-carry CRR.
+        // At 5,001 steps on F=K=100, sigma=0.20, T=347/365, zero rates,
+        // CRR converges at O(1/N) (~3.9e-4 above Black-76 European).
         let price = option
             .npv_raw(&market, as_of)
             .expect("exactly budgeted tree");
-        assert!((price - european).abs() < 1e-6, "{price} vs {european}");
+        // Independent 5,001-step binomial PMF reference (Record 03 Cl. 5):
+        assert!(
+            (price - 7.767_696_474_818_49).abs() < 1e-9,
+            "{price} vs CRR 5001"
+        );
+        assert!((price - european).abs() < 5e-4, "{price} vs {european}");
     }
 
     #[test]

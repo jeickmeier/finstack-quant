@@ -302,18 +302,9 @@ impl VarianceSwap {
         )
     }
 
-    /// Calculate annualization factor based on observation frequency.
-    ///
-    /// Daily observations annualise with the contract's
-    /// `trading_days_per_year` (252 by default, Demeterfi et al., 1999):
-    /// σ²_annual = (trading_days_per_year/N) × Σ [ln(S_i/S_{i-1})]² for N
-    /// returns. Divide the daily, weekly (52), or monthly (12) annual
-    /// frequency by the contractual tenor count in that unit.
+    /// Return the explicit contractual annualization factor in target samples per year.
     pub fn annualization_factor(&self) -> f64 {
-        finstack_quant_valuations_core::instruments::pricing::variance_observations::annualization_factor(
-            self.observation_frequency,
-            self.trading_days_per_year,
-        )
+        self.trading_days_per_year
     }
 
     /// Fraction of contractual variance samples observed by valuation date.

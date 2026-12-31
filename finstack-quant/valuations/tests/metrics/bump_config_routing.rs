@@ -746,6 +746,7 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("SPX-VOL"))
         .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
+        .monitoring(Monitoring::Continuous)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
         .build()

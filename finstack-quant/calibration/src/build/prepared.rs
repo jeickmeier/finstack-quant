@@ -86,7 +86,7 @@ impl CompiledOisSwap {
             .or(float.calendar_id.as_deref());
         let cal = resolve_overnight_fixing_calendar(
             cal_id,
-            swap.notional.currency(),
+            float.index_id.as_str(),
             &format!("compounded RFR swap '{}'", swap.id),
         )?;
         let fixed_sched = build_periods(fixed.schedule_params(swap.adjust_fixed_accrual_dates))?;

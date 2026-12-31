@@ -1,6 +1,5 @@
 use super::*;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, HolidayCalendar, Tenor};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -165,7 +164,7 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let accrual_start = date!(2025 - 01 - 02);
@@ -191,6 +190,8 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
     .expect("coupon projection");
     // Offline 90-day growth at a 0.95 annual ACT/365F discount
     // factor. The rate is quoted independently on the coupon's ACT/360.
+    // The retired discount-identity fast path is gone, so real quote
+    // sensitivities and exposures are always populated.
     assert_eq!(projection.accrual_year_fraction, 0.25);
     let expected = 1.012_727_981_564_748;
 
@@ -209,7 +210,11 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
     );
     assert!(
         projection.observation_exposures.is_empty(),
-        "discount identity path should not emit daily observation exposures"
+        "need_observation_exposures=false should not allocate per-block exposure rows"
+    );
+    assert!(
+        projection.parallel_forward_sensitivity > 0.0,
+        "discount-identity placeholder zero derivative must be removed"
     );
 }
 
@@ -308,6 +313,14 @@ fn assert_discount_identity_fixing_date(
         identity.rate,
         walked.rate
     );
+    assert_eq!(
+        identity.parallel_forward_sensitivity,
+        walked.parallel_forward_sensitivity
+    );
+    assert_eq!(
+        identity.parallel_forward_second_sensitivity,
+        walked.parallel_forward_second_sensitivity
+    );
     assert_eq!(identity.fixing_date, walked.fixing_date);
     assert_eq!(identity.fixing_date, last_observation);
     assert_eq!(identity.fixing_date, expected_fixing);
@@ -327,7 +340,7 @@ fn discount_identity_matches_daily_walk_for_future_coupon() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("USNY calendar");
 
     assert_discount_identity_fixing_date(
@@ -367,7 +380,7 @@ fn compounded_coupon_reports_parallel_and_daily_risk_with_cutoff() {
     let base_date = date!(2024 - 12 - 02);
     let accrual_start = date!(2025 - 01 - 02);
     let accrual_end = date!(2025 - 04 - 02);
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test caplet")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test caplet")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 };
     let mut points = vec![(base_date, 1.0)];
@@ -497,7 +510,7 @@ fn historical_observation_has_zero_stochastic_exposure() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("fixings");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let input = |published_today| OvernightCouponProjectionInput {
@@ -567,7 +580,7 @@ fn rejects_non_positive_compounding_factor() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("finite pathological forward curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 1 };
 
@@ -606,7 +619,7 @@ fn rejects_non_finite_projected_rate_or_compound_product() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("finite pathological forward curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
 
@@ -664,7 +677,7 @@ fn projector_uses_fixing_calendar_for_business_252_accrual() {
     let as_of = date!(2025 - 01 - 02);
     let forward =
         ForwardCurve::flat("BRL-OVERNIGHT", as_of, 0.10, DayCount::Act360).expect("forward curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
 
@@ -695,7 +708,7 @@ fn projector_uses_coupon_frequency_for_act_act_isma_accrual() {
     let as_of = date!(2025 - 01 - 02);
     let forward = ForwardCurve::flat("ICMA-OVERNIGHT", as_of, 0.03, DayCount::Act365F)
         .expect("forward curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
 
@@ -739,7 +752,7 @@ fn an_observation_shift_annualizes_on_its_own_window() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("fixings");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("calendar");
     let compounding = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 };
     let (start, end) = (date!(2019 - 07 - 02), date!(2019 - 07 - 05));
@@ -775,7 +788,7 @@ fn an_observation_shift_annualizes_on_its_own_window() {
 fn an_observation_shift_without_a_window_is_an_error() {
     let as_of = date!(2025 - 01 - 02);
     let forward = ForwardCurve::flat("USD-SOFR", as_of, 0.04, DayCount::Act360).expect("curve");
-    let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
+    let calendar = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test coupon")
         .expect("calendar");
     let compounding = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
     let (start, end) = (date!(2025 - 01 - 11), date!(2025 - 01 - 13));
@@ -800,6 +813,123 @@ fn an_observation_shift_without_a_window_is_an_error() {
     assert!(
         error.to_string().contains("empty observation window"),
         "{error}"
+    );
+}
+
+/// Independent Record 04 regression tests:
+/// - Cutoff rejects `k >= block_count`.
+/// - `distinct_quote_exposures` aggregates repeated cutoff-reused quote partials
+///   (exact offline benchmark: 1/360 at 1% fixed, 3/360 + 2/360 at 2% projected).
+#[test]
+fn cutoff_bounds_and_distinct_quote_exposure_aggregation() {
+    let as_of = date!(2025 - 01 - 02);
+    // 2025-01-02 (Thu), 2025-01-03..06 (Fri-Mon, 3d), 2025-01-06..08 (Mon-Tue, Tue-Wed => 3 blocks? use Thu..Wed: Thu->Fri(1), Fri->Mon(3), Mon->Wed(2) = 4 business days)
+    // Use exact Record 04 example weights 1/360 (Thu->Fri), 3/360 (Fri->Mon), 2/360 (Mon->Wed = 2 USNY days).
+    let start = date!(2025 - 01 - 02); // Thu
+    let end = date!(2025 - 01 - 08); // Wed (Thu->Fri, Fri->Mon, Mon->Tue, Tue->Wed = 4 blocks)
+    let calendar =
+        resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test").expect("USNY calendar");
+    let fwd = ForwardCurve::flat("USD-SOFR", as_of, 0.02, DayCount::Act360).expect("fwd");
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![(start, 0.01)],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+
+    // cutoff_days = 4 >= block_count = 4 must error.
+    let too_large = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 4 };
+    let err = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: true,
+        curve: OvernightProjectionCurve::Forward(&fwd),
+        fixings: Some(&fixings),
+        fixing_id: "USD-SOFR",
+        as_of,
+        accrual_start: start,
+        accrual_end: end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (start, end),
+        compounding: &too_large,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: true,
+    })
+    .expect_err("cutoff >= block_count must fail");
+    assert!(
+        err.to_string().contains("0 <= k < block_count"),
+        "unexpected error: {err}"
+    );
+
+    // cutoff_days = 1 on 4 blocks [Thu(1d), Fri(3d), Mon(1d), Tue(1d)] reuses Mon's quote on Tue:
+    // distinct_quote_exposures collapses 4 block rows into 3 distinct-quote rows.
+    let cutoff_1 = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 };
+    let proj = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: true,
+        curve: OvernightProjectionCurve::Forward(&fwd),
+        fixings: Some(&fixings),
+        fixing_id: "USD-SOFR",
+        as_of,
+        accrual_start: start,
+        accrual_end: end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (start, end),
+        compounding: &cutoff_1,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: true,
+    })
+    .expect("cutoff 1 projection");
+    assert_eq!(proj.observation_exposures.len(), 4);
+    let distinct = proj.distinct_quote_exposures();
+    assert_eq!(distinct.len(), 3);
+    assert_eq!(distinct[2].observation_start, date!(2025 - 01 - 06));
+    let raw_sum = proj.observation_exposures[2].coupon_forward_derivative
+        + proj.observation_exposures[3].coupon_forward_derivative;
+    assert!((distinct[2].coupon_forward_derivative - raw_sum).abs() < 1e-15);
+    assert!(
+        (distinct[2].factor_accrual_year_fraction - 2.0 / 360.0).abs() < 1e-15,
+        "aggregated weight must be 2/360"
+    );
+}
+
+/// Decision #1 (Option B): when no explicit fixing calendar is supplied,
+/// `resolve_overnight_fixing_calendar` delegates to `index_fixing_calendar_id`
+/// (so `USD-SOFR` resolves `"sofr"`, closing Good Friday 2026-04-03, rather
+/// than the retired currency default `"usny"` where Good Friday is open).
+#[test]
+fn resolve_overnight_fixing_calendar_uses_index_registry_not_currency_default() {
+    let good_friday = date!(2026 - 04 - 03);
+    let sofr_cal = resolve_overnight_fixing_calendar(None, "USD-SOFR", "test")
+        .expect("registered USD-SOFR resolves sofr calendar");
+    assert!(
+        !sofr_cal.is_business_day(good_friday).expect("is_bday"),
+        "Good Friday 2026-04-03 must be closed on the SOFR publication calendar"
+    );
+
+    let explicit_usny = resolve_overnight_fixing_calendar(Some("usny"), "USD-SOFR", "test")
+        .expect("explicit usny override");
+    assert!(
+        explicit_usny.is_business_day(good_friday).expect("is_bday"),
+        "explicit usny override must keep Good Friday 2026-04-03 open"
+    );
+
+    let unregistered = resolve_overnight_fixing_calendar(None, "CUSTOM-UNREGISTERED-RFR", "test")
+        .expect("unregistered index falls back to weekends_only");
+    assert!(
+        unregistered.is_business_day(good_friday).expect("is_bday"),
+        "unregistered index fixes on weekdays (weekends_only)"
+    );
+    assert!(
+        !unregistered
+            .is_business_day(date!(2026 - 04 - 04))
+            .expect("sat"),
+        "Saturday is closed on weekends_only"
     );
 }
 

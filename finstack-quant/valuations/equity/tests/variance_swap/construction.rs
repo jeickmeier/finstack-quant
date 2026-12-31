@@ -33,6 +33,7 @@ fn test_builder_creates_valid_swap_with_all_required_fields() {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .discount_curve_id(CurveId::new(DISC_ID))
         .day_count(DayCount::Act365F)

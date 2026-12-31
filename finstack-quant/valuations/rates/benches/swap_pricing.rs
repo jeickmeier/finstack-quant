@@ -442,7 +442,7 @@ fn fixing_calendar(swap: &InterestRateSwap) -> &'static dyn HolidayCalendar {
             .fixing_calendar_id
             .as_deref()
             .or(swap.float_leg.calendar_id.as_deref()),
-        swap.notional.currency(),
+        swap.float_leg.index_id.as_str(),
         swap.id.as_str(),
     )
     .expect("valid OIS fixing calendar")

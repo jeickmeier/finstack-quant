@@ -85,8 +85,6 @@ pub struct BarrierOption {
     /// Contractual monitoring: continuous or an explicit, strictly increasing
     /// set of observation dates no later than expiry. Discrete pricing does not
     /// interpolate hits between those dates.
-    #[builder(default)]
-    #[serde(default)]
     pub monitoring: Monitoring,
     /// Discount curve ID for present value calculations
     pub discount_curve_id: CurveId,

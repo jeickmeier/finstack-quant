@@ -156,12 +156,11 @@ impl AtHitPayment {
 
 /// Contractual barrier-monitoring convention.
 #[derive(
-    PartialEq, Eq, Clone, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+    PartialEq, Eq, Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Monitoring {
     /// Monitor continuously through the contractual monitoring interval.
-    #[default]
     Continuous,
     /// Monitor only at the stated contractual observation dates.
     Discrete {
@@ -284,8 +283,44 @@ impl Monitoring {
         time_to_maturity: f64,
         config: &PathDependentPricerConfig,
     ) -> finstack_quant_core::Result<(TimeGrid, McBarrierMonitoring)> {
-        let date_time =
-            |date: Date| day_count.year_fraction(as_of, date, DayCountContext::default());
+        self.time_grid_with_context(
+            as_of,
+            day_count,
+            DayCountContext::default(),
+            monitoring_start_date,
+            time_to_maturity,
+            config,
+        )
+    }
+
+    /// Build the simulation time grid for a barrier payoff using an explicit
+    /// day-count context and checking for discrete clock collapses.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Valuation date; time `0.0` of the grid.
+    /// * `day_count` - Day-count convention converting dates to model years.
+    /// * `context` - Full day-count context (calendar, frequency, coupon period,
+    ///   termination status) shared with the horizon clock.
+    /// * `monitoring_start_date` - Deferred continuous start date, if any.
+    /// * `time_to_maturity` - Grid horizon in years from `as_of`.
+    /// * `config` - Path-dependent pricer configuration.
+    ///
+    /// # Errors
+    ///
+    /// Rejects empty or non-increasing discrete observation dates, distinct
+    /// discrete observation dates that collapse onto the same clock time
+    /// (including a future date collapsing to `0.0`), and invalid grid knots.
+    pub fn time_grid_with_context(
+        &self,
+        as_of: Date,
+        day_count: DayCount,
+        context: DayCountContext<'_>,
+        monitoring_start_date: Option<Date>,
+        time_to_maturity: f64,
+        config: &PathDependentPricerConfig,
+    ) -> finstack_quant_core::Result<(TimeGrid, McBarrierMonitoring)> {
+        let date_time = |date: Date| day_count.year_fraction(as_of, date, context);
 
         let required_times = match self {
             Monitoring::Continuous => {
@@ -293,15 +328,43 @@ impl Monitoring {
                 if start <= as_of {
                     vec![0.0]
                 } else {
-                    vec![date_time(start)?]
+                    let t = date_time(start)?;
+                    if t <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "continuous monitoring start date {start} collapsed onto valuation date {as_of} under {day_count:?}"
+                        )));
+                    }
+                    vec![t]
                 }
             }
-            Monitoring::Discrete { observation_dates } => observation_dates
-                .iter()
-                .copied()
-                .filter(|date| *date >= as_of)
-                .map(date_time)
-                .collect::<finstack_quant_core::Result<Vec<_>>>()?,
+            Monitoring::Discrete { observation_dates } => {
+                if observation_dates.is_empty()
+                    || !observation_dates.windows(2).all(|w| w[0] < w[1])
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "discrete barrier monitoring requires non-empty strictly increasing observation_dates"
+                            .to_string(),
+                    ));
+                }
+                let mut active: Vec<(Date, f64)> = Vec::new();
+                for &date in observation_dates.iter().filter(|&&d| d >= as_of) {
+                    let t = date_time(date)?;
+                    if date > as_of && t <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "discrete barrier observation date {date} collapsed onto valuation date {as_of} under {day_count:?}"
+                        )));
+                    }
+                    if let Some(&(prev_date, prev_t)) = active.last()
+                        && t <= prev_t
+                    {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "distinct discrete barrier observation dates {prev_date} and {date} collapse on clock {day_count:?} ({prev_t} vs {t})"
+                        )));
+                    }
+                    active.push((date, t));
+                }
+                active.into_iter().map(|(_, t)| t).collect()
+            }
         };
         let time_grid = config.build_time_grid(time_to_maturity, &required_times)?;
         let monitoring = match self {
@@ -359,5 +422,26 @@ mod tests {
                 observation_steps: vec![2]
             }
         );
+    }
+
+    #[test]
+    fn discrete_monitoring_rejects_clock_collapse_under_30e360() {
+        let base = date!(2025 - 01 - 01);
+        let jan30 = date!(2025 - 01 - 30);
+        let jan31 = date!(2025 - 01 - 31);
+        let config = PathDependentPricerConfig::new(100_000, 42, false, false);
+        let err = Monitoring::Discrete {
+            observation_dates: vec![jan30, jan31],
+        }
+        .time_grid_with_context(
+            base,
+            DayCount::ThirtyE360,
+            DayCountContext::default(),
+            None,
+            0.25,
+            &config,
+        )
+        .expect_err("Jan 30 and Jan 31 collapse on 30E/360");
+        assert!(err.to_string().contains("collapse"), "{err}");
     }
 }

@@ -102,7 +102,7 @@ fn resolve_compounded_fixing_calendar(
         .or(float.calendar_id.as_deref());
     resolve_overnight_fixing_calendar(
         calendar_id,
-        irs.notional.currency(),
+        float.index_id.as_str(),
         &format!("compounded RFR swap '{}'", irs.id),
     )
 }

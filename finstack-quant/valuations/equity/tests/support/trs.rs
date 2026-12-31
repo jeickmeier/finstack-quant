@@ -102,6 +102,7 @@ impl TestEquityTrsBuilder {
             self.forward_curve_id,
             Decimal::try_from(self.spread_bp).expect("valid spread_bp"),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         );
 
         let schedule = TrsScheduleSpec::from_params(

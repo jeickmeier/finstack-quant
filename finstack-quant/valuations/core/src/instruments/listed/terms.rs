@@ -50,7 +50,6 @@ pub struct ListedFutureTerms {
     /// Long or short position direction.
     pub position: Position,
     /// Cash or physical final settlement convention.
-    #[serde(default)]
     pub settlement: ListedFutureSettlement,
 }
 
@@ -295,6 +294,7 @@ impl ListedFutureTerms {
     where
         F: FnOnce() -> finstack_quant_core::Result<f64>,
     {
+        self.validate()?;
         if as_of > self.settlement_date {
             return Ok(0.0);
         }
@@ -386,6 +386,43 @@ mod tests {
                 .get_observed_mark("TEST", date!(2026 - 06 - 29))
                 .is_err(),
             "observed marks must still validate the terms"
+        );
+    }
+
+    #[test]
+    fn npv_from_model_price_validates_terms_after_settlement_and_requires_wire_settlement() {
+        let mut terms = ListedFutureTerms::new(
+            1.0,
+            10.0,
+            Currency::USD,
+            90.0,
+            date!(2026 - 06 - 28),
+            date!(2026 - 06 - 30),
+            Position::Long,
+        )
+        .expect("terms");
+        // Malformed terms must error even strictly after settlement_date.
+        terms.contracts = -1.0;
+        assert!(
+            terms
+                .npv_from_model_price("TEST", date!(2026 - 07 - 05), || Ok(100.0))
+                .is_err(),
+            "post-settlement zero branch must validate terms first"
+        );
+        // Valid terms return 0.0 after settlement.
+        terms.contracts = 1.0;
+        assert_eq!(
+            terms
+                .npv_from_model_price("TEST", date!(2026 - 07 - 05), || Ok(100.0))
+                .expect("post-settlement zero"),
+            0.0
+        );
+        // Wire JSON omitting `settlement` must fail deserialization.
+        let mut value = serde_json::to_value(&terms).expect("serialize");
+        value.as_object_mut().expect("object").remove("settlement");
+        assert!(
+            serde_json::from_value::<ListedFutureTerms>(value).is_err(),
+            "omitted settlement must be rejected on deserialization"
         );
     }
 }

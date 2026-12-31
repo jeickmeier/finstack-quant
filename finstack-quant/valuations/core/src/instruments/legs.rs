@@ -67,22 +67,13 @@ pub struct FinancingLegSpec {
     pub day_count: DayCount,
     /// Rate-compounding convention of the financing rate.
     ///
-    /// Defaults to `simple` (one term forward per period, e.g. 3M Term SOFR or
-    /// EURIBOR). Use a `compounded_*` variant for SOFR/SONIA/€STR
-    /// overnight-funded TRS so the financing rate captures the daily
-    /// compounding convexity (typically 12–15 bp of rate on an upward curve).
+    /// Must be explicitly supplied (`simple` or a `compounded_*` variant).
     /// `simple_average` is rejected.
-    #[serde(default)]
     pub compounding: finstack_quant_cashflows::builder::FloatingLegCompounding,
 }
 
 impl FinancingLegSpec {
-    /// Create a new financing leg specification.
-    ///
-    /// The compounding convention defaults to `simple` for term indices and
-    /// unknown ids. A registered overnight RFR forward id (for example
-    /// `USD-SOFR-OIS`) takes its registered OIS convention. Use
-    /// [`FinancingLegSpec::with_compounding`] to override.
+    /// Create a new financing leg specification with an explicit compounding convention.
     ///
     /// # Arguments
     ///
@@ -90,25 +81,17 @@ impl FinancingLegSpec {
     /// * `forward_curve_id` - Term or overnight financing index / forward curve.
     /// * `spread_bp` - Contractual financing spread in basis points.
     /// * `day_count` - Accrual day-count for the financing coupon.
+    /// * `compounding` - Explicit term-rate or overnight-compounded convention.
     pub fn new(
         discount_curve_id: impl Into<CurveId>,
         forward_curve_id: impl Into<CurveId>,
         spread_bp: Decimal,
         day_count: DayCount,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding,
     ) -> Self {
-        let forward_curve_id: CurveId = forward_curve_id.into();
-        let compounding =
-            match crate::instruments::pricing::overnight_conventions::compounding_from_index_id(
-                forward_curve_id.as_str(),
-            ) {
-                Ok(Some(registered)) => registered,
-                Ok(None) | Err(_) => {
-                    finstack_quant_cashflows::builder::FloatingLegCompounding::Simple
-                }
-            };
         Self {
             discount_curve_id: discount_curve_id.into(),
-            forward_curve_id,
+            forward_curve_id: forward_curve_id.into(),
             spread_bp,
             day_count,
             compounding,
@@ -201,18 +184,46 @@ mod tests {
     }
 
     #[test]
-    fn financing_new_upgrades_overnight_index() {
-        let ois = FinancingLegSpec::new("USD-OIS", "USD-SOFR-OIS", Decimal::ZERO, DayCount::Act360);
+    fn financing_new_requires_explicit_compounding() {
+        let ois = FinancingLegSpec::new(
+            "USD-OIS",
+            "USD-SOFR-OIS",
+            Decimal::ZERO,
+            DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                lookback_days: 0,
+            },
+        );
         assert_eq!(
             ois.compounding,
             finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
                 lookback_days: 0
             }
         );
-        let term = FinancingLegSpec::new("USD-OIS", "USD-SOFR-3M", Decimal::ZERO, DayCount::Act360);
+        let term = FinancingLegSpec::new(
+            "USD-OIS",
+            "USD-SOFR-3M",
+            Decimal::ZERO,
+            DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
+        );
         assert_eq!(
             term.compounding,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple
+        );
+    }
+
+    #[test]
+    fn financing_wire_requires_explicit_compounding() {
+        let raw = serde_json::json!({
+            "discount_curve_id": "USD-OIS",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "0",
+            "day_count": "act_360"
+        });
+        assert!(
+            serde_json::from_value::<FinancingLegSpec>(raw).is_err(),
+            "omitted compounding must be rejected on deserialization"
         );
     }
 

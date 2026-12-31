@@ -413,8 +413,6 @@ fn segments_cut_on_closed_days_average_the_fixings_of_their_own_days() {
             date!(2027 - 03 - 29),
             0.03,
         ),
-        // Frozen from Thursday at Wednesday's fixing.
-        (cutoff, date!(2027 - 03 - 26), date!(2027 - 03 - 29), 0.03),
     ] {
         let projected = rate(compounding, start, end).expect("overnight segment");
         assert!(
@@ -422,6 +420,13 @@ fn segments_cut_on_closed_days_average_the_fixings_of_their_own_days() {
             "{compounding:?} {start} -> {end}: {projected}"
         );
     }
+    // Cutoff k=1 on a single compiled block violates `0 <= k < block_count` (Record 04 Cl. 3).
+    let cutoff_err = rate(cutoff, date!(2027 - 03 - 26), date!(2027 - 03 - 29))
+        .expect_err("cutoff >= block_count must fail");
+    assert!(
+        cutoff_err.to_string().contains("0 <= k < block_count"),
+        "{cutoff_err}"
+    );
     // A shifted window over one closure observes nothing, so it has no rate.
     let error = rate(
         FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 1 },

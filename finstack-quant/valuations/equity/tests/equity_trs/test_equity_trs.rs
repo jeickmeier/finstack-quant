@@ -137,6 +137,7 @@ fn completed_period_remains_valued_until_lagged_payment_date() {
             "USD-SOFR-3M",
             Decimal::ZERO,
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         ))
         .schedule(schedule)
         .side(PayReceive::Receive)
@@ -278,12 +279,15 @@ fn test_equity_trs_cashflow_schedule_and_pv() {
                 -18966.9496894658,
             ],
         ),
+        // Record 06: overnight spread accrues on contractual A_i (2025-01-04 -> 2025-04-02 = 88/360)
+        // rather than the ModifiedFollowing overnight observation window (2025-01-06 -> 2025-04-02 = 86/360).
+        // The extra 2/360 of 50bp on $10M is $277.7777777778 undiscounted ($276.4078677715 discounted at DF=0.995068324).
         (
             PayReceive::Receive,
             CompoundedInArrears { lookback_days: 0 },
-            -64805.1731461694,
+            -65081.5810139409,
             [
-                -13028.3263883641,
+                -13306.1041661419,
                 -15986.5402287822,
                 -17690.3548186609,
                 -18966.9496894658,
@@ -303,9 +307,9 @@ fn test_equity_trs_cashflow_schedule_and_pv() {
         (
             PayReceive::Pay,
             CompoundedInArrears { lookback_days: 0 },
-            64805.1731461694,
+            65081.5810139409,
             [
-                13028.3263883641,
+                13306.1041661419,
                 15986.5402287822,
                 17690.3548186609,
                 18966.9496894658,

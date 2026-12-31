@@ -744,7 +744,13 @@ fn trs_unshifted_overnight_matches_term_and_exceeds_lookback_on_upward_curve() {
         .expect("insert market curve");
     let notional = Money::from((1_000_000_i64, Currency::USD));
 
-    let term = FinancingLegSpec::new("DISC", "FWD", Decimal::ZERO, DayCount::Act365F);
+    let term = FinancingLegSpec::new(
+        "DISC",
+        "FWD",
+        Decimal::ZERO,
+        DayCount::Act365F,
+        FloatingLegCompounding::Simple,
+    );
     let ois = term
         .clone()
         .with_compounding(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
@@ -828,6 +834,156 @@ fn overnight_compounded_rate_and_coupon_use_adjusted_dates() {
         financing_period_projection(&leg, start, end, 0.50).expect("trs overnight projection");
     let amount = projected.unsigned_coupon(1_000_000.0, 0.0);
     assert!((amount - 10_050.167_084_168_059).abs() < 1e-6);
+}
+
+/// Independent regression test for Record 06:
+/// - Overnight spread accrues on contractual A_i (3/360), NOT observation
+///   fraction (2/360). On $1M notional with shift quotes 0.03 and 0.04 over
+///   two 1/360 weights, native growth is 21001/108000000; contractual spread
+///   accrual 3/360 at 20bp gives $211.12037037 (vs buggy $205.56481481).
+/// - Exact zero annuity is valid (returns Ok(0.0)) and requires no forward curve.
+/// - Tiny positive annuity (1e-14) with numerator 2e-16 yields exact 200 bp.
+#[test]
+fn overnight_spread_accrues_on_contractual_fraction_and_par_spread_removes_epsilon_floor() {
+    let as_of = date(2025, 1, 1);
+    let start = date(2019, 7, 2);
+    let end = date(2019, 7, 5);
+    let schedule = TrsScheduleSpec::from_params(
+        start,
+        end,
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::ShortBack,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("schedule"),
+    );
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        vec![(date(2019, 6, 25), 0.03), (date(2019, 6, 26), 0.04)],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("fixings");
+    let fwd =
+        ForwardCurve::flat("USD-SOFR", date(2019, 6, 1), 0.03, DayCount::Act360).expect("forward");
+    let financing = FinancingLegSpec {
+        discount_curve_id: CurveId::new("DISC"),
+        forward_curve_id: CurveId::new("USD-SOFR"),
+        spread_bp: Decimal::from(20),
+        day_count: DayCount::Act360,
+        compounding: FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 },
+    };
+    // Contractual A_i = 3/360, observation weights = 1/360 + 1/360 = 2/360.
+    let contractual_yf = 3.0 / 360.0;
+    let leg = FinancingLegContext {
+        published_today: false,
+        financing: &financing,
+        fwd: &fwd,
+        fixings: Some(&fixings),
+        coupon_frequency: Tenor::quarterly(),
+        as_of: date(2019, 7, 8),
+        calendar_id: "usny",
+        accrual_bdc: BusinessDayConvention::Unadjusted,
+        currency: Currency::USD,
+        collect_fixings: false,
+    };
+    let projected = financing_period_projection(&leg, start, end, contractual_yf)
+        .expect("shifted overnight projection");
+    assert_eq!(projected.year_fraction, contractual_yf);
+    // Shifted growth annualized over 2/360 applied to 3/360:
+    // ((1 + 0.03/360)*(1 + 0.04/360) - 1) * (3/2) * 1e6 + 1e6 * 0.002 * 3/360
+    let cash_with_spread = projected.unsigned_coupon(1_000_000.0, 0.002);
+    // Independent offline decimal reference (Record 06):
+    // ((1 + 0.03/360)*(1 + 0.04/360) - 1) * (3/2) * 1e6 + 1e6 * 0.002 * (3/360)
+    // = 291.68055555555556 + 16.66666666666667 = 308.34722222222222.
+    let expected_native_spread_cash = 308.347_222_222_222_23;
+    assert!(
+        (cash_with_spread - expected_native_spread_cash).abs() < 1e-8,
+        "got {cash_with_spread}, expected {expected_native_spread_cash}"
+    );
+    // Explicitly distinguish from the old observation-fraction bug (2/360 spread = 302.79166667):
+    let buggy_2_360 = 302.791_666_666_666_7;
+    assert!(
+        (cash_with_spread - buggy_2_360).abs() > 5.0,
+        "spread must accrue on contractual 3/360, not observation 2/360"
+    );
+
+    // financing_annuity requires NO forward curve and permits exact zero annuity.
+    let disc_only = DiscountCurve::flat("DISC", as_of, 0.0, DayCount::Act365F).expect("disc");
+    let disc_market = MarketContext::new().insert(disc_only).expect("insert disc");
+    let zero_annuity = TrsEngine::financing_annuity(
+        &financing,
+        &schedule,
+        Money::from((1_000_000_i64, Currency::USD)),
+        &disc_market,
+        as_of,
+    )
+    .expect("expired schedule yields Ok(0.0) without forward curve");
+    assert_eq!(zero_annuity, 0.0);
+
+    let future_schedule = TrsScheduleSpec::from_params(
+        as_of.next_day().expect("next"),
+        date(2025, 4, 2),
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::ShortBack,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("schedule"),
+    );
+    let pos_annuity = TrsEngine::financing_annuity(
+        &financing,
+        &future_schedule,
+        Money::from((1_000_000_i64, Currency::USD)),
+        &disc_market,
+        as_of,
+    )
+    .expect("annuity without forward curve");
+    assert!(pos_annuity > 0.0);
+
+    // Tiny positive annuity (1e-14) is accepted (ANNUITY_EPSILON 1e-12 removed).
+    let tiny_disc = DiscountCurve::flat("DISC", as_of, 0.0, DayCount::Act365F).expect("disc");
+    let tiny_fwd = ForwardCurve::flat("USD-SOFR", as_of, 0.0, DayCount::Act360).expect("fwd");
+    let tiny_market = MarketContext::new()
+        .insert(tiny_disc)
+        .expect("d")
+        .insert(tiny_fwd)
+        .expect("f");
+    let zero_ann_err = TrsEngine::par_spread_bp(
+        Money::from((0_i64, Currency::USD)),
+        &financing,
+        &future_schedule,
+        Money::from((1_000_000_i64, Currency::USD)),
+        &tiny_market,
+        as_of,
+        0.0,
+    );
+    assert!(
+        zero_ann_err.is_err(),
+        "exact zero annuity has no par spread"
+    );
+
+    let tiny_par = TrsEngine::par_spread_bp_checked(
+        Money::new(2.0e-16, Currency::USD).expect("m"),
+        Ok(0.0),
+        Money::from((1_i64, Currency::USD)),
+        1.0e-14,
+        1.0e-18,
+    )
+    .expect("tiny positive annuity 1e-14 succeeds");
+    assert!((tiny_par - 200.0).abs() < 1e-10, "got {tiny_par}");
 }
 
 #[test]

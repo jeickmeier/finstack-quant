@@ -133,10 +133,7 @@ pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
 /// # Errors
 ///
 /// Returns an error if the index convention registry fails to load.
-pub(crate) fn index_fixing_calendar_id<'a>(
-    index_id: &str,
-    named: Option<&'a str>,
-) -> Result<&'a str> {
+pub fn index_fixing_calendar_id<'a>(index_id: &str, named: Option<&'a str>) -> Result<&'a str> {
     Ok(match named {
         Some(named) => named,
         None => index(index_id)?.map_or(WEEKENDS_ONLY_ID, |entry| &entry.fixing_calendar_id),

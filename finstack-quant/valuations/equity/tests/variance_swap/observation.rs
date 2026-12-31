@@ -38,6 +38,7 @@ fn test_observation_dates_monthly_frequency() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::monthly();
+    swap.trading_days_per_year = 12.0;
 
     // Act
     let dates = swap.observation_dates().expect("observation schedule");
@@ -52,6 +53,7 @@ fn test_observation_dates_quarterly_frequency() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::quarterly();
+    swap.trading_days_per_year = 4.0;
 
     // Act
     let dates = swap.observation_dates().expect("observation schedule");
@@ -86,11 +88,13 @@ fn test_annualization_factor_weekly_uses_calendar_weeks() {
     // Matches the FX variance-swap convention.
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
+    swap.trading_days_per_year = 52.0;
 
     // Act
     let factor = swap.annualization_factor();
 
-    // Assert: 52 calendar weeks per year
+    // Assert: explicit annualization factor preserved directly
     assert_eq!(factor, 52.0);
 }
 
@@ -99,6 +103,8 @@ fn test_annualization_factor_monthly_equals_12() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::monthly();
+    swap.trading_days_per_year = 12.0;
+    swap.trading_days_per_year = 12.0;
 
     // Act
     let factor = swap.annualization_factor();
@@ -112,6 +118,8 @@ fn test_annualization_factor_quarterly_equals_4() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::quarterly();
+    swap.trading_days_per_year = 4.0;
+    swap.trading_days_per_year = 4.0;
 
     // Act
     let factor = swap.annualization_factor();
@@ -125,6 +133,7 @@ fn test_annualization_factor_semi_annual_equals_2() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::semi_annual();
+    swap.trading_days_per_year = 2.0;
 
     // Act
     let factor = swap.annualization_factor();
@@ -147,7 +156,7 @@ fn test_annualization_factor_uses_contract_trading_days_per_year() {
 }
 
 #[test]
-fn test_trading_days_per_year_defaults_to_252_on_the_wire() {
+fn test_trading_days_per_year_is_required_on_the_wire() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
     let mut value = serde_json::to_value(&swap).expect("serialize");
@@ -157,11 +166,8 @@ fn test_trading_days_per_year_defaults_to_252_on_the_wire() {
         .expect("object")
         .remove("trading_days_per_year");
 
-    // Act
-    let parsed: VarianceSwap = serde_json::from_value(value).expect("deserialize");
-
-    // Assert
-    assert_eq!(parsed.trading_days_per_year, 252.0);
+    // Act / Assert: implicit 252.0 wire default is retired (Record 07 Cl. 3).
+    assert!(serde_json::from_value::<VarianceSwap>(value).is_err());
 }
 
 #[test]
@@ -226,6 +232,7 @@ fn test_realized_fraction_by_observations_matches_observation_count() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
     let dates = swap.observation_dates().expect("observation schedule");
     assert_eq!(dates, WEEKLY_DATES);
     let as_of = time::macros::date!(2025 - 02 - 20);
@@ -277,6 +284,7 @@ fn same_day_opening_requires_a_release_and_keeps_live_spot_separate() {
     swap.maturity = date(2026, 1, 2);
     swap.settlement_date = swap.maturity;
     swap.observation_frequency = Tenor::annual();
+    swap.trading_days_per_year = 1.0;
     let market = add_unitless(
         add_unitless(constant_rate_market(as_of), "SPX-DIVYIELD", 0.02),
         "SPX",
@@ -354,6 +362,7 @@ fn holiday_adjustment_must_not_merge_the_last_regular_close_and_stub() {
     swap.start_date = date(2025, 1, 13);
     swap.maturity = date(2025, 1, 21);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
     // January 20 is a USNY holiday and adjusts onto the stub date.
     assert!(swap.observation_dates().is_err());
 }

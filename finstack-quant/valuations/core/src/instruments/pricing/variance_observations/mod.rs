@@ -16,6 +16,7 @@ pub use publication::{
 pub use schedule::{
     MAX_VARIANCE_OBSERVATION_DATES, MAX_VARIANCE_REPLICATION_EVALS, OhlcHistory, OhlcSeriesIds,
     PreparedVarianceSchedule, ProjectionInterval, VarianceCalendar, VarianceObservationInput,
-    VarianceTheta, annualization_factor, check_replication_work_cap, evaluate_realized_variance,
-    load_close_history, load_ohlc_history, validate_ohlc_terms, variance_observation_dates,
+    VarianceTheta, check_replication_work_cap, evaluate_realized_variance, load_close_history,
+    load_ohlc_history, validate_annualization_factor, validate_ohlc_terms,
+    variance_observation_dates,
 };

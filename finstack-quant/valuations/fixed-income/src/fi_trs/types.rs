@@ -76,7 +76,11 @@ use rust_decimal::Decimal;
 ///             .with_spread_duration_id("US-CORP-SPREAD-DURATION"),
 ///     )
 ///     .financing_leg(FinancingLegSpec::new(
-///         "USD-OIS", "USD-SOFR-3M", Decimal::from(35), DayCount::Act360,
+///         "USD-OIS",
+///         "USD-SOFR-3M",
+///         Decimal::from(35),
+///         DayCount::Act360,
+///         finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
 ///     ))
 ///     .schedule(TrsScheduleSpec::from_params(
 ///         date!(2026 - 01 - 02),
@@ -245,6 +249,7 @@ impl FiIndexTotalReturnSwap {
             "USD-SOFR-3M",
             Decimal::from(100),
             DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         );
         let sched = TrsScheduleSpec::from_params(
             date!(2024 - 01 - 01),

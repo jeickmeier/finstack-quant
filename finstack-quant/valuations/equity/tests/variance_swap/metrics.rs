@@ -257,6 +257,7 @@ fn annual_flat_quote_risk_includes_carry_and_discount_exactly_once() {
     swap.maturity = date(2026, 1, 2);
     swap.settlement_date = swap.maturity;
     swap.observation_frequency = Tenor::annual();
+    swap.trading_days_per_year = 1.0;
     let as_of = swap.start_date;
     let market = add_series(constant_rate_market(as_of), &[(as_of, 5000.)]);
     // ACT/365F one year at flat 2%. Independent Black lognormal moments
@@ -327,6 +328,7 @@ fn surface_quote_risk_reflects_the_actual_strike_grid() {
     swap.maturity = date(2026, 1, 2);
     swap.settlement_date = swap.maturity;
     swap.observation_frequency = Tenor::annual();
+    swap.trading_days_per_year = 1.0;
     let as_of = swap.start_date;
     let market = add_series(
         with_flat_surface(constant_rate_market(as_of), 0.20),
@@ -391,6 +393,7 @@ fn test_vega_decreases_as_maturity_approaches() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
     let ctx = with_flat_surface(base_context(), 0.25);
     let dates = swap.observation_dates().expect("observation schedule");
 
@@ -559,6 +562,7 @@ fn test_all_metrics_mid_period() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
     let prices = price_series(WEEKLY_DATES, CLOSE_UP_5);
     let ctx = add_series(with_flat_surface(base_context(), 0.23), &prices);
     let dates = swap.observation_dates().expect("observation schedule");

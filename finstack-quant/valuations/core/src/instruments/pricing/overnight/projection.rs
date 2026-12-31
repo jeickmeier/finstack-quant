@@ -1,10 +1,8 @@
 //! Overnight-RFR coupon projection implementation.
 
-use crate::instruments::pricing::default_rate_calendar_id;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_cashflows::fixings::ProjectedFixing;
 use finstack_quant_core::Result;
-use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, HolidayCalendar, Tenor,
     adjust, calendar_by_id_strict,
@@ -13,9 +11,78 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::elementary::log1p;
+use finstack_quant_core::math::elementary::{exp, expm1, log, log1p};
 use finstack_quant_core::math::scale_mul_exp;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+/// Maximum compiled observation blocks permitted for one overnight coupon.
+pub const MAX_OVERNIGHT_BLOCKS: usize = 100_000;
+
+/// Compute the cancellation-free positive log ratio `ln(df_start / df_end)`.
+fn discount_log_ratio(df_start: f64, df_end: f64, context: &str) -> Result<f64> {
+    if !df_start.is_finite() || df_start <= 0.0 || !df_end.is_finite() || df_end <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} requires finite positive discount factors, got start={df_start}, end={df_end}"
+        )));
+    }
+    if df_start.to_bits() == df_end.to_bits() {
+        return Ok(0.0);
+    }
+    let ratio = df_start / df_end;
+    let diff = df_start - df_end;
+    if ratio.is_finite() && ratio > 0.5 && ratio < 2.0 && diff.is_finite() {
+        Ok(log1p(diff / df_end))
+    } else {
+        Ok(log(df_start) - log(df_end))
+    }
+}
+
+/// Compute the simple annualized rate `(df_start / df_end - 1) / alpha` using
+/// cancellation-free `log1p`/`expm1` arithmetic with domain and overflow checks.
+fn discount_simple_rate_from_factors(
+    df_start: f64,
+    df_end: f64,
+    alpha: f64,
+    context: &str,
+) -> Result<f64> {
+    if !alpha.is_finite() || alpha <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} requires finite positive accrual fraction, got {alpha}"
+        )));
+    }
+    let ell = discount_log_ratio(df_start, df_end, context)?;
+    discount_simple_rate_from_log_ratio(ell, alpha, context)
+}
+
+fn discount_simple_rate_from_log_ratio(ell: f64, alpha: f64, context: &str) -> Result<f64> {
+    if ell == 0.0 {
+        return Ok(0.0);
+    }
+    let growth = expm1(ell);
+    let rate = if growth.is_finite() {
+        if ell < 0.0 && growth <= -1.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} inverse simple growth factor rounded onto zero boundary for ell={ell}"
+            )));
+        }
+        growth / alpha
+    } else if ell > 0.0 {
+        exp(ell - log(alpha)) - 1.0 / alpha
+    } else {
+        f64::NAN
+    };
+    if !rate.is_finite() || rate == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} simple rate overflowed or underflowed to zero (rate={rate}, ell={ell}, alpha={alpha})"
+        )));
+    }
+    if rate < 0.0 && rate.mul_add(alpha, 1.0) <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{context} simple rate {rate} with alpha={alpha} hits non-positive gross factor domain"
+        )));
+    }
+    Ok(rate)
+}
 
 /// Curve source used to project future overnight fixings.
 #[derive(Clone, Copy)]
@@ -58,7 +125,14 @@ impl OvernightProjectionCurve<'_> {
         match *self {
             Self::Forward(forward) => forward.rate_between_dates(obs_start, obs_end, rate_accrual),
             Self::Discount(discount) => {
-                Ok((1.0 / discount.df_between_dates(obs_start, obs_end)? - 1.0) / rate_accrual)
+                let df_start = discount.df_on_date(obs_start)?;
+                let df_end = discount.df_on_date(obs_end)?;
+                discount_simple_rate_from_factors(
+                    df_start,
+                    df_end,
+                    rate_accrual,
+                    "OvernightProjectionCurve::Discount",
+                )
             }
         }
     }
@@ -99,9 +173,8 @@ pub struct OvernightCouponProjectionInput<'a> {
     pub compounded_spread: f64,
     /// When true, emit per-observation product-rule exposures.
     ///
-    /// With no loadings, eligible coupons may use the discount identity.
-    /// Use [`project_overnight_coupon_daily`] for daily arithmetic with or
-    /// without the corresponding observation data.
+    /// Use [`project_overnight_coupon_daily`] for daily compounding with or
+    /// without the corresponding observation-level exposure rows.
     pub need_observation_exposures: bool,
 }
 
@@ -199,20 +272,51 @@ impl OvernightCouponProjection {
     pub fn coupon_amount(&self, notional: f64, spread: f64) -> f64 {
         notional * (self.compound_factor - 1.0) + notional * spread * self.accrual_year_fraction
     }
+
+    /// Aggregate per-block observation exposures into distinct-quote rows,
+    /// summing `coupon_forward_derivative` and `factor_accrual_year_fraction`
+    /// across repeated references to the same `observation_start` quote (such
+    /// as rate-cutoff lockouts).
+    pub fn distinct_quote_exposures(&self) -> Vec<OvernightObservationExposure> {
+        let mut out: Vec<OvernightObservationExposure> = Vec::new();
+        let mut index_by_date = std::collections::HashMap::<Date, usize>::new();
+        for &row in &self.observation_exposures {
+            if let Some(&idx) = index_by_date.get(&row.observation_start) {
+                out[idx].coupon_forward_derivative += row.coupon_forward_derivative;
+                out[idx].factor_accrual_year_fraction += row.factor_accrual_year_fraction;
+            } else {
+                index_by_date.insert(row.observation_start, out.len());
+                out.push(row);
+            }
+        }
+        out
+    }
 }
 
-/// Resolve the explicit or currency-standard fixing calendar for an RFR coupon.
+/// Resolve the explicit or index-registered fixing calendar for an RFR coupon.
+///
+/// An explicit `calendar_id` always wins and is resolved strictly. When omitted,
+/// delegates to [`finstack_quant_cashflows::builder::index_fixing_calendar_id`]
+/// so a registered benchmark supplies its own publication calendar (for example,
+/// `USD-SOFR` → `"sofr"` rather than `"usny"`), and any unregistered index
+/// fixes on weekdays (`"weekends_only"`).
+///
+/// # Arguments
+///
+/// * `calendar_id` - Explicit contractual fixing calendar identifier, if supplied.
+/// * `index_id` - Exact overnight benchmark identifier (e.g., `"USD-SOFR"`).
+/// * `instrument_label` - Instrument label included in error diagnostics.
 pub fn resolve_overnight_fixing_calendar(
     calendar_id: Option<&str>,
-    currency: Currency,
+    index_id: &str,
     instrument_label: &str,
 ) -> Result<&'static dyn HolidayCalendar> {
-    let default_id = default_rate_calendar_id(currency);
-    let id = calendar_id.or(default_id).ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "{instrument_label} requires an explicit overnight fixing calendar for {currency}"
-        ))
-    })?;
+    let id = finstack_quant_cashflows::builder::index_fixing_calendar_id(index_id, calendar_id)
+        .map_err(|err| {
+            finstack_quant_core::Error::Validation(format!(
+                "{instrument_label}: failed to resolve overnight fixing calendar for '{index_id}': {err}"
+            ))
+        })?;
     calendar_by_id_strict(id)
 }
 
@@ -288,20 +392,7 @@ fn cutoff_days(compounding: &FloatingLegCompounding) -> Result<Option<i32>> {
     }
 }
 
-fn discount_identity_eligible(input: &OvernightCouponProjectionInput<'_>) -> Result<bool> {
-    Ok(input.accrual_start > input.as_of
-        && !input.need_observation_exposures
-        && input.compounded_spread == 0.0
-        && matches!(input.curve, OvernightProjectionCurve::Discount(_))
-        && matches!(
-            input.compounding,
-            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
-        )
-        // A partial weekend or holiday slice uses only part of the full fixing's weight.
-        && input.fixing_calendar.is_business_day(input.accrual_start)?
-        && input.fixing_calendar.is_business_day(input.accrual_end)?)
-}
-
+#[cfg(test)]
 pub(super) fn last_overnight_observation(
     start: Date,
     end: Date,
@@ -313,64 +404,6 @@ pub(super) fn last_overnight_observation(
         )));
     }
     end.add_business_days(-1, calendar)
-}
-
-fn projection_from_compound_factor(
-    compound_factor: f64,
-    accrual_year_fraction: f64,
-    fixing_date: Date,
-) -> Result<OvernightCouponProjection> {
-    if !compound_factor.is_finite() || compound_factor <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Overnight compound product must remain finite and positive, got {compound_factor}"
-        )));
-    }
-    let rate = (compound_factor - 1.0) / accrual_year_fraction;
-    if !rate.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "Overnight coupon rate and sensitivities must remain finite".into(),
-        ));
-    }
-    Ok(OvernightCouponProjection {
-        rate,
-        accrual_year_fraction,
-        observation_year_fraction: accrual_year_fraction,
-        compound_factor,
-        parallel_forward_sensitivity: 0.0,
-        parallel_forward_second_sensitivity: 0.0,
-        fixing_date,
-        observation_exposures: Vec::new(),
-    })
-}
-
-fn discount_compound_factor(discount: &dyn Discounting, start: Date, end: Date) -> Result<f64> {
-    let df = discount.df_between_dates(start, end)?;
-    if !df.is_finite() || df <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Overnight discount identity requires a positive DF ratio for {start} -> {end}, got {df}"
-        )));
-    }
-    Ok(1.0 / df)
-}
-
-fn project_overnight_coupon_discount_identity(
-    input: OvernightCouponProjectionInput<'_>,
-    accrual_year_fraction: f64,
-) -> Result<OvernightCouponProjection> {
-    let OvernightProjectionCurve::Discount(discount) = input.curve else {
-        return Err(finstack_quant_core::Error::Internal(
-            "discount identity selected without a discount curve".into(),
-        ));
-    };
-
-    let compound_factor =
-        discount_compound_factor(discount, input.accrual_start, input.accrual_end)?;
-    let fixing_date = last_overnight_observation(
-        input.accrual_start,
-        input.accrual_end,
-        input.fixing_calendar,
-    )?;
-    projection_from_compound_factor(compound_factor, accrual_year_fraction, fixing_date)
 }
 
 /// Narrow `end_is_termination_date` to the final interval of `[_, accrual_end)`.
@@ -405,11 +438,12 @@ pub fn interval_context<'a>(
 /// # Arguments
 ///
 /// * `input` - Coupon dates, conventions, fixing state, curve and exposure
-///   request. Fully projected discount coupons without loadings can telescope.
+///   request. Walks every compiled observation block and computes exact quote
+///   derivatives (no discount-identity fast path).
 pub fn project_overnight_coupon(
     input: OvernightCouponProjectionInput<'_>,
 ) -> Result<OvernightCouponProjection> {
-    project_coupon(input, true, None)
+    project_coupon(input, None)
 }
 
 /// Compound in observation order, preserving daily rounding even for coupons
@@ -428,7 +462,7 @@ pub fn project_overnight_coupon_daily(
     mut projected_fixings: Option<&mut Vec<ProjectedFixing>>,
 ) -> Result<OvernightCouponProjection> {
     let start = projected_fixings.as_ref().map_or(0, |rows| rows.len());
-    let result = project_coupon(input, false, projected_fixings.as_deref_mut());
+    let result = project_coupon(input, projected_fixings.as_deref_mut());
     if result.is_err()
         && let Some(rows) = projected_fixings
     {
@@ -444,7 +478,6 @@ thread_local! {
 
 fn project_coupon(
     input: OvernightCouponProjectionInput<'_>,
-    allow_discount_identity: bool,
     projected_fixings: Option<&mut Vec<ProjectedFixing>>,
 ) -> Result<OvernightCouponProjection> {
     let day_count_context = DayCountContext {
@@ -471,10 +504,6 @@ fn project_coupon(
         return Err(finstack_quant_core::Error::Validation(
             "Compounded overnight spread must be finite".into(),
         ));
-    }
-
-    if allow_discount_identity && discount_identity_eligible(&input)? {
-        return project_overnight_coupon_discount_identity(input, accrual_year_fraction);
     }
 
     let (shift_days, shift_dcf) = shifted_observation_days(input.compounding)?;
@@ -511,7 +540,34 @@ fn project_coupon(
     } else {
         accrual_year_fraction
     };
+    // Pre-compile block boundaries and enforce the 100,000-block cap and
+    // cutoff bounds (`0 <= k < block_count`) before walking or allocating.
+    let mut blocks: Vec<(Date, Date, Date)> = Vec::new();
+    let mut scan_date = window_start;
+    while scan_date < window_end {
+        if blocks.len() >= MAX_OVERNIGHT_BLOCKS {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Overnight coupon {} -> {} exceeds {MAX_OVERNIGHT_BLOCKS} compiled observation blocks",
+                input.accrual_start, input.accrual_end
+            )));
+        }
+        let next_business_day = scan_date.add_business_days(1, input.fixing_calendar)?;
+        let step_end = next_business_day.min(window_end);
+        blocks.push((scan_date, step_end, next_business_day));
+        scan_date = step_end;
+    }
+    let block_count = blocks.len();
     let cutoff = if let Some(days) = cutoff_days(input.compounding)? {
+        let days_usize = usize::try_from(days).map_err(|_| {
+            finstack_quant_core::Error::Validation(format!(
+                "overnight rate cutoff {days} must be non-negative"
+            ))
+        })?;
+        if days_usize >= block_count {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Overnight rate cutoff {days_usize} must satisfy 0 <= k < block_count ({block_count})"
+            )));
+        }
         let lockout_start = input
             .accrual_end
             .add_business_days(-days, input.fixing_calendar)?;
@@ -544,10 +600,7 @@ fn project_coupon(
         OvernightProjectionCurve::Forward(curve) => curve.id().as_str(),
         OvernightProjectionCurve::Discount(curve) => curve.id().as_str(),
     };
-    let mut date = window_start;
-    while date < window_end {
-        let next_business_day = date.add_business_days(1, input.fixing_calendar)?;
-        let step_end = next_business_day.min(window_end);
+    for (date, step_end, next_business_day) in blocks {
         // Only the first step can start on a holiday. The quoted overnight
         // interval stays whole even when the coupon ends partway through it.
         let mut obs_start = if date == window_start {
@@ -614,10 +667,10 @@ fn project_coupon(
                 input.published_today,
             )?
         };
-        let (rate, rate_sensitivity) = match fixing {
-            Some(rate) => (rate, 0.0),
+        let (rate, rate_sensitivity, exact_log_step) = match fixing {
+            Some(rate) => (rate, 0.0, None),
             None => {
-                let projected = match input.curve {
+                let (projected, log_step) = match input.curve {
                     OvernightProjectionCurve::Discount(disc) => {
                         let df_start = match prev_disc_df {
                             Some((prev_date, df)) if prev_date == obs_start => df,
@@ -625,19 +678,27 @@ fn project_coupon(
                         };
                         let df_end = disc.df_on_date(obs_end)?;
                         prev_disc_df = Some((obs_end, df_end));
-                        let rel_df = df_end / df_start;
-                        if !rel_df.is_finite() || rel_df <= 0.0 {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "Invalid relative discount factor from {obs_start} to {obs_end}: {rel_df}"
-                            )));
-                        }
-                        (1.0 / rel_df - 1.0) / rate_accrual_year_fraction
+                        let ell = discount_log_ratio(
+                            df_start,
+                            df_end,
+                            "OvernightProjectionCurve::Discount",
+                        )?;
+                        let rate = discount_simple_rate_from_log_ratio(
+                            ell,
+                            rate_accrual_year_fraction,
+                            "OvernightProjectionCurve::Discount",
+                        )?;
+                        let exact_step = (input.compounded_spread == 0.0
+                            && rate_accrual_year_fraction.to_bits() == dcf.to_bits())
+                        .then_some((df_start, df_end));
+                        (rate, exact_step)
                     }
-                    curve @ OvernightProjectionCurve::Forward(_) => {
-                        curve.projected_rate(obs_start, obs_end, rate_accrual_year_fraction)?
-                    }
+                    curve @ OvernightProjectionCurve::Forward(_) => (
+                        curve.projected_rate(obs_start, obs_end, rate_accrual_year_fraction)?,
+                        None,
+                    ),
                 };
-                (projected, 1.0)
+                (projected, 1.0, log_step)
             }
         };
         if !rate.is_finite() {
@@ -662,12 +723,17 @@ fn project_coupon(
                 "Overnight compound sensitivities must remain finite".into(),
             ));
         }
-        // A forward curve supplies a simple rate from the unrounded
-        // factor difference. Preserve that increment across the projected
-        // observations. A discount projection already starts from a
-        // rounded gross DF ratio. Realized fixings are curve-independent.
-        if fixing.is_none() && matches!(input.curve, OvernightProjectionCurve::Forward(_)) {
-            projected_log_growth.add(log1p(increment))?;
+        // Preserve projected increments via log1p / Neumaier / scale_mul_exp
+        // on both forward and discount curve projection branches. For unspread,
+        // unclipped discount blocks add `ln(df_start)` and `-ln(df_end)` directly
+        // so adjacent shared discount factors cancel bit-for-bit in Neumaier summation.
+        if fixing.is_none() {
+            if let Some((df_start, df_end)) = exact_log_step {
+                projected_log_growth.add(log(df_start))?;
+                projected_log_growth.add(-log(df_end))?;
+            } else {
+                projected_log_growth.add(log1p(increment))?;
+            }
             compound_factor = scale_mul_exp(prefix_factor, projected_log_growth.get_total()?)?;
         } else {
             compound_factor *= factor;
@@ -703,7 +769,6 @@ fn project_coupon(
             ));
         }
         fixing_date = Some(fixing_date.map_or(obs_start, |current: Date| current.max(obs_start)));
-        date = step_end;
     }
 
     let observation_exposures = if let Some(observation_factors) = observation_factors {

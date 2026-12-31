@@ -260,6 +260,7 @@ fn equity_trs(tenor_years: i32) -> EquityTotalReturnSwap {
         "USD-SOFR-3M",
         Decimal::try_from(25.0).expect("spread bp"),
         DayCount::Act360,
+        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
     );
 
     let schedule = TrsScheduleSpec::from_params(
@@ -334,6 +335,7 @@ fn variance_swap(start: Date, maturity: Date, as_of: Date) -> VarianceSwap {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Pay)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act365F)

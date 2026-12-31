@@ -151,8 +151,6 @@ pub struct FutureOptionTerms {
     /// Call or put payoff.
     pub option_type: OptionType,
     /// Long-holder or short-writer position.
-    #[builder(default)]
-    #[serde(default)]
     pub position: Position,
     /// European or American exercise convention.
     pub exercise_style: ExerciseStyle,

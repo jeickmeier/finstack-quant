@@ -79,6 +79,7 @@ fn test_forward_variance_flat_surface() {
         .base_calendar_id("TARGET2".into())
         .quote_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -119,6 +120,7 @@ fn test_forward_variance_flat_surface() {
         .base_calendar_id("TARGET2".into())
         .quote_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -379,6 +381,7 @@ fn fx_opening_and_shared_curve_bumps_use_one_official_close_and_one_live_level()
     swap.maturity = swap.settlement_date;
     swap.strike_variance = 0.04;
     swap.observation_frequency = Tenor::annual();
+    swap.trading_days_per_year = 1.0;
     swap.foreign_discount_curve_id = CurveId::new("USD-OIS");
     let market = market
         .insert_price("EURUSD", MarketScalar::unitless(1.11).unwrap())

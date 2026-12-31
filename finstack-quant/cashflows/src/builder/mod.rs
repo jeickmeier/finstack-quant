@@ -90,8 +90,9 @@ pub use floating_replay::{
     OvernightRateSource,
 };
 pub use index_conventions::{
-    RATE_INDEX_CONVENTIONS_JSON, RatePublication, overnight_index_basis, overnight_index_day_count,
-    rate_publication_date, term_index_interval, term_reset_date, validate_projection_tenor,
+    RATE_INDEX_CONVENTIONS_JSON, RatePublication, index_fixing_calendar_id, overnight_index_basis,
+    overnight_index_day_count, rate_publication_date, term_index_interval, term_reset_date,
+    validate_projection_tenor,
 };
 pub use orchestrator::CashFlowBuilder;
 pub use overnight::{

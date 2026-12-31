@@ -62,7 +62,11 @@ pub enum TrsDividendSettlement {
 ///             .with_div_yield_id("SPX-DIV"),
 ///     )
 ///     .financing_leg(FinancingLegSpec::new(
-///         "USD-OIS", "USD-SOFR-3M", Decimal::from(50), DayCount::Act360,
+///         "USD-OIS",
+///         "USD-SOFR-3M",
+///         Decimal::from(50),
+///         DayCount::Act360,
+///         finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
 ///     ))
 ///     .schedule(TrsScheduleSpec::from_params(
 ///         date!(2026 - 01 - 02),
@@ -228,6 +232,7 @@ impl EquityTotalReturnSwap {
                 "USD-SOFR-3M",
                 Decimal::from(75),
                 DayCount::Act360,
+                finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             ))
             .schedule(TrsScheduleSpec::from_params(
                 date!(2024 - 01 - 01),

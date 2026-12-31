@@ -417,6 +417,7 @@ fn test_expected_variance_transitions_smoothly() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
+    swap.trading_days_per_year = 52.0;
     let prices = price_series(WEEKLY_DATES, CLOSE_UP_5);
     let ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
@@ -482,6 +483,7 @@ fn ohlc_swap(method: RealizedVarMethod) -> VarianceSwap {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(method)
+        .trading_days_per_year(252.0)
         .previous_close_date_opt(
             (method == RealizedVarMethod::YangZhang).then(|| date(2024, 12, 31)),
         )
@@ -563,6 +565,7 @@ fn test_ohlc_missing_series_id_returns_error() {
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::Parkinson)
+        .trading_days_per_year(252.0)
         // Intentionally omit open/high/low series IDs
         .side(PayReceive::Receive)
         .discount_curve_id(CurveId::new(DISC_ID))
